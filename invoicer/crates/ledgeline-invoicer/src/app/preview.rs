@@ -1,4 +1,4 @@
-//! `POST /api/preview` (invoicer PLAN 3b, ARCHITECTURE §6.1–6.2): an
+//! `POST /api/preview` (ARCHITECTURE §6.1–6.2): an
 //! invoice rendered to the whole page its template gives, from text that
 //! need not be saved, through MBR's standalone renderer (MBR-CHANGES M3,
 //! and M10 for a template other than the invoice's own). It reads files and
@@ -94,7 +94,7 @@ pub(crate) struct PreviewRequest {
     pub source: Option<String>,
     /// Render through this template instead of the note's own.
     pub template: Option<String>,
-    /// The unsaved text of `template` (the template editor, PLAN 4d): used
+    /// The unsaved text of `template` (the template editor): used
     /// instead of its file, which need not exist yet.
     #[serde(default)]
     pub template_source: Option<String>,
@@ -310,14 +310,14 @@ const MAX_DRAFTS: usize = 16;
 /// How long an unsaved preview is kept.
 const DRAFT_TTL: std::time::Duration = std::time::Duration::from_secs(600);
 
-/// Unsaved previews (invoicer PLAN 4a): the editor posts its unsaved text
+/// Unsaved previews: the editor posts its unsaved text
 /// (`POST /api/preview/draft`, token-gated) and frames
 /// `/.ledgeline-invoicer/preview?draft=<id>`, behind MBR's gate, since a
 /// preview can't be a `srcdoc` (see the module docs). Each id is random, one
 /// per post; the oldest are dropped past [`MAX_DRAFTS`] or [`DRAFT_TTL`].
 /// Held by the open books, so File → Open forgets them.
 ///
-/// The template editor (4d) renders when it posts, to answer with Tera's
+/// The template editor renders when it posts, to answer with Tera's
 /// error at once, and keeps the page it rendered ([`Kept::Page`]), so the
 /// frame's load doesn't render it again.
 #[derive(Debug, Default)]
@@ -575,7 +575,7 @@ pub(crate) fn template_path(template: &str) -> Result<VaultPath, PreviewError> {
     Ok(path)
 }
 
-/// Unsaved template text at `template`'s path (PLAN 4d): as it is when the
+/// Unsaved template text at `template`'s path: as it is when the
 /// base it extends is beside it on disk (MBR reads it from there), else
 /// folded into the shipped base ([`starters::fold_into_base`]) when it
 /// extends that; a text that can't be folded (it calls `super()`) says the

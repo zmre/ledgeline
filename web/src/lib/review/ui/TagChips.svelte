@@ -1,6 +1,6 @@
 <script lang="ts">
     // The card's header tags as chips, plus one input that completes a tag NAME
-    // and then, after `:`, its VALUE (plan 32 D15). Enter or `,` adds the tag
+    // and then, after `:`, its VALUE. Enter or `,` adds the tag
     // (replacing one of the same name, as `setTxnTag` would); Backspace in an
     // empty input takes the last chip off. Only what `parseTag` accepts — what
     // the engine can write surgically — can become a chip.

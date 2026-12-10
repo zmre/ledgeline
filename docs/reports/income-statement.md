@@ -21,11 +21,6 @@ form, with Cost of revenue, Gross profit, EBITDA, Operating income and Income
 before taxes. If you tag nothing, none of those lines appear, so a personal
 journal shows only Revenue, Expenses and net income.
 
-The design notes and the reasoning behind each decision are in
-[`plans/13-income-statement-redesign.md`](https://github.com/zmre/ledgeline/blob/main/plans/13-income-statement-redesign.md)
-and, for the intervals and Total column,
-[`plans/24-report-intervals-and-totals.md`](https://github.com/zmre/ledgeline/blob/main/plans/24-report-intervals-and-totals.md).
-
 ## The controls
 
 | Control | What it sets | Default |

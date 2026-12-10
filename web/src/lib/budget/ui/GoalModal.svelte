@@ -71,7 +71,7 @@
 
     const editing = $derived(draft.goal !== null);
     // The period of an existing goal is a property of the RULE it lives in, so
-    // changing it moves the goal to a rule of the new period (`move`, plan 54).
+    // changing it moves the goal to a rule of the new period (`move`).
     // Only an `(account)` goal can move; a balancing posting keeps its period
     // and the badge says why.
     const periodFixed = $derived(editing && !canChangePeriod(draft));

@@ -257,7 +257,7 @@ pub(crate) fn occurrences(
 /// `every tuesday`) are a lower bound, and a dated one-off and the exclusive
 /// `to` are as before. Verified by
 /// driving `hledger print --forecast` with forecast starts on, and off, every
-/// unit's boundary; pinned per rule by the plan 28 parity tests in
+/// unit's boundary; pinned per rule by the parity tests in
 /// `tests/projection_files.rs`.
 pub(crate) fn forecast_occurrences(
     start: &str,
@@ -584,7 +584,7 @@ fn accumulate_goal(
 /// would budget, before parents aggregate their children. Accounts whose goal
 /// nets to zero are kept, so a budgeted account still reads as budgeted.
 ///
-/// The P&L's Budget column (plan 50 D15) is built from this, so the goals and
+/// The P&L's Budget column is built from this, so the goals and
 /// the periodic-rule semantics are exactly the Budget page's. `history_start`
 /// is the journal's first transaction date, which a rule's balance assignment
 /// reads goals from ([`goal_entries`]).
@@ -616,7 +616,7 @@ pub fn budget_report(
     rules: &[PeriodicTransaction],
     opts: &BudgetOpts,
 ) -> Result<BudgetReport, ReportError> {
-    // A `recognition:` rule is a schedule, never a goal (plan 45 D-guards),
+    // A `recognition:` rule is a schedule, never a goal,
     // even in a recognition file included by mistake.
     let rules = &*crate::accrual::without_recognition_rules(rules);
     let buckets = last_n_buckets(opts.end, opts.interval, opts.count)?;
@@ -956,7 +956,7 @@ pub fn budget_gaps(
     declared: &BTreeMap<String, AccountType>,
     opts: &BudgetOpts,
 ) -> Result<BudgetGaps, ReportError> {
-    // A `recognition:` rule is a schedule, never a goal (plan 45 D-guards),
+    // A `recognition:` rule is a schedule, never a goal,
     // even in a recognition file included by mistake.
     let rules = &*crate::accrual::without_recognition_rules(rules);
     let buckets = last_n_buckets(opts.end, opts.interval, opts.count)?;
@@ -1381,7 +1381,7 @@ mod tests {
     }
 
     /// `range_goals` over a span is the sum of `budget_report`'s monthly goal
-    /// cells over the same span: one occurrence walk, two shapes (plan 50 D15).
+    /// cells over the same span: one occurrence walk, two shapes.
     /// It keeps each account's OWN goal; parents aggregate only in the report.
     #[test]
     fn range_goals_sum_the_budget_reports_own_goals() {
@@ -2007,7 +2007,7 @@ mod tests {
         );
     }
 
-    /// Plan 30's forms, as `hledger 1.52 print --forecast=<start>..<end>`
+    /// The later period forms, as `hledger 1.52 print --forecast=<start>..<end>`
     /// printed them on 2026-10-27 — including its quirks: a yearly day past the
     /// month's end overflows on the first occurrence and then steps whole years,
     /// and a weekday set snaps a `from` back onto the set's earliest weekday.
@@ -2207,7 +2207,7 @@ mod tests {
         }
     }
 
-    /// `bal --budget` agrees with the forecast on the plan 30 quirks: hledger
+    /// `bal --budget` agrees with the forecast on these quirks: hledger
     /// 1.52 put the `every 2/29` goal in March 2027 and `every 31st apr` in May,
     /// and counts a weekday set's days per month.
     #[test]
@@ -2281,7 +2281,7 @@ mod tests {
             })
         };
         let accepted = [
-            // Plan 21's forms.
+            // The original forms.
             "daily from 2028-12-01",
             "weekly",
             "monthly",
@@ -2302,7 +2302,7 @@ mod tests {
             "monthly from 2027 to 2028",
             "2027-03-01",
             "from 2027-03-01 to 2027-04-01",
-            // Plan 30's.
+            // The later ones.
             "every 1st Apr from 2027",
             "every 15th Nov from 2026 to 2026-12-31",
             "every 1st July from 2027",

@@ -143,7 +143,7 @@ describe("UNIT decodeDiagnostics", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Running balances (plan 36)
+// Running balances
 // ---------------------------------------------------------------------------
 
 const wireUsd = (m: string): Record<string, unknown> => ({commodity: "$", qty: {m, p: 2}, style: STYLE});
@@ -293,7 +293,7 @@ describe("UNIT decodeBalanceSeries", () => {
     });
 });
 
-// Plan 45 D8 / Q11: a month of recognition entries as one row, and the
+// A month of recognition entries as one row, and the
 // entries `recognition=hide` left out — both additive.
 describe("UNIT recognition rows", () => {
     const ROW = {
@@ -340,7 +340,7 @@ describe("UNIT recognition rows", () => {
     });
 });
 
-describe("UNIT journal detail layout (plan 52)", () => {
+describe("UNIT journal detail layout", () => {
     const ROW = {index: 3, date: "2026-02-27", status: "unmarked", code: "", description: "Payroll run", comment: "", tags: [], postings: [], flags: []};
 
     it("reads compact on a row, absent as false", () => {

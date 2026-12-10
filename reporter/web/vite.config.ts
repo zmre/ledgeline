@@ -1,5 +1,5 @@
 // Ledgeline Reporter's SPA: invoicer/web's build, served under `/app` because
-// MBR's router owns the rest of the one server (plan 57 §4). The widget that
+// MBR's router owns the rest of the one server. The widget that
 // runs inside report pages has its own build (widget/vite.config.ts).
 import adapter from "@sveltejs/adapter-static";
 import {vitePreprocess} from "@sveltejs/vite-plugin-svelte";

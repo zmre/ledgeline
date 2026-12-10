@@ -1,4 +1,4 @@
-// Time tracking's app-wide keys (plan 46 K), mounted: Ctrl+Shift+digit (as
+// Time tracking's app-wide keys, mounted: Ctrl+Shift+digit (as
 // jsdom is not a Mac) toggles a slot, read from the physical key whatever the
 // layout types; an empty slot asks for an account instead; Ctrl+Shift+. stops;
 // Ctrl+Shift+↑/↓ move the running timer by the step; nothing fires before

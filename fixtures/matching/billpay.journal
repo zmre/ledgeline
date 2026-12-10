@@ -5,7 +5,7 @@
 
 ; One $2,247.50 debit paying a $2,000.00 and a $247.50 bill the same day:
 ; the only two bills that sum to it, so Find Matches suggests the three as
-; one combination (plan 35 Amendment A4).
+; one combination.
 
 2027-01-12 * BILL.COM PAYABLES
     assets:checking                 $-2,247.50

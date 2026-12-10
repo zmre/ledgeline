@@ -1,4 +1,4 @@
-//! The Track area's core (plan 57 §6): trackers read from `account`
+//! The Track area's core: trackers read from `account`
 //! directive tags or inferred from how an account is used, the entry each
 //! kind writes, the tag index, goals as hledger budgets, and the quick-log
 //! parser. Pure Rust over `ledgeline_core`, iOS-safe: files are read and
@@ -27,7 +27,7 @@
 //! | [`money`] | [`money::parse`]: `cash $5 coffee`, a balanced two-posting entry ([`log_money`]) |
 //! | [`summary`] | [`summary::card`]: a Today card (period value, goal, streak, seven days); [`summary::recent`] entries |
 //! | [`report`] | [`report::report_text`]: the tracker detail's blocks as a `type: report` file |
-//! | [`full`] | [`log_full`]: a full entry, several rows in one transaction (plan 59) |
+//! | [`full`] | [`log_full`]: a full entry, several rows in one transaction |
 //! | [`template`] | [`Templates::read`]: transactions tagged `template:NAME`; [`mark_template`] |
 
 pub mod commodity;

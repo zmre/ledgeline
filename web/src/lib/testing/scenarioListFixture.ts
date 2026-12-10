@@ -1,4 +1,4 @@
-// Wire bytes for the scenario list's component tests (plan 31 C3): a seed as
+// Wire bytes for the scenario list's component tests: a seed as
 // the engine sends one, and a scenario FILE with every kind of piece — a
 // section heading, a rule with an attached comment, a turned-off alternative,
 // a step pair, a note, a one-off, an asset rule, an `=` rule the form can
@@ -52,7 +52,7 @@ export const SEED_WIRE = {
     cash: null,
     autoRules: [] as unknown[],
     accountTypes: {},
-    // A seed's layout is derived by the engine, every entry new (plan 31 amendment C2-2).
+    // A seed's layout is derived by the engine, every entry new.
     layout: ["income:salary", "income:dividends", "expenses:housing", "expenses:taxes"].map((account) => newItem("rule", `gap:${account}:$`)),
     comments: [],
     fixed: [],

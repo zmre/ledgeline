@@ -1,5 +1,5 @@
 // Settings → Sync: the four settings, the folder check, the connections list
-// with Disconnect in the plan's words — and no direct-to-bank option.
+// with Disconnect in its fixed words — and no direct-to-bank option.
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";

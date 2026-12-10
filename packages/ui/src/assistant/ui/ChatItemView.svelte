@@ -1,6 +1,6 @@
-<!-- One transcript entry (plan 49): a message, or one of the lines that show
+<!-- One transcript entry: a message, or one of the lines that show
      what the assistant did. Every tool result is a "Sent to <profile>" line
-     whose expander shows exactly what went to the model (§4.2); with a
+     whose expander shows exactly what went to the model; with a
      third-party service it carries a marker saying so. Tool calls and the
      model's thinking are collapsed. Native <details>, so each expander is a
      keyboard stop that Enter or Space opens. -->

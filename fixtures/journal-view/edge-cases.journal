@@ -1,4 +1,4 @@
-; Journal-view edge cases (plan 26 B3-B5): one journal that exercises every
+; Journal-view edge cases: one journal that exercises every
 ; local check rule, every cash-balance membership branch, and the search /
 ; chart corners the windowed journal API must reproduce exactly.
 ;

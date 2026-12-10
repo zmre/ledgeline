@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Which rules file a journal card's rule goes to (plan 32 D27), above
+    // Which rules file a journal card's rule goes to, above
     // Match in the rule builder:
     //
     //   Saving to [citi-2026.csv.rules ▾] (newest of 2 for citi)        Why?

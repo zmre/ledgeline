@@ -1,19 +1,19 @@
-//! Summaries of a time book (plan 46 T-dash, B-unbilled, B-ap, T-slots).
+//! Summaries of a time book.
 //!
 //! - [`entries`] filters by period, person, customer, billable and branch.
 //! - [`account_tree`] is `hledger bal --tree`: every account with time, its
 //!   own time and its roll-up, parents first.
 //! - [`summary`] groups by top-level branch, customer, person, billable or
 //!   period.
-//! - [`unbilled`] is B-unbilled: time on a billable account with a customer
+//! - [`unbilled`] is time on a billable account with a customer
 //!   and no `invoice`/`nobill` tag, per customer; billable time with no
-//!   customer is listed apart. [`unpaid`] is B-ap: each person's time with no
+//!   customer is listed apart. [`unpaid`] is each person's time with no
 //!   `bill` tag, billable or not.
 //! - [`suggest_periods`] turns a customer's unbilled time and `cadence` into
 //!   the periods to bill.
-//! - [`recents`] lists accounts by last use, for slots 6–9 (T8).
+//! - [`recents`] lists accounts by last use, for slots 6–9.
 //!
-//! Everything is exact ([`TimeQty`]); nothing is rounded here (B-round).
+//! Everything is exact ([`TimeQty`]); nothing is rounded here.
 
 use super::model::{TimeBook, TimeEntry, ancestors_and_self, is_under};
 use super::{TagRole, TimeQty};
@@ -212,7 +212,7 @@ impl Batch {
     }
 }
 
-/// B-unbilled.
+/// Unbilled time.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UnbilledReport {
     /// Per customer (by name), the billable time with no `invoice`/`nobill`.
@@ -260,7 +260,7 @@ pub fn unbilled(book: &TimeBook, through: Option<&str>) -> UnbilledReport {
     }
 }
 
-/// B-ap: per person, all of their time (billable or not) with no `bill` tag,
+/// Per person, all of their time (billable or not) with no `bill` tag,
 /// through `through`. Unattributed time is keyed `""`.
 #[must_use]
 pub fn unpaid(book: &TimeBook, through: Option<&str>) -> Vec<(String, Batch)> {
@@ -329,8 +329,8 @@ pub struct SuggestedPeriod {
     pub batch: Batch,
 }
 
-/// The periods to bill a customer's unbilled `batch` in, as of `today`
-/// (B-unbilled): with a cadence, each **complete** period holding unbilled
+/// The periods to bill a customer's unbilled `batch` in, as of `today`:
+/// with a cadence, each **complete** period holding unbilled
 /// time, the most recent first (the main suggestion) and older ones after
 /// it; the current, unfinished period is left to accrue. Without one, a
 /// single period from the oldest entry through the end of last month.
@@ -382,7 +382,7 @@ pub fn suggest_periods(
 }
 
 /// The `n` accounts used most recently (latest date, then latest in file
-/// order), skipping `exclude` and archived accounts: slots 6–9 (T8).
+/// order), skipping `exclude` and archived accounts: slots 6–9.
 #[must_use]
 pub fn recents(book: &TimeBook, n: usize, exclude: &[&str]) -> Vec<String> {
     let mut last: BTreeMap<&str, (&str, usize)> = BTreeMap::new();

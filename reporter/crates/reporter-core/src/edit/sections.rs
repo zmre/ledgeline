@@ -1,5 +1,5 @@
-//! Reordering `---` sections (plan 57 §7: reordering a dashboard moves its
-//! sections; MBR gives named grid areas to sections in order, MD1).
+//! Reordering `---` sections (reordering a dashboard moves its
+//! sections; MBR gives named grid areas to sections in order).
 //!
 //! A section's content moves with its own rule line, so an attributed rule
 //! (`--- {area=kpi}`) stays with the section it styles. The first position

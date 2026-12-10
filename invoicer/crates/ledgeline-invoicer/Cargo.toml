@@ -9,7 +9,7 @@ repository.workspace = true
 keywords = ["hledger", "invoicing", "accounting", "invoice", "finance"]
 categories = ["command-line-utilities", "finance"]
 
-# On crates.io since 0.4.0 (invoicer PLAN I19, lifted), so Linux and Windows
+# On crates.io since 0.4.0, so Linux and Windows
 # can `cargo install ledgeline-invoicer`. An EXPLICIT allowlist for the same
 # reason as Ledgeline's (crates/ledgeline-server/Cargo.toml): `spa/` is the
 # built invoicer SPA, git-ignored, which cargo's default packaging would
@@ -25,7 +25,7 @@ include = [
 ]
 
 # The library is the whole app (`src/lib.rs`); the binary only calls
-# `run_cli`. A library so the iOS crate (`invoicer-ffi`, plan 51) can build
+# `run_cli`. A library so the iOS crate (`invoicer-ffi`) can build
 # the server in-process. No doctests: the docs' code blocks are sketches of
 # wire formats and commands, never meant to compile (as in the binary).
 [lib]
@@ -39,7 +39,7 @@ name = "ledgeline-invoicer"
 path = "src/main.rs"
 
 [features]
-# The desktop app is the default, as Ledgeline's is (invoicer PLAN 3a):
+# The desktop app is the default, as Ledgeline's is:
 #
 # - `server-core` — the app's router and state with nothing that listens or
 #   watches: the `/api` routes, the SPA under `/app`, MBR's router at the
@@ -47,12 +47,12 @@ path = "src/main.rs"
 # - `server` — the local HTTP server (`--server`, and the GUI's in-process
 #   one): `server-core`, plus the watcher that runs the reconciler on every
 #   journal or markdown change, and MBR's own watcher. And the opt-in update
-#   check (plan 53, `ledgeline-shell/update-check`), shared with Ledgeline;
+#   check (`ledgeline-shell/update-check`), shared with Ledgeline;
 #   `mobile` leaves it out and reports it unavailable.
 # - `gui` — the wry/tao window around that server, through `ledgeline-shell`.
-# - `mobile` — `server-core` for the iOS app (plan 51 V5, `invoicer-ffi`):
+# - `mobile` — `server-core` for the iOS app (`invoicer-ffi`):
 #   no socket, no `notify`, MBR without its watcher. The host calls
-#   `mobile::Served::refresh` instead (V8).
+#   `mobile::Served::refresh` instead.
 #
 # `--no-default-features` is the CLI alone: every subcommand, no MBR, no
 # server, no window.
@@ -124,7 +124,7 @@ arc-swap = { version = "1", optional = true }
 rust-embed = { version = "8", features = ["interpolate-folder-path"], optional = true }
 # MBR renders the notes (invoices, customers) at the server's root
 # (ARCHITECTURE §6.1). From crates.io only: a git rev can't work, because the
-# embedded JS bundles exist only in the published package (PLAN I16). Exact
+# embedded JS bundles exist only in the published package. Exact
 # pins: MBR's crates make no API stability promise. Its `watcher` feature
 # (with ours, `server`) keeps MBR's index and live reload current as files
 # change; `mobile` goes without and refreshes MBR's index itself.
@@ -138,7 +138,7 @@ wry = { version = "0.58", optional = true }
 tao = { version = "0.38", optional = true }
 muda = { version = "0.22", optional = true }
 rfd = { version = "0.18", optional = true }
-# PDF export (`gui`, invoicer PLAN 3c): MBR's `pdf_export::ExportSession`,
+# PDF export (`gui`): MBR's `pdf_export::ExportSession`,
 # started on the app's own tao event loop (MBR-CHANGES M4). The lean feature
 # set: the webview export and nothing else (no ffmpeg, no CLI, no SSG). Its
 # wry and tao are the versions above, which is what lets it take our loop.

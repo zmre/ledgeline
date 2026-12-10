@@ -1,5 +1,5 @@
-// The assistant conversation (plan 49): one per app session, memory only
-// (A4), shared by the side panel and the full-width view so either shows the
+// The assistant conversation: one per app session, memory only,
+// shared by the side panel and the full-width view so either shows the
 // same chat.
 //
 // # Turns and polling
@@ -92,7 +92,7 @@ export class AssistantChat {
     panelOpen = $state(false);
     /** The input's text, shared by the panel and the full view. */
     draft = $state("");
-    /** Files for the next message (WP9): uploading (`wire` null) or extracted. */
+    /** Files for the next message: uploading (`wire` null) or extracted. */
     attachments = $state.raw<PendingAttachment[]>([]);
     /** Why the last attach failed, in the engine's words. */
     attachError = $state<string | null>(null);
@@ -102,14 +102,14 @@ export class AssistantChat {
     profileId = $state<string | null>(null);
     /** Bumped to ask whichever chat view is showing to focus its input. */
     focusRequests = $state(0);
-    /** The results pane's tabs and datasets (WP5): cleared with the chat. */
+    /** The results pane's tabs and datasets: cleared with the chat. */
     readonly results: AssistantResults;
-    /** Saved reports (§6.3): kept by the engine, so not cleared with the chat; a run opens a results tab. */
+    /** Saved reports: kept by the engine, so not cleared with the chat; a run opens a results tab. */
     readonly reports: SavedReports;
-    /** Proposal cards' details and actions, and the books' undo history (WP6–7). */
+    /** Proposal cards' details and actions, and the books' undo history. */
     readonly proposals: AssistantProposals;
     /**
-     * Opens a report a host file proposal wrote (plan 57 phase 8): set by a host
+     * Opens a report a host file proposal wrote: set by a host
      * whose proposals can write reports (Reporter). Null: no "Open report" action.
      */
     onOpenReport = $state.raw<((path: string) => void) | null>(null);
@@ -257,7 +257,7 @@ export class AssistantChat {
         }
     }
 
-    // ---- Attachments (plan 49 §8) ---------------------------------------
+    // ---- Attachments ---------------------------------------
 
     /** The session's model is a third-party service: attachments must be seen before they're sent. */
     get hosted(): boolean {

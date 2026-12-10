@@ -1,5 +1,5 @@
-// The journal's transfer matching (plan 35 Phase 3): the Find Matches button
-// (badge, disabled states, `m`), collapsed transfer rows (D11: ⇄, "→ Jan 2",
+// The journal's transfer matching: the Find Matches button
+// (badge, disabled states, `m`), collapsed transfer rows (⇄, "→ Jan 2",
 // "Checking → Amex"), expanding one in place without breaking the windowed
 // geometry (▸, `l`), Unlink and Forget rejection through the toolbar
 // confirm. A separate file: the keymap, the matches store and the journal
@@ -86,7 +86,7 @@ afterEach(() => {
     resetMatches();
 });
 
-describe("COMPONENT TransactionTable Find Matches button (D9)", () => {
+describe("COMPONENT TransactionTable Find Matches button", () => {
     it("badges the proposals and opens the overlay from the button and from m", async () => {
         matchesAnswer = matchesPageWire([
             proposalWire(transferHalf(1, "2026-11-01", "OUT", "assets:checking", -100), transferHalf(2, "2026-11-02", "IN", "assets:savings", 100)),
@@ -125,7 +125,7 @@ describe("COMPONENT TransactionTable Find Matches button (D9)", () => {
     });
 });
 
-describe("COMPONENT TransactionTable transfer rows (D11)", () => {
+describe("COMPONENT TransactionTable transfer rows", () => {
     it("shows a linked pair as one row: ⇄, its own description, → the other date, and Checking → Amex", async () => {
         await show();
         render(TransactionTable);
@@ -175,7 +175,7 @@ describe("COMPONENT TransactionTable transfer rows (D11)", () => {
         expect(rowTexts()).toHaveLength(5);
     });
 
-    it("binds l on an ordinary row too, where it shows the postings rather than halves (plan 52 D14)", async () => {
+    it("binds l on an ordinary row too, where it shows the postings rather than halves", async () => {
         await show();
         render(TransactionTable);
         await tick();

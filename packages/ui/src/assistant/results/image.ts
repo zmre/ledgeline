@@ -1,4 +1,4 @@
-// A chart as a file (plan 49 §6.3): the rendered SVG node, made standalone,
+// A chart as a file: the rendered SVG node, made standalone,
 // as .svg, or drawn onto a canvas as .png.
 //
 // The chart's look comes from the app's stylesheet (axis ink, fonts, the

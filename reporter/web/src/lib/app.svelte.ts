@@ -55,7 +55,7 @@ export class ReporterApp {
     paletteOpen = $state(false);
     /** MERGE SEAM (samples): the Open sample… dialog. */
     sampleOpen = $state(false);
-    // MERGE SEAM (A): Settings is a page now (plan 58 U2); this stays false
+    // MERGE SEAM (shell): Settings is a page now; this stays false
     // and is kept only for the overlay checks that still read it.
     settingsOpen = $state(false);
     exportMenuOpen = $state(false);
@@ -82,7 +82,7 @@ export class ReporterApp {
      *  {@link FOCUS_AFTER_RELOAD_MS} (a later reload must not steal focus). */
     #focusAfterReload: {path: string | null; id: string} | null = null;
     #focusAfterReloadTimer: ReturnType<typeof setTimeout> | undefined;
-    // MERGE SEAM (B): whether the last input was the keyboard (plan 58 D2):
+    // MERGE SEAM (authoring): whether the last input was the keyboard:
     // a block the SPA focuses shows its ring only then.
     navigatingByKeys = false;
     /** The report just created whose first block's editor opens once it
@@ -249,7 +249,7 @@ export class ReporterApp {
                 break;
             }
             case "key":
-                this.navigatingByKeys = true; // MERGE SEAM (B)
+                this.navigatingByKeys = true; // MERGE SEAM (authoring)
                 handleKey(keyEventFrom(msg));
                 // A dialog the key opened (help, palette, chooser, settings)
                 // takes the keys from here: focus leaves the frame, or Escape
@@ -354,7 +354,7 @@ export class ReporterApp {
         // report) the sheet still shows: a closed or re-aimed sheet drops it.
         const current = (): boolean => seq === this.#expandSeq && this.expand?.id === id && this.path === path;
         try {
-            // MERGE SEAM (B): the sheet fills the window (plan 58 B).
+            // MERGE SEAM (authoring): the sheet fills the window.
             const result = await renderBlock(path, id, Math.max(640, Math.round(window.innerWidth - 64)));
             if (current()) this.expanded = result;
         } catch (error) {
@@ -405,7 +405,7 @@ export class ReporterApp {
     }
 
     // MERGE SEAM (samples): Open sample… writes a sample folder as of today
-    // and opens it on its own first report (plan 57 §12).
+    // and opens it on its own first report.
     async openSample(id: string, opens: string): Promise<void> {
         this.sampleOpen = false;
         this.busy = "Writing the sample…";
@@ -445,7 +445,7 @@ export class ReporterApp {
             const sheets = blockSheets(rendered.blocks);
             const {buildTablesWorkbook, exportTablesXlsx} = await import("#ui/export/xlsx.js");
             const cover = coverSheet(rendered, this.detail?.journals ?? [], exported());
-            // MERGE SEAM (B): plan 58 D6: the desktop saves it where PDF goes
+            // MERGE SEAM (authoring): the desktop saves it where PDF goes
             // (the last export folder, else the books folder), not Downloads.
             if (this.capabilities.dialogs) {
                 const workbook = await buildTablesWorkbook(cover, sheets);

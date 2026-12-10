@@ -1,5 +1,5 @@
 //! The staging area: where a dropped statement lives between the upload and the
-//! import (WP-11 lane E).
+//! import.
 //!
 //! `POST /api/import/stage` converts an uploaded file to one canonical CSV. That
 //! CSV then has to survive several round trips to the browser — score candidate
@@ -41,7 +41,7 @@
 //! a temp copy called `data.csv` would consult `.latest.data.csv`, which never
 //! exists — so it would report every row as new, and then the real import would
 //! silently drop the back-dated ones. That is the failure mode
-//! `plans/11-enhanced-import.md` calls out, and reporting it truthfully *before*
+//! to guard against, and reporting it truthfully *before*
 //! anything is written is the whole point of the dry-run.
 //!
 //! So [`Stage::materialize`] copies the canonical CSV into a run directory under
@@ -147,7 +147,7 @@ pub(crate) const RUN_WITH_LATEST: &str = "with-latest";
 /// whose count difference is how many rows dedup would silently drop.
 pub(crate) const RUN_BARE: &str = "bare";
 
-/// The prefix of a rule-preview's run directory (plan 32 D25).
+/// The prefix of a rule-preview's run directory.
 ///
 /// Every run — preview, dry-run, preflight — gets its OWN directory
 /// ([`Stage::run`], [`Stage::preview_slot`]), because [`Stage::materialize`]
@@ -645,8 +645,8 @@ impl StageArea {
     }
 
     /// A fresh private directory under the session root, removed when the
-    /// returned [`Scratch`] drops: where the Journal view's rule preview (plan
-    /// 32 D27) writes its temporary copies of a rules file. Its name is
+    /// returned [`Scratch`] drops: where the Journal view's rule preview
+    /// writes its temporary copies of a rules file. Its name is
     /// minted, never a client string.
     ///
     /// # Errors

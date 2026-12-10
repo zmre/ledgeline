@@ -1,4 +1,4 @@
-//! `GET /api/journal/layout` and the rows' `compact` flag (plan 52 D8, D9):
+//! `GET /api/journal/layout` and the rows' `compact` flag:
 //! every row's posting lines and auto-rule flag, run-length encoded in display
 //! order before any row loads. The rules themselves are pinned in
 //! `ledgeline-core`'s `view::legs` tests; these pin what the route adds — the
@@ -260,7 +260,7 @@ async fn a_transfer_row_is_two_compact_lines() {
     assert_eq!(flat["runs"], json!([[3, false, 1], [2, true, 2]]));
 }
 
-/// Recognition month rows (plan 45 D8) are 0 lines; `expand`, `hide` and
+/// Recognition month rows are 0 lines; `expand`, `hide` and
 /// `show` and a pin (which turns grouping off) move the layout exactly as
 /// they move the rows.
 #[tokio::test]
@@ -322,7 +322,7 @@ async fn generated_postings_add_lines_under_auto() {
     let off_compact: Vec<bool> = off_rows.iter().map(|shape| shape.1).collect();
     assert_eq!(
         on_compact, off_compact,
-        "generated postings never decide D8"
+        "generated postings never decide compact"
     );
 }
 

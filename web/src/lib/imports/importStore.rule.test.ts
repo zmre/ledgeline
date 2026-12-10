@@ -1,4 +1,4 @@
-// "Remember as a rule" (plan 32 D25), the store's half: the rule builder's view
+// "Remember as a rule", the store's half: the rule builder's view
 // of the import, the rule appended through the rules editor's own PUT (pinned
 // to the revision just read, at the end), and letting a flagged override go.
 // Its own file so this module instance starts with nothing staged.
@@ -75,7 +75,7 @@ async function dryRunReady(): Promise<void> {
     await importStore.runDryRun();
 }
 
-describe("UNIT importStore — the rule builder's source (D25)", () => {
+describe("UNIT importStore — the rule builder's source", () => {
     it("prefills from the dry run's records, and names its file and its rules file", async () => {
         engine();
         await importStore.offerFile(upload("bank.csv"));

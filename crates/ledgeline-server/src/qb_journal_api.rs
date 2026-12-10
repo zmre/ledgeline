@@ -1,7 +1,6 @@
-//! The HTTP surface for the QuickBooks Online **Journal** report import
-//! (WP-17 Phase B; see `plans/17-quickbooks-journal-import.md`).
+//! The HTTP surface for the QuickBooks Online **Journal** report import.
 //!
-//! Since plan 39 it serves every whole-book import: anything
+//! It also serves every whole-book import: anything
 //! `ledgeline_core::book_import` recognises (QuickBooks, QIF …) is parsed to
 //! the same [`QbJournal`] and staged, previewed and committed here. The
 //! preview names the source (`source`, `sourceLabel`) so the panel and the
@@ -25,8 +24,8 @@
 //! - `GET /api/import/qb-journal/{stageId}` ([`preview`]) — re-report a staged
 //!   upload's parsed groups and which accounts are still unmapped, without
 //!   writing anything. A client calls this again after adding an alias
-//!   through the *existing* `PUT /api/aliases/{*journalId}` route (see the
-//!   plan's "narrow alias exception" — this module does not grow a second way
+//!   through the *existing* `PUT /api/aliases/{*journalId}` route (the
+//!   "narrow alias exception": this module does not grow a second way
 //!   to write one).
 //! - `POST /api/import/qb-journal/commit` ([`commit`]) — write. Refuses while
 //!   any account is unmapped, naming them; otherwise writes every id the
@@ -103,7 +102,7 @@ const MAX_LIVE_QB_STAGES: usize = 8;
 const SAMPLE_TRANSACTIONS: usize = 20;
 
 // ===========================================================================
-// Staging: the parsed export, in memory (WP-17 Phase B)
+// Staging: the parsed export, in memory
 // ===========================================================================
 
 /// One staged QuickBooks Journal upload: its already-parsed
@@ -176,7 +175,7 @@ pub(crate) struct WireQbPreview {
     stage_id: String,
     /// The app or format the export came from, in the stage response's own
     /// `format` vocabulary (`quickbooks-journal`, `qif` …), plus the name a
-    /// person reads (`QuickBooks`, `QIF`). Plan 39: the same panel serves
+    /// person reads (`QuickBooks`, `QIF`). The same panel serves
     /// every whole-book import.
     source: &'static str,
     source_label: &'static str,
@@ -187,7 +186,7 @@ pub(crate) struct WireQbPreview {
     /// in first-seen order. Non-empty blocks a commit — see the module docs.
     unmapped_accounts: Vec<String>,
     /// A suggested journal account for each unmapped one that the export
-    /// lets Ledgeline derive (plan 39: [`qb_import::suggest_accounts`]). The
+    /// lets Ledgeline derive ([`qb_import::suggest_accounts`]). The
     /// mapping step pre-fills these for the user to review; nothing is
     /// written until they save.
     suggested_accounts: std::collections::BTreeMap<String, String>,
@@ -199,7 +198,7 @@ pub(crate) struct WireQbPreview {
     /// (and therefore nothing classified) without a resolved account.
     id_matches: Option<WireQbIdMatches>,
     /// Every built transaction, in export order, in the review queue's row
-    /// shape (plan 32 D30) — keyed by Trans # (`id`), with its
+    /// shape — keyed by Trans # (`id`), with its
     /// `classification` and the fingerprint an override must echo. Empty
     /// while any account is unmapped.
     txns: Vec<WireStagedTxn>,
@@ -229,7 +228,7 @@ struct WireQbSample {
 /// `status_mapped: false`, so it never answers
 /// [`RowClassification::StatusOnly`] here, and a status difference is folded
 /// into `conflicting`. A QuickBooks export carries no status at all; a QIF
-/// file's does (plan 39), but a journal transaction marked `*` by hand after
+/// file's does, but a journal transaction marked `*` by hand after
 /// import is still the user's edit, so it is reported, never synced.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -314,17 +313,17 @@ pub(crate) struct WireQbCommitRequest {
     /// instead of only reporting them. Absent means `false`.
     #[serde(default)]
     update_changed: bool,
-    /// Review edits to the export's transactions (plan 32 D30), keyed by
+    /// Review edits to the export's transactions, keyed by
     /// Trans #, applied after a fingerprint check. Absent means none.
     #[serde(default)]
     overrides: Vec<WireQbOverride>,
-    /// Review edits to EXISTING journal transactions (D24) — the batch
+    /// Review edits to EXISTING journal transactions — the batch
     /// route's `edits` — written in the same edit and save.
     #[serde(default)]
     journal_edits: Vec<BatchEditIn>,
 }
 
-/// The review that rides on a QuickBooks commit (plan 32 D30). Empty for the
+/// The review that rides on a QuickBooks commit. Empty for the
 /// command line, which has no review step.
 #[derive(Default)]
 pub(crate) struct QbReview<'a> {
@@ -476,7 +475,7 @@ fn classification_word(classification: &RowClassification) -> &'static str {
 }
 
 /// Every built transaction rendered exactly as the editor will write it, held
-/// as one staged text (plan 32 D30) — so a fingerprint is of the text a
+/// as one staged text — so a fingerprint is of the text a
 /// transaction would be written as, and the preview and the commit, which
 /// build the same transactions, agree on it.
 fn staged_text(built: &[Classified]) -> Result<StagedText, AppError> {
@@ -488,7 +487,7 @@ fn staged_text(built: &[Classified]) -> Result<StagedText, AppError> {
     StagedText::parse(&text)
 }
 
-/// Apply a commit's review overrides (plan 32 D30) to the transactions it is
+/// Apply a commit's review overrides to the transactions it is
 /// about to write. Each must name a Trans # this commit WRITES — a new one, or
 /// a changed one under `updateChanged` — and echo the fingerprint the preview
 /// gave it; the edited transaction then replaces the built one.
@@ -581,7 +580,7 @@ fn wire_sample(txn: &QbTransaction) -> WireQbSample {
             .map(|posting| {
                 let money = ledgeline_core::edit::render_dec(posting.amount, '.');
                 match &posting.units {
-                    // Plan 39: shares of a security, then what they're worth.
+                    // Shares of a security, then what they're worth.
                     Some(units) => format!(
                         "{}  {} {} ({money})",
                         posting.account,
@@ -755,7 +754,7 @@ fn commodity_for(journal: &Journal) -> Commodity {
 }
 
 /// Which of the TARGET journal's accounts a QuickBooks line's per-line `Name`
-/// becomes a `customer:` tag on (plan 37, decision 11): revenue (by resolved
+/// becomes a `customer:` tag on: revenue (by resolved
 /// root type), `kpi: deferred-revenue`, and receivables (declared
 /// `kpi: receivable`, or the documented name fallback inside
 /// [`kpi_resolver`]). Classification is by the journal's own declarations,
@@ -831,7 +830,7 @@ fn build_transaction(
 
 /// The transaction's hledger code: a QIF check number (`N`), or nothing.
 ///
-/// QuickBooks' `Num` is deliberately NOT written: imports made before plan 39
+/// QuickBooks' `Num` is deliberately NOT written: imports made by earlier versions
 /// carry no code, and writing one now would make every one of them differ on
 /// re-import. A code ends at `)` in hledger, so brackets and anything that
 /// would break the line are dropped.
@@ -877,7 +876,7 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
 /// FIRST occurrence's position. Since only rows with identical comments
 /// merge, there is no "whose comment wins" question.
 ///
-/// That includes a `customer:` DERIVED from the line's own `Name` (plan 37):
+/// That includes a `customer:` DERIVED from the line's own `Name`:
 /// it is written into the comment before this runs, so two revenue lines for
 /// different customers can never be summed into one.
 ///
@@ -960,7 +959,7 @@ fn is_plain_money(posting: &Posting) -> bool {
     matches!(posting.amounts.as_slice(), [amount] if !amount.is_annotated())
 }
 
-/// `units` of a security, priced so they are worth exactly `money` (plan 39):
+/// `units` of a security, priced so they are worth exactly `money`:
 /// `40 ACME @ $50.00` when the source's per-unit price times the quantity is
 /// exactly the posting's amount, else `40 ACME @@ $2004.95` (the total, as a
 /// positive amount, which is how hledger writes a total cost).
@@ -1000,7 +999,7 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 }
 
 /// `class`/`customer`/`vendor` folded into the posting comment as tags — per
-/// direct instruction (see `plans/17-quickbooks-journal-import.md`), preserved
+/// direct instruction, preserved
 /// rather than discarded even though hledger has no equivalent field for any
 /// of the three.
 ///
@@ -1087,8 +1086,7 @@ fn run_commit(state: &AppState, request: &WireQbCommitRequest) -> Result<WireQbC
 /// unmapped, otherwise build and write the new ones, and report ordering.
 ///
 /// This is [`run_commit`]'s own body from "unmapped accounts block the
-/// write" onward (see the plan's Phase D amendments,
-/// `plans/17-quickbooks-journal-import.md`), factored out so it takes a
+/// write" onward, factored out so it takes a
 /// [`QbJournal`] **directly** instead of a `stageId` — the CLI
 /// (`import_api::cli_import_qb_journal`) has no stage at all, it reads the
 /// file and parses it right there, so a `stageId`-shaped entry point would
@@ -1322,8 +1320,8 @@ fn classify_parsed(
 
 /// "These QuickBooks accounts have no matching alias…" — written once so the
 /// HTTP `commit` route and the CLI's non-interactive refusal (which has
-/// nobody to prompt, so it names the same accounts and stops — see the
-/// plan's Phase D section) say the identical sentence.
+/// nobody to prompt, so it names the same accounts and stops)
+/// say the identical sentence.
 fn unmapped_refusal(unmapped: &[String], source: ImportSource) -> AppError {
     AppError::BadRequest(format!(
         "these {} accounts have no matching alias, so nothing was written: {}. Add a plain \
@@ -1740,7 +1738,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // per-line Name -> customer: (plan 37)
+    // per-line Name -> customer:
     // -----------------------------------------------------------------------
 
     #[test]

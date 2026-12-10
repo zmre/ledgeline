@@ -1,4 +1,4 @@
-// Settings → Books (plan 45 D-settings): nothing but a note with the helpers
+// Settings → Books: nothing but a note with the helpers
 // off; with them on, the autoRecognize toggle, Close books through… with its
 // confirmation (the one write to `[books] closed-through`), Reopen, and the
 // invoice matcher's lookback and tolerance.

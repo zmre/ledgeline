@@ -1,4 +1,4 @@
-<!-- Choose the journals the report shown reads (plan 58 B; the
+<!-- Choose the journals the report shown reads (the
      `choose-journals` action, from the "no journal" line, the problems
      drawer or the palette). The same checklist as New report; Enter or Save
      writes `journal:` relative to the report, Escape closes. -->

@@ -1,4 +1,4 @@
-//! The accounts editor's routes in Reporter (plan 57 §6.1, R5): the same
+//! The accounts editor's routes in Reporter: the same
 //! wire shapes and work as Ledgeline's Settings → Accounts
 //! ([`ledgeline_core::accounts::service`]), over the journal a request names
 //! (`?journal=`, one of Track's journals; the first by default).

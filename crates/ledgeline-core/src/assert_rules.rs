@@ -1,4 +1,4 @@
-//! hledger 2's `assert` directives, checked as diagnostics (plan 55 WP4).
+//! hledger 2's `assert` directives, checked as diagnostics.
 //!
 //! ```text
 //! assert (none|some)[ PERIODEXPR][  QUERY]
@@ -10,7 +10,7 @@
 //! binary behaves — every expectation in the tests was checked against it on
 //! the same journal, 2026-12-04 — and a failing rule becomes an `assert-rule`
 //! diagnostic, as a failing balance assertion becomes an `assertion` one. The
-//! book always opens (plan 55 D1); hledger 2 would refuse to read it.
+//! book always opens; hledger 2 would refuse to read it.
 //!
 //! # How a rule is checked
 //!
@@ -498,7 +498,7 @@ fn select<'j>(plan: &Plan, context: &Context<'j>) -> Vec<Selected<'j>> {
         .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
         // An `=` rule's output is not checked (hledger's `check` runs without
         // `--auto`); lot tracking's gain legs are, as hledger 2 makes them on
-        // every read (plan 55 WP5).
+        // every read.
         .filter(|(_, posting)| {
             posting
                 .generated

@@ -1,4 +1,4 @@
-// The edit dialog's DRAFT (plan 31 C3, C11): a deep copy of one entry, edited
+// The edit dialog's DRAFT: a deep copy of one entry, edited
 // in the dialog, applied to the scenario only on Done.
 //
 // Nothing in `scenarioStore.scenario` changes while the dialog is open, so no
@@ -207,7 +207,7 @@ export function draftProblems(draft: Draft): string[] {
 // The "Writes:" preview
 // ---------------------------------------------------------------------------
 
-/** The render debounce: one request per 300ms of editing (plan 31 C3). */
+/** The render debounce: one request per 300ms of editing. */
 export const PREVIEW_DEBOUNCE_MS = 300;
 
 /**

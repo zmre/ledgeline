@@ -4,7 +4,7 @@
 //! its API will hold one.
 //!
 //! Opening reads the journal through ledgeline-core but never writes it:
-//! nothing a [`Session`] does touches the books (I2). It keeps the parsed
+//! nothing a [`Session`] does touches the books. It keeps the parsed
 //! journal, so the books' payment state ([`Session::book_states`]) and the
 //! first books operation ([`Session::invoice_books`]) don't parse it again.
 
@@ -115,7 +115,7 @@ impl Session {
         })
     }
 
-    /// The books' basis: plan 45's gate under `[books] basis`.
+    /// The books' basis: Ledgeline's accrual gate under `[books] basis`.
     #[must_use]
     pub fn basis(&self) -> Basis {
         let journal = self.editor.journal();
@@ -220,7 +220,7 @@ impl Session {
     }
 
     /// [`Self::next_number`] with the number it follows and where that is:
-    /// a document or only the books (Phase 4 feedback H19).
+    /// a document or only the books.
     ///
     /// # Errors
     /// [`NumberingError`].
@@ -323,7 +323,7 @@ mod tests {
         let session = Session::open_local(&fixture("accrual")).expect("opens");
         assert_eq!(session.index().docs().count(), 8);
         assert!(session.booked_numbers().iter().any(|n| n == "2004"));
-        // Plan 45's invoices 2001–2004 have no files, but their numbers are
+        // The accrual books' invoices 2001–2004 have no files, but their numbers are
         // used (fixtures/README.md).
         assert_eq!(session.next_number().expect("next").as_str(), "2005");
         let why = session.explain_next_number().expect("next");
@@ -334,7 +334,7 @@ mod tests {
         let why = cash.explain_next_number().expect("next");
         assert_eq!(why.after.as_deref(), Some("207"));
         assert_eq!(why.source, numbering::NumberSource::Document);
-        // The empty books (PLAN H22): nothing numbered, so the start.
+        // The empty books: nothing numbered, so the start.
         let empty = Session::open_local(&fixture("empty")).expect("opens");
         assert_eq!(empty.index().docs().count(), 0);
         let why = empty.explain_next_number().expect("next");

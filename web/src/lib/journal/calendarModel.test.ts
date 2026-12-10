@@ -209,7 +209,7 @@ describe("groupByDay", () => {
 });
 
 describe("calendarFits", () => {
-    // Plan 42: no month grid below the `md` breakpoint, in rem at the live scale.
+    // No month grid below the `md` breakpoint, in rem at the live scale.
     it("is the md breakpoint, 48rem", () => {
         expect(CALENDAR_MIN_REM).toBe(48);
     });

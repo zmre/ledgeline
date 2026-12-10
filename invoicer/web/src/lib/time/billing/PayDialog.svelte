@@ -1,4 +1,4 @@
-<!-- Create bill… (plan 46 T18, B-ap): a timekeeper's unpaid time as a bill
+<!-- Create bill…: a timekeeper's unpaid time as a bill
      in the books (accounts payable), every line it covers tagged with the
      bill's reference. It opens on the preview: who is paid, the lines (one
      per account, or one in total), the rate and the accounts from their

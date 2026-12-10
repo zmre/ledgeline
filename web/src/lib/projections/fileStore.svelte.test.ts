@@ -197,7 +197,7 @@ describe("COMPONENT fileStore.checkDisk — edits made outside Ledgeline", () =>
     });
 });
 
-describe("COMPONENT fileStore.setDefault — the star, with unsaved edits (plan 33 D17)", () => {
+describe("COMPONENT fileStore.setDefault — the star, with unsaved edits", () => {
     /** The engine's answer to a star that rewrote the file from `before` to `after`. */
     const changed = (before: string, after: string) => () => {
         marked = true;

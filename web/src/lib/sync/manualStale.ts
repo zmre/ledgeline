@@ -1,4 +1,4 @@
-// Manual downloads (plan 43 §4.2): what each manually imported account's row
+// Manual downloads: what each manually imported account's row
 // says, and when it turns amber — `manualRemindDays` (35 by default) with no
 // new transactions, unless the nudge is switched off for that account.
 //

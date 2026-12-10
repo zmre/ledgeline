@@ -1,5 +1,5 @@
-// The shared fetch plumbing for an engine-backed SPA (WP-02, extracted for the
-// invoicer, plan L6): the access token, the error taxonomy, request deadlines
+// The shared fetch plumbing for an engine-backed SPA (extracted for the
+// invoicer): the access token, the error taxonomy, request deadlines
 // and the conditional-GET marker. The endpoint wrappers live in each app —
 // Ledgeline's hledger-web routes are `HledgerApi` in web/src/lib/api/client.ts,
 // which re-exports everything here.
@@ -272,7 +272,7 @@ export class ApiTimeoutError extends ApiUnreachableError {
  * refreshes behind one promise, so the poller, the toolbar's refresh button and
  * every error toast's Retry all handed back that same dead promise, and
  * `editing.run()`'s `finally { busy = false }` never ran — the edit popup froze
- * behind a spinner with no way out (FE-5f).
+ * behind a spinner with no way out.
  */
 export const REQUEST_TIMEOUT_MS = 30_000;
 

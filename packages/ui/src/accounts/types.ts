@@ -1,4 +1,4 @@
-// The accounts editor's domain and wire types (plan 57 §6.1, R5), shared by
+// The accounts editor's domain and wire types, shared by
 // Ledgeline (Settings → Accounts) and Ledgeline Reporter (its Accounts area).
 // Decoded from the engine's `/api/accounts` routes by `./decode.ts`.
 //

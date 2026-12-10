@@ -1,4 +1,4 @@
-// A list's row cursor (PLAN 5k, Y6): `j`/`k` move it, `g g`/`G` jump to the
+// A list's row cursor: `j`/`k` move it, `g g`/`G` jump to the
 // ends, Enter or `o` opens the row, Escape drops the cursor. The cursored row
 // carries `data-cursor` (the list draws its ring from `cursor.index`), is
 // scrolled into view, and its link (or button) takes focus, so Tab goes on

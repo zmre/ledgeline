@@ -1,4 +1,4 @@
-//! Assistant provider profiles (plan 49 §4.1, decision A2): where a model is,
+//! Assistant provider profiles: where a model is,
 //! which wire protocol it speaks, and how much of the books it may see.
 //!
 //! # Where they live
@@ -163,7 +163,7 @@ impl ProviderKind {
     }
 }
 
-/// How much of the books a profile's model may see (§4.2). Ordered: each
+/// How much of the books a profile's model may see. Ordered: each
 /// tier includes the one before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -573,7 +573,7 @@ impl AiConfig {
     /// Drop every profile whose server is on loopback, for an engine that
     /// runs where nothing serves a model there (the iOS app). Each one
     /// dropped is reported in [`Self::issues`]; a default that named one is
-    /// cleared. Left with no profile, the assistant is off (A1): only
+    /// cleared. Left with no profile, the assistant is off: only
     /// Settings mentions it.
     #[must_use]
     pub(crate) fn without_loopback(self) -> Self {

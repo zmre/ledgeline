@@ -167,7 +167,7 @@ pub const COMMAND_MODIFIER: Modifiers = Modifiers::CONTROL;
 /// apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
-    /// File → New… (Ledgeline: the new-ledger wizard, plan 39).
+    /// File → New… (Ledgeline: the new-ledger wizard).
     New,
     /// File → Open…
     Open,
@@ -276,7 +276,7 @@ pub fn linux_shortcut_for(key: &Key<'_>, modifiers: ModifiersState) -> Option<Sh
     let ctrl = modifiers.control_key() && !modifiers.alt_key() && !modifiers.super_key();
     let alt = modifiers.alt_key() && !modifiers.control_key() && !modifiers.super_key();
     match key {
-        // plan 39 wizard
+        // The new-ledger wizard
         Key::Character(character) if ctrl && character.eq_ignore_ascii_case("n") => {
             Some(Shortcut::New)
         }
@@ -913,7 +913,7 @@ pub fn first_file_path(urls: &[Url]) -> Option<PathBuf> {
 }
 
 /// Seeds the SPA's first-paint cache (`ledgeline.appearance`, read by the
-/// boot script in `app.html`) with the saved theme and scale (plan 39).
+/// boot script in `app.html`) with the saved theme and scale.
 ///
 /// The cache lives in localStorage, which is per origin, and the desktop
 /// origin's port changes on every launch, so without this a saved theme would

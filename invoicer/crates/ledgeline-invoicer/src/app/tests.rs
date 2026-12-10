@@ -171,7 +171,7 @@ async fn the_api_answers_the_cli_shapes() {
     let (status, _, body) = send(&app.router, authed("/api/invoices/105")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body.contains("\"number\":\"105\""), "{body}");
-    // One envelope everywhere (RA-4): `{error, code}`, the code the status's.
+    // One envelope everywhere: `{error, code}`, the code the status's.
     let (status, missing) = json_of(&app, authed("/api/invoices/999")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(missing["code"], "not-found", "{missing}");
@@ -225,7 +225,7 @@ async fn ui_prefs_are_the_shared_theme_and_scale() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // A file that won't be overwritten says so without naming the other
-    // app (RA-13).
+    // app.
     let app_dirs = AppDirs::under(books_root(&app).parent().unwrap().join("config"));
     let file = app_dirs.config_file("ui-prefs.toml").unwrap();
     std::fs::write(&file, "theme = [\n").unwrap();
@@ -525,7 +525,7 @@ async fn preview_renders_saved_and_unsaved_text_and_writes_nothing() {
         assert!(page.contains(marker), "{template}: {page}");
         assert!(page.starts_with("<!doctype html>"), "{template}: {page}");
         assert_bill_table_105(&page);
-        // MBR's export-ready partial (M5) is included.
+        // MBR's export-ready partial is included.
         assert!(page.contains("mbr-export-ready"), "{template}: {page}");
         assert!(page.contains("PO #PY75334, rev. 2"), "{template}");
         assert!(
@@ -793,7 +793,7 @@ async fn the_books_panel_says_what_the_journal_holds() {
     let void = books("103").await;
     assert_eq!(void["voids"].as_array().unwrap().len(), 1);
 
-    // A draft is never booked (I2).
+    // A draft is never booked.
     let draft = books("108").await;
     assert_eq!(draft["status"], "draft");
     assert!(draft["bookings"].as_array().unwrap().is_empty());
@@ -1166,7 +1166,7 @@ async fn the_preview_flag_leaves_other_templates_as_they_were() {
 }
 
 // ---------------------------------------------------------------------------
-// PDF and the Send flow (PLAN 3c), with the mock native side: it "prints" a
+// PDF and the Send flow, with the mock native side: it "prints" a
 // stub `%PDF-` file. The real print is `pdf_export_prints_a_real_pdf` in
 // `desktop_tests` (ignored: it needs a webview).
 // ---------------------------------------------------------------------------
@@ -1427,7 +1427,7 @@ async fn a_draft_goes_to_a_temporary_file_and_writes_nothing() {
         .unwrap()
         .join("2026-11-17 Customer X Invoice 108.pdf");
     assert!(temp.is_file());
-    // RA-12: each temporary export prints into its own staging file, then
+    // Each temporary export prints into its own staging file, then
     // is renamed into place.
     let (status, body) = json_of(
         &app,
@@ -1627,7 +1627,7 @@ async fn send_marks_a_draft_sent_by_portal_and_the_portal_opens() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
-/// RA-2: an export copies in the starter its invoice names when the books
+/// An export copies in the starter its invoice names when the books
 /// don't have it, as opening the app does (the CLI's `pdf` opens no app).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_export_copies_in_the_starter_its_invoice_names() {
@@ -2012,8 +2012,8 @@ async fn the_watcher_sends_an_event_for_an_edit() {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 3 feedback, second pass: templates that stick, totals that follow
-// the rows (PLAN F9–F10).
+// Templates that stick, totals that follow
+// the rows.
 // ---------------------------------------------------------------------------
 
 const PAGE_108: &str = "/invoices/2026-11-17%20Customer%20X%20Invoice%20108/";
@@ -2028,7 +2028,7 @@ fn starter_text(file: &str) -> &'static str {
 }
 
 /// Patrick's "editing `template:` to the Modern starter failed": the
-/// starters are copied in only on first use (B1), so the file wasn't in the
+/// starters are copied in only on first use, so the file wasn't in the
 /// books, and MBR's page for the invoice was its 500 "Page template error:
 /// template `/invoices/tpl/modern.html` was not found" (and `show` warned
 /// `unknown-template`). A hand edit naming a starter now copies it in once
@@ -2174,7 +2174,7 @@ async fn using_a_template_writes_it_and_copies_a_starter_in() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // A sent invoice may change its styling; its PDF then differs from what
-    // the customer has, and the Send panel says so (P4, P5).
+    // the customer has, and the Send panel says so.
     let (status, body) = json_of(
         &app,
         post_json("/api/invoices/105/pdf", &serde_json::json!({})),
@@ -2362,7 +2362,7 @@ async fn a_sent_invoice_is_recalculated_only_when_asked_and_rebooked() {
     assert_eq!(panel["in_step"], true, "{panel}");
 }
 
-/// Re-booking is refused on or before `closed-through` (I8), so
+/// Re-booking is refused on or before `closed-through`, so
 /// Recalculate refuses a sent invoice there before writing anything.
 #[tokio::test(flavor = "multi_thread")]
 async fn recalculating_a_sent_invoice_in_a_closed_period_writes_nothing() {
@@ -2403,13 +2403,13 @@ async fn recalculating_a_sent_invoice_in_a_closed_period_writes_nothing() {
 }
 
 // ---------------------------------------------------------------------------
-// The shipped base (PLAN Q1, option B): the starters and the fixture's
+// The shipped base: the starters and the fixture's
 // template extend `_invoice_base.v1.html`.
 // ---------------------------------------------------------------------------
 
 const BASE_FILE: &str = "invoices/tpl/_invoice_base.v1.html";
 
-/// Q1's first unknown: MBR reads a template's siblings from disk only, so a
+/// The template base's first unknown: MBR reads a template's siblings from disk only, so a
 /// starter not copied in, in books without the base either (books from
 /// before the base: whole-page templates only), can't find what it
 /// extends. The preview folds it into the shipped base, which gives the
@@ -2519,7 +2519,7 @@ async fn copying_a_starter_in_brings_the_base() {
     assert_eq!(status, StatusCode::OK, "{page}");
     assert!(page.contains("#108"), "{page}");
     // The base isn't a template: not listed, and nothing warns of it.
-    // (Templates say they extend it, since 4d; none is it.)
+    // (Templates say they extend it; none is it.)
     let (_, list) = json_of(&sending, authed("/api/templates")).await;
     assert!(
         list.as_array()
@@ -2572,7 +2572,7 @@ async fn copying_a_starter_in_brings_the_base() {
     );
 }
 
-/// A whole-page template (no base), as every template was before Q1,
+/// A whole-page template (no base), as every template was before the base,
 /// keeps working: listed, previewed, and served by MBR.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whole_page_template_keeps_working() {
@@ -2710,7 +2710,7 @@ async fn a_theme_only_child_gets_the_bases_layout() {
     }
 }
 
-/// The invoice editor's routes (4a), with these helpers.
+/// The invoice editor's routes, with these helpers.
 #[path = "editor_tests.rs"]
 mod editor_tests;
 

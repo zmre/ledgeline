@@ -1,4 +1,4 @@
-// No calendar below the `md` breakpoint (plan 42): a day cell at phone width
+// No calendar below the `md` breakpoint: a day cell at phone width
 // holds a few characters, so the toggle and the `v` key go, and a `cal=1`
 // filter (a shared link, a restored URL) shows its month as the list. A
 // separate file: the keymap, the filter store and the journal view are module

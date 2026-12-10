@@ -1,4 +1,4 @@
-//! hledger 2's lot tracking (plan 55 WP5): classification, lot selection by
+//! hledger 2's lot tracking: classification, lot selection by
 //! reduction method, transfers, AVERAGE pools, short positions, inferred gain
 //! postings and the lot checks, ported from hledger 2.0's
 //! `Hledger.Data.Lots` and the lot rules of its balancer. hledger's

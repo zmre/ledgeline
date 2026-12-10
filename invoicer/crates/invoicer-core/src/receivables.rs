@@ -4,7 +4,7 @@
 //! - **Accrual books** read the books, through Ledgeline's
 //!   [`Receivables`](ledgeline_core::accrual::receivables::Receivables):
 //!   every receivable document still owed (an invoice the invoicer booked,
-//!   or any other: plan 45's, an opening balance), its settlement N:1, and
+//!   or any other: Ledgeline's own, an opening balance), its settlement N:1, and
 //!   Ledgeline's own aging, DSO and days to pay, so both apps show the same
 //!   numbers. Payments not linked to any invoice are listed as unapplied.
 //! - **Cash books** have no receivable: an invoice is owed by its markdown

@@ -1,4 +1,4 @@
-// The rows of a comparison workbook (plans/34), read off the same display
+// The rows of a comparison workbook, read off the same display
 // models the four statement views render, every group open — so a workbook
 // lists the lines the screen can show, in its order, with its labels.
 
@@ -27,7 +27,7 @@ export function balanceSheetCompareRows(sheet: BalanceSheetColumns): CompareShee
         rows.push(heading(section.title));
         for (const row of columnSectionRows(section, () => true)) {
             if (row.kind === "subsection") rows.push(line(row.label, 1, true, null));
-            // Plan 50 D4: an outline heading carries no figure.
+            // An outline heading carries no figure.
             else if (row.kind === "heading") rows.push(line(row.label, row.indent + 1, false, null));
             else rows.push(line(row.label, row.kind === "account" ? row.indent + 1 : 1, row.kind !== "account", row.amount));
         }
@@ -82,7 +82,7 @@ export function incomeStatementCompareRows(report: IncomeStatementReport): Compa
     });
     for (const box of model.boxes) {
         rows.push(heading(box.title));
-        // An outline heading (plan 50) has no figures: `null`, as a section heading row.
+        // An outline heading has no figures: `null`, as a section heading row.
         for (const row of box.rows) rows.push(line(row.label, row.indent + 1, row.kind === "group", row.amounts === null ? null : (row.amounts.values ?? [])));
         rows.push(line(`Total ${box.title}`, 0, true, box.total.values ?? []));
         for (const subtotal of box.trailing) rows.push(line(subtotal.label, 0, true, subtotal.amounts.values ?? []));
@@ -95,7 +95,7 @@ export function incomeStatementCompareRows(report: IncomeStatementReport): Compa
 export function cashFlowCompareRows(report: CashFlowStatement): CompareSheetRow[] {
     const model = cfDisplayModel(report, () => true);
     const rows: CompareSheetRow[] = [];
-    // An outline heading carries no figures (plan 50 D4); only lines are bold.
+    // An outline heading carries no figures; only lines are bold.
     const cfRow = (row: CfDisplayRow, reading: WindowReading): CompareSheetRow => ({
         label: row.label,
         indent: row.indent + 1,

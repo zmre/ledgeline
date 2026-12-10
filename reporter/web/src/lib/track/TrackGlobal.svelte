@@ -1,7 +1,7 @@
 <!-- Track's part of the app shell, mounted once by the root layout: the
      global keys (`q`/`mod+l` quick log, `Q` full entry; `g m` and `g a` are the shell's,
      `⌘⌥1`–`⌘⌥0` a favourite), the round + button that opens the quick
-     logger on every tab (plan 58 U9), the overlays any page can raise
+     logger on every tab, the overlays any page can raise
      (quick log, New tracker, the commodity question). Kept out of +layout.svelte so
      the layout's edit is one line. -->
 <script lang="ts">

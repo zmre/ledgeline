@@ -1,4 +1,4 @@
-// App-shell smoke (WP-01, updated by WP-09 for the real pages): theme,
+// App-shell smoke: theme,
 // first-run setup modal, and navigation. With no stored server URL the setup
 // modal overlays everything, so the nav tests seed one (the fixture API from
 // playwright.config.ts webServer).

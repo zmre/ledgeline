@@ -1,4 +1,4 @@
-//! Dataset transforms (plan 49 §6.1): deterministic operations computed in
+//! Dataset transforms: deterministic operations computed in
 //! Rust with exact decimals. The model picks the operations; it never
 //! supplies a number.
 //!

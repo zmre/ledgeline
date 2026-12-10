@@ -588,7 +588,7 @@
 "269","2026-06-19","","","","Hotel Laimer Hof | lodging, Munich","trip: munich","assets:bank:wise:eur","-210,00","EUR","","210,00","",""
 "270","2026-06-19","","","","Chevron | fuel","","expenses:transport:fuel","65.52","$","65.52","","",""
 "270","2026-06-19","","","","Chevron | fuel","","liabilities:cc:visa","-65.52","$","","65.52","",""
-"271","2026-06-20","","","","Venmo payment","","expenses:unknown","75.00","$","75.00","","","WP-08 problem record: uncategorized"
+"271","2026-06-20","","","","Venmo payment","","expenses:unknown","75.00","$","75.00","","","problem record: uncategorized"
 "271","2026-06-20","","","","Venmo payment","","assets:bank:checking","-75.00","$","","75.00","",""
 "272","2026-06-20","","","","Apple | iCloud+ storage","","expenses:subscriptions","2.99","$","2.99","","",""
 "272","2026-06-20","","","","Apple | iCloud+ storage","","liabilities:cc:visa","-2.99","$","","2.99","",""

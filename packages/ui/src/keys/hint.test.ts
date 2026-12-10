@@ -1,4 +1,4 @@
-// Shortcut suffixes in tooltips follow the pointer (plan 42): "(v)" on a
+// Shortcut suffixes in tooltips follow the pointer: "(v)" on a
 // device with a mouse or trackpad, nothing on a touch-only one.
 
 import {describe, expect, it} from "vitest";

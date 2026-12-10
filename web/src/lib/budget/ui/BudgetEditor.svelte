@@ -14,7 +14,7 @@
      rule the user has, and hiding it would be a worse lie than showing it
      read-only.
 
-     The budget TABLE above (plan 41 WP-B) already shows, and
+     The budget TABLE above already shows, and
      edits, every goal that backs one of its rows. Listing those here as well
      would put each goal on screen twice, so the page passes `hidden` — the
      `rowGoals` keys of the goals the table represents — and this lists only the

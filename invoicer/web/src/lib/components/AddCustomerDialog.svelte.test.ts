@@ -1,5 +1,5 @@
-// The editor's inline Add customer (invoicer PLAN E13), mounted: it creates
-// through the customers API (4b's `POST /api/customers`), sending only what
+// The editor's inline Add customer, mounted: it creates
+// through the customers API (`POST /api/customers`), sending only what
 // was filled in, and hands back the saved customer's link.
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";

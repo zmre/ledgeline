@@ -1,4 +1,4 @@
-// File → New wizard (plan 39 Phase 6): the wizard's state and the four calls
+// File → New wizard: the wizard's state and the four calls
 // it makes. The pure rules live in `model.ts`; navigation is the page's job,
 // so every action here returns what happened rather than going anywhere.
 //

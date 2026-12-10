@@ -1,4 +1,4 @@
-<!-- Hours over time (plan 46 T-dash): stacked columns per day, week or month
+<!-- Hours over time: stacked columns per day, week or month
      (chosen from the period's length, switchable), split by top-level
      account, customer, person or billable, with an optional weekly-target
      line (a day's share of it, target ÷ 5, on working days at day grain).

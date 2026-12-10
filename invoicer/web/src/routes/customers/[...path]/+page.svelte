@@ -1,4 +1,4 @@
-<!-- One customer (invoicer PLAN 4b; Phase 4 feedback J1–J10).
+<!-- One customer.
 
      It opens read-only: the contact, how it is invoiced, contracts, what it
      owes, its open invoices and every invoice, and the notes that link it
@@ -21,7 +21,7 @@
      (`CustomerView`, with `OpenPos` in it), and the invoices beside it
      (`CustomerAccount`, sticky on a wide window).
 
-     Keyboard (PLAN 5k): `e` edits; `m` emails the default address, `p`
+     Keyboard: `e` edits; `m` emails the default address, `p`
      opens the portal, `n` starts an invoice for this customer (over the
      app's `n`), `y e` / `y p` / `y a` / `y s` copy the default email, phone,
      address or supplier ID, `j`/`k`/`o` walk the invoices; each is also a
@@ -29,8 +29,8 @@
      field too, once a list in it is closed), asking first when something is
      unsaved. Focus goes back to Edit after a save or Cancel.
 
-     `?do=edit` / `?do=email` (a swipe on the customer list's card, plan 51
-     phase 4) does what Edit or Email does once the customer is in, then
+     `?do=edit` / `?do=email` (a swipe on the customer list's card)
+     does what Edit or Email does once the customer is in, then
      leaves the URL. -->
 <script lang="ts">
     import {onMount, tick, untrack} from "svelte";
@@ -207,7 +207,7 @@
         }
     }
 
-    /** The view's open POs (S5): the whole list, written by key at once. */
+    /** The view's open POs: the whole list, written by key at once. */
     function savePos(pos: PoForm[]): Promise<boolean> {
         if (detail === null) return Promise.resolve(false);
         return save({open_pos: pos}, detail.hash);
@@ -401,7 +401,7 @@
     /** The note's folder, so links in its notes resolve as on its page. */
     const linkBase = $derived(detail === null ? "/" : pageUrl(detail.path).replace(/[^/]+\/$/, ""));
 
-    // The iOS app's menu (plan 51): the header's buttons, as they stand.
+    // The iOS app's menu: the header's buttons, as they stand.
     // Viewing: Edit, then what the card's actions (and their keys) do.
     // Editing: Save and Discard while something is unsaved, and Cancel.
     registerNativeActions(() => {

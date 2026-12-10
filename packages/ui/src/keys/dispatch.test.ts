@@ -190,7 +190,7 @@ describe("UNIT helpSections", () => {
     });
 });
 
-describe("UNIT always bindings (zoom, plan 39)", () => {
+describe("UNIT always bindings (zoom)", () => {
     it("still resolves an `always` binding from below a modal layer, and nothing else from there", () => {
         const layers = stack(
             {id: "global", priority: PRIORITY.page, bindings: [binding("?"), binding("mod+0", "zoom", {always: true})]},
@@ -219,7 +219,7 @@ describe("UNIT always bindings (zoom, plan 39)", () => {
     });
 });
 
-describe("UNIT scoped and field bindings (invoicer Phase 5k)", () => {
+describe("UNIT scoped and field bindings", () => {
     const inside = {id: "cell"};
     const outside = {id: "elsewhere"};
     const grid = {contains: (node: unknown) => node === inside};
@@ -262,7 +262,7 @@ describe("UNIT scoped and field bindings (invoicer Phase 5k)", () => {
     });
 });
 
-// Plan 46 (K, T9): a binding may spell itself differently on macOS. The
+// A binding may spell itself differently on macOS. The
 // keymap resolves that once, so the dispatcher, shadowing and the `?` sheet
 // only ever see the current platform's keys.
 describe("UNIT per-platform bindings (macKeys)", () => {

@@ -186,7 +186,7 @@ fn ends_component(from: &str, rest: &str) -> bool {
 }
 
 /// `text` with the credentials of any `scheme://user:pass@host` URL replaced
-/// by `<redacted>` (plan 43 §7: a SimpleFIN access URL carries its password
+/// by `<redacted>` (a SimpleFIN access URL carries its password
 /// in the userinfo). Bank sync never puts one in a message, so this is the
 /// belt to that braces, run over every diagnostics report before it leaves.
 pub(crate) fn scrub_credentials(text: &str) -> String {

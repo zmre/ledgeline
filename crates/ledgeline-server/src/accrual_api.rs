@@ -1,7 +1,7 @@
-//! Plan 45 Phase 2: the accrual routes. Routing, caching and transport only —
+//! The accrual routes. Routing, caching and transport only —
 //! every computation is `ledgeline_core::accrual`, and every write goes
 //! through [`ledgeline_core::accrual::ops`], the same calls an invoicing app
-//! makes (D-lib).
+//! makes.
 //!
 //! | Route | Does |
 //! |---|---|
@@ -17,7 +17,7 @@
 //! | `GET /api/settlements/for/{index}` | one transaction's settlement candidates |
 //! | `POST /api/settlements/link`, `/link-all` | [`ops::Loaded::link_settlement`] |
 //!
-//! With the gate off (D-gate) every GET answers `{"enabled": false}` and every
+//! With the gate off every GET answers `{"enabled": false}` and every
 //! write a `409`.
 //!
 //! # Writes
@@ -242,7 +242,7 @@ pub(crate) fn view(_state: &AppState, snapshot: &Snapshot) -> Arc<AccrualView> {
     snapshot.view.accrual(&snapshot.journal)
 }
 
-/// Plan 45's six Problems findings for `today`, when the helpers are on.
+/// The six accrual Problems findings for `today`, when the helpers are on.
 pub(crate) fn findings(
     accrual: &AccrualView,
     journal: &Journal,
@@ -293,13 +293,13 @@ pub(crate) fn recognition_key(state: &AppState, snapshot: &Snapshot) -> Option<P
         .map(|file| file.key.clone())
 }
 
-/// What projection discovery leaves out (D-guards): the recognition file.
+/// What projection discovery leaves out: the recognition file.
 pub(crate) fn excluded_from_projections(state: &AppState, snapshot: &Snapshot) -> Vec<PathBuf> {
     recognition_key(state, snapshot).into_iter().collect()
 }
 
 /// Today for an accrual request: the client's date may LOWER the server's
-/// local date, never raise it (D6).
+/// local date, never raise it.
 pub(crate) fn effective_today(client: Option<String>) -> Result<String, AppError> {
     let server = server_today();
     match parse_date("today", client, || server.clone())? {
@@ -669,7 +669,7 @@ fn action_code(action: RowAction) -> &'static str {
     }
 }
 
-/// A restatement preview (D4).
+/// A restatement preview.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireRestatement {
@@ -1005,7 +1005,7 @@ fn relative(location_root: &VaultPath, path: &VaultPath) -> String {
 }
 
 /// `GET /api/accrual?today&lookback` — the gate and the counts the toolbar
-/// badge and the editor read (Phase 2 table).
+/// badge and the editor read.
 pub(crate) async fn accrual(
     State(state): State<AppState>,
     Query(query): Query<AccrualQuery>,
@@ -1137,7 +1137,7 @@ struct NeedsBody<'a> {
 }
 
 /// `GET /api/recognition/needs?today&lookback` — the **Needs a schedule**
-/// tab (D6): the deferrals `/api/accrual` counts, one per posting, newest
+/// tab: the deferrals `/api/accrual` counts, one per posting, newest
 /// first. Each opens the editor's Accrual section on its transaction.
 pub(crate) async fn needs_route(
     State(state): State<AppState>,
@@ -1257,7 +1257,7 @@ fn totals(book: &RecognitionBook, entries: &[&DueEntry]) -> Vec<WireMoney> {
     sums.iter().map(|(c, q)| WireMoney::of(c, *q)).collect()
 }
 
-/// `GET /api/recognition/due?today` — the catch-up table (D6): months, then
+/// `GET /api/recognition/due?today` — the catch-up table: months, then
 /// customers/vendors, each entry with its postings; the month's ties; and
 /// the closed section.
 pub(crate) async fn due_route(
@@ -1373,7 +1373,7 @@ pub(crate) struct PostedBody {
     adjustments: Vec<String>,
 }
 
-/// `POST /api/recognition/post` — **Post through ‹date›** (D6): one
+/// `POST /api/recognition/post` — **Post through ‹date›**: one
 /// `add_transactions`, placed by date; what is already posted is dropped, so a
 /// repeat writes nothing. `409` on a stale generation.
 pub(crate) async fn post(
@@ -1680,8 +1680,8 @@ fn save_request(loaded: &Loaded, request: &SaveIn, today: &str) -> Result<SaveRe
 }
 
 /// `POST /api/recognition/preview` — what a save would write: the new
-/// schedules (periods and rule text) and the restatement of any existing one
-/// (D4's preview). Writes nothing.
+/// schedules (periods and rule text) and the restatement of any existing one.
+/// Writes nothing.
 pub(crate) async fn preview(
     State(state): State<AppState>,
     payload: Result<Json<SaveIn>, JsonRejection>,
@@ -1717,7 +1717,7 @@ fn state_free_etag() -> axum::http::HeaderValue {
     axum::http::HeaderValue::from_static("\"accrual-preview\"")
 }
 
-/// `POST /api/recognition/save` — the D-editor save: the source transaction,
+/// `POST /api/recognition/save` — the editor's save: the source transaction,
 /// then each schedule's rule group (new) or restatement (existing). Creates the
 /// recognition file when `createFile` says so. Journal first, rules last.
 pub(crate) async fn save(
@@ -1756,7 +1756,7 @@ pub(crate) struct FileBody {
     path: String,
 }
 
-/// `POST /api/recognition/file` — create the recognition file (D1): `409`
+/// `POST /api/recognition/file` — create the recognition file: `409`
 /// when something is already there.
 pub(crate) async fn create_file(State(state): State<AppState>) -> Result<Json<FileBody>, AppError> {
     let task_state = state.clone();
@@ -1789,7 +1789,7 @@ pub(crate) struct ClosedThroughBody {
 }
 
 /// `POST /api/books/closed-through` — **Close books through…**: set or clear
-/// `[books] closed-through` in `ledgeline.toml` (creating it, D-settings).
+/// `[books] closed-through` in `ledgeline.toml` (creating it).
 pub(crate) async fn closed_through(
     State(state): State<AppState>,
     payload: Result<Json<ClosedThroughIn>, JsonRejection>,
@@ -1824,7 +1824,7 @@ pub(crate) async fn closed_through(
 pub(crate) struct SettleQuery {
     today: Option<String>,
     lookback: Option<u32>,
-    /// Basis points of the invoice; default 300 (3%, Q3).
+    /// Basis points of the invoice; default 300 (3%).
     tolerance: Option<u32>,
     /// Days a payment may precede its invoice; default 4.
     lead: Option<u32>,
@@ -2091,7 +2091,7 @@ fn settlements_body(
 }
 
 /// `GET /api/settlements?today&lookback&tolerance` — invoice ↔ payment
-/// proposals (D-settle) and the invoices and payments with no partner.
+/// proposals and the invoices and payments with no partner.
 pub(crate) async fn settlements(
     State(state): State<AppState>,
     Query(query): Query<SettleQuery>,
@@ -2288,14 +2288,14 @@ pub(crate) async fn link_all(
 }
 
 // ===========================================================================
-// Auto-recognize (D6 "Auto-post", Q10)
+// Auto-recognize ("Auto-post")
 // ===========================================================================
 
 /// The `autoRecognize` loop's per-process state.
 #[derive(Debug, Default)]
 pub(crate) struct RecognizeAuto {
     /// `(snapshot generation, local day)` of the last run: nothing to do
-    /// again until either moves — an edit, an external refresh (Q10), a new
+    /// again until either moves — an edit, an external refresh, a new
     /// schedule, or midnight.
     last: std::sync::Mutex<Option<(String, String)>>,
     wake: tokio::sync::Notify,

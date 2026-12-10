@@ -1,6 +1,6 @@
 // Applies the saved appearance — theme and interface scale — to the page, and
 // keeps it applied as the prefs, the OS colour scheme or the zoom shortcuts
-// change it (plan 39).
+// change it.
 //
 // The prefs are the source of truth (Ledgeline: `settings.theme` and
 // `settings.uiScale`, kept in ui-prefs.toml / ledgeline.toml), handed in by the

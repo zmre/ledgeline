@@ -1,8 +1,8 @@
-<!-- The way to log one tracker (plan 57 §6, plan 58 C), shared by its
+<!-- The way to log one tracker, shared by its
      Metrics card and its detail page: a check's "Check off" button, or a
      value field whose `Enter` logs (`Escape` hands the keys back), and the
      tag chips for the next entry. Entries go to today; another day is the
-     quick logger's (U11). `active`: this is where `space`/`i` send the focus
+     quick logger's. `active`: this is where `space`/`i` send the focus
      when they ask for the value field. -->
 <script lang="ts">
     import {imeComposing} from "#lib/keys/ime.js";

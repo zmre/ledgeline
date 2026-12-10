@@ -103,7 +103,7 @@ billing_portal:
 "
     );
     // The portal's keys, in key order (or insertion order where serde_json
-    // keeps it: the app's build, PLAN 3a).
+    // keeps it: the app's build).
     let portal = &text[text.find("billing_portal:\n").expect("portal") + 16..];
     let mut lines: Vec<&str> = portal.lines().filter(|l| *l != "---").collect();
     lines.sort_unstable();
@@ -650,7 +650,7 @@ fn open_pos_add_rename_and_close() {
         "the renamed PO keeps its other keys"
     );
     // Closing the last ones removes the key; nothing else moves but the
-    // body's note of them (S5; `update` has no date to give).
+    // body's note of them (`update` has no date to give).
     let done = update(&mut index, &vault, &p, &done.hash, &pos(json!([]))).expect("saves");
     assert_eq!(done.changed, ["open_pos"]);
     let text = vault.read_to_string(&p).expect("reads");

@@ -1,4 +1,4 @@
-//! The watcher (plan 57 §4.2 "Live updates"): the folder, recursively, plus
+//! The watcher: the folder, recursively, plus
 //! the real folder of every journal or include that really lives outside it
 //! (`../` and absolute includes, and the target of a symlinked journal or
 //! include wherever the link sits), as the pre-flights at open found them
@@ -21,7 +21,7 @@
 //!
 //! Build output is not watched (`target/`, `node_modules/`, … as MBR's own
 //! watcher skips them), and a burst that never goes quiet is acted on after
-//! [`MAX_BURST`] anyway (plan 58 D1: in a repo with a build running, edits
+//! [`MAX_BURST`] anyway (in a repo with a build running, edits
 //! never reached the page). The editor's own writes don't wait for this at
 //! all: their routes call [`apply`] themselves.
 
@@ -196,7 +196,7 @@ mod tests {
         assert!(!ignored(root, Path::new("/elsewhere/.hidden/x.journal")));
     }
 
-    // Plan 58 D1: in a repo, build output never settles a burst.
+    // In a repo, build output never settles a burst.
     #[test]
     fn build_output_is_ignored_like_mbr_ignores_it() {
         let root = Path::new("/r");
@@ -208,7 +208,7 @@ mod tests {
         assert!(!ignored(root, Path::new("/elsewhere/target/x.journal")));
     }
 
-    // Plan 58 D1: a folder that keeps changing (a build, an editor's
+    // A folder that keeps changing (a build, an editor's
     // indexer) still has its bursts acted on.
     #[test]
     fn a_burst_that_never_goes_quiet_is_flushed() {

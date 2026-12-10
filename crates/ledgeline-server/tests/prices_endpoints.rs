@@ -15,7 +15,7 @@
 //! 3. **Creating `prices.journal` never overwrites anything**, same as budget's
 //!    equivalent file.
 //! 4. **The token guard covers all three routes**, two of which write to disk.
-//! 5. **The automatic updater (plan 41)** fetches only what the journal is
+//! 5. **The automatic updater** fetches only what the journal is
 //!    missing, inserts it in date order, never creates a prices file, and
 //!    backs off when rate-limited — driven one tick at a time through
 //!    `AppState::run_auto_prices_once` with a fixed clock.
@@ -69,7 +69,7 @@ enum FakeHistory {
 struct FakeFeed {
     quotes: HashMap<&'static str, FakeQuote>,
     history: HashMap<&'static str, FakeHistory>,
-    /// What each ticker's reply says it is (plan 48); none by default.
+    /// What each ticker's reply says it is; none by default.
     instruments: HashMap<&'static str, Instrument>,
     requests: Arc<AtomicUsize>,
 }
@@ -711,7 +711,7 @@ async fn every_prices_route_requires_the_token() {
 }
 
 // ---------------------------------------------------------------------------
-// Automatic updates (plan 41)
+// Automatic updates
 // ---------------------------------------------------------------------------
 
 /// Unix seconds for `date` at `hh:00` UTC.
@@ -914,7 +914,7 @@ async fn a_rate_limit_backs_auto_runs_off() {
 }
 
 // ---------------------------------------------------------------------------
-// Crypto (plan 48 WP1): ticker resolution and the collision guard
+// Crypto: ticker resolution and the collision guard
 // ---------------------------------------------------------------------------
 
 /// A bitcoin position, tagged or not, in a ledger whose base is `base`.
@@ -1100,7 +1100,7 @@ include prices.journal
     );
 }
 
-/// Plan 48 WP2: a stablecoin's price keeps its significant digits instead of
+/// A stablecoin's price keeps its significant digits instead of
 /// being rounded to the dollar's two decimals (`$1.00`).
 #[tokio::test]
 async fn a_stablecoins_price_keeps_its_significant_digits() {
@@ -1133,7 +1133,7 @@ commodity 1.00 USDT  ; type: crypto
     );
 }
 
-/// Plan 48 WP3: on a Sunday a coin gets Saturday's close while a stock in
+/// On a Sunday a coin gets Saturday's close while a stock in
 /// the same run still targets Friday's, which it already has.
 #[tokio::test]
 async fn an_auto_run_on_a_sunday_records_a_coins_saturday_close() {

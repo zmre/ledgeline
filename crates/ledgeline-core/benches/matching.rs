@@ -1,4 +1,4 @@
-//! Criterion coverage of transfer matching (plan 35) on the plan-26 corpus,
+//! Criterion coverage of transfer matching on the corpus,
 //! with its transfers routed through a clearing account.
 //!
 //! The corpus writes each transfer as one transaction (`to $X` / `from`). Here
@@ -13,7 +13,7 @@
 //! - **bill pay**: unlinked, with every fourth transfer's incoming half
 //!   arriving as two postings (two thirds and the rest), so a quarter of the
 //!   transfers are many-to-one — the suggested-combination search
-//!   (Amendment A4) at work, as on a bill-pay journal.
+//!   at work, as on a bill-pay journal.
 //!
 //! | Bench | What it is | Paid |
 //! |---|---|---|
@@ -22,7 +22,7 @@
 //! | `matching/count_all` | `older`: the no-lookback count `GET /api/matches` adds | per request with a lookback |
 //! | `matching/billpay_propose_all`, `…_365` | as above, with combinations to find | per request |
 //! | `matching/billpay_partners_for` | `GET /api/matches/for/{index}` on a split debit | per request |
-//! | `matching/in_transit` | the D10 Problems finding | per generation and date |
+//! | `matching/in_transit` | the Problems finding | per generation and date |
 //! | `matching/clearing_accounts` | the accounts tagged `clearing:` | inside each of the above |
 //! | `matching/links` | every `match` id, valid and broken | inside `transfers_of` |
 //! | `rows/transfers_of` | [`Transfers::of`] | once per generation (prewarmed) |

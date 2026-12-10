@@ -1,8 +1,8 @@
-// E2E for the holdings tab (WP-10) against the REAL stack: hledger-web serving
+// E2E for the holdings tab against the REAL stack: hledger-web serving
 // fixtures/sample.journal on :5099 (playwright.config.ts webServer) with the
 // built SPA in front. Same pinned clock + localStorage seeding as smoke.e2e.ts.
 //
-// Fixture facts, verified against hledger 1.52 CLI (see plans/09 + 10):
+// Fixture facts, verified against hledger 1.52 CLI:
 //   - AAPL (name: Apple Inc.): 19.5 sh, basis $4,346.10, P 2026-06-30 $270.25 → $5,269.88
 //     (at asOf 2025-01-01: 10 sh — the 5-sh and 4.5-sh buys are 2025-05-20/2026-03-10 —
 //     priced by P 2024-09-30 $228.00)
@@ -169,7 +169,7 @@ test("holdings: the period drives the chart's window and survives the URL", asyn
 });
 
 /**
- * Plan 47 A1: Value / Performance, and Compare being Performance-only.
+ * Value / Performance, and Compare being Performance-only.
  * Nothing is ticked, so no benchmark (and no Yahoo request) is involved.
  */
 test("holdings: the chart switches between Value and Performance, and Compare opens on Performance", async ({page}) => {

@@ -1,4 +1,4 @@
-// A customer's open POs in the view (PLAN 5b, S5–S6), mounted: what each has
+// A customer's open POs in the view, mounted: what each has
 // left, and Add, Edit and Close each saving the whole list at once.
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";

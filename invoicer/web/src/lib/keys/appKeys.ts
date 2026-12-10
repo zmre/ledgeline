@@ -1,4 +1,4 @@
-// The invoicer's app-wide layer (PLAN 5k, Y3): help, search, New invoice (`n`),
+// The invoicer's app-wide layer: help, search, New invoice (`n`),
 // New deposit invoice (`d`; Shift+N opens the whole New menu) and
 // the `g` go-to chords, one per sidebar section. Registered once by the root
 // layout. Plain `.ts`: it reads runes-backed state (`page`, `pageSearch`)
@@ -11,13 +11,13 @@
 // accounts) and `g u` (To bill); the zoom keys are Ledgeline's
 // (`#ui/keys/zoomBindings.ts`).
 //
-// Escape leaves a field (Y5): single-letter keys are off while typing, so
+// Escape leaves a field: single-letter keys are off while typing, so
 // without a way out of a field a keyboard user would have to Tab to a
 // button before Shift+S could send. It is the lowest layer's, so anything
 // that means something by Escape claims it first: an open list in a
 // combobox, the search box (clear, then leave), a dialog (cancel), the
 // customer form (Cancel). In the template's code, CodeMirror keeps focus:
-// there Escape is the first half of Escape-then-Tab (D-decisions).
+// there Escape is the first half of Escape-then-Tab.
 
 import {goto} from "$app/navigation";
 import {resolve} from "$app/paths";
@@ -81,7 +81,7 @@ export function appLayer(): Layer {
             {keys: "g s", label: "Go to Snippets", group: "Go to", run: to("/snippets")},
             {keys: "g t", label: "Go to Templates", group: "Go to", run: to("/templates")},
             {keys: "g ,", label: "Go to Settings", group: "Go to", run: to("/settings")},
-            // Time (plan 46 K). `g t` is Templates', so Track is `g r` (r for recording).
+            // Time. `g t` is Templates', so Track is `g r` (r for recording).
             {keys: "g u", label: "Go to To bill", group: "Go to", run: to("/to-bill")},
             {keys: "g w", label: "Go to Time", group: "Go to", run: to("/time")},
             {keys: "g e", label: "Go to time entries", group: "Go to", run: to("/time/entries")},

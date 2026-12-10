@@ -1,4 +1,4 @@
-// PDF export (plan 57 §4.2). MBR's export webview sets `window.__MBR_EXPORT__`
+// PDF export. MBR's export webview sets `window.__MBR_EXPORT__`
 // before any page script, and its deferred `mbr-export-ready` script prints
 // once the DOM is ready and mermaid, math and images have settled. MBR 0.9.0
 // has no hook for a host to add its own wait, and wry's `window.ipc` is

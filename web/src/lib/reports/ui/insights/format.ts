@@ -79,7 +79,7 @@ export function monthlyAverage(total: Dec | undefined, months: number): Dec {
     return {m: per, p: total.p + 2};
 }
 
-// --- Startup metrics (plans/37) ---------------------------------------------
+// --- Startup metrics ---------------------------------------------
 
 /** One decimal, grouped: `1,234.5`. */
 function oneDecimal(n: number): string {

@@ -1,4 +1,4 @@
-//! A scenario file's text, cut into PIECES in file order (plan 31 C4, C7).
+//! A scenario file's text, cut into PIECES in file order.
 //!
 //! Pure: this module reads lines and nothing else. It does not parse a rule,
 //! and it does not know what a scenario is. [`super::serialize`] joins its
@@ -13,7 +13,7 @@
 //! |---|---|
 //! | `~` block | a column-1 `~` line and the indented, non-blank lines after it |
 //! | `=` block | the same, from a column-1 `=` line |
-//! | disabled block | a commented-out `~` or `=` block the caller confirmed (C7) |
+//! | disabled block | a commented-out `~` or `=` block the caller confirmed |
 //! | note / section | a run of column-1 comment lines; a section has a divider |
 //! | block comment | `comment` through `end comment`, or to EOF |
 //! | fixed | any other column-1 line, its indented lines, and the lines like it that follow |
@@ -67,7 +67,7 @@ impl RawKind {
     }
 }
 
-/// What a commented-out candidate parsed as, alone (C7).
+/// What a commented-out candidate parsed as, alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Confirmed {
     /// Exactly one `~` rule.
@@ -171,12 +171,12 @@ fn classify(content: &str) -> Class {
     }
 }
 
-/// Whether a comment line is a DIVIDER (C4.4): with its whitespace removed,
+/// Whether a comment line is a DIVIDER: with its whitespace removed,
 /// three or more characters, every one of them `- = _ ~ * # ;`.
 ///
 /// `;;;;;;;;` and `; ---------` are dividers. A lone `;` or `;;` is not: it is
 /// how a multi-paragraph note spaces itself, and reading it as a divider would
-/// detach an attached comment from its rule (plan 31 amendment, C1 #2).
+/// detach an attached comment from its rule.
 pub(crate) fn is_divider(content: &str) -> bool {
     let marks: Vec<char> = content.chars().filter(|c| !c.is_whitespace()).collect();
     marks.len() >= 3 && marks.iter().all(|c| "-=_~*#;".contains(*c))
@@ -191,7 +191,7 @@ struct Unit {
 
 /// Cut `text` after `header_end` into pieces.
 ///
-/// `confirm` is handed each commented-out CANDIDATE's stripped text (C7: the
+/// `confirm` is handed each commented-out CANDIDATE's stripped text (the
 /// comment prefix removed from every line, `\n` line ends) and answers what it
 /// parses as alone, or `None` for prose. Candidates are offered in file order.
 pub(crate) fn scan(
@@ -278,7 +278,7 @@ pub(crate) fn scan(
         }
     }
 
-    // Attachment (C4.5): a prose run with no divider, directly above a block
+    // Attachment: a prose run with no divider, directly above a block
     // that takes one, becomes part of that block's piece.
     let bytes = |range: &Range<usize>| -> Range<usize> {
         let start = lines.get(range.start).map_or(text.len(), |line| line.start);
@@ -378,7 +378,7 @@ fn prefix_of(content: &str) -> Option<&str> {
 }
 
 /// The disabled-entry CANDIDATE starting at line `at` of a comment run ending
-/// at `end` (C7): its prefix, the line after its last, and its stripped text.
+/// at `end`: its prefix, the line after its last, and its stripped text.
 ///
 /// A candidate starts at a line whose stripped text begins with `~` or `=`.
 /// Its body is the following lines that carry the same prefix and whose

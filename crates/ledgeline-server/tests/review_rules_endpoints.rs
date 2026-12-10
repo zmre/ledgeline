@@ -1,4 +1,4 @@
-//! "Remember as a rule" from the Journal view over HTTP (plan 32 D27):
+//! "Remember as a rule" from the Journal view over HTTP:
 //! `GET /api/review/rules-for/{index}` and `POST /api/review/rule-preview`.
 //!
 //! Every test runs over a fresh copy of `fixtures/review-rules/` (markers
@@ -266,7 +266,7 @@ async fn the_csv_basis_previews_the_rule_against_the_newest_statement() {
         (json!(1), json!(1))
     );
 
-    // A pattern that meets no row (the D27 caveat: a renamed description is
+    // A pattern that meets no row (the caveat: a renamed description is
     // not the bank's text) is matched: 0 on the CSV basis.
     let (_, none) = preview(
         &tree,

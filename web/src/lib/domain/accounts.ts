@@ -1,4 +1,4 @@
-// Account tree + name utilities (WP-02). Pure TS: no Svelte/DOM imports.
+// Account tree + name utilities. Pure TS: no Svelte/DOM imports.
 
 export interface AccountNode {
     name: string;
@@ -196,7 +196,7 @@ function* depthLadder(maxAncestors: number): Generator<AccountDepth> {
 
 /**
  * The ONE abbreviation depth for a group of accounts shown together (a
- * transaction's posting lines, plan 52 D4): the widest at which every name
+ * transaction's posting lines): the widest at which every name
  * fits `room`, which is the depth its longest name needs. Applying it to all
  * of them means one account never shows two ways in one transaction, and
  * `revenue:consulting` sits over `revenue:consulting:delivery` rather than

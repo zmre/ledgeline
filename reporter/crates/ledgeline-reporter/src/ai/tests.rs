@@ -1,4 +1,4 @@
-//! The assistant in Reporter (plan 57 §8), end to end through the router
+//! The assistant in Reporter, end to end through the router
 //! over a scratch copy of the `books` fixture, with a scripted model: the
 //! tools behind the scripted calls are the real ones, under the real tier
 //! checks; proposals are staged, approved, restaged and undone on disk.

@@ -1,4 +1,4 @@
-<!-- The Budgeted cell of a table row backed by SEVERAL goals (plan 41 WP-B).
+<!-- The Budgeted cell of a table row backed by SEVERAL goals.
 
      A row's figure is the sum of every goal behind it — a monthly and a yearly
      goal on one account, or a goal on the account plus one on a subaccount that

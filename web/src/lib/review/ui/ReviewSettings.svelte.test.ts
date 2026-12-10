@@ -1,5 +1,5 @@
 // ReviewSettings is the home of both the review and the Find Matches
-// settings (plan 35 D8): the journal's ▾ shows both groups, each overlay's
+// settings: the journal's ▾ shows both groups, each overlay's
 // menu only its own, and a number typed out of range is clamped by the store.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";

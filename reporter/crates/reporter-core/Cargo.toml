@@ -9,8 +9,8 @@ license.workspace = true
 repository.workspace = true
 keywords = ["hledger", "reports", "accounting", "markdown", "finance"]
 categories = ["finance"]
-# MERGE SEAM (packaging): on crates.io from the first Reporter release
-# (plan 57 phase 9), with `ledgeline-reporter`, which depends on it. An
+# MERGE SEAM (packaging): on crates.io from the first Reporter release,
+# with `ledgeline-reporter`, which depends on it. An
 # explicit allowlist: `gallery/` holds the reports `edit::create`
 # `include_str!`s, and `tests/` stays out because its suites read fixtures
 # that a crates.io copy has no use for (as the invoicer's crates do).
@@ -42,7 +42,7 @@ pluralizer = "0.6"
 # way Ledgeline edits the file: comments and other keys kept byte for byte.
 # The version ledgeline-core already builds.
 toml_edit = "0.25"
-# The block source is split shell-style (plan 57 §2). Already in Cargo.lock.
+# The block source is split shell-style. Already in Cargo.lock.
 shlex = "2"
 # Sections and fences are found with the CommonMark parser MBR renders with,
 # so a report splits here exactly as it does on screen. Default features off:
@@ -66,7 +66,7 @@ serde_json = { workspace = true }
 # invoicer already build it with.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
 
-# Template blocks (plan 57 §11): `blocks/*.html` are Tera templates, the
+# Template blocks: `blocks/*.html` are Tera templates, the
 # engine MBR renders pages with (tera 2, already in Cargo.lock through
 # mbr-core and so already in Invoicer's iOS build). No `glob_fs`: Tera never
 # touches the filesystem; Reporter hands it one template's text.

@@ -1,10 +1,10 @@
-//! The main journal's `=` auto-posting rules (plan 30 Phase 5).
+//! The main journal's `=` auto-posting rules.
 //!
 //! # Whether they apply
 //!
 //! hledger applies `=` rules only under `--auto`, and Ledgeline's one switch
-//! for that is the `hledger.conf` in force: `--auto` in its general section
-//! (plan 30 Decision 7). There is no Ledgeline preference beside it, so the
+//! for that is the `hledger.conf` in force: `--auto` in its general section.
+//! There is no Ledgeline preference beside it, so the
 //! terminal and the app can never disagree. [`auto_setting`] is the ONE place
 //! that reads it — [`crate::Snapshot`] calls it whenever a snapshot is built,
 //! so any republish (an edit, a reload, a config write) picks up a change and,
@@ -35,7 +35,7 @@
 //! what a generated posting's `generated.rule` names — and stays valid for
 //! one snapshot.
 //!
-//! For the editor (plan 30 amendment 22) each rule also carries `journalId`
+//! For the editor each rule also carries `journalId`
 //! (its file's handle, or `null` when that file cannot be written), `block`
 //! (its position among that file's own rules), `revision` (the file's
 //! fingerprint) and `form` (the rule as `auto_form` edits it, or `null` when

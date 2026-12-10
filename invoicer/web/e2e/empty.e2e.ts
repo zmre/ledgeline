@@ -1,4 +1,4 @@
-// Empty books end to end (Phase 4 feedback H20–H22): with no invoices,
+// Empty books end to end: with no invoices,
 // customers, catalog, snippets or templates, the lists show the one shared empty
 // state (a titled card, one sentence, a primary button; no terminal
 // instructions), each button starts the right thing, and the sidebar's New
@@ -14,7 +14,7 @@
 // Serial: the catalog's button writes the catalog note, so it comes after
 // the checks that need it absent.
 //
-// Written with H22 and NOT run by the agent that wrote it (agents never run
+// NOT run by the agent that wrote it (agents never run
 // Playwright); the lead runs it.
 
 import {expect, test, type Page} from "@playwright/test";
@@ -79,7 +79,7 @@ test.describe("empty books (:5198)", () => {
         await openLibrary(page);
         await expect(page.getByTestId("sidebar-catalog-count")).toHaveText("0 items");
         await expect(page.getByTestId("sidebar-snippets-count")).toHaveText("0 snippets");
-        // Templates counts the starters the page lists (4d).
+        // Templates counts the starters the page lists.
         await expect(page.getByTestId("sidebar-templates-count")).toHaveText("4 templates");
 
         await section(page, "Customers");
@@ -97,7 +97,7 @@ test.describe("empty books (:5198)", () => {
         await expectEmpty(page, "snippets-empty", "No snippets yet", "New snippet");
         await expect(page.getByTestId("new-snippet")).toHaveCount(0);
 
-        // Templates (4d): the empty state, and the starters still listed under it.
+        // Templates: the empty state, and the starters still listed under it.
         await section(page, "Templates");
         await expect(page).toHaveURL(/\/app\/templates$/);
         await expectEmpty(page, "templates-empty", "No templates of your own yet", "New template");
@@ -216,7 +216,7 @@ test.describe("empty books (:5198)", () => {
         await page.goto("/app/");
         await expect(page).toHaveURL(/\/app\/$/);
         await expect(page.getByTestId("sidebar").getByRole("link", {name: "Home", exact: true})).toHaveAttribute("aria-current", "page");
-        // No button of its own (R13): the text points at the sidebar's New, the one way to start.
+        // No button of its own: the text points at the sidebar's New, the one way to start.
         const card = page.getByTestId("dashboard-empty");
         await expect(card.getByRole("heading", {name: "No invoices yet", exact: true})).toBeVisible();
         await expect(card).toContainText("New at the top of the sidebar");

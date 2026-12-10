@@ -1,5 +1,5 @@
-//! `just ai-eval`: score a real model on the assistant's fixed tasks (plan 49
-//! §10). Not in CI: it needs a model.
+//! `just ai-eval`: score a real model on the assistant's fixed tasks.
+//! Not in CI: it needs a model.
 //!
 //! The tasks are data (`fixtures/ai-eval/tasks/*.toml`, format in
 //! [`task`]), run against invented books (`fixtures/ai-eval/books/`, each run

@@ -1,4 +1,4 @@
-// The scenario list, mounted over the REAL store (plan 31 C3).
+// The scenario list, mounted over the REAL store.
 //
 // What only a mount can answer: what the list was HANDED (every piece of the
 // file, in order, each reading like its text), and what an action does to the
@@ -90,7 +90,7 @@ describe("COMPONENT ScenarioList — a seeded scenario", () => {
         expect(salary.textContent).toContain("unbudgeted — average over");
     });
 
-    it("draws a negative amount in the neutral text colour, never as an error (amendment C3-29)", () => {
+    it("draws a negative amount in the neutral text colour, never as an error", () => {
         scenarioStore.adopt(TYPES);
         mount({declared: TYPES_DECLARED});
         const amounts = (key: string): HTMLElement[] => within(card(key)).getAllByTestId("entry-amount");
@@ -111,7 +111,7 @@ describe("COMPONENT ScenarioList — a seeded scenario", () => {
     });
 });
 
-describe("COMPONENT ScenarioList — the file, in file order (plan 31 C1)", () => {
+describe("COMPONENT ScenarioList — the file, in file order", () => {
     it("lists every piece where the file has it, each as its own kind", () => {
         mount();
         expect(cards().map((element) => [element.dataset.kind, element.dataset.key])).toEqual([
@@ -304,7 +304,7 @@ describe("COMPONENT ScenarioList — empty states", () => {
     });
 });
 
-describe("COMPONENT ScenarioList — filter chips (plan 31 C12)", () => {
+describe("COMPONENT ScenarioList — filter chips", () => {
     it("count each kind, and a chip shows only its kind with section headings kept", async () => {
         mount({declared: TYPES_DECLARED});
         expect(screen.getByTestId("projection-filter-all").textContent).toMatch(/All\s*11/);
@@ -387,7 +387,7 @@ describe("COMPONENT ScenarioList — turn off, delete, move", () => {
     });
 });
 
-describe("COMPONENT ScenarioList — the keyboard (plan 31 C13)", () => {
+describe("COMPONENT ScenarioList — the keyboard", () => {
     it("j/k move the cursor, G and g g jump to the ends, Escape clears", async () => {
         mount({declared: TYPES_DECLARED});
         await press("j");
@@ -476,7 +476,7 @@ describe("COMPONENT ScenarioList — the keyboard (plan 31 C13)", () => {
     });
 });
 
-describe("COMPONENT ScenarioList — Duplicate and Duplicate as alternative (plan 31 C11)", () => {
+describe("COMPONENT ScenarioList — Duplicate and Duplicate as alternative", () => {
     it("Duplicate opens a draft with a placeholder below; Done inserts it there in ONE edit", async () => {
         mount({declared: TYPES_DECLARED});
         const touch = vi.spyOn(scenarioStore, "touch");

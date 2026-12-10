@@ -1,4 +1,4 @@
-// Read-back verification for the xlsx builder (WP-07 DoD): build a workbook,
+// Read-back verification for the xlsx builder: build a workbook,
 // serialize it, re-load it with exceljs, and assert title row, headers, cell
 // values, and number formats survive the round trip.
 
@@ -258,7 +258,7 @@ describe("UNIT export/xlsx", () => {
         expect(ws.getCell("B6").value).toBe(0);
     });
 
-    // plans/12: the balance sheet is valued into ONE commodity, so its Amount
+    // The balance sheet is valued into ONE commodity, so its Amount
     // column is finally real numbers with a number format instead of the
     // comma-joined text fallback. What could not be valued goes in its own
     // column rather than disappearing.
@@ -276,7 +276,7 @@ describe("UNIT export/xlsx", () => {
             expect(column(ws, 5, 9)).toEqual([
                 "Assets",
                 "Cash and cash equivalents",
-                // The engine's outline labels (plan 50), exactly as on screen.
+                // The engine's outline labels, exactly as on screen.
                 "Checking",
                 "Savings",
                 "Eur",
@@ -291,7 +291,7 @@ describe("UNIT export/xlsx", () => {
             expect(ws.getCell("A5").font.bold).toBe(true);
             expect(ws.getCell("A6").font.bold).toBe(true); // group row
             expect(ws.getCell("A8").alignment?.indent).toBe(2); // account row, indented under its group
-            expect(ws.getCell("A8").note).toBe("assets:bank:savings"); // D6: the full path behind the label
+            expect(ws.getCell("A8").note).toBe("assets:bank:savings"); // the full path behind the label
             expect(ws.getCell("A12").border?.top?.style).toBe("thin"); // the subtotal rule
         });
 
@@ -504,7 +504,7 @@ describe("UNIT export/xlsx", () => {
             expect(ws.getCell("B33").value).toBeNull();
         });
 
-        it("writes an outline heading with no figure and its path as a note (plan 50 D4, D6)", async () => {
+        it("writes an outline heading with no figure and its path as a note", async () => {
             // The cash group as two banks: `Bank A` and `Bank B` each head
             // their checking and savings.
             const raw = JSON.parse(JSON.stringify(GROUPED_BALANCE_SHEET)) as {sections: {groups: {rows: unknown[]}[]}[]};
@@ -528,7 +528,7 @@ describe("UNIT export/xlsx", () => {
         });
     });
 
-    // The Reports tab's multi-period sheet (plan 28 follow-ups): the same
+    // The Reports tab's multi-period sheet: the same
     // template with one figure column per period end, from the engine's own
     // golden, so the column count and order are the wire's.
     describe("multi-period balance-sheet workbook", () => {
@@ -563,7 +563,7 @@ describe("UNIT export/xlsx", () => {
         });
     });
 
-    // plans/13: the income statement is valued into ONE commodity and compares
+    // The income statement is valued into ONE commodity and compares
     // against a prior window, so its money columns are real numbers with a number
     // format and its percentage column is a real percent — not pre-rendered text.
     describe("grouped income-statement workbook", () => {
@@ -592,7 +592,7 @@ describe("UNIT export/xlsx", () => {
                 // Groups sort by name, so Dividends precedes Salary — the
                 // engine's order, not `hledger is`'s. See the fixture's note.
                 "Dividends",
-                // The group's one account, by its outline label (plan 50).
+                // The group's one account, by its outline label.
                 "Dividends",
                 "Salary",
                 "Salary",
@@ -607,7 +607,7 @@ describe("UNIT export/xlsx", () => {
             expect(ws.getCell("A6").font.bold).toBe(true); // group row
             expect(ws.getCell("A7").alignment?.indent).toBe(2); // account row, indented under its group
             // The full account path rides on every outline label as a cell note:
-            // the workbook's version of the screen's hover (plan 50 D6).
+            // the workbook's version of the screen's hover.
             expect(ws.getCell("A7").note).toBe("income:dividends");
             expect(ws.getCell("A6").note).toBeUndefined(); // the group row is not an account
             expect(ws.getCell("A10").border?.top?.style).toBe("thin"); // the subtotal rule
@@ -671,7 +671,7 @@ describe("UNIT export/xlsx", () => {
             expect(ws.getCell(at, 2).value).toBe(656.4);
         });
 
-        it("adds an italic Budget column after Amount, a ruled Total row and the D14 footnote (plan 50)", async () => {
+        it("adds an italic Budget column after Amount, a ruled Total row and the footnote", async () => {
             const ws = await readBack(await build(decodeIncomeStatementReport(BUDGETED_INCOME_STATEMENT)), "Income Statement");
             expect([1, 2, 3, 4].map((col) => ws.getCell(4, col).value)).toEqual(["Account", "Amount ($)", "Budget ($)", "Other commodities"]);
             expect(ws.getCell(4, 3).font?.italic).toBe(true);
@@ -891,7 +891,7 @@ describe("UNIT export/xlsx", () => {
         });
     });
 
-    // plans/24: interval mode exports the screen's columns — one per bucket,
+    // Interval mode exports the screen's columns — one per bucket,
     // then their Total — with no prior and no percentage.
     describe("interval-mode income-statement workbook", () => {
         const monthly = decodeIncomeStatementReport(JSON.parse(readFileSync("../fixtures/native/v1/incomestatement-grouped-monthly.json", "utf8")));
@@ -1168,7 +1168,7 @@ describe("UNIT export/xlsx", () => {
     });
 });
 
-// plans/27: the statement of cash flows, from the same display model as the
+// The statement of cash flows, from the same display model as the
 // screen, with every line opened since a workbook has nothing to click.
 describe("statement of cash flows workbook", () => {
     const title = "Statement of Cash Flows";
@@ -1247,7 +1247,7 @@ describe("statement of cash flows workbook", () => {
     });
 });
 
-describe("UNIT export/xlsx — buildSaasWorkbook (plans/37)", () => {
+describe("UNIT export/xlsx — buildSaasWorkbook", () => {
     const meta = {title: "Startup metrics", params: "2024-07-01 to 2026-06-30"};
     const column = (ws: Worksheet, from: number, count: number) => Array.from({length: count}, (_, i) => ws.getCell(from + i, 1).value);
 
@@ -1324,7 +1324,7 @@ describe("UNIT export/xlsx — buildSaasWorkbook (plans/37)", () => {
         expect(column(withUsage, 5, 25)).toContain("Usage");
     });
 
-    it("Metrics: marks open months (A2) apart from merely partial ones", async () => {
+    it("Metrics: marks open months apart from merely partial ones", async () => {
         const report = startupReport();
         const months = [report.months[0], {...report.months[1], partial: true}, {...report.months[2], partial: true, open: true}];
         const ws = sheet(await loaded(startupReport({months})), SAAS_SHEETS.metrics);
@@ -1334,7 +1334,7 @@ describe("UNIT export/xlsx — buildSaasWorkbook (plans/37)", () => {
         expect(String(defs.getCell(rowOf(defs, "Burn multiple"), 2).value)).toContain("adjusted for prepayments");
     });
 
-    it("Metrics: an adjusted-burn row when the months carry it, none when they don't (Amendment A1.1)", async () => {
+    it("Metrics: an adjusted-burn row when the months carry it, none when they don't", async () => {
         const ws = sheet(await loaded(startupReport()), SAAS_SHEETS.metrics);
         expect(ws.getCell(rowOf(ws, "Net burn, adjusted for prepayments"), 4).value).toBe(3720);
         const months = startupReport().months.map((m) => ({...m, netBurnAdjusted: null}));
@@ -1342,7 +1342,7 @@ describe("UNIT export/xlsx — buildSaasWorkbook (plans/37)", () => {
         expect(column(bare, 5, 25)).not.toContain("Net burn, adjusted for prepayments");
     });
 
-    it("Periods and Definitions: customers from billings when a half has them (Amendment A1.2)", async () => {
+    it("Periods and Definitions: customers from billings when a half has them", async () => {
         const book = await loaded(billingReport());
         const ws = sheet(book, SAAS_SHEETS.periods);
         expect(ws.getCell(rowOf(ws, "Customers (from billings)"), 2).value).toBe(12);

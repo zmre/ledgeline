@@ -1,4 +1,4 @@
-<!-- Account-depth slider (WP-05): daisyUI range with tick labels, 1..max. -->
+<!-- Account-depth slider: daisyUI range with tick labels, 1..max. -->
 <script lang="ts">
     let {depth = $bindable(), max}: {depth: number; max: number} = $props();
 

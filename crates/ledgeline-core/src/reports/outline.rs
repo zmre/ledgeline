@@ -1,4 +1,4 @@
-//! Readable account outlines for statement lines (plan 50 D1–D5).
+//! Readable account outlines for statement lines.
 //!
 //! A statement line (an income-statement group, a cash-flow line, a balance
 //! sheet group) holds a set of MEMBER accounts. Printed as raw paths they
@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::account_groups::{declared_groups, humanized_segment};
 use crate::model::Journal;
 
-/// The account tag whose value is a row label (plan 50 D2).
+/// The account tag whose value is a row label.
 pub const NAME_TAG: &str = "name";
 
 /// Every account's OWN declared `name:` (never inherited), for [`outline`]'s
@@ -49,8 +49,8 @@ pub enum OutlineKind {
     /// A heading account's own postings, listed as its first child.
     Other,
     /// `Total <heading>`, closing a heading's children. The outline builder
-    /// never emits it: the P&L adds one only for a budgeted heading (plan 50
-    /// D4 exception), so every statement's rows share this one vocabulary.
+    /// never emits it: the P&L adds one only for a budgeted heading, so every
+    /// statement's rows share this one vocabulary.
     Total,
 }
 
@@ -77,7 +77,7 @@ pub(super) fn clip(account: &str, depth: usize) -> &str {
     }
 }
 
-/// The D2 label of `account`: its OWN `name:` tag (never an ancestor's), else
+/// The label of `account`: its OWN `name:` tag (never an ancestor's), else
 /// its last segment, title-cased only when it looks code-like. For a line's
 /// own heading, labelled the same way as the rows beneath it.
 #[must_use]
@@ -257,7 +257,7 @@ fn branches<'a>(prefix: &str, accounts: &[&'a str]) -> Vec<(String, Vec<&'a str>
         )
 }
 
-/// D3: siblings whose labels collide are prefixed with their parent's label.
+/// Siblings whose labels collide are prefixed with their parent's label.
 fn relabel(ctx: &Ctx<'_>, trees: Vec<Tree>) -> Vec<Tree> {
     let counts = trees
         .iter()

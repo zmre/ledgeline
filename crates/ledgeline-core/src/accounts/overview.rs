@@ -1,7 +1,7 @@
 //! What the accounts editor shows about each account before it is opened: its
 //! effective type and where that comes from, how much it is used, one figure
 //! with a 12-month sparkline, and the evidence the editor's suggestions and
-//! tracker inference read (plan 57 §6, §6.1).
+//! tracker inference read.
 //!
 //! Pure: one pass over the journal's postings, nothing read from disk. "Today"
 //! is the caller's, so the client's calendar decides "this year" and "this

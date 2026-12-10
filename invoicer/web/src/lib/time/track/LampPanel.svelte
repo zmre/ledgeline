@@ -1,4 +1,4 @@
-<!-- The lamp's tracker (plan 46 T-light): a compact panel the lamp opens
+<!-- The lamp's tracker: a compact panel the lamp opens
      (click, or `T` from any screen), so a slot can be started, switched,
      moved or noted without leaving the page. TimeLamp owns it: anchored to
      the lamp, Escape or a click outside closes it, and focus goes back to

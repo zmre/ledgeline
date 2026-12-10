@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Find Matches on an import's result screen (plan 35 D9 "Import"). When
+    // Find Matches on an import's result screen. When
     // the import's new transactions have a proposed partner, it offers the
     // same overlay the journal opens, scoped to the pairs with a new half
     // (`since`). A QuickBooks import inserts by date, possibly into several

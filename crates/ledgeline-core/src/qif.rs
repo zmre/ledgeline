@@ -1,6 +1,6 @@
 //! A hand-written reader for QIF (Quicken Interchange Format) and QMTF
 //! (Quicken for Mac's QIF variant), as Banktivity, Quicken, Moneydance and
-//! GnuCash write them (plan 39 Phase 2; see `plans/39-onboarding-offboarding.md`).
+//! GnuCash write them.
 //!
 //! This module only reads the file into its own records. Turning those into
 //! balanced transactions (transfers, splits, opening balances, ids) is

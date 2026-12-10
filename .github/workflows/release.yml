@@ -122,7 +122,7 @@ jobs:
             dmgPrefix: LedgelineInvoicer
             arch: arm64
             nixSystem: aarch64-darwin
-          # MERGE SEAM (packaging): plan 57 phase 9. Bundles hledger, as
+          # MERGE SEAM (packaging): Ledgeline Reporter. Bundles hledger, as
           # Ledgeline's does, so it signs nested code the same way.
           - app: reporter
             appName: Ledgeline Reporter
@@ -360,7 +360,7 @@ jobs:
           # the outer one. The same Developer ID identity signs both apps: it
           # is the team's, not tied to a bundle id. Ledgeline's nested code is
           # the bundled hledger and the dylibs it loads from Contents/Frameworks
-          # (plan 55 WP7: our own hledger 2 build vendors gmp, ncursesw, zlib
+          # (our own hledger 2 build vendors gmp, ncursesw, zlib
           # and libffi plus its trampolines). Dylibs before the binary that
           # links them. With the hardened runtime, library validation then
           # requires each of them to carry this same team's signature, which
@@ -887,6 +887,52 @@ jobs:
             --title "Ledgeline $VERSION" \
             --notes-file release-notes.md \
             dist/*.dmg dist/*.msi dist/*.zip dist/SHA256SUMS.txt
+
+  # The `stable` tag: a moving ref to the newest release, so Nix users can
+  # track releases instead of main with `github:zmre/ledgeline/stable`.
+  #
+  # Its own job, not a step in `release`: a failure here must not stop the
+  # crates.io publish, and a tag can be moved by hand after the fact
+  # (`git push --force origin vX.Y.Z^{commit}:refs/tags/stable`).
+  #
+  # Moved only when this tag is the newest non-prerelease `v*` tag, so a
+  # patch release on an older line, or a `-rc`, never drags `stable`
+  # backwards. A lightweight tag on the release COMMIT (`GITHUB_SHA` is the
+  # commit for a tag push, annotated or not). Pushes made with the workflow's
+  # token do not trigger workflows, and `stable` does not match `v*` anyway,
+  # so this cannot start a second release run.
+  stable-tag:
+    name: Move the stable tag
+    needs: release
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Point stable at this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          this="${GITHUB_REF_NAME#v}"
+          case "$this" in
+            *-*) echo "::notice::$GITHUB_REF_NAME is a prerelease; stable stays put."; exit 0 ;;
+          esac
+          newest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+                     --jq '.[].ref | ltrimstr("refs/tags/v")' \
+                   | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$newest" != "$this" ]; then
+            echo "::notice::v$newest is newer than $GITHUB_REF_NAME; stable stays put."
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/stable" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/stable" \
+              -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref=refs/tags/stable -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          echo "stable -> $GITHUB_REF_NAME ($GITHUB_SHA)"
 
   # crates.io, which is how everyone who is not on a Mac installs
   # Ledgeline: `cargo install ledgeline`.

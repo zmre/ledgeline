@@ -123,8 +123,8 @@
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/templates(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/data(/.*)?" path != null)
-          # MERGE SEAM (packaging): Reporter's non-Rust compile-time inputs
-          # (plan 57 phase 9). The report page template (`include_str!`ed by
+          # MERGE SEAM (packaging): Reporter's non-Rust compile-time inputs.
+          # The report page template (`include_str!`ed by
           # `page_templates.rs`); the sample folders are kept above
           # (MERGE SEAM (samples)). Without these
           # `.#tests`, `.#clippy` and every Reporter build fail to compile
@@ -135,7 +135,7 @@
           || (lib.hasSuffix "/assets/Info.plist.in" path)
           # The user docs' Markdown: `crates/ledgeline-server/build.rs` mirrors
           # it into `docs-embed/` for the assistant's offline docs search
-          # (plan 49). Markdown only, so a new screenshot doesn't rebuild Rust.
+          # Markdown only, so a new screenshot doesn't rebuild Rust.
           || (lib.hasPrefix (toString ./docs) path && (type == "directory" || lib.hasSuffix ".md" path));
       };
 
@@ -329,7 +329,7 @@
           };
         });
 
-      # `ledgeline-repo-journal` (plan 56): a CLI that writes an hledger
+      # `ledgeline-repo-journal`: a CLI that writes an hledger
       # journal of a git + GitHub repository's activity. No SPA and no
       # hledger: it reads the journal with ledgeline-core. It shells out to
       # `git` and `gh`, so the wrapper SUFFIXES both onto PATH: a user's own
@@ -362,7 +362,7 @@
       # router behind `LedgelineApp::handle`) is linted and tested on every
       # host too; without it only the crate's storage half compiles. It adds
       # no third-party crate the server does not already pull in.
-      # The invoicer's iOS crate (`invoicer-ffi`, plan 51) needs no flag: its
+      # The invoicer's iOS crate (`invoicer-ffi`) needs no flag: its
       # in-process server (`ledgeline-invoicer/mobile`, ledgeline-ffi's
       # `transport`) is always on, and both are subsets of what the workspace
       # pass already builds.
@@ -698,7 +698,7 @@
         });
 
       # MERGE SEAM (packaging): 3d. Ledgeline Reporter (`ledgeline-reporter`,
-      #     reporter/; plan 57 phase 9): the same three steps again. Its
+      #     reporter/): the same three steps again. Its
       #     build.rs mirrors `reporter/web/build` into the crate's `spa/`.
       embedReporterSpa = ''
         mkdir -p reporter/web/build
@@ -776,7 +776,7 @@
         small = ./assets/invoicer/ledgeline-invoicer-small.png;
       };
       # MERGE SEAM (packaging): Reporter's, the same pair under
-      # assets/reporter/ (the logo work, plan 57 phase 9; scripts/gen-icons.sh
+      # assets/reporter/ (the logo work; scripts/gen-icons.sh
       # from assets/LedgelineReporter.icon), and its layered icon
       # assets/reporter/Assets.car.
       reporterIcon = {
@@ -812,8 +812,8 @@
       #    not found". `hledger::sibling_hledger` (resolution step 4) is what
       #    finds this copy.
       #
-      #    WHY OUR OWN BUILD rather than hledger's release binary (plan 55 D2,
-      #    WP7a): hledger's 2.0 mac-arm64 release binary is `minos 26.0`, and
+      #    WHY OUR OWN BUILD rather than hledger's release binary:
+      #    hledger's 2.0 mac-arm64 release binary is `minos 26.0`, and
       #    Ledgeline runs on macOS 14. Built here from the same Hackage source,
       #    with nixpkgs' darwin stdenv, it is `minos 14.0`, and its output is
       #    byte-identical to the release binary's on every fixture (1,253
@@ -825,10 +825,10 @@
       #    Apple Silicon only: there has been no Intel Mac build since 0.4.0.
       bundledHledgerVersion = "2.0";
 
-      # hledger 2, BUILT FROM SOURCE with the pinned nixpkgs Haskell set (plan
-      # 55 WP7a). The point is the macOS floor: hledger's own 2.0 mac-arm64
+      # hledger 2, BUILT FROM SOURCE with the pinned nixpkgs Haskell set.
+      # The point is the macOS floor: hledger's own 2.0 mac-arm64
       # binary is `minos 26.0`, while nixpkgs' darwin stdenv targets 14.0, so
-      # a nix build of the same source keeps Ledgeline on macOS 14 (D2).
+      # a nix build of the same source keeps Ledgeline on macOS 14.
       #
       # hledger-lib and hledger 2.0 are both on Hackage, and their bounds are
       # met by the pinned set as-is (GHC 9.12, aeson 2.2.5.1, megaparsec 9.7),
@@ -877,7 +877,7 @@
       # patch: the trampolines dylib it dlopens on the first closure
       # allocation moves from /usr/lib to its own store path. Vendored as-is,
       # that path is missing on a Mac without Nix, and libffi ABORTS
-      # (`Assertion failed: (trampoline_handle)`), measured in WP7a. The
+      # (`Assertion failed: (trampoline_handle)`), as measured. The
       # system /usr/lib/libffi.dylib is no way out either: it declares
       # compatibility version 1.0.0 against the 9.0.0 our binary records.
       # So this one dlopens `@loader_path/…`, i.e. next to itself in
@@ -891,7 +891,7 @@
         '';
       });
 
-      # `hledger2` de-nixed for an app bundle; `macApp` ships it (plan 55 WP7). The output mirrors `Contents/`:
+      # `hledger2` de-nixed for an app bundle; `macApp` ships it. The output mirrors `Contents/`:
       #
       #   $out/MacOS/hledger        the binary
       #   $out/Frameworks/*.dylib   the non-system dylibs it needs
@@ -1192,7 +1192,7 @@
       };
 
       # `Ledgeline Invoicer.app` (invoicer ARCHITECTURE §6.1, bundle id
-      # `com.zmre.ledgeline.invoicer`), Apple Silicon only in releases (I18).
+      # `com.zmre.ledgeline.invoicer`), Apple Silicon only in releases.
       # No bundled hledger: the invoicer runs none, so it would only add
       # ~150 MiB to the DMG.
       invoicerMacApp = mkMacApp {
@@ -1207,14 +1207,14 @@
         bundleHledger = false;
       };
 
-      # MERGE SEAM (packaging): `Ledgeline Reporter.app` (plan 57 §13,
-      # bundle id `com.zmre.ledgeline.reporter`, also `APP.bundle_id` in
+      # MERGE SEAM (packaging): `Ledgeline Reporter.app` (bundle
+      # id `com.zmre.ledgeline.reporter`, also `APP.bundle_id` in
       # reporter/crates/ledgeline-reporter/src/app/mod.rs), Apple Silicon
       # only, as the others. It BUNDLES hledger as Ledgeline does: every
       # hledger block runs it, and a Finder-launched app has no shell PATH,
       # so `sibling_hledger` finding this copy is what makes a downloaded
-      # Reporter work (plan 57: "Desktop bundles hledger until the native
-      # switch-over"). The same ~150 MiB as Ledgeline's DMG.
+      # Reporter work (the desktop bundles hledger until the native
+      # switch-over). The same ~150 MiB as Ledgeline's DMG.
       reporterMacApp = mkMacApp {
         drvName = "ledgeline-reporter-app";
         appName = "Ledgeline Reporter";
@@ -1380,13 +1380,13 @@
       # runCommand, not symlinkJoin: the wrapper must REPLACE `bin/ledgeline`,
       # and a symlinkJoin of the unwrapped package would collide with it.
       #
-      # It installs Ledgeline Invoicer beside Ledgeline (invoicer PLAN 6a):
+      # It installs Ledgeline Invoicer beside Ledgeline:
       # `bin/ledgeline-invoicer` (from `invoicerWithSpa`, wrapped the same
       # way: the same WebKitGTK, the same EGL abort), its hicolor icons and
       # its desktop entry. One package, so `nix profile install` gives both
       # apps; `default` and `nix run .` stay Ledgeline.
       #
-      # MERGE SEAM (packaging): and Ledgeline Reporter (plan 57 phase 9),
+      # MERGE SEAM (packaging): and Ledgeline Reporter,
       # the same way. Reporter needs hledger at run time and, unlike
       # Ledgeline, reads no baked path, and a store binary has no sibling
       # hledger; so its wrapper also sets a DEFAULT $LEDGELINE_HLEDGER (this
@@ -1555,10 +1555,10 @@
           # chained on `cargoArtifacts`.
           # `cargoArtifactsReporter` is Reporter's, chained on the invoicer's.
           inherit cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer cargoArtifactsReporter;
-          # hledger 2 built from source (plan 55 WP7a): the one the baked
+          # hledger 2 built from source: the one the baked
           # path, the nix tests and the dev shell use. CI pushes it to cachix.
           inherit hledger2;
-          # The repo-activity CLI alone (plan 56); the default installs carry it too.
+          # The repo-activity CLI alone; the default installs carry it too.
           ledgeline-repo-journal = repoJournal;
           default = ledgeline;
         }
@@ -1668,7 +1668,7 @@
           # `pre-commit` itself plus every tool the hooks invoke. Without this
           # the installed hook exists but cannot run.
           ++ gitHooks.enabledPackages
-          # `hledger` is 2.0, built here (plan 55 WP7): golden fixture
+          # `hledger` is 2.0, built here: golden fixture
           # generation, journal validation, differential oracle. nixpkgs' 1.52
           # stays as `hledger1` for the dual-version checks
           # (`just hledger-checks hledger1`), and `hledger2` names 2.0

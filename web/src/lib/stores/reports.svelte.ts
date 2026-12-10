@@ -1,6 +1,6 @@
 // Reports data store: fetches the native /api/reports/{tab} endpoint for the
 // active ReportParams and decodes it into the existing SectionedReport/
-// PeriodReport domain types, so the WP-07 UI renders unchanged. A monotonic
+// PeriodReport domain types, so the existing UI renders unchanged. A monotonic
 // request token drops stale responses when params change faster than the
 // network answers; the last good report stays visible across a refetch (only
 // the very first load shows a spinner).
@@ -49,11 +49,11 @@ export type ReportQuery =
     // at `asOf`. A separate variant, not optional keys, so a single-date query
     // never changes identity when the (inert) start moves.
     | {tab: "bs"; asOf: string; from: string; interval: PeriodInterval}
-    // `depth` null = unlimited, which the endpoint spells by omitting it
-    // (plan 50 D8); a number clips each group's outline rows.
-    // `budget`: the Budget column (plan 50 D12), so toggling it refetches.
+    // `depth` null = unlimited, which the endpoint spells by omitting it;
+    // a number clips each group's outline rows.
+    // `budget`: the Budget column, so toggling it refetches.
     | {tab: "is"; from: string; to: string; interval: ReportInterval; depth: number | null; budget: boolean}
-    // From/To, not End + Periods (plans/24): only the range and its grain.
+    // From/To, not End + Periods: only the range and its grain.
     | {tab: "cf"; from: string; to: string; interval: ReportInterval; depth: number}
     | {tab: "nw"; end: string; interval: ReportInterval; count: number; depth: number}
     // Cash flow's window, plus whether empty accounts are rows.
@@ -105,7 +105,7 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
             // never calls this one for those tabs.
             throw new Error(`${query.tab} is served by its own store`);
         case "bs":
-            // The GROUPED endpoint (plans/12): three boxes, market-valued, one
+            // The GROUPED endpoint: three boxes, market-valued, one
             // number per line. `/api/reports/balancesheet` still exists and is
             // still golden-tested — it is just no longer what the tab renders.
             //
@@ -120,7 +120,7 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
             }
             return decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: query.asOf}));
         case "is":
-            // The GROUPED endpoint (plans/13): ladder-ordered boxes, market-valued,
+            // The GROUPED endpoint: ladder-ordered boxes, market-valued,
             // one number per line beside the prior period's.
             // `/api/reports/incomestatement` still exists and is still
             // golden-tested — it is just no longer what the tab renders.
@@ -139,7 +139,7 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
                 })
             );
         case "cf":
-            // The statement of cash flows (plans/27): net income, adjusted by every
+            // The statement of cash flows: net income, adjusted by every
             // non-cash balance-sheet change, reconciled to cash.
             return decodeCashFlowStatement(await api.cashFlow({from: query.from, to: query.to, interval: query.interval, depth: query.depth}));
         case "nw":

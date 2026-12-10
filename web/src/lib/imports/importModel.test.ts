@@ -8,10 +8,10 @@
 // covers what this file structurally cannot, namely which of these answers the
 // screen actually asks for.)
 //
-// The wire fixtures below are LITERAL JSON, copied from "The lane E wire
-// contract" in plans/11-enhanced-import.md rather than round-tripped through
-// our own encoder. That is the point: the Rust half of lane E is being built
-// against the same document concurrently, so a decoder that agreed with itself
+// The wire fixtures below are LITERAL JSON, copied from the engine's import wire
+// contract rather than round-tripped through
+// our own encoder. That is the point: the Rust half is built
+// against the same contract, so a decoder that agreed with itself
 // would prove nothing. If the contract changes, these fail.
 
 import {describe, expect, it} from "vitest";
@@ -129,7 +129,7 @@ const COMMIT_JSON = {
     idMatches: null,
 };
 
-/** WP-16 Phase 4's wire, literal, one row of each kind. */
+/** The id-matches wire, literal, one row of each kind. */
 const ID_MATCHES_JSON = {
     new: 1,
     unchanged: 2,
@@ -351,7 +351,7 @@ describe("UNIT import wire decoders", () => {
     });
 
     it("decodes cliCommand, the line the panel offers to copy", () => {
-        // WP-16 Phase 3. The engine builds this with the same argv builder
+        // The engine builds this with the same argv builder
         // `ledgeline import` is PARSED into, so the SPA's only job is to carry
         // the string through unaltered — there is deliberately nothing here that
         // splits, re-joins or re-quotes it.
@@ -369,7 +369,7 @@ describe("UNIT import wire decoders", () => {
 
     it("reads a null idMatches as 'no id column, nothing to match'", () => {
         // Every rules file this feature did not exist for behaves this way —
-        // WP-16 Phase 4's opt-in invariant, on the decode side.
+        // the opt-in invariant, on the decode side.
         const run = decodeDryRun(DRY_RUN_JSON);
         if (!run.ok) throw new Error("unreachable");
         expect(run.idMatches).toBeNull();

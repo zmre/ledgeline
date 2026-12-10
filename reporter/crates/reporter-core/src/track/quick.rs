@@ -1,4 +1,4 @@
-//! Quick log (plan 57 §6): one line, `3.1 run type:trail yesterday`, read
+//! Quick log: one line, `3.1 run type:trail yesterday`, read
 //! into a [`LogRequest`] for the Track area's `⌘L` box and the CLI.
 //!
 //! Words, in any order:

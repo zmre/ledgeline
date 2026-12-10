@@ -1,4 +1,4 @@
-//! Plan 55 WP6 over HTTP: what the journal rows say about lots (the written
+//! Lot tracking over HTTP: what the journal rows say about lots (the written
 //! amounts beside the served ones, generated gain legs), the edit wire's
 //! `lot` and `lotsAsSent`, and `/api/lots/status` and `/api/lots/track`.
 //!

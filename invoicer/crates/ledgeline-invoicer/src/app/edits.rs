@@ -1,4 +1,4 @@
-//! The invoice page's writes (invoicer PLAN, Phase 3 feedback F9–F10),
+//! The invoice page's writes,
 //! each the CLI's own library call:
 //!
 //! | Route                                | Does                                                          |
@@ -13,7 +13,7 @@
 //! rules apply, so a sent or void invoice may change its template too (it is
 //! styling; the books never see it). The `template:` line is part of what
 //! `sent_hash` covers, so a sent invoice whose template changed warns at its
-//! next export that the PDF differs from what the customer has (P4, P5).
+//! next export that the PDF differs from what the customer has.
 //!
 //! **Recalculate.** A draft's amounts are only arithmetic: rewritten. A sent
 //! invoice's amount is booked, so recalculating it means re-booking it, by
@@ -21,11 +21,11 @@
 //! confirmation); without it the answer is `409` saying so. Before anything
 //! is written, the text it would write is re-booked in memory
 //! ([`invoicer_core::books::InvoiceBooks::check_rebook`]): a refusal (a date
-//! on or before `closed-through`, I8; a dropped schedule; a row with no
+//! on or before `closed-through`; a dropped schedule; a row with no
 //! account) is answered then, with the books' code. A void invoice is
 //! history: `409`.
 //!
-//! **Written, not re-booked** (TW-4). What the check can't foresee (the
+//! **Written, not re-booked**. What the check can't foresee (the
 //! journal changing twice under the write, a file that can't be written)
 //! can still stop the re-book after the markdown is written. That answers
 //! `422` with code `saved-not-rebooked` (never `changed`), and the body
@@ -85,7 +85,7 @@ pub(crate) fn write_error(error: &WriteError) -> ApiError {
 /// ([`flows::rebook`], its mirror logged). A failure after a write leaves
 /// the file written and the books as they were: answered as `422`
 /// `saved-not-rebooked` with the books' `cause`, `written: true` and the
-/// file's new `revision` and `path` (TW-4), so the SPA can take its own
+/// file's new `revision` and `path`, so the SPA can take its own
 /// save as saved and offer Re-book, rather than read the write as someone
 /// else's change.
 pub(crate) fn rebook_written(
@@ -177,7 +177,7 @@ pub(crate) async fn use_template(
                 ),
             ));
         }
-        // A starter is copied in once the invoice names it (B1), and indexed
+        // A starter is copied in once the invoice names it, and indexed
         // so the invoice's `unknown-template` warning goes at once. The
         // invoice names it either way, so a failed copy is a warning.
         let done = starters::set(
@@ -256,7 +256,7 @@ pub(crate) async fn recalc(
                 }
                 // The text it will write is checked first, as rebook would
                 // book it: a refusal (a closed period, a dropped schedule, …)
-                // comes before the file changes, not after (RC-7).
+                // comes before the file changes, not after.
                 let (source, revision) =
                     edit::read_text(session.vault(), &path).map_err(|e| write_error(&e))?;
                 let text =

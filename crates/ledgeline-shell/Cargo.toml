@@ -36,12 +36,12 @@ gui = [
 # else the bundled Mozilla roots. Ledgeline's server turns it on for its price
 # feeds, bank sync and assistant.
 http-client = ["dep:reqwest", "dep:webpki-root-certs"]
-# The opt-in check for a newer release on GitHub (`update_check`, plan 53).
+# The opt-in check for a newer release on GitHub (`update_check`).
 # Without it the checker always reports itself unavailable and never makes a
 # request: the iOS builds leave it off.
 update-check = ["http-client"]
 # Live change events (`events`: `GET /api/events` as server-sent events),
-# shared by the invoicer and Reporter (plan 57 R3).
+# shared by the invoicer and Reporter.
 events = ["dep:tokio", "dep:futures-util"]
 
 [dependencies]
@@ -68,7 +68,7 @@ rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 mime_guess = "2"
 # The per-user config directory for `AppDirs::from_env` and the recents store.
 dirs = "7"
-# `update_check`: "is the latest release newer than this build" (plan 53 U4).
+# `update_check`: "is the latest release newer than this build".
 # Already in Cargo.lock; std only, so it costs nothing without `update-check`.
 semver = "1"
 

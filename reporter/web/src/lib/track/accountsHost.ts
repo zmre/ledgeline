@@ -1,5 +1,5 @@
-// Reporter's side of the shared accounts editor (`#ui/accounts`, plan 57
-// §6.1): its listing and writes over Reporter's server, for one of the
+// Reporter's side of the shared accounts editor (`#ui/accounts`): its
+// listing and writes over Reporter's server, for one of the
 // folder's journals (`?journal=`). Ledgeline's twin is
 // `web/src/lib/accounts/accountsStore.svelte.ts`.
 

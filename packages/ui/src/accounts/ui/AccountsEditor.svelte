@@ -1,4 +1,4 @@
-<!-- The accounts editor (plan 57 §6.1, layout B): a full-width table of every
+<!-- The accounts editor: a full-width table of every
      account the journal knows, with its type, tracker, figure, last use and
      tags as chips. `Enter` opens a row in place as a sheet; `space` selects
      rows for a bulk tag edit with a floating action bar.

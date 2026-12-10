@@ -1,4 +1,4 @@
-//! `GET /api/dashboard` and `POST /api/ledgeline/open` (PLAN 5a), in-process
+//! `GET /api/dashboard` and `POST /api/ledgeline/open`, in-process
 //! over private fixture copies. The whole answer on the accrual and cash
 //! fixtures is a golden in `tests/snapshots/` (as the CLI's are):
 //!
@@ -68,7 +68,7 @@ fn touch_all(dir: &Path, at: std::time::SystemTime) {
     }
 }
 
-/// The file the golden shows as edited last (R15): saved the day before
+/// The file the golden shows as edited last: saved the day before
 /// `TODAY`, every other file long before.
 fn edited_last(fixture: &str) -> Option<&'static str> {
     match fixture {

@@ -1,4 +1,4 @@
-// The guided block builder's logic (plan 58 B): how its steps read and
+// The guided block builder's logic: how its steps read and
 // change a `SourceForm`. Every form it makes still goes to the server
 // (`POST /api/editor/source`), whose validator is the only judge of a source;
 // these functions only choose fields.

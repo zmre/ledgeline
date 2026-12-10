@@ -1,4 +1,4 @@
-<!-- First run (plan 57 §7): a folder with no reports is offered starters
+<!-- First run: a folder with no reports is offered starters
      from what its books hold (money, one card per tracker, a repository
      set), and New report… for presets and the gallery. -->
 <script lang="ts">

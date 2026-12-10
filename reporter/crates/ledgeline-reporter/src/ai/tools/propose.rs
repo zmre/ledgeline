@@ -1,10 +1,10 @@
-//! Reporter's proposals (plan 57 §8): `propose_block`, `propose_report` and
+//! Reporter's proposals: `propose_block`, `propose_report` and
 //! `propose_entries`. Each stages a whole-file change for the shared
 //! assistant (`ledgeline_assistant::files`): the card shows the diff, and
 //! nothing is written until the user approves; approval checks every file
 //! is still what was read (Revision-checked) and writes all or none.
 //!
-//! - A block is checked by the §3 allowlist and run once by the engine.
+//! - A block is checked by the allowlist and run once by the engine.
 //! - A report must read as a report, every block's source must validate, and
 //!   its journals must resolve.
 //! - Entries are written by Track's own writers (`reporter_core::track::log`)

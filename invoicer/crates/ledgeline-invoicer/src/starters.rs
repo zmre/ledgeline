@@ -1,4 +1,4 @@
-//! The starter templates (invoicer PLAN 3b, ARCHITECTURE §3.5): four MBR page
+//! The starter templates (ARCHITECTURE §3.5): four MBR page
 //! templates shipped in the binary (`templates/` beside this crate's
 //! `Cargo.toml`) and copied into the books' `templates-dir` (default
 //! `invoices/tpl/`) the first time an invoice uses one. From then on they are
@@ -7,7 +7,7 @@
 //! for byte, a version this app shipped before is replaced with the current
 //! one (MBR's move to Tera 2 made the old ones fail to load).
 //!
-//! "Uses one" means `new` (and, from Phase 4, the editor) writing an invoice
+//! "Uses one" means `new` (and the editor) writing an invoice
 //! whose `template:` is a starter's path in that folder: named with
 //! `--template`, by the customer's `invoice_template`, or picked because the
 //! books have no template at all, when the default starter ([`DEFAULT`]) is
@@ -21,9 +21,9 @@
 //! what the user plainly meant, so the app copies the starter in when it
 //! opens the books and when the watcher sees such a file
 //! ([`install_referenced`]). Without the copy, MBR's page for the invoice
-//! is a "template was not found" error (PLAN, Phase 3 feedback F9).
+//! is a "template was not found" error.
 //!
-//! **The base** (PLAN Q1, option B): the starters are small children of
+//! **The base**: the starters are small children of
 //! one shipped base, [`BASE`] (`_invoice_base.v1.html`), which holds the
 //! page around the sheet. Copying a starter in copies the base beside it
 //! first (create-new, like the starter), so the starter never lands
@@ -82,7 +82,7 @@ pub(crate) const STARTERS: [Starter; 4] = [
     },
 ];
 
-/// The shipped base the starters extend (PLAN Q1): never listed as a
+/// The shipped base the starters extend: never listed as a
 /// template (its name starts with `_`), copied in with a starter.
 pub(crate) const BASE: Starter = Starter {
     file: "_invoice_base.v1.html",
@@ -353,14 +353,14 @@ pub(crate) fn fold_into_base(child: &str, base: &str) -> Option<String> {
 /// Copy `starter` in once a document that uses it is written, and index
 /// the copies so its `unknown-template` warning goes at once. The one step
 /// `new`, `set template=…`, and the app's New, Use template and save all
-/// take after their write (RA-5).
+/// take after their write.
 ///
 /// `Ok(Some(path))` when copied now, `Ok(None)` when a file was already
 /// there.
 ///
 /// # Errors
 /// The warning to show: the document is written either way, so a failed
-/// copy is never an error a retry would answer by writing it again (RA-7).
+/// copy is never an error a retry would answer by writing it again.
 /// The app copies it in when it next opens the books.
 pub(crate) fn copy_in(
     session: &mut Session,

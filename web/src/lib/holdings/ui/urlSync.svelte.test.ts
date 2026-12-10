@@ -134,7 +134,7 @@ describe("COMPONENT holdings urlSync — restore on navigation", () => {
         expect(window.location.search).toBe("?asof=2020-01-02");
     });
 
-    it("restores the chart view, and mirrors a switch through the same one writer (plan 47 A1b)", () => {
+    it("restores the chart view, and mirrors a switch through the same one writer", () => {
         stop = startHoldingsUrlSync();
         settle();
 

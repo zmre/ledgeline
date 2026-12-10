@@ -2,7 +2,7 @@
 
 Corpus for `crates/ledgeline-core/src/convert/` — the preprocessor that collapses every
 accepted statement format to one `Tabular` before rules matching, preview or CSV emission sees
-it. See `plans/11-enhanced-import.md` § *Preprocessor decisions* and `docs/development/imports-internals.md`.
+it. See `docs/development/imports-internals.md`.
 
 The house rule from `fixtures/rules/README.md` carries over with one change. There, a fixture
 hledger rejects is a bug in the fixture. Here there is no external oracle to run — a bank does
@@ -16,13 +16,13 @@ balance.
 ## Layout
 
 `delimited/` and `spreadsheet/` are documented below. The sibling directories belong to the
-other WP-11 lanes and are documented by them — `ofx/` (OFX 1.x/2.x and QFX), `match/` (rules
+other import lanes and are documented by them — `ofx/` (OFX 1.x/2.x and QFX), `match/` (rules
 scoring), `sort/` (date re-ordering), `layouts/` (journal-target ranking) and `reimport/`
 (matching a re-downloaded statement against the journal it was already imported into). Each lane
 appends its own section here rather than starting a second README; the four that grew past a table
 carry their own `README.md` in their own directory instead, which is where to look.
 
-`qb-journal/` is the one directory here that is **not** a `convert` corpus. It belongs to WP-17's
+`qb-journal/` is the one directory here that is **not** a `convert` corpus. It belongs to the
 second import pipeline (`crates/ledgeline-core/src/qb_journal.rs`), which reads QuickBooks
 Online's grouped Journal report — a format no CSV rules file can express, and one this crate
 therefore parses itself rather than handing to hledger. It has its own `README.md`. The one thing
@@ -172,7 +172,7 @@ These fixtures have two, and both are used:
 | the per-fixture assertions | the mapping, the date format and the decimal mark are the ones we meant |
 | **real hledger** (`LEDGELINE_HLEDGER_GENERATE_CHECK=1`) | the drafted file actually imports — every row arrives, every posting has an amount, and the numbers are right |
 
-The second is the one that matters, for `docs/development/imports-internals.md`'s fact 4: **parse success is not a
+The second is the one that matters: **parse success is not a
 matching signal.** A drafted file that is valid hledger syntax and produces garbage exits 0.
 
 | File | What it proves |

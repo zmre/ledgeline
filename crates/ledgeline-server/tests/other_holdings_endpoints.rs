@@ -1,5 +1,5 @@
 //! End-to-end HTTP tests for the native `/api/holdings/other[/series]`
-//! endpoints (`plans/14-other-holdings.md`).
+//! endpoints.
 //!
 //! Drives the real axum `Router` through `tower`'s `oneshot` (no sockets) over
 //! `fixtures/reports/other-holdings.journal`, asserting the wire JSON contract:

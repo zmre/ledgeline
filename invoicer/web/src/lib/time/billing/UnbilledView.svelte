@@ -1,4 +1,4 @@
-<!-- To bill (plan 46 B-unbilled, B-ap): which invoices to create and whom to
+<!-- To bill: which invoices to create and whom to
      pay, in two tabs. *To bill*: the banner sums each customer's main
      suggestion (*3 customers have unbilled time through October: …*) with
      Bill all…; then a card per customer with its hours, estimate, oldest
@@ -18,7 +18,7 @@
      changes.
 
      On a touch-only device a period's row (and Everything unbilled) also
-     swipes right for its Bill… (plan 51 phase 4): the same dialog the
+     swipes right for its Bill…: the same dialog the
      button opens, which asks before it writes anything. -->
 <script lang="ts" module>
     /** The page's two tabs. */

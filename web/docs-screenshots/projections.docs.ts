@@ -52,7 +52,7 @@ test("description bubble", async ({page}) => {
 // One shot per reading, over a short monthly horizon (two actual months, four
 // projected) so every column fits at 1280px.
 // The readings run a projection over the whole sample journal; under a full
-// docs run's load the default 30s has timed out (the balance sheet, plan 31 C4).
+// docs run's load the default 30s has timed out (the balance sheet).
 test.describe.configure({timeout: 90_000});
 
 const reading = async (page: Page, tab: string, testid: string, query = "&interval=monthly&count=4&lookback=2") => {
@@ -96,7 +96,7 @@ test("journal", async ({page}) => {
     await shot(page, SECTION, "journal", {clip: [readingTabs(page), panel.getByTestId("forecast-journal-count"), entries.nth(3)], padding: 8});
 });
 
-// Compare vs actuals (plan 34): three actual months beside the projection
+// Compare vs actuals: three actual months beside the projection
 // made on the first of them.
 test("compare income statement", async ({page}) => {
     const panel = await reading(page, "is", "projection-is", "&interval=monthly&count=4&lookback=3&compare=1");

@@ -1,4 +1,4 @@
-// Whether the assistant exists (plan 49 A1): `GET /api/ai/status`, loaded once
+// Whether the assistant exists: `GET /api/ai/status`, loaded once
 // per engine connection by the root layout and again after every Settings
 // change. While `enabled` is false nothing outside Settings shows: no button,
 // no shortcut, no key-help row, no panel.

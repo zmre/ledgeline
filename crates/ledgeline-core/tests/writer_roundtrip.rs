@@ -1,4 +1,4 @@
-//! Plan 55 WP3: the writer's round trip, over every corpus fixture.
+//! The writer's round trip, over every corpus fixture.
 //!
 //! Each transaction of each `fixtures/corpus/**/*.journal` is re-rendered with
 //! [`JournalEditor::render_transaction`] — [`format_transaction`] for its place
@@ -277,7 +277,7 @@ fn strip_amount_styles(amounts: Option<&mut serde_json::Value>) {
 }
 
 /// Whether the hledger under test is 1.x, which reads the hledger 2 corpus
-/// differently by design (plan 55 D1): only the 1.52 corpus is compared then.
+/// differently by design: only the 1.52 corpus is compared then.
 fn is_hledger1() -> bool {
     let output = run(&["--version".as_ref()]);
     String::from_utf8_lossy(&output.stdout)
@@ -374,7 +374,7 @@ fn hledger_reads_every_rerendered_fixture_as_it_read_the_original() {
 }
 
 // ---------------------------------------------------------------------------
-// Lots the writer creates (§5.1): what they look like, and that hledger 2
+// Lots the writer creates: what they look like, and that hledger 2
 // accepts them
 // ---------------------------------------------------------------------------
 
@@ -457,7 +457,7 @@ account revenues:gain  ; type: G
 commodity TAG  ; lots: FIFO
 ";
 
-    /// One §5.1 row: an entry on `date` whose lot leg is `units` of a
+    /// One row: an entry on `date` whose lot leg is `units` of a
     /// commodity, written with `spec` and `price` under `tracking`, balanced
     /// by an amountless `other` leg.
     struct Row {
@@ -493,7 +493,7 @@ commodity TAG  ; lots: FIFO
         }
     }
 
-    /// The invented book every §5.1 row writes into, and its text.
+    /// The invented book every row writes into, and its text.
     fn written_book() -> (tempfile::TempDir, PathBuf, String) {
         let dir = tempfile::tempdir().expect("scratch");
         let path = dir.path().join("lots.journal");

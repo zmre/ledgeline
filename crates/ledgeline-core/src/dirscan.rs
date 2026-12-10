@@ -476,7 +476,7 @@ pub(crate) fn still_the_same_file(
 /// The files below `root` whose names `name_ok` admits, as `(relative id,
 /// size)` sorted by id, plus whether a budget cut the list short. The same
 /// walk, budgets and symlink refusal as rules and projections discovery; for
-/// plan 49's assistant, whose `list_files`/`grep` tools read only what this
+/// the assistant, whose `list_files`/`grep` tools read only what this
 /// returns.
 pub fn list_books_files(
     vault: &dyn Vault,

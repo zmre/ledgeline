@@ -1,4 +1,4 @@
-// The keymap in a component test (PLAN 5k): the app's root layout routes
+// The keymap in a component test: the app's root layout routes
 // every keydown on the window to `keymap.handle`; a mounted component has no
 // layout, so a test that presses keys listens the same way, and resets the
 // keymap's module state after each test (layers, the open help sheet, an

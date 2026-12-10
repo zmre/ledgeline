@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A posting amount's lot (plan 55 WP6): its acquisition date, label and
+    // A posting amount's lot: its acquisition date, label and
     // cost basis, each optional, under the posting row it belongs to.
     //
     // - On a buy or an opening balance it describes the new lot: "bought on
@@ -11,7 +11,7 @@
     // - Split adds another posting of the same holding below, for a second
     //   lot (an opening balance bought at two prices).
     //
-    // The engine writes the lot in the least syntax that holds it (D9): a
+    // The engine writes the lot in the least syntax that holds it: a
     // lot that says no more than a `lots:` tag already implies goes back to a
     // plain `@`, a hand-written lot left unchanged keeps its spelling.
     //

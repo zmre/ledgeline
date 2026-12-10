@@ -1,4 +1,4 @@
-// Wire → domain normalizer (WP-02). THE ONLY FILE that knows hledger JSON
+// Wire → domain normalizer. THE ONLY FILE that knows hledger JSON
 // field names. Tolerates hledger 1.52 and 2.0-preview shapes:
 //   - cost annotation: `acost` (UnitCost/TotalCost) or older `aprice` (UnitPrice/TotalPrice)
 //   - decimal mark: `asdecimalmark` or older `asdecimalpoint`

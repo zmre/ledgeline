@@ -1,4 +1,4 @@
-// The shell (plan 58 A): the top bar and its tabs, the Reports bar and its
+// The shell: the top bar and its tabs, the Reports bar and its
 // breadcrumb, Browse, the Problems drawer, Settings → Accounts, and MBR's
 // chrome gone from report pages. Over the `shell` fixture on 5188 (invented
 // books: two standalone journals, a report with neither, a deep folder),
@@ -23,7 +23,7 @@ test("the top bar: logo and name, two tabs, problems, settings and the folder; n
     await expect(bar.locator('[data-action="problems"]')).toBeVisible();
     await expect(bar.locator('[data-action="settings"]')).toBeVisible();
     await expect(page.getByTestId("folder-name")).toHaveText("e2e-reporter-shell");
-    // Gone: the sidebar, its report list and Open in Ledgeline (U12).
+    // Gone: the sidebar, its report list and Open in Ledgeline.
     await expect(page.getByTestId("report-tree")).toHaveCount(0);
     await expect(page.locator('[data-action="open-in-ledgeline"]')).toHaveCount(0);
     // The Reports bar, with nothing open yet.
@@ -39,7 +39,7 @@ test("g m and g r switch tabs, each with its own URL and options bar", async ({p
     await expect(page.getByTestId("tab-metrics")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("metrics-bar")).toBeVisible();
     await expect(page.getByTestId("reports-bar")).toHaveCount(0);
-    // Metrics focuses its filter (plan 58 C); Escape hands the keys back.
+    // Metrics focuses its filter; Escape hands the keys back.
     await expect(page.getByTestId("metrics-filter")).toBeFocused();
     await page.keyboard.press("Escape");
     // Back to Reports: the report that was open.
@@ -75,7 +75,7 @@ test("Browse filters as you type and opens a report, all by keys", async ({page}
     await expect(page.getByTestId("report-title")).toHaveText("Old quarter");
 });
 
-test("deep folders fit: the drawer and the breadcrumb never spill into the page (D7)", async ({page}) => {
+test("deep folders fit: the drawer and the breadcrumb never spill into the page", async ({page}) => {
     await page.setViewportSize({width: 900, height: 700});
     await openApp(page, SHELL_SERVER_URL, DEEP);
     await expect(page.getByTestId("report-title")).toHaveText("Old quarter");
@@ -112,7 +112,7 @@ test("a folder crumb opens Browse on that folder; Backspace widens it again", as
     await expect(page).toHaveURL(/report=reports%2Fok\.md/);
 });
 
-test("a report without a journal says so in one line; Problems has the rest (D8)", async ({page}) => {
+test("a report without a journal says so in one line; Problems has the rest", async ({page}) => {
     await openApp(page, SHELL_SERVER_URL, "reports/lost.md");
     const note = page.getByTestId("no-journal");
     await expect(note).toBeVisible();
@@ -140,7 +140,7 @@ test("a report without a journal says so in one line; Problems has the rest (D8)
     await expect(page.getByTestId("problems-drawer").getByTestId("problem").filter({hasText: "This report has no journal"})).toHaveCount(0);
 });
 
-test("Settings → Accounts opens on the folder's journal, not the last report's (D5)", async ({page}) => {
+test("Settings → Accounts opens on the folder's journal, not the last report's", async ({page}) => {
     // The last report read side.journal.
     await openApp(page, SHELL_SERVER_URL, "reports/side.md");
     await expect(page.getByTestId("report-title")).toHaveText("Side money");
@@ -179,7 +179,7 @@ test("keyboard only: help lists the shell's keys, the palette opens Settings, Es
     await expect(page).toHaveURL(/report=reports%2Fok\.md/);
 });
 
-test("report pages carry no MBR chrome, and a dashboard takes the whole width (U6, U7)", async ({page}) => {
+test("report pages carry no MBR chrome, and a dashboard takes the whole width", async ({page}) => {
     await page.setViewportSize({width: 1800, height: 900});
     await openApp(page, SHELL_SERVER_URL, "reports/wide.md");
     await blocksRendered(page);
@@ -194,7 +194,7 @@ test("report pages carry no MBR chrome, and a dashboard takes the whole width (U
     expect(main!.width).toBeGreaterThan(1500);
 });
 
-test("Slides play at once and Escape leaves them (U8)", async ({page}) => {
+test("Slides play at once and Escape leaves them", async ({page}) => {
     await openApp(page, SHELL_SERVER_URL, "reports/ok.md");
     await blocksRendered(page);
     const pressed = page.locator('[data-action^="view-"][aria-pressed="true"]');

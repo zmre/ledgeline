@@ -1,4 +1,4 @@
-// The template code field (invoicer PLAN 4d, D2), mounted: CodeMirror loads
+// The template code field, mounted: CodeMirror loads
 // lazily, then the API the page uses — `value` both ways, the problem line,
 // Go to line and the caret, read only — and the keys CodeMirror's own
 // commands answer (Tab, Shift+Tab, Enter, Escape then Tab). jsdom has no

@@ -1,5 +1,5 @@
-//! The file routes (contracts, Phase 4 feedback J5) and the sidebar's
-//! counts in `GET /api/books` (J11), in-process over a private fixture copy.
+//! The file routes (contracts) and the sidebar's
+//! counts in `GET /api/books`, in-process over a private fixture copy.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ fn mocked() -> (App, Arc<MockNative>) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn empty_books_answer_every_list_empty() {
-    // invoicer/fixtures/empty (H22): the e2e empty states' server side.
+    // invoicer/fixtures/empty: the e2e empty states' server side.
     let app = app_on("empty", None);
     let (status, books) = json_of(&app, authed("/api/books?today=2026-11-22")).await;
     assert_eq!(status, StatusCode::OK, "{books}");
@@ -31,7 +31,7 @@ async fn empty_books_answer_every_list_empty() {
     assert_eq!(books["customers"], 0);
     assert_eq!(books["catalog"], 0);
     assert_eq!(books["snippets"], 0);
-    // No templates of their own: the starters (4d's list).
+    // No templates of their own: the starters.
     assert_eq!(books["templates"], crate::starters::STARTERS.len());
     let (status, templates) = json_of(&app, authed("/api/templates")).await;
     assert_eq!(status, StatusCode::OK, "{templates}");
@@ -86,7 +86,7 @@ async fn the_books_carry_their_name_and_the_sidebars_counts() {
     assert_eq!(books["snippets"], 2);
     // MyCo default, and the starters not copied in.
     assert_eq!(books["templates"], 1 + crate::starters::STARTERS.len());
-    // The next number says what it follows (H19): 2004, booked only.
+    // The next number says what it follows: 2004, booked only.
     assert_eq!(books["nextNumber"], "2005");
     assert_eq!(books["nextNumberAfter"], "2004");
     assert_eq!(books["nextNumberSource"], "books");

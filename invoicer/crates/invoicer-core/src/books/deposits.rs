@@ -1,5 +1,5 @@
 //! Deposits (ARCHITECTURE §4.4): a deposit invoice books its amount to the
-//! deposit account (I11), and the final invoice applies it with a fixed
+//! deposit account, and the final invoice applies it with a fixed
 //! adjustment row against that account, which debits the liability.
 //!
 //! [`InvoiceBooks::open_deposits`] lists what a customer still has on the
@@ -84,7 +84,7 @@ pub struct OpenDeposits {
 
 /// A deposit received in cash books that no finished final invoice has used
 /// up yet ([`InvoiceBooks::deposits_awaiting_final`]): changing
-/// `cash-deposits` now would count it twice or never (settings plan D5).
+/// `cash-deposits` now would count it twice or never.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitingDeposit {
@@ -180,7 +180,7 @@ impl InvoiceBooks {
 
         // Every document by number, and the applications this customer's
         // other documents make: from the index (each document's header and
-        // booked rows), never the files (review RC-15).
+        // booked rows), never the files.
         let mut statuses: BTreeMap<String, Option<Status>> = BTreeMap::new();
         let mut paths: BTreeMap<String, VaultPath> = BTreeMap::new();
         let mut uses: Vec<Use> = Vec::new();
@@ -322,7 +322,7 @@ impl InvoiceBooks {
     }
 
     /// The deposits cash books received that no finished final invoice has
-    /// used up yet (settings plan D5): changing `cash-deposits` while any
+    /// used up yet: changing `cash-deposits` while any
     /// is waiting would count it twice (revenue at receipt, then again at
     /// the final invoice) or never. Empty in accrual books.
     ///

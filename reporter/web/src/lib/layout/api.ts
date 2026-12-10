@@ -1,4 +1,4 @@
-// The layout editor's client (`/api/editor/layout*`, plan 58 E).
+// The layout editor's client (`/api/editor/layout*`).
 import {requestJson} from "../api.js";
 import {isSaved, type Saved} from "../editor/types.js";
 import type {Assignment, Layout, SectionInfo} from "./model.js";

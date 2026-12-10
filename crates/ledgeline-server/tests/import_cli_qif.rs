@@ -1,4 +1,4 @@
-//! `ledgeline import` against a QIF file (plan 39 Phase 2): the same CLI
+//! `ledgeline import` against a QIF file: the same CLI
 //! branch the QuickBooks Journal import takes (`cli_import_qb_journal`),
 //! chosen by the file's name and content. Spawns the real binary, as
 //! `import_cli_qb_journal.rs` does; nothing here shells out to hledger.

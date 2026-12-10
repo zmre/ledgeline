@@ -1,11 +1,11 @@
 <script lang="ts">
-    // The review settings (plan 32 D19), edited where they are used: the ▾ on
+    // The review settings, edited where they are used: the ▾ on
     // the journal's Review Recents button and the overlay's ⋯ menu. Per
     // browser (`settings.svelte.ts`). A number is committed on change, clamped
     // by the store; the journal's badges and stripes follow at once.
     //
-    // Find Matches' settings (plan 35 D8) live here too: Review Recents' ▾
-    // shows both groups, Find Matches' ▾ (Amendment A1) and each overlay's ⋯
+    // Find Matches' settings live here too: Review Recents' ▾
+    // shows both groups, Find Matches' ▾ and each overlay's ⋯
     // only their own (`show`). The lookback has presets beside its number.
     import {LOOKBACK_PRESETS} from "#lib/matching/model.js";
     import {settings} from "#lib/stores/settings.svelte.js";

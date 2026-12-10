@@ -1,5 +1,5 @@
-// The review overlay AT REST and while editing (plan 32 Phase 3 UX
-// requirements): what a card shows, how the footer follows the form, the
+// The review overlay AT REST and while editing:
+// what a card shows, how the footer follows the form, the
 // similar section, the suggestion chips, the two modes and their keys, and
 // focus. Saves are `ReviewOverlay.save.svelte.test.ts` — the run store is a
 // singleton, so the two live in separate files.

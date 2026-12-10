@@ -1,4 +1,4 @@
-<!-- The template editor (invoicer PLAN 4d): a template's name and kinds as
+<!-- The template editor: a template's name and kinds as
      fields, its HTML and Tera as code, the base's blocks it overrides with
      "Override block", and a live preview of the unsaved text against an
      invoice of the books (the latest by default).
@@ -6,7 +6,7 @@
      The preview posts the text 400 ms after typing stops
      (`POST /api/templates/preview`); the server renders it, keeps the page
      under a random id and answers its URL, which the frame loads behind
-     MBR's gate (never `srcdoc`: F1, E8). A text that doesn't render keeps
+     MBR's gate (never `srcdoc`). A text that doesn't render keeps
      the last good page and shows Tera's error in plain words with its line
      (Go to line puts the caret there). Stale answers are dropped.
 
@@ -17,7 +17,7 @@
      the books, then it is edited here. Duplicate and Delete work on the saved
      file (Delete is refused while invoices or customers use it).
 
-     Keyboard (PLAN 5k): Cmd/Ctrl+S saves; in the code, Tab indents and Esc then Tab
+     Keyboard: Cmd/Ctrl+S saves; in the code, Tab indents and Esc then Tab
      moves on. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
@@ -278,7 +278,7 @@
         if (at !== null) editor?.focusAt(at.index);
     }
 
-    // Cmd/Ctrl+S saves, from a field too (PLAN 5k); with nothing to save
+    // Cmd/Ctrl+S saves, from a field too; with nothing to save
     // it still keeps the browser's Save Page dialog away.
     registerKeys({
         id: "template-page",
@@ -329,7 +329,7 @@
     const usedInvoices = $derived(detail?.used_by.filter((u) => u.how === "invoice") ?? []);
     const usedCustomers = $derived(detail?.used_by.filter((u) => u.how === "customer") ?? []);
 
-    // The iOS app's menu (plan 51): the header's buttons, as they stand. A
+    // The iOS app's menu: the header's buttons, as they stand. A
     // starter (read only): Duplicate… and Customize. One of the books' own:
     // Save and Discard while something is unsaved, Duplicate… once saved,
     // Delete… (it confirms) unless something uses it.

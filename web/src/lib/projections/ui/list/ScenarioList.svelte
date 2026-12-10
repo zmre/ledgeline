@@ -1,4 +1,4 @@
-<!-- The scenario as one list in FILE ORDER (plan 31 C1–C13).
+<!-- The scenario as one list in FILE ORDER.
 
      Every piece of the scenario file is an entry here, top to bottom as the
      file has it: recurring rules, one-offs, automatic postings, section
@@ -16,7 +16,7 @@
      reordering is off — a move relative to entries you cannot see would be a
      guess — and the list says so.
 
-     # Keyboard (C13)
+     # Keyboard
 
      j/k (↓/↑) move the cursor, g g / G jump to the ends, Enter or e edit, J/K
      move the entry, c duplicate, C duplicate as alternative, t turn off/on,

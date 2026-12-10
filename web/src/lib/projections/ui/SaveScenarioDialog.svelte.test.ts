@@ -161,8 +161,8 @@ describe("COMPONENT ScenarioFileBar", () => {
     });
 
     it("explains a read-only file rather than letting the save be refused", () => {
-        // DECISION 5: the Projections tab never writes over a plan of record.
-        // The notice itself sits beside the scenario list (plan 31 C3); the
+        // The Projections tab never writes over a plan of record.
+        // The notice itself sits beside the scenario list; the
         // disabled Save says why on its own.
         mountBar({currentId: "budget.journal", canSave: false});
         const save = screen.getByTestId("projection-save") as HTMLButtonElement;

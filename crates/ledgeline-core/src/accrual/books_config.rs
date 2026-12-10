@@ -1,4 +1,4 @@
-//! The `[books]` table of `ledgeline.toml` (plan 45 D-settings).
+//! The `[books]` table of `ledgeline.toml`.
 //!
 //! ```toml
 //! [books]
@@ -180,7 +180,7 @@ pub fn read(vault: &dyn Vault, main: &VaultPath) -> Result<BooksConfig, BooksErr
 }
 
 /// Set (or clear) `closed-through` — the explicit **Close books through…**
-/// action, which creates `ledgeline.toml` when it is missing (D-settings).
+/// action, which creates `ledgeline.toml` when it is missing.
 ///
 /// # Errors
 /// As [`with_closed_through`], plus the write's own refusals.

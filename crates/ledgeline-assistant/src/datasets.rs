@@ -1,7 +1,7 @@
-//! Datasets (plan 49 §6): tool results kept server-side as typed tables with
+//! Datasets: tool results kept server-side as typed tables with
 //! exact amounts, so the numbers a user is shown never pass through the
 //! model. The model gets an id, the columns, the row count and a preview; it
-//! asks for transforms and views by id (WP5), and Rust does the arithmetic.
+//! asks for transforms and views by id, and Rust does the arithmetic.
 //!
 //! Amounts come from hledger's JSON (`decimalMantissa` / `decimalPlaces`) or
 //! from Ledgeline's own [`Dec`]s — never from parsing display text.
@@ -97,7 +97,7 @@ pub(crate) enum Cell {
     Int(i64),
 }
 
-/// How a dataset can be made again without the model (plan 49 §6.3): the
+/// How a dataset can be made again without the model: the
 /// read tool call that produced the source table, with its arguments as the
 /// tool parsed them (so a relative period such as `thisyear` stays as
 /// written), then each `transform` pipeline applied since, in order, as

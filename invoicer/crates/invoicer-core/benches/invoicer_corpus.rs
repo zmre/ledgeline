@@ -4,8 +4,8 @@
 //! Not a bench target: `benches/documents.rs` includes it, together with
 //! ledgeline-core's `benches/corpus.rs`, whose deterministic generator writes
 //! the journal's base (a [`SHAPE`] of 50,000 transactions over 10 years).
-//! The invoices are then booked into it as Phase 2 will book them, so the
-//! same folder serves the Phase 2 benches.
+//! The invoices are then booked into it as the books bridge books them, so the
+//! same folder serves the books benches.
 //!
 //! # Determinism
 //!
@@ -33,7 +33,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// Bump on any change to the output. 2: postings carry `item:`, as the
-/// books bridge writes them (PLAN 2b), so every invoice is in step.
+/// books bridge writes them, so every invoice is in step.
 pub const VERSION: u32 = 2;
 /// Invoices.
 pub const INVOICES: usize = 5_000;

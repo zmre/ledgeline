@@ -325,7 +325,7 @@ describe("UNIT rowModel", () => {
     });
 });
 
-describe("expanded transfer slots (plan 35 D11)", () => {
+describe("expanded transfer slots", () => {
     it("adds two slots per expanded row, ignoring duplicates and rows past the end", () => {
         expect(expandedWithin([7, 2, 2, 12, -1], 10)).toEqual([2, 7]);
         expect(displayTotal(10, [2, 7, 12])).toBe(14);
@@ -356,7 +356,7 @@ describe("expanded transfer slots (plan 35 D11)", () => {
     });
 });
 
-describe("UNIT listGeometry (interface scale, plan 39)", () => {
+describe("UNIT listGeometry (interface scale)", () => {
     it("is the h-10 row and the h-20 + mb-2 card at 100 %", () => {
         expect(listGeometry(1024, 16)).toEqual({mode: "table", pitch: 40, rowHeight: 40, topInset: 0});
         expect(listGeometry(375, 16)).toEqual({mode: "card", pitch: 88, rowHeight: 80, topInset: 8});
@@ -387,7 +387,7 @@ describe("UNIT listGeometry (interface scale, plan 39)", () => {
     });
 });
 
-describe("UNIT cardDate (plan 42)", () => {
+describe("UNIT cardDate", () => {
     it("drops the year in the current year", () => {
         expect(cardDate("2026-06-20", "2026-11-13")).toBe("Jun 20");
         expect(cardDate("2026-01-05", "2026-11-13")).toBe("Jan 5");
@@ -414,7 +414,7 @@ describe("footerNoun", () => {
     });
 });
 
-describe("UNIT rows modes (plan 52)", () => {
+describe("UNIT rows modes", () => {
     it("Debit and Credit, and the d toggle, show every posting; otherwise the Rows setting decides", () => {
         expect(requestedRowsMode({journalRows: "auto", journalDetail: false, journalAmounts: "signed"})).toBe("auto");
         expect(requestedRowsMode({journalRows: "compact", journalDetail: false, journalAmounts: "signed"})).toBe("compact");
@@ -422,7 +422,7 @@ describe("UNIT rows modes (plan 52)", () => {
         expect(requestedRowsMode({journalRows: "compact", journalDetail: false, journalAmounts: "debitCredit"})).toBe("detail");
     });
 
-    it("keeps Accounts and Amount on outside compact rows (D17), and the rest as the user set them", () => {
+    it("keeps Accounts and Amount on outside compact rows, and the rest as the user set them", () => {
         const columns = {date: true, status: false, description: true, accounts: false, amount: false};
         expect(effectiveColumns(columns, "compact")).toBe(columns);
         expect(effectiveColumns(columns, "auto")).toEqual({...columns, accounts: true, amount: true});

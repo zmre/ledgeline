@@ -102,8 +102,8 @@ bump it, so a stale cache cannot hide the change.
 
 **Validity.** All three pass `hledger -f <file> check -s` in strict mode. That
 means every transaction balances, every balance assertion evaluates, every account and
-commodity is declared, and every date is a real calendar date. Phase 2 added the
-same strictness to the engine, and the generator's balance assertions are
+commodity is declared, and every date is a real calendar date. The engine applies
+the same strictness, and the generator's balance assertions are
 computed from an exact `i64`-cents running balance rather than from rounded
 display text.
 
@@ -186,7 +186,7 @@ Times are criterion's point estimate (the middle of the `[lo est hi]` triple).
 | `reports/subscriptions` | 1.43 ms | 15.1 ms | 76.2 ms |
 | `reports/insights` | 22.5 ms | 252 ms | **1,197 ms** |
 
-**Added 2026-11-10 (plan 37), measured later than the rows above on the same machine and corpus:**
+**Added 2026-11-10, measured later than the rows above on the same machine and corpus:**
 
 | Bench | 5k | 50k | 200k |
 |---|---|---|---|
@@ -195,7 +195,7 @@ Times are criterion's point estimate (the middle of the `[lo est hi]` triple).
 
 `/api/saas` and `/api/insights` load in parallel, and the startup section's `/api/saas` is never the slower of the two.
 
-**Plan 38 WP-1 (2026-11-12, same machine and corpus, rustc 1.99.1)** landed in two
+**The insights speedup (2026-11-12, same machine and corpus, rustc 1.99.1)** landed in two
 commits. Output is byte-identical to before; see `tests/insights_golden.rs`.
 
 The first commit builds one combined `PriceDb` and one explicit-only `PriceDb`
@@ -217,7 +217,7 @@ The second commit cuts the per-posting work:
 
 | Bench | 5k | 50k | 200k |
 |---|---|---|---|
-| `reports/insights` before WP-1 | 16.6 ms | 197 ms | 916 ms |
+| `reports/insights` before the speedup | 16.6 ms | 197 ms | 916 ms |
 | after the first commit | 9.20 ms | 106 ms | 518 ms |
 | after the second commit | 4.73 ms | 49.9 ms | **293 ms** (−68%) |
 
@@ -259,7 +259,7 @@ If more speed is ever needed, these are the next changes to make:
 | `holdings/compute_holdings` | 2.18 ms | 25.3 ms | 131 ms |
 | `holdings/holdings_series_12` | 25.3 ms | 297 ms | **1,567 ms** |
 
-### running: plan 36
+### running
 
 Measured 2026-11-09 on the same machine, 200k only
 (`LEDGELINE_BENCH_SIZES=200000 cargo bench -p ledgeline-core --bench engine -- 'running/'`).
@@ -271,7 +271,7 @@ Not part of the 2026-07-27 baseline run above.
 | `running/build_leaf` (`assets:bank:chase:checking`) | 5.93 ms |
 | `running/build_assets` (`assets`, the widest pin the corpus has) | 30.9 ms |
 
-A leaf pin costs about what the plan expected. A whole-root pin like `assets`
+A leaf pin costs about what was expected. A whole-root pin like `assets`
 costs ~5× that, because it keeps one entry per matching posting. It is built once
 per root and kept (LRU of 4), so only the first request pays.
 
@@ -389,7 +389,7 @@ Gate on these four benchmarks, because they are the delays a user notices:
 | `wire/snapshot_from_journal` | 1,696 ms | ≤ 700 ms (PERF-1) |
 | `reports/net_worth/count_60` | 2,508 ms | ≤ 200 ms, and within 2× of `count_12` (PERF-5) |
 | `holdings/holdings_series_12` | 1,567 ms | ≤ 300 ms (PERF-5b) |
-| `reports/insights` | 1,197 ms | ≤ 400 ms (PERF-5c); **met**: 293 ms after plan 38 WP-1, see §3 |
+| `reports/insights` | 1,197 ms | ≤ 400 ms (PERF-5c); **met**: 293 ms after the 2026-11-12 insights speedup, see §3 |
 
 One pair must also *converge* rather than shrink:
 `prices/lookup_early_date` (8.27 µs) and `prices/lookup_late_date` (23.2 ns)
@@ -476,7 +476,7 @@ a32163202ed498d7c637c9133154afa753a2fd46de7da90092b23c64283f47ee  synthetic-v2df
 
 All three are byte-identical on regeneration and all three pass
 `hledger -f <file> check -s` (hledger 1.52), the same bar §2 holds v1 to.
-`v2dfx` (added 2026-11-12, plan 38 WP-2) is described in §7.6.
+`v2dfx` (added 2026-11-12) is described in §7.6.
 
 | | v1 (200k) | v2 | v2fx | v2dfx |
 |---|---|---|---|---|
@@ -552,8 +552,8 @@ measured for each:
    walk returns early only on a directive priced in the base, so a symbol that is
    *never* priced in the base scans its whole in-effect prefix. `v2fx` has 59
    such symbols and pays 0.60 ms per series point against v2's 0.20 ms. That 3×
-   per-point cost is entirely this scan. It was measured here but not fixed. **Fixed in plan 38
-   WP-2** (§7.6): `v2fx`'s `holdings_series_60` went from 145 ms to 120 ms.
+   per-point cost is entirely this scan. It was measured here but not fixed. **Since
+   fixed** (§7.6): `v2fx`'s `holdings_series_60` went from 145 ms to 120 ms.
 2. **`value_at`'s per-call `PriceGraph` rebuild was NOT reproduced.**
    `reports/balance_sheet` is 28.7 ms on the star and 29.2 ms on the mesh (+2%);
    `net_worth`, `insights` and `income_statement` are all within 1%. The graph is
@@ -563,7 +563,7 @@ measured for each:
    `shortest_path` never enumerates anything. **Testing that finding needs a
    denser graph.** `v2fx` is a fair mesh but not a dense one, and that is a
    limitation of this fixture rather than evidence against the finding.
-   **Reproduced on the dense `v2dfx` shape and fixed in plan 38 WP-2** (§7.6).
+   **Reproduced on the dense `v2dfx` shape and since fixed** (§7.6).
 3. **`choose_base` → `coverage` is confirmed, and it is the mesh's main cost.**
    Every mesh-related cost shows up in `holdings`, not in the reports: +39% on
    `compute_holdings`, +45%/+56% on the 12- and 60-point series. v2 has one
@@ -584,13 +584,13 @@ up as a clean 2×, and it is still microseconds. And `prices/lookup_early_date`
 ### 7.5 Not measured
 
 - **`/api/insights`'s `PriceDb::build`s.** `prices/PriceDb_build` is 5.70 ms on
-  v2 against 1.69 ms on v1 at 200k. There were eight builds per request; plan
-  38 WP-1 cut that to two (one combined, one explicit-only), so ~11 ms on v2.
+  v2 against 1.69 ms on v1 at 200k. There were eight builds per request; the
+  2026-11-12 insights speedup cut that to two (one combined, one explicit-only), so ~11 ms on v2.
 
 Peak RSS on v2 and the dense price graph used to be listed here. Both are
 measured now, in §7.6.
 
-### 7.6 A dense FX graph, and peak RSS (plan 38 WP-2)
+### 7.6 A dense FX graph, and peak RSS
 
 Added 2026-11-12. `v2fx` never ran `PriceGraph`'s chain search, so the
 `value_at` finding in §7.4 had never been measured. `v2dfx` (`V2_DENSE_FX`) is
@@ -689,13 +689,13 @@ v2dfx. All 127 captures are byte-identical. The full capture over v2 took
 
 The price graph does not show up in memory use. The three shapes are within 2 MB
 of each other at every stage, because what is resident is the journal and its
-wire forms, not the prices. WP-2 does not change these numbers, because `load_rss`
+wire forms, not the prices. The dense-graph fixes do not change these numbers, because `load_rss`
 runs no report. The graph memo holds at most 64 dates per `PriceDb`, and each
 `PriceDb` lives for one request.
 
 ---
 
-## 8. Desktop launch and scroll at 200k (plan 26 B5)
+## 8. Desktop launch and scroll at 200k
 
 Everything above measures the engine in isolation. This section measures what a
 person waits for: the desktop app opening a 200k-transaction journal, the first
@@ -741,8 +741,8 @@ for an occluded window, which shows up as a 33 ms frame interval.
 
 Measured 2026-10-17 on an Apple M5 Max, 18 cores, 64 GB, macOS 27.0.1, both
 builds `--release`, same machine, same corpus, same probe. "Before" is
-`2e95016` (the last commit before B3) with the probe hook applied; "after" is
-B5. Times are milliseconds since launch, medians of 2 (before) and 3 (after)
+`2e95016` (the last commit before the windowed journal) with the probe hook
+applied; "after" is the windowed journal. Times are milliseconds since launch, medians of 2 (before) and 3 (after)
 runs.
 
 | | Before (SPA downloads `/transactions`) | After (windowed `/api/journal/*`) |
@@ -755,8 +755,8 @@ runs.
 | WebContent footprint | **2.7–3.5 GB** | **144–185 MB** |
 | `ledgeline` footprint | 1.08 GB | ~690 MB |
 
-The 2026-10-16 baseline in plan 26 (first rows ~4.6 s, WebContent ~3.1 GB,
-ledgeline ~1.0 GB) agrees with the "before" column. Plan 26's targets are met: first
+The earlier 2026-10-16 baseline (first rows ~4.6 s, WebContent ~3.1 GB,
+ledgeline ~1.0 GB) agrees with the "before" column. The targets are met: first
 rows well under 1.5 s, WebContent under 500 MB, and no scroll regression.
 
 ### 8.3 Where the launch time goes now
@@ -802,7 +802,7 @@ on first request only, so an SPA session never pays it):
 | filter with a query | ~2 (cached search text) |
 | `/transactions`, first request | ~950 (334 MB body) |
 
-## 9. Revenue and expense recognition at 200k (plan 45)
+## 9. Revenue and expense recognition at 200k
 
 Measured 2026-11-18 on the same machine (Apple M5 Max, 18 cores, macOS 27.2.1), rustc 1.99.1, release profile, under a background load of about 2.5–3. The corpus is the v1 200k journal plus what `benches/accrual.rs` adds to it: 5,000 deferred-revenue contracts, their rules in a recognition file, and about half of each schedule's periods posted. That makes 241,741 transactions, 5,000 schedules, 36,741 posted entries and 38,707 entries due on 2026-11-17.
 
@@ -821,7 +821,7 @@ LEDGELINE_BENCH_SIZES=200000 nix develop -c cargo bench -p ledgeline-core --benc
 | `accrual/group_rows` | 840 µs | < 2 ms | Collapsing a filter result's posted entries into month rows |
 | `accrual/post_5k` | 548 ms | < 600 ms | 5,000 entries through one `add_transactions`: format, place by date, one reparse |
 
-The index target was 10 ms and was moved to 15 ms (plan 45, Performance). Reading every posting of a 200k journal costs about 8 ms, so the scan (across up to 8 threads) and its merge land at 12–13 ms.
+The index target was 10 ms and was moved to 15 ms. Reading every posting of a 200k journal costs about 8 ms, so the scan (across up to 8 threads) and its merge land at 12–13 ms.
 
 ### 9.1 Invoice matching: Link and Link all
 

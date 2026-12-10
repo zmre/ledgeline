@@ -1,4 +1,4 @@
-<!-- Report tab strip (WP-07): daisyUI tabs, one per report. -->
+<!-- Report tab strip: daisyUI tabs, one per report. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";

@@ -1,4 +1,4 @@
-//! Time tracking's routes (plan 46 Phase 2). Every operation is one
+//! Time tracking's routes. Every operation is one
 //! [`invoicer_core::time`] call, shared with the CLI's `time` commands.
 //!
 //! | Route                                   | Does                                                                     |
@@ -10,8 +10,8 @@
 //! | `POST /api/time/adjust`                 | `{slot\|account, minutes}`: `+`/`−`; on the running slot, its start.     |
 //! | `POST /api/time/snap`                   | `{to?}`: the running start back to the previous entry's end.            |
 //! | `POST /api/time/note`                   | `{slot\|account, note, date?}`: today's open line's note.                |
-//! | `POST /api/time/setup`                  | `{person?, seed?, dry_run?}`: create the default files (T2).            |
-//! | `POST /api/time/adopt`                  | `{file, dry_run?}`: use an existing roll-up or time file (T15).         |
+//! | `POST /api/time/setup`                  | `{person?, seed?, dry_run?}`: create the default files.            |
+//! | `POST /api/time/adopt`                  | `{file, dry_run?}`: use an existing roll-up or time file.         |
 //! | `GET/POST/PUT/DELETE /api/time/entries` | Entries: list (filters), add, edit, delete (`?id=`).                    |
 //! | `POST /api/time/entries/bulk`           | `{ids, op, …}`: billable, nobill, move, person.                          |
 //! | `GET /api/time/accounts`                | The account tree, tags resolved with their source, hours.               |
@@ -222,7 +222,7 @@ fn state_value(books: &OpenBooks, prefs: &TimePrefs, now: &Moment) -> Result<Val
     Ok(value)
 }
 
-/// The OS login's short form (P-person); the full name isn't read.
+/// The OS login's short form; the full name isn't read.
 fn suggested_person() -> Option<String> {
     let login = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
@@ -500,7 +500,7 @@ async fn note(
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SetupBody {
-    /// The person (P-person): saved to ui-prefs; `""` for none.
+    /// The person: saved to ui-prefs; `""` for none.
     person: Option<String>,
     /// Seed `clients:<customer>` per customer and `internal:admin`.
     #[serde(default = "yes")]
@@ -515,7 +515,7 @@ const fn yes() -> bool {
 }
 
 /// `POST /api/time/setup`: create the roll-up, the accounts file and the
-/// first tracker file (T2), or with `dry_run` show them.
+/// first tracker file, or with `dry_run` show them.
 async fn setup(
     State(state): State<AppState>,
     payload: Result<Json<SetupBody>, JsonRejection>,
@@ -586,7 +586,7 @@ struct AdoptBody {
 /// `[time] file` into an existing `ledgeline.toml` when it isn't the
 /// default name (never creating the file: `settings` says what to add).
 /// `missing` lists the `commodity` lines `hledger -s` needs that the
-/// roll-up lacks (plan 46 fact 10), for the person to add.
+/// roll-up lacks, for the person to add.
 async fn adopt(
     State(state): State<AppState>,
     payload: Result<Json<AdoptBody>, JsonRejection>,

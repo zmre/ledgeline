@@ -1,9 +1,9 @@
-// Transaction review, end to end (plan 32 Phases 3 and 7), against the review engine
+// Transaction review, end to end, against the review engine
 // on :5098 — a scratch copy of fixtures/review/ (see playwright.config.ts),
 // so the saves here never touch a committed fixture or sample.journal's totals.
 //
 // What jsdom cannot show and this does: the real keymap and focus model, ⌘⇧↵
-// reaching the page unswallowed (D16), Tab completing in a real combobox, and
+// reaching the page unswallowed, Tab completing in a real combobox, and
 // the BYTES the batch wrote, read straight from the copy on disk.
 //
 // Fixture facts at TODAY = 2026-10-30 with the default 365-day window, read
@@ -176,7 +176,7 @@ test("review unknowns from the keyboard: suggestion, similar, skip and back — 
     await page.keyboard.press("Shift+A");
     await expect(cardOf(page, 22).getByTestId("review-similar-all")).toBeChecked();
     await page.keyboard.press("ControlOrMeta+Enter");
-    // D5a: #20, #19 and #3 were in this run and are categorised now — they
+    // #20, #19 and #3 were in this run and are categorised now — they
     // leave it, and the cursor lands past them on #21.
     await expect(position(page)).toHaveText("4 of 5");
     await expect(cardOf(page, 21)).toBeFocused();
@@ -238,7 +238,7 @@ test("review unknowns from the keyboard: suggestion, similar, skip and back — 
 });
 
 // ---------------------------------------------------------------------------
-// The card as the transaction editor (plan 32 Phase 7c, D31–D40)
+// The card as the transaction editor
 // ---------------------------------------------------------------------------
 //
 // Untouched by the test above: #26 "2026-10-25 Safeway  ; weekly shop:
@@ -351,7 +351,7 @@ test("the transaction editor: edit with Mark reviewed, then add from a payee —
 });
 
 // ---------------------------------------------------------------------------
-// Remember as a rule from the Journal (plan 32 D27)
+// Remember as a rule from the Journal
 // ---------------------------------------------------------------------------
 //
 // Against the journal-rules engine on :5096: a scratch copy of
@@ -387,7 +387,7 @@ test.describe("remember as a rule from the Journal", () => {
     async function recategorise(page: Page, index: number, account: string): Promise<void> {
         const card = cardOf(page, index);
         await card.getByLabel("Account for posting 1").fill(account);
-        // Escape closes the completion list if it is open, then leaves the field (D16).
+        // Escape closes the completion list if it is open, then leaves the field.
         for (let tries = 0; tries < 3 && !(await card.evaluate((element) => element === document.activeElement)); tries += 1) {
             await page.keyboard.press("Escape");
         }

@@ -20,9 +20,6 @@ This page covers how lines are chosen, how to control them with `bsgroup:`, how
 `bsterm:` splits each box into current and non-current, what the equity lines
 mean, and why the balance check has a tolerance.
 
-Design notes and the reasoning behind each decision are in
-[`plans/12-balance-sheet-redesign.md`](https://github.com/zmre/ledgeline/blob/main/plans/12-balance-sheet-redesign.md).
-
 ## Why groups instead of accounts
 
 A chart of accounts is organised for bookkeeping, and a balance sheet is
@@ -206,11 +203,9 @@ vocabulary written into the name (`long-term`, `noncurrent`). The balance sheet
 does **not**, so an untagged `liabilities:mortgage` is out of Balances and still
 under `Current` here. Tagging it settles both. The list is short on purpose,
 the guess never overrides a tag in either direction, and the view names every
-account it excluded that way instead of removing it without notice. See
-[`plans/19-account-balances.md`](https://github.com/zmre/ledgeline/blob/main/plans/19-account-balances.md) for the word
-list, the evidence behind it, and the words that were rejected. That plan also
-records the other case where the two screens can disagree: an account moved onto
-or off the Cash line by an explicit `bsgroup:` rather than by its `type:`.
+account it excluded that way instead of removing it without notice. The
+two screens can also disagree in one other case: an account moved onto or off
+the Cash line by an explicit `bsgroup:` rather than by its `type:`.
 
 ### Why `bsterm:` is a separate tag
 

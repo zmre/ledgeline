@@ -1,4 +1,4 @@
-<!-- The MRR bridge for the current half (plans/37): start MRR, each category
+<!-- The MRR bridge for the current half: start MRR, each category
      that moved it (with its customer count), Other when non-zero, end MRR.
 
      A category with customers behind it is a button: it opens that category's

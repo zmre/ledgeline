@@ -110,7 +110,7 @@ describe("UNIT periodAxis labelFormatter", () => {
     });
 });
 
-describe("UNIT periodAxis at the interface scale (plan 39)", () => {
+describe("UNIT periodAxis at the interface scale", () => {
     it("measures the labels at their rem size on the root it is given", () => {
         tickIndices(12, {plotWidth: 326, labels: MONTHS, root: 32});
         expect(textMeasurer).toHaveBeenLastCalledWith(20);

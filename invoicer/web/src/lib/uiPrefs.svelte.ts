@@ -1,4 +1,4 @@
-// The UI prefs the invoicer shares with Ledgeline (SETTINGS-PLAN §2, D2, D4):
+// The UI prefs the invoicer shares with Ledgeline:
 // the theme and text size, and two of the payment-matching settings. They live
 // in the shared `ui-prefs.toml`, or in the open books' `ledgeline.toml` for a
 // key pinned to them ("Use for these books only").
@@ -10,7 +10,7 @@
 //   only on Save (`saveMatching`).
 // - The sidebar's Library section, open or closed (`sidebarLibraryOpen`, the
 //   invoicer's own view state), saves at once, as the theme does.
-// - The update check's two keys (plan 53: `checkForUpdates`,
+// - The update check's two keys (`checkForUpdates`,
 //   `skippedUpdateVersion`), app-wide and shared with Ledgeline, so one answer
 //   covers both apps. They save at once, and their setters resolve once the
 //   engine has them.
@@ -125,7 +125,7 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         this.#queue({sidebarLibraryOpen: open}, 0);
     }
 
-    /** Plan 53 U1: check for a newer release on startup; "ask" until answered. */
+    /** Check for a newer release on startup; "ask" until answered. */
     get checkForUpdates(): CheckPref {
         return this.#checkForUpdates;
     }
@@ -136,7 +136,7 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         await this.#saving;
     }
 
-    /** Plan 53 U8: the release "Skip this version" was pressed on, or null. */
+    /** The release "Skip this version" was pressed on, or null. */
     get skippedUpdateVersion(): string | null {
         return this.#skippedUpdateVersion;
     }

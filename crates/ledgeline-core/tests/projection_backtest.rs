@@ -1,7 +1,7 @@
-//! Plan 34: Compare vs actuals. A backtest is the projection made on the
+//! Compare vs actuals. A backtest is the projection made on the
 //! first actual day `F`, run over the N actual periods, set beside what
-//! happened. These pin the anchor (D1), the scenario-as-written table (D2),
-//! valuation (D3) and the joined statements.
+//! happened. These pin the anchor, the scenario-as-written table,
+//! valuation and the joined statements.
 //!
 //! The full-scan equivalence of the joined statements is in
 //! `projection_cache.rs`; the hledger parity of the window is in
@@ -238,7 +238,7 @@ fn units(ma: &MixedAmount, commodity: &str) -> String {
 }
 
 // ===========================================================================
-// D1: the key and the anchor
+// The key and the anchor
 // ===========================================================================
 
 #[test]
@@ -473,7 +473,7 @@ fn a_counterless_line_takes_todays_default_not_one_inferred_at_the_window_start(
 }
 
 // ===========================================================================
-// D2: the scenario exactly as written
+// The scenario exactly as written
 // ===========================================================================
 
 #[test]
@@ -680,7 +680,7 @@ fn a_priced_row_with_an_override_grows_through_prices_in_the_backtest() {
 }
 
 // ===========================================================================
-// D3: valuation
+// Valuation
 // ===========================================================================
 
 #[test]

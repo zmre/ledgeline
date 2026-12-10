@@ -161,7 +161,7 @@ test("budget: a journal with no goals offers to start one, and says exactly what
     await expect(page.getByTestId("budget-empty")).toBeVisible();
 });
 
-test("budget: a single goal's dialog offers Remove and a period picker (plan 54)", async ({page}) => {
+test("budget: a single goal's dialog offers Remove and a period picker", async ({page}) => {
     // The case that had no way out: a row backed by ONE goal opens the goal
     // dialog straight away, and that dialog used to offer neither. Nothing is
     // saved here (see the header); `budget_endpoints.rs` covers the writes.

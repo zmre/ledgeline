@@ -1,4 +1,4 @@
-//! The journal view's running balance (plan 36).
+//! The journal view's running balance.
 //!
 //! `fixtures/journal-view/errors/running/` holds a journal written out of date
 //! order, with same-day ties, an `include`, posting-dated legs (one
@@ -545,7 +545,7 @@ fn a_passing_inclusive_assertion_on_the_root_equals_the_column() {
 }
 
 // ---------------------------------------------------------------------------
-// Balance over time (amendment A1)
+// Balance over time
 // ---------------------------------------------------------------------------
 
 fn window(from: &str, to: &str, interval: Interval) -> BalanceWindow {

@@ -1,4 +1,4 @@
-// Time tracking's Entries calls (plan 46 Phase 2, `app/time.rs`): the list
+// Time tracking's Entries calls (`app/time.rs`): the list
 // with its filters, Add, Edit, Delete and the bulk actions. Refusals come
 // back as an EditorApiError carrying the server's `code` (`locked`,
 // `conflict`, `external-change`, `note-tag` with `offending` and
@@ -13,7 +13,7 @@ import {errorText} from "#lib/labels.js";
 import type {Qty} from "../types.js";
 export type {Qty};
 
-/** Which billing state a line is in (B-states). */
+/** Which billing state a line is in. */
 export type Billed = "unbilled" | "invoiced" | "nobill" | "not-billable";
 
 /** One row of Entries. */

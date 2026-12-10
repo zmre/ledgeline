@@ -1,4 +1,4 @@
-<!-- Time → Entries (plan 46 T-entries): every line of the time book for the
+<!-- Time → Entries: every line of the time book for the
      URL's period and filters, as a timesheet by day (the default), by
      account, or as the weekly grid. The second of the Time area's two tabs
      (`TimeTabs`), with Overview; both share one filter bar
@@ -12,7 +12,7 @@
      file, and writes move lines.
 
      Bill… (or `b`) with lines picked opens the Bill dialog for exactly those
-     lines (plan 46 B-invoice); they must be one customer's unbilled time, or
+     lines; they must be one customer's unbilled time, or
      the bar says why not. The draft it makes opens in the invoice editor. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";

@@ -3,15 +3,15 @@
      edits the form only; the server writes the frontmatter by key and
      re-snapshots the customer's contact when the customer changes.
 
-     Links are names here (Phase 4 feedback H2): the customer and Deposit for
+     Links are names here: the customer and Deposit for
      note show a note's name and write `[[Name]]`. The template is a list of
-     the books' templates and the starters, by name (H4). Deposit for note
-     shows on a deposit invoice, or where it is set (H3).
+     the books' templates and the starters, by name. Deposit for note
+     shows on a deposit invoice, or where it is set.
 
      The due date follows date + terms until it is typed by hand (a due date
      that isn't date + terms is the user's and stays).
 
-     Keyboard (PLAN 5k): `c` goes to the customer, `t` to the template. -->
+     Keyboard: `c` goes to the customer, `t` to the template. -->
 <script lang="ts">
     import {untrack} from "svelte";
     import Combobox from "#ui/components/Combobox.svelte";
@@ -49,7 +49,7 @@
     const draft = $derived(status === "draft");
     const locked = $derived(status === "void");
 
-    // The pickers from the keyboard (PLAN 5k): `c` to the customer field
+    // The pickers from the keyboard: `c` to the customer field
     // (ArrowDown there opens its list), `t` to the template's select.
     let sectionEl = $state<HTMLElement | null>(null);
     const focusField = (testid: string) => (): void => sectionEl?.querySelector<HTMLElement>(`[data-testid="${testid}"]`)?.focus();
@@ -95,7 +95,7 @@
         depositText = v;
         patch({deposit_for: text(toLink(v, noteTitles))});
     }
-    // The customer's open POs (managed on its page, PLAN 5b S5; the options
+    // The customer's open POs (managed on its page; the options
     // are fetched again on any change on disk). One expired by the invoice's
     // date is still offered, last and marked.
     const referenceOptions = $derived<ComboOption[]>(

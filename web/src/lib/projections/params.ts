@@ -6,8 +6,8 @@
 //
 // Scheme: `?tab=cash|bs|is|cf|accounts|journal&interval=&count=&lookback=&depth=
 // &empty=0|1&compare=0|1&show=all|income|liability|…|oneoff|…`. `show` is the scenario list's filter chip
-// (plan 31 C12; one per account type since 2026-10-29), view state like the rest. `compare`
-// is the Compare vs actuals checkbox (plan 34), kept at `1` while Actuals is 0 so raising
+// (one per account type since 2026-10-29), view state like the rest. `compare`
+// is the Compare vs actuals checkbox, kept at `1` while Actuals is 0 so raising
 // Actuals brings the comparison back. All are written in full, never only the non-defaults, so a
 // shared or reloaded URL reproduces the same readings — the reports codec's
 // rule, for the reason it gives there. `empty` is the Accounts tab's toggle;
@@ -17,12 +17,12 @@
 //
 // `cash` is the Runway tab's value, unchanged since it was "Cash & runway", so
 // old links keep working. The statements take the Reports tab's own codes.
-// `net` and `worth` (the Net income and Net worth readings plan 28 replaced)
+// `net` and `worth` (the Net income and Net worth readings the statements replaced)
 // are no longer tabs: an old link naming one opens the default, Runway.
 //
 // The SCENARIO is deliberately not in the URL. It is a table of money with
 // account names in it, a query string is the one part of a page that gets pasted
-// into chat windows and server logs, and Phase 3's file save is the durable home
+// into chat windows and server logs, and the file save is the durable home
 // the ask actually asked for.
 
 import {MAX_COUNT, type PeriodInterval} from "#lib/reports/ui/params.js";
@@ -58,15 +58,15 @@ export interface ProjectionParams {
     interval: PeriodInterval;
     /** How many buckets forward to project. */
     count: number;
-    /** How many full ACTUAL periods the statements show before the forecast (plan 28 Decision 6). `0` is allowed. */
+    /** How many full ACTUAL periods the statements show before the forecast. `0` is allowed. */
     lookback: number;
     /** The roll-up depth of the income statement's rows, the cash flow statement's lines and the Accounts rows. Never clamps the totals. */
     depth: number;
     /** The Accounts tab: whether declared and known accounts with nothing in any column are rows too. */
     empty: boolean;
-    /** The scenario list's filter chip (plan 31 C12). */
+    /** The scenario list's filter chip. */
     show: EntryFilter;
-    /** Compare vs actuals (plan 34). Takes effect only with `lookback > 0` ({@link compareActive}). */
+    /** Compare vs actuals. Takes effect only with `lookback > 0` ({@link compareActive}). */
     compare: boolean;
 }
 
@@ -80,14 +80,13 @@ export interface ProjectionParams {
 export const DEFAULT_PROJECTION_INTERVAL: PeriodInterval = "monthly";
 export const DEFAULT_PROJECTION_COUNT = 24;
 
-/** Two full periods back (plan 28 Decision 6) — enough to see where the forecast starts from. */
+/** Two full periods back — enough to see where the forecast starts from. */
 export const DEFAULT_PROJECTION_LOOKBACK = 2;
 
 /**
  * Depth 2, not the reports' 3.
  *
- * The seed writes its unbudgeted categories at the page's depth (plan 28,
- * follow-ups 2026-10-26), so this is also the depth a first visit SEEDS at:
+ * The seed writes its unbudgeted categories at the page's depth, so this is also the depth a first visit SEEDS at:
  * `expenses:housing`, one row per category, rather than every leaf of a deep
  * chart of accounts. Depth 2 keeps a first table short enough to read, and a
  * user who wants finer rows moves the slider and re-seeds.
@@ -111,7 +110,7 @@ export function defaultProjectionParams(): ProjectionParams {
     };
 }
 
-/** Whether the readings are comparing (plan 34 D4): the box is ticked AND there is an actual period to compare. */
+/** Whether the readings are comparing: the box is ticked AND there is an actual period to compare. */
 export function compareActive(params: Pick<ProjectionParams, "compare" | "lookback">): boolean {
     return params.compare && params.lookback > 0;
 }

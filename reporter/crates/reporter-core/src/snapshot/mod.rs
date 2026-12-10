@@ -1,4 +1,4 @@
-//! Snapshots embedded in a report (plan 57 §5): each block's result written
+//! Snapshots embedded in a report: each block's result written
 //! after its fence, so any markdown viewer shows it.
 //!
 //! ````text
@@ -29,7 +29,7 @@
 //!   then the table inside `ledgeline-report:data` markers, which MBR folds
 //!   behind "Show data" in a `type: report` note (MD3b). Several charts in a
 //!   block are one stacked image.
-//! - **A template block** (§11): its sanitised HTML inline (one HTML block,
+//! - **A template block**: its sanitised HTML inline (one HTML block,
 //!   no blank line), then the table as data.
 //! - **A table only** (Table display, or a chart over
 //!   [`MAX_SVG_BYTES`], with a warning): the table, no data markers, so it

@@ -1,4 +1,4 @@
-<!-- Settings → These books (SETTINGS-PLAN §4): one form, in sections, in the
+<!-- Settings → These books: one form, in sections, in the
      plan's order: Company · New invoices · Accounts · Payments · Editing ·
      Dashboard · Files and folders · Books (Ledgeline's, read-only) · Wording
      (advanced, folded). Save and Discard are the page's (top right); this

@@ -1,4 +1,4 @@
-// Holdings sub-tab vocabulary (plans/14). Pure module (no Svelte/DOM imports)
+// Holdings sub-tab vocabulary. Pure module (no Svelte/DOM imports)
 // so the round-trip is unit-testable under node — the vitest project here is
 // `node`-only and excludes `*.svelte.test.ts`, so anything living in a component
 // is untested by construction. `holdings/purity.test.ts` enforces the same rule
@@ -8,7 +8,7 @@
 // owns the SERIALIZATION, this file stops at the vocabulary — the holdings
 // screen already writes `?asof=&acct=&mode=&gain=` from `ui/urlCodec.ts`, and a
 // second codec over the same query string would be a second writer, which is the
-// one thing plans/14 rules out ("one writer, no second searchMirror"). So the
+// one thing this screen rules out ("one writer, no second searchMirror"). So the
 // tab joins that codec and this module is just the closed set both halves agree
 // on.
 //
@@ -33,7 +33,7 @@ export const TAB_LABELS: Record<HoldingsTab, string> = {
 export const isTab = (v: string): v is HoldingsTab => (TAB_ORDER as string[]).includes(v);
 
 /**
- * What the Stocks chart plots (plan 47 A1b): market VALUE (the default), or
+ * What the Stocks chart plots: market VALUE (the default), or
  * PERFORMANCE — cumulative time-weighted return since the window's first
  * point. `?view=perf`, omitted for `value`, and written by the same one codec
  * as the tab, for the same reason. Not in `HoldingsScope` either: one series

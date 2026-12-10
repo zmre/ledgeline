@@ -1,7 +1,7 @@
 <!-- Entries as a table, grouped by day (the timesheet: each day's heading
-     carries its total) or by account (T-entries). Columns: Date · Person ·
+     carries its total) or by account. Columns: Date · Person ·
      Account · Hours · Note · Billing · File; Person and File drop out below
-     `md` (container queries follow the UI scale, plan 39).
+     `md` (container queries follow the UI scale).
 
      A line on a sent invoice or a booked bill is read-only: its Billing cell
      says so with a lock, and editing it explains why in plain words, with a
@@ -49,7 +49,7 @@
         onDelete: (entry: EntryView) => void;
         onToggle: (entry: EntryView) => void;
         onToggleRange: (ids: string[]) => void;
-        /** A line on a booked bill: void that bill and release its time (plan 46 B-ap). */
+        /** A line on a booked bill: void that bill and release its time. */
         onReleaseBill?: (entry: EntryView) => void;
     } = $props();
 

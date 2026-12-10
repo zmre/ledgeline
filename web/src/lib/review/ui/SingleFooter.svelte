@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The card's footer in single mode (plan 32 D31, D32): no queue, so no
+    // The card's footer in single mode: no queue, so no
     // Reviewed-and-next and no Skip.
     //
     //   [ Save  ⌘-Enter ]   ☐ Mark reviewed  v        [ ✕ Revert Changes  z ]
@@ -23,7 +23,7 @@
         onToggleReviewed,
         onRevert,
     }: {
-        /** An add card (D36): the button reads "Add". */
+        /** An add card: the button reads "Add". */
         adding: boolean;
         dirty: boolean;
         busy?: boolean;

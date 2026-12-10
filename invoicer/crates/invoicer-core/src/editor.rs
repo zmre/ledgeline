@@ -1,4 +1,4 @@
-//! The invoice editor's model (invoicer PLAN 4a, ARCHITECTURE §6.3): a
+//! The invoice editor's model (ARCHITECTURE §6.3): a
 //! document as an editable [`Form`], and the text a form makes of it.
 //!
 //! The app's editor never sends markdown: it sends the form, and the text is

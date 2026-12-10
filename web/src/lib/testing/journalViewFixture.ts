@@ -1,4 +1,4 @@
-// Feeding the windowed journal (plan 26 B5) to a mounted component: domain
+// Feeding the windowed journal to a mounted component: domain
 // transactions served through the fake engine's `/api/journal/rows` and
 // `/api/journal/summary`, exactly as the engine would serve them, so a test
 // drives the REAL journal view store rather than a mock of it.

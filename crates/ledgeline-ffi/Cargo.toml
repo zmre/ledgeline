@@ -29,7 +29,7 @@ bench = false
 test = false
 
 [features]
-# The app-agnostic half of an in-process app (plan 51 V5): the background
+# The app-agnostic half of an in-process app: the background
 # runtime, the custom-scheme request/response transport (`Header`,
 # `LedgelineResponse`), the tracking vault, and the shared `MobileError` /
 # `RefreshOutcome`. No server: the invoicer's iOS crate (`invoicer-ffi`)
@@ -45,7 +45,7 @@ transport = [
 # scheme handler (`LedgelineApp`). Pulls in the server WITHOUT its default
 # features — no `gui` (wry/tao), no `watcher` (a sandboxed app gets no change
 # events; the host calls `refresh()`), no `external-tools` (no hledger
-# to spawn). With `ai` (plan 49: the assistant, reaching model servers on the
+# to spawn). With `ai` (the assistant, reaching model servers on the
 # LAN or hosted) and `keychain` (its API keys; bank sync stays hidden in the
 # app). Off by default, so the workspace build compiles only the storage
 # half (`CoordinatedVault` and friends), which needs nothing but core.

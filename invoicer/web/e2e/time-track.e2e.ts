@@ -1,4 +1,4 @@
-// Time tracking's Track screen end to end (plan 46 Phase 3): a digit starts
+// Time tracking's Track screen end to end: a digit starts
 // a slot and the lamp lights; another digit switches (one lamp lit); `+`
 // moves the running start back a step; `.` stops and banks the minutes; `n`
 // writes a note, warning about a word hledger reads as a tag; the lamp on

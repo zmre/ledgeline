@@ -1,4 +1,4 @@
-// Plan 48 C6: which income accounts' credits are RETURN on the holdings they
+// Which income accounts' credits are RETURN on the holdings they
 // buy. The engine decides (`ReturnIncome` in holdings/types.rs); this mirrors
 // its rule so Settings can show which accounts a filter list catches.
 //

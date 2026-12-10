@@ -57,7 +57,7 @@ pub(crate) fn plan_security(args: &AppArgs) -> Result<(ProcessToken, SecurityPla
 ///
 /// In a desktop build (`gui`) the main thread runs a windowless tao event
 /// loop beside the server (no Dock icon), so `POST /api/invoices/{num}/pdf`
-/// can print, as the e2e suite does (PLAN 3c). Where the platform can't
+/// can print, as the e2e suite does. Where the platform can't
 /// print (Linux with no display), or in a server-only build, the server
 /// runs alone and the PDF routes answer `503`.
 pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
@@ -141,7 +141,7 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
-    // Plan 53: one check for a newer release, only when the user said yes
+    // One check for a newer release, only when the user said yes
     // (`checkForUpdates = "on"`) and this isn't a nix install. Unavailable
     // with browser-kept prefs (e2e).
     tokio::spawn(super::api::run_update_check(state.clone()));

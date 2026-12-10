@@ -5,7 +5,7 @@
 //! <deferred-account> → <recognize-into>, <N> months [from <YYYY-MM-DD>] [calendar]
 //! ```
 //!
-//! `->` is accepted for `→`. A deferred cell maps one-to-one onto plan 45's
+//! `->` is accepted for `→`. A deferred cell maps one-to-one onto Ledgeline's
 //! [`Deferral`]; the grammar's keywords are file format, not settings.
 
 use ledgeline_core::accrual::invoice::Deferral;

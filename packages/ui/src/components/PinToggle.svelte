@@ -1,4 +1,4 @@
-<!-- "Use for this ledger only" / "Use for these books only" (plan 39): keep one
+<!-- "Use for this ledger only" / "Use for these books only": keep one
      shared preference for the open books alone, in their own settings file.
      The same checkbox everywhere a shared setting can be pinned: the theme,
      the text size, Ledgeline's Books panel and the invoicer's Settings. The

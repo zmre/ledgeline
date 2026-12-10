@@ -1,4 +1,4 @@
-// A proposal's unified diff, classified for colouring (plan 49 §7.3).
+// A proposal's unified diff, classified for colouring.
 
 import {describe, expect, it} from "vitest";
 import {diffLines, diffStats} from "./diff";

@@ -1,4 +1,4 @@
-//! A vault that stages writes in memory (plan 57 §8, `propose_entries`):
+//! A vault that stages writes in memory (`propose_entries`):
 //! Track's own writers (`reporter_core::track::log`) run over it exactly as
 //! they would over the folder, but `replace` keeps the new bytes here. What
 //! they would have written, and the bytes and revision each file had when

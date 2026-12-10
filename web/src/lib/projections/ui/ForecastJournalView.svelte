@@ -1,6 +1,6 @@
 <!-- The forecast journal: the scenario's generated transactions and nothing
-     else, date-ascending — `hledger print --forecast tag:generated`
-     (plans/28, follow-ups 2026-10-26). Read-only.
+     else, date-ascending — `hledger print --forecast tag:generated`.
+     Read-only.
 
      Laid out as `print` lays a transaction out, because that is the shape that
      shows what a rule actually does: a header line (date, description, and
@@ -29,7 +29,7 @@
 
     // `query` is bindable so the reports' Export button downloads exactly what
     // this list shows.
-    // `heading` (plan 34): what these transactions are, when it needs saying —
+    // `heading`: what these transactions are, when it needs saying —
     // while comparing they are the projection made on the first actual day.
     let {journal, query = $bindable(""), heading = null}: {journal: ForecastJournal; query?: string; heading?: string | null} = $props();
 

@@ -4,7 +4,7 @@ import {ApiShapeError} from "./client";
 import {formatAmount, MAX_QUANTITY_DECIMALS} from "#lib/domain/money.js";
 import {normalizeCommodityStyles, normalizePrices, normalizeTransactions} from "./normalize";
 
-// Hand-rolled wire samples (fixtures/api snapshots are WP-09).
+// Hand-rolled wire samples (fixtures/api holds the snapshots).
 // "Modern" shape verified against a live hledger 1.52: acost/asdecimalmark/UnitCost.
 // "Legacy" shape per the drift table: aprice/asdecimalpoint/UnitPrice.
 
@@ -354,7 +354,7 @@ describe("UNIT normalizeTransactions", () => {
     });
 });
 
-/** Deep-rewrite a modern (1.52/2.0) wire object into its pre-1.5x spelling per the plans/00 drift table. */
+/** Deep-rewrite a modern (1.52/2.0) wire object into its pre-1.5x spelling. */
 function toLegacyShape(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(toLegacyShape);
     if (typeof value !== "object" || value === null) return value;
@@ -371,7 +371,7 @@ function toLegacyShape(value: unknown): unknown {
     return out;
 }
 
-// Regression net over the RAW committed API snapshot (WP-09) — the same bytes
+// Regression net over the RAW committed API snapshot — the same bytes
 // a live hledger-web 1.52 serves. Counts/statuses verified against
 // `hledger -f fixtures/sample.journal stats` and the fixture journal itself.
 describe("UNIT normalizeTransactions over the fixtures/api/v1.52 snapshot", () => {
@@ -379,7 +379,7 @@ describe("UNIT normalizeTransactions over the fixtures/api/v1.52 snapshot", () =
     const txns = normalizeTransactions(raw);
 
     it("normalizes every transaction and posting", () => {
-        // 185 → 189 and 420 → 429 when plans/14 added the home and car opening
+        // 185 → 189 and 420 → 429 when we added the home and car opening
         // positions and two depreciation entries to sample.journal; then → 280
         // and → 611 with its 91 two-posting subscription charges.
         expect(txns).toHaveLength(280);
@@ -389,7 +389,7 @@ describe("UNIT normalizeTransactions over the fixtures/api/v1.52 snapshot", () =
     it("preserves the status distribution", () => {
         const counts = {cleared: 0, pending: 0, unmarked: 0};
         for (const txn of txns) counts[txn.status] += 1;
-        // The plans/14 entries are all `*` cleared; of the 91 subscription
+        // The home, car and depreciation entries are all `*` cleared; of the 91 subscription
         // charges, the four in June/July 2026 are unmarked like the rest of the
         // unreconciled tail.
         expect(counts).toEqual({cleared: 262, pending: 1, unmarked: 17});

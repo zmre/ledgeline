@@ -1,4 +1,4 @@
-<!-- The report source in CodeMirror 6 (plan 57 §7), loaded on first use
+<!-- The report source in CodeMirror 6, loaded on first use
      (./codeView.ts is its own chunk). Undo, search (mod+f), Tab indents;
      Escape then Tab moves focus on. mod+s and Escape are the page's. A plain
      textarea stands in if CodeMirror fails to load. -->

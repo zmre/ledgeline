@@ -1,4 +1,4 @@
-<!-- The catalog (invoicer PLAN 4c, ARCHITECTURE §3.6): the catalog note's
+<!-- The catalog (ARCHITECTURE §3.6): the catalog note's
      table as a grid. Add, edit, reorder and delete items; the account picker
      and deferral popover are the invoice editor's. Saving sends the grid with
      the note's content hash; the server writes only the table's bytes (the
@@ -8,12 +8,12 @@
      unsaved; otherwise the page says so and keeps the edits. The invoice
      editor's catalog picker re-reads the catalog after every change.
 
-     New item (top right, H21) adds a row at the bottom and focuses it; with
+     New item (top right) adds a row at the bottom and focuses it; with
      no catalog yet, the empty state's New item writes the catalog note
-     first. `?new=1` (the sidebar's New menu, H20) does the same on arrival,
+     first. `?new=1` (the sidebar's New menu) does the same on arrival,
      then drops the parameter so a reload doesn't add another.
 
-     Keyboard (PLAN 5k): Cmd/Ctrl+S saves; in the grid, Alt+↑/↓ moves the
+     Keyboard: Cmd/Ctrl+S saves; in the grid, Alt+↑/↓ moves the
      focused item. -->
 <script lang="ts">
     import {onMount, tick, untrack} from "svelte";
@@ -211,7 +211,7 @@
         saveError = null;
     }
 
-    // Cmd/Ctrl+S saves, from a field too (PLAN 5k); with nothing to save
+    // Cmd/Ctrl+S saves, from a field too; with nothing to save
     // it still keeps the browser's Save Page dialog away.
     registerKeys({
         id: "catalog-page",
@@ -237,7 +237,7 @@
 
     onFilesChanged(() => void refresh());
 
-    // The iOS app's menu (plan 51): Save and Discard while something is
+    // The iOS app's menu: Save and Discard while something is
     // unsaved, and New item in place (over the New menu's link here).
     registerNativeActions(() =>
         table === null || saving || !dirty

@@ -1,6 +1,6 @@
 <!-- The command palette (`mod+shift+p`): every action that can run now,
-     searchable, each with its key (plan 57 §7.1); with a query, the reports
-     and trackers it names come first, marked as such (plan 58 C). -->
+     searchable, each with its key; with a query, the reports
+     and trackers it names come first, marked as such. -->
 <script lang="ts">
     import {imeComposing} from "#lib/keys/ime.js";
     import {formatKeys} from "#ui/keys/chord.js";
@@ -11,7 +11,7 @@
     import {moveSelection} from "#lib/chooser.js";
     import {filterRows, paletteRows} from "#lib/keys/actions.js";
     import {handlerFor, runAction} from "#lib/keys/registry.svelte.js";
-    // MERGE SEAM (C): reports and trackers found by name.
+    // MERGE SEAM (metrics): reports and trackers found by name.
     import {findRows, type FindRow} from "#lib/track/find.js";
     import {openTracker} from "#lib/track/open.js";
     import {track} from "#lib/track/store.svelte.js";
@@ -21,7 +21,7 @@
     let query = $state("");
     let selected = $state(0);
     const rows = $derived(filterRows(paletteRows(handlerFor), query));
-    // MERGE SEAM (C): found reports and trackers, after the commands.
+    // MERGE SEAM (metrics): found reports and trackers, after the commands.
     if (track.list === null && app.folder?.open === true) void track.load();
     const finds = $derived(findRows(query, app.reports, track.trackers));
     const count = $derived(finds.length + rows.length);

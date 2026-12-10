@@ -1,4 +1,4 @@
-//! Editing reports (plan 57 §7): the writers behind the block editor, the
+//! Editing reports: the writers behind the block editor, the
 //! source view and report creation.
 //!
 //! Every writer here is a **minimal text edit**: it changes the bytes it is

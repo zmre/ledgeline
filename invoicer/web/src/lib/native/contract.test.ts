@@ -1,5 +1,5 @@
-// The JS ↔ Swift contract for the invoicer's app (plans/51-invoicer-ios.md,
-// over plans/42-mobile-app.md), checked from the JS side: the invoicer twin
+// The JS ↔ Swift contract for the invoicer's app,
+// checked from the JS side: the invoicer twin
 // of web/src/lib/native/contract.test.ts.
 //
 // The iOS apps name every piece of the bridge in Swift STRING LITERALS: the
@@ -8,7 +8,7 @@
 // either side compiles and silently breaks the app, so this reads the Swift
 // sources and asserts the literals the invoicer's SPA uses are all there.
 // The bridge itself is shared Swift (Ledgeline's today, apple/ios/Shared/
-// after plan 51's phase 2), so its literals are looked for in every Swift
+// later), so its literals are looked for in every Swift
 // file; the section ids only in the invoicer's own. Skipped (not failed) on
 // a checkout with no apple/ios sources.
 

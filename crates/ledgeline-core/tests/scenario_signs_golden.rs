@@ -1,5 +1,5 @@
 //! The engine's scenario sign and section rules reproduce the TypeScript they
-//! replaced (plan 26 B6).
+//! replaced.
 //!
 //! `fixtures/projections-signs/scenario-signs.json` was CAPTURED from the SPA's
 //! `projections/scenarioModel.ts` — `signedQuantity` of `$1234.56` and of

@@ -1,4 +1,4 @@
-// The templates list (invoicer PLAN 4d), mounted.
+// The templates list, mounted.
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
 import type {TemplateListEntry} from "#lib/templates.js";
@@ -87,7 +87,7 @@ describe("COMPONENT TemplateList", () => {
     });
 });
 
-describe("COMPONENT TemplateList keys (PLAN 5k)", () => {
+describe("COMPONENT TemplateList keys", () => {
     listenForKeys();
 
     it("opens the cursored template, by its link when the page passes no onOpen", async () => {

@@ -10,11 +10,11 @@
      that component's.
 
      The portfolio is drawn solid and a little heavier: it is the subject, and
-     it says which way the window went (plan 47 D4) — green up, red down, the
+     it says which way the window went — green up, red down, the
      foreground ink when unchanged, with the area beneath it filled in that
      colour (PeriodLineChart's `trend`). Never a palette slot: on Stocks the
      palette's first eight belong to the eight benchmarks. Both tabs draw it the
-     same way. The y-axis is anchored on the engine's `anchor` (D1–D3, see
+     same way. The y-axis is anchored on the engine's `anchor` (see
      ./yAxis.ts) so a quiet week does not fill the plot like a crash.
      `overlays` are extra lines drawn over it (the Stocks tab's benchmarks):
      each carries its own palette slot and dash, joins the y-domain so it is
@@ -23,11 +23,11 @@
      chart's heading row — the benchmark checkboxes — so they sit with the
      chart they change.
 
-     While the last point is an intraday quote (`trend.liveAt`, D10) the note
+     While the last point is an intraday quote (`trend.liveAt`) the note
      says so: "· live 2:35 PM (delayed)". `liveHint` is a muted aside for when
      a live quote was wanted and could not be had (a rate limit).
 
-     Plan 47 Amendment A1 splits it in two (`view`). VALUE (the default, and
+     A Value / Performance switch splits it in two (`view`). VALUE (the default, and
      the only view the Other tab has) is the market value, coloured by the
      period's GAIN (`gain`, the stat tiles' number; null falls back to value
      first-vs-last, which is what the Other tab always uses), with a ▲/▼
@@ -98,7 +98,7 @@
         ...overlays,
     ]);
     const direction = $derived(perf ? returnTrend(values) : gainTrend(gain, values));
-    // Value: no anchor (an engine from before plan 47, or nothing > 0 in the
+    // Value: no anchor (an older engine, or nothing > 0 in the
     // horizon) keeps the chart's own zero-based domain rather than fitting the
     // window. Performance always pads its own, anchor or not: returns have no
     // floor for the chart's default to fall back on.
@@ -108,7 +108,7 @@
         return trend.anchor === null ? null : paddedDomain(trend.anchor, shown);
     });
 
-    // A1e: buying and selling, marked on the Value line where it is big enough to see.
+    // Buying and selling, marked on the Value line where it is big enough to see.
     const markers = $derived(
         perf
             ? []

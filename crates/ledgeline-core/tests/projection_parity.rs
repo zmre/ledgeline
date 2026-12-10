@@ -1,23 +1,23 @@
-//! PARITY GOLDEN for plan 28 Phase 1: the forecast expansion must reproduce
+//! PARITY GOLDEN: the forecast expansion must reproduce
 //! the per-bucket engine it replaced.
 //!
-//! Every figure below was CAPTURED from the engine as it stood before plan 28
+//! Every figure below was CAPTURED from the engine as it stood before counter-accounts
 //! (commit `33439a7`, the residual-rule accumulators), by running this file's
 //! scenarios with `as_of = 2026-09-30` — opening balances through September,
 //! first projected bucket October. The new engine is run with `today =
 //! 2026-10-15` over a journal whose latest transaction is 2026-09-30, which
-//! puts its Decision 5 cutoff on 2026-10-01: the same first bucket and the same
+//! puts its cutoff on 2026-10-01: the same first bucket and the same
 //! opening balances, by a different rule. So any difference here is the
 //! EXPANSION's, not the start date's.
 //!
 //! One exception, deliberate and recaptured: case 4's bare `~ weekly` line.
-//! Phase 6 found that `hledger --forecast` phases a rule with no `from` from
-//! the forecast start, not from ISO Mondays, and the expansion now does too
-//! (plan 28 amendment 25). Its figures are the new engine's.
+//! Parity testing found that `hledger --forecast` phases a rule with no `from` from
+//! the forecast start, not from ISO Mondays, and the expansion now does too.
+//! Its figures are the new engine's.
 //!
-//! The scenarios are written as files in the PRE-plan-28 format (unbalanced and
-//! balanced virtual postings), because that is the input whose numbers plan 28
-//! promises to keep: "a group whose postings do not balance … gets its residual
+//! The scenarios are written as files in the legacy format (unbalanced and
+//! balanced virtual postings), because that is the input whose numbers the change
+//! promised to keep: "a group whose postings do not balance … gets its residual
 //! assigned to the default counter-account at load. That keeps today's numbers."
 
 use ledgeline_core::model::Commodity;
@@ -218,7 +218,7 @@ income=[-300000, -300000, -300000, -300000, -300000, -300000, -300000, -300000, 
 runway=Some((10, \"2027-08-31\", 11))
 assets=[(\"assets:house\", 50000000, 50000000, 2000000), (\"assets:brokerage\", 10000000, 10000000, 868000)]",
     // 4: a step change and weekly growth, quarterly. The ONE deliberate
-    // departure from the old engine (plan 28 amendment 25): a bare `~ weekly`
+    // departure from the old engine: a bare `~ weekly`
     // is phased from the cutoff, Thursday 2026-10-01, as `hledger --forecast`
     // phases it, not from ISO Mondays. Q4 2026 now holds 14 weekly
     // occurrences rather than 13, and every later quarter shifts with its own

@@ -1,4 +1,4 @@
-// The period table's Total column (plans/24), mounted.
+// The period table's Total column, mounted.
 //
 // Cash flow carries a Total per row and a grand total, and the table prints
 // them as a last column; with ONE bucket (Interval = Total) that column would

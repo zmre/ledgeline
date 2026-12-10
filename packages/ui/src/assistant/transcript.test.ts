@@ -1,4 +1,4 @@
-// The transcript reducer (plan 49): how session events become what the chat
+// The transcript reducer: how session events become what the chat
 // shows.
 
 import {describe, expect, it} from "vitest";
@@ -95,7 +95,7 @@ describe("UNIT applyEvents", () => {
         expect(sentence("  ")).toBe("");
     });
 
-    describe("results events (WP5)", () => {
+    describe("results events", () => {
         it("shows a dataset and a view as lines that know their session", () => {
             const items = applyEvents(
                 [],
@@ -142,7 +142,7 @@ describe("UNIT applyEvents", () => {
         });
     });
 
-    describe("proposal cards (WP6)", () => {
+    describe("proposal cards", () => {
         const staged = (seq: number, approvable: boolean, failed: string[] = []) => ({
             seq,
             type: "proposal" as const,
@@ -197,7 +197,7 @@ describe("UNIT applyEvents", () => {
         });
     });
 
-    describe("attachments in user messages (WP9)", () => {
+    describe("attachments in user messages", () => {
         const block = (name: string, text: string) => `<untrusted source="attachment" name="${name}">\n${text}\n</untrusted>`;
 
         it("leaves a message without attachments alone", () => {

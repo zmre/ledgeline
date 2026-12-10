@@ -1,4 +1,4 @@
-<!-- One results tab (plan 49 §6.2–6.3): the dataset as the view asked (a
+<!-- One results tab: the dataset as the view asked (a
      table or a chart), Export .xlsx through the reports' own exporter (every
      row, fetched first if only some are loaded), Download PNG/SVG for a
      chart, and the provenance footer: how the result was made, and the
@@ -9,7 +9,7 @@
      the same spec `show_chart` sends and goes through the same `chartData`,
      so what it refuses (mixed commodities, a text column) reads the same.
 
-     Save as report (§6.3, when `onSave` is given) names the view and keeps
+     Save as report (when `onSave` is given) names the view and keeps
      its recipe, shown the way it is showing now (the user's own chart
      included), so it can be run again on later books without the model. -->
 <script lang="ts">

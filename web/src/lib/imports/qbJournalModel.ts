@@ -1,9 +1,9 @@
-// The QuickBooks Online Journal import panel's decisions (WP-17 Phase C), all
+// The QuickBooks Online Journal import panel's decisions, all
 // of them, as pure functions — same discipline `importModel.ts`/`aliasModel.ts`
 // state at their own heads: no Svelte, no DOM, no `fetch`, so every judgement
 // call is tested by naming its inputs and reading its answer.
 //
-// The plan's Phase C contract is deliberately narrow: the ONLY client-side
+// The contract is deliberately narrow: the ONLY client-side
 // detection this screen may do is read `StagedFile.format` — no heuristics, no
 // confidence UI, no confirmation step (`POST /api/import/stage` already
 // decided, server-side, before the SPA sees anything). `isQuickbooksJournal*`
@@ -37,7 +37,7 @@ export function isQuickbooksJournalStage(staged: StagedFile | null): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Whole-book imports (plan 39): every source the engine stages through the
+// Whole-book imports: every source the engine stages through the
 // QuickBooks pipeline. The engine names the source in the stage's `format`
 // (`ImportSource::stage_format` in `book_import.rs`); this table is the label
 // a person reads for each. A format not listed here is a statement.
@@ -83,7 +83,7 @@ export function bookChangedIn(format: string): string {
 // ---------------------------------------------------------------------------
 // The date-format ambiguity affordance
 //
-// Phase A's own contract amendment flagged this as needing a Phase C UI
+// The engine contract flagged this as needing a UI
 // element the original sketch never mentioned: `01/02/2026` is two different
 // days depending on a QuickBooks account preference the export does not
 // record, and `guess_date_format`'s `ambiguous` flag is the only evidence

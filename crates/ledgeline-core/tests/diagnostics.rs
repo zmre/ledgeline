@@ -422,7 +422,7 @@ fn sweepable_journals() -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 // `errors/` are refused journals; `corpus/hledger2/lots/` is checked,
-                // as served, by `tests/lots_corpus.rs` (plan 55 WP5).
+                // as served, by `tests/lots_corpus.rs`.
                 if path
                     .file_name()
                     .is_some_and(|name| name == "errors" || name == "lots")
@@ -484,10 +484,10 @@ fn the_whole_fixtures_tree_is_diagnostic_free() {
             continue;
         };
         checked += 1;
-        // As served: with hledger 2's lot tracking applied (plan 55 WP5).
+        // As served: with hledger 2's lot tracking applied.
         let parsed = ledgeline_core::lots::apply_journal(&parsed);
         // A fixture whose `hledger.conf` says `--auto` is the journal hledger
-        // checks with its `=` rules applied (plan 30), and must be clean
+        // checks with its `=` rules applied, and must be clean
         // under the rule checks too.
         let parsed = if auto_in_force(path) {
             ledgeline_core::auto::apply_journal(&parsed)

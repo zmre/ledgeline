@@ -1,5 +1,4 @@
-//! `balance_sheet_columns` — the multi-column grouped balance sheet
-//! (`plans/28-projected-statements.md`, Phase 3).
+//! `balance_sheet_columns` — the multi-column grouped balance sheet.
 //!
 //! ONE claim is defended, from every angle the single-date report has a
 //! feature for: **column `i` is exactly `balance_sheet_grouped` at `ends[i]`.**

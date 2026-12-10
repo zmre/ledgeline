@@ -1,5 +1,5 @@
-// The Track area (Metrics, plan 58 C) and the Accounts area (plan 57 §6,
-// §6.1, §7.1), over the server on 5184 and its scratch copy of the `track`
+// The Track area (Metrics) and the Accounts area, over the server on
+// 5184 and its scratch copy of the `track`
 // fixture. The tests run in order and build on each other's writes; the
 // clock is pinned to Monday 2026-12-07 so "today", "this week" and the dots
 // are fixed. Keyboard only: Metrics opens with the filter focused, so
@@ -17,7 +17,7 @@ function books(file: string): string {
     return readFileSync(join(import.meta.dirname, "..", TRACK_COPY, file), "utf8");
 }
 
-// MERGE SEAM (A): Track is the Metrics tab of the root route (plan 58 U1).
+// MERGE SEAM (shell): Track is the Metrics tab of the root route.
 async function openTrack(page: Page, query = ""): Promise<void> {
     await page.clock.setFixedTime(new Date(TODAY));
     await page.goto(`${TRACK_SERVER_URL}/app/?tab=metrics${query.replace(/^\?/, "&")}#token=${API_TOKEN}`);
@@ -49,7 +49,7 @@ const PIN = "ControlOrMeta+Alt+KeyP";
 test("Metrics lists the trackers; 3 then space checks off the floss", async ({page}) => {
     await openTrack(page);
     await expect(page.getByTestId("tracker-card")).toHaveCount(4);
-    // The Today/Yesterday chips are gone: cards log for today (plan 58 U11, D3).
+    // The Today/Yesterday chips are gone: cards log for today.
     await expect(page.getByTestId("track-date")).toHaveCount(0);
     await toCards(page);
     const floss = card(page, "habits:floss");
@@ -92,7 +92,7 @@ test("a number logs with Enter, and mod+z takes it out again", async ({page}) =>
 test("quick log refuses a unit that isn't the tracker's, then logs", async ({page}) => {
     await openTrack(page);
     await toCards(page);
-    // Quick log moved from `l` (now "card to the right") to `q` (plan 58 U13).
+    // Quick log moved from `l` (now "card to the right") to `q`.
     await page.keyboard.press("q");
     const box = page.getByTestId("quick-log");
     await expect(box).toBeVisible();
@@ -175,7 +175,7 @@ test("1–9 follow reading order and hjkl move by screen position", async ({page
     const run = card(page, "fitness:run");
     const floss = card(page, "habits:floss");
     const mood = card(page, "mood");
-    // The numbers shown are the reading order (D4: 4 no longer jumps down the page).
+    // The numbers shown are the reading order (4 no longer jumps down the page).
     await expect(weight).toHaveAttribute("data-number", "1");
     await expect(run).toHaveAttribute("data-number", "2");
     await expect(floss).toHaveAttribute("data-number", "3");
@@ -397,7 +397,7 @@ test("g a opens Settings → Accounts, and a tag saves to the journal", async ({
     await toCards(page);
     await page.keyboard.press("g");
     await page.keyboard.press("a");
-    // MERGE SEAM (A): Accounts is a Settings section (plan 58 U2), on the folder's journal.
+    // MERGE SEAM (shell): Accounts is a Settings section, on the folder's journal.
     await expect(page.getByTestId("settings")).toBeVisible();
     await expect(page.getByTestId("accounts-area")).toBeVisible();
     await expect(page.getByTestId("accounts-journal")).toHaveValue("main.journal");
@@ -419,7 +419,7 @@ test("g a opens Settings → Accounts, and a tag saves to the journal", async ({
 });
 
 // ---------------------------------------------------------------------------
-// Plan 59: full entry and entry templates. Last in the file: these add
+// Full entry and entry templates. Last in the file: these add
 // trackers (reading:*, fitness:lift:*) the card counts above don't expect.
 // ---------------------------------------------------------------------------
 

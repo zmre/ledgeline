@@ -1,4 +1,4 @@
-<!-- A dataset as a table (plan 49 §6.2): every column sortable (exact for
+<!-- A dataset as a table: every column sortable (exact for
      amounts, `data.ts sortRows`), figures right-aligned in tabular digits,
      amounts in the journal's own formatting as the engine sent them. A big
      dataset arrives 500 rows at a time; sorting orders what is loaded, and the

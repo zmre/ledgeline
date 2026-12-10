@@ -1,5 +1,5 @@
 //! Everything the journal and the recognition file say about schedules, in
-//! one pass (plan 45 "Performance": `RecognitionIndex` build).
+//! one pass (the `RecognitionIndex` build).
 //!
 //! [`RecognitionIndex::build`] walks the transactions and their postings' own
 //! tags once. It collects, per schedule id (interned to a `u32`):
@@ -10,7 +10,7 @@
 //! - the **posted entries**, by `(id, recognized)`;
 //! - the restatement **adjustments**.
 //!
-//! Plus schedules by customer/vendor (D-renewal), the payee → customer map,
+//! Plus schedules by customer/vendor, the payee → customer map,
 //! the deferrals that have no schedule yet ("Needs a schedule"), and the
 //! integrity issues behind the Problems findings. Immutable once built, and
 //! `Sync`, so a snapshot can hold one in a `OnceLock`.
@@ -1028,7 +1028,7 @@ impl RecognitionIndex {
             .is_some_and(|days| days.binary_search(&day).is_ok())
     }
 
-    /// A party's schedules, by service start, latest last (D-renewal).
+    /// A party's schedules, by service start, latest last.
     #[must_use]
     pub fn schedules_of(&self, party: &Party) -> Vec<&ScheduleInfo> {
         self.by_party
@@ -1061,8 +1061,8 @@ impl RecognitionIndex {
 
     /// The integrity issues behind the `recognition-*` findings, in a stable
     /// order: duplicates, orphans, undeclared rule accounts, and schedules
-    /// that don't add up. Computed on demand, not by [`Self::build`] (plan 45
-    /// Phase 2): only the Problems route asks, and building them was most of
+    /// that don't add up. Computed on demand, not by [`Self::build`]:
+    /// only the Problems route asks, and building them was most of
     /// an index build. `journal` and `book` must be the ones the index was
     /// built from.
     #[must_use]
@@ -1078,7 +1078,7 @@ impl RecognitionIndex {
 
     /// The spec `id`'s schedule was built from, read back from its source
     /// postings and its rules: what a restatement compares against and what a
-    /// renewal prefills from (D-renewal). `None` when the schedule has no
+    /// renewal prefills from. `None` when the schedule has no
     /// source posting, no rule, or no readable term.
     #[must_use]
     pub fn spec_of(&self, id: &str, book: &RecognitionBook) -> Option<ScheduleSpec> {

@@ -1,5 +1,5 @@
-// Display rounding and formatting of exact decimals, shared by the SPAs (plan
-// 57 R6; it lived in Ledgeline's `domain/money.ts`, which re-exports it). Pure
+// Display rounding and formatting of exact decimals, shared by the SPAs (it
+// lived in Ledgeline's `domain/money.ts`, which re-exports it). Pure
 // TS: no Svelte/DOM imports.
 
 import {pow10, rescale, type Dec} from "./dec.js";

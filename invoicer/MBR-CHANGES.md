@@ -249,7 +249,7 @@ Partials included by the template keep coming from disk.
 **Status.** 0.7.4 has `render_source_with_template`; the template's
 siblings come only from disk. So a preview through a starter that isn't
 copied in, in books without the base it extends, can't find the base: the
-invoicer folds the starter into the shipped base's text (PLAN Q1, Q1f). An
+invoicer folds the starter into the shipped base's text. An
 overlay of unsaved siblings (`path → contents`) would let it drop the fold.
 
 ## M11 (P2). A page layout with blocks, and a bare one
@@ -258,7 +258,7 @@ overlay of unsaved siblings (`path → contents`) would let it drop the fold.
 template can't extend it and change only the content: it is a whole page,
 and it copies the chrome switch (`server_mode`, MBR's partials, a
 `<noscript>` rule) to keep MBR's chrome. The invoicer ships that switch in
-its base, `_invoice_base.v1.html` (PLAN Q1, option B).
+its base, `_invoice_base.v1.html`.
 
 **Want.**
 
@@ -308,7 +308,7 @@ is. It applies only to a note with no `template:` of its own.
   `add_raw_templates`. A sibling that `{% extends %}` a file not there
   fails Tera's inheritance check for the whole set, so every page template
   in that folder fails to render, the whole-page ones too (found building
-  PLAN Q1: a child of `_invoice_base.v1.html` with the base deleted);
+  the template base: a child of `_invoice_base.v1.html` with the base deleted);
 - MBR doesn't serve a file some note names as its template, but it does
   serve its siblings: `/invoices/tpl/_invoice_base.v1.html` is sent as a
   file.
@@ -349,7 +349,7 @@ all shipped in 0.7.5, which the invoicer pins (`=0.7.5`):
 - **Bare-name template lookup** (`template: myco-default`). The invoicer
   writes full `/`-rooted paths.
 - **A separate `?embed=1` mode.** Replaced by M11's bare layout
-  (`?mbr-bare`), proposed with M12 after PLAN Q1. Until then the
+  (`?mbr-bare`), proposed with M12 after the template base. Until then the
   invoicer's base, `_invoice_base.v1.html`, chooses with what 0.7.4 has:
   MBR's chrome partials when `server_mode` is set, hidden where scripts are
   off (the app's frame, a `<noscript>` rule) and on paper (MBR's print rule

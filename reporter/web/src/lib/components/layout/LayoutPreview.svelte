@@ -1,4 +1,4 @@
-<!-- The layout editor's live preview (plan 58 E): the report's sections as
+<!-- The layout editor's live preview: the report's sections as
      cards, laid out by the template as the dashboard view lays them out
      (CSS grid, sections in their areas, the rest placed after them), and
      stacked in source order below 40rem, as MBR's theme does. It is drawn

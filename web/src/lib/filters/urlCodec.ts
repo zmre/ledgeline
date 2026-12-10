@@ -1,7 +1,7 @@
-// Pure filter ⇄ URL-query codec (WP-04). No Svelte/DOM/$app imports so the
+// Pure filter ⇄ URL-query codec. No Svelte/DOM/$app imports so the
 // round-trip is unit-testable under node; browser glue lives in urlSync.ts.
 //
-// Scheme: `?preset=ytd` OR `?from=&to=`, plus `&acct=a,b&q=` (plans/04).
+// Scheme: `?preset=ytd` OR `?from=&to=`, plus `&acct=a,b&q=`.
 // Preset-produced ranges store the PRESET NAME so they stay live — a restored
 // "ytd" recomputes against the current day instead of pinning the dates from
 // whenever it was clicked. Hand-picked ranges are written as an explicit date
@@ -10,11 +10,11 @@
 // value (`from=`) means an open end (null). Account names are individually
 // percent-encoded before the comma join so names containing commas survive.
 //
-// A pinned running balance (plan 36) is `&bal=<account>`, plus `&balc=<c>` only
+// A pinned running balance is `&bal=<account>`, plus `&balc=<c>` only
 // when a commodity was chosen: an absent `balc` means "the engine's default",
 // so a shared link stays short and keeps meaning "the usual one".
 //
-// The calendar view (plan 40) is `&cal=1`. Its month is the ordinary from/to
+// The calendar view is `&cal=1`. Its month is the ordinary from/to
 // pair; the store, not the codec, holds a restored range to one month.
 import type {ISODate} from "#lib/domain/types.js";
 import {localToday, presetRange, type DatePreset, type JournalFilter, type RunningPin} from "#lib/stores/filters.svelte.js";

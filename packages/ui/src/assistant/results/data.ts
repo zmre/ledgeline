@@ -1,4 +1,4 @@
-// The results pane's arithmetic-free logic (plan 49 §6.2): sorting a dataset's
+// The results pane's arithmetic-free logic: sorting a dataset's
 // rows exactly, and turning a view spec into what a chart draws.
 //
 // The model names columns; it never supplies a value. Every plotted number is

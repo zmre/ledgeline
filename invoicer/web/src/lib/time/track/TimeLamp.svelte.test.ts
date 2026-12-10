@@ -1,4 +1,4 @@
-// The sidebar lamp (T-light, T17): green ▶ running with the live elapsed
+// The sidebar lamp: green ▶ running with the live elapsed
 // time and its key, grey ■ stopped with the resume key; the accessible name
 // says which; a click opens the tracker (LampPanel.svelte.test.ts has the
 // panel itself); a quiet setup button before time tracking exists; nothing

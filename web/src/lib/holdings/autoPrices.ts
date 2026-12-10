@@ -1,5 +1,5 @@
 // The quiet line beside the Holdings tab's "Update prices" button that says
-// what the engine's background price updater (plan 41, `auto_prices.rs`) last
+// what the engine's background price updater (`auto_prices.rs`) last
 // did: "Prices auto-updated 2 h ago".
 //
 // Pure — the clock comes in as an argument — so every wording is unit-tested

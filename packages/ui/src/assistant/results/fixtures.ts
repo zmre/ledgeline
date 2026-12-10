@@ -1,4 +1,4 @@
-// Literal dataset JSON (plan 49 WP5) as the engine sends it, for the results tests.
+// Literal dataset JSON as the engine sends it, for the results tests.
 
 import type {AmountCell, WireDataset} from "../types";
 

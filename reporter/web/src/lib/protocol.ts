@@ -1,5 +1,5 @@
-// The messages between the SPA and the widget inside a report frame (plan 57
-// §4.2, §7.1). Both sides are same-origin; every message carries `lr: 1` and
+// The messages between the SPA and the widget inside a report frame.
+// Both sides are same-origin; every message carries `lr: 1` and
 // is checked here before it is acted on. The widget build imports this file.
 
 export type ScrollAction = "line-down" | "line-up" | "half-down" | "half-up" | "page-down" | "page-up" | "top" | "bottom";
@@ -42,7 +42,7 @@ export type HostMessage =
     | {lr: 1; type: "theme"; theme: string}
     | {lr: 1; type: "claim"; keys: string[]}
     // MERGE SEAM (editor): focus a block by id (after an edit reloads the page);
-    // `keys`: the write was made from the keyboard, so the ring shows (plan 58 D2).
+    // `keys`: the write was made from the keyboard, so the ring shows.
     | {lr: 1; type: "focus-block"; id: string; keys?: boolean}
     // Play or pause the slides (the `slides-play` action, `a`).
     | {lr: 1; type: "slides"; action: SlidesAction};

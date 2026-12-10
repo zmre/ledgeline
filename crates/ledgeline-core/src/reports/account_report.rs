@@ -180,8 +180,8 @@ pub fn account_report(
 }
 
 /// [`account_report`] from each column's direct totals and the balances
-/// before `opts.from` — what a projection's cached real side already holds
-/// (plan 29). Asked for only when a balance section has an account.
+/// before `opts.from` — what a projection's cached real side already holds.
+/// Asked for only when a balance section has an account.
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow or bad bucket math.
@@ -200,7 +200,7 @@ pub(crate) fn account_report_from(
 /// [`account_report_from`] over explicit bucket keys, where a balance may
 /// START AGAIN: with `restart = Some((at, opening))`, the balance sections'
 /// columns from `at` on are read from `opening` instead of carrying on from
-/// the columns before. A projection backtest (plan 34) sets an actual block
+/// the columns before. A projection backtest sets an actual block
 /// and an as-projected block side by side this way, each opening from its own
 /// real balances. Change sections, and every row's `summary`, are per-column
 /// sums either way.

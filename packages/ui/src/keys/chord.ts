@@ -68,7 +68,7 @@ export function chordToken(event: KeyEventLike): string {
  * The top row only: numpad codes are left alone, since Shift turns those into
  * navigation keys on Windows.
  *
- * The period key is read the same way (plan 46's stop, ⌥⌘. and Ctrl+Shift+.):
+ * The period key is read the same way (the time tracker's stop, ⌥⌘. and Ctrl+Shift+.):
  * Shift+. types `>` on US and `:` on German, and Option+. types `≥`.
  */
 function physicalKey(event: KeyEventLike): string | undefined {

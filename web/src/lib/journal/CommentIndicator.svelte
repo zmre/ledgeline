@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Small corner icon when txn or posting comments exist (WP-03). Hover shows
+    // Small corner icon when txn or posting comments exist. Hover shows
     // the comment text in a daisyUI tooltip; the focusable button makes the
     // tooltip reachable by tap/keyboard on mobile.
     import type {Transaction} from "#lib/domain/types.js";

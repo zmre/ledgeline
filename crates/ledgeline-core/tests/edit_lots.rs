@@ -1,4 +1,4 @@
-//! Plan 55 WP3: lossless writers.
+//! Lossless writers.
 //!
 //! - lots are written back exactly as they were read, in every notation, and a
 //!   re-render of a lot entry is accepted only when it reads back as the same
@@ -7,15 +7,15 @@
 //!   groups, Ledger lot order), even through a full replace;
 //! - a client that sends a lot posting back without its lot (the edit wire has
 //!   none yet) gets the lot restored, never silently turned into an `@`;
-//! - the comment block directly above a transaction travels with it (D7);
-//! - a new lot entry writes its balancing leg (§5.1).
+//! - the comment block directly above a transaction travels with it;
+//! - a new lot entry writes its balancing leg.
 //!
 //! Every journal here is invented.
 
 use ledgeline_core::edit::{EditError, EditOp, InsertPosition, JournalEditor, format_transaction};
 use ledgeline_core::model::{Amount, Cost, CostKind, Posting, Tindex, Transaction};
 
-const PATH: &str = "/tmp/wp3-edit-lots/main.journal";
+const PATH: &str = "/tmp/edit-lots/main.journal";
 
 fn editor(text: &str) -> JournalEditor {
     JournalEditor::from_text(PATH, text).expect("the journal parses")
@@ -330,7 +330,7 @@ fn a_changed_expression_posting_is_written_as_its_new_value() {
 }
 
 // ---------------------------------------------------------------------------
-// D7: the comment block above a transaction belongs to it
+// The comment block above a transaction belongs to it
 // ---------------------------------------------------------------------------
 
 const COMMENTED: &str = "\
@@ -455,7 +455,7 @@ fn a_sort_carries_the_block_but_not_a_heading_or_the_preamble() {
 }
 
 // ---------------------------------------------------------------------------
-// §5.1: a new lot entry writes its balancing leg
+// A new lot entry writes its balancing leg
 // ---------------------------------------------------------------------------
 
 #[test]

@@ -1,4 +1,4 @@
-; Auto postings fixture (plan 30 Phase 5): the main journal's `=` rules,
+; Auto postings fixture: the main journal's `=` rules,
 ; applied because hledger.conf beside this file says `--auto`.
 ; Every figure the tests pin was captured from `hledger --auto --no-conf`.
 

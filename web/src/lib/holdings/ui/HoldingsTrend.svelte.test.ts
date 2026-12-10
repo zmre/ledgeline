@@ -66,7 +66,7 @@ describe("COMPONENT HoldingsTrend", () => {
         expect(document.querySelector('[data-testid="holdings-trend-legend"]')).toBeNull();
     });
 
-    it("paints the line by the window's direction: green up, red down, ink when unchanged (D4)", () => {
+    it("paints the line by the window's direction: green up, red down, ink when unchanged", () => {
         const stroke = (): string | null => document.querySelector("path.lc-path")?.getAttribute("stroke") ?? null;
         const up = mount(series(MONTHS.map((_, i) => 100_000 + i * 1_000)));
         expect(stroke()).toBe(chartColors.flowIn);
@@ -140,7 +140,7 @@ describe("COMPONENT HoldingsTrend", () => {
         expect(document.body.textContent).toContain("No priced holdings yet.");
     });
 
-    it("colours the Value line by the period's gain, not by its value (plan 47 A1a)", () => {
+    it("colours the Value line by the period's gain, not by its value", () => {
         const stroke = (): string | null => document.querySelector("path.lc-path")?.getAttribute("stroke") ?? null;
         // A sale halves the value; the gain over the window was positive.
         const falling = series(MONTHS.map((_, i) => 100_000 - i * 4_000));
@@ -158,7 +158,7 @@ describe("COMPONENT HoldingsTrend", () => {
         expect(stroke()).toBe(chartColors.flowOut);
     });
 
-    it("marks net buying ▲ and selling ▼ where the flow shows on the axis, with a tooltip line each (plan 47 A1e)", () => {
+    it("marks net buying ▲ and selling ▼ where the flow shows on the axis, with a tooltip line each", () => {
         // Values $1,000–$1,110 (cents); flows: +$600 bought in Sep, −$480 sold in Nov, a $1 dividend in Jan.
         const values = MONTHS.map((_, i) => 100_000 + i * 1_000);
         const flows = [0, 60_000, 0, -48_000, 0, 100];
@@ -184,7 +184,7 @@ describe("COMPONENT HoldingsTrend", () => {
         expect(document.querySelector("[data-flow-marker]")).toBeNull();
     });
 
-    describe("Performance (plan 47 A1b/A1c)", () => {
+    describe("Performance", () => {
         const RETURNS = [0, 0.01, 0.02, 0.05, 0.03, 0.04, 0.06, 0.08, 0.07, 0.09, 0.1, 0.123];
 
         it("plots the return, headed Performance, with a 0 % rule (the percent format is trendView.test.ts's)", () => {

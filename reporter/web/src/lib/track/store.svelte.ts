@@ -1,9 +1,9 @@
-// The Track area's state (plan 57 §6, plan 58 C): the trackers with their
+// The Track area's state: the trackers with their
 // cards, the focused card, the filter and sort, chosen tag chips, the undo
 // stack, the quick logger's slots, full entry's templates and accounts (plan
 // 59), and the overlays (quick log, new tracker, the commodity question). Components read it; the actions they provide
 // call it. Any change on disk reloads it. Cards always log for today: the
-// date lives in the quick logger (U11).
+// date lives in the quick logger.
 
 import {tick} from "svelte";
 import {app} from "#lib/app.svelte.js";
@@ -54,7 +54,7 @@ export class TrackStore {
     slots = $state<Slot[] | null>(null);
     /** The slot the quick logger opens with (`⌘⌥N` from anywhere), or null. */
     quickSlot = $state<number | null>(null);
-    /** The quick logger opens as a full entry (`Q`, plan 59 F1). */
+    /** The quick logger opens as a full entry (`Q`). */
     quickFull = $state(false);
     /** Full entry's templates and accounts, once loaded; reloaded after a write. */
     entryData = $state<EntryData | null>(null);
@@ -90,7 +90,7 @@ export class TrackStore {
         return sortTrackers(filterTrackers(this.trackers, this.filter), this.sort);
     }
 
-    /** The date a card's entry goes to: always today (U11). */
+    /** The date a card's entry goes to: always today. */
     get date(): string {
         return this.today();
     }
@@ -113,10 +113,10 @@ export class TrackStore {
         }
     }
 
-    // MERGE SEAM (C): the trackers' problems drawer entries (plan 58 U14): the
+    // MERGE SEAM (metrics): the trackers' problems drawer entries: the
     // load error and the list's warnings (a bad tag value, an unreadable
     // journal), together, so one publisher owns the "trackers" source. On
-    // merge, section A's `problems.set("trackers", …)` folds into this.
+    // merge, the shell's `problems.set("trackers", …)` folds into this.
     publishProblems(): void {
         const items: Problem[] = [];
         if (this.error !== null) items.push({id: "load", severity: "error", title: "Metrics couldn't read the trackers", detail: this.error});
@@ -171,7 +171,7 @@ export class TrackStore {
         this.quickOpen = true;
     }
 
-    /** Full entry's templates and accounts (plan 59). */
+    /** Full entry's templates and accounts. */
     async loadEntryData(): Promise<EntryData | null> {
         try {
             this.entryData = await fetchEntryData();

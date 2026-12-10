@@ -3,10 +3,9 @@ import Observation
 import UIKit
 import WebKit
 
-// The native bridge contract (plans/42-mobile-app.md, "The native bridge
-// contract"). Every wire literal lives in this file, spelled out, except each
-// app's section ids (Ledgeline/LedgelineSections.swift, Invoicer/
-// InvoicerSections.swift): a vitest on the SPA side reads the Swift under
+// The native bridge contract. Every wire literal lives in this file,
+// spelled out, except each app's section ids
+// (Ledgeline/LedgelineSections.swift, Invoicer/InvoicerSections.swift): a vitest on the SPA side reads the Swift under
 // apple/ios and checks each one against `packages/ui/src/native/`, so a rename
 // on either side fails a test instead of silently emptying the bar.
 // swiftformat:disable redundantRawValues

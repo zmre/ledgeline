@@ -1,4 +1,4 @@
-// Reporter's API client (plan 57 §4.2). The SPA is served by
+// Reporter's API client. The SPA is served by
 // `ledgeline-reporter` under /app, so every request is same-origin and
 // relative. The token comes from packages/ui's client (injected by the
 // window, or adopted from the `#token=` launch fragment).
@@ -107,7 +107,7 @@ export async function openFolder(path?: string): Promise<Folder | null> {
     return body;
 }
 
-// MERGE SEAM (samples): Open sample… (plan 57 §12).
+// MERGE SEAM (samples): Open sample….
 /** A sample folder "Open sample…" can write and open. */
 export interface SampleFolder {
     id: string;
@@ -144,7 +144,7 @@ export async function exportPdf(path: string, to?: string): Promise<PdfOutcome> 
 }
 
 /**
- * MERGE SEAM (B): plan 58 D6. A workbook's bytes saved through the
+ * MERGE SEAM (authoring): A workbook's bytes saved through the
  * desktop's dialog, which starts where PDF's does. `UnavailableError`
  * without the desktop (the caller downloads it instead).
  */

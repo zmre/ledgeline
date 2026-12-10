@@ -1,4 +1,4 @@
-//! When to sync (plan 43 §3.7): the pure planner [`plan_sync`], and the
+//! When to sync: the pure planner [`plan_sync`], and the
 //! background loop [`run_forever`], copying the shape of `auto_prices.rs`.
 //!
 //! # "Most recent end of day"
@@ -21,7 +21,7 @@
 //! A first check [`FIRST_CHECK`] after launch plus up to [`JITTER_MAX`] of
 //! jitter (so a fleet of laptops waking at 07:00 don't all ask at once), then
 //! a [`WAKE_EVERY`] wall-clock wake, which survives a laptop's sleep where a
-//! monotonic timer would not (plan 41's reasoning). [`SyncAuto::wake`] cuts a
+//! monotonic timer would not (the price updater's reasoning). [`SyncAuto::wake`] cuts a
 //! wait short when the sync settings change.
 
 use std::collections::HashMap;
@@ -298,7 +298,7 @@ pub(crate) struct Backoff {
 
 #[derive(Debug, Default)]
 struct RunState {
-    /// By connection id. In memory only, like plan 41's.
+    /// By connection id. In memory only, like the price updater's.
     backoff: HashMap<String, Backoff>,
     last_run: Option<i64>,
 }

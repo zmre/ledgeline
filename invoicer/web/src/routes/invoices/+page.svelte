@@ -1,11 +1,11 @@
-<!-- The invoice list (invoicer PLAN 3b, 5b): `GET /api/invoices` filtered and
-     sorted by the server, from the page's URL query (S1: `status`,
+<!-- The invoice list: `GET /api/invoices` filtered and
+     sorted by the server, from the page's URL query (`status`,
      `customer`, `from`, `to`, `aged`, `paid_from`, `paid_to`, `q`, `sort`,
      `dir`). The URL is the
      state: a link opens the same list, a reload keeps it, Back and Forward
      step through it. Again whenever a file changes on disk (live reload).
 
-     On a touch-only phone the rows are swipe cards (plan 51 phase 4): each
+     On a touch-only phone the rows are swipe cards: each
      step goes to the page that already does it, a dialog's step with
      `?do=<step>` (#lib/rowSwipes.ts), so the page asks as it always does. -->
 <script lang="ts">
@@ -107,7 +107,7 @@
         void goto(target);
     }
 
-    /** Quick jump (S3): the invoice numbered `text`, or the only one the search finds. */
+    /** Quick jump: the invoice numbered `text`, or the only one the search finds. */
     async function jump(text: string): Promise<void> {
         jumpNote = null;
         if (text.trim() === "") return;
@@ -131,7 +131,7 @@
     const countLine = $derived(
         invoices === null ? "" : filtered ? `${countText(invoices.length, "invoice", "invoices")} match` : countText(invoices.length, "invoice", "invoices")
     );
-    // The page's New button shows with any invoices, or while filters may be hiding them (H21).
+    // The page's New button shows with any invoices, or while filters may be hiding them.
     const showNew = $derived((invoices?.length ?? 0) > 0 || filtered);
 </script>
 
@@ -140,7 +140,7 @@
 </svelte:head>
 
 <div class="mx-auto flex max-w-6xl flex-col gap-4">
-    <!-- The page's New button is top right, primary, as on every list (H21); the empty state has its own. -->
+    <!-- The page's New button is top right, primary, as on every list; the empty state has its own. -->
     <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="text-2xl font-semibold tracking-tight">Invoices</h1>
         {#if showNew}

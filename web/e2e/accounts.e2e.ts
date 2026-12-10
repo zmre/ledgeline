@@ -1,4 +1,4 @@
-// Settings → Accounts, the shared accounts editor (plan 57 R5, layout B):
+// Settings → Accounts, the shared accounts editor:
 // the table, the sheet that opens in place, the keyboard, the directive
 // preview, bulk selection and the rename preview.
 //

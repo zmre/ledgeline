@@ -1,4 +1,4 @@
-//! The main journal's `=` rules over HTTP (plan 30 Phase 5): applied when
+//! The main journal's `=` rules over HTTP: applied when
 //! the `hledger.conf` in force says `--auto`, marked on the rows, listed at
 //! `GET /api/auto-rules`, and never written back through an edit.
 //!
@@ -360,7 +360,7 @@ async fn a_put_of_the_written_postings_saves_and_the_rule_still_applies() {
     );
 }
 
-/// Decision 9: a rule hledger `--auto` would refuse the journal over is a
+/// A rule hledger `--auto` would refuse the journal over is a
 /// Problems-drawer finding, never a refused journal.
 #[tokio::test]
 async fn a_rule_hledger_refuses_is_a_diagnostic_not_a_refused_journal() {
@@ -388,8 +388,8 @@ async fn a_rule_hledger_refuses_is_a_diagnostic_not_a_refused_journal() {
 }
 
 /// `--auto` in `~/.hledger.conf` alone — no config beside the journal — turns
-/// the rules on, as it does for hledger, which falls back to the home file
-/// (plan 30 Decision 10). The user directories arrive through
+/// the rules on, as it does for hledger, which falls back to the home file.
+/// The user directories arrive through
 /// `with_app_dirs`, as the desktop binary hands them over, AFTER the first
 /// snapshot was built: that snapshot must be re-read under them.
 #[tokio::test]
@@ -413,7 +413,7 @@ async fn a_home_hledger_conf_s_auto_applies_the_rules() {
 }
 
 // ===========================================================================
-// Editing (plan 30 amendment 22): `PUT /api/auto-rules`
+// Editing: `PUT /api/auto-rules`
 // ===========================================================================
 
 async fn put(state: &AppState, body: Value) -> (StatusCode, Value) {

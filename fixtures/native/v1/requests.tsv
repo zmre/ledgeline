@@ -19,10 +19,10 @@ balancesheet-columns	/api/reports/balancesheet/columns?from=2026-04-15&to=2026-0
 incomestatement	/api/reports/incomestatement?from=2026-01-01&to=2026-07-08&depth=2
 incomestatement-grouped	/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08
 incomestatement-flows	/api/reports/incomestatement/flows?from=2026-01-01&to=2026-07-08
-# Interval mode (plans/24): one column per month plus their Total, no prior.
+# Interval mode: one column per month plus their Total, no prior.
 # `compare=none` is what the SPA sends beside an interval.
 incomestatement-grouped-monthly	/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-07-08&interval=monthly&compare=none
-# The legacy end/count window, still served (plans/24 decision 5).
+# The legacy end/count window, still served.
 cashflow	/api/reports/cashflow?end=2026-07-08&interval=monthly&count=3&depth=2
 # The from/to window the SPA now sends: first bucket clamped to `from`.
 cashflow-range	/api/reports/cashflow?from=2026-04-15&to=2026-07-08&interval=monthly&depth=2
@@ -37,7 +37,7 @@ budget-gaps	/api/budget/gaps?end=2026-07-08&interval=monthly&count=3&depth=2
 # instead. `count=12` is the trailing twelve months the unbudgeted averages are
 # taken over; there is no `interval`, because a monthly average has only one.
 projections-seed	/api/projections/seed?end=2026-07-08&count=12&depth=2
-# The ASSET-ROW wire (plans/23-asset-growth.md, Phase 2). The seed reads the
+# The ASSET-ROW wire. The seed reads the
 # main journal's `~` rules and sample.journal deliberately has none — two e2e
 # specs and the Budget tab's empty state depend on that — so the asset half of
 # the scenario wire is pinned by READING ONE FILE instead. It is the only entry
@@ -45,7 +45,7 @@ projections-seed	/api/projections/seed?end=2026-07-08&count=12&depth=2
 # response is derived from a clock. See `every_pinned_request_fixes_its_own_dates`.
 projections-asset	/api/projections/asset-growth-scenario.journal
 insights	/api/insights?start=2025-07-01&end=2026-07-08
-# Startup metrics (plans/37). sample.journal has no `kpi:`, so this pins the
+# Startup metrics. sample.journal has no `kpi:`, so this pins the
 # "nothing available" shape: period, base, available (all false), months.
 saas	/api/saas?start=2025-07-01&end=2026-07-08&asOf=2026-07-08
 subscriptions	/api/subscriptions?asOf=2026-07-08
@@ -53,12 +53,12 @@ holdings	/api/holdings?asOf=2026-07-08
 holdings-series	/api/holdings/series?asOf=2026-07-08&interval=monthly&count=3
 holdings-other	/api/holdings/other?asOf=2026-07-08
 holdings-other-series	/api/holdings/other/series?asOf=2026-07-08&interval=monthly&count=3
-# The SPA's view state (plan 38 WP-5): no `ledgeline.toml` beside
+# The SPA's view state: no `ledgeline.toml` beside
 # sample.journal and no `ui-prefs.toml` in the (scratch) config dir, so this
 # pins the built-in defaults, the `files` storage and no local keys. No date:
 # nothing in it is derived from a clock (see `every_pinned_request_fixes_its_own_dates`).
 ui-prefs	/api/ui-prefs
-# Plan 45: the accrual helpers' gate. sample.journal is a household ledger (no
+# The accrual helpers' gate. sample.journal is a household ledger (no
 # receivable, payable, deferred-revenue or prepaid account, no [books]), so
 # every accrual route answers exactly this. No date in it.
 accrual	/api/accrual

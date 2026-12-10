@@ -298,7 +298,7 @@ async fn run_projects_the_scenario_in_the_body() {
     }))
     .await;
 
-    // Plan 28 Decision 5: the projection starts at the first INCOMPLETE
+    // The projection starts at the first INCOMPLETE
     // period. sample.journal's last transaction is 2026-07-03, so July is
     // projected (and July 1–3 are left out of the openings).
     assert_eq!(
@@ -306,7 +306,7 @@ async fn run_projects_the_scenario_in_the_body() {
         json!(["2026-07", "2026-08", "2026-09"])
     );
     assert_eq!(projection["actualsEnd"], "2026-07-01");
-    // The default lookback is two FULL actual periods (Decision 6), and the
+    // The default lookback is two FULL actual periods, and the
     // statements run across both of them and then the forecast.
     assert_eq!(projection["lookback"], json!(["2026-05", "2026-06"]));
     assert_eq!(projection["projectedFrom"], 2);
@@ -415,7 +415,7 @@ async fn an_asset_row_grows_net_worth_and_leaves_cash_alone() {
     );
     assert_eq!(with["warnings"], json!([]));
 
-    // The PER-ROW ATTRIBUTION (plan 23, Phase 3). The Balance column and the
+    // The PER-ROW ATTRIBUTION. The Balance column and the
     // net-worth breakdown read this, and both have to agree with the curve
     // above — so it is the same walk's figures, keyed by the source rule.
     assert_eq!(
@@ -434,7 +434,7 @@ async fn an_asset_row_grows_net_worth_and_leaves_cash_alone() {
     // No override, so the row compounded exactly the journal's figure…
     assert_eq!(rows[0]["opening"], rows[0]["journalOpening"]);
     // The brokerage holds PRICED shares (AAPL, VTI), so the row grows their
-    // prices in memory (Decision 3) and the balance sheet revalues them
+    // prices in memory and the balance sheet revalues them
     // through its valuation adjustment. Its `$` cash compounds through gains
     // postings to `equity:unrealized gains` instead. Both are equity, so the
     // whole gap is equity and every column still balances.
@@ -633,7 +633,7 @@ async fn a_large_event_produces_a_runway_naming_its_bucket() {
     }))
     .await;
     let runway = &projection["runway"];
-    // July, August, September: the cutoff is 2026-07-01 (plan 28 Decision 5).
+    // July, August, September: the cutoff is 2026-07-01.
     assert_eq!(runway["bucket"], 2);
     assert_eq!(runway["label"], "Sep 2026");
     assert_eq!(runway["date"], "2026-09-30");
@@ -679,7 +679,7 @@ async fn a_bounded_period_round_trips_through_the_journals_grammar() {
     }))
     .await;
     // `to` is EXCLUSIVE, so only September fires.
-    // July, August, September (plan 28 Decision 5).
+    // July, August, September.
     assert_eq!(net_income(&projection), [0, 0, -4200]);
 }
 
@@ -726,7 +726,7 @@ async fn the_seed_emits_derived_period_fields_that_a_run_accepts_back() {
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
-/// The sample.journal false alarm (plan 28 amendment 22). The seeded scenario
+/// The sample.journal false alarm. The seeded scenario
 /// builds cash, yet the runway used to read "Cash turns negative in Jul 2026":
 /// the EUR seed lines were added unvalued against a dollar-valued opening, and
 /// the `$` food line defaulted to the EUR-only Wise account. And projected
@@ -831,7 +831,7 @@ async fn an_unpadded_event_date_is_normalized_rather_than_refused() {
 }
 
 // ---------------------------------------------------------------------------
-// The projected statements (plan 28, Phase 4)
+// The projected statements
 // ---------------------------------------------------------------------------
 
 /// `lookback` is how many full ACTUAL periods precede the forecast in the
@@ -926,12 +926,12 @@ async fn the_actual_columns_are_the_reports_tabs_statements() {
     assert_eq!(actual[1], months["netIncome"]["values"][1]);
 
     // July is projected: sample.journal's real July 1–3 postings are left
-    // out (Decision 5), so July's net income is the scenario's rent alone.
+    // out, so July's net income is the scenario's rent alone.
     assert_eq!(net_income(&projection), [-4200]);
 }
 
 // ---------------------------------------------------------------------------
-// The Accounts and Journal readings (plan 28, follow-ups 2026-10-26)
+// The Accounts and Journal readings
 // ---------------------------------------------------------------------------
 
 /// A run asking for the Accounts reading, over July and August with May and
@@ -1017,7 +1017,7 @@ async fn assets_are_balances_and_flows_are_changes() {
 
     // Cash is a BALANCE: each column the previous plus that period's
     // movement, and the forecast's rent comes out of it — July's balance is
-    // June's less $4,200 (real July 1–3 postings are left out, Decision 5).
+    // June's less $4,200 (real July 1–3 postings are left out).
     let checking =
         exact_series(account_row(&projection, "assets:bank:checking").expect("checking"));
     assert!(checking[0] > 0, "a balance, not a movement: {checking:?}");
@@ -1215,8 +1215,8 @@ async fn an_asset_rows_growth_is_named_in_the_journal() {
     }
 }
 
-/// **An UNPRICED asset's appreciation is a posting to a gains account**
-/// (Decisions 3 and 4): the asset rises, `equity:unrealized gains` rises with
+/// **An UNPRICED asset's appreciation is a posting to a gains account**:
+/// the asset rises, `equity:unrealized gains` rises with
 /// it, the sheet balances, and neither net income nor cash moves.
 #[tokio::test]
 async fn an_unpriced_asset_row_grows_into_the_gains_account() {
@@ -1641,7 +1641,8 @@ async fn no_response_body_contains_an_absolute_path() {
 // The pure guards (the caps, the symlink refusal, containment, the serializer's
 // round trip) are pinned in `ledgeline-core`'s own `tests/projection_files.rs`
 // against a filesystem. What is pinned HERE is the wire: the status codes, the
-// optimistic-concurrency contract, and decision 5.
+// optimistic-concurrency contract, and the rule that the main journal's
+// files are never written.
 
 /// A projection file the tree starts with.
 const PLAN: &str = "\
@@ -1656,7 +1657,7 @@ const PLAN: &str = "\
     (revenues:salary)  $-12000.00
 ";
 
-/// A journal the MAIN journal includes, so decision 5 has something to refuse.
+/// A journal the MAIN journal includes, so the no-write rule has something to refuse.
 const INCLUDED: &str = "~ monthly  included plan\n    (expenses:included)  $1.00\n";
 
 /// The main journal every file test is rooted at. It `include`s `budget.journal`,
@@ -1794,7 +1795,7 @@ async fn file_text(
 
 const PLAN_URI: &str = "/api/projections/plans/projection-plan.journal";
 
-/// `scenario` as a client from before plan 31 sends it: no layout, no
+/// `scenario` as a client from before layouts sends it: no layout, no
 /// comments, no file text — so the save derives the layout (`legacy_layout`)
 /// and keeps every comment, disabled entry and piece of file text where it is.
 fn legacy(mut scenario: Value) -> Value {
@@ -2196,7 +2197,7 @@ async fn a_file_that_does_not_parse_is_a_400_about_reading_it_not_a_500_about_wr
 
 #[tokio::test]
 async fn a_save_rewrites_only_the_rule_it_changed() {
-    // A body from before plan 31 (no layout) and one handing the served
+    // A body from before layouts (no layout) and one handing the served
     // layout back mean the same save.
     for shape in [legacy as fn(Value) -> Value, |scenario| scenario] {
         a_save_rewrites_only_the_rule_it_changed_as(shape).await;
@@ -2228,7 +2229,7 @@ async fn a_save_rewrites_only_the_rule_it_changed_as(shape: fn(Value) -> Value) 
     assert!(after.contains("; created: 2026-01-01\n"), "{after}");
     // Within one block the amounts land in one column, so the two lines of
     // this rule are laid out against the longer of the two accounts. The rule
-    // did not balance, so the save also UPGRADED it (plan 28): plain postings
+    // did not balance, so the save also UPGRADED it: plain postings
     // and the amountless default counter-account hledger balances them with.
     assert!(after.contains("    expenses:rent    $4500.00\n"), "{after}");
     assert!(after.contains("    assets:cash\n"), "{after}");
@@ -2578,7 +2579,7 @@ async fn every_projection_file_route_requires_the_token() {
 }
 
 // ---------------------------------------------------------------------------
-// Magnitudes in, signs and sections out (plan 26 B6)
+// Magnitudes in, signs and sections out
 // ---------------------------------------------------------------------------
 
 /// An income line sent as a MAGNITUDE (`entry`) projects exactly as the same
@@ -2756,7 +2757,7 @@ async fn the_seed_never_books_an_expense_to_a_parent_typed_as_an_asset() {
 }
 
 // ---------------------------------------------------------------------------
-// Mix-and-match depth (plan 28, follow-ups 2026-10-26)
+// Mix-and-match depth
 // ---------------------------------------------------------------------------
 
 /// One monthly `$` expense line on `account`, under a rule of its own.
@@ -2825,7 +2826,7 @@ async fn a_line_on_a_parent_account_is_its_own_row_beside_its_children() {
         .collect();
     // The parent's own $300 keeps a row of its own, beside the child's $200 —
     // neither folded into the other nor lost. It is the readable outline's
-    // `(other)` row (plan 50 D5): the Food group's heading already names the
+    // `(other)` row: the Food group's heading already names the
     // parent, so its own postings print as "Food (other)" and the rows add up
     // to the group total.
     assert_eq!(
@@ -2900,7 +2901,7 @@ async fn the_depth_slider_clips_the_income_statement_rows() {
         food_rows(2).await,
         [("expenses:food".to_string(), vec![500, 500])]
     );
-    // At depth 3 the parent's own postings are its `(other)` row (plan 50 D5).
+    // At depth 3 the parent's own postings are its `(other)` row.
     assert_eq!(
         food_rows(3).await,
         [
@@ -2911,7 +2912,7 @@ async fn the_depth_slider_clips_the_income_statement_rows() {
 }
 
 /// **The seed names its categories at the depth it is asked for.** The tab
-/// seeds at its depth slider's value (plan 28, follow-ups 2026-10-26), so the
+/// seeds at its depth slider's value, so the
 /// starting rows have to follow it: deeper asks for finer accounts, and no
 /// seeded row is ever deeper than the ask.
 #[tokio::test]
@@ -2963,7 +2964,7 @@ async fn the_seed_names_its_categories_at_the_requested_depth() {
 }
 
 // ---------------------------------------------------------------------------
-// `= QUERY` auto-posting rules (plan 30)
+// `= QUERY` auto-posting rules
 // ---------------------------------------------------------------------------
 
 /// The scenario with `rules` riding on it, as the table sends them back.
@@ -3017,7 +3018,7 @@ async fn a_scenario_s_auto_rule_generates_its_postings_in_the_run() {
         );
     }
     // A tagged rule draws no hledger-parity warning. (Its accounts are new
-    // to the sample journal, so Decision 11's typo check does speak.)
+    // to the sample journal, so the unknown-account typo check does speak.)
     let warnings = projection["warnings"].to_string();
     assert!(!warnings.contains("would also apply"), "{warnings}");
     assert!(!warnings.contains("refuses the file"), "{warnings}");
@@ -3077,7 +3078,7 @@ async fn a_rule_sent_as_a_form_is_rendered_and_applied() {
         assert_eq!((whole(tax), whole(cash)), (420, -420), "{entry}");
     }
     // Rendered forecast-only, so no parity warning; `expenses:rent-tax` is
-    // new, which Decision 11 names.
+    // new, which the unknown-account typo check names.
     let warnings = projection["warnings"].to_string();
     assert!(!warnings.contains("would also apply"), "{warnings}");
     assert!(warnings.contains("`expenses:rent-tax`"), "{warnings}");
@@ -3114,7 +3115,7 @@ async fn a_raw_rule_s_digit_grouped_amount_books_its_full_value_in_the_run() {
     }
 }
 
-/// Decision 11: a rule posting to an account the journal neither declares nor
+/// A rule posting to an account the journal neither declares nor
 /// uses — the user's real typo — is warned about, by name, and still runs.
 #[tokio::test]
 async fn a_rule_posting_to_an_unknown_account_is_warned_about() {
@@ -3316,7 +3317,7 @@ async fn a_parent_account_rule_taxes_each_child_and_warns_when_hledger_would_ref
 }
 
 // ---------------------------------------------------------------------------
-// Rule forms and blocks in scenario FILES (plan 30 Phase 4)
+// Rule forms and blocks in scenario FILES
 // ---------------------------------------------------------------------------
 
 const RULED: &str = "\
@@ -3482,7 +3483,7 @@ fn form_posting<'a>(form: &'a Value, account: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no {account} posting in {form}"))
 }
 
-/// **A5-7.** GET reads the rule under the file's own `type: L`, so the
+/// GET reads the rule under the file's own `type: L`, so the
 /// liability's percentage is served positive, as the docs tell the user to
 /// type it — and a save of that form writes back the multipliers hledger
 /// books, not their inverse.
@@ -3570,7 +3571,7 @@ async fn paye_run(account_types: Option<Value>) -> Vec<(i128, i128)> {
         .collect()
 }
 
-/// **A5-7, the run.** A body carrying the scenario's own `hmrc:paye` liability
+/// **The run.** A body carrying the scenario's own `hmrc:paye` liability
 /// reads the positive 10% as the liability GROWING — the multipliers hledger
 /// books for the file — so the run and the save agree.
 #[tokio::test]
@@ -3602,7 +3603,7 @@ async fn an_unknown_account_type_in_the_body_is_a_400() {
 }
 
 // ---------------------------------------------------------------------------
-// Plan 31 Phase C2: the file's pieces on the wire, and one entry's text
+// The file's pieces on the wire, and one entry's text
 // ---------------------------------------------------------------------------
 
 /// The parity fixture written the way a person writes a scenario: sections,
@@ -3658,7 +3659,7 @@ async fn put(
 }
 
 /// The served scenario handed back as a client sends it: each `=` rule as
-/// its text (`raw`) alone, with its block and key — plan 30's "exactly one
+/// its text (`raw`) alone, with its block and key — "exactly one
 /// of `raw` and `form`" — and everything else as served.
 fn handed_back(scenario: &Value) -> Value {
     let mut out = scenario.clone();
@@ -3673,7 +3674,7 @@ fn handed_back(scenario: &Value) -> Value {
     out
 }
 
-/// The served scenario as the table before plan 31 holds it: the ACTIVE
+/// The served scenario as the table before layouts holds it: the ACTIVE
 /// entries only, and no layout, comments or file text.
 fn active_legacy(scenario: &Value) -> Value {
     let off: Vec<String> = scenario["layout"]
@@ -3778,7 +3779,7 @@ async fn a_file_is_served_as_its_pieces_with_disabled_entries_flagged() {
          revenues:salary      $-6000.00  ; owner: alex\n    assets:checking\n"
     );
     assert_eq!(salary["origin"], json!(2));
-    // C6: the comments inside a block.
+    // The comments inside a block.
     let line = scenario["lines"]
         .as_array()
         .expect("lines")
@@ -3803,7 +3804,7 @@ async fn a_file_is_served_as_its_pieces_with_disabled_entries_flagged() {
 }
 
 /// **GET then PUT is byte-identical**, apart from `updated:` — with the
-/// served layout handed back, and with a body from before plan 31 that holds
+/// served layout handed back, and with a body from before layouts that holds
 /// only the active entries and no layout (today's table).
 #[tokio::test]
 async fn a_served_scenario_saved_back_rewrites_nothing_but_updated() {
@@ -3908,7 +3909,7 @@ account expenses:a  ; type: X
 account expenses:b  ; type: X
 ";
 
-/// **Every C8 validation is a `400` with a sentence**, and writes nothing.
+/// **Every layout validation is a `400` with a sentence**, and writes nothing.
 #[tokio::test]
 async fn every_layout_and_comment_validation_is_a_400_naming_the_problem() {
     let rule = json!({"kind": "rule", "key": "rule:0"});
@@ -4137,7 +4138,7 @@ async fn every_kind_of_entry_renders_as_a_save_would_write_it() {
     edited.as_object_mut().expect("an item").remove("attached");
     edited["attachedText"] = json!("Rent, from the lease.");
     let (status, body) = render(&tree.state, rendering(served, &[&edited]), "rule:1").await;
-    // Rendered, the rule's header comment goes on its `~` line (C6).
+    // Rendered, the rule's header comment goes on its `~` line.
     let rent = text(status, &body);
     assert!(
         rent.starts_with("; Rent, from the lease.\n~ monthly  rent  ; the lease runs to 2028\n"),
@@ -4304,7 +4305,7 @@ async fn a_render_signs_as_a_save_does_and_touches_no_file() {
 }
 
 // ===========================================================================
-// The default scenario (plan 33) — `PUT /api/projections/default`
+// The default scenario — `PUT /api/projections/default`
 // ===========================================================================
 //
 // The marker is a header line in the scenario file itself
@@ -4475,8 +4476,8 @@ async fn two_markers_are_warned_about_and_a_star_repairs_them() {
 
 #[tokio::test]
 async fn a_save_keeps_the_marker_the_client_never_sent() {
-    // Plan 33 D12: the marker is the file's, so a save that knows nothing
-    // about it — every client before plan 33 — keeps it.
+    // The marker is the file's, so a save that knows nothing
+    // about it — every client before default markers — keeps it.
     let tree = two_plans(true);
     let uri = "/api/projections/projection-a.journal";
     let (_, doc) = file_json(&tree.state, "GET", uri, None).await;
@@ -4612,7 +4613,7 @@ async fn a_server_with_no_editor_refuses_but_still_reports_the_marker() {
 }
 
 // ---------------------------------------------------------------------------
-// Partial failure (plan 33 D13): a vault that edits one file behind the
+// Partial failure: a vault that edits one file behind the
 // server's back just before the server writes it.
 // ---------------------------------------------------------------------------
 
@@ -4755,11 +4756,11 @@ async fn a_file_that_changes_before_the_first_write_writes_nothing_at_all() {
 }
 
 // ---------------------------------------------------------------------------
-// Compare vs actuals (plan 34, Phase 3)
+// Compare vs actuals
 // ---------------------------------------------------------------------------
 
 /// `rent_line` with its counter named, so the backtest equals a run made on
-/// the first actual day exactly (plan 34 D1).
+/// the first actual day exactly.
 fn rent_paid_from_checking() -> Value {
     let mut line = rent_line();
     line["counter"] = json!("assets:bank:checking");

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Spike S3 (plan 57): capture hledger 2.0 JSON for every report shape Reporter
+# Spike S3: capture hledger 2.0 JSON for every report shape Reporter
 # reads. Invented data only. Usage: capture.sh OUTDIR
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

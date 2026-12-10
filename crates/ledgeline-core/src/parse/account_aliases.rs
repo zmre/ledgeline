@@ -1,5 +1,5 @@
 //! Account aliases, applied as hledger 2.0 applies them while it reads a
-//! journal (plan 55 WP4). Each fact was verified with `print -O json` on
+//! journal. Each fact was verified with `print -O json` on
 //! invented journals, 2026-12-04.
 //!
 //! - **Where.** Every account name read after the alias, in its file and in

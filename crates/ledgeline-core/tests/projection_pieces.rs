@@ -1,4 +1,4 @@
-//! Plan 31 C5's guarantees, over a generator of scenario files built from
+//! The piece model's guarantees, over a generator of scenario files built from
 //! pieces: rules with one to four postings (growth, opening and gains among
 //! them), one-offs, `=` rules, notes, section headings, `comment` blocks,
 //! disabled versions of each entry, fixed `account` directives, attached
@@ -396,7 +396,7 @@ fn stated(scenario: &Scenario) -> Vec<String> {
 }
 
 /// `scenario` holding only the entry `item` names, laid out alone as a new
-/// piece: what plan 31 C15's render and a save into an empty file both write.
+/// piece: what the render and a save into an empty file both write.
 fn only(scenario: &Scenario, item: &LayoutItem) -> Scenario {
     let mine = |kind: ItemKind, key: &str| item.kind == kind && item.key == key;
     Scenario {
@@ -649,7 +649,7 @@ proptest! {
         prop_assert_eq!(save(&toggled, &back), text);
     }
 
-    /// Plan 31 C15: every entry renders exactly as a save into an empty file
+    /// Every entry renders exactly as a save into an empty file
     /// writes it after the header, enabled or disabled, so the editor's
     /// preview cannot disagree with the save.
     #[test]

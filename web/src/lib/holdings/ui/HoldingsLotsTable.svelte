@@ -1,4 +1,4 @@
-<!-- The holdings per-lot view (plan 55 WP6; `L` toggles it, as in
+<!-- The holdings per-lot view (`L` toggles it, as in
      hledger-ui): one row per lot held on the scope's date, from
      `/api/holdings/lots`. Columns: Account, Symbol, Acquired (the lot's date
      and label), Units, Cost each, Cost, Value, Unrealized, and Realized (what

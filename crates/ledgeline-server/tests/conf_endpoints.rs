@@ -1,5 +1,4 @@
-//! `GET`/`PUT /api/hledger-conf` — Settings › hledger config (plan 30,
-//! Decision 10).
+//! `GET`/`PUT /api/hledger-conf` — Settings › hledger config.
 //!
 //! Hermetic: every config file here lives in a temp dir, and the user-level
 //! tiers are pointed at a temp "home" through `AppDirs` — never the real

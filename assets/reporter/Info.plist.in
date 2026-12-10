@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Ledgeline Reporter.app (flake.nix `reporterMacApp`; plan 57 §13).
+<!-- Ledgeline Reporter.app (flake.nix `reporterMacApp`).
      @version@ is the workspace version, substituted at build time, so
      scripts/release.sh has nothing here to keep in step.
      The bundle id is also `APP.bundle_id` in

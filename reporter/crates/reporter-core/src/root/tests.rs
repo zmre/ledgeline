@@ -592,7 +592,7 @@ fn reports_are_markdown_files_of_type_report_outside_hidden_folders() {
     assert!(!truncated);
 }
 
-// Plan 58 B: what a new report's journal checklist ticks.
+// What a new report's journal checklist ticks.
 #[test]
 fn the_main_journal_is_the_setting_then_all_or_main_then_the_only_one() {
     let many = || {
@@ -660,7 +660,7 @@ fn remember_last_report_is_off_until_turned_on_and_keeps_the_rest_of_the_file() 
     assert!(!root.remember_last_report_setting());
 }
 
-// Plan 57 §1: a hand-set `[reporter] journals` narrows Track's journals;
+// A hand-set `[reporter] journals` narrows Track's journals;
 // each entry that isn't one of the folder's own journals is a warning.
 #[test]
 fn track_journals_narrow_to_the_folders_own_and_say_what_was_left_out() {

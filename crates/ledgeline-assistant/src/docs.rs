@@ -1,4 +1,4 @@
-//! Offline docs for the assistant's help tier (plan 49 §9): the hledger
+//! Offline docs for the assistant's help tier: the hledger
 //! manual built into the user's `hledger` and the host app's own docs,
 //! split into sections by heading and searched with BM25.
 //!

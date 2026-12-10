@@ -1,4 +1,4 @@
-//! The reconciler and the books checks (PLAN 2c, ARCHITECTURE §4.3, §4.5,
+//! The reconciler and the books checks (ARCHITECTURE §4.3, §4.5,
 //! §5.4) on fixture copies under `target/`, plus the concurrent-write rule:
 //! a write racing Ledgeline's editor is refused whole and retried once.
 
@@ -60,7 +60,7 @@ fn run(books: &InvoiceBooks, index: &mut DocumentIndex, dry_run: bool) -> reconc
     )
 }
 
-/// The books checks, less plan 45's orphans (2001–2004, booked without
+/// The books checks, less the accrual books' orphans (2001–2004, booked without
 /// files in the accrual fixture).
 fn findings(books: &InvoiceBooks, index: &DocumentIndex) -> Vec<Problem> {
     let loaded = books.load().expect("loads");
@@ -349,7 +349,7 @@ fn the_books_checks_name_each_mismatch_and_its_fix() {
         "{closed}"
     );
 
-    // A file name with a comma can't match its tag (2b's sanitizing).
+    // A file name with a comma can't match its tag (the tag is sanitized).
     let dir = scratch("accrual", "check-comma");
     let comma = "invoices/2026-08-01 Wingtip, Inc Invoice 106.md";
     std::fs::rename(dir.join(INV_106), dir.join(comma)).expect("renames");
@@ -638,7 +638,7 @@ fn void_of(number: &str) -> Void {
     }
 }
 
-/// RC-1: a sent invoice whose table was hand-edited (it no longer adds up)
+/// A sent invoice whose table was hand-edited (it no longer adds up)
 /// still voids: a field-only write doesn't re-verify a body it doesn't
 /// change.
 #[test]
@@ -662,7 +662,7 @@ fn a_sent_invoice_whose_table_disagrees_still_voids() {
     assert!(findings(&books, &index).is_empty());
 }
 
-/// RC-2: a draft whose send stopped after the journal is booked; voiding
+/// A draft whose send stopped after the journal is booked; voiding
 /// it reverses that booking, as voiding a sent invoice does.
 #[test]
 fn voiding_a_booked_draft_reverses_its_booking() {
@@ -701,7 +701,7 @@ fn voiding_a_booked_draft_reverses_its_booking() {
     assert!(findings(&books, &index).is_empty());
 }
 
-/// P1: voiding deletes `paid:`; the books say nothing for a void invoice,
+/// Voiding deletes `paid:`; the books say nothing for a void invoice,
 /// so reconcile never writes it back and nothing reports it missing.
 #[test]
 fn a_void_invoice_has_no_paid_mirror_and_reconcile_leaves_it_so() {

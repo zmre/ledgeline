@@ -1,4 +1,4 @@
-; Invented household books for `just ai-eval` (plan 49 §10). No real data.
+; Invented household books for `just ai-eval`. No real data.
 ; Golden numbers in ../tasks/*.toml were derived by running hledger on this
 ; file; change it and re-derive them.
 

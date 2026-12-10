@@ -1,4 +1,4 @@
-//! A conversation (plan 49 §3, A4): its transcript, its event log and its
+//! A conversation: its transcript, its event log and its
 //! cancel switch. In memory only — gone when the session is closed, evicted
 //! or the app quits. Nothing here is written anywhere.
 //!
@@ -101,7 +101,7 @@ pub(crate) enum EventBody {
         arguments: Json,
     },
     /// A tool's result. `sent` is exactly what went to the model, for the
-    /// "Sent to <provider>" disclosure (§4.2).
+    /// "Sent to <provider>" disclosure.
     ToolResult {
         id: String,
         name: String,
@@ -136,7 +136,7 @@ pub(crate) enum EventBody {
         state: ProposalState,
     },
     /// Numbers in the answer that no tool result, dataset or user message
-    /// contained (§6.4): shown with a "not from your books" mark.
+    /// contained: shown with a "not from your books" mark.
     Unverified {
         numbers: Vec<String>,
     },
@@ -195,7 +195,7 @@ pub(crate) struct Proposal {
     pub(crate) input: super::proposal::ProposalInput,
     pub(crate) staged: super::proposal::Staged,
     pub(crate) state: ProposalState,
-    /// A host proposal that writes whole files (plan 57 §8); `None` for a
+    /// A host proposal that writes whole files; `None` for a
     /// journal proposal.
     pub(crate) files: Option<Arc<super::files::FileProposal>>,
 }
@@ -225,11 +225,11 @@ pub struct ChatSession {
     cancel: Mutex<Option<oneshot::Sender<()>>>,
     turns: AtomicU64,
     last_used: Mutex<Instant>,
-    /// Tool results kept as tables (WP5).
+    /// Tool results kept as tables.
     pub(crate) datasets: super::datasets::DatasetStore,
-    /// Proposals, in the order made (WP6).
+    /// Proposals, in the order made.
     proposals: Mutex<Vec<Proposal>>,
-    /// Attachments the user added (WP9), extracted.
+    /// Attachments the user added, extracted.
     attachments: Mutex<Vec<super::attach::Attachment>>,
     /// Attachment ids handed out so far (`a1`, `a2`, …).
     attachment_ids: AtomicU64,

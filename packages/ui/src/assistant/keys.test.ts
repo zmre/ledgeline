@@ -1,5 +1,5 @@
-// The assistant's shortcuts (plan 49 A8) through the real dispatcher: with the
-// assistant off they neither fire, nor arm `g`, nor show on the `?` sheet (A1).
+// The assistant's shortcuts through the real dispatcher: with the
+// assistant off they neither fire, nor arm `g`, nor show on the `?` sheet.
 
 import {describe, expect, it, vi} from "vitest";
 import {fieldBindings, handleKey, helpSections, resolveBindings} from "#ui/keys/dispatch.js";

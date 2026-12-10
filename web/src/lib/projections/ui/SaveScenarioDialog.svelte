@@ -1,6 +1,6 @@
 <script lang="ts">
     // Save As: name the scenario, pick a directory, and see the path BEFORE the
-    // write (plan 22, Phase 3, §"Save As, and the name").
+    // write.
     //
     // # The preview is the feature
     //

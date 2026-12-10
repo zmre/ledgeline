@@ -1,4 +1,4 @@
-//! Whole-journal display metadata served on `/api/journal` (plan 26 B1): the
+//! Whole-journal display metadata served on `/api/journal`: the
 //! one style rule reports format with, the one "dominant commodity" rule, and
 //! the journal's size and date span. Computed on the engine so no client has to
 //! walk every transaction to learn them.
@@ -31,8 +31,8 @@ use std::sync::Arc;
 /// An INFERRED amount (an elided posting's) raises the precision only for a
 /// commodity no written amount has: hledger 2 no longer lets inferred amounts
 /// affect display precision, so `3 AAPL @ $10.333` with an elided cash leg
-/// leaves `$` at the places of the `$` amounts written elsewhere (plan 55
-/// WP4, verified on 2.0; 1.52 widened `$` to three places).
+/// leaves `$` at the places of the `$` amounts written elsewhere (verified
+/// on 2.0; 1.52 widened `$` to three places).
 ///
 /// An UNDECLARED commodity's digit grouping is not the first amount's but
 /// [`digit_grouping`]'s, so a journal that starts with `$300.48` still shows

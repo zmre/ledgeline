@@ -44,7 +44,7 @@ export function parseDuration(text: string): number | null {
     return scaled(compact, 3600);
 }
 
-/** Whole minutes, half up (T4), what a timedot line holds: 30 s is 1m, 1m29s is 1m; a negative rounds the same way, below zero. */
+/** Whole minutes, half up, what a timedot line holds: 30 s is 1m, 1m29s is 1m; a negative rounds the same way, below zero. */
 export function roundMinutes(seconds: number): number {
     const minutes = Math.floor((Math.abs(seconds) + 30) / 60);
     return seconds < 0 && minutes > 0 ? -minutes : minutes;

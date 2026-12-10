@@ -11,11 +11,11 @@
 //! `fixtures/corpus/errors/*.journal` are journals hledger REJECTS; we assert
 //! our parser rejects them too.
 //!
-//! # hledger 2 (plan 55)
+//! # hledger 2
 //!
-//! Ledgeline reads every book the way hledger 2.0 does (D1), so hledger 2 is
+//! Ledgeline reads every book the way hledger 2.0 does, so hledger 2 is
 //! the primary oracle: every `fixtures/corpus/*.journal` and every
-//! `fixtures/corpus/hledger2/*.journal` (one per row of plan 55 §3.2) has a
+//! `fixtures/corpus/hledger2/*.journal` (one per hledger 2 behaviour) has a
 //! `*.print-2.json` golden from hledger 2, compared by
 //! [`corpus_matches_hledger2_print`]. The hledger 1.52 goldens stay as the
 //! compatibility assertion that plain books read as they always did. Where
@@ -55,8 +55,7 @@ const GAPS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Known divergences from hledger 2's golden: fixture stem -> reason, naming
-/// the plan 55 work package that closes it. Each must still diverge.
+/// Known divergences from hledger 2's golden: fixture stem -> reason. Each must still diverge.
 const DIVERGENCES_2: &[(&str, &str)] = &[
     (
         "include-csv",
@@ -69,8 +68,8 @@ const DIVERGENCES_2: &[(&str, &str)] = &[
 ];
 
 /// Plain fixtures that hledger 2.0 reads differently from 1.52, and that
-/// Ledgeline therefore reads differently from their 1.52 golden ON PURPOSE
-/// (plan 55 D1). Each matches its `*.print-2.json`; the 1.52 test asserts it
+/// Ledgeline therefore reads differently from their 1.52 golden ON PURPOSE.
+/// Each matches its `*.print-2.json`; the 1.52 test asserts it
 /// still differs from `*.print.json`, so the list cannot go stale.
 const READS_AS_HLEDGER2: &[(&str, &str)] = &[(
     "inferred-zero-commodity",
@@ -201,11 +200,11 @@ fn corpus_matches_hledger_print() {
 }
 
 /// Parse + serialize `journal_path` as Ledgeline serves it (with hledger 2's
-/// lot tracking, plan 55 WP5) and semantic-diff against its hledger 2 golden
+/// lot tracking) and semantic-diff against its hledger 2 golden
 /// (`*.print-2.json`).
 ///
-/// hledger 1.52's `ptype` is ignored (the wire keeps it beside `preal`, plan 55
-/// D6). Of hledger's hidden tags only lot tracking's (`_ptype`,
+/// hledger 1.52's `ptype` is ignored (the wire keeps it beside `preal`).
+/// Of hledger's hidden tags only lot tracking's (`_ptype`,
 /// `_generated-posting`, `_feesplit-posting`) are served; the rest (equity
 /// conversion tagging) are dropped from the golden.
 fn print2_case_result(journal_path: &Path) -> Result<(), String> {
@@ -214,7 +213,7 @@ fn print2_case_result(journal_path: &Path) -> Result<(), String> {
         .map_err(|e| format!("read {}: {e}", journal_path.display()))?;
     let source_name = journal_path.to_string_lossy().to_string();
     let journal = parse_journal(&text, &source_name).map_err(|e| format!("parse error: {e}"))?;
-    // As served: with hledger 2's lot tracking (plan 55 WP5).
+    // As served: with hledger 2's lot tracking.
     let journal = ledgeline_core::lots::apply_journal(&journal);
     let actual = wire::journal_to_value(&journal).map_err(|e| format!("serialize error: {e}"))?;
     let golden = std::fs::read_to_string(&golden_path)

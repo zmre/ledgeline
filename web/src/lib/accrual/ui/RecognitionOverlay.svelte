@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The Recognition overlay (plan 45 D6, Q8): opened from the Journal
+    // The Recognition overlay: opened from the Journal
     // toolbar's Recognition button or `a`, on the review overlay's frame.
     //
     // Three tabs:
@@ -140,7 +140,7 @@
         onEdit?.(index);
     }
 
-    /** Needs a schedule rows expanded to their whole transaction (Phase 3b), by `index:posting`; absent: "Show details". */
+    /** Needs a schedule rows expanded to their whole transaction, by `index:posting`; absent: "Show details". */
     let needsOpen = $state<Record<string, boolean>>({});
     const needsIsOpen = (key: string): boolean => needsOpen[key] ?? txnDetails.showAll;
 

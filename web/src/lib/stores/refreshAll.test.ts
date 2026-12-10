@@ -135,7 +135,7 @@ function respond(url: string): Response {
     // The preview is decoration and `loadPreview` swallows its failure, so it is
     // deliberately left to 404 — a document that loaded must not be lost with it.
     if (url.includes("/api/rules/")) return json(RULES_DOC);
-    // The journal round: one metadata request (plan 26 B5).
+    // The journal round: one metadata request.
     if (url.endsWith("/api/journal")) return json(journalInfoBody());
     if (url.includes("/accounts")) return json([]);
     return new Response(`no route for ${url}`, {status: 404});

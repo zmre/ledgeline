@@ -1,5 +1,5 @@
-<!-- Leaving with unsaved changes (Phase 4 feedback J1): Save, Discard or
-     Cancel (stay), for the customer page and the invoice editor (H13). A
+<!-- Leaving with unsaved changes: Save, Discard or
+     Cancel (stay), for the customer page and the invoice editor. A
      daisyUI modal drawn open (a div, so it mounts in jsdom), focus on
      Cancel, the safe choice; Tab and Shift+Tab stay inside; Escape cancels. -->
 <script lang="ts">
@@ -23,9 +23,9 @@
         onCancel: () => void;
     } = $props();
 
-    // While open, the page beneath has no keys (PLAN 5k, Y8).
+    // While open, the page beneath has no keys.
     modalKeys("save-discard-dialog");
-    // The app's back button is Cancel, as Escape is (plan 51).
+    // The app's back button is Cancel, as Escape is.
     registerNativeOverlay(
         () => true,
         () => onCancel()

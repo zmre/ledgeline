@@ -1,4 +1,4 @@
-//! One sync run (plan 43 §5): plan → fetch → normalize → split → stage →
+//! One sync run: plan → fetch → normalize → split → stage →
 //! dry run → commit, per linked account, plus the two held-row actions and
 //! the diagnostics report.
 //!
@@ -1012,7 +1012,7 @@ fn errlist(batch: &FeedBatch) -> Vec<String> {
         .collect()
 }
 
-/// §6 for a failed request.
+/// The problem for a failed request.
 pub(crate) fn feed_error_problem(
     error: &FeedError,
     connection: &str,
@@ -1039,7 +1039,7 @@ pub(crate) fn feed_error_problem(
     }
 }
 
-/// §6 for the connection-wide problems in a response: quota warnings,
+/// The connection-wide problems in a response: quota warnings,
 /// `gen.auth`, and a v1 "may need attention" with nothing to attach it to.
 fn connection_problems(
     batch: &FeedBatch,
@@ -1075,7 +1075,7 @@ fn connection_problems(
     out
 }
 
-/// §6 for the per-account problems in a response, by remote account id:
+/// The per-account problems in a response, by remote account id:
 /// `con.auth` reaches every account of its institution, `act.*` its own.
 fn account_problems(
     batch: &FeedBatch,
@@ -1249,7 +1249,7 @@ pub(crate) fn source_folder(
 ///
 /// # Errors
 /// A [`Failure`]: a conflict is `skipped` with no problem (the next run
-/// retries); everything else is `failed` with the §6 problem.
+/// retries); everything else is `failed` with its problem.
 pub(crate) fn import_rows(
     state: &AppState,
     now: i64,
@@ -1382,7 +1382,7 @@ pub(crate) fn import_rows(
     })
 }
 
-/// An import error as §6: the target, hledger, or anything else.
+/// An import error as a problem: the target, hledger, or anything else.
 fn app_error_problem(error: &AppError, ready: &ReadyLink) -> WireProblem {
     let text = error.to_string();
     if text.contains("cannot be imported into") || text.contains("is not a journal") {

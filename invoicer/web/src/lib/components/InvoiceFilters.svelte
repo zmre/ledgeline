@@ -1,16 +1,16 @@
-<!-- The invoice list's filter bar (invoicer PLAN 5b, S1–S3): search, status,
+<!-- The invoice list's filter bar: search, status,
      customer, a date range and the age of what's late, plus the dashboard's
-     paid-date range (R14) as a removable chip when a link brings one. It shows the URL's
+     paid-date range as a removable chip when a link brings one. It shows the URL's
      state (`query`) and asks for a new one (`onChange`); the page owns the
      URL. Choices are a history step each (Back undoes one); the search text is
      debounced and replaces the current step, so typing doesn't fill history.
 
-     Enter in the search box is the quick jump (S3): the page opens the
+     Enter in the search box is the quick jump: the page opens the
      invoice whose number was typed, or the only one the search leaves.
 
      Narrow windows: the controls wrap, the search taking a whole row below
-     `sm` (container queries follow the UI scale, plan 39).
-     Keyboard (PLAN 5k): `/` focuses the search; Escape in it clears it, a
+     `sm` (container queries follow the UI scale).
+     Keyboard: `/` focuses the search; Escape in it clears it, a
      second Escape leaves it for the list's `j`/`k`. -->
 <script lang="ts">
     import {untrack} from "svelte";
@@ -181,7 +181,7 @@
         </select>
     </label>
     {#if query.paidFrom !== "" || query.paidTo !== ""}
-        <!-- The dashboard's paid figure (R14): a range the bar has no control for, shown so it can be seen and removed. -->
+        <!-- The dashboard's paid figure: a range the bar has no control for, shown so it can be seen and removed. -->
         <span class="flex items-center gap-1 self-end" data-testid="invoice-filter-paid">
             <span class="badge gap-1 badge-outline text-sm badge-lg whitespace-nowrap">{paidRangeText}</span>
             <button

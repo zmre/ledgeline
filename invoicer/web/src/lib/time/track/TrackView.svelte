@@ -1,4 +1,4 @@
-<!-- Track (plan 46 T-slots): ten slots, each a key. 1–5 are your pins, 6–9
+<!-- Track: ten slots, each a key. 1–5 are your pins, 6–9
      the recent accounts that aren't pinned, 0 is Other… (any account, or a
      new one). A press on a stopped slot switches the timer to it (one lamp
      lit); on the running one it stops. Each slot shows today's total, the

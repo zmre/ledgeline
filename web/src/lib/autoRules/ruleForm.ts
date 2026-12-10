@@ -1,4 +1,4 @@
-// An `= QUERY` auto-posting rule as the rule editor edits it (plan 30 Phase 4).
+// An `= QUERY` auto-posting rule as the rule editor edits it.
 //
 // The FORM is the engine's (`crates/ledgeline-core/src/auto_form.rs`): this
 // module only holds it, copies it, checks it is complete enough to send, and

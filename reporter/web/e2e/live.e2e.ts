@@ -1,6 +1,5 @@
-// An external journal edit updates the block in place (plan 57 §4.2, §14
-// phase 4 "done when"): the widget re-renders on the SSE `changed` event
-// without reloading the page.
+// An external journal edit updates the block in place: the widget
+// re-renders on the SSE `changed` event without reloading the page.
 import {appendFileSync} from "node:fs";
 import {join} from "node:path";
 import {expect, test} from "@playwright/test";

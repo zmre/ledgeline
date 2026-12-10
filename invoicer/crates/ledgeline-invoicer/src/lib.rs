@@ -1,25 +1,25 @@
 //! `ledgeline-invoicer` — Ledgeline Invoicer's binary (`invoicer/ARCHITECTURE.md`
 //! §2.2, §6.4), as a library: `main.rs` only calls [`run_cli`].
 //!
-//! **Why a library.** The iOS app (plan 51, `invoicer-ffi`) runs the same
+//! **Why a library.** The iOS app (`invoicer-ffi`) runs the same
 //! server in-process, so another crate must be able to build the app's
 //! router and state. The public surface is exactly that: [`run_cli`] for the
 //! binary, and [`mobile`] (the `mobile` feature) for the iOS crate.
 //! Everything else stays private to this crate, as it was in the binary.
 //!
-//! The documents (invoicer PLAN 1c): `new`, `list`, `show`, `set`, `recalc`,
+//! The documents: `new`, `list`, `show`, `set`, `recalc`,
 //! `check`, `next-number`, `config` and `customers list|show|new|import-csv`
-//! ([`customers`]) write markdown only, never the journal (I2). The books (PLAN 2c): `send`, `void`,
+//! ([`customers`]) write markdown only, never the journal. The books: `send`, `void`,
 //! `rebook`, `apply-payment`, `reconcile`, `receivables` and `recognize`.
-//! The PDF (PLAN 3c): `pdf`, in a desktop build ([`pdf`], `app::pdf`).
-//! Time tracking (plan 46): `time …` ([`time_cli`]).
+//! The PDF: `pdf`, in a desktop build ([`pdf`], `app::pdf`).
+//! Time tracking: `time …` ([`time_cli`]).
 //! Every command takes `--json`.
 //!
 //! This file parses arguments, opens the books and prints; each operation is
 //! one `invoicer_core` function (`session`, `views`, `edit`, `books`,
 //! `reconcile`, `receivables`), shared with the API ([`app`]).
 //!
-//! **CLI or app** (PLAN 3a): a subcommand is a job, run and exit, whatever
+//! **CLI or app**: a subcommand is a job, run and exit, whatever
 //! the build. With no subcommand, a build with the `server` feature runs the
 //! app: `--server` is the headless server (e2e, port 5199), otherwise the
 //! window (`gui`, the default build). A CLI-only build
@@ -175,7 +175,7 @@ enum Command {
     Receivables(ReceivablesArgs),
     /// Post the recognition entries due through a date (never after today).
     Recognize(RecognizeArgs),
-    /// Time tracking (plan 46): the slot tracker, entries, unbilled time,
+    /// Time tracking: the slot tracker, entries, unbilled time,
     /// and billing it as an invoice draft or a contractor's bill.
     Time(time_cli::TimeArgs),
 }
@@ -577,7 +577,7 @@ fn new_rows(
     Ok(rows.into_iter().map(|(_, row)| row).collect())
 }
 
-/// The starter template `new` uses (PLAN 3b): the template `--template` or
+/// The starter template `new` uses: the template `--template` or
 /// the customer's `invoice_template` names, when that is a starter's path in
 /// `templates-dir`; else, when the books have no invoice template at all,
 /// the default starter. Returns the `template:` value to write when it is
@@ -652,7 +652,7 @@ fn run_new(cli: &Cli, args: &NewArgs, matches: Option<&ArgMatches>) -> Result<Ex
     // The starter it uses is copied in now that the invoice is written
     // (first use; an existing file is never replaced), and indexed so
     // `check` knows the template at once. The invoice exists either way, so
-    // a failed copy is a warning (RA-7).
+    // a failed copy is a warning.
     let mut warnings = created.warnings.clone();
     let copied = match starter.filter(|_| !args.dry_run) {
         Some(starter) => starters::copy_in(&mut session, starter).unwrap_or_else(|warning| {
@@ -773,7 +773,7 @@ fn run(cli: &Cli, matches: Option<&ArgMatches>) -> Result<ExitCode, Failure> {
                 .map(|a| edit::assignment(a).map(|(k, v)| FieldEdit::Set(k, v)))
                 .chain(args.unset.iter().map(|k| Ok(FieldEdit::Remove(k.clone()))))
                 .collect::<Result<_, WriteError>>()?;
-            // A `template:` naming a starter copies it in on first use (B1),
+            // A `template:` naming a starter copies it in on first use,
             // as `new` does; never over a file already there.
             let done = starters::set(&mut session, &path, &edits)?;
             #[derive(Serialize)]
@@ -837,7 +837,7 @@ fn run(cli: &Cli, matches: Option<&ArgMatches>) -> Result<ExitCode, Failure> {
         Command::NextNumber => {
             let session = open(cli)?;
             let next = session.explain_next_number()?;
-            /// `after` and `source` say what it follows (PLAN H19).
+            /// `after` and `source` say what it follows.
             #[derive(Serialize)]
             struct Out {
                 next: String,
@@ -858,7 +858,7 @@ fn run(cli: &Cli, matches: Option<&ArgMatches>) -> Result<ExitCode, Failure> {
         Command::Config => {
             let session = open(cli)?;
             let view = views::config(&session);
-            // The payment matcher's settings, shared with Ledgeline (RC-10):
+            // The payment matcher's settings, shared with Ledgeline:
             // what `apply-payment` uses without its flags.
             let matching =
                 human::Matching::of(&matching::settle_settings(&AppDirs::from_env(), &session));
@@ -1073,7 +1073,7 @@ fn run_void(cli: &Cli, args: &VoidArgs) -> Result<ExitCode, Failure> {
         #[serde(flatten)]
         voided: books::Voided,
         mirror: Option<MirrorChange>,
-        /// What became of its tracked time (plan 46).
+        /// What became of its tracked time.
         time: serde_json::Value,
     }
     emit(
@@ -1157,7 +1157,7 @@ fn run_update_company(cli: &Cli, args: &UpdateCompanyArgs) -> Result<ExitCode, F
 }
 
 /// The matcher's settings for `apply-payment`: each flag given, else the
-/// effective setting the app uses too (RC-10). The tolerance has no flag: the
+/// effective setting the app uses too. The tolerance has no flag: the
 /// matcher offers a short deposit as a part payment whatever it is, so it
 /// passes through as Ledgeline has it.
 fn settle_for(session: &Session, args: &ApplyPaymentArgs) -> SettleSettings {

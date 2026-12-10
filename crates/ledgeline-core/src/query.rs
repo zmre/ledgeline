@@ -4,7 +4,7 @@
 //! # What hledger 1.52 does, and therefore what this does
 //!
 //! Each fact below was checked by driving `hledger print --auto` over a
-//! scratch journal, one query at a time (`plans/30-auto-postings-and-period-grammar.md`):
+//! scratch journal, one query at a time:
 //!
 //! - A bare word is `acct:` — a **case-insensitive, infix** regular
 //!   expression on the account name. `Food` matches `expenses:food` and
@@ -35,7 +35,7 @@
 //! and a regex the `regex` crate cannot compile are not guessed at. The query
 //! is [`Query::unsupported`] and says why; a rule holding one is kept, shown
 //! and never fires — the same "still parsed, still carried, locked" contract
-//! plan 21 set for period expressions. A query this module misread would
+//! period expressions have. A query this module misread would
 //! silently move money, which is worse than a rule that visibly does nothing.
 
 use crate::decimal::Dec;

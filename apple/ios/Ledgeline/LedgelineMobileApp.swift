@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Ledgeline for iOS and iPadOS (plans/42-mobile-app.md). Named so as not to
+/// Ledgeline for iOS and iPadOS. Named so as not to
 /// clash with the Rust core's `LedgelineApp`. The shell is apple/ios/Shared;
 /// `LedgelineShell.config` makes it Ledgeline.
 @main

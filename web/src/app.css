@@ -6,7 +6,7 @@
 @import "@ledgeline/ui/theme.css";
 
 /*
- * Keyboard hints follow the pointer, not the platform (plan 42). With no fine
+ * Keyboard hints follow the pointer, not the platform. With no fine
  * pointer anywhere (a phone; an iPad with no trackpad or mouse) there is no
  * keyboard to speak of, so the `<kbd>` beside a button and any sentence that
  * only explains a shortcut (`.key-hint`) go. Titles drop their "(v)" through
@@ -29,7 +29,7 @@
 }
 
 /*
- * Native mode: inside the iOS/iPadOS app (plan 42). The app's document-start
+ * Native mode: inside the iOS/iPadOS app. The app's document-start
  * script puts `ll-native` on <html>; nothing else ever does, so none of this
  * reaches the desktop app or a browser. The native navigation bar shows the
  * section, a back button and a menu with the sections and the page's actions
@@ -69,7 +69,7 @@ html.ll-native .toast {
 }
 
 /*
- * What covers the top of the viewport (plan 42). In the iOS app the web view
+ * What covers the top of the viewport. In the iOS app the web view
  * runs under the native navigation bar (measured on an iPhone 17 simulator:
  * `env(safe-area-inset-top)` is 116px, the status bar plus the bar, and
  * `innerHeight` is the whole screen), so anything `position: fixed` at `top: 0`
@@ -125,7 +125,7 @@ html.ll-native .toast-top {
 }
 
 /*
- * Report tables that scroll sideways (plan 42): the label column (every row's
+ * Report tables that scroll sideways: the label column (every row's
  * first cell, headers and totals included) stays put while the figures scroll
  * under it, so a phone never shows a column of numbers with nothing to say
  * what they are. Opaque, because the figures pass beneath it: each tinted row

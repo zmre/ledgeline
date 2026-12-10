@@ -13,7 +13,7 @@ const SYMBOLS: Record<string, string> = {USD: "$", CAD: "$", AUD: "$", EUR: "€
  * The text is never turned into a float: it is split, grouped and put back,
  * so `"1234567.891"` shows every digit it came with. A value that is not a
  * plain decimal (a server bug, a custom currency's oddity) is shown as sent.
- * The minus is U+2212, as the plan's wireframes write it.
+ * The minus is U+2212.
  */
 export function formatMoney(text: string, currency = "USD"): string {
     const m = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text.trim());

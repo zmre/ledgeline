@@ -1,4 +1,4 @@
-// The Markdown renderer mounted (plan 49 §4.4): hostile model output must
+// The Markdown renderer mounted: hostile model output must
 // reach the DOM as text. No element the source names is created, no image is
 // requested, and nothing is a link.
 
@@ -69,7 +69,7 @@ describe("COMPONENT Markdown", () => {
         expect(attributes.filter((name) => name.startsWith("on") || name === "href" || name === "src")).toEqual([]);
     });
 
-    describe("numbers not from the books (§6.4)", () => {
+    describe("numbers not from the books", () => {
         const marked = (root: HTMLElement) => [...root.querySelectorAll("[data-md-unverified]")];
 
         it("underlines every occurrence with the explanation, and keeps the text as written", () => {

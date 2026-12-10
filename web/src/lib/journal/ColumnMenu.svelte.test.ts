@@ -111,7 +111,7 @@ describe("COMPONENT ColumnMenu", () => {
         }
     });
 
-    it("is the View menu (plan 52 D17)", () => {
+    it("is the View menu", () => {
         render(ColumnMenu);
 
         expect(screen.getByTitle("View options").textContent).toContain("View");
@@ -155,7 +155,7 @@ describe("COMPONENT ColumnMenu", () => {
         expect(settings.journalAmounts).toBe("signed");
     });
 
-    it("offers only the columns on cards, which never draw posting lines (plan 52 D18)", () => {
+    it("offers only the columns on cards, which never draw posting lines", () => {
         settings.journalRows = "auto";
         settings.journalAmounts = "debitCredit";
         render(ColumnMenu, {props: {cards: true}});

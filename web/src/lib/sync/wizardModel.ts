@@ -1,4 +1,4 @@
-// The Connect-a-bank wizard's logic (plan 43 §4.3): its steps, the setup
+// The Connect-a-bank wizard's logic: its steps, the setup
 // token check that runs as the user pastes, and each account's draft link.
 //
 // Pure, so the step machine, every token message and every draft rule are
@@ -91,7 +91,7 @@ export function wizardReduce(state: WizardState, event: WizardEvent): WizardStat
 }
 
 // ---------------------------------------------------------------------------
-// The setup token (plan 43 §4.3 step 2, "Live validation")
+// The setup token
 // ---------------------------------------------------------------------------
 
 /** The hosts that ARE SimpleFIN Bridge. Any other is allowed, with a warning: other SimpleFIN servers exist. */
@@ -161,7 +161,7 @@ export function looksLikeSetupToken(text: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Link drafts (plan 43 §4.3 step 3)
+// Link drafts
 // ---------------------------------------------------------------------------
 
 /** How the categories question was answered when a manual rules file already covers the account. */
@@ -324,7 +324,7 @@ export function linkRequests(drafts: readonly LinkDraft[], remotes: readonly Wir
 }
 
 /**
- * The one-line sign question (§4.3 "Balance sign check"), or null when the
+ * The one-line sign question, or null when the
  * signs agree: "Chase reports this as +1,032.18. Your ledger has −1,032.18.
  * Treat Chase's sign as reversed?"
  */

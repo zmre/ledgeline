@@ -70,7 +70,7 @@ export interface ExportContext {
     journalQuery: string;
     /** The display style of a commodity, as the journal workbook writes amounts. */
     styleOf: (commodity: string) => AmountStyle;
-    /** Compare vs actuals (plan 34): the comparison the readings show, or null/absent when not comparing. */
+    /** Compare vs actuals: the comparison the readings show, or null/absent when not comparing. */
     compare?: Comparison | null;
 }
 
@@ -222,7 +222,7 @@ function journalExport(
 }
 
 /**
- * The download for `tab` while comparing (plan 34): the N actual periods, the
+ * The download for `tab` while comparing: the N actual periods, the
  * same N "(as projected)", then Δ and Δ % where a Total would be. The filename
  * gains `-compare` before the span.
  */

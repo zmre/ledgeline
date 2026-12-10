@@ -1,4 +1,4 @@
-// Pure helpers shared by the accrual UI (plan 45 Phase 3): month labels, the
+// Pure helpers shared by the accrual UI: month labels, the
 // Post-through date, entry keys, the source posting's tags, and schedule specs
 // on the way to the wire. Display arithmetic only — the engine computes every
 // schedule, due set, tie and restatement; nothing here decides what is due.
@@ -8,15 +8,15 @@ import type {WireScheduleSpecIn} from "#lib/api/native.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {AccrualRole, ContractKind, DueEntry, Party, ScheduleSpec, Term} from "./types";
 
-/** The term chips (D-editor): months. */
+/** The term chips: months. */
 export const TERM_CHIPS = [1, 3, 6, 12, 24, 36] as const;
 
-/** "Needs a schedule" looks back this many days by default (Risks: adoption noise). */
+/** "Needs a schedule" looks back this many days by default (adoption noise). */
 export const NEEDS_LOOKBACK_DEFAULT = 90;
 /** The ▾'s choices for that lookback; 0 is everything. */
 export const NEEDS_LOOKBACK_CHOICES = [30, 90, 180, 365, 0] as const;
 
-// The source posting's tags (plan 45 D-vocab), as `accrual/mod.rs` names them.
+// The source posting's tags, as `accrual/mod.rs` names them.
 export const RECOGNITION_TAG = "recognition";
 export const SERVICE_START_TAG = "service-start";
 export const TERM_MONTHS_TAG = "term-months";
@@ -56,7 +56,7 @@ export function endOfMonth(month: string): ISODate {
 }
 
 /**
- * **Post through ‹date›** (D6): the end of the latest checked month, capped at
+ * **Post through ‹date›**: the end of the latest checked month, capped at
  * today. Null when nothing is checked.
  */
 export function postThroughDate(checkedMonths: Iterable<string>, today: ISODate): ISODate | null {
@@ -126,7 +126,7 @@ function defaultRandom(): number {
     return Math.random();
 }
 
-/** What a schedule form holds (D-editor): one schedule over one or more source lines. */
+/** What a schedule form holds: one schedule over one or more source lines. */
 export interface ScheduleDraft {
     id: string;
     /** Transaction date: `service-start` is written only when it differs. */
@@ -141,7 +141,7 @@ export interface ScheduleDraft {
 }
 
 /**
- * The tags the source posting carries for `draft` (D-vocab), in the order the
+ * The tags the source posting carries for `draft`, in the order the
  * engine's invoice builder writes them: party, `recognition`, `service-start`
  * (only when it isn't the transaction date), `term-months` or `service-end`,
  * `proration: calendar`, `contract`.
@@ -270,7 +270,7 @@ export function defaultDescription(party: Party | null, sourceDescription: strin
     return who === "" ? "Recognized" : `${who} Recognized`;
 }
 
-/** The journal page's link to a month's recognition group, expanded (Q7, toasts). */
+/** The journal page's link to a month's recognition group, expanded (toasts). */
 export function journalMonthHref(month: string): string {
     return `/?from=${month}-01&to=${endOfMonth(month)}&expand=${month}`;
 }

@@ -1,4 +1,4 @@
-//! Approving a proposal, and undoing it (plan 49 §7.3–7.4, A3, A6, A10).
+//! Approving a proposal, and undoing it.
 //!
 //! # Approve
 //!
@@ -14,7 +14,7 @@
 //! The last [`KEEP`] are kept, across restarts. Undo restores a file only if
 //! it still holds exactly what the changeset wrote; if anything changed it
 //! since, undo stops and says which files, rather than clobbering newer work.
-//! There is no git (A6).
+//! There is no git.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,7 +27,7 @@ use super::proposal::{self, EditInput, ProposalInput, StageError, Staged};
 use crate::Host;
 use crate::error::AppError;
 
-/// Changesets kept for undo (A3).
+/// Changesets kept for undo.
 pub(crate) const KEEP: usize = 50;
 
 const DIR: &str = "ai-changesets";
@@ -252,7 +252,7 @@ pub(crate) fn approve(
     Ok(Approved::Applied(record, unkept))
 }
 
-/// Apply a host proposal's files (plan 57 §8): each must still be exactly
+/// Apply a host proposal's files: each must still be exactly
 /// what was staged (a new one still absent), else the host stages it again
 /// for the user to review. All or none. Blocking.
 pub(crate) fn approve_files(

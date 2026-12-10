@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The journal's View menu (WP-03; plan 52 D17): the column checkboxes
+    // The journal's View menu: the column checkboxes
     // (`columns.*` ui-prefs), "Show every posting" (the `d` key) and the
     // amounts style (Signed, or Debit and credit). In auto and detail rows the
     // Accounts and Amount checkboxes are disabled: posting lines draw their
@@ -27,7 +27,7 @@
 
     /**
      * Cards (narrow widths) never draw posting lines or debit and credit
-     * columns (plan 52 D18), so the menu offers only the columns there.
+     * columns, so the menu offers only the columns there.
      */
     let {cards = false}: {cards?: boolean} = $props();
 

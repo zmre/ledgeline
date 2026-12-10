@@ -1,9 +1,9 @@
 <!-- The bottom half: six readings of one projection, behind a tab strip over
-     shared interval/count/lookback controls (plans/28-projected-statements.md).
+     shared interval/count/lookback controls.
 
      - RUNWAY answers the question only this tab asks, and answers it in WORDS
        above the chart: a crossing point a reader has to find by eye on a line
-       is not an answer to "when do I run out". Cash only (Decision 8). The
+       is not an answer to "when do I run out". Cash only. The
        chart draws the Actuals control's real periods first, then the
        forecast, with the statements' divider between them; the sentence still
        counts from the cutoff.
@@ -20,7 +20,7 @@
        and `projection.journal` are null otherwise), so a projection held from
        another tab shows a placeholder until the re-run lands.
 
-     COMPARE VS ACTUALS (plans/34): with `comparing`, every reading stops
+     COMPARE VS ACTUALS: with `comparing`, every reading stops
      projecting forward and shows the Actuals periods twice — as they happened,
      then as the scenario on screen would have projected them on their first
      day — with Δ and Δ% where a Total would be. The runway draws both as two
@@ -108,7 +108,7 @@
      */
     const labels = $derived(projection.balanceSheet.columns.map((column) => column.label));
     const cash = $derived(balanceNumbers(projection.cash, commodity));
-    // Plan 34: the comparison the readings show, null until its run lands.
+    // The comparison the readings show, null until its run lands.
     const compare = $derived(comparing ? projection.compare : null);
     const pending = $derived(comparing && projection.compare === null);
     const compareLabel = $derived(compare === null ? null : asProjectedLabel(compare));

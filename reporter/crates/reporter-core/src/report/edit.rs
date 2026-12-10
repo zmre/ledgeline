@@ -1,9 +1,9 @@
-//! Rewriting one block of a report's text (plan 57 §7: "saving rewrites
-//! only that block and its snapshot region"), leaving every other byte as
+//! Rewriting one block of a report's text (saving rewrites
+//! only that block and its snapshot region), leaving every other byte as
 //! it was.
 //!
 //! MERGE SEAM (assistant): a minimal writer, built for the assistant's
-//! `propose_block` (phase 8). The block editor (phase 5) may grow a fuller
+//! `propose_block`. The block editor may grow a fuller
 //! one; the two should become one.
 
 use super::{FENCE_LANGUAGE, Report};

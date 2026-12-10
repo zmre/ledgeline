@@ -1,6 +1,5 @@
 //! `embed FILE.md… [--check] [--prune] [--images inline|files] [--today D]`:
-//! run each report's blocks and write their snapshots into it (plan 57 §5,
-//! §4.3).
+//! run each report's blocks and write their snapshots into it.
 //!
 //! Each block runs on hledger, renders with snapshot colours (template
 //! blocks read their `file=` through the root's vault) and lands in its

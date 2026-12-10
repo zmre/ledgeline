@@ -1,5 +1,5 @@
-// Spreadsheet paste for the prose fields (invoicer PLAN, Phase 4 feedback
-// H12): cells copied from Excel, Numbers or Google Sheets arrive as an HTML
+// Spreadsheet paste for the prose fields:
+// cells copied from Excel, Numbers or Google Sheets arrive as an HTML
 // `<table>` and as tab-separated text. Either becomes a markdown table (the
 // first row its header), which the field then reads as a table. No
 // dependency: the browser's own DOMParser reads the HTML.

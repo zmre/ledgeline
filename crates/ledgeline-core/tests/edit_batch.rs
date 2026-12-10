@@ -1,4 +1,4 @@
-//! Plan 32's write path: the surgical tag and comment ops ([`set_txn_tag`],
+//! The review write path: the surgical tag and comment ops ([`set_txn_tag`],
 //! [`set_txn_comment`], the pure [`upsert_tag`]) and the atomic multi-
 //! transaction [`JournalEditor::apply_batch`].
 //!
@@ -69,7 +69,7 @@ fn txn(header: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// set_txn_tag (D2)
+// set_txn_tag
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -320,7 +320,7 @@ fn upsert_tag_table() {
 }
 
 // ---------------------------------------------------------------------------
-// set_txn_comment (D9)
+// set_txn_comment
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -656,7 +656,7 @@ fn a_replace_then_a_tag_rerenders_once_and_keeps_the_elision() {
     let mut editor = editor(before);
     let mut body: Transaction = editor.journal().transactions[0].clone();
     assert!(body.postings[1].elided, "the parser marks the inferred leg");
-    // What the review card sends: the elided leg left blank (plan 32 D35).
+    // What the review card sends: the elided leg left blank.
     body.postings[1].amounts.clear();
     body.status = Status::Cleared;
     body.postings[0].account.0 = "expenses:food:groceries".to_string();
@@ -757,7 +757,7 @@ fn batched_fingerprints_match_the_single_ones_across_files() {
 }
 
 // ---------------------------------------------------------------------------
-// add_txn_tag_value (plan 43: "It's a duplicate")
+// add_txn_tag_value (bank sync's "It's a duplicate")
 // ---------------------------------------------------------------------------
 
 /// `text` after `add_txn_tag_value(1, "id", value)`.

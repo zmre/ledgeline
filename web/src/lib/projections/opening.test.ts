@@ -1,5 +1,5 @@
 // What the Projections tab opens first, and whether the open file can be
-// starred (plan 33). Pure, so exhaustively: every combination the page can
+// starred. Pure, so exhaustively: every combination the page can
 // hand these functions.
 
 import {describe, expect, it} from "vitest";
@@ -29,7 +29,7 @@ const index = (files: ProjectionFile[], warnings: string[] = []): ProjectionInde
     defaultSupported: true,
 });
 
-describe("UNIT effectiveDefault — the first marked file in listing order (D6)", () => {
+describe("UNIT effectiveDefault — the first marked file in listing order", () => {
     it("is null with nothing marked", () => {
         expect(effectiveDefault([file("projection-a.journal"), file("projection-b.journal")])).toBeNull();
         expect(effectiveDefault([])).toBeNull();

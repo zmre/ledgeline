@@ -1,4 +1,4 @@
-// A staged proposal as the engine sends it (plan 49 WP6), for the tests.
+// A staged proposal as the engine sends it, for the tests.
 
 import type {ProposalItem} from "../transcript";
 import type {WireProposal} from "../types";

@@ -5,7 +5,7 @@
 //! `ledgeline.toml [ui]` pin applies to both apps.
 //!
 //! The two common keys and the payment matcher's three (shared with
-//! Ledgeline, settings plan D2), all pinnable: [`crate::matching::SCHEMA`].
+//! Ledgeline), all pinnable: [`crate::matching::SCHEMA`].
 //! A key only Ledgeline's schema names is neither read nor written here, and
 //! survives this app's saves.
 
@@ -57,7 +57,7 @@ pub(crate) fn current(state: &AppState) -> WireUiPrefs {
     with_context(state, core::current)
 }
 
-/// The payment matcher's effective settings (RC-10): the books' pin, else
+/// The payment matcher's effective settings: the books' pin, else
 /// the shared `ui-prefs.toml`, else the defaults; the defaults in browser
 /// mode (e2e), as every other preference.
 pub(crate) fn settle_settings(state: &AppState) -> SettleSettings {

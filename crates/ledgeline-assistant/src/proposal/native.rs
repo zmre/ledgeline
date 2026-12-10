@@ -1,4 +1,4 @@
-//! The hledger-backed invariants, checked without hledger (plan 49 on iOS).
+//! The hledger-backed invariants, checked without hledger (on iOS).
 //!
 //! `balance_unchanged` and `register_unchanged` normally run hledger on a
 //! scratch copy of the books before and after. Where there is no hledger to
@@ -15,7 +15,7 @@
 //!   account and amount — what the hledger comparison reads off each row.
 //!
 //! Either way, a promise this module can't check is reported as an error,
-//! which fails the proposal (A10), never as a pass.
+//! which fails the proposal, never as a pass.
 
 use std::collections::{BTreeMap, HashMap};
 

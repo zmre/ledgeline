@@ -1,7 +1,7 @@
 import UIKit
 import WebKit
 
-/// PDF export on the phone (plans/51-invoicer-ios.md, V9; spike S4): the
+/// PDF export on the phone: the
 /// iOS half of MBR's `pdf_export::ExportSession`, which the desktop runs on
 /// its tao loop.
 ///

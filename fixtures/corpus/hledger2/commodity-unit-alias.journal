@@ -1,4 +1,4 @@
-; plan 55 WP4: commodity aliases with a unit size. Amounts written with the
+; Commodity aliases with a unit size. Amounts written with the
 ; alias are divided by it; a unit cost scales with them, or becomes the exact
 ; total when the conversion repeats; a total cost is unchanged.
 

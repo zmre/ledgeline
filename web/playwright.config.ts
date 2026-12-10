@@ -5,7 +5,7 @@ export const API_TOKEN = "ledgeline-e2e-token";
 
 /**
  * Every engine's environment. `LEDGELINE_UI_PREFS_IN_BROWSER` keeps the SPA's
- * view state in each browser context's localStorage, as before plan 38 WP-5:
+ * view state in each browser context's localStorage, as before the engine kept it:
  * otherwise a save lands in the developer's own global `ui-prefs.toml`. Every
  * spec also seeds its own view state in localStorage and expects to start
  * clean, which one shared server-side file would leak between specs.
@@ -39,7 +39,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The transaction-review engine (plan 32, e2e/review.e2e.ts), over
+            // The transaction-review engine (e2e/review.e2e.ts), over
             // fixtures/review/ so sample.journal's totals never move. Same
             // cross-origin opt-in as the engine above.
             //
@@ -53,7 +53,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The import-review engine (plan 32 Phase 4, the "review before
+            // The import-review engine (the "review before
             // writing" test in e2e/imports.e2e.ts). That test WRITES twice — a
             // rule into the rules file, then the import into the journal — so,
             // like the review engine, it runs over a scratch copy staged fresh
@@ -66,7 +66,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The journal-rules engine (plan 32 D27, "Remember as a rule from
+            // The journal-rules engine ("Remember as a rule from
             // the Journal" in e2e/review.e2e.ts), over fixtures/review-rules/:
             // the only fixture whose journal's unknowns came from rules files
             // beside it. fixtures/review/ has none, so the review engine above
@@ -78,10 +78,10 @@ export default defineConfig({
             url: "http://127.0.0.1:5096/",
             reuseExistingServer: false,
         },
-        // MERGE SEAM: plan 33's engine (:5095). Another plan's scratch engine
+        // MERGE SEAM: the default-projection engine (:5095). Another scratch engine
         // goes beside it, on its own port.
         {
-            // The default-projection engine (plan 33, e2e/projectionDefault.e2e.ts),
+            // The default-projection engine (e2e/projectionDefault.e2e.ts),
             // over a SCRATCH COPY of fixtures/projection-default/
             // (target/e2e-projection-default/, gitignored), staged fresh on every
             // run: the spec stars, un-stars and saves scenario files, and a write
@@ -95,7 +95,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The startup-metrics engine (plans/37, e2e/startupMetrics.e2e.ts),
+            // The startup-metrics engine (e2e/startupMetrics.e2e.ts),
             // over fixtures/saas/startup.journal: a small SaaS business whose
             // expected figures are listed in fixtures/saas/README.md. Served in
             // place, read-only: the spec only reads (and exports) and never
@@ -106,7 +106,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The bank-sync engine (plan 43, e2e/sync.e2e.ts): sample.journal in
+            // The bank-sync engine (e2e/sync.e2e.ts): sample.journal in
             // a SCRATCH COPY (target/e2e-sync/, gitignored) staged fresh on every
             // run, because linking writes rules files, `ledgeline.toml` and the
             // first sync's transactions beside the journal. LEDGELINE_FEED_FAKE
@@ -120,7 +120,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The accrual engine (plan 45, e2e/accrual.e2e.ts): fixtures/accrual/
+            // The accrual engine (e2e/accrual.e2e.ts): fixtures/accrual/
             // in a SCRATCH COPY (target/e2e-accrual/, gitignored) staged fresh on
             // every run, because the spec posts recognition entries, writes
             // schedules into recognition.journal, links an invoice and closes the
@@ -134,7 +134,7 @@ export default defineConfig({
         },
         // :5091 is spoken for: accrual.e2e.ts's fixme'd "no recognition.journal" engine.
         {
-            // The assistant engine (plan 49, e2e/assistant.e2e.ts): sample.journal
+            // The assistant engine (e2e/assistant.e2e.ts): sample.journal
             // in a SCRATCH COPY (target/e2e-ai/, gitignored) staged fresh on every
             // run, because approving a proposal writes to the journal. The model
             // is LEDGELINE_AI_FAKE's script (fixtures/ai-e2e/script.json), keyed
@@ -160,7 +160,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The lots engine (plan 55 WP6, e2e/lots.e2e.ts): fixtures/lots-e2e/
+            // The lots engine (e2e/lots.e2e.ts): fixtures/lots-e2e/
             // in a SCRATCH COPY (target/e2e-lots/, gitignored) staged fresh on
             // every run, because the spec writes a lot onto the opening balance
             // and a `lots:` tag onto a commodity.
@@ -174,7 +174,7 @@ export default defineConfig({
     // With multiple webServers playwright does not infer baseURL from `port`.
     // timezoneId matches the vitest pin in vite.config.ts so both suites exercise
     // a negative-offset zone rather than whatever the runner happens to be in.
-    // Dark, like the app before plan 39 made the default theme follow the OS:
+    // Dark, like the app before the default theme followed the OS:
     // every older spec was written against default-dark. appearance.e2e.ts
     // emulates light explicitly.
     use: {baseURL: "http://localhost:4173", timezoneId: "America/Denver", colorScheme: "dark"},

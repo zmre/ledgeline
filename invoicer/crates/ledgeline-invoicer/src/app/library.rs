@@ -1,4 +1,4 @@
-//! The catalog and snippets editors (invoicer PLAN 4c). The writes are the
+//! The catalog and snippets editors. The writes are the
 //! core's ([`invoicer_core::catalog_edit`], [`invoicer_core::snippet_edit`]),
 //! so the CLI can share them.
 //!

@@ -1,4 +1,4 @@
-//! "Remember as a rule" from the Journal view (plan 32 D27): which rules file
+//! "Remember as a rule" from the Journal view: which rules file
 //! a journal transaction came from, and what a candidate rule would do to
 //! that file's statement. The inference is
 //! [`ledgeline_core::rules::infer`]; the live check reuses the import's rule
@@ -9,7 +9,7 @@
 //!
 //! - `GET /api/review/rules-for/{index}` — `{index, needsChoice, candidates}`.
 //!   No candidates: no rules file books to the transaction's account, and the
-//!   overlay hides the toggle. `needsChoice`: the D27 rules leave more than
+//!   overlay hides the toggle. `needsChoice`: the inference rules leave more than
 //!   one file, none is `recommended`, and the user picks.
 //! - `POST /api/review/rule-preview` — `{index, rulesId, rule}`, the import
 //!   preview's rule shape. Against the newest CSV the rules file reads (its
@@ -333,7 +333,7 @@ fn csv_preview(
     ))
 }
 
-/// The journal basis (D27's fallback): the journal's real transactions funded
+/// The journal basis (the fallback): the journal's real transactions funded
 /// from the file's `account1`, and how many of them have a description one of
 /// the rule's patterns matches, read as hledger reads a matcher. A file with
 /// no single `account1` considers nothing.

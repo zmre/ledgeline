@@ -1,13 +1,13 @@
 <script lang="ts">
-    // Who and how much, front and centre (plan 32 D6): the payee large, the
+    // Who and how much, front and centre: the payee large, the
     // `| note` muted beside it, the amount in big tabular figures coloured by
     // which way the money went, and under them the date, the funding account
-    // and the status. A Recents card a similar-apply touched says so (D5a).
+    // and the status. A Recents card a similar-apply touched says so.
     //
     // `peek` is the same hero on a card waiting beneath the top one. It carries
     // no test ids, so `review-payee` and the rest always name the top card.
     //
-    // The top card passes `details` (plan 32 D33): the editable date, status
+    // The top card passes `details`: the editable date, status
     // and code take the place of the plain date and status. Collapsed, they
     // stay in the line with the funding account; expanded (`detailsBlock`),
     // they get a line of their own under it.

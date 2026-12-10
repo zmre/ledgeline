@@ -24,7 +24,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("UNIT intraday store (plan 47 D10/D11)", () => {
+describe("UNIT intraday store", () => {
     it("POSTs an empty body (every held symbol) and says quotes landed", async () => {
         expect(await intraday.refresh(URL_BASE, T0)).toBe(true);
         expect(posts).toEqual([{url: `${URL_BASE}/api/prices/intraday`, body: {}}]);

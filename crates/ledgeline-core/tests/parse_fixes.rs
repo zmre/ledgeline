@@ -476,7 +476,7 @@ fn prose_in_brackets_is_not_a_date() {
 #[test]
 fn an_inferred_posting_drops_a_zero_commodity_only_from_a_mixed_amount() {
     // hledger 2.0 emits `[-3 AAPL]`: a commodity that nets to zero leaves a
-    // MIXED inferred amount (plan 55 WP4; hledger 1.52 emitted
+    // MIXED inferred amount (hledger 1.52 emitted
     // `[$0.00, -3 AAPL]`). Wire parity only — the balances never differ —
     // but the wire is a contract.
     let parsed = journal(concat!(

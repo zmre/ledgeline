@@ -1,5 +1,5 @@
-//! Editing `ledgeline.toml [invoicer]` from the Settings page (settings
-//! plan §3, option C): Save is the explicit action, and writes only what
+//! Editing `ledgeline.toml [invoicer]` from the Settings page:
+//! Save is the explicit action, and writes only what
 //! changed.
 //!
 //! - [`patch`] sets and removes settings through `toml_edit`'s document
@@ -12,8 +12,7 @@
 //!   `[books]` or `[sync]` (a theme pin, a bank link) never conflicts with
 //!   an open form.
 //! - [`effects`] says what each booking-related change does, for the
-//!   confirmation; [`refusal`] is the one change refused outright (plan
-//!   D5).
+//!   confirmation; [`refusal`] is the one change refused outright.
 //!
 //! Writing the file (the pinned, capped, revision-checked writer, under the
 //! app's prefs lock) is the app's: this module only turns text into text.
@@ -93,7 +92,7 @@ pub struct Effect {
     pub message: String,
 }
 
-/// A change refused whatever is confirmed (plan D5: deposit payments in
+/// A change refused whatever is confirmed (deposit payments in
 /// cash books while a deposit waits for its final invoice).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Refusal {
@@ -585,7 +584,7 @@ fn sent_invoices(session: &Session) -> usize {
         .count()
 }
 
-/// The change refused whatever is confirmed (plan D5): `cash-deposits` in
+/// The change refused whatever is confirmed: `cash-deposits` in
 /// cash books while a deposit waits for its final invoice, read from where
 /// each deposit's payments actually booked.
 ///

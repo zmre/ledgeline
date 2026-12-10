@@ -46,11 +46,11 @@
     $effect(() => listenForMenuZoom());
     $effect(() => uiPrefs.flushWhenLeaving());
 
-    // The keymap (PLAN 5k): packages/ui's engine, Ledgeline's, with the
+    // The keymap: packages/ui's engine, Ledgeline's, with the
     // invoicer's own layers. `<svelte:window onkeydown>` below is its one
     // listener; pages and widgets register layers while they are mounted.
     registerKeys(appLayer());
-    // Time tracking's app-wide keys (plan 46 K): ⌥⌘digit / Ctrl+Shift+digit
+    // Time tracking's app-wide keys: ⌥⌘digit / Ctrl+Shift+digit
     // toggle a slot from any screen; an empty one opens Track's picker.
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
     registerKeys(timeAppLayer(tracker, {pick: (key) => void goto(`${resolve("/time/track")}?pick=${key}`)}));
@@ -60,7 +60,7 @@
     const pickOnTrack = (key: number): void => void goto(`${resolve("/time/track")}?pick=${key}`);
 
     let books = $state<BooksInfo | null>(null);
-    /** Customers with unbilled time (plan 46 B-unbilled): To bill's count; null before time is set up. */
+    /** Customers with unbilled time: To bill's count; null before time is set up. */
     let unbilledCustomers = $state<number | null>(null);
 
     // The sections (lib/nav.ts): Home, Invoices, To bill, Time, Customers,
@@ -81,7 +81,7 @@
     const links = $derived(sectionLinks(nav));
     const library = $derived(libraryGroup(nav, uiPrefs.libraryOpen, (open) => (uiPrefs.libraryOpen = open)));
 
-    // At the sidebar's foot (SETTINGS-PLAN §4).
+    // At the sidebar's foot.
     const settingsLink = $derived<SidebarLink>({
         id: "settings",
         href: resolve("/settings"),
@@ -89,7 +89,7 @@
         active: page.url.pathname.startsWith(resolve("/settings")),
     });
 
-    // The New button's choices (H20, ARCHITECTURE §6.3): invoices and deposit
+    // The New button's choices (ARCHITECTURE §6.3): invoices and deposit
     // invoices only among the document types, since the app creates nothing
     // else yet (estimates and credit notes are DocType "later"). `?new=1` asks
     // the page to start one; `/new?deposit=1` starts a deposit invoice. Once
@@ -105,7 +105,7 @@
         ...(tracker.configured === true ? [{id: "bill-time", label: "Bill time…", href: `${resolve("/to-bill")}?bill=all`}] : []),
     ]);
 
-    // ---- The iOS app's native chrome (plan 51, as Ledgeline's in plan 42) — inert elsewhere. ----
+    // ---- The iOS app's native chrome (as Ledgeline's) — inert elsewhere. ----
     //
     // In the app (`html.ll-native`, set before any script runs, so a
     // constant) the sidebar is not drawn (below; app.css fits the page
@@ -182,7 +182,7 @@
         untrack(() => void tracker.refresh());
     });
 
-    // The window title shows the running timer (T-light).
+    // The window title shows the running timer.
     const titlePrefix = new TitlePrefix();
     $effect(() => {
         const running = tracker.state?.running ?? null;
@@ -190,7 +190,7 @@
     });
     $effect(() => () => titlePrefix.stop());
 
-    // The long-running guard (T-running), on whichever screen is open.
+    // The long-running guard, on whichever screen is open.
     let guardBusy = $state(false);
     function answerGuard(options: {at?: string; discard?: boolean}): void {
         guardBusy = true;
@@ -209,7 +209,7 @@
             .catch((error: unknown) => console.warn("unbilled:", error));
     });
 
-    // The opt-in update checker (plan 53 U12), shared with Ledgeline: its
+    // The opt-in update checker, shared with Ledgeline: its
     // status is asked for once the prefs (which hold the answer) have loaded,
     // then again while the startup check runs. The GET never goes to the
     // network. Its dialogs wait for the books to be open.

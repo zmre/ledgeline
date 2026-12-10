@@ -1,4 +1,4 @@
-// Saved reports (plan 49 §6.3): a result view kept as its recipe on the
+// Saved reports: a result view kept as its recipe on the
 // engine (`ai-recipes.toml` in the config folder), never its numbers. Running
 // one asks no model: the engine replays the read tool call and transforms on
 // today's books and answers with a dataset, which opens as an ordinary

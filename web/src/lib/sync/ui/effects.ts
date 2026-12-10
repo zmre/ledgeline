@@ -1,4 +1,4 @@
-// Carrying out a bank sync problem's button (plan 43 §6), wherever it is
+// Carrying out a bank sync problem's button, wherever it is
 // shown: the Accounts tab, the account drawer, the Problems drawer.
 //
 // The Accounts tab hands in its own handlers for what opens there (the

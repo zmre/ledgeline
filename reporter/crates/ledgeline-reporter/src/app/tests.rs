@@ -415,7 +415,7 @@ async fn a_folders_own_mbr_scripts_are_never_served() {
     assert_eq!(body, mbr_core::assets::BOOTSTRAP_JS);
 }
 
-// MERGE SEAM (A): plan 58 U6, Reporter's own page template.
+// MERGE SEAM (shell): Reporter's own page template.
 #[tokio::test(flavor = "multi_thread")]
 async fn report_pages_have_no_mbr_chrome() {
     let h = harness("books");
@@ -604,7 +604,7 @@ async fn mbr_search_and_pages_match_the_folder_listing() {
     assert!(html.contains("<section"), "sections are the grid's items");
 }
 
-// MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
+// MERGE SEAM (samples): Open sample…
 #[tokio::test]
 async fn open_sample_writes_the_folder_under_the_cache_and_opens_it() {
     let h = harness("books");

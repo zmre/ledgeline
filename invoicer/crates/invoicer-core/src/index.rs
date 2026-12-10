@@ -16,10 +16,10 @@
 //! - **Templates and catalogs too.** The `.html` templates and the
 //!   `type: catalog` notes are read with everything else at open, and again
 //!   only when [`DocumentIndex::refresh`] names them, so a list, show or
-//!   sidebar request reads no file (ARCHITECTURE §5.6; review RA-3).
+//!   sidebar request reads no file (ARCHITECTURE §5.6).
 //! - **Lookups by number and by customer** are built on first use after
 //!   each refresh (in memory, no file read), so neither `find` nor a
-//!   customer's documents scan every document (review RC-5, RC-15).
+//!   customer's documents scan every document.
 //!
 //! Lists, numbering and `check` read the index, never the files (contract
 //! paths aside, which `check` looks up in the vault).
@@ -314,7 +314,7 @@ impl DocumentIndex {
     }
 
     /// The next number (§5.1): over the files and `books` (the `invoice:`
-    /// tag values, from Phase 2).
+    /// tag values).
     ///
     /// # Errors
     /// [`NumberingError`].
@@ -325,7 +325,7 @@ impl DocumentIndex {
         numbering::next_number(self.numbers(), books, &self.settings.first_number())
     }
 
-    /// [`Self::next_number`] with where it comes from (Phase 4 feedback H19).
+    /// [`Self::next_number`] with where it comes from.
     ///
     /// # Errors
     /// [`NumberingError`].
@@ -524,7 +524,7 @@ impl DocumentIndex {
         drift
     }
 
-    /// `check` on the documents (books checks come in Phase 2): every
+    /// `check` on the documents (the books checks are separate): every
     /// document's own problems, plus customers that don't resolve, templates
     /// that don't exist, portals that need a reference, duplicate numbers,
     /// and the customers' own problems. Sorted by file and line.

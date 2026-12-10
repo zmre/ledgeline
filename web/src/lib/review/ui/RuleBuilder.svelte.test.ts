@@ -1,8 +1,8 @@
-// "Remember as a rule" (plan 32 D25) mounted on its own: the prefilled match,
+// "Remember as a rule" mounted on its own: the prefilled match,
 // what it sets, and the live check — debounced, each newer check aborting the
 // last, and every answer it can give (a count and the rows it changes,
-// hledger's refusal, a failed request, no rules file). Then a journal card's
-// (D27): the count over the journal when there is no statement, the
+// hledger's refusal, a failed request, no rules file). Then a journal card's:
+// the count over the journal when there is no statement, the
 // statement's own name, the "renamed by a rule" hint, and the builder locked
 // while the rules file is still to be picked. Saving it is the overlay's job,
 // in `ReviewOverlay.staged.svelte.test.ts` and `ReviewOverlay.rules.svelte.test.ts`.
@@ -226,7 +226,7 @@ describe("COMPONENT RuleBuilder — the live check", () => {
     });
 });
 
-/** A journal card's source (D27): prefilled from the description, with the account the file books to. */
+/** A journal card's source: prefilled from the description, with the account the file books to. */
 function journalSource(preview: RuleSource["preview"]): RuleSource {
     return {
         prefill: descriptionPrefill({fields: ["date", "description", "amount"], matchField: "description"}),
@@ -239,7 +239,7 @@ function journalSource(preview: RuleSource["preview"]): RuleSource {
     };
 }
 
-describe("COMPONENT RuleBuilder — on a journal card (D27)", () => {
+describe("COMPONENT RuleBuilder — on a journal card", () => {
     it("counts the journal's transactions from the file's account when there is no statement", async () => {
         mount({source: journalSource(vi.fn().mockResolvedValue({ok: true, basis: "journal", matched: 3, total: 9}))});
         await vi.advanceTimersByTimeAsync(RULE_PREVIEW_DEBOUNCE_MS);

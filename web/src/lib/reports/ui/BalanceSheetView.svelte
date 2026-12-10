@@ -1,4 +1,4 @@
-<!-- The grouped balance sheet (plans/12): three visually separate boxes —
+<!-- The grouped balance sheet: three visually separate boxes —
      Assets, Liabilities, Equity — instead of one long `hledger bs` lookalike.
 
      Every line is ONE number, because the engine values the whole report into a
@@ -10,7 +10,7 @@
 
      Groups are COLLAPSED by default: the useful reading of a balance sheet is
      "cash, investments, credit cards", and the account detail is a drill-down.
-     Expanding one shows the engine's outline (plan 50): two banks read as
+     Expanding one shows the engine's outline: two banks read as
      "Bank A › Checking, Savings", each level once, headings without a figure
      (the group total covers them), and the full account path on hover.
 
@@ -38,7 +38,7 @@
      the engine computes it from exact `Dec` values, so a non-zero check is a
      real journal-integrity failure and never a rounding artefact.
 
-     COLUMNS (plans/28). The same view renders a multi-column sheet — the
+     COLUMNS. The same view renders a multi-column sheet — the
      Projections tab's balance sheet at the end of every period, and the Reports
      tab's multi-period mode — from the engine's pivoted `BalanceSheetColumns`. A
      single-date report is turned into a ONE-column one (`asColumns`), so there
@@ -51,7 +51,7 @@
      into its label cell there: an extra verdict column on the tie-out alone
      would shift its periods away from the boxes above it.
 
-     COMPARE (plans/34). With `compareFrom`, the columns are a projection
+     COMPARE. With `compareFrom`, the columns are a projection
      comparison: the actual period-ends, then the same ends as projected. Every
      figure row gains Δ and Δ% of its last column in each block (a balance
      compares the last period); the tie-out row's stay blank, since it repeats
@@ -100,7 +100,7 @@
         styles: ReadonlyMap<string, AmountStyle>;
         /** The first FORECAST column, drawn as a divider under "Projected"; null for none. */
         projectedFrom?: number | null;
-        /** Plan 34: the first as-projected column of a comparison, or null. */
+        /** The first as-projected column of a comparison, or null. */
         compareFrom?: number | null;
         /** The band's middle heading while comparing ("As projected from …"). */
         compareLabel?: string | null;
@@ -373,7 +373,7 @@
                                         <td colspan={span}></td>
                                     </tr>
                                 {:else if row.kind === "heading"}
-                                    <!-- An outline heading (plan 50 D4): a label over two or
+                                    <!-- An outline heading: a label over two or
                                  more of the group's accounts, and no figure. Not a
                                  cursor stop (see `bsCursorRows`). -->
                                     <tr data-bs-row={row.key} data-account={row.account ?? undefined} data-testid="bs-heading">
@@ -432,7 +432,7 @@
                                             {:else}
                                                 <!-- Inline padding, not a class: the level is data, and `ReportTable`
                                              indents its own rows the same way (1rem per level). The
-                                             full account path is the hover text (plan 50 D6). -->
+                                             full account path is the hover text. -->
                                                 <span class="whitespace-nowrap text-muted" style="padding-left: {row.indent}rem" title={row.account}>
                                                     {row.label}
                                                 </span>

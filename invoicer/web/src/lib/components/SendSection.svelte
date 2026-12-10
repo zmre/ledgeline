@@ -1,4 +1,4 @@
-<!-- The Send panel with its wiring (PLAN 3c): the delivery state, Export PDF
+<!-- The Send panel with its wiring: the delivery state, Export PDF
      and its prompts, Share…, Copy file, Open, the portal. One component, so
      the invoice page and the editor show the same panel rather than two
      copies of its handlers. `reload` bumps re-fetch the delivery (a change on

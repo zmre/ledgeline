@@ -1,4 +1,4 @@
-// Permissive mirrors of hledger-web wire JSON (WP-02).
+// Permissive mirrors of hledger-web wire JSON.
 // INTERNAL TO lib/api — nothing outside lib/api may import this module.
 // hledger's JSON is a dump of internal Haskell types and drifts between
 // releases, so every drift-prone field is optional and normalize.ts tolerates

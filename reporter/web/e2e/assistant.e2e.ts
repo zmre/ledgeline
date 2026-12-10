@@ -1,10 +1,10 @@
-// Reporter's assistant (plan 57 phase 8) end to end, against the server on
+// Reporter's assistant end to end, against the server on
 // :5185: a scratch copy of the CLI's `books` fixture (target/e2e-reporter-ai,
 // staged fresh per run) whose model is the script in
 // e2e/fixtures/assistant-script.json (LEDGELINE_AI_FAKE). The script answers
 // by the user's message, so every test asks its own question in its own chat.
 // The tools behind the scripted calls are the real ones (run_source through
-// the §3 validator, the file proposals, the tracker writer), under the real
+// the validator, the file proposals, the tracker writer), under the real
 // tier checks, over the real files.
 //
 // Profiles live in the server's memory (prefs-in-browser), gone when it stops.
@@ -197,7 +197,7 @@ test("propose_report: a new report file, approved, and in the folder's list", as
     expect(written).toContain("bal expenses:food -M");
 
     // The folder's list has it (re-read after the write), and Open report shows it.
-    // MERGE SEAM (A): the list is the Browse drawer now (plan 58 U4).
+    // MERGE SEAM (shell): the list is the Browse drawer now.
     await page.getByTestId("reports-bar").locator('[data-action="browse"]').click();
     await expect(page.getByTestId("browse-list")).toContainText("Coffee");
     await page.getByTestId("browse-drawer").getByRole("button", {name: "Close"}).first().click();
@@ -210,7 +210,7 @@ test("Settings lists the profile the assistant uses", async ({page, request}) =>
     await ensureProfile(request);
     await openApp(page, AI_SERVER_URL);
     await page.keyboard.press("ControlOrMeta+,");
-    // MERGE SEAM (A): Settings is a page; the assistant has its own section (plan 58 U2).
+    // MERGE SEAM (shell): Settings is a page; the assistant has its own section.
     await page.getByTestId("settings-tab-assistant").click();
     const settings = page.getByTestId("settings-assistant");
     await expect(settings).toBeVisible();

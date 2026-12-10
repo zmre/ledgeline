@@ -1,4 +1,4 @@
-//! The Settings page's API (settings plan §5): `ledgeline.toml [invoicer]`
+//! The Settings page's API: `ledgeline.toml [invoicer]`
 //! read and saved. The shapes are [`super::settings_wire`]'s.
 //!
 //! | Route                      | Does                                                                 |
@@ -11,11 +11,11 @@
 //! invalid and the books couldn't open ([`super::Unopened`]); the page is
 //! then read-only and says why. Check and Save need the books open.
 //!
-//! **Save** (option C, plan D1) answers, in this order: `400 bad-request`
+//! **Save** answers, in this order: `400 bad-request`
 //! (no such setting, a value of no shape), `409 unusable` (a symbolic link,
 //! over 64 KiB, not TOML, or an invalid `[invoicer]`: never written), `409
 //! changed` (the revision isn't the file's; `revision` is), `422 invalid`
-//! (`problems`, by setting), `422 refused` (plan D5: `refused`), `409
+//! (`problems`, by setting), `422 refused` (`refused`), `409
 //! confirm` (an effect not in `confirmed`; `effects`), `409 no-file` (no
 //! `ledgeline.toml` and no `createFile`). Then it writes through Ledgeline's
 //! writer ([`super::prefs::edit_ledger_text`]: pinned, capped, over the
@@ -287,7 +287,7 @@ fn invalid(problems: &[SettingProblem]) -> ApiError {
     )
 }
 
-/// Refuse to edit a file whose `[invoicer]` doesn't read (plan §3 rule 7),
+/// Refuse to edit a file whose `[invoicer]` doesn't read,
 /// or whose revision isn't `expected`.
 fn check_file(text: &str, expected: Option<&str>) -> Result<(), ApiError> {
     let problems: Vec<SettingProblem> = Settings::problems(text)

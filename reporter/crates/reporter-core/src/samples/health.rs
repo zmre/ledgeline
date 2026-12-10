@@ -1,4 +1,4 @@
-//! The health sample: runs tagged by `type:`, lifting per plan 59's model
+//! The health sample: runs tagged by `type:`, lifting as
 //! (`fitness:lift:EXERCISE:{reps,volume,weight}`, the weight a level), and
 //! a morning weigh-in (a level). Six months back from today.
 
@@ -57,7 +57,7 @@ pub(crate) fn health_journal(today: &str) -> String {
         start.iso()
     );
 
-    // The last A and B sessions are the templates (plan 59 F4).
+    // The last A and B sessions are the templates.
     let sessions: Vec<(Day, bool)> = start
         .through(end)
         .filter_map(|d| lift_day(d).map(|a| (d, a)))

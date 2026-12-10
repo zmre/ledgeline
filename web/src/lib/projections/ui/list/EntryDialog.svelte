@@ -1,4 +1,4 @@
-<!-- The entry editor: a journal-like modal over one DRAFT (plan 31 C3, C11).
+<!-- The entry editor: a journal-like modal over one DRAFT.
 
      Built on the journal popup's pattern (`TransactionModal`): a daisyUI
      `modal`, `dismissible` with `trap` (Escape cancels, focus is trapped and

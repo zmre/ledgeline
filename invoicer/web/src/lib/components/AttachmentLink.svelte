@@ -1,4 +1,4 @@
-<!-- A contract or PO attachment, read-only (Phase 4 feedback J6, J7): by
+<!-- A contract or PO attachment, read-only: by
      name, never `[[…]]` or a path. A note opens in the app's note view; a
      file in its viewer (the window) or a new browser tab (MBR serves the
      books folder). A file outside the books folder carries a small badge;

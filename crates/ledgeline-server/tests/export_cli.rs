@@ -1,4 +1,4 @@
-//! `ledgeline export` (plan 39) — the real binary, across the process
+//! `ledgeline export` — the real binary, across the process
 //! boundary: argument parsing, exit codes, stdout/stderr and the files it
 //! writes.
 //!

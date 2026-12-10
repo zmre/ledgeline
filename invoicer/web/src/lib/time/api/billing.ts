@@ -1,5 +1,5 @@
-// Time billing's calls (plan 46 Phase 2, `app/time.rs`; B-unbilled,
-// B-invoice, B-ap): what is unbilled per customer, the Bill dialog's preview
+// Time billing's calls (`app/time.rs`):
+// what is unbilled per customer, the Bill dialog's preview
 // and create, an orphaned tag's release, what is unpaid per timekeeper, and
 // the Pay dialog's preview and create. Refusals come back as an
 // EditorApiError with the server's `code` (`not-set-up`, `conflict`, …).
@@ -134,7 +134,7 @@ export interface BillGroup {
     needs: string[];
 }
 
-/** The rounding a customer's note asks for (B-round). */
+/** The rounding a customer's note asks for. */
 export interface Rounding {
     increment: number | null;
     direction: "up" | "nearest";

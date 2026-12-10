@@ -1,6 +1,6 @@
 //! The diffs: recorded state + what git and GitHub say now → the entries to
 //! append. All pure (time and timezone come in as arguments), so every rule
-//! in plan 56 is tested here without git or the network.
+//! is tested here without git or the network.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -11,7 +11,7 @@ use crate::github::{CommitAuthor, Event, EventKind, Item, Member, TrafficDay};
 use crate::model::{Entry, ItemKind, Post, Rank, Social, TrafficKind, Unit};
 use crate::render::login_slug;
 
-/// The local date of an instant (plan 56 D8).
+/// The local date of an instant.
 pub fn local_date<Tz: TimeZone>(at: DateTime<Utc>, tz: &Tz) -> NaiveDate {
     at.with_timezone(tz).date_naive()
 }
@@ -39,7 +39,7 @@ pub fn noreply_login(email: &str) -> Option<String> {
     (!login.is_empty()).then(|| login.to_string())
 }
 
-/// Commit → login (plan 56 D7): GitHub's own answer for the oid; then a
+/// Commit → login: GitHub's own answer for the oid; then a
 /// noreply email; then the email as seen on another commit GitHub resolved;
 /// then the author name with spaces as `-`.
 pub struct LoginBook {
@@ -76,8 +76,8 @@ impl LoginBook {
     }
 }
 
-/// One commit's transaction. A merge posts only to `merges` (plan 56
-/// "Tags"); other commits post to `commits` and, per EXT, added/removed
+/// One commit's transaction. A merge posts only to `merges`;
+/// other commits post to `commits` and, per EXT, added/removed
 /// flows and the net to `loc:total`.
 pub fn commit_entry<Tz: TimeZone>(c: &Commit, login: &str, tz: &Tz) -> Entry {
     let base = [("hash", c.hash.as_str()), ("user", login)];
@@ -148,7 +148,7 @@ pub fn lines_after(recorded: &BTreeMap<String, i64>, entries: &[Entry]) -> BTree
 }
 
 /// `(EXT, delta, tree total)` for each EXT whose journal total differs from
-/// the tree's (plan 56 "LOC true-up"). An EXT gone from the tree trues up to
+/// the tree's. An EXT gone from the tree trues up to
 /// zero.
 pub fn loc_trueup(
     journal: &BTreeMap<String, i64>,
@@ -197,7 +197,7 @@ pub enum Step {
     Merged,
 }
 
-/// The `issues:closed:` segment for GitHub's `stateReason` (plan 56: a null
+/// The `issues:closed:` segment for GitHub's `stateReason` (a null
 /// reason counts as completed).
 pub fn close_reason(reason: Option<&str>) -> String {
     match reason {
@@ -305,7 +305,7 @@ fn step_entry<Tz: TimeZone>(
 }
 
 /// For each item, the timeline steps past the ones already recorded
-/// (`events[N..]`, plan 56 "Events").
+/// (`events[N..]`).
 pub fn item_entries<Tz: TimeZone>(
     kind: ItemKind,
     items: &[Item],
@@ -387,7 +387,7 @@ pub fn member_entries<Tz: TimeZone>(
 // ---------------------------------------------------------------- traffic --
 
 /// Complete UTC days (before `today_utc`) not yet recorded, with any
-/// traffic. Dated as GitHub buckets them (plan 56 D8).
+/// traffic. Dated as GitHub buckets them.
 pub fn traffic_entries(
     kind: TrafficKind,
     days: &[TrafficDay],

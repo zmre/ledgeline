@@ -4,7 +4,6 @@ Writes an hledger journal of a repository's activity: commits with lines
 added and removed by file type, issues, pull requests, stars, forks, watchers
 and traffic. Each run reads the journal back, works out what is already
 recorded, and appends only what's new. There is no state file and no config.
-The design is in [plans/56-repo-journal.md](../../plans/56-repo-journal.md).
 
 Every posting is an unbalanced virtual posting `(account)`, one commodity per
 unit (`issue`, `pr`, `commit`, `line`, `star`, …). Accounts sit under

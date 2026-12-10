@@ -1,4 +1,4 @@
-<!-- The new invoice file name (SETTINGS-PLAN §4): typed text and the Date,
+<!-- The new invoice file name: typed text and the Date,
      Customer and Number fields as chips, never the setting's own spelling,
      with a live example ("2026-11-25 Acme Invoice 1001.md"). Each piece of
      text is a small field; each chip has a remove button; Add Date / Add

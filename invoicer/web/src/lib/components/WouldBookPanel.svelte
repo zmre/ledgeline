@@ -1,5 +1,5 @@
 <!-- The editor's Books panel (ARCHITECTURE §6.3): for a draft, the
-     transaction sending would write (drafts never touch the books, I2); for a
+     transaction sending would write (drafts never touch the books); for a
      sent invoice, what is booked and whether it is still what the file says,
      with Re-book when it isn't. The saved invoice's full Books panel
      (payments, schedules) is on its own page. -->

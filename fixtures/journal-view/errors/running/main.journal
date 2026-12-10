@@ -1,4 +1,4 @@
-; Running-balance fixture (plan 36): the hledger parity golden and the engine
+; Running-balance fixture: the hledger parity golden and the engine
 ; tests read this. Root under test: assets:bank (checking + savings + a
 ; brokerage-ish EUR leg). Deliberately written OUT of date order, with
 ; same-day ties, posting-dated legs, an include, virtual postings, costs and

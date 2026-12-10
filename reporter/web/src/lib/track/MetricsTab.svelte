@@ -1,4 +1,4 @@
-<!-- The Metrics tab (plan 57 §6's Track area; `g m`, plan 58 U1): Today, or
+<!-- The Metrics tab (the Track area; `g m`): Today, or
      one tracker's detail when the URL names it
      (`?tab=metrics&tracker=&journal=&interval=`, so Back works). The root
      page shows it under its options bar, which carries section C's filter,

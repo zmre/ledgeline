@@ -1,4 +1,4 @@
-; plan 55 WP4: a repeated commodity directive merges in hledger 2. The later
+; A repeated commodity directive merges in hledger 2. The later
 ; symbol-only declaration keeps the earlier style (1.52 wiped it), the tags of
 ; both stay (the later first), and the style reaches amounts written before it.
 

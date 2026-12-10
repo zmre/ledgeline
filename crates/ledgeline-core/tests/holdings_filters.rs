@@ -1,4 +1,4 @@
-//! Plan 47: the holdings filter (`HoldingsScope::selection`), the y-axis
+//! The holdings filter (`HoldingsScope::selection`), the y-axis
 //! anchor range, and live same-day quotes — over small inline journals, so
 //! every expected number is hand-checkable from the text above it.
 
@@ -198,7 +198,7 @@ fn a_rows_filter_narrows_the_other_tab_to_those_accounts() {
 // The anchor range
 // ---------------------------------------------------------------------------
 
-/// The case D2 exists for: an opening balance lands $50,000 on a portfolio
+/// The case the range anchor exists for: an opening balance lands $50,000 on a portfolio
 /// that read $0 the month before. The axis must start near $50k, not $0.
 #[test]
 fn leading_zeros_before_an_opening_balance_never_pin_the_axis_at_zero() {

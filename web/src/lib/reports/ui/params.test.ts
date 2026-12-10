@@ -50,7 +50,7 @@ describe("UNIT reports/ui/params", () => {
                 // Shared by cf and nw. Neither statement reads it: both tabs
                 // ask the engine for an unclamped report.
                 depth: 3,
-                // The P&L's own depth: unlimited until someone slides it (plan 50 D8).
+                // The P&L's own depth: unlimited until someone slides it.
                 isDepth: null,
                 isBudget: false,
                 empty: false,
@@ -168,7 +168,7 @@ describe("UNIT reports/ui/params", () => {
             expect(searchToParams("tab=is&from=2025-01-01&to=2025-06-30", DFLT).bsFrom).toBe(DFLT.bsFrom);
         });
 
-        it("reads a P&L link's depth as the P&L's own, never the shared one (plan 50 D8)", () => {
+        it("reads a P&L link's depth as the P&L's own, never the shared one", () => {
             const parsed = searchToParams("tab=is&from=2025-01-01&to=2025-06-30&depth=4", DFLT);
             expect(parsed.tab).toBe("is");
             expect([parsed.from, parsed.to]).toEqual(["2025-01-01", "2025-06-30"]);
@@ -182,7 +182,7 @@ describe("UNIT reports/ui/params", () => {
             expect(searchToParams("tab=cf&depth=2", DFLT).isDepth).toBeNull();
         });
 
-        it("round-trips the P&L's Budget column as budget=1, and only on the P&L (plan 50 D12)", () => {
+        it("round-trips the P&L's Budget column as budget=1, and only on the P&L", () => {
             const parsed = searchToParams("tab=is&from=2025-01-01&to=2025-06-30&budget=1", DFLT);
             expect(parsed.isBudget).toBe(true);
             expect(paramsToSearch(parsed)).toBe("tab=is&from=2025-01-01&to=2025-06-30&interval=total&budget=1");
@@ -205,7 +205,7 @@ describe("UNIT reports/ui/params", () => {
         });
 
         it("reads a P&L link with no interval as the Total statement it always showed", () => {
-            // The Interval control is new on this tab (plans/24); every older P&L
+            // The Interval control is new on this tab; every older P&L
             // link has no `interval`, and what it showed was one column against
             // the prior period — not the shared default's monthly columns.
             expect(searchToParams("tab=is&from=2025-01-01&to=2025-06-30", DFLT).interval).toBe("total");
@@ -485,7 +485,7 @@ describe("UNIT reports/ui/params — the folded controls' summary", () => {
     });
 });
 
-describe("UNIT reports/ui/params — the P&L's Depth slider (plan 50 D8)", () => {
+describe("UNIT reports/ui/params — the P&L's Depth slider", () => {
     const dflt = defaultReportParams("2026-07-08");
 
     it("shows unlimited at the max, and a set depth as itself (capped at the max)", () => {

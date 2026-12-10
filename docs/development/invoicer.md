@@ -12,7 +12,6 @@ Ledgeline Invoicer is under `invoicer/` in the same Cargo and bun workspaces as 
 The design documents are in the repository:
 
 - [`invoicer/ARCHITECTURE.md`](https://github.com/zmre/ledgeline/blob/main/invoicer/ARCHITECTURE.md): what the app is, the file formats and the accounting;
-- [`invoicer/PLAN.md`](https://github.com/zmre/ledgeline/blob/main/invoicer/PLAN.md): the phases, and every decision taken while building them;
 - [`invoicer/MBR-CHANGES.md`](https://github.com/zmre/ledgeline/blob/main/invoicer/MBR-CHANGES.md): what the invoicer needed from mbr.
 
 ```text
@@ -31,7 +30,7 @@ crates/
 
 ## `invoicer/crates/invoicer-core`
 
-This crate holds everything except UI and platform code. It follows the same rules as `ledgeline-core`: no globals, `today` passed in rather than read from the clock, all file access through a Ledgeline `Vault`, no platform `cfg`. All journal writes go through `ledgeline-core` (plan 45's `accrual::ops` and its `ExternalChange` guard). The invoicer writes no journal text of its own.
+This crate holds everything except UI and platform code. It follows the same rules as `ledgeline-core`: no globals, `today` passed in rather than read from the clock, all file access through a Ledgeline `Vault`, no platform `cfg`. All journal writes go through `ledgeline-core` (`accrual::ops` and its `ExternalChange` guard). The invoicer writes no journal text of its own.
 
 | Module                                                           | Holds                                                                                                                                          |
 |------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -101,7 +100,7 @@ The parts both SPAs import as `#ui/…`: themes, UI scale and container-query br
 
 | Folder     | Books                                                                                                             |
 |------------|-------------------------------------------------------------------------------------------------------------------|
-| `accrual/` | Invoices 101–108 covering paid, partly paid, void, deposit, final, overdue and draft, on plan 45's accrual books. |
+| `accrual/` | Invoices 101–108 covering paid, partly paid, void, deposit, final, overdue and draft, on the accrual books. |
 | `cash/`    | Invoices 201–207 on cash books, with payments applied and a deposit income on receipt.                            |
 | `empty/`   | A first day: `[invoicer]` set up, nothing billed yet.                                                             |
 

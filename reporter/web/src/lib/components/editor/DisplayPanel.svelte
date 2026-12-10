@@ -1,4 +1,4 @@
-<!-- The Display tab (plan 57 §7): a gallery of every display type drawn
+<!-- The Display tab: a gallery of every display type drawn
      from this block's own data by reporter-core's renderer, then the
      block's displays (several stack) and an option form for the one picked,
      generated from the type's schema. -->

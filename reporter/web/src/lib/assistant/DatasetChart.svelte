@@ -1,4 +1,4 @@
-<!-- A dataset as a chart in Reporter's assistant results (plan 57 phase 8).
+<!-- A dataset as a chart in Reporter's assistant results.
      Reporter has no chart library in its SPA (reports are drawn by the
      engine), so this is a plain SVG: bars for every kind but line and area,
      which are lines. Numbers are the engine's exact quantities as

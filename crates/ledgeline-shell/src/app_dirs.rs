@@ -1,4 +1,4 @@
-//! Where the APP keeps its own state — the `AppDirs` seam (plan 26, A2).
+//! Where the APP keeps its own state — the `AppDirs` seam.
 //!
 //! Everything here is app-local: the preferences and recents stores, the
 //! staging area for dropped statements, a future cache, and the `hledger`

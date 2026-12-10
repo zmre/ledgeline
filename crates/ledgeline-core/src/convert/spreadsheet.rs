@@ -36,8 +36,8 @@
 //!   silently. Any stamp that reports itself as 1900-02-29 is refused as a date
 //!   and emitted as its raw serial instead.
 //!
-//! The 1904 epoch needs no handling of its own, which contradicts the plan and
-//! is worth stating: `calamine` threads the workbook's epoch flag into every
+//! The 1904 epoch needs no handling of its own, which is worth
+//! stating: `calamine` threads the workbook's epoch flag into every
 //! [`calamine::ExcelDateTime`] it constructs, so `has_1904_epoch()` is
 //! informational and `as_datetime()` is already correct on a Mac-authored
 //! workbook. Re-applying the 1,462-day offset on top would move every date four

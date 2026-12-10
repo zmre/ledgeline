@@ -1,5 +1,5 @@
 //! `render FILE.md [--block ID] [-o OUT.svg | --dir DIR] [--width N]`:
-//! each block's chart as an SVG file (plan 57 §4.3).
+//! each block's chart as an SVG file.
 //!
 //! A block's displays are stacked into one SVG, as a snapshot embeds them.
 //! A block with no chart (a table, a template) writes nothing and says so;

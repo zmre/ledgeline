@@ -72,7 +72,7 @@ describe("UNIT qbJournalModel — the one branch point", () => {
     });
 });
 
-describe("UNIT qbJournalModel — whole-book sources (plan 39)", () => {
+describe("UNIT qbJournalModel — whole-book sources", () => {
     it("routes every whole-book format to the mapping panel and nothing else", () => {
         expect(isBookImportFormat("quickbooks-journal")).toBe(true);
         expect(isBookImportFormat("qif")).toBe(true);

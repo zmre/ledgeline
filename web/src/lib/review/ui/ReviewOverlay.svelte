@@ -1,8 +1,8 @@
 <script lang="ts">
-    // The review overlay (plan 32 Phase 3): one transaction at a time, who and
+    // The review overlay: one transaction at a time, who and
     // how much front and centre, keyboard first.
     //
-    // # Two modes (D16)
+    // # Two modes
     //
     // CARD mode is where every card lands — focus on the card itself, not a
     // field — and single keys act (`y`, `→`, `d`, `1`…). FIELD mode is typing:
@@ -18,7 +18,7 @@
     // bindings are the "Review" group of the `?` sheet; `?` itself is bound here
     // because the modal layer blinds the global one.
     //
-    // # The deck (D29)
+    // # The deck
     //
     // A full-viewport layer over a backdrop: a slim top bar, and under it a
     // deck of cards stacked in one grid cell. The top card is self-contained
@@ -38,25 +38,25 @@
     // through `currentCard()`. Reduced motion is a short cross-fade with no
     // travel, and the peeks still show.
     //
-    // # Saves (D14)
+    // # Saves
     //
     // Optimistic: `review.save` advances at once and writes behind; the header's
     // dot says "saving…". A failure rewinds to that card with its edits and the
     // error.
     //
-    // # Over an import (plan 32 Phase 4)
+    // # Over an import
     //
     // The same overlay runs over the transactions an import WOULD write when it
-    // is handed `staged` (D23, D30): the cards are the import's, a save goes to
+    // is handed `staged`: the cards are the import's, a save goes to
     // the import's sink as overrides and never to the network, and closing
-    // keeps every edit for the write. Similar shows two groups (D24), "in this
+    // keeps every edit for the write. Similar shows two groups, "in this
     // import" (→ overrides) and "already in the journal" (→ edits the write
     // makes), each with its own count and check-all. A CSV import's card whose
-    // description or account changed also offers "Remember as a rule" (D25),
+    // description or account changed also offers "Remember as a rule",
     // whose rule is saved BEFORE the card, so the dry run that follows sees both.
     // There is no full editor for a transaction that is not in a file yet.
     //
-    // # One transaction (plan 32 D31–D40)
+    // # One transaction
     //
     // `kind` "edit" or "add" is SINGLE mode: the Journal's transaction editor.
     // The same card on its own, opened like a dialog, with no queue: no
@@ -70,7 +70,7 @@
     // and Remember as a rule apply to an edit as on a queue card, and are
     // hidden on an add card, which is no transaction yet.
     //
-    // # Rules from the Journal (plan 32 D27)
+    // # Rules from the Journal
     //
     // A journal card offers "Remember as a rule" too, when the engine finds a
     // rules file the transaction could have come from. The choice is asked for
@@ -155,7 +155,7 @@
         staged = null,
         index = null,
     }: {
-        /** A journal queue, an import's run, or single mode: "edit" one transaction, "add" a new one (D31, D36). */
+        /** A journal queue, an import's run, or single mode: "edit" one transaction, "add" a new one. */
         kind: QueueKind | StagedKind | SingleMode;
         /** An import's transactions to review before they are written. Null: the journal's queue `kind`. */
         staged?: StagedLaunch | null;
@@ -172,7 +172,7 @@
     };
     /** Fixed per mount: the page mounts the overlay for one run and unmounts it when it closes. */
     const source = untrack(() => staged);
-    /** Single mode (D31), fixed per mount too. */
+    /** Single mode, fixed per mount too. */
     const single: SingleMode | null = untrack(() => (kind === "edit" || kind === "add" ? kind : null));
     const adding = single === "add";
     const writeLabel = source?.writeLabel ?? "Write changes";
@@ -209,13 +209,13 @@
     let selected = $state<number | null>(null);
     let similarOpen = $state(false);
     let checked = $state<number[]>([]);
-    /** A staged run's "in this import" group (D24): its own open state and checked list (ordinals + 1, not tindices). */
+    /** A staged run's "in this import" group: its own open state and checked list (ordinals + 1, not tindices). */
     let stagedOpen = $state(false);
     let checkedStaged = $state<number[]>([]);
-    /** Remember as a rule (D25), per card. */
+    /** Remember as a rule, per card. */
     let ruleOn = $state(false);
     /**
-     * A journal card's rules files (D27), once its load lands: null while
+     * A journal card's rules files, once its load lands: null while
      * loading, and for good when there are none or the request failed.
      */
     let ruleChoice = $state<RuleChoice | null>(null);
@@ -232,12 +232,12 @@
      */
     let importNotice = $state<string | null>(null);
     let ruleSaving = $state(false);
-    /** The details row (D33) opened on this card. It also stays open while one of its fields is changed. */
+    /** The details row opened on this card. It also stays open while one of its fields is changed. */
     let detailsOpen = $state(false);
     /** The secondary date's field is up: the card has one, or "+ secondary date" asked for it. */
     let date2Shown = $state(false);
     let confirmClose = $state(false);
-    /** Single mode: ⋯ → Delete (or ⇧X) armed the delete; the footer asks to confirm it (D37). */
+    /** Single mode: ⋯ → Delete (or ⇧X) armed the delete; the footer asks to confirm it. */
     let confirmDelete = $state(false);
     /** Single mode: the save landed and the ✓ is showing; the layer closes next. Keys are off. */
     let finishing = $state(false);
@@ -257,9 +257,9 @@
     let seededFrom: string | null = null;
     let seededTxn: Transaction | null = null;
     /**
-     * Plan 45 D-editor: the schedules the Accrual section set up, written
+     * The schedules the Accrual section set up, written
      * after the transaction saves (journal first, rules last); why they can't
-     * be yet; the recognition file's creation prompt (D1) and its answer; and
+     * be yet; the recognition file's creation prompt and its answer; and
      * a schedule write that failed after the transaction landed.
      */
     let accrualPending = $state<ScheduleDraft[]>([]);
@@ -280,10 +280,10 @@
     const phase = $derived(footerState(dirty, unknown));
     const split = $derived(txn !== null && !adding && isSplit(txn, form));
     const detailsChanged = $derived(original !== null && detailsDirty(original, form));
-    /** Single mode shows the details row always (D33). */
+    /** Single mode shows the details row always. */
     const detailsExpanded = $derived(single !== null || detailsOpen || detailsChanged);
     const errors = $derived(showErrors ? validateForm(form) : []);
-    /** D32: the Mark reviewed checkbox, read from the form's tags. */
+    /** The Mark reviewed checkbox, read from the form's tags. */
     const box = $derived(reviewedBox(form));
     /** The hero of an add card follows the description as it is typed. */
     const heroTxn = $derived(txn !== null && adding ? {...txn, description: form.description, date: form.date} : txn);
@@ -299,15 +299,15 @@
     /** D24's "in this import": the run's other cards with the same key. They are all in the run, so none is marked "in this run". */
     const stagedRows = $derived(source === null || txn === null || split ? [] : similarRows(review.stagedSimilar(txn.index), [], change));
     const cardIndex = $derived(txn?.index ?? null);
-    /** D27: the file a journal card's rule goes to — the user's pick, else the engine's recommendation. Null: still to be chosen. */
+    /** The file a journal card's rule goes to — the user's pick, else the engine's recommendation. Null: still to be chosen. */
     const rulePicked = $derived(rulePick ?? ruleChoice?.recommended ?? null);
     const journalRules = $derived(ruleChoice === null || rulePicked === null ? null : ruleChoice.source(rulePicked));
     /** Where a saved rule goes: the import's rules file, or the journal card's pick. */
     const ruleSource = $derived<RuleSource | null>(source !== null ? (source.rules ?? null) : journalRules);
     /**
      * Remember as a rule is offered on a card whose description or account
-     * changed (`change` is null for a split): a CSV import's (D25), or a
-     * journal card with rules files to choose from (D27).
+     * changed (`change` is null for a split): a CSV import's, or a
+     * journal card with rules files to choose from.
      */
     const ruleOffered = $derived(current !== null && change !== null && (source !== null ? source.rules != null : ruleChoice !== null));
     const updatedFrom = $derived.by(() => {
@@ -353,12 +353,12 @@
             // not the refreshed one (which differs from the form by definition).
             if (sameCard && seededTxn !== null && isDirty(seededTxn, form)) return;
             seed(card);
-            // An add card starts in the description (D36); every other card in card mode.
+            // An add card starts in the description; every other card in card mode.
             if (!sameCard) void (adding ? focusDescription() : focusCard());
         });
     });
 
-    // D27: each journal card's rules files, asked for as it appears and
+    // Each journal card's rules files, asked for as it appears and
     // aborted if it leaves first. Kept for the run, a failed request as "none".
     $effect(() => {
         const index = source === null && !adding ? cardIndex : null;
@@ -377,7 +377,7 @@
     });
 
     // The run follows the journal: a change made elsewhere re-validates the
-    // queue (D5a), and the completion lists follow the generation (D15).
+    // queue, and the completion lists follow the generation.
     $effect(() => {
         const generation = journal.generation;
         untrack(() => {
@@ -434,12 +434,12 @@
         (field?.querySelector<HTMLElement>("[data-review-focus]") ?? field?.querySelector<HTMLElement>("input, textarea"))?.focus();
     }
 
-    /** Remember the card's edits as it is left (D5: they survive ← and →). */
+    /** Remember the card's edits as it is left (they survive ← and →). */
     function stash(): void {
         if (current !== null) review.setDraft(dirty ? ($state.snapshot(form) as ReviewForm) : null);
     }
 
-    /** The top card's arrival: a dialog's in single mode (D31), else the deck's. */
+    /** The top card's arrival: a dialog's in single mode, else the deck's. */
     function enter(node: Element, params: MotionParams) {
         return single !== null ? dialogIn(node, {reduced}) : cardIn(node, params);
     }
@@ -478,11 +478,11 @@
     }
 
     /**
-     * D25: "Remember as a rule" is on. The rule is written FIRST — if it is
+     * "Remember as a rule" is on. The rule is written FIRST — if it is
      * refused the card stays, edits and all, with the reason under the rule —
      * then the card is saved as usual (into the import, or the journal's
      * batch), then an import is regenerated: the card's override replays over
-     * what the rule now writes. A journal card's refresh does nothing (D27).
+     * what the rule now writes. A journal card's refresh does nothing.
      */
     async function saveWithRule(): Promise<void> {
         const rules = ruleSource;
@@ -511,7 +511,7 @@
         importNotice = await rules.refresh();
     }
 
-    /** Save the card on screen, with the checked similar rows, and advance (D14). */
+    /** Save the card on screen, with the checked similar rows, and advance. */
     function save(): void {
         if (current === null || txn === null) return;
         const reviewedOn = phase === "dirty-unknown" ? null : today;
@@ -533,23 +533,23 @@
         exitAs(reviewedOn !== null ? "reviewed" : "saved");
         lastSaved = index;
         // Kept as the card's draft until the write lands: a failure rewinds
-        // to this card with exactly these edits (D14).
+        // to this card with exactly these edits.
         review.setDraft($state.snapshot(form) as ReviewForm);
         void review.save(ops, similar);
     }
 
     /**
-     * Single mode's save (D31, D32, D36): an edit as one batch with its
+     * Single mode's save: an edit as one batch with its
      * checked similar rows, or an add as one POST. The `reviewed:` tag is
      * whatever the checkbox left in the form's tags, so nothing is stamped
-     * here, and similar rows never are (D38). A save that lands flashes a ✓
+     * here, and similar rows never are. A save that lands flashes a ✓
      * and closes, the journal's cursor going to the transaction. A conflict
      * closes too: the page's banner says the journal changed.
      */
     async function saveSingle(): Promise<void> {
         if (current === null || txn === null) return;
         const commodity = journal.dominantCommodity;
-        // Plan 45 D-editor: schedules ride along. A draft that isn't complete
+        // Schedules ride along. A draft that isn't complete
         // holds the save back; the first schedule asks to create the file.
         const drafts = accrualPending;
         accrualFailure = null;
@@ -596,13 +596,13 @@
         setTimeout(close, DURATIONS.flash);
     }
 
-    /** `v` (D32): toggle Mark reviewed. Not while a posting is unknown. */
+    /** `v`: toggle Mark reviewed. Not while a posting is unknown. */
     function toggleReviewedBox(): void {
         if (original === null || unknown || current?.status === "saving") return;
         form.tags = toggleReviewed(form, original, today);
     }
 
-    /** ⋯ → Delete transaction, `⇧X` (D37): arm it; asked again (the button, or ⇧X), delete. */
+    /** ⋯ → Delete transaction, `⇧X`: arm it; asked again (the button, or ⇧X), delete. */
     function armDelete(): void {
         if (single !== "edit" || current === null || current.status === "saving") return;
         menuOpen = false;
@@ -620,7 +620,7 @@
         }
     }
 
-    /** An add card's payee was picked (D36): ask for its suggestions, and select the strong one. */
+    /** An add card's payee was picked: ask for its suggestions, and select the strong one. */
     async function pickPayee(payee: string): Promise<void> {
         await review.suggestFor(payee);
         selected = chips.initial;
@@ -632,7 +632,7 @@
         primary();
     }
 
-    /** Fill chip `at` into its row (and its rename, D13a), and select it. In place, so a focused field sees it at once. */
+    /** Fill chip `at` into its row (and its rename), and select it. In place, so a focused field sees it at once. */
     function pick(at: number): void {
         const chip = chips.chips[at];
         if (txn === null || chips.target === null || chip === undefined) return;
@@ -713,7 +713,7 @@
         for (const section of sections) section.setAll(on);
     }
 
-    /** `R` (D25): turn "Remember as a rule" on or off. Turned on with its file still to be chosen (D27), the picker takes focus. */
+    /** `R`: turn "Remember as a rule" on or off. Turned on with its file still to be chosen, the picker takes focus. */
     async function toggleRule(): Promise<void> {
         if (!ruleOffered || ruleSaving) return;
         ruleOn = !ruleOn;
@@ -723,13 +723,13 @@
         (currentCard() ?? root)?.querySelector<HTMLSelectElement>("[data-testid='review-rule-file-select']")?.focus();
     }
 
-    /** D27: the user chose the file a journal card's rule goes to. */
+    /** The user chose the file a journal card's rule goes to. */
     function pickRuleFile(rulesId: string): void {
         rulePick = rulesId;
         ruleError = null;
     }
 
-    /** `D`, `#`, a click on the details line: open the details row (D33) and put the caret in `field`. */
+    /** `D`, `#`, a click on the details line: open the details row and put the caret in `field`. */
     async function openDetails(field: "date" | "code" | "date2"): Promise<void> {
         if (current === null) return;
         detailsOpen = true;
@@ -737,7 +737,7 @@
         focusField(field);
     }
 
-    /** `!` (D33): the next status in the Journal's cycle, unmarked → pending → cleared. The row opens, so the change shows. */
+    /** `!`: the next status in the Journal's cycle, unmarked → pending → cleared. The row opens, so the change shows. */
     function cycleStatus(): void {
         if (current === null || current.status === "saving") return;
         detailsOpen = true;
@@ -764,7 +764,7 @@
     }
 
     /**
-     * `L` (plan 55 WP6): open the lot editor on the posting the caret is in,
+     * `L`: open the lot editor on the posting the caret is in,
      * else on the first that has a lot or holds something other than the
      * journal's own money, and put the caret in its date.
      */
@@ -838,7 +838,7 @@
     // `dismissible`'s document listener — and after any field's own handler,
     // which claims its keys with `preventDefault` (a combobox's Enter/Escape).
     function onKeydown(event: KeyboardEvent): void {
-        // D29: a keystroke mid-animation finishes it, then acts on the new card.
+        // A keystroke mid-animation finishes it, then acts on the new card.
         finishMotion(stack);
         if (event.defaultPrevented || event.isComposing) return;
         if (event.key === "Escape" && isTypingTarget(event.target as TargetLike | null)) {
@@ -857,7 +857,7 @@
 
     const live = (): boolean => !keymap.helpOpen && !confirmClose && !confirmDelete && !ruleSaving && !finishing;
     const onCard = (): boolean => live() && review.current !== null;
-    /** Keys that walk a queue (D16), or that only make sense in one (Reviewed-and-next, Ignore). Single mode has none of them (D40). */
+    /** Keys that walk a queue, or that only make sense in one (Reviewed-and-next, Ignore). Single mode has none of them. */
     const queueKeys: Binding[] =
         single !== null
             ? []
@@ -872,7 +872,7 @@
                   {keys: "h", label: "Previous card", group: "Review", enabled: live, run: back},
                   {keys: "i", label: "Ignore (never ask again)", group: "Review", enabled: onCard, run: ignore},
               ];
-    /** Single mode's own keys (D40): Mark reviewed, and delete on an edit. */
+    /** Single mode's own keys: Mark reviewed, and delete on an edit. */
     const singleKeys: Binding[] =
         single === null
             ? []
@@ -1003,7 +1003,7 @@
                         {:else}
                             <ul class="menu w-60 max-w-[calc(100vw-3rem)] p-0 text-sm">
                                 {#if single === null}
-                                    <!-- Single mode has its Mark reviewed checkbox instead (D32). -->
+                                    <!-- Single mode has its Mark reviewed checkbox instead. -->
                                     <li>
                                         <button type="button" onclick={ignore} disabled={current === null}>
                                             <ReviewIcon name="ban" /> Ignore — never ask again <kbd class="ml-auto kbd kbd-xs">i</kbd>
@@ -1018,7 +1018,7 @@
                                     </li>
                                 {/if}
                                 {#if single === "edit"}
-                                    <!-- D37: only here, never in a queue run, where a missed key costs too much. -->
+                                    <!-- Only here, never in a queue run, where a missed key costs too much. -->
                                     <li>
                                         <button
                                             type="button"
@@ -1158,8 +1158,8 @@
                             out:cardOut|global={motion}
                         >
                             <!-- The card's body scrolls inside the card, so the deck never clips it.
-                                 Up and down only: nothing in it may be wider than the card
-                                 (plan 42), and `overflow-x-hidden` stops a stray pixel from
+                                 Up and down only: nothing in it may be wider than the card,
+                                and `overflow-x-hidden` stops a stray pixel from
                                  turning it into a canvas that pans sideways under a finger. -->
                             <div class="flex min-h-0 min-w-0 flex-col gap-6 overflow-x-hidden overflow-y-auto overscroll-contain p-5 sm:p-8">
                                 <ReviewHero txn={heroTxn ?? txn} {classes} {updatedFrom} detailsBlock={detailsExpanded}>
@@ -1179,7 +1179,7 @@
                                 </ReviewHero>
                                 <div class="border-t border-dashed border-base-content/15"></div>
                                 {#if single === "edit"}
-                                    <!-- Plan 35 A2: ⇄ Find match, or the transaction's links with Unlink. -->
+                                    <!-- ⇄ Find match, or the transaction's links with Unlink. -->
                                     <EditorMatchStrip
                                         {txn}
                                         {dirty}
@@ -1221,7 +1221,7 @@
                                 {#if split}
                                     <p class="text-xs text-muted" data-testid="review-split-note">Splits aren't applied to similar transactions.</p>
                                 {:else if source !== null}
-                                    <!-- D24: two sources, two groups, each with its own count and check-all. -->
+                                    <!-- Two sources, two groups, each with its own count and check-all. -->
                                     {#if stagedRows.length > 0}
                                         <SimilarSection
                                             bind:this={stagedSection}
@@ -1379,7 +1379,7 @@
                             {/if}
 
                             {#if stamped === txn.index && single !== null}
-                                <!-- Single mode (D31): a short ✓ in the middle of the card, then the layer closes. -->
+                                <!-- Single mode: a short ✓ in the middle of the card, then the layer closes. -->
                                 <div
                                     class="pointer-events-none absolute inset-0 grid place-items-center bg-base-100/50"
                                     data-testid="review-flash"
@@ -1438,7 +1438,7 @@
         z-index: 3;
     }
 
-    /* The summary's ✓: one brief pulse (D29). */
+    /* The summary's ✓: one brief pulse. */
     .review-pulse {
         animation: review-pulse 420ms ease-out 1;
     }

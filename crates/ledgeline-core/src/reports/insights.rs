@@ -232,7 +232,7 @@ pub struct TopTxn {
     /// The base-commodity magnitude of money moved (one side's sum).
     pub amount: Dec,
     /// `Some` when this line stands for a month of posted recognition
-    /// entries (plan 45 Q7): one line per month rather than one per
+    /// entries: one line per month rather than one per
     /// customer, so they don't crowd the box. `index` and `date` are then the
     /// month's latest entry, and `amount` the month's total.
     pub recognition: Option<RecognitionMonth>,
@@ -407,7 +407,7 @@ fn metric_delta(
 /// `db` is built from the combined set from [`all_prices`] — the same one the
 /// public entry point would derive for itself, handed in so the two calls here
 /// neither re-run `infer_market_prices` over every posting (PERF-5c) nor
-/// rebuild the price database (plan 38 WP-1).
+/// rebuild the price database.
 fn net_worth_at(
     journal: &Journal,
     db: &PriceDb,
@@ -588,7 +588,7 @@ fn months_between(from: &str, to: &str) -> u32 {
 /// holdings report re-runs itself at the window start to get each position's
 /// baseline value, so the two windows asked for separately were four full
 /// engine passes, two of them the same replay to `mid`. [`holdings_window_pair`]
-/// serves both from one pass (plan 38 WP-1). Boxes 5 and 8 both read the
+/// serves both from one pass. Boxes 5 and 8 both read the
 /// current window and share it (PERF-5c).
 fn window_holdings(
     inputs: &HoldingsInputs<'_>,
@@ -942,7 +942,7 @@ fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bool {
         && !accounts().any(|account| is_operating_leg(account, types))
 }
 
-/// A transaction's income-and-expense impact (plan 37 A1.3): the larger of
+/// A transaction's income-and-expense impact: the larger of
 /// the debit-side and credit-side sums of its revenue- and expense-typed
 /// postings, valued in `base` at the posting's date.
 ///
@@ -996,7 +996,7 @@ fn pnl_impact(
 }
 
 /// The largest transactions over `[from, to]` by income-and-expense impact
-/// (Box 10, plan 37 A1.3): [`pnl_impact`], the amount displayed. Ranking by
+/// (Box 10): [`pnl_impact`], the amount displayed. Ranking by
 /// money MOVED filled the box with near-duplicates of one sale (invoice,
 /// payment, deferral); ranking by what hits the P&L shows each once.
 ///
@@ -1004,7 +1004,7 @@ fn pnl_impact(
 /// skipped; anything that scores zero (payments, transfers, pure moves to
 /// deferred revenue) drops out.
 ///
-/// Posted recognition entries (plan 45 Q7) are ranked as one line per
+/// Posted recognition entries are ranked as one line per
 /// calendar month — "Recognition, Nov 2026", scoring the sum of the month's
 /// entries — rather than one line each. Display grouping only: no total
 /// anywhere else in the report reads this list.
@@ -1942,7 +1942,7 @@ mod tests {
     }
 
     /// A plain transfer between the user's own accounts has no income or
-    /// expense impact, so since plan 37 A1.3 it drops out of Box 10 (it used
+    /// expense impact, so it now drops out of Box 10 (it used
     /// to rank by money moved).
     #[test]
     fn top_txns_drop_a_plain_transfer_between_asset_accounts() {
@@ -1957,7 +1957,7 @@ mod tests {
         assert!(ranked(&report).is_empty());
     }
 
-    /// Plan 45 Q7: a month's posted recognition entries are one line —
+    /// A month's posted recognition entries are one line —
     /// "Recognition, Jan 2025" — scoring their sum, at the latest entry; a
     /// restatement adjustment stays a line of its own; and no total moves.
     #[test]

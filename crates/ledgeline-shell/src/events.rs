@@ -1,6 +1,6 @@
 //! Live change events (`GET /api/events`, server-sent events), shared by the
-//! apps that show files which change on disk: the invoicer and Reporter
-//! (plan 57 R3). The SPA half is `packages/ui/src/events/live.ts`.
+//! apps that show files which change on disk: the invoicer and Reporter.
+//! The SPA half is `packages/ui/src/events/live.ts`.
 //!
 //! - `ready` (`{}`), first: the stream is live. A reconnecting SPA reloads
 //!   what it shows, since it may have missed changes meanwhile.

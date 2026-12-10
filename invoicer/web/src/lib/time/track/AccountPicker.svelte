@@ -1,4 +1,4 @@
-<!-- Choose an account (plan 46 T-slots): slot 0's Other…, and a pin's
+<!-- Choose an account: slot 0's Other…, and a pin's
      editor. Fuzzy search as Ledgeline's account field matches (segment
      aware); with nothing typed, the current choice first, then recent
      accounts, then the rest A–Z. Create account… sits at the bottom when

@@ -1,4 +1,4 @@
-//! File → New (plan 39 Phase 6): the `/api/new-ledger*` routes, driven through
+//! File → New: the `/api/new-ledger*` routes, driven through
 //! the real router with a fake native shell standing in for the folder picker.
 //!
 //! What is pinned here: the folder is chosen by the host and named by a

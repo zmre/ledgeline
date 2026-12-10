@@ -1,4 +1,4 @@
-// The window title shows the running timer (plan 46 T-light): `▶ 1h 22m ·
+// The window title shows the running timer: `▶ 1h 22m ·
 // Invoices · Ledgeline Invoicer`, visible in the Dock, the window menu and
 // the tab while the app is in the background. Each page sets its own
 // `<title>`, so the prefix is put back whenever a page changes the title.

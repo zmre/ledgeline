@@ -1,4 +1,4 @@
-//! `snapshots: auto` (plan 57 §5): the app writes a report's snapshots on
+//! `snapshots: auto`: the app writes a report's snapshots on
 //! its own when the data behind it changes, not only when a block is saved.
 //!
 //! - **What triggers it.** A settled burst from the watcher ([`super::watch`])

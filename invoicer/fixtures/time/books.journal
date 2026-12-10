@@ -1,4 +1,4 @@
-; Invoicer time-tracking fixture books (plan 46). Every name and figure here
+; Invoicer time-tracking fixture books. Every name and figure here
 ; is invented. Clock: 2026-11-26. The time roll-up (time.journal) is NOT
 ; included: hours are not money.
 commodity $1,000.00

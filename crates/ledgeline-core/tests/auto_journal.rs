@@ -1,5 +1,5 @@
-//! The main journal's `=` rules applied as `hledger --auto` applies them
-//! (plan 30 Phase 5), over `fixtures/auto-postings/`.
+//! The main journal's `=` rules applied as `hledger --auto` applies them,
+//! over `fixtures/auto-postings/`.
 //!
 //! Every expected figure below was captured from `hledger 1.52 --auto
 //! --no-conf` over the fixture (2026-10-28). With
@@ -364,9 +364,9 @@ fn a_clean_fixture_has_no_rule_diagnostics() {
     );
 }
 
-/// Decision 9: a rule hledger would refuse the journal over — its regular
+/// A rule hledger would refuse the journal over — its regular
 /// postings unbalanced, or an amountless leg firing twice in one transaction
-/// — is a finding on the transaction, never a refused journal. Decision 11:
+/// — is a finding on the transaction, never a refused journal. And
 /// a rule posting to an account nothing else names is a warning.
 #[test]
 fn rules_hledger_refuses_are_findings_not_failures() {

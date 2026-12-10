@@ -1,4 +1,4 @@
-// E2E smoke for the P&L's Budget column (plans/50 WP5, D12–D14): the checkbox,
+// E2E smoke for the P&L's Budget column: the checkbox,
 // its `budget=1` in the URL, and the italic Budget column beside the Total.
 //
 // Against the default-projection engine on :5095 (see playwright.config.ts),

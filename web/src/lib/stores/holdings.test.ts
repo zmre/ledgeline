@@ -71,7 +71,7 @@ describe("UNIT holdings scope store (module state, reset between tests)", () => 
     });
 });
 
-describe("UNIT holdings filter (plan 47 D6/D7)", () => {
+describe("UNIT holdings filter", () => {
     beforeEach(() => {
         holdingsTab.value = "stocks";
         holdingsScope.replace(defaultScope());
@@ -116,14 +116,14 @@ describe("UNIT holdings filter (plan 47 D6/D7)", () => {
         expect(holdingsScope.forTab("other")).not.toBe(before);
     });
 
-    it("live only for a 1wk/1mo window ending today (plan 47 D10)", () => {
+    it("live only for a 1wk/1mo window ending today", () => {
         expect(liveFor({...defaultScope(), gainPeriod: "1wk"})).toBe(true);
         expect(liveFor({...defaultScope(), gainPeriod: "12mo"})).toBe(false);
         expect(liveFor({...defaultScope(), gainPeriod: "1mo", asOf: "2020-01-01"})).toBe(false);
     });
 });
 
-describe("UNIT holdings requests under a filter (plan 47 wire contract)", () => {
+describe("UNIT holdings requests under a filter", () => {
     let urls: URL[] = [];
 
     beforeEach(() => {

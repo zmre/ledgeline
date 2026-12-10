@@ -1,4 +1,4 @@
-// INTEGRATION: "Remember as a rule" from the Journal view (plan 32 D27)
+// INTEGRATION: "Remember as a rule" from the Journal view
 // against a live engine. Skipped unless LEDGELINE_API_URL is set — `just
 // test-integration` sets it, serving fixtures/sample.journal, whose directory
 // is the rules discovery root: `fixtures/rules/simple/checking.csv.rules` (and
@@ -24,7 +24,7 @@ const RULE = {
     assignments: [{field: "account2", value: "expenses:housing:rent"}],
 };
 
-describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live journal rules (D27)", () => {
+describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live journal rules", () => {
     const api = (): LedgelineApi => new LedgelineApi(apiUrl ?? "");
 
     /** The tindex of the first transaction paid from the checking account into an expense. */

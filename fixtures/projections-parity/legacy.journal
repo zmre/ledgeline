@@ -3,9 +3,9 @@
 ; created: 2026-10-20
 ; updated: 2026-10-20
 
-; A PRE-plan-28 file: unbalanced virtual postings with an implied cash leg.
+; An OLD-format file: unbalanced virtual postings with an implied cash leg.
 ; hledger reads this as-is without moving any bank account, so it is only
-; comparable AFTER Ledgeline's save-time upgrade (plan 28 amendment 7) writes
+; comparable AFTER Ledgeline's save-time upgrade writes
 ; the default counter-account into each unbalanced rule. The balanced virtual
 ; pair and the balanced dated pairs are left alone by the upgrade, and hledger
 ; counts their virtual postings exactly as Ledgeline does.

@@ -1,4 +1,4 @@
-//! The Settings page's wire shapes (`/api/settings`, settings plan §5).
+//! The Settings page's wire shapes (`/api/settings`).
 //! `invoicer/web/src/lib/settings.ts` mirrors them, and
 //! `tests/snapshots/settings-wire.json` is their golden: change all three
 //! together.
@@ -193,7 +193,7 @@ pub(crate) struct SettingsSaved {
     pub created: bool,
 }
 
-/// The choices shown as "Coming later" (settings plan D3).
+/// The choices shown as "Coming later".
 pub(crate) const COMING: [ComingLater; 4] = [
     ComingLater {
         id: "oldest-row-first",

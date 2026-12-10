@@ -1,4 +1,4 @@
-// Lots (plan 55 WP6): the per-lot holdings view's data, the lots status the
+// Lots: the per-lot holdings view's data, the lots status the
 // one-time notice and the hledger 1.x warning read, and the pure helpers the
 // lot editor uses to offer a sale's lots. Pure TS with relative imports only
 // (holdings/purity.test.ts); the decoders are `api/lotsDecode.ts`.
@@ -71,7 +71,7 @@ export function trackedMethod(status: LotsStatus | null, commodity: string): str
 }
 
 /**
- * The hledger 1.x warning's text (D10), or null when there is nothing to
+ * The hledger 1.x warning's text, or null when there is nothing to
  * warn about: the book uses lots and the configured hledger is 1.x, which
  * tracks none, so its reports and imports read the book differently.
  */

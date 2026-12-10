@@ -1,4 +1,4 @@
-<!-- Settings › hledger config (plan 30, Decision 10): the `hledger.conf` in
+<!-- Settings › hledger config: the `hledger.conf` in
      force — found the way hledger finds it — and one control per option
      Ledgeline honours from it: general-section `--auto`, and `--depth` (plain
      and per-account) in the general section and the four report sections.

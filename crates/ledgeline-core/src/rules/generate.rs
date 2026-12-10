@@ -1,4 +1,4 @@
-//! Drafting a **new** `*.rules` file from a CSV that has none (WP-16 Phase 2).
+//! Drafting a **new** `*.rules` file from a CSV that has none.
 //!
 //! Every other module in `rules/` starts from a file the user already has.
 //! This one starts from their *data*: a [`Tabular`] the `convert` lane already
@@ -105,7 +105,7 @@ const MAX_COLUMNS: usize = 64;
 ///
 /// Deliberately dumb. Guessing a category from the payee is a **separate**
 /// piece of work (intelligent category suggestions) and is explicitly out of
-/// scope here — see `plans/16-import-rules-enhancements-ii.md`.
+/// scope here.
 /// An obvious fallback is also what makes the unrecognised rows easy to find
 /// afterwards, which is the whole reason this value is boring.
 pub const DEFAULT_ACCOUNT2: &str = "expenses:unknown";
@@ -1671,7 +1671,7 @@ fn explain(
 }
 
 // ---------------------------------------------------------------------------
-// The feed template (plan 43 §3.2)
+// The feed template
 // ---------------------------------------------------------------------------
 
 /// The column names of a normalised bank-feed CSV, in column order: the one

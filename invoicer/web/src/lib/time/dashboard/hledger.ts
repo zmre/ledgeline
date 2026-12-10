@@ -1,5 +1,5 @@
-// The hledger command behind each figure on the time dashboard (plan 46
-// T-dash, as plan 37's KPIs do): run against the roll-up, it prints the same
+// The hledger command behind each figure on the time dashboard (as
+// Ledgeline's KPIs do): run against the roll-up, it prints the same
 // number. Checked by hand against invoicer/fixtures/time with hledger 1.52.
 //
 // Two things hledger can't say exactly, which the commands then flag:

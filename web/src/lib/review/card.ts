@@ -1,4 +1,4 @@
-// Pure decisions behind the review card (plan 32 D6, D7, D13, D20, D21): what
+// Pure decisions behind the review card: what
 // the hero says, which footer is showing, which suggestion chips a card offers
 // and where they land, what a similar row will receive, and which stripe a
 // journal row wears. No Svelte, no DOM — the `unit` vitest project tests these.
@@ -12,7 +12,7 @@ import {isIsoDate} from "#lib/url/params.js";
 import type {QueueItem, ReviewForm, ReviewTxn, Suggestion} from "./types";
 
 // ---------------------------------------------------------------------------
-// Unknown accounts (D3)
+// Unknown accounts
 // ---------------------------------------------------------------------------
 
 /**
@@ -39,7 +39,7 @@ export function hasUnknown(txn: Transaction, form: ReviewForm, classes: AccountC
 }
 
 // ---------------------------------------------------------------------------
-// The hero (D6)
+// The hero
 // ---------------------------------------------------------------------------
 
 /** Money out (neutral), money in (success), or a move between the user's own accounts (info). */
@@ -132,7 +132,7 @@ export function shortDate(date: ISODate): string {
 }
 
 // ---------------------------------------------------------------------------
-// The details row (D33)
+// The details row
 // ---------------------------------------------------------------------------
 
 /** Whether `form` changes a header field the details row edits: the date, the secondary date, the status or the code. */
@@ -141,7 +141,7 @@ export function detailsDirty(original: ReviewForm, form: ReviewForm): boolean {
 }
 
 /**
- * The collapsed details line (D33), part by part: "Oct 12, 2026", then
+ * The collapsed details line, part by part: "Oct 12, 2026", then
  * "secondary Oct 14, 2026", the status when it is marked, and "#1042" — from
  * the FORM, so an edit shows. A date that is not a whole ISO day (a cleared
  * field) reads "no date".
@@ -156,7 +156,7 @@ export function detailsSummary(form: ReviewForm): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// The balancing leg's hint (D35, p7 amendment 18)
+// The balancing leg's hint
 // ---------------------------------------------------------------------------
 
 /**
@@ -196,7 +196,7 @@ export function balancingHint(original: readonly PostingForm[], postings: readon
 }
 
 // ---------------------------------------------------------------------------
-// The footer (D7)
+// The footer
 // ---------------------------------------------------------------------------
 
 /** The four footer states, in D7's table order. */
@@ -213,7 +213,7 @@ export function isDirty(txn: Transaction, form: ReviewForm): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Suggestion chips (D13, D13a)
+// Suggestion chips
 // ---------------------------------------------------------------------------
 
 export interface Chips {
@@ -267,7 +267,7 @@ export function cycleChip(chips: readonly Suggestion[], selected: number | null,
 
 /**
  * The form with `chip` accepted on row `target`: its account, and — when the
- * card has not been renamed yet — the rename precedent carries (D13a).
+ * card has not been renamed yet — the rename precedent carries.
  */
 export function acceptChip(original: Transaction, form: ReviewForm, target: number, chip: Suggestion): ReviewForm {
     const postings = form.postings.map((row, at) => (at === target ? {...row, account: chip.account} : row));
@@ -288,7 +288,7 @@ export function percent(confidence: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Similar rows (D10, D11)
+// Similar rows
 // ---------------------------------------------------------------------------
 
 /** What one similar row will receive, for its chips. */
@@ -349,12 +349,12 @@ export function changeSummary(change: CardChange | null): string {
 }
 
 // ---------------------------------------------------------------------------
-// The reviewed tag, read back (D1, D21)
+// The reviewed tag, read back
 // ---------------------------------------------------------------------------
 
 export type ReviewBadge = {kind: "reviewed"; on: ISODate | null; label: string} | {kind: "ignored"; label: string} | {kind: "unreviewed"; label: string};
 
-/** The modal's badge (D21): "Reviewed Oct 30", "Ignored" or "Unreviewed". Header tags only. */
+/** The modal's badge: "Reviewed Oct 30", "Ignored" or "Unreviewed". Header tags only. */
 export function reviewBadge(tags: readonly (readonly [string, string])[]): ReviewBadge {
     const tag = tags.find(([name]) => name === REVIEWED_TAG);
     if (tag === undefined) return {kind: "unreviewed", label: "Unreviewed"};
@@ -365,7 +365,7 @@ export function reviewBadge(tags: readonly (readonly [string, string])[]): Revie
 }
 
 // ---------------------------------------------------------------------------
-// Single mode: the Mark reviewed checkbox (D32)
+// Single mode: the Mark reviewed checkbox
 // ---------------------------------------------------------------------------
 
 /**
@@ -379,7 +379,7 @@ export function reviewedBox(form: ReviewForm): {checked: boolean; label: string}
 }
 
 /**
- * The tags after toggling the checkbox (D32). Unchecking removes the tag.
+ * The tags after toggling the checkbox. Unchecking removes the tag.
  * Checking puts back the one the transaction had (so its date, or `ignore`,
  * is kept), else stamps `today`.
  */
@@ -390,7 +390,7 @@ export function toggleReviewed(form: ReviewForm, original: ReviewForm, today: IS
 }
 
 // ---------------------------------------------------------------------------
-// Add mode (D36)
+// Add mode
 // ---------------------------------------------------------------------------
 
 /** The index an add card's transaction carries: it is in no file yet. */
@@ -409,7 +409,7 @@ export function blankItem(today: ISODate): QueueItem {
     };
 }
 
-/** The add card's form (D36): today, unmarked, two blank posting rows. */
+/** The add card's form: today, unmarked, two blank posting rows. */
 export function blankReviewForm(today: ISODate, defaultCommodity: string): ReviewForm {
     return {
         date: today,
@@ -429,7 +429,7 @@ export function addDirty(blank: ReviewForm, form: ReviewForm): boolean {
 }
 
 /**
- * The add card's chips (D36): the payee's suggestions, on the first posting
+ * The add card's chips: the payee's suggestions, on the first posting
  * row, which is where its category goes. The top one is pre-selected when
  * it is strong, as on an unknown card.
  */
@@ -441,7 +441,7 @@ export function addChips(item: QueueItem, classes: AccountClasses): Chips {
 
 /**
  * The form with an add card's chip accepted on row `target`: its account,
- * and, when a recurring charge backs it (D36), that charge's amount on the
+ * and, when a recurring charge backs it, that charge's amount on the
  * row and its funding account on the first other row with no account. Only
  * blank fields are filled: what the user typed stays.
  */
@@ -469,7 +469,7 @@ export function recurringLabel(chip: Suggestion): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Journal row stripes (D20)
+// Journal row stripes
 // ---------------------------------------------------------------------------
 
 export type RowMarker = "unknown" | "unreviewed" | null;
@@ -503,7 +503,7 @@ const STRIPE: Record<Exclude<RowMarker, null>, string> = {
 /**
  * The first cell's `box-shadow` for a row: the 3px review stripe at the very
  * edge, and the cursor's 3px primary rule INSIDE it — two stacked inset
- * layers, so neither hides the other (D20). A real border would not paint:
+ * layers, so neither hides the other. A real border would not paint:
  * daisyUI tables are `border-collapse: separate`.
  */
 export function rowShadow(marker: RowMarker, cursor: boolean): string {

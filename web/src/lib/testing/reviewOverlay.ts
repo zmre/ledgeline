@@ -1,4 +1,4 @@
-// Mounting the review overlay (plan 32 Phase 3) against the fake review
+// Mounting the review overlay against the fake review
 // engine: a card's wire, a suggestion's wire, and keys pressed the way the app
 // delivers them — dispatched at the focused element (so element handlers and
 // `dismissible`'s document listener run) and then handed to the keymap, which

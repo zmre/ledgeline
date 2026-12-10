@@ -65,12 +65,13 @@ for rules in "$RULES"/edge/*.rules; do
     fi
 done
 
-# --- fixtures/import/match — the rules-MATCHING corpus (WP-11) ---------------
+# --- fixtures/import/match — the rules-MATCHING corpus -----------------------
 #
 # Same house rule, different point. Here the corpus is two rules files that are
 # right and three that are wrong in three different ways, and "wrong" must still
 # mean "a real rules file hledger accepts" — otherwise the matcher would be
-# scored against syntax errors rather than against fact 4's silent garbage.
+# scored against syntax errors rather than against the silent garbage a
+# mismatched rules file produces.
 #
 # See fixtures/import/match/README.md.
 MATCH=fixtures/import/match
@@ -111,7 +112,7 @@ trap 'rm -f "$edge_csv" "$match_csv"' EXIT
 printf 'Datum,Beschreibung,Soll,Haben\n15.01.2024,GEHALT,,3000.00\n16.01.2024,SUPERMARKT,45.20,\n' > "$match_csv"
 check "$match_csv" "$MATCH/wrong-dateformat.rules" "$MATCH/wrong-dateformat.rules"
 
-# --- fixtures/import/shared-categories — plan 43 rules sharing (WP-R) ---------
+# --- fixtures/import/shared-categories — rules sharing ------------------------
 #
 # The two manual rules files, their split (manual + categories, committed by
 # crates/ledgeline-core/tests/rules_share.rs as goldens), the sync rules files

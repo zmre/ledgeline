@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Snapshot the hledger-web JSON API responses for fixtures/sample.journal
 # into fixtures/api/vVERSION/ (directory named from the /version response).
-# These raw snapshots are the normalizer's regression net (see WP-02/WP-09).
+# These raw snapshots are the normalizer's regression net.
 # Launches its own hledger-web on $PORT (default 5077) and kills it on exit.
 set -euo pipefail
 

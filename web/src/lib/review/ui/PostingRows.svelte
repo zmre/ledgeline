@@ -1,23 +1,23 @@
 <script lang="ts">
-    // The card's postings (plan 32 D6, D8, D13, D33): one row per WRITTEN
+    // The card's postings: one row per WRITTEN
     // posting — account (the existing AccountInput), then the amount with its
     // commodity as a small prefix field — with an unknown account outlined in
     // warning, the suggestion chips under the row they fill, and the postings an
     // `=` rule generated listed read-only beneath, each naming and linking to
     // its rule (the only place it can be changed).
     //
-    // Per row (D33):
+    // Per row:
     // - a balance assertion is a chip (`== $500.00`) whose × removes it. Rows
     //   keep one slot for it whenever the transaction has any, so the amounts
     //   stay in one column;
     // - a posting comment is a muted `;` line under the row, edited in place.
     //   ⋯ reveals it on a row that has none. It is the posting's WHOLE comment,
     //   tags and continuation lines included, so it is a textarea too;
-    // - a blank amount (an elided leg, D35, p7 amendment 18) shows what it
+    // - a blank amount (an elided leg) shows what it
     //   balances to as its placeholder ("auto · -6.75", `balancingHint`) and
     //   stays blank, so it stays elided. Typing a number makes it explicit;
     // - a cost stays read-only, noted under the row;
-    // - a lot (plan 55 WP6) is its own line under the row (`LotEditor`): the
+    // - a lot is its own line under the row (`LotEditor`): the
     //   `{…}` button (or `L` on the card) adds one, Remove takes it off, and
     //   Split adds another posting of the same holding for a second lot. The
     //   button shows on a row in a commodity other than the journal's own, or
@@ -30,7 +30,7 @@
     // Tab on the chip row's account field fills the selected chip in and, pressed
     // again, cycles top → alt 1 → alt 2 → top. It is caught in the CAPTURE
     // phase on the row's wrapper, before AccountInput sees it — AccountInput
-    // stays unchanged (D15) and finds nothing left to complete, so the Tab ends
+    // stays unchanged and finds nothing left to complete, so the Tab ends
     // there. Anything the user has typed themselves goes to AccountInput as usual.
     import {tick} from "svelte";
     import {emptyLot, emptyPosting, parseAmountInput, txnToForm, type PostingForm} from "#lib/api/editMapping.js";
@@ -180,7 +180,7 @@
         <li class="flex flex-col gap-1" data-testid="review-posting">
             <!-- One line from `md`. Below it (a phone) the account takes the first
                  line beside its number and buttons, and the amount (and any
-                 assertion) wraps to a second, right-aligned (plan 42). -->
+                 assertion) wraps to a second, right-aligned. -->
             <div class="flex flex-wrap items-center gap-2 md:flex-nowrap">
                 <kbd class="kbd w-6 shrink-0 justify-center kbd-xs text-muted" title="Press {at + 1} to edit this account">{at + 1}</kbd>
                 <div
@@ -198,7 +198,7 @@
                 {/if}
                 <div class="order-last ml-auto w-44 max-w-full shrink-0 md:order-none md:ml-0 md:w-40" data-review-field="amount-{at}">
                     <div class="input w-full gap-1 font-mono tabular-nums input-sm">
-                        <!-- An elided leg writes no amount, so it has no commodity to change (p7 amendment 22): the field waits for an amount. -->
+                        <!-- An elided leg writes no amount, so it has no commodity to change: the field waits for an amount. -->
                         <CommodityInput
                             bind:value={posting.commodity}
                             {commodities}

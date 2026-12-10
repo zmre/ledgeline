@@ -1,4 +1,4 @@
-//! Every sample report (plan 57 §12, `reporter/crates/reporter-core/samples/`) passes `check
+//! Every sample report (`reporter/crates/reporter-core/samples/`) passes `check
 //! --run` and renders without a block error or warning, both as checked in
 //! and as "Open sample…" writes it today. Gated on `LEDGELINE_HLEDGER` like
 //! the other CLI tests.

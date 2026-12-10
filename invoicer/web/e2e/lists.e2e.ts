@@ -1,4 +1,4 @@
-// The lists (invoicer PLAN 5b): filtering and sorting the invoice and
+// The lists: filtering and sorting the invoice and
 // customer lists, all of it in the URL (a reload keeps it, Back and Forward
 // step through it, a link like the dashboard's opens it), and a customer's
 // open POs added, edited and closed on its page, then suggested in the
@@ -17,7 +17,7 @@
 // The PO tests check the rest of the note never moved, that a closed PO is
 // noted at the end of its body, then write Customer X back byte for byte.
 //
-// Written in 5b and NOT run by the agent that wrote it (agents never run
+// NOT run by the agent that wrote it (agents never run
 // Playwright); the lead runs it.
 
 import {readFileSync, writeFileSync} from "node:fs";
@@ -31,10 +31,10 @@ const CUSTOMER_X = "customers/Customer X.md";
 
 const read = (file: string): string => readFileSync(resolve(BOOKS, file), "utf8");
 
-/** The section a closed PO is noted in at the end of the customer note's body (S5), on the clock's date. */
+/** The section a closed PO is noted in at the end of the customer note's body, on the clock's date. */
 const closedNote = (line: string): string => `\n## Closed POs\n\n${line}\n`;
 
-/** Open the app on the invoice list with the launch token (`/app/` is the dashboard, R1), then go to `path`. */
+/** Open the app on the invoice list with the launch token (`/app/` is the dashboard), then go to `path`. */
 async function open(page: Page, path = "/app/invoices"): Promise<void> {
     await page.clock.setFixedTime(FIXED_NOW);
     await page.goto(`/app/invoices#token=${API_TOKEN}`);
@@ -242,7 +242,7 @@ test.describe("a customer's open POs (:5199)", () => {
         await page.keyboard.press("Escape");
 
         // Close it: asked first, then it comes off `open_pos` and is noted
-        // at the end of the body (S5), in the same write.
+        // at the end of the body, in the same write.
         await page.goto("/app/customers/customers/Customer%20X");
         await page.getByTestId("customer-open-pos").getByRole("button", {name: "Close PO #E2E-1", exact: true}).click();
         await expect(page.getByTestId("po-close-dialog")).toContainText("keep their reference");

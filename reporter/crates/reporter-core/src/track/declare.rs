@@ -1,4 +1,4 @@
-//! "Save as tracker" (plan 57 §6): an explicit user action that writes
+//! "Save as tracker": an explicit user action that writes
 //! `track:` (and `unit:`) onto the account's `account` directive, so an
 //! inferred tracker becomes a declared one. Tags already written elsewhere
 //! on the directive (its indented `;` lines) are changed where they are;

@@ -1,4 +1,4 @@
-// Getting paid (R14, R17), mounted on the server's golden: three cards with
+// Getting paid, mounted on the server's golden: three cards with
 // amounts and count badges, each a link to the filtered list, and the
 // period selector asking the page for another window.
 import {fireEvent, render, screen} from "@testing-library/svelte";
@@ -69,7 +69,7 @@ describe("COMPONENT PaidFunnel", () => {
     });
 });
 
-describe("COMPONENT PaidFunnel keys (PLAN 5k)", () => {
+describe("COMPONENT PaidFunnel keys", () => {
     listenForKeys();
 
     it("opens a card with 1, 2 and 3", async () => {

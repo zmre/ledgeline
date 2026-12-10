@@ -1,4 +1,4 @@
-// Transfer matching (plan 35) as the engine serves it: transfer halves through
+// Transfer matching as the engine serves it: transfer halves through
 // a clearing account, proposals for `GET /api/matches`, and collapsed transfer
 // rows for `/api/journal/rows` — so a component test drives the real stores
 // with literal wire JSON.
@@ -76,7 +76,7 @@ export function proposalWire(out: Transaction, into: Transaction, overrides: Rec
 }
 
 /**
- * A suggested combination (A4) for `GET /api/matches`: `single` pays into the
+ * A suggested combination for `GET /api/matches`: `single` pays into the
  * clearing account what `members` (2–4, nearest first) take out. Never clear.
  */
 export function combinationWire(single: Transaction, members: Transaction[], overrides: Record<string, unknown> = {}): Record<string, unknown> {

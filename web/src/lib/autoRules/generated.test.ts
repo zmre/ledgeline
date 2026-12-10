@@ -1,4 +1,4 @@
-// Generated postings (plan 30 Phase 5) through the pure layers: the row
+// Generated postings through the pure layers: the row
 // decoder keeps the marker, the edit form never holds one, the PATCH builder
 // addresses the written posting by its SERVED position, and the row model's
 // chips and amount read only what the file writes.

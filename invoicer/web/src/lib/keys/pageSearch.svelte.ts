@@ -1,4 +1,4 @@
-// The current page's search box, for `/` (PLAN 5k, Y5). A list's filter bar
+// The current page's search box, for `/`. A list's filter bar
 // marks its search input with `use:searchKeys`; the app layer's `/` focuses
 // whichever is mounted, and is off (and off the `?` sheet) where none is.
 //

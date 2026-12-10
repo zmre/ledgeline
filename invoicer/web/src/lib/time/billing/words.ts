@@ -1,4 +1,4 @@
-// Billing's pure parts (plan 46 B-unbilled, B-invoice, B-ap): the words the
+// Billing's pure parts: the words the
 // Unbilled page, the Bill dialog and the Pay dialog show (in plain words,
 // never a raw field name), the request each dialog sends from what was
 // edited, the timesheet table's preview, and which picked lines Entries can
@@ -115,7 +115,7 @@ export function groupLabel(group: Pick<BillGroup, "account" | "person" | "note">
     return extra === null ? group.account : `${group.account} · ${extra}`;
 }
 
-/** How the customer's rounding reads (B-round). */
+/** How the customer's rounding reads. */
 export function roundingWords(rounding: {increment: number | null; direction: string; scope: string} | undefined): string {
     if (rounding === undefined || rounding.increment === null) return "Not rounded: the hours are billed as tracked.";
     const way = rounding.direction === "nearest" ? "to the nearest" : "up to";

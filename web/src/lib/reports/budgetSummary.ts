@@ -1,4 +1,4 @@
-// Budget bars — presentation only (plan 26 B6).
+// Budget bars — presentation only.
 //
 // The engine computes the span summary the Budget tab draws
 // (`crates/ledgeline-core/src/reports/budget_summary.rs`, served as
@@ -77,7 +77,7 @@ export const EXPENSE_AMBER_AT = 0.75;
 const stop = (pct: number): string => `${Math.round(Math.min(100, Math.max(0, pct)) * 100) / 100}%`;
 
 /**
- * The budget table's bar colour (plan 41 WP-B): a gradient FIXED TO THE TRACK,
+ * The budget table's bar colour: a gradient FIXED TO THE TRACK,
  * which the fill only reveals.
  *
  * The stops are laid out in track coordinates, keyed to the goal marker, so a
@@ -90,7 +90,7 @@ const stop = (pct: number): string => `${Math.round(Math.min(100, Math.max(0, pc
  * - Expense: success → warning (at {@link EXPENSE_AMBER_AT} of the goal) →
  *   orange (at the goal) → a hard step to error past it.
  * - Revenue: the opposite meaning, so a calm info → success ramp with NO red:
- *   earning more than the target must not read as overspend (plans/20).
+ *   earning more than the target must not read as overspend.
  *
  * A goal of zero has no ramp to speak of (the marker sits at the end of the
  * track): any spending against it is all overspend, and any income all win.

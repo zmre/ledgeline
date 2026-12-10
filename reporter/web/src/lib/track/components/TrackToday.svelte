@@ -1,4 +1,4 @@
-<!-- Metrics (today's Track; plan 57 §6, plan 58 C): every tracker's card,
+<!-- Metrics (today's Track): every tracker's card,
      filtered and sorted by the options bar. Its keys (the registry's track
      scope): `1`–`9` focus a card in reading order (rows top to bottom, each
      left to right, as measured on screen), `hjkl` move to the nearest card
@@ -99,7 +99,7 @@
 
 <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 pb-24" aria-label="Metrics" data-testid="track-today">
     {#if track.error !== null}
-        <!-- MERGE SEAM (A): the reason is in the Problems drawer (plan 58 U14). -->
+        <!-- MERGE SEAM (shell): the reason is in the Problems drawer. -->
         <p class="text-base-content/70" role="alert" data-testid="track-error">
             The trackers couldn't be read. Problems (<kbd class="kbd kbd-xs">g p</kbd>) says why.
         </p>

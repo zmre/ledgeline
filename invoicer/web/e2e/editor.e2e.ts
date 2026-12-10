@@ -1,4 +1,4 @@
-// The invoice editor end to end (invoicer PLAN 4a's gate): create an invoice
+// The invoice editor end to end: create an invoice
 // with a discount, a subtotal and a tax; save; send; check the journal text;
 // export the PDF. Then an outside edit while editing: the conflict notice.
 //
@@ -6,13 +6,13 @@
 // invoicer/fixtures/accrual (playwright.config.ts). It runs after
 // invoices.e2e.ts (a project dependency there), since it adds invoice 2005 and
 // that spec counts eight. Fixture facts at the clock, 2026-11-17:
-//   - the next number is 2005 (plan 45's booked 2001–2004 count, README);
+//   - the next number is 2005 (the booked 2001–2004 count, README);
 //   - the catalog's ARCH is "Senior architect hours", h, $800, revenue:consulting;
 //   - the journal declares no sales-tax account: `liabilities:sales-tax` is
 //     used undeclared (the server books it; hledger allows it);
 //   - invoices.e2e.ts has sent 108 by now; the conflict spec puts its file back.
 //
-// Written in 4a and NOT run by the agent that wrote it (agents never run
+// NOT run by the agent that wrote it (agents never run
 // Playwright); the lead runs it.
 
 import {execFileSync} from "node:child_process";
@@ -49,7 +49,7 @@ test.describe("the invoice editor over the accrual fixture (:5199)", () => {
         test.setTimeout(120_000);
         await open(page);
 
-        // New invoice, from the sidebar's New button (H20).
+        // New invoice, from the sidebar's New button.
         await page.getByTestId("sidebar").getByRole("link", {name: "New invoice", exact: true}).click();
         await expect(page).toHaveURL(/\/app\/new$/);
         // The customer list opens without typing (a click shows them all); the field shows the name, the file gets the link.
@@ -60,7 +60,7 @@ test.describe("the invoice editor over the accrual fixture (:5199)", () => {
         await page.getByRole("option", {name: /^Customer X/}).click();
         await expect(customer).toHaveValue("Customer X");
         await expect(page.getByTestId("new-invoice")).toContainText("number 2005");
-        // Why 2005 when the highest file is 108 (H19).
+        // Why 2005 when the highest file is 108.
         await expect(page.getByTestId("new-number-reason")).toContainText("next after 2004, booked in the journal");
         await page.getByTestId("new-create").click();
         await expect(page).toHaveURL(/\/app\/invoices\/2005\/edit$/);

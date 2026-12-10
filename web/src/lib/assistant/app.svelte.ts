@@ -1,4 +1,4 @@
-// Ledgeline's one assistant (plan 49): the shared stores (`#ui/assistant`)
+// Ledgeline's one assistant: the shared stores (`#ui/assistant`)
 // wired to this app's live client and its journal store.
 
 import {AssistantChat} from "#ui/assistant/chatStore.svelte.js";

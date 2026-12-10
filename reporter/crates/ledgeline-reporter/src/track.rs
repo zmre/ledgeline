@@ -1,4 +1,4 @@
-//! `log TRACKER VALUE` and `trackers [ROOT]` (plan 57 §4.3, §6): quick entry
+//! `log TRACKER VALUE` and `trackers [ROOT]`: quick entry
 //! for scripts and importers, through the same writers the Track area uses,
 //! and the tracker list.
 //!

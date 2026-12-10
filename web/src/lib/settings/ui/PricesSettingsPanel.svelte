@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Settings → Prices (plan 41): automatic stock price updates.
+    // Settings → Prices: automatic stock price updates.
     //
     // The engine does the work (`auto_prices.rs`); this panel only edits its
     // two settings. Both are pinnable, like the theme: "Use for this ledger
@@ -28,7 +28,7 @@
 
     const pinned = $derived(settings.isPinned("autoPrices"));
 
-    // Plan 48 C6: which income accounts count as investment return.
+    // Which income accounts count as investment return.
     const filters = $derived(settings.returnIncomeAccounts);
     const split = $derived(splitIncomeAccounts(journal.accountClasses, filters));
     const isDefault = $derived(filters.length === RETURN_INCOME_DEFAULT.length && filters.every((f, i) => f === RETURN_INCOME_DEFAULT[i]));

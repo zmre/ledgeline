@@ -1,4 +1,4 @@
-// Full entry's pure helpers (plan 59 F1–F7): the draft a form edits (rows of
+// Full entry's pure helpers: the draft a form edits (rows of
 // account, amount, commodity, level and real), drafts from a template or
 // from what the quick line read, rows added, moved and removed, the tags
 // field (`name:value, name:value`, as hledger writes them), and the request
@@ -18,7 +18,7 @@ export interface RowDraft {
     level: boolean;
     real: boolean;
     comment: string;
-    /** The template's own amount, shown as the placeholder (F6). */
+    /** The template's own amount, shown as the placeholder. */
     hint: string | null;
 }
 
@@ -29,10 +29,10 @@ export interface EntryDraft {
     tags: string;
     note: string;
     rows: RowDraft[];
-    /** "Save as template named …" (F5). */
+    /** "Save as template named …". */
     saveAs: boolean;
     saveName: string;
-    /** The template it was made from (F3: its file), or null. */
+    /** The template it was made from (its file), or null. */
     template: string | null;
     /** The journal it goes to, when known (a template's, or a row account's). */
     journal: string | null;
@@ -53,13 +53,13 @@ export function blankDraft(): EntryDraft {
     return {description: "", tags: "", note: "", rows: [blankRow()], saveAs: false, saveName: "", template: null, journal: null};
 }
 
-/** The commodity a row in `account` starts with: its `unit:` tag, else its last-used commodity (F2). */
+/** The commodity a row in `account` starts with: its `unit:` tag, else its last-used commodity. */
 export function defaultCommodity(account: string, accounts: readonly EntryAccount[], journal: string | null = null): string {
     const found = accounts.find((a) => a.account === account && (journal === null || a.journal === journal)) ?? accounts.find((a) => a.account === account);
     return found?.unit ?? "";
 }
 
-/** The form a template prefills (F6): its description, tags but `template:`, and rows with empty amounts, its own as hints. */
+/** The form a template prefills: its description, tags but `template:`, and rows with empty amounts, its own as hints. */
 export function draftFromTemplate(template: Template): EntryDraft {
     return {
         description: template.description,
@@ -201,7 +201,7 @@ export function entryInput(
     return {input};
 }
 
-/** Templates whose name has every word of `line` (any case), for the quick line (F7). */
+/** Templates whose name has every word of `line` (any case), for the quick line. */
 export function matchTemplates(line: string, templates: readonly Template[], max = 6): Template[] {
     const words = line
         .split(";")[0]
@@ -212,7 +212,7 @@ export function matchTemplates(line: string, templates: readonly Template[], max
     return templates.filter((t) => words.every((w) => t.name.toLowerCase().includes(w))).slice(0, max);
 }
 
-/** The index of the next row with a template hint after `at`, for `Tab` walking the amounts (F6), or null. */
+/** The index of the next row with a template hint after `at`, for `Tab` walking the amounts, or null. */
 export function nextHinted(rows: readonly RowDraft[], at: number): number | null {
     if (rows[at]?.hint === null || rows[at]?.hint === undefined) return null;
     const next = rows.findIndex((r, i) => i > at && r.hint !== null);

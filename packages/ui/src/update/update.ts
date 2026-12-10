@@ -1,4 +1,4 @@
-// The opt-in update checker's plain half (plan 53): the wire shape of
+// The opt-in update checker's plain half: the wire shape of
 // `GET /api/update` and `POST /api/update/check`, its decoder, the two
 // requests, and the pure rules for when a dialog shows and when to ask the
 // engine again. Both SPAs (Ledgeline and the invoicer) share it; the runes
@@ -6,11 +6,11 @@
 //
 // The SPA never talks to GitHub and never builds the download URL: the engine
 // makes the one request (only with the pref "on", or for an explicit Check
-// now) and hands back the release page it validated (U2, U9).
+// now) and hands back the release page it validated.
 
 import {authHeaders, REQUEST_TIMEOUT_MS, withDeadline} from "#ui/api/client.js";
 
-/** `checkForUpdates` (U1): "ask" until the user answers the consent dialog. */
+/** `checkForUpdates`: "ask" until the user answers the consent dialog. */
 export const CHECK_PREFS = ["ask", "on", "off"] as const;
 export type CheckPref = (typeof CHECK_PREFS)[number];
 export const CHECK_PREF_DEFAULT: CheckPref = "ask";
@@ -31,7 +31,7 @@ export interface UpdateStatus {
     readonly url: string | null;
     /** `available`, but the user skipped this version (or a later one). */
     readonly skipped: boolean;
-    /** Installed with `cargo install` (U10). */
+    /** Installed with `cargo install`. */
     readonly cargo: boolean;
     /** Why the last check failed, on `failed`. */
     readonly error: string | null;
@@ -77,25 +77,25 @@ export function decodeUpdateStatus(body: unknown): UpdateStatus | null {
 export interface PromptContext {
     readonly status: UpdateStatus | null;
     readonly pref: CheckPref;
-    /** A ledger (Ledgeline) or books (the invoicer) is open, and not the New-ledger wizard (U11). */
+    /** A ledger (Ledgeline) or books (the invoicer) is open, and not the New-ledger wizard. */
     readonly ledgerOpen: boolean;
-    /** Another modal is up: the dialogs wait for it to close (U8). */
+    /** Another modal is up: the dialogs wait for it to close. */
     readonly otherModal: boolean;
     /** The available dialog was answered (Not now, Open) or a Check now already said it, this launch. */
     readonly dismissed: boolean;
 }
 
-/** The consent dialog (U1, U11): asked once, after a ledger opens, never over another modal. */
+/** The consent dialog: asked once, after a ledger opens, never over another modal. */
 export function showConsent(c: PromptContext): boolean {
     return c.status !== null && c.status.state !== "unavailable" && c.pref === "ask" && c.ledgerOpen && !c.otherModal;
 }
 
-/** The "newer version" dialog (U8): not for a skipped version, not twice in a launch, never over another modal. */
+/** The "newer version" dialog: not for a skipped version, not twice in a launch, never over another modal. */
 export function showAvailable(c: PromptContext): boolean {
     return c.status !== null && c.status.state === "available" && !c.status.skipped && !c.dismissed && c.ledgerOpen && !c.otherModal;
 }
 
-/** How long to wait before asking again while the startup check is under way (U7), and how many times. */
+/** How long to wait before asking again while the startup check is under way, and how many times. */
 export const POLL_DELAY_MS = 15_000;
 export const MAX_POLLS = 2;
 
@@ -108,7 +108,7 @@ export function shouldPoll(status: UpdateStatus | null, pref: CheckPref, polls: 
     return status.state === "pending" || (status.state === "idle" && pref === "on");
 }
 
-/** The cargo line (U10), per app. */
+/** The cargo line, per app. */
 export function cargoCommand(crate: string): string {
     return `cargo install ${crate} --locked`;
 }

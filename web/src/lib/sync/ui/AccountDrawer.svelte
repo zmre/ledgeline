@@ -1,4 +1,4 @@
-<!-- A linked account's drawer (plan 43 §4.2): its mapping with Change… and
+<!-- A linked account's drawer: its mapping with Change… and
      Edit, the sync start date and balance sign, held rows to look at, the last
      ten sync results, and Stop syncing (history stays, the link goes).
 

@@ -1,4 +1,4 @@
-// Single-child chain compression (WP-07 display concern, per plans/07).
+// Single-child chain compression (a display concern).
 // Engine rows include every ancestor (sorted, parents before children); for
 // display, a "boring" parent — exactly one child and nothing of its own —
 // collapses into that child, so `assets > bank > checking` renders as one

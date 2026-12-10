@@ -414,7 +414,7 @@ fn dataless_probe(metadata: &std::fs::Metadata) -> Availability {
 ///
 /// The same classification [`CoordinatedVault`] makes, for a reader that
 /// keeps its own vault over the same folder: the invoicer's MBR, whose
-/// `LocalVault` takes a probe of its own type (plan 51 V11).
+/// `LocalVault` takes a probe of its own type.
 #[must_use]
 pub fn is_dataless(metadata: &std::fs::Metadata) -> bool {
     #[cfg(any(target_os = "macos", target_os = "ios"))]

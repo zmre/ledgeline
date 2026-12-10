@@ -1,4 +1,4 @@
-//! What the Track area's Today cards show (plan 57 §6): a tracker's value
+//! What the Track area's Today cards show: a tracker's value
 //! for its period against its goal, its streak, the last seven days, and its
 //! recent entries. Read from the parsed journal, no hledger and no clock
 //! (today is the caller's), so the same numbers come out on iOS.

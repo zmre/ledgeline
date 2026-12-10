@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A posting's commodity (plan 32 D33): a small borderless field at the front
+    // A posting's commodity: a small borderless field at the front
     // of the amount box, as wide as what it holds, completing from the journal's
     // commodities. The same combobox pattern as `DescriptionInput`: it opens on
     // typing (never on focus), ↑/↓ move, Enter or Tab accepts, and Escape

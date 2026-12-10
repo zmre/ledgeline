@@ -1,4 +1,4 @@
-// How an entry READS on its card (plan 31 C3 "UX requirements"): the period as
+// How an entry READS on its card: the period as
 // the file writes it, amounts signed as the file holds them, growth as a chip,
 // an `=` rule as a sentence. Pure, so the wording is tested without a mount.
 

@@ -1,9 +1,9 @@
-//! The value chart's y-axis anchor (plan 47 D1/D2): the value range over a
+//! The value chart's y-axis anchor: the value range over a
 //! horizon at least as long as the period shown, so a quiet week is drawn on
 //! the scale of the year around it instead of being stretched into drama.
 //!
 //! The engine answers the RANGE only — `min`/`max` of real values. Padding is
-//! presentation (D3) and stays in the SPA.
+//! presentation and stays in the SPA.
 
 use crate::decimal::Dec;
 use crate::reports::periods::add_months;
@@ -11,7 +11,7 @@ use crate::reports::periods::add_months;
 use super::series::HoldingsPoint;
 use super::window::{SeriesWindow, auto_interval, series_count};
 
-/// How far back the anchor looks (D1).
+/// How far back the anchor looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnchorHorizon {
     /// The last year: every period shorter than a year anchors here.
@@ -67,7 +67,7 @@ pub struct ValueRange {
     pub max: Dec,
 }
 
-/// The min and max market value over every series in `series` (D2): each
+/// The min and max market value over every series in `series`: each
 /// series first drops its LEADING points that are `<= 0` — the empty months
 /// before an opening balance, which would otherwise pin the axis at zero under
 /// a portfolio that never was zero — and the rest join one min/max. `None`

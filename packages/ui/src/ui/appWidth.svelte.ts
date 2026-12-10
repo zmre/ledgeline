@@ -1,7 +1,7 @@
 // The `app` container's width, for the few decisions JS has to make the same
-// way the stylesheet's `md:` does (plan 42).
+// way the stylesheet's `md:` does.
 //
-// The breakpoints are CONTAINER queries on <body> (app.css, plan 39), so
+// The breakpoints are CONTAINER queries on <body> (app.css), so
 // `matchMedia` cannot ask them; the container's inline size is <body>'s
 // content box, which a ResizeObserver reports exactly. Compared in rem at the
 // live root size, so a zoom moves the answer the way it moves the CSS.

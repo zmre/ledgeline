@@ -1,5 +1,5 @@
 ; Invented tracking data for ledgeline-reporter's renderer gallery and
-; tests (plan 57 phase 2). No real data. Generated once by a throwaway
+; tests. No real data. Generated once by a throwaway
 ; script with fixed rules (no randomness), then committed.
 ;
 ; - routine:stretch, routine:floss: daily checks (unbalanced virtual

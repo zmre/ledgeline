@@ -1,6 +1,6 @@
 //! Resolving QuickBooks account names against a journal's own plain aliases,
 //! and choosing a transaction description, for the QuickBooks Journal write
-//! pipeline (WP-17 Phase B; see `plans/17-quickbooks-journal-import.md`).
+//! pipeline.
 //!
 //! # The narrow alias exception
 //!
@@ -74,7 +74,7 @@ pub fn resolve_account(account: &str, aliases: &[&AliasDirective]) -> Option<Str
 /// Every distinct QuickBooks account across `transactions` that `aliases` does
 /// not map, in first-seen order.
 ///
-/// This is what blocks the write (see the WP-17 plan's "any unmapped account
+/// This is what blocks the write ("any unmapped account
 /// blocks the write and must be reported to the caller by name") — the list is
 /// meant to be shown to a person and asked for aliases, never defaulted.
 #[must_use]
@@ -102,7 +102,7 @@ pub fn unmapped_accounts(
 /// For a category of a single-entry or QIF export this is the only signal
 /// there is. It is a *suggestion* input, never a classification anything is
 /// written by: the user sees and can change every suggested account before an
-/// alias is saved (plan 39).
+/// alias is saved.
 pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
     let mut net: BTreeMap<&str, Dec> = BTreeMap::new();
     for posting in parsed.transactions.iter().flat_map(|txn| &txn.postings) {
@@ -129,7 +129,7 @@ pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
 }
 
 /// A suggested journal account for each of `unmapped` (source account names
-/// with no alias yet), for the mapping step to pre-fill (plan 39: the account
+/// with no alias yet), for the mapping step to pre-fill (the account
 /// tree is derived from the export, then reviewed by the user).
 ///
 /// In order of preference:

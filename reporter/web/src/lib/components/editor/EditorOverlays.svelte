@@ -1,8 +1,8 @@
-<!-- The block editor's actions and overlays (plan 57 §7, §7.1), mounted once
+<!-- The block editor's actions and overlays, mounted once
      by the layout: Edit (`e`), New block (`n`), Move (`alt+↑/↓`), Delete
      (`mod+Backspace`), the source view (`E`), Refresh snapshots (`R`),
-     Duplicate, New report (`mod+n`), Rename/move and the journal chooser
-     (plan 58 B), and the report's problems for the drawer. The widget's Edit
+     Duplicate, New report (`mod+n`), Rename/move and the journal chooser,
+     and the report's problems for the drawer. The widget's Edit
      button arrives as `app.editHook`. -->
 <script lang="ts">
     import {untrack} from "svelte";
@@ -29,7 +29,7 @@
         };
     });
 
-    // Plan 58 D2: the last input decides whether a block focused after a
+    // The last input decides whether a block focused after a
     // write shows its ring (keys typed in the frame arrive as messages).
     $effect(() => {
         const keys = (event: KeyboardEvent): void => {
@@ -62,13 +62,13 @@
         "edit-source": {run: () => void editor.openSource(), enabled: shown},
         "refresh-snapshots": {run: () => void editor.refreshSnapshots(), enabled: shown},
         "duplicate-report": {run: () => void editor.duplicate(), enabled: shown},
-        // Plan 58 B: section A's Reports bar and its "no journal" line run these by id.
+        // The shell's Reports bar and its "no journal" line run these by id.
         "report.rename": {run: () => (editor.renameOpen = true), enabled: shown},
         "choose-journals": {run: () => (editor.journalsOpen = true), enabled: shown},
     });
 
-    // Plan 58 B, U14: the open report's problems go to the problems drawer
-    // (section A draws it), each with its fix.
+    // The open report's problems go to the problems drawer
+    // (the shell draws it), each with its fix.
     $effect(() => {
         const detail = app.detail;
         untrack(() =>

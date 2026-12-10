@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Holdings route (WP-10, now native; split into sub-tabs by plans/14): scope
+    // Holdings route (now native, and split into sub-tabs): scope
     // bar on top, then a Stocks / Other tab strip, then that tab's screen.
     //
     // Stocks is the original page — collapsible insight section (pie + stat tiles
@@ -12,14 +12,14 @@
     // Both are fetched from the ledgeline-engine /api/holdings[/other][/series]
     // endpoints for the SAME scope and decoded into the domain types, so the UI
     // renders unchanged; scope/as-of changes refetch. The scope AND the tab live
-    // in the URL (?asof=&acct=&mode=&gain=&tab=) via the WP-04 replaceState
+    // in the URL (?asof=&acct=&mode=&gain=&tab=) via the replaceState
     // pattern, through ONE writer — see holdings/ui/urlCodec.ts. Display styles
     // for the base commodity come from the engine's journal metadata (reportStyles).
     //
-    // Plan 47 A1: the Stocks chart also switches between Value and Performance
+    // The Stocks chart also switches between Value and Performance
     // (`?view=perf`, the same one writer); see holdings/ui/StocksTrend.svelte.
     //
-    // Plan 47: the scope also carries a HOLDINGS filter (`?hold=`), set from the
+    // The scope also carries a HOLDINGS filter (`?hold=`), set from the
     // scope bar's dropdown or by clicking a row, a wedge or a gainer. It narrows
     // the chart and the stat tiles only; the table, pie and gainers/losers keep
     // every row and highlight the chosen ones. On a 1wk/1mo window ending today
@@ -107,7 +107,7 @@
         if (url !== null) void pricesStore.ensureStatus(url, nonce);
     });
 
-    // The Other report is fetched the FIRST time its tab is opened (plans/14), so
+    // The Other report is fetched the FIRST time its tab is opened, so
     // a user who never clicks it pays nothing. The latch only ever goes false →
     // true, which is what keeps the load effect below firing on scope changes and
     // NOT on every return to the tab.
@@ -120,7 +120,7 @@
         if (url !== null && otherOpened) void otherHoldingsData.load(url, scope);
     });
 
-    // Intraday (plan 47 D10): once a 1wk/1mo, as-of-today Stocks load has
+    // Intraday: once a 1wk/1mo, as-of-today Stocks load has
     // landed, ask the engine to refresh its delayed quotes, and reload — the
     // loads already carry `live=1` for such a scope — only if any came back.
     // `intraday.refresh` paces itself (one POST per server per few minutes, one
@@ -192,8 +192,8 @@
     // the engine's own totals over just those holdings, never a sum taken here.
     const filtered = $derived(holdingsData.filtered);
     const filteredShown = $derived(filtered === null ? null : partitionShortPositions(filtered.holdings).shown);
-    // The Value chart's colour is the sign of the period's gain (plan 47 A1a),
-    // read from the same report the tiles read. Since basis parity (plan 55)
+    // The Value chart's colour is the sign of the period's gain,
+    // read from the same report the tiles read. Since basis parity
     // the tiles split it into unrealized and realized, as hledger does; "did
     // the period make money" is their sum, so a sale at a profit — which turns
     // unrealized gain into realized — does not paint the period red. Null (an
@@ -217,7 +217,7 @@
 
     let insightsOpen = $state(true);
 
-    // Plan 55 WP6: the per-lot view (`L`, as in hledger-ui), in memory only
+    // The per-lot view (`L`, as in hledger-ui), in memory only
     // like the holdings filter. It reads `/api/holdings/lots` for the Stocks
     // scope, fetched while it is on.
     let lotsView = $state(false);
@@ -459,7 +459,7 @@
                          the stock series' wire shape byte for byte, which is exactly
                          why the engine reuses it. -->
                         {#if otherTrend !== null}
-                            <!-- Coloured by its direction, like Stocks (plan 47 D9). -->
+                            <!-- Coloured by its direction, like Stocks. -->
                             <HoldingsTrend
                                 trend={otherTrend}
                                 period={otherHoldingsData.scope?.gainPeriod ?? gainPeriod}

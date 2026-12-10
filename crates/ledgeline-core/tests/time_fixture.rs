@@ -1,13 +1,13 @@
-//! The time fixture (`fixtures/time/`, plan 46 Phase 1) against hledger 2.0's
+//! The time fixture (`fixtures/time/`) against hledger 2.0's
 //! own figures, captured by `fixtures/time/capture.sh` into `expected/`.
 //!
-//! hledger 2 keeps durations exact, as Ledgeline does (T4, plan 55 D11), so
+//! hledger 2 keeps durations exact, as Ledgeline does, so
 //! the only difference left is display rounding: `bal` and `reg` show each
 //! figure at two places, and `print` shows a repeating one at eight. (1.52
 //! rounded every unit amount and timeclock session to 0.01 h, so these
 //! tolerances used to grow with the number of postings behind a sum.)
 //!
-//! And T12: the books with the roll-up included read exactly as the books
+//! And the books with the roll-up included read exactly as the books
 //! alone in every money report.
 
 mod common;
@@ -214,7 +214,7 @@ fn invoice_101_matches_reg() {
         .collect();
     assert_eq!(ours, register("reg-invoice-101.csv"));
 
-    // Across books and time: the journal reads the time files (T12) into
+    // Across books and time: the journal reads the time files into
     // their own list, and the money side is untouched.
     let journal = parse("with-time.journal");
     let tagged = |tags: &[(String, String)]| tags.iter().any(|(n, v)| n == "invoice" && v == "101");

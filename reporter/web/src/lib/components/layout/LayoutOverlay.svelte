@@ -1,4 +1,4 @@
-<!-- The layout editor's host (plan 58 E), mounted once by the layout: the
+<!-- The layout editor's host, mounted once by the layout: the
      "Layout…" action (`report.layout`, on the Reports bar and in the
      palette), the editor while it is open, and opening it on a dashboard
      the new-report dialog just created. -->

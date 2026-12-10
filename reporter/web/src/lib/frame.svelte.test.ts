@@ -48,7 +48,7 @@ describe("frame messages", () => {
     });
 });
 
-// Plan 58 D2: the block a write refocuses shows its ring only when the
+// The block a write refocuses shows its ring only when the
 // write came from the keyboard.
 describe("refocusing after a write", () => {
     it("tells the frame whether the reader is on the keyboard", () => {
@@ -66,7 +66,7 @@ describe("refocusing after a write", () => {
     });
 });
 
-// Plan 58 D6: on the desktop, Excel goes through the save dialog PDF uses
+// On the desktop, Excel goes through the save dialog PDF uses
 // (it starts in the last export folder, else the books folder), not Downloads.
 describe("Excel export", () => {
     it("hands the workbook to the desktop's save dialog", async () => {

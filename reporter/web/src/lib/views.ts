@@ -1,4 +1,4 @@
-// The report views (plan 57 §1): the view switcher cycles them in memory.
+// The report views: the view switcher cycles them in memory.
 import {VIEWS, type View} from "./types.js";
 
 export function nextView(view: View): View {

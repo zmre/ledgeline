@@ -9,7 +9,7 @@
 //!   cost-free amount, outside recognition entries — numbered by its
 //!   transaction's `invoice:` tag or not (a hand-written invoice, an opening
 //!   balance).
-//! - It is **settled** only through `match:` links (plan 45 D-settle): every
+//! - It is **settled** only through `match:` links: every
 //!   payment-side member of its link counts, whether the link is complete or
 //!   still open ([`crate::matching::LinkIndex::is_open`]: one invoice, several
 //!   payments — N:1). A link with several documents is settled oldest first.

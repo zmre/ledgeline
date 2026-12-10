@@ -1,4 +1,4 @@
-// The pinned account's balance over time (plan 36 amendment A1):
+// The pinned account's balance over time:
 // `/api/journal/running/series` decoded into `BalanceSeries`, the line the
 // Balances tab draws in place of its pie while an account is pinned.
 // Stale-response handling is `createResource`'s.

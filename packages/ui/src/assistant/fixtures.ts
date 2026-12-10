@@ -1,4 +1,4 @@
-// Literal wire JSON for the assistant routes (plan 49), as the engine sends it.
+// Literal wire JSON for the assistant routes, as the engine sends it.
 // Shared by the decoder, store and component tests.
 
 import type {WireAiConfig, WireAiStatus, WireProfile} from "./types";

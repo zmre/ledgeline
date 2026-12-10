@@ -1,4 +1,4 @@
-// The entry dialog over its DRAFT (plan 31 C3), mounted through the list and
+// The entry dialog over its DRAFT, mounted through the list and
 // the real store, with the render call mocked (the "Writes:" preview).
 //
 // The draft contract is the thing under test: nothing reaches the store while
@@ -54,7 +54,7 @@ async function change(label: string | RegExp, value: string): Promise<void> {
     await tick();
 }
 
-describe("COMPONENT EntryDialog — the draft (plan 31 C3)", () => {
+describe("COMPONENT EntryDialog — the draft", () => {
     it("opens on the entry, focused inside, showing the piece's own text until an edit", async () => {
         mount();
         await open("rule:0");
@@ -98,7 +98,7 @@ describe("COMPONENT EntryDialog — the draft (plan 31 C3)", () => {
         expect(screen.queryByTestId("entry-dialog")).toBeNull();
         const [salary] = scenarioStore.scenario.lines;
         expect(salary.note).toBe("salary and bonus");
-        // Signed as typed, as the file writes it (amendment C3-29).
+        // Signed as typed, as the file writes it.
         expect(salary.amount.quantity).toEqual({m: -6500n, p: 0});
         expect(salary.growth).toEqual({rate: {m: 4n, p: 2}, unit: "year"});
         const item = scenarioStore.scenario.layout.find((candidate) => candidate.key === "rule:0");
@@ -155,7 +155,7 @@ describe("COMPONENT EntryDialog — the draft (plan 31 C3)", () => {
     });
 });
 
-describe("COMPONENT EntryDialog — the Writes: preview (plan 31 C15)", () => {
+describe("COMPONENT EntryDialog — the Writes: preview", () => {
     it("after an edit, asks the server ONCE per debounce window with the draft, and shows its text verbatim", async () => {
         mount();
         await open("rule:0");
@@ -303,7 +303,7 @@ describe("COMPONENT EntryDialog — a recurring rule's fields", () => {
     });
 });
 
-describe("COMPONENT EntryDialog — amounts as the file writes them (amendment C3-29)", () => {
+describe("COMPONENT EntryDialog — amounts as the file writes them", () => {
     const amountBox = (label: string): HTMLInputElement => within(dialog()).getByLabelText(label) as HTMLInputElement;
     /** The lines of `group` in the last body sent to the render, as the wire carries them. */
     const renderedLines = (group: string) => {

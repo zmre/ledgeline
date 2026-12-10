@@ -1,4 +1,4 @@
-//! The journal is the state (plan 56 D2): everything a run needs to know
+//! The journal is the state: everything a run needs to know
 //! about what's already recorded is read back out of the file through
 //! `ledgeline_core`'s parser, from tags and postings.
 

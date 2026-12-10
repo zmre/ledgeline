@@ -1,6 +1,6 @@
 [package]
 name = "invoicer-ffi"
-description = "UniFFI surface of Ledgeline Invoicer for its iOS app (plan 51). Internal crate, versioned in lockstep with the workspace; no API stability guarantees."
+description = "UniFFI surface of Ledgeline Invoicer for its iOS app. Internal crate, versioned in lockstep with the workspace; no API stability guarantees."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -32,7 +32,7 @@ test = false
 bindgen = ["uniffi/cli"]
 
 [dependencies]
-# The app-agnostic half of ledgeline-ffi (plan 51 V5): the runtime, the
+# The app-agnostic half of ledgeline-ffi: the runtime, the
 # transport (`LedgelineResponse`, `Header`, `MobileError`), the coordinated
 # vault and its `FileCoordinator`, the dataless-file policy. Not `mobile`:
 # Ledgeline's own server stays out of this staticlib.

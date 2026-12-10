@@ -1,4 +1,4 @@
-//! The block editor's structured source builder (plan 57 §7 "Source"):
+//! The block editor's structured source builder:
 //! a block's source as a form (command, accounts, period and interval,
 //! pivot, filters, depth, valuation, budget, count, historical) and back.
 //!

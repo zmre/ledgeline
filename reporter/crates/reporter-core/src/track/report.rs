@@ -1,4 +1,4 @@
-//! A tracker as a report (plan 57 §6, "Save as report"): the
+//! A tracker as a report ("Save as report"): the
 //! `ledgeline-report` blocks the tracker detail shows, and the `type:
 //! report` markdown that holds them. The app renders the same text in memory
 //! for the detail view and writes it when the user saves, so the saved

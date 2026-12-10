@@ -1,4 +1,4 @@
-// The editor's Accrual section (plan 45 D-editor) on the real overlay against
+// The editor's Accrual section on the real overlay against
 // a fake engine: a deferral scheduled from the card (its tags on the posting,
 // the preview, the file prompt, then the journal save BEFORE the rules save
 // with the same id), the renewal banner, a scheduled line's summary and End
@@ -200,7 +200,7 @@ describe("COMPONENT Accrual section: a deferral to schedule", () => {
 
         await fireEvent.click(screen.getByTestId("review-primary"));
         await settle();
-        // D1: the file doesn't exist, so nothing is written until the user agrees.
+        // The file doesn't exist, so nothing is written until the user agrees.
         const prompt = screen.getByTestId("accrual-file-prompt");
         expect(prompt.textContent).toContain("Create recognition.journal beside your journal?");
         expect(paths(seen).some((path) => path.endsWith("/api/transactions/batch"))).toBe(false);

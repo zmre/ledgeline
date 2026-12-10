@@ -1,6 +1,6 @@
-//! Plan 53's update check over HTTP: `GET /api/app`, `GET /api/update` and
+//! The update check over HTTP: `GET /api/app`, `GET /api/update` and
 //! `POST /api/update/check`, with a canned fetch in place of GitHub — no test
-//! here touches the network. The 409 rules (U2) are the point: no request
+//! here touches the network. The 409 rules are the point: no request
 //! without `checkForUpdates = "on"` in the user's own `ui-prefs.toml`, or an
 //! explicit Check now, and never on an install that doesn't check.
 //!
@@ -229,7 +229,7 @@ async fn up_to_date_and_failed_are_statuses_not_errors() {
     );
 }
 
-/// A cloned repository's `ledgeline.toml` can't turn the check on (U1).
+/// A cloned repository's `ledgeline.toml` can't turn the check on.
 #[tokio::test]
 async fn the_ledger_file_cannot_turn_it_on() {
     let tree = Tree::new();
@@ -241,7 +241,7 @@ async fn the_ledger_file_cannot_turn_it_on() {
 }
 
 /// Browser-kept prefs can't remember an answer, so the check is unavailable
-/// there (WP2) — the e2e and live-contract harnesses never reach GitHub.
+/// there — the e2e and live-contract harnesses never reach GitHub.
 #[tokio::test]
 async fn browser_prefs_make_it_unavailable() {
     let tree = Tree::new();

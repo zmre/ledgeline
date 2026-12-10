@@ -9,7 +9,7 @@
     // disagrees with its bottom half about the budget is worse than one that is
     // briefly blank.
     //
-    // The two halves merge (plan 41 WP-B): `BudgetTable` puts each goal on the
+    // The two halves merge: `BudgetTable` puts each goal on the
     // row of its progress, its Budgeted figure opening the same modal and the
     // same two-step remove the editor uses, and the editor below shrinks to the
     // goals the table has no row for (`rowGoals.ts`). One layout at every
@@ -268,14 +268,14 @@
         await apply(journalId, {kind: "remove", index: goal.index});
     }
 
-    /** The goal modal's own Remove (plan 54): closes the modal on success, else shows the refusal in it. */
+    /** The goal modal's own Remove: closes the modal on success, else shows the refusal in it. */
     async function removeEditedGoal(): Promise<void> {
         const current = draft;
         if (current?.goal == null) return;
         if (await apply(current.journalId, {kind: "remove", index: current.goal.index})) draft = null;
     }
 
-    // --- The table's goals (plan 41 WP-B) -------------------------------------
+    // --- The table's goals -------------------------------------
 
     /**
      * Which goals stand behind each row of the report being SHOWN, at the depth

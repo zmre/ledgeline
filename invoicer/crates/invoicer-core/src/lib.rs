@@ -15,22 +15,20 @@
 //! - [`customers`] (§3.4) and [`snippets`] (§3.7);
 //! - [`company`]: your company's details on a document, which drafts follow
 //!   and Send freezes (§3.2);
-//! - [`customer_edit`]: creating and editing customer notes (PLAN 4b);
+//! - [`customer_edit`]: creating and editing customer notes;
 //! - [`customer_import`]: customers from columns (`customers new` flags,
 //!   `customers import-csv` rows), through [`customer_edit`];
 //! - [`doc`]: the invoice document and its validation (§3.2);
 //! - [`catalog`] (§3.6) and [`templates`] (§3.5), with [`tera_scan`] (a
-//!   light scan of Tera tags) and [`template_edit`] (the template editor,
-//!   PLAN 4d);
-//! - [`catalog_edit`] and [`snippet_edit`]: the catalog and snippets editors
-//!   (PLAN 4c);
+//!   light scan of Tera tags) and [`template_edit`] (the template editor);
+//! - [`catalog_edit`] and [`snippet_edit`]: the catalog and snippets editors;
 //! - [`numbering`] (§5.1);
 //! - [`index`]: the in-memory document index (§5.6);
 //! - [`draft`]: creating drafts and saving documents (§5.2);
 //! - [`session`]: an open books folder (§6.4);
 //! - [`views`]: what the read commands show, for the CLI and the API;
 //! - [`edit`]: the commands that write documents (`new`, `set`, `recalc`);
-//! - [`editor`]: the app editor's form of a document, and saving it (4a);
+//! - [`editor`]: the app editor's form of a document, and saving it;
 //! - [`books`]: the books bridge — what an invoice books, send, re-book,
 //!   void, deposits, cash-books Apply payment and recognition (§4);
 //! - [`reconcile`]: the books' payment state, the `paid:` mirror, and the
@@ -38,9 +36,9 @@
 //! - [`receivables`]: open invoices, aging, DSO (§4.6);
 //! - [`time`]: time tracking joined to customers, the catalog and the
 //!   books — the tracker, entries, accounts, unbilled time, and billing it
-//!   as an invoice draft or an accounts-payable bill (plan 46).
+//!   as an invoice draft or an accounts-payable bill.
 //!
-//! Plan 26 rules apply: no globals, no platform `cfg`, and all IO through a
+//! These rules apply: no globals, no platform `cfg`, and all IO through a
 //! Ledgeline `Vault`.
 
 pub mod attachment;

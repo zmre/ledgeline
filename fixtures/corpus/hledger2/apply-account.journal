@@ -1,4 +1,4 @@
-; plan 55 §3.2: `apply account` prepends a parent to every account until `end
+; `apply account` prepends a parent to every account until `end
 ; apply account` (nested blocks stack). A trailing colon is ignored.
 apply account home:
 account food  ; type: X

@@ -1,4 +1,4 @@
-//! QIF export goldens and loss-report cases (plan 39 Phase 1).
+//! QIF export goldens and loss-report cases.
 //!
 //! Each fixture's export — every per-commodity `.qif` file and the rendered
 //! loss report (`loss.txt`) — is compared byte for byte against

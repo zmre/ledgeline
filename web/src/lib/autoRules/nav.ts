@@ -1,5 +1,5 @@
 // Where a generated posting sends you: Settings › Automatic postings with its
-// rule focused (plan 30 Decision 8). One builder, so the journal chips and the
+// rule focused. One builder, so the journal chips and the
 // transaction modal can never disagree about the URL.
 
 import {paramsToSearch} from "#lib/settings/params.js";

@@ -65,19 +65,19 @@ describe("UNIT metricHelp", () => {
     });
 });
 
-describe("UNIT metricHelp — Amendment A1", () => {
+describe("UNIT metricHelp — adjusted burn", () => {
     it("runway explains adjusted burn", () => {
         expect(METRIC_HELP.runway.formula).toContain("adjusted burn = cash burn + change in deferred revenue − change in receivables");
         expect(METRIC_HELP.runway.text).toContain("as if customers paid when served");
         expect(METRIC_HELP.runway.text).not.toContain("cash burn");
     });
 
-    it("burn multiple uses adjusted burn when the books have deferred revenue or receivables (A3)", () => {
+    it("burn multiple uses adjusted burn when the books have deferred revenue or receivables", () => {
         expect(METRIC_HELP.burnmultiple.text).toContain("Uses adjusted burn with deferred revenue or receivables, else cash burn.");
         expect(METRIC_HELP.burnmultiple.formula).toContain("adjusted burn = cash burn + Δ deferred revenue − Δ receivables");
     });
 
-    it("explains the closed-through horizon (A2)", () => {
+    it("explains the closed-through horizon", () => {
         expect(METRIC_HELP["closed-through"].text).toContain("stop at the last month with recurring revenue recorded");
         expect(METRIC_HELP["closed-through"].text).toContain("doesn't read as churn");
     });

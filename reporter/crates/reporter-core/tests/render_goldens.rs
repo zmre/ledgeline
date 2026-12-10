@@ -1,4 +1,4 @@
-//! Golden SVGs (plan 57 §5: snapshots must not churn): a few displays over
+//! Golden SVGs (snapshots must not churn): a few displays over
 //! the hledger 2 JSON goldens `ledgeline-core` already keeps, rendered as
 //! snapshots and compared byte for byte with `tests/fixtures/render/*.svg`.
 //! No hledger is needed.

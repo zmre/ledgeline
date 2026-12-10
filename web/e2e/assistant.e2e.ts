@@ -1,4 +1,4 @@
-// The assistant (plan 49) end to end, against the assistant engine on :5090: a
+// The assistant end to end, against the assistant engine on :5090: a
 // scratch copy of sample.journal (target/e2e-ai/, staged fresh per run) whose
 // model is the script in fixtures/ai-e2e/script.json (LEDGELINE_AI_FAKE). The
 // script answers by the user's message ("groceries by month", "add the

@@ -1,11 +1,11 @@
 <script lang="ts">
-    // What review has queued for the write (plan 32 D23, D24): "3 reviewed
+    // What review has queued for the write: "3 reviewed
     // edits · 2 existing transactions edited", beside the write button, so
     // what that button will do is never a surprise.
     //
     // A FLAGGED edit is one a replay kept although the import changed under it
     // in a way the edit does not explain — a rules file edited elsewhere, a
-    // mapping added. It still rides on the write (D26: nothing blocks), so the
+    // mapping added. It still rides on the write (nothing blocks), so the
     // note says how many there are and lists them on request, each with what it
     // does and a Discard, plus "Discard all".
     import {describeOps, editCountLine} from "../stagedReview";

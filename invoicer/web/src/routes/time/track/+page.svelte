@@ -1,4 +1,4 @@
-<!-- Track (plan 46 Phase 3): the slot tracker over the app's tracker store,
+<!-- Track: the slot tracker over the app's tracker store,
      which the layout reads on start and after every change on disk. Before
      time tracking is set up, the setup flow instead. `?pick=N` opens the
      account picker for slot N (the app-wide keys found it empty). -->

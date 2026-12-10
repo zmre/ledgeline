@@ -1,4 +1,4 @@
-<!-- One file of a proposal as a unified diff (plan 49 §7.2): the file's name,
+<!-- One file of a proposal as a unified diff: the file's name,
      how many lines it adds and removes, and the diff itself with added and
      removed lines tinted. Every line is a text node, so whatever a line holds
      (`+<img src=x onerror=…>`) is shown as text. The +/- sign stays in the

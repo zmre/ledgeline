@@ -1,4 +1,4 @@
-//! `ledgeline_report` (plan 49 §5.2): Ledgeline's own reports, from a
+//! `ledgeline_report`: Ledgeline's own reports, from a
 //! curated, hard-coded catalog of read-only `GET` routes.
 //!
 //! # Why a catalog, not "any GET"

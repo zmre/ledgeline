@@ -1,4 +1,4 @@
-//! Tools that look at the books and change nothing (plan 49 §5.2).
+//! Tools that look at the books and change nothing.
 //!
 //! - `list_files`, `read_file` and `grep` show the raw files. They are for
 //!   editing, so they sit at the propose tier (Change 22); the read tier

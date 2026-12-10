@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A Find Matches card's footer (plan 35 D9), on plan 32's footer: one row
+    // A Find Matches card's footer, on the review card's footer: one row
     // of fixed height, the positive action green at the bottom left, the
     // others grey at the right, every button showing its key.
     //
@@ -8,7 +8,7 @@
     //
     // Dirty means a description was edited: Link and Not a match both save
     // the edits in the same write. ⋯ holds Ignore this side (one per side).
-    // A combination card (Amendment A4) has no Not a match (a rejection is
+    // A combination card has no Not a match (a rejection is
     // pairwise) and one side to ignore: the single posting.
     import {dismissible} from "#ui/keys/dismissible.js";
     import {formatKeys} from "#ui/keys/chord.js";

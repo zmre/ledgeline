@@ -1,5 +1,4 @@
-// Below a container width, a dashboard stacks its sections in source order
-// (plan 57 §4.2 Layout, MBR MD1).
+// Below a container width, a dashboard stacks its sections in source order.
 import {expect, test} from "@playwright/test";
 import {SERVER_URL} from "../playwright.config";
 import {blocksRendered, openApp, reportFrame} from "./helpers";

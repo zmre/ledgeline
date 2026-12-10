@@ -1,7 +1,7 @@
 # Invoicer fixtures
 
-Four books folders for the invoicer (PLAN 0d, and `empty/` from Phase 4
-feedback H22). Every name, number and amount
+Four books folders for the invoicer.
+Every name, number and amount
 is invented. The clock is **2026-11-17**.
 `invoicer-core/tests/fixtures.rs` checks that both read with no problems and
 that every booked invoice's total equals its receivable posting.
@@ -10,7 +10,7 @@ that every booked invoice's total equals its receivable posting.
 
 ## `accrual/`
 
-A copy of `fixtures/accrual` (plan 45's books, `recognition.journal`
+A copy of `fixtures/accrual` (Ledgeline's accrual books, `recognition.journal`
 included), with the receivables fixture's invoices booked at the end of
 `books.journal`, plus the markdown side: `customers/`, `company/`,
 `invoices/`, `invoices/tpl/` and `invoices/catalog.md`. `ledgeline.toml` keeps
@@ -30,7 +30,7 @@ included), with the receivables fixture's invoices booked at the end of
 Customer X has a billing portal that requires a `reference`, contracts as a
 wikilink and a file path, open POs and a default snippet. Fred Smith is a
 person at Customer X, so invoices to him bill Customer X. The books also
-hold plan 45's invoices 2001–2004, which have no files: `check` reports
+hold Ledgeline's own invoices 2001–2004, which have no files: `check` reports
 them as four orphan-transaction warnings. Numbering over files and books gives 2005; the bill `PA-9`
 is a payable, in its own namespace, so it doesn't count.
 
@@ -64,7 +64,7 @@ second server over a scratch copy of it; `session.rs` and the app's
 
 ## `time/`
 
-Time tracking (plan 46) beside small accrual books. **Its clock is
+Time tracking beside small accrual books. **Its clock is
 2026-11-26.** `time.journal` is the roll-up (`books.journal` does not
 include it); `time-accounts.journal` links `clients:acme` to Acme Corp,
 `clients:globex` to Globex and `clients:initech` to `Initech Inc` (that

@@ -1,4 +1,4 @@
-// The review RUN store (plan 32 D5, D5a, D12, D14): one pass through a review
+// The review RUN store: one pass through a review
 // queue, card by card, with the network kept off the critical path.
 //
 //   - QUEUE — `/api/review/queue` returns every card's full transaction, so
@@ -14,21 +14,21 @@
 //     once (optimistic); the write happens behind it. A failure stops the run:
 //     the cursor rewinds to the failed card, its draft intact, with the error,
 //     and every save queued after it is cancelled (their drafts kept too).
-//   - D5a — a batch's result updates the run at once: in Unknowns a queued
+//   - A batch's result updates the run at once: in Unknowns a queued
 //     card the save categorised leaves the run ("9 fixed via similar"); in
 //     Recents it stays, showing the applied change and which card made it.
 //     Then the queue is re-validated against the new generation in the
 //     background and merged, keeping the run's order, skips and current card.
 //
-// A run has a SOURCE (plan 32 Phase 4). "journal" is all of the above.
+// A run has a SOURCE. "journal" is all of the above.
 // "staged" runs over an import's transactions before they are written
 // (`openStaged`): the cards are handed in, nothing is paged or revalidated,
 // and a save goes to the import store's sink as overrides (for the card and
 // its staged siblings) and queued journal edits (for similar transactions
-// already in the journal, D24) — never to the network. Similar is fetched by
+// already in the journal) — never to the network. Similar is fetched by
 // the card's similarity key, since a staged card has no journal index.
 //
-// A run may also be SINGLE (plan 32 D31): one transaction, opened from the
+// A run may also be SINGLE: one transaction, opened from the
 // Journal to edit it (`openEdit`) or to add a new one (`openAdd`). There is
 // no queue: nothing pages or revalidates, the similar set is fetched for the
 // one card, and a save is not optimistic. It goes through `editing` (a batch,
@@ -61,7 +61,7 @@ import {settings} from "./settings.svelte";
 /** What a staged run covers: the import's unknowns, or every transaction it would write (D26's "Review All"). */
 export type StagedKind = "unknowns" | "all";
 
-/** A single-transaction run (D31): editing one transaction, or adding one. */
+/** A single-transaction run: editing one transaction, or adding one. */
 export type SingleMode = "edit" | "add";
 
 /** Where a run's cards come from and where its saves go. */
@@ -83,11 +83,11 @@ export interface ReviewCard {
     status: CardStatus;
     /** Unsaved edits, kept while moving between cards and across a failed save. */
     draft: ReviewForm | null;
-    /** D5a (Recents): the index of the card whose save changed this one, for "updated from card N". */
+    /** Recents: the index of the card whose save changed this one, for "updated from card N". */
     updatedFrom: number | null;
 }
 
-/** The queue settings a run was opened with (D19). */
+/** The queue settings a run was opened with. */
 export interface RunOptions {
     /** Recents' cap (default 50); Unknowns' page size (default 100). */
     limit?: number;
@@ -106,7 +106,7 @@ interface Run {
     serverUrl: string;
     source: ReviewSource;
     kind: QueueKind | StagedKind | SingleMode;
-    /** A single-transaction run (D31), or null for a queue or an import's run. */
+    /** A single-transaction run, or null for a queue or an import's run. */
     single: SingleMode | null;
     /** A staged run's save target; null for a journal run. */
     sink: StagedSink | null;
@@ -137,7 +137,7 @@ let cursor = $state(0);
 let loading = $state(false);
 let error = $state<string | null>(null);
 let failure = $state.raw<SaveFailure | null>(null);
-/** Cards that left the run because a similar-apply categorised them (D5a). */
+/** Cards that left the run because a similar-apply categorised them. */
 let fixed = $state(0);
 let similarCache = $state.raw<ReadonlyMap<number, SimilarSet>>(new Map());
 let saving = $state(0);
@@ -211,7 +211,7 @@ async function fetchSimilar(index: number): Promise<SimilarSet | null> {
     if (pending !== undefined) return pending;
     const started = epoch;
     // A staged card has no journal index: its journal siblings are found by the
-    // similarity key of what the bank sent (D24).
+    // similarity key of what the bank sent.
     const key = target.source === "staged" ? (cards.find((card) => indexOf(card) === index)?.item.key ?? null) : null;
     if (target.source === "staged" && key === null) return null;
     const request = (async (): Promise<SimilarSet | null> => {
@@ -248,7 +248,7 @@ async function fetchSimilar(index: number): Promise<SimilarSet | null> {
     return request;
 }
 
-/** D12: the card on screen and the next one have their similar sets on the way. */
+/** The card on screen and the next one have their similar sets on the way. */
 function prefetch(): void {
     // An add card is no transaction yet: it has nothing similar to it.
     if (run?.single === "add") return;
@@ -296,12 +296,12 @@ async function pageAhead(): Promise<void> {
 function nextFree(from: number, busy: ReadonlySet<number>): number {
     let at = from + 1;
     // In Unknowns, a queued card this save is applying to will most likely
-    // leave the run when it lands (D5a): do not land on it.
+    // leave the run when it lands: do not land on it.
     while (run?.kind === "unknowns" && at < cards.length && busy.has(indexOf(cards[at] as ReviewCard))) at += 1;
     return at;
 }
 
-/** D5a: fold a batch's result into the run. */
+/** Fold a batch's result into the run. */
 function applyResult(card: number, edited: readonly ReviewTxn[], generation: string): void {
     const byIndex = new Map(edited.map((txn) => [txn.txn.index, txn]));
     const kind = run?.kind;
@@ -391,7 +391,7 @@ async function drain(): Promise<void> {
         }
     }
     saving = 0;
-    // D14: the journal page catches up as after any edit; the overlay never waits for it.
+    // The journal page catches up as after any edit; the overlay never waits for it.
     void journal.refresh({force: true});
     void revalidate();
 }
@@ -470,7 +470,7 @@ export const review = {
     get kind(): QueueKind | StagedKind | SingleMode | null {
         return run?.kind ?? null;
     },
-    /** A single-transaction run's mode (D31), or null. */
+    /** A single-transaction run's mode, or null. */
     get single(): SingleMode | null {
         return run?.single ?? null;
     },
@@ -526,7 +526,7 @@ export const review = {
     clearFailure(): void {
         failure = null;
     },
-    /** The run's summary: cards reviewed (saved), skipped, and fixed via similar (D5a). */
+    /** The run's summary: cards reviewed (saved), skipped, and fixed via similar. */
     get tally(): {saved: number; skipped: number; fixed: number} {
         return {
             saved: cards.filter((card) => card.status === "saved").length,
@@ -575,7 +575,7 @@ export const review = {
     },
 
     /**
-     * Open a run over an import's staged transactions (plan 32 D23): `unknowns`
+     * Open a run over an import's staged transactions: `unknowns`
      * keeps those with an uncategorised posting, `all` keeps every one. Saves go
      * to `sink`, synchronously; nothing is written until the import is.
      * `generation` is null for the run's whole life — there is no queue to
@@ -621,7 +621,7 @@ export const review = {
     },
 
     /**
-     * Open a single-transaction run on journal transaction `index` (D31): one
+     * Open a single-transaction run on journal transaction `index`: one
      * fetch for the card (its row, fingerprint, key and suggestions), then
      * its similar set behind it, so the card is editable before that lands.
      */
@@ -651,7 +651,7 @@ export const review = {
     },
 
     /**
-     * Open a single-transaction run for a NEW transaction (D36). Its card is
+     * Open a single-transaction run for a NEW transaction. Its card is
      * `blank`, a transaction that is in no file: index -1, no fingerprint, no
      * key and no suggestions until `suggestFor` is asked.
      */
@@ -669,7 +669,7 @@ export const review = {
     },
 
     /**
-     * D36: the suggestions for `description` (a payee just picked), put on
+     * The suggestions for `description` (a payee just picked), put on
      * the add card. A failure leaves the card as it was: suggestions are an
      * aid. Only the latest request lands.
      */
@@ -688,7 +688,7 @@ export const review = {
     },
 
     /**
-     * Save a single run's card: `ops` on it, plus `similar` (D38), as one
+     * Save a single run's card: `ops` on it, plus `similar`, as one
      * batch through `editing`. Not optimistic: the card waits, marked
      * "saving". Answers the transaction's index as it now reads. A failure
      * other than a conflict is the run's `failure`; a conflict is the page's
@@ -710,7 +710,7 @@ export const review = {
         });
     },
 
-    /** Add the single run's new transaction (D36): one POST, its reviewed stamp, if any, in `body`'s comment. Answers its index. */
+    /** Add the single run's new transaction: one POST, its reviewed stamp, if any, in `body`'s comment. Answers its index. */
     addSingle(body: AddTransactionBody): Promise<SingleOutcome> {
         const card = cards[cursor];
         if (card === undefined || run?.single !== "add") return Promise.resolve(notSaved("There is no transaction to add."));
@@ -720,7 +720,7 @@ export const review = {
         });
     },
 
-    /** Delete the single run's transaction (D37). */
+    /** Delete the single run's transaction. */
     deleteSingle(): Promise<SingleOutcome> {
         const card = cards[cursor];
         if (card === undefined || run?.single !== "edit") return Promise.resolve(notSaved("There is no transaction to delete."));
@@ -740,7 +740,7 @@ export const review = {
         cursor = Math.max(0, Math.min(at, cards.length));
         prefetch();
     },
-    /** Skip (D5): this run only; the card comes back next time. */
+    /** Skip: this run only; the card comes back next time. */
     skip(): void {
         const card = cards[cursor];
         if (card === undefined) return;
@@ -801,7 +801,7 @@ export const review = {
         return result;
     },
 
-    /** `i` (Q1): mark the card on screen `reviewed:ignore` and advance. */
+    /** `i`: mark the card on screen `reviewed:ignore` and advance. */
     ignore(): Promise<EditResult> {
         return review.save([{op: "setTxnTag", name: "reviewed", value: "ignore"}]);
     },
@@ -826,7 +826,7 @@ export const review = {
 };
 
 /**
- * A staged run's save (D23/D24): the card and its staged siblings become
+ * A staged run's save: the card and its staged siblings become
  * overrides, similar journal transactions become queued journal edits, all
  * handed to the import's sink at once. Nothing goes to the network, so it
  * settles before it returns.

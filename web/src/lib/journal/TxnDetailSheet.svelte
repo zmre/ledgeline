@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-    // A journal card's detail sheet (plan 42): what a tap on a narrow card
+    // A journal card's detail sheet: what a tap on a narrow card
     // opens. A card has room for one line of who and two of where; this shows
     // the whole transaction, read-only (TxnDetailBody: date, status,
     // description, every posting with its full account and amount, tags and

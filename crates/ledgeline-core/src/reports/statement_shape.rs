@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 /// flow statement reads its own, [`super::CfTags::from_journal`].)
 ///
 /// ONE constructor, read by the Reports handlers and by the projected
-/// statements (plan 28 Phase 4, plan 29), so a projected balance sheet cannot
+/// statements, so a projected balance sheet cannot
 /// be grouped, banded or typed differently from the one on the Reports tab.
 /// Every field is a walk over the `account` directives.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,8 +26,7 @@ pub struct StatementShape {
     pub is_sections: BTreeMap<String, IsSectionKind>,
     /// Declared `isgroup:` per account.
     pub is_groups: BTreeMap<String, String>,
-    /// Each account's OWN `name:` tag (not inherited): outline row labels
-    /// (plan 50 D2).
+    /// Each account's OWN `name:` tag (not inherited): outline row labels.
     pub names: BTreeMap<String, String>,
 }
 

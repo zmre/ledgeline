@@ -1,4 +1,4 @@
-//! The app (plan 57 §4): one local HTTP server, headless (`--server`) or
+//! The app: one local HTTP server, headless (`--server`) or
 //! in-process behind the desktop window (`gui`), booted through
 //! `ledgeline-shell` as Ledgeline and the invoicer boot.
 //!
@@ -15,31 +15,31 @@
 //! server and watcher included.
 
 pub(crate) mod api;
-// MERGE SEAM (B): plan 58's authoring routes (journals, rename, builder, entries).
+// MERGE SEAM (authoring): the authoring routes (journals, rename, builder, entries).
 pub(crate) mod authoring;
-// `snapshots: auto` (plan 57 §5): writes after the watcher's bursts.
+// `snapshots: auto`: writes after the watcher's bursts.
 #[cfg(feature = "server")]
 pub(crate) mod auto_snapshots;
 pub(crate) mod blocks;
 #[cfg(feature = "gui")]
 pub(crate) mod desktop;
-// MERGE SEAM (editor): the block editor's routes (plan 57 phase 5).
+// MERGE SEAM (editor): the block editor's routes.
 pub(crate) mod editor;
 pub(crate) mod folder;
-// MERGE SEAM (E): the dashboard layout editor's routes (plan 58 E).
+// MERGE SEAM (layout): the dashboard layout editor's routes.
 #[cfg(feature = "gui")]
 mod gui;
 pub(crate) mod layout;
 pub(crate) mod mbr;
 pub(crate) mod native;
-// MERGE SEAM (A): Reporter's own MBR page templates (plan 58 U6).
+// MERGE SEAM (shell): Reporter's own MBR page templates.
 pub(crate) mod page_templates;
 #[cfg(feature = "gui")]
 pub(crate) mod pdf;
 pub(crate) mod prefs;
 // Reporter's own files: the cache folder, else a private temp folder.
 pub(crate) mod private_cache;
-// MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
+// MERGE SEAM (samples): Open sample…
 pub(crate) mod samples;
 // Decisions 2026-12-09: texts served to the editors, for saves after a snapshot write.
 #[cfg(feature = "server")]
@@ -85,7 +85,7 @@ pub(crate) static APP: AppIdentity = AppIdentity {
     spa_frame_src: Some("'self'"),
 };
 
-/// `--server`'s default port (plan 57 §4.3: 5180–5184; Ledgeline's e2e uses
+/// `--server`'s default port (5180–5184; Ledgeline's e2e uses
 /// 5099 and 4173, the invoicer's 5199).
 #[cfg(feature = "server")]
 pub(crate) const DEFAULT_SERVER_PORT: u16 = 5180;
@@ -146,7 +146,7 @@ struct Shared {
     native: Option<Arc<dyn Native>>,
     engines: Arc<Engines>,
     theme: ThemeName,
-    /// Reporter's MBR page templates, written at startup (plan 58 U6);
+    /// Reporter's MBR page templates, written at startup;
     /// `None` when they couldn't be, and MBR's own (with chrome) are used.
     page_templates: Option<std::path::PathBuf>,
     /// Whether MBR runs for a window (its GUI mode).
@@ -154,7 +154,7 @@ struct Shared {
     /// The watcher over the open folder (`server`).
     #[cfg(feature = "server")]
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
-    /// MERGE SEAM (assistant): the assistant's state (plan 57 §8).
+    /// MERGE SEAM (assistant): the assistant's state.
     #[cfg(feature = "ai")]
     assistant: Arc<crate::ai::Assistant>,
 }

@@ -1,4 +1,4 @@
-// The catalog and snippets editors end to end (invoicer PLAN 4c): edit the
+// The catalog and snippets editors end to end: edit the
 // catalog (an item added, a rate changed), see the new item offered in the
 // invoice editor, and an item written to the catalog on disk offered there
 // at once (live reload); then create a snippet, write its text, and see where
@@ -13,7 +13,7 @@
 // Customer X's `snippets:` names [[Net 30 ACH]], and 108 holds a copy of its
 // text. Each test puts back what it changed.
 //
-// Written in 4c and NOT run by the agent that wrote it (agents never run
+// NOT run by the agent that wrote it (agents never run
 // Playwright); the lead runs it.
 
 import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";

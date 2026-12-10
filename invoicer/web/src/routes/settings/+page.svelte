@@ -1,4 +1,4 @@
-<!-- Settings (SETTINGS-PLAN §4): two tabs, `?tab=books|appearance`.
+<!-- Settings: two tabs, `?tab=books|appearance`.
 
      These books: one form over the books' settings file and the payment-
      matching settings shared with Ledgeline. Save and Discard changes sit top
@@ -11,7 +11,7 @@
 
      Appearance: the theme and text size, shared with Ledgeline and applied at
      once (no Save), with "Use for these books only" where the books can keep
-     them; and Updates, the opt-in check for a newer release (plan 53), also
+     them; and Updates, the opt-in check for a newer release, also
      shared with Ledgeline, hidden where the engine can't check.
 
      Getting here: the sidebar's foot, `g ,` and ⌘/Ctrl+,. The tabs move with
@@ -126,7 +126,7 @@
 
     const question = $derived(editor.question);
 
-    // The iOS app's menu (plan 51): Save and Discard while the books' settings
+    // The iOS app's menu: Save and Discard while the books' settings
     // have unsaved changes, as the sticky bar shows them (Save once it can).
     registerNativeActions(() =>
         !showSave || editor.saving

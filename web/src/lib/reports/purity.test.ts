@@ -1,5 +1,5 @@
-// Enforces WP-06's purity rule: lib/reports/ (the engine, excluding the
-// WP-07 ui/ subtree) must import zero Svelte/DOM/runtime-environment modules —
+// Enforces the purity rule: lib/reports/ (the engine, excluding the
+// ui/ subtree) must import zero Svelte/DOM/runtime-environment modules —
 // it ports to Rust later. Engine sources may only use RELATIVE imports
 // (./sibling or ../domain/...); test files may additionally use vitest and
 // node builtins.
@@ -11,7 +11,7 @@ import {describe, expect, it} from "vitest";
 
 const REPORTS_DIR = fileURLToPath(new URL(".", import.meta.url));
 
-/** All .ts files under lib/reports/, excluding ui/ (WP-07's Svelte components live there). */
+/** All .ts files under lib/reports/, excluding ui/ (the Svelte components live there). */
 function sourceFiles(dir: string): string[] {
     return readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {
         if (entry.isDirectory()) return entry.name === "ui" ? [] : sourceFiles(join(dir, entry.name));

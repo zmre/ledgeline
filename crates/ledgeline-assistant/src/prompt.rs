@@ -1,4 +1,4 @@
-//! The system prompt (plan 49 §9): short, assembled per session from the
+//! The system prompt: short, assembled per session from the
 //! host's [`PromptText`]. It says where the assistant is, what it may do at
 //! this tier, and the rules. It never preloads the manuals (a local model's
 //! context can't hold them); the docs tools fetch what's needed.

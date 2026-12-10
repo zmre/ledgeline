@@ -55,8 +55,8 @@ export interface CategorySlice {
     /** How many holdings contribute any value to this slice. */
     holdings: number;
     /**
-     * Those holdings' symbols, sorted — what a click on the wedge selects
-     * (plan 47 D7): every holding with ANY share in it, at its whole value.
+     * Those holdings' symbols, sorted — what a click on the wedge selects:
+     * every holding with ANY share in it, at its whole value.
      */
     symbols: string[];
 }

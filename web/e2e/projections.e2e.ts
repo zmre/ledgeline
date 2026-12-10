@@ -11,7 +11,7 @@
 // into, and a spec that wrote one would leave the working tree dirty and stop
 // being idempotent the second time it ran.
 //
-// Phase 3 adds Save As, and the rule does not change: the write path is proved
+// Save As does not change the rule: the write path is proved
 // in `crates/ledgeline-core/tests/projection_files.rs` and
 // `crates/ledgeline-server/tests/projection_endpoints.rs`, AGAINST THE BYTES,
 // which is a far stronger check than clicking a button. What is asserted here
@@ -33,7 +33,7 @@
 // Note the one thing this spec cannot pin: the engine takes opening balances as
 // of ITS today, and `page.clock` only moves the browser's. So nothing here
 // asserts a projected figure — only that the tab is reachable, seeds, and
-// renders all six readings (plan 28), the statements with their divider.
+// renders all six readings, the statements with their divider.
 
 import {expect, test} from "@playwright/test";
 import {API_TOKEN} from "../playwright.config";
@@ -75,7 +75,7 @@ test("projections: seeds the scenario list from the journal, flagging what it es
     await expect(page.getByTestId("projection-seeded")).toContainText("nothing is saved until you Save as");
 
     // The card and the dialog both show the sign the file holds, and a typed
-    // minus is written as is (plan 31 amendment C3-29).
+    // minus is written as is.
     await expect(salary.getByTestId("entry-postings")).toContainText("−$");
     await salary.getByTestId("entry-edit").click();
     const dialog = page.getByTestId("entry-dialog");
@@ -171,7 +171,7 @@ test("projections: the runway and statements render, the runway in words and the
     await expect(page.getByTestId("projection-cash")).toBeVisible();
     // The question the tab exists for, answered above the picture of it.
     // sample.journal's seed builds cash: TOTAL cash never closes below zero,
-    // so there is no runway (plan 28 amendment 22 — this used to be a false
+    // so there is no runway (this used to be a false
     // "Cash turns negative in Jul 2026" off unvalued EUR seed lines).
     await expect(page.getByTestId("projection-runway")).toContainText("Cash never turns negative");
     await expect(page.getByTestId("projection-cash-chart")).toBeVisible();
@@ -343,7 +343,7 @@ test("projections: a bookmarked URL reopens the same tab and window", async ({pa
     await expect(page.getByLabel("Actual periods before the projection")).toHaveValue("1");
 });
 
-test("projections: a link to a reading plan 28 retired opens the runway instead", async ({page}) => {
+test("projections: a link to a retired reading opens the runway instead", async ({page}) => {
     await page.goto("/projections?tab=worth&interval=monthly&count=6&depth=2");
     await expect(page.getByRole("tab", {name: "Runway"})).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("projection-cash")).toBeVisible();
@@ -405,7 +405,7 @@ test("projections: the list is driven from the keyboard", async ({page}) => {
 });
 
 test("projections: a reload with a scenario file open shows its table, not a spinner", async ({page}) => {
-    // The remembered file (decision 10) is reopened on mount INSTEAD of
+    // The remembered file is reopened on mount INSTEAD of
     // seeding, and the table used to be gated on the seed alone — so with a
     // file open every reload span over the table forever, with no request
     // pending and nothing wrong in the engine. A read, never a write: this
@@ -442,7 +442,7 @@ test("projections: changing the window re-asks the engine and mirrors to the URL
 });
 
 // ---------------------------------------------------------------------------
-// Scenario files (plan 22, Phase 3) — READ-ONLY
+// Scenario files — READ-ONLY
 //
 // Nothing below writes. The picker is read, the dialog is opened and cancelled,
 // and the one assertion that matters — the path shown before the write — is
@@ -531,7 +531,7 @@ test("projections: every reading downloads as an xlsx workbook", async ({page}) 
 });
 
 // ---------------------------------------------------------------------------
-// The one test here that WRITES (plan 31 C3) — and only to a scratch COPY.
+// The one test here that WRITES — and only to a scratch COPY.
 //
 // Turning an entry off is a byte-level promise (it is commented out in place,
 // the rest of the file untouched) that only a real save and a real re-read can
@@ -583,7 +583,7 @@ test("projections: an entry turned off is saved commented out, and reloads turne
 });
 
 // ---------------------------------------------------------------------------
-// Compare vs actuals (plan 34) — READ-ONLY
+// Compare vs actuals — READ-ONLY
 //
 // The figures are the engine's (pinned by projection_endpoints.rs and the
 // hledger parity suite); this checks the box drives every reading, the URL,

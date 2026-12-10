@@ -1,4 +1,4 @@
-<!-- An automatic posting (`= QUERY` block), read as a sentence (plan 31 C3):
+<!-- An automatic posting (`= QUERY` block), read as a sentence:
 
          When INCOME revenue:sales is projected:
              EXPENSE  expenses:people-costs:sales-commission     3% of it

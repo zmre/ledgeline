@@ -1,4 +1,4 @@
-; plan 55 §3.2: a sale balanced at its basis, with the gain written out.
+; A sale balanced at its basis, with the gain written out.
 ; hledger 1.52 rejects it (it balances at the price); hledger 2 accepts it.
 account revenues:gain  ; type: G
 

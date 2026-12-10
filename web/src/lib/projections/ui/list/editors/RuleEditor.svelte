@@ -1,4 +1,4 @@
-<!-- The dialog's fields for a recurring rule — one `~` block (plan 31 C3).
+<!-- The dialog's fields for a recurring rule — one `~` block.
 
      Block-level: the period (an interval and From/To, or the expression as
      written when the simple controls cannot state it), the description, the
@@ -6,7 +6,7 @@
      Every line of the block carries these, so each setter writes them all.
 
      Per posting: the account, the amount SIGNED as the file writes it (a
-     minus moves money out of the account; plan 31 amendment C3-29 — what is
+     minus moves money out of the account — what is
      typed is what is saved, and an account change never flips it), growth,
      the asset switch, and for an asset its contribution (signed the same
      way), balance override and gains account, and its own comment. Postings reorder with

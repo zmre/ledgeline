@@ -1,5 +1,5 @@
 //! Posting-row CSV: one row per **posting**, grouped back into transactions
-//! (plan 39 Phase 4, import half).
+//! (the import half).
 //!
 //! A CSV can carry a transaction with more than two accounts only by giving each
 //! posting its own row and sharing a key between them. hledger cannot read that

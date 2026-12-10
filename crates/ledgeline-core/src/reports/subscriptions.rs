@@ -68,7 +68,7 @@ enum Override {
 }
 
 /// The postings a transaction's file actually holds. A posting an `=` rule
-/// generated (`hledger --auto`, plan 30) is not a charge anyone made: a 10%
+/// generated (`hledger --auto`) is not a charge anyone made: a 10%
 /// tax rule on every subscription must not turn into a recurring "tax"
 /// subscription of its own, nor its balancing leg into a funding account.
 fn written(txn: &Transaction) -> impl Iterator<Item = &Posting> {
@@ -270,7 +270,7 @@ fn expense_charge(
     declared: &BTreeMap<String, AccountType>,
 ) -> Result<Option<Charge>, ReportError> {
     // A posted recognition entry (prepaid insurance amortizing into
-    // `expenses:insurance` every month, say) is not a subscription (plan 45).
+    // `expenses:insurance` every month, say) is not a subscription.
     if crate::accrual::is_recognition_entry(txn) {
         return Ok(None);
     }

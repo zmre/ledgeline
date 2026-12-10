@@ -1,4 +1,4 @@
-// A page that no longer shows the report on disk (plan 58 D1). The widget
+// A page that no longer shows the report on disk. The widget
 // mounts one container per fence when the page loads; the server renders the
 // report as it is now. A block added, removed or a source edit that changed
 // the count means the page is out of date: it reloads, once for each text

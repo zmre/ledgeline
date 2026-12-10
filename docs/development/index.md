@@ -21,5 +21,3 @@ These pages are for people working on Ledgeline itself. If you only want to use 
 - [Performance baseline](perf-baseline.md) has the benchmark corpus, the recorded numbers, and how to compare after a change.
 - [PDF statement extraction](pdf-extraction.md) holds the research notes for a feature that hasn't been built.
 - [Nix binary cache playbook](nix-binary-cache-playbook.md) is a general guide to making a Nix binary cache useful to other people.
-
-Design plans for each feature live in [`plans/`](https://github.com/zmre/ledgeline/tree/main/plans) in the repository.

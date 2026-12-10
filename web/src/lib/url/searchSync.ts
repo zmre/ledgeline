@@ -1,4 +1,4 @@
-// Store ⇄ query-string mirroring (the WP-04 replaceState pattern), written once.
+// Store ⇄ query-string mirroring (the replaceState pattern), written once.
 //
 // The store is the source of truth; the URL is a debounced projection. The URL
 // is parsed INTO the store exactly once, at startup, by the caller — never in

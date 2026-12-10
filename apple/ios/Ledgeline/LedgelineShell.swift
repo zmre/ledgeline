@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-// Ledgeline's half of the shared shell (plans/51-invoicer-ios.md, V4): its
+// Ledgeline's half of the shared shell: its
 // engine (the UniFFI `LedgelineApp`, crates/ledgeline-ffi), its sample, and
 // its `ShellConfig`. Everything else is apple/ios/Shared.
 
@@ -75,7 +75,7 @@ final class LedgelineEngine: Engine {
 
     /// The Invoices page's "Open Ledgeline Invoicer": once iOS says the
     /// Invoicer is installed, hand Rust the link that opens these books in
-    /// it (the mirror of the Invoicer's Open in Ledgeline, V10). The page
+    /// it (the mirror of the Invoicer's Open in Ledgeline). The page
     /// follows the link; the web view opens it outside the app.
     private func offerInvoicer(booksID: UUID) {
         let link = AppLink.url(scheme: LedgelineShell.invoicerLinkScheme, booksID: booksID)
@@ -96,7 +96,7 @@ final class LedgelineEngine: Engine {
 }
 
 enum LedgelineShell {
-    /// The scheme other apps open Ledgeline with (V10):
+    /// The scheme other apps open Ledgeline with:
     /// `ledgeline-app://open?books=<id>`. Declared as a URL type in project.yml.
     static let appLinkScheme = "ledgeline-app"
 

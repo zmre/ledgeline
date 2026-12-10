@@ -48,7 +48,7 @@ export class EngineRefusalError extends Error {
 export {ConflictError, NotFoundError, ValidationError};
 
 /**
- * Bank sync (plan 43): the engine REFUSED, and said why in a structured
+ * Bank sync: the engine REFUSED, and said why in a structured
  * `WireProblem` (HTTP 422 `{problem}`), so the wizard can show the plan's
  * wording and its one action — "This token was already used…" with Open
  * SimpleFIN — rather than a bare status line.
@@ -100,7 +100,7 @@ export interface WirePostingAmount {
     quantity: WireDec;
     cost?: WireCost;
     /**
-     * The amount's lot (plan 55 WP6), every part optional (`{}` has none).
+     * The amount's lot, every part optional (`{}` has none).
      * Read only with the body's `lotsAsSent`: the engine keeps a lot the file
      * already writes exactly as written and writes any other in the least
      * syntax that holds it.
@@ -153,7 +153,7 @@ export interface AddTransactionBody {
     position?: InsertPosition;
     postings: WirePostingInput[];
     /**
-     * Every amount states its lot (plan 55 WP6): one without `lot` has none,
+     * Every amount states its lot: one without `lot` has none,
      * and a lot the user removed stays removed. Without it the engine ignores
      * the body's lots and puts back each lot the file writes.
      */
@@ -164,7 +164,7 @@ export interface AddTransactionBody {
 export type ReplaceTransactionBody = AddTransactionBody;
 
 // ---------------------------------------------------------------------------
-// Accrual recognition request bodies (plan 45). Amounts in a schedule line are
+// Accrual recognition request bodies. Amounts in a schedule line are
 // decimal TEXT (`"-12000.00"`), signed as the source posting writes them.
 // ---------------------------------------------------------------------------
 
@@ -272,7 +272,7 @@ export interface DeleteResult {
 }
 
 // ---------------------------------------------------------------------------
-// Transaction review (plan 32): `POST /api/transactions/batch`.
+// Transaction review: `POST /api/transactions/batch`.
 // ---------------------------------------------------------------------------
 
 /**
@@ -313,7 +313,7 @@ export type WireEditOp =
     /** Drop a written posting's balance assertion, keeping its amount or its elision. */
     | {op: "removePostingAssertion"; posting: number}
     /**
-     * One tag on a written posting's own comment (plan 35): set it to exactly
+     * One tag on a written posting's own comment: set it to exactly
      * one value, or (`value: null`) remove every occurrence. Nothing else in
      * the comment moves.
      */
@@ -337,10 +337,10 @@ export interface BatchTransactionsBody {
 }
 
 // ---------------------------------------------------------------------------
-// Transfer matching (plan 35): `/api/matches`.
+// Transfer matching: `/api/matches`.
 // ---------------------------------------------------------------------------
 
-/** `GET /api/matches` settings (D8). */
+/** `GET /api/matches` settings. */
 export interface MatchesQuery {
     today: string;
     /** Days two halves may be apart: 1–60, default 10. */
@@ -348,7 +348,7 @@ export interface MatchesQuery {
     /** Only postings this many days back are proposed: 0 (no limit)–36500, default 365. */
     lookback?: number;
     /**
-     * The import entry point (D9): only pairs with a half among the last
+     * The import entry point: only pairs with a half among the last
      * COUNT transactions of the journal file JOURNAL_ID, spelled
      * `JOURNAL_ID:COUNT` — an import commit's `${journalWritten}:${imported}`.
      */
@@ -375,7 +375,7 @@ export interface MatchPairBody {
 }
 
 /**
- * `POST /api/matches/link` for a group (plan 35 A3): 2–16 postings on one
+ * `POST /api/matches/link` for a group: 2–16 postings on one
  * clearing account, in different transactions, summing to exactly zero —
  * a suggested combination's `a` plus its `group`, or a hand-picked set.
  */
@@ -383,7 +383,7 @@ export interface MatchGroupBody {
     members: WireMatchHalf[];
 }
 
-/** `GET /api/matches/for/{index}` settings (A2). */
+/** `GET /api/matches/for/{index}` settings. */
 export interface TransactionMatchesQuery {
     today: string;
     /** Days either side for `nearby` and the combinations: 1–60, default 10. */
@@ -407,7 +407,7 @@ export interface LinkAllMatchesBody {
     pairs: MatchPairBody[];
 }
 
-/** The review queues' shared settings (D4/D19): the client's date, Recents' cap and the lookback window. */
+/** The review queues' shared settings: the client's date, Recents' cap and the lookback window. */
 export interface ReviewWindowQuery {
     today: string;
     limit?: number;
@@ -548,7 +548,7 @@ function encodeRulesId(id: string): string {
  * this is a courtesy, never the check.
  */
 export const MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
-/** The largest file the assistant takes as an attachment (the engine's own cap, plan 49 §8). */
+/** The largest file the assistant takes as an attachment (the engine's own cap). */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 /**
@@ -572,7 +572,7 @@ export interface ImportRunBody {
     balance: string | null;
     balanceAccount: string | null;
     /**
-     * Review edits to staged transactions (plan 32 D23), applied by the engine
+     * Review edits to staged transactions, applied by the engine
      * to the regenerated entries before they are shown or appended. Omitted
      * when there are none, so a body without review edits is byte-for-byte the
      * one an older client sent.
@@ -581,7 +581,7 @@ export interface ImportRunBody {
 }
 
 /**
- * One review edit to a STAGED CSV transaction (plan 32 D23): the 0-based
+ * One review edit to a STAGED CSV transaction: the 0-based
  * position in the dry run's `entries`, the fingerprint of the GENERATED text
  * it was made on, and the batch route's ops. A fingerprint the regenerated
  * transaction no longer has is a 409 naming the ordinal.
@@ -592,7 +592,7 @@ export interface WireStagedOverride {
     ops: WireEditOp[];
 }
 
-/** The QuickBooks twin of {@link WireStagedOverride}, keyed by Trans # (D30). */
+/** The QuickBooks twin of {@link WireStagedOverride}, keyed by Trans #. */
 export interface WireQbOverride {
     id: string;
     fingerprint: string;
@@ -603,13 +603,13 @@ export interface WireQbOverride {
 export interface ImportCommitBody extends ImportRunBody {
     writeAssertion: boolean;
     /**
-     * Edits to similar EXISTING journal transactions (D24), applied under the
+     * Edits to similar EXISTING journal transactions, applied under the
      * same lock and in the same write as the append. Omitted when none.
      */
     journalEdits?: WireBatchEdit[];
 }
 
-/** `POST /api/import/rule-preview` — the dry run's four handles plus the candidate rule (D25). */
+/** `POST /api/import/rule-preview` — the dry run's four handles plus the candidate rule. */
 export interface ImportRulePreviewBody {
     stageId: string;
     rulesId: string;
@@ -618,7 +618,7 @@ export interface ImportRulePreviewBody {
     rule: WireRuleSpec;
 }
 
-/** `POST /api/review/rule-preview` — a journal card's transaction, the rules file picked for it, and the candidate rule (D27). */
+/** `POST /api/review/rule-preview` — a journal card's transaction, the rules file picked for it, and the candidate rule. */
 export interface ReviewRulePreviewBody {
     index: number;
     rulesId: string;
@@ -669,7 +669,7 @@ export interface SaveAliasesBody {
     edits: SaveAliasEdit[];
 }
 
-// The account editor's save types live with the shared editor (plan 57 R5).
+// The account editor's save types live with the shared editor.
 export type {SaveAccountEdit, SaveAccountsBody, SaveAccountTag, SaveManyBody, RenameRequest} from "#ui/accounts/types.js";
 
 /**
@@ -712,7 +712,7 @@ export interface PrefsBody {
 }
 
 /**
- * `POST /api/import/qb-journal/commit` (WP-17 Phase C) — just a stage handle.
+ * `POST /api/import/qb-journal/commit` — just a stage handle.
  *
  * No `journalId`, unlike the CSV commit: this pipeline writes through
  * `JournalEditor::add_transaction` with `InsertPosition::DateOrdered`, which
@@ -724,9 +724,9 @@ export interface QbJournalCommitBody {
     stageId: string;
     /** Replace transactions the journal already holds differently with the export's version. Omitted means off. */
     updateChanged?: boolean;
-    /** Review edits to staged QuickBooks transactions, by Trans # (D30). Omitted when none. */
+    /** Review edits to staged QuickBooks transactions, by Trans #. Omitted when none. */
     overrides?: WireQbOverride[];
-    /** Edits to similar existing journal transactions (D24), in the same write. Omitted when none. */
+    /** Edits to similar existing journal transactions, in the same write. Omitted when none. */
     journalEdits?: WireBatchEdit[];
 }
 
@@ -818,7 +818,7 @@ function seriesParams(query: HoldingsSeriesQuery): Record<string, QueryValue> {
 /**
  * The benchmark route's name for the holdings filter. NOT `symbols`: that key
  * already names the BENCHMARKS on this route (`symbols=SPY,QQQ`), and the
- * engine reads both off one query string. Plan 47's wire contract writes
+ * engine reads both off one query string. The wire contract writes
  * `symbols=` for all three stock routes; on this one it cannot mean both.
  */
 export const BENCHMARK_HOLDINGS_PARAM = "holdings";
@@ -832,7 +832,7 @@ export interface JournalQueryFilter {
 }
 
 /**
- * A pinned running balance (plan 36) as `/api/journal/rows` takes it:
+ * A pinned running balance as `/api/journal/rows` takes it:
  * `balance=<account>`, plus `balanceCommodity=` when one was chosen (absent: the
  * engine's default, the commodity with most postings in the subtree).
  */
@@ -842,7 +842,7 @@ export interface RunningPinQuery {
 }
 
 /**
- * Plan 45 D8: how the journal shows posted recognition entries, and which
+ * How the journal shows posted recognition entries, and which
  * months' groups are expanded. The engine ignores both while the accrual
  * helpers are off, and groups nothing under a pinned running balance.
  */
@@ -876,7 +876,7 @@ export interface BalanceSheetQuery {
     depth?: number;
 }
 /**
- * The grouped balance sheet's query (plans/12). `value`/`valueIn` are optional
+ * The grouped balance sheet's query. `value`/`valueIn` are optional
  * because the engine's defaults — market, valued in `prices.base_commodity()` —
  * are exactly what the screen wants, and there is no control for either; sending
  * them anyway would pin the SPA to a base commodity it had to guess.
@@ -909,7 +909,7 @@ export interface IncomeStatementQuery {
     depth?: number;
 }
 /**
- * The grouped income statement's query (plans/13). Note what is NOT here:
+ * The grouped income statement's query. Note what is NOT here:
  * `depth`. This report has no depth control and the endpoint takes no such
  * param — groups are the reading, and the accounts inside one are a drill-down.
  *
@@ -931,9 +931,9 @@ export interface GroupedIncomeStatementQuery {
      * comparison — so it must travel with `compare: "none"`.
      */
     interval?: string;
-    /** Clip each group's outline rows to this many account segments (plan 50 D8). Absent = unlimited. */
+    /** Clip each group's outline rows to this many account segments. Absent = unlimited. */
     depth?: number;
-    /** Add the Budget column (plan 50 D12): every row and total gains a `budget` figure. */
+    /** Add the Budget column: every row and total gains a `budget` figure. */
     budget?: boolean;
 }
 /**
@@ -995,7 +995,7 @@ export interface BudgetGapsQuery {
     depth?: number;
 }
 
-// --- Projections (plans/22) ------------------------------------------------
+// --- Projections ------------------------------------------------
 //
 // The scenario travels in a request BODY rather than a query string, which is
 // the whole point of `POST /api/projections/run`: live editing has to project
@@ -1055,8 +1055,8 @@ export interface WireScenarioLineIn {
      */
     amount: WireAmountIn;
     // The server also takes an optional `entry`, a magnitude it signs by the
-    // account's type (plan 26 B6). The SPA never sends it: an amount is typed
-    // and sent signed as the file writes it (plan 31 amendment C3-29).
+    // account's type. The SPA never sends it: an amount is typed
+    // and sent signed as the file writes it.
     period: WirePeriodIn;
     growth: WireGrowthIn | null;
     /**
@@ -1066,13 +1066,13 @@ export interface WireScenarioLineIn {
      */
     opening: WireAmountIn | null;
     note: string;
-    /** The account the line balances against (plan 28); `null` lets the engine pick its default. */
+    /** The account the line balances against; `null` lets the engine pick its default. */
     counter: string | null;
     /** Asset rows only: the gains account; `null` is `equity:unrealized gains`. */
     gains: string | null;
     /** `journal` | `unbudgeted`. An unrecognized value is a 400, not a silent fallback. */
     source: string;
-    /** The posting's own comment (plan 31 C6), as it was served; `""` for none. */
+    /** The posting's own comment, as it was served; `""` for none. */
     comment: string;
     /** The rule's header comment; the engine writes the first line's. */
     ruleComment: string;
@@ -1081,7 +1081,7 @@ export interface WireScenarioLineIn {
 export interface WireEventPostingIn {
     account: string;
     amount: WireAmountIn;
-    /** The posting's own comment (plan 31 C6); `""` for none. */
+    /** The posting's own comment; `""` for none. */
     comment: string;
 }
 
@@ -1090,14 +1090,14 @@ export interface WireScenarioEventIn {
     date: string;
     description: string;
     postings: WireEventPostingIn[];
-    /** The account the event balances against (plan 28), or `null`. */
+    /** The account the event balances against, or `null`. */
     counter: string | null;
-    /** The block's header comment (plan 31 C6); `""` for none. */
+    /** The block's header comment; `""` for none. */
     comment: string;
 }
 
 /**
- * One layout item on the way out (plan 31 C8): `LayoutItem` handed back, with
+ * One layout item on the way out: `LayoutItem` handed back, with
  * an EDITED attached comment as `attachedText` (display text, no `; `) in place
  * of `attached`. At most one of the two. `raw` may be echoed; it is dropped.
  */
@@ -1139,9 +1139,9 @@ export interface WireScenarioIn {
     /** The scenario file's own account types, handed back as the engine served them. Optional for older bodies. */
     accountTypes?: Record<string, string>;
     /**
-     * The file's pieces in order (plan 31 C8). ABSENT means "derive it", which
+     * The file's pieces in order. ABSENT means "derive it", which
      * keeps every comment, disabled entry and piece of file text where it is in
-     * the file — what every save sends until the list editor (plan 31 C3).
+     * the file — what every save sends until the list editor.
      * Present, it must name every line group, one-off, `=` rule and comment
      * exactly once (a 400 otherwise). A render sends at most one item.
      */
@@ -1153,7 +1153,7 @@ export interface WireScenarioIn {
 }
 
 /**
- * The whole `POST /api/projections/render` body (plan 31 C15).
+ * The whole `POST /api/projections/render` body.
  *
  * `scenario` holds the entry `key` names and at most one layout item, its own;
  * with none, the entry renders enabled and with no attached comment. It may
@@ -1170,7 +1170,7 @@ export interface RenderProjectionBody {
 /** The whole `POST /api/projections/run` body. */
 export interface RunProjectionBody {
     scenario: WireScenarioIn;
-    /** The caller's today; the projection starts at the first incomplete period (plan 28 Decision 5). */
+    /** The caller's today; the projection starts at the first incomplete period. */
     asOf?: string;
     interval?: string;
     count?: number;
@@ -1182,7 +1182,7 @@ export interface RunProjectionBody {
     accounts?: {empty: boolean};
     /** Ask for the generated transactions (`journal` is null in the answer otherwise). */
     journal?: boolean;
-    /** Compare vs actuals (plan 34; `compare` is null in the answer otherwise). Sent only when true, so an older engine still answers an unticked page. */
+    /** Compare vs actuals (`compare` is null in the answer otherwise). Sent only when true, so an older engine still answers an unticked page. */
     compare?: true;
 }
 
@@ -1219,7 +1219,7 @@ export interface InsightsQuery {
     /** Comma-separated account prefixes excluded from cost of living; absent = server default. */
     exclude?: string;
 }
-/** `GET /api/saas` (plans/37): the startup metrics for an Insights span. */
+/** `GET /api/saas`: the startup metrics for an Insights span. */
 export interface SaasQuery {
     /** Inclusive comparison-span start (YYYY-MM-DD), as `/api/insights`. */
     start?: string;
@@ -1256,15 +1256,15 @@ export interface HoldingsQuery {
      */
     gainSince?: string;
     /**
-     * The holdings filter (plan 47 D6), comma-separated: commodity symbols on
+     * The holdings filter, comma-separated: commodity symbols on
      * the stock routes (wire `symbols=`), account names on the Other routes
      * (wire `rows=`). Empty/absent = every row. The table's request never
      * sends it; the stat tiles' and the chart's do.
      */
     holdings?: string;
     /**
-     * Value today's point with the engine's cached intraday quotes (plan 47
-     * D10, wire `live=1`). The engine ignores it unless asOf is today, and
+     * Value today's point with the engine's cached intraday quotes
+     * (wire `live=1`). The engine ignores it unless asOf is today, and
      * never reaches the network for it — `refreshIntraday` is what fetches.
      */
     live?: boolean;
@@ -1279,11 +1279,11 @@ export interface HoldingsSeriesQuery extends HoldingsQuery {
      * with `count`.
      */
     since?: string;
-    /** The y-axis anchor horizon (plan 47 D1): the response then carries `anchor: {min, max}`. */
+    /** The y-axis anchor horizon: the response then carries `anchor: {min, max}`. */
     anchor?: "1yr" | "5yr" | "all";
 }
 /**
- * The Other-holdings query (plans/14): the stock query's params, verbatim, plus
+ * The Other-holdings query: the stock query's params, verbatim, plus
  * `valueIn`.
  *
  * Same scope, same `mode`, same `gainSince` window — deliberately, because the
@@ -1409,7 +1409,7 @@ export class LedgelineApi {
      * One window of the filtered journal (decode with `decodeRowsPage`): rows in
      * display order (`desc`, newest first) or its exact reverse (`asc`), each
      * with its check findings as of `today`. `total` is the whole filtered count.
-     * A linked transfer pair is ONE row (plan 35 D11) unless `collapse` is
+     * A linked transfer pair is ONE row unless `collapse` is
      * false, which serves every transaction as its own row (an export).
      */
     journalRows(
@@ -1436,7 +1436,7 @@ export class LedgelineApi {
 
     /**
      * Every row's height for the filtered view before any row loads (decode
-     * with `decodeJournalLayout`, plan 52 D9): the same rows in the same order
+     * with `decodeJournalLayout`): the same rows in the same order
      * as `journalRows` with the same filter, pin and recognition mode. Only
      * whether an account is pinned matters (a pin turns recognition grouping
      * off), so the pinned commodity is not sent.
@@ -1489,7 +1489,7 @@ export class LedgelineApi {
     /**
      * The filtered view's footer total, big numbers and chart selectors (decode
      * with `decodeJournalSummary`), plus the review queues' sizes for the
-     * toolbar badges (D18) — as of `review.today` when given, which the counts
+     * toolbar badges — as of `review.today` when given, which the counts
      * depend on (they ignore the filter).
      */
     journalSummary(filter: JournalQueryFilter, review?: ReviewWindowQuery, recognition: RecognitionRowsQuery | null = null): Promise<unknown> {
@@ -1636,7 +1636,7 @@ export class LedgelineApi {
     }
 
     /**
-     * One entry's exact text, as a save would write it (plan 31 C15; decode
+     * One entry's exact text, as a save would write it (decode
      * with `decodeRenderedEntry`): the editor's "Writes:" preview.
      *
      * A POST that reads and writes no file, mapped like `runProjection` — its
@@ -1687,7 +1687,7 @@ export class LedgelineApi {
 
     /**
      * Make `id` the scenario file the Projections tab opens, or (`null`) none
-     * (plan 33 D10; decode with `decodeDefaultChange`).
+     * (decode with `decodeDefaultChange`).
      *
      * Only call it when the listing said `defaultSupported`: an older engine
      * has no such route and would read `default` as a file id.
@@ -1720,7 +1720,7 @@ export class LedgelineApi {
     }
 
     /**
-     * `GET /api/holdings/lots` (plan 55): each lot held on `asOf` in the
+     * `GET /api/holdings/lots`: each lot held on `asOf` in the
      * scope, with its cost, value and gains, and the gains realised per
      * account. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
      */
@@ -1728,7 +1728,7 @@ export class LedgelineApi {
         return this.getJson(`/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode})}`);
     }
 
-    /** `GET /api/lots/status` (plan 55 WP6): does the book use lots, what is tracked, and how the configured hledger reads them. */
+    /** `GET /api/lots/status`: does the book use lots, what is tracked, and how the configured hledger reads them. */
     lotsStatus(): Promise<unknown> {
         return this.getJson("/api/lots/status");
     }
@@ -1835,14 +1835,14 @@ export class LedgelineApi {
 
     /**
      * The main journal's `=` auto-posting rules and whether `--auto` is in
-     * force (plan 30 Phase 5) → decode with `decodeAutoRules`.
+     * force → decode with `decodeAutoRules`.
      */
     listAutoRules(): Promise<unknown> {
         return this.getJson("/api/auto-rules");
     }
 
     /**
-     * One change to one journal file's `=` rules (plan 30 amendment 22). → 200,
+     * One change to one journal file's `=` rules. → 200,
      * the listing as it now is (decode with `decodeAutoRules`); 409 when the
      * file or the rule moved underneath the editor; 400 for a rule that cannot
      * be written, with the server's sentence.
@@ -1930,7 +1930,7 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/accounts/file", 200, {});
     }
 
-    // --- File → New (plan 39 wizard) ----------------------------------------
+    // --- File → New (wizard) ------------------------------------------------
 
     /** Whether this engine can create a ledger (the desktop app), and whether one is open (decode with `decodeNewLedgerStatus`). */
     newLedgerStatus(): Promise<unknown> {
@@ -2020,7 +2020,7 @@ export class LedgelineApi {
     }
 
     /**
-     * Refresh the engine's in-memory intraday quotes (plan 47 D10/D11) for
+     * Refresh the engine's in-memory intraday quotes for
      * every held stock symbol, or just `symbols`. → 200 (decode with
      * `decodeIntradayResponse`). The engine skips a symbol quoted in the last
      * 15 minutes and stops the round on a rate limit; nothing is written to any
@@ -2082,7 +2082,7 @@ export class LedgelineApi {
     }
 
     /**
-     * Apply every edit as ONE (plan 32 D14): one lock, one re-parse, one save.
+     * Apply every edit as ONE: one lock, one re-parse, one save.
      * → 200 `{generation, edited}` (decode with `decodeBatchResult`). A stale
      * fingerprint is a 409 (`ConflictError`) naming the transaction; an op the
      * engine cannot take is a 400 (`ValidationError`) starting
@@ -2093,7 +2093,7 @@ export class LedgelineApi {
     }
 
     /**
-     * The proposed transfer pairs (plan 35; decode with `decodeMatches`),
+     * The proposed transfer pairs (decode with `decodeMatches`),
      * earliest first, each half a review row with its fingerprint and
      * clearing-posting position, plus whether any clearing account is declared.
      */
@@ -2102,7 +2102,7 @@ export class LedgelineApi {
     }
 
     /**
-     * The matcher for one transaction (plan 35 A2; decode with
+     * The matcher for one transaction (decode with
      * `decodeTransactionMatches`): per unlinked clearing posting, its exact
      * partners at any gap, the suggested combinations it is in and the
      * opposite postings within ± the window, plus the links it already has.
@@ -2113,7 +2113,7 @@ export class LedgelineApi {
     }
 
     /**
-     * Link a pair (D1) or a group (A3): a fresh `match` id on every clearing
+     * Link a pair or a group: a fresh `match` id on every clearing
      * posting, every rejection any carries cleaned up, and any description
      * edits — one write. → 200 (decode with `decodeMatchWrite`); 409 for a
      * stale fingerprint; 400 when the postings are not a legal link.
@@ -2122,28 +2122,28 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/matches/link", 200, body);
     }
 
-    /** "Not a match" (D12): a shared fresh `nomatch` id on both halves, plus any description edits. As `linkMatch`. */
+    /** "Not a match": a shared fresh `nomatch` id on both halves, plus any description edits. As `linkMatch`. */
     rejectMatch(body: MatchPairBody): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/matches/reject", 200, body);
     }
 
-    /** Unlink (D5): remove `match:ID` from every posting carrying it. As `linkMatch`. */
+    /** Unlink: remove `match:ID` from every posting carrying it. As `linkMatch`. */
     unlinkMatch(body: UnlinkMatchBody): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/matches/unlink", 200, body);
     }
 
-    /** "Forget rejection" (D12): remove `nomatch:VALUE` from every posting carrying it. As `linkMatch`. */
+    /** "Forget rejection": remove `nomatch:VALUE` from every posting carrying it. As `linkMatch`. */
     forgetRejection(body: ForgetRejectionBody): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/matches/forget", 200, body);
     }
 
-    /** "Ignore this side" (D1): `match:ignore` on one posting. As `linkMatch`. */
+    /** "Ignore this side": `match:ignore` on one posting. As `linkMatch`. */
     ignoreMatchHalf(half: WireMatchHalf): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/matches/ignore", 200, {half});
     }
 
     /**
-     * "Link all clear matches" (D9): every pair checked first (a stale or
+     * "Link all clear matches": every pair checked first (a stale or
      * illegal one refuses the lot before anything is written), then written
      * in batch-sized saves. → 200 (decode with `decodeLinkAll`).
      */
@@ -2152,7 +2152,7 @@ export class LedgelineApi {
     }
 
     // -----------------------------------------------------------------------
-    // Accrual recognition (plan 45, Phase 2's routes). Decode with
+    // Accrual recognition's routes. Decode with
     // `#lib/accrual/decode`. Every GET answers `{enabled: false}` when the
     // helpers are off for the ledger; every write then answers 409.
     // -----------------------------------------------------------------------
@@ -2168,7 +2168,7 @@ export class LedgelineApi {
         return this.getJson(`/api/accrual${queryString(query)}`);
     }
 
-    /** `GET /api/recognition/due`: the catch-up table (D6). */
+    /** `GET /api/recognition/due`: the catch-up table. */
     recognitionDue(today: string): Promise<unknown> {
         return this.getJson(`/api/recognition/due${queryString({today})}`);
     }
@@ -2256,8 +2256,8 @@ export class LedgelineApi {
     }
 
     /**
-     * One transaction as a queue item, whether or not a queue holds it (plan
-     * 32 D31; decode with `decodeReviewItem`): its row, fingerprint,
+     * One transaction as a queue item, whether or not a queue holds it
+     * (decode with `decodeReviewItem`): its row, fingerprint,
      * similarity key and suggestions, for the card's single-transaction mode.
      */
     reviewItem(index: number, today: string): Promise<unknown> {
@@ -2265,7 +2265,7 @@ export class LedgelineApi {
     }
 
     /**
-     * A queue item's suggestions for a DESCRIPTION alone (plan 32 D36; decode
+     * A queue item's suggestions for a DESCRIPTION alone (decode
      * with `decodeDescriptionSuggestions`): the add form's "payee picked →
      * category". A suggestion a recurring charge backs carries `recurring`,
      * its usual amount and funding account.
@@ -2276,7 +2276,7 @@ export class LedgelineApi {
 
     /**
      * The rules files that could have produced journal transaction `index`
-     * (plan 32 D27; decode with `decodeRulesFor`), best first. `no-store`: a
+     * (decode with `decodeRulesFor`), best first. `no-store`: a
      * rules file can change without the journal changing.
      */
     reviewRulesFor(index: number): Promise<unknown> {
@@ -2284,7 +2284,7 @@ export class LedgelineApi {
     }
 
     /**
-     * The live check for a rule built on a journal card (D27; decode with
+     * The live check for a rule built on a journal card (decode with
      * `decodeJournalRulePreview`): against the rules file's newest statement,
      * or the journal when there is none. `ok:false` is a 200 with hledger's
      * stderr. Writes nothing. Pass an AbortSignal in the constructor's options
@@ -2357,7 +2357,7 @@ export class LedgelineApi {
     }
 
     /**
-     * How a candidate rule would change THIS import (D25's live check; decode
+     * How a candidate rule would change THIS import (the live check; decode
      * with `decodeRulePreview`). `ok:false` is a 200 with hledger's stderr. Pass
      * an AbortSignal in the constructor's options to cancel a superseded one.
      */
@@ -2389,7 +2389,7 @@ export class LedgelineApi {
 
     /**
      * A staged QuickBooks Journal export's parsed groups and which accounts are
-     * still unmapped (WP-17 Phase C; decode with `decodeQbPreview`).
+     * still unmapped (decode with `decodeQbPreview`).
      *
      * Read-only and idempotent — call it again after adding an alias through
      * `saveAliases` to see `unmappedAccounts` shrink. `stageId` never contains a
@@ -2477,7 +2477,7 @@ export class LedgelineApi {
     }
 
     // -----------------------------------------------------------------------
-    // Bank sync (plan 43, contract "Routes"). Decode with `#lib/sync/decode`.
+    // Bank sync. Decode with `#lib/sync/decode`.
     // Every write may answer 422 `{problem}` → `SyncProblemError`.
     // -----------------------------------------------------------------------
 
@@ -2569,7 +2569,7 @@ export class LedgelineApi {
     }
 
     // -----------------------------------------------------------------------
-    // Assistant (plan 49). Decode with `#ui/assistant/decode`. Errors are the
+    // Assistant. Decode with `#ui/assistant/decode`. Errors are the
     // engine's plain-text sentences: 400 → `ValidationError` (names the bad
     // field), 404 → `NotFoundError`, 409 → `ConflictError`, 503 (the model
     // server isn't answering) → `ApiUnreachableError`.
@@ -2633,7 +2633,7 @@ export class LedgelineApi {
     }
 
     /**
-     * Add a file to a conversation (plan 49 §8): its raw bytes, its name in
+     * Add a file to a conversation: its raw bytes, its name in
      * the query. The engine extracts it locally and answers with exactly what
      * the model would read. An unreadable or unsupported file is a
      * `ValidationError` carrying the engine's sentence.
@@ -2666,7 +2666,7 @@ export class LedgelineApi {
         );
     }
 
-    /** One page of a session's dataset (plan 49 WP5): → `WireDataset`. A dataset the session no longer keeps is `NotFoundError`. */
+    /** One page of a session's dataset: → `WireDataset`. A dataset the session no longer keeps is `NotFoundError`. */
     aiDataset(sessionId: string, datasetId: string, offset: number, limit: number): Promise<unknown> {
         return this.getJson(
             `/api/ai/sessions/${encodeURIComponent(sessionId)}/datasets/${encodeURIComponent(datasetId)}${queryString({offset, limit})}`,
@@ -2674,7 +2674,7 @@ export class LedgelineApi {
         );
     }
 
-    /** A staged proposal (plan 49 WP6): → `WireProposal`. */
+    /** A staged proposal: → `WireProposal`. */
     aiProposal(sessionId: string, proposalId: string): Promise<unknown> {
         return this.getJson(
             `/api/ai/sessions/${encodeURIComponent(sessionId)}/proposals/${encodeURIComponent(proposalId)}`,
@@ -2712,7 +2712,7 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", `/api/ai/changesets/${encodeURIComponent(changesetId)}/undo`, 200);
     }
 
-    /** Saved reports (plan 49 §6.3), the open books' first: → `{recipes, max}`. */
+    /** Saved reports, the open books' first: → `{recipes, max}`. */
     aiRecipes(): Promise<unknown> {
         return this.getJson("/api/ai/recipes");
     }

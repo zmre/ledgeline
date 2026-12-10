@@ -1,4 +1,4 @@
-//! hledger's `-O json` reports as typed values (plan 57 R1, spike S3).
+//! hledger's `-O json` reports as typed values (spike S3).
 //!
 //! One decoder for both apps: Ledgeline's assistant turns these into datasets,
 //! Reporter into report tables. Each type deserializes straight from hledger's

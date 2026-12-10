@@ -1,4 +1,4 @@
-<!-- Sending an invoice (invoicer PLAN 3c, ARCHITECTURE §5.3, §3.4): its PDF,
+<!-- Sending an invoice (ARCHITECTURE §5.3, §3.4): its PDF,
      the "Mark as sent?" prompt a draft's export asks, the warning when a sent
      invoice changed since its PDF was kept, the PDFs kept so far, Share… and
      Copy file, and for a customer with a vendor portal its instructions, Open
@@ -11,10 +11,10 @@
      invoice: actions and prompts on the left, the portal and the PDFs on the
      right.
 
-     Keyboard (PLAN 5k): Shift+P exports the PDF, as the button does; a
+     Keyboard: Shift+P exports the PDF, as the button does; a
      prompt it raises takes focus, on its first choice.
 
-     `start` = "share" (the invoice list card's Share…, plan 51 phase 4):
+     `start` = "share" (the invoice list card's Share…):
      once, Share… the current PDF as the app's menu does, or with none (or no
      share sheet) Export PDF as Shift+P does, so the Share… button follows. -->
 <script lang="ts">
@@ -74,7 +74,7 @@
     /** The prompt on screen, if any. */
     let asking = $state<"mark-sent" | "changed" | null>(null);
     let via = $state("");
-    // The app's back button answers a prompt with Cancel (plan 51).
+    // The app's back button answers a prompt with Cancel.
     registerNativeOverlay(
         () => asking !== null,
         () => (asking = null)
@@ -152,7 +152,7 @@
         ].filter((f): f is {label: string; value: string} => f.value !== null && f.value !== "")
     );
 
-    // The iOS app's menu (plan 51): Export PDF as Shift+P does it (a prompt it
+    // The iOS app's menu: Export PDF as Shift+P does it (a prompt it
     // raises takes focus, so it scrolls into view), and Share… for the current
     // PDF. From the menu there is no button to anchor the share sheet's
     // popover to on an iPad, so it points at the top right: the menu itself.

@@ -2,7 +2,7 @@
 // GET /api/holdings/benchmarks/catalog and GET /api/holdings/benchmarks. Pure TS.
 //
 // The catalog itself lives ONLY in the engine (`BENCHMARKS` in
-// crates/ledgeline-server/src/benchmarks_api.rs, plan 26 B1). Its ORDER is the
+// crates/ledgeline-server/src/benchmarks_api.rs). Its ORDER is the
 // colour contract: benchmark k always draws in palette slot k, which each line
 // carries as `slot`, so ticking or unticking one box never repaints another
 // line. The portfolio they are compared with takes no slot at all — it is drawn
@@ -30,7 +30,7 @@ export interface BenchmarkLine {
     slot: number;
     /**
      * `value` is the same money moved into the benchmark on the same dates (no
-     * longer drawn, plan 47 A1d); `returnPct` is the benchmark's cumulative
+     * longer drawn); `returnPct` is the benchmark's cumulative
      * total return since the first point (dividends reinvested) as a fraction,
      * null where it has no price. The Performance chart draws `returnPct`.
      */

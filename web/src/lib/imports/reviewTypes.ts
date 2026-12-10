@@ -1,10 +1,10 @@
-// Domain types for reviewing an import before it is written (plan 32 Phase 4,
-// D23–D26, D30), decoded from `/api/import/dry-run`, `/api/import/rule-preview`
+// Domain types for reviewing an import before it is written,
+// decoded from `/api/import/dry-run`, `/api/import/rule-preview`
 // and the QuickBooks preview by `api/importReviewDecode.ts`.
 //
 // A STAGED transaction is one the import would write but has not: it has no
 // journal index, so it is addressed by where it sits in the import — its
-// ordinal in the dry run's `entries` (CSV), or its QuickBooks Trans # (D30).
+// ordinal in the dry run's `entries` (CSV), or its QuickBooks Trans #.
 // Everything else about it is the review queue item the journal overlay
 // already renders, so the overlay runs over staged cards unchanged.
 //
@@ -26,8 +26,8 @@ export type QbClassification = "new" | "unchanged" | "changed";
  * The ROW (description, postings, tags, `unknown`, `reviewed`) is the
  * transaction as it currently reads — overrides included. `fingerprint` and
  * `key` belong to the GENERATED text, before any override: the fingerprint is
- * what an override is checked against, and the key is the original payee's
- * (D11), so similar transactions are found by what the bank sent.
+ * what an override is checked against, and the key is the original payee's,
+ * so similar transactions are found by what the bank sent.
  *
  * `txn.index` is `ordinal + 1` for a CSV import and the export position + 1
  * for QuickBooks: unique within the import, never a journal index.
@@ -41,7 +41,7 @@ export interface StagedTxn extends QueueItem {
 }
 
 /**
- * The raw CSV record behind each staged transaction (D25), for building a
+ * The raw CSV record behind each staged transaction, for building a
  * rule's matcher from the field that produced the description.
  *
  * `rows[i]` is `txns[i]`'s record when `aligned`. When hledger's transactions
@@ -64,7 +64,7 @@ export interface RuleMatcher {
     readonly pattern: string;
 }
 
-/** A candidate `if` block for the live check (D25). */
+/** A candidate `if` block for the live check. */
 export interface RuleSpec {
     readonly matchers: readonly RuleMatcher[];
     readonly assignments: readonly {readonly field: string; readonly value: string}[];
@@ -79,7 +79,7 @@ export interface RuleChange {
 
 /**
  * `POST /api/import/rule-preview` → 200 ok: "Matches 7 of 112 rows (3 already
- * categorised)". Also the Journal view's live check (D27) when it ran against
+ * categorised)". Also the Journal view's live check when it ran against
  * the rules file's newest statement (`basis: "csv"`).
  */
 export interface RulePreviewOk {
@@ -134,8 +134,8 @@ export type ImportRulePreview = RulePreviewOk | RulePreviewFailed;
  *
  * `ops` are cumulative (every save on the card merged, `mergeOps`) and apply to
  * the GENERATED text `fingerprint` names. `original` is the generated item it
- * was made on, which is what replay compares a regenerated transaction against
- * (D25). `flagged` means a replay found the generated text changed underneath
+ * was made on, which is what replay compares a regenerated transaction against.
+ * `flagged` means a replay found the generated text changed underneath
  * in a way the edit did not account for.
  */
 export interface StagedOverride {
@@ -158,7 +158,7 @@ export interface ReplayReport {
     readonly flagged: readonly StagedOverride[];
 }
 
-/** What one review save hands the import (the review store's staged sink, D24). */
+/** What one review save hands the import (the review store's staged sink). */
 export interface StagedSave {
     /** The card first, then any staged siblings the change was applied to. */
     readonly overrides: readonly {readonly item: StagedTxn; readonly ops: readonly WireEditOp[]}[];
@@ -167,7 +167,7 @@ export interface StagedSave {
 }
 
 /**
- * Where a staged review run's saves go instead of the network (D23): the
+ * Where a staged review run's saves go instead of the network: the
  * import store holding the overrides. Synchronous — nothing is written until
  * the import is.
  */
@@ -179,7 +179,7 @@ export interface StagedSink {
  * How the rule builder starts a new rule's MATCH: the fields it may scope to,
  * the one it starts on, and the pattern for a card. An import builds the
  * pattern from the raw CSV cell (`importPrefill`); a journal card from its own
- * description (`descriptionPrefill`, D27), since it has no CSV record.
+ * description (`descriptionPrefill`), since it has no CSV record.
  */
 export interface RulePrefill {
     /** The rules file's `fields` names, once each: the select's options besides "whole record". */
@@ -191,11 +191,11 @@ export interface RulePrefill {
 }
 
 /**
- * What the review overlay's rule builder (D25) needs: how to start the rule,
+ * What the review overlay's rule builder needs: how to start the rule,
  * the live check, and the rules-file write — always for ONE rules file. An
  * import has one (`importStore.ruleSource()`); a QuickBooks run has none, so
- * "Remember as a rule" is not offered there (D30). A journal card picks one
- * from its `RuleChoice` (D27).
+ * "Remember as a rule" is not offered there. A journal card picks one
+ * from its `RuleChoice`.
  */
 export interface RuleSource {
     readonly prefill: RulePrefill;
@@ -204,7 +204,7 @@ export interface RuleSource {
     /** The rules file a saved rule is appended to, as the import names it. */
     readonly rulesLabel: string;
     /**
-     * A journal card's (D27): the account the rules file books to, for the
+     * A journal card's: the account the rules file books to, for the
      * live check's "of M transactions from <account>" when there is no
      * statement to test against. Absent for an import.
      */
@@ -224,7 +224,7 @@ export interface RuleSource {
     refresh(): Promise<string | null>;
 }
 
-/** One rules file that could have produced a journal transaction (D27), from `GET /api/review/rules-for/{index}`. */
+/** One rules file that could have produced a journal transaction, from `GET /api/review/rules-for/{index}`. */
 export interface RulesCandidate {
     readonly rulesId: string;
     readonly label: string;
@@ -256,7 +256,7 @@ export interface RulesFor {
 }
 
 /**
- * "Remember as a rule" on a JOURNAL card (D27): the rules files it may go to,
+ * "Remember as a rule" on a JOURNAL card: the rules files it may go to,
  * and the builder's source for whichever is picked. Built by
  * `review/journalRules.ts`; null there when there are no candidates.
  */

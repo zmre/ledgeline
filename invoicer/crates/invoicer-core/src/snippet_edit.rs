@@ -1,4 +1,4 @@
-//! Editing snippets (invoicer PLAN 4c, ARCHITECTURE §3.7): `type: snippet`
+//! Editing snippets (ARCHITECTURE §3.7): `type: snippet`
 //! notes whose markdown body an invoice copies. One library call each,
 //! shared by the API and, later, the CLI.
 //!
@@ -19,7 +19,7 @@
 //!
 //! Every write names the content hash the caller was shown and is refused
 //! ([`SnippetError::Changed`]) when the file is no longer those bytes, as
-//! customers (K2).
+//! customers.
 
 use crate::customer_edit::{content_hash, file_stem, link_safe_title};
 use crate::frontmatter::{self, EditError, FieldEdit, locate};

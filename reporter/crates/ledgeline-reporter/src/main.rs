@@ -1,6 +1,6 @@
-//! `ledgeline-reporter`: Ledgeline Reporter (plan 57).
+//! `ledgeline-reporter`: Ledgeline Reporter.
 //!
-//! With no command it is the app (§4.3): the desktop window, or with
+//! With no command it is the app: the desktop window, or with
 //! `--server` the headless local server (port 5180), over a folder of reports
 //! or a journal's folder ([`app`]). The commands are the CLI:
 //!
@@ -12,7 +12,7 @@
 //! - `embed FILE.md… [--check] [--prune]` writes snapshots into reports
 //!   (`--check`: exit 1 if any would change);
 //! - `log TRACKER VALUE` writes one tracker entry and `trackers [ROOT]`
-//!   lists the trackers (plan 57 §6);
+//!   lists the trackers;
 //! - `export FILE.md --pdf OUT.pdf` prints a report to PDF (desktop builds:
 //!   it needs a webview).
 //!
@@ -29,7 +29,7 @@
 // builds (no `gui`) stay console programs.
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
-// MERGE SEAM (assistant): plan 57 §8, the assistant's host.
+// MERGE SEAM (assistant): the assistant's host.
 #[cfg(feature = "ai")]
 mod ai;
 #[cfg(feature = "server-core")]

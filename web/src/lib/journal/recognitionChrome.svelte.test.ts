@@ -1,4 +1,4 @@
-// The journal's recognition chrome around the rows (plan 45 D8, Q7, Q11):
+// The journal's recognition chrome around the rows:
 // the filter bar's Recognition chip (only with the helpers on; it cycles
 // Grouped → Hidden → Shown into the `recognitionRows` preference), the
 // footer's "incl. N hidden recognition entries", Top Transactions' one line
@@ -52,7 +52,7 @@ afterEach(() => {
     settings.recognitionRows = "group";
 });
 
-describe("COMPONENT the Recognition chip (D8)", () => {
+describe("COMPONENT the Recognition chip", () => {
     it("is not there when the helpers are off", async () => {
         await gate({enabled: false});
         render(FilterBar, {accountNames: []});
@@ -75,7 +75,7 @@ describe("COMPONENT the Recognition chip (D8)", () => {
     });
 });
 
-describe("COMPONENT the footer's hidden entries (Q11)", () => {
+describe("COMPONENT the footer's hidden entries", () => {
     it("says how many entries the totals include but the rows hide, and nothing when none are", () => {
         const {rerender} = render(TotalsFooter, {count: 12, period: "Nov 2026", total: [], noun: "row", hiddenRecognition: 412});
         expect(screen.getByTestId("footer-recognition-hidden").textContent).toBe("incl. 412 hidden recognition entries");
@@ -84,7 +84,7 @@ describe("COMPONENT the footer's hidden entries (Q11)", () => {
     });
 });
 
-describe("COMPONENT Top Transactions' recognition line (Q7)", () => {
+describe("COMPONENT Top Transactions' recognition line", () => {
     const rows = [
         {index: 9, date: "2026-11-02", description: "Big invoice", amount: dec(5_000_000, 2), recognition: null},
         {index: 20, date: "2026-11-17", description: "Customer X Recognized", amount: dec(4_125_000, 2), recognition: {month: "2026-11", count: 37}},

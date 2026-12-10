@@ -98,7 +98,7 @@ describe("favourites", () => {
         expect(togglePin(five, run)).toHaveProperty("error");
     });
 
-    it("may be a template, by name (plan 59 F7)", () => {
+    it("may be a template, by name", () => {
         const lift = templateFavourite("Lift");
         expect(slotLabel(lift)).toBe("Lift (template)");
         expect(sameFavourite(lift, templateFavourite("Lift"))).toBe(true);

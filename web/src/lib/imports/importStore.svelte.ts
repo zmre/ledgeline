@@ -138,7 +138,7 @@ let balanceAccount = $state("");
 let balanceAccountTouched = $state(false);
 let writeAssertion = $state(true);
 
-// --- creating a rules file (WP-16 Phase 2) --------------------------------
+// --- creating a rules file --------------------------------
 //
 // Reached from the candidate list when NOTHING scored against the drop, which
 // is the one state where the New Transactions tab has nothing else to offer.
@@ -186,13 +186,13 @@ let confWriting = $state(false);
 let confWritten = $state<ConfWritten | null>(null);
 let confError = $state<string | null>(null);
 
-// --- review before writing (plan 32 D23–D26) -------------------------------
+// --- review before writing -------------------------------------------------
 //
 // The review overlay's edits to the staged transactions are OVERRIDES, held
 // here by ordinal and sent with every dry run and the commit, so the preview
 // shows exactly the bytes that will be appended. Its edits to similar journal
-// transactions are queued too, and land in the commit's own write (D24).
-// Closing the overlay keeps them all; Write changes is never blocked (D26).
+// transactions are queued too, and land in the commit's own write.
+// Closing the overlay keeps them all; Write changes is never blocked.
 
 const edits = createStagedEdits();
 /** What the last replay did, so the panel can say "2 edits were covered by your rule". Null until one ran. */
@@ -536,7 +536,7 @@ export const importStore = {
      *
      * A 409 means an override no longer matches what the rules generate (a
      * rule was saved, a rules file changed). Then the import is regenerated
-     * WITHOUT overrides, they are replayed against it (D25: covered by a rule
+     * WITHOUT overrides, they are replayed against it (covered by a rule
      * → dropped, unaffected → kept, changed underneath → kept and flagged), and
      * the dry run is run again with what is left. The panel never shows a run
      * carrying edits the user did not make.
@@ -571,12 +571,12 @@ export const importStore = {
         });
     },
 
-    /** Re-run the dry run — after the review overlay closed, or a rule was saved (D25). Same as `runDryRun`. */
+    /** Re-run the dry run — after the review overlay closed, or a rule was saved. Same as `runDryRun`. */
     async refreshDryRun(): Promise<void> {
         await this.runDryRun();
     },
 
-    // --- review edits (plan 32 D23–D25) -----------------------------------
+    // --- review edits -----------------------------------------------------
     /** The staged transactions of the last successful dry run, as review cards. Empty before one. */
     get stagedTxns(): readonly StagedTxn[] {
         const run = dryRun.value;
@@ -590,7 +590,7 @@ export const importStore = {
     get overrideCount(): number {
         return edits.overrideCount;
     },
-    /** Similar journal transactions the commit will also edit (D24). */
+    /** Similar journal transactions the commit will also edit. */
     get journalEditCount(): number {
         return edits.journalEditCount;
     },
@@ -606,7 +606,7 @@ export const importStore = {
     reviewSink: {stage: (save) => edits.stage(save)} satisfies StagedSink as StagedSink,
 
     /**
-     * The rule builder's live check (D25): this import with `rule` appended to
+     * The rule builder's live check: this import with `rule` appended to
      * a temporary copy of the chosen rules file. Null when the form names no
      * rules file or journal. Pass `signal` to cancel a superseded check (it
      * then rejects with the abort).
@@ -629,11 +629,11 @@ export const importStore = {
     },
 
     /**
-     * "Remember as a rule" (D25): append `rule` to the import's rules file
+     * "Remember as a rule": append `rule` to the import's rules file
      * through the rules editor's own PUT, pinned to the revision just read, at
      * the END (the last match wins). Writes only the rules file; the caller
      * stages the card's override and then `refreshDryRun()`s, and the commit
-     * picks the edited rules file up by itself (4a amendment 5).
+     * picks the edited rules file up by itself.
      */
     async saveReviewRule(rule: RuleSpec): Promise<EditResult> {
         const url = settings.serverUrl;
@@ -642,7 +642,7 @@ export const importStore = {
         return appendRuleTo(url, id, rule);
     },
 
-    /** The review overlay's rule builder's view of this import (D25), or null when nothing is staged for a dry run. */
+    /** The review overlay's rule builder's view of this import, or null when nothing is staged for a dry run. */
     ruleSource(): RuleSource | null {
         const run = dryRun.value;
         const body = runBody();

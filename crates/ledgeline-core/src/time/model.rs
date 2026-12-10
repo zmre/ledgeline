@@ -51,7 +51,7 @@ pub struct TimeEntry {
     pub account: String,
     /// How long, exactly.
     pub quantity: TimeQty,
-    /// Who did it (P-person), when known.
+    /// Who did it, when known.
     pub person: Option<String>,
     /// The entry's note: its comment's free text.
     pub note: String,
@@ -135,7 +135,7 @@ impl TimeAccount {
     }
 }
 
-/// A running timer: a timedot marker (T7) or an open timeclock session.
+/// A running timer: a timedot marker or an open timeclock session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Running {
     /// The account being timed.

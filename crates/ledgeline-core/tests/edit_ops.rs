@@ -1,5 +1,5 @@
-//! Plan 32 Phase 7a: the surgical header and posting ops (D34) and elision
-//! through a re-render (D35).
+//! The surgical header and posting ops and elision
+//! through a re-render.
 //!
 //! Every expected text is the WHOLE file, so a stray space, a re-rendered
 //! comment or a lost elision fails the assertion rather than slipping through
@@ -606,7 +606,7 @@ fn hledger_reads_the_new_ops_result() {
 }
 
 // ---------------------------------------------------------------------------
-// D35: elision through a re-render
+// Elision through a re-render
 // ---------------------------------------------------------------------------
 
 /// The parsed transaction as the SPA now sends it back: every elided leg
@@ -719,7 +719,7 @@ fn txn_comment_reads_commas_as_hledger_does() {
 }
 
 // ---------------------------------------------------------------------------
-// ReplacePostings and SetText (invoicer I17: Apply payment and its undo)
+// ReplacePostings and SetText (Apply payment and its undo)
 // ---------------------------------------------------------------------------
 
 fn new_posting(account: &str, amount: &str, comment: &str) -> ledgeline_core::model::Posting {

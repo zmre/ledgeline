@@ -1,5 +1,5 @@
-// What the import screens' review buttons count and hand the overlay (plan 32
-// D26, D30), and how a held override reads in the panel.
+// What the import screens' review buttons count and hand the overlay,
+// and how a held override reads in the panel.
 
 import {describe, expect, it} from "vitest";
 import {decodeCsvStagedTxn, decodeQbStagedTxn} from "#lib/api/importReviewDecode.js";

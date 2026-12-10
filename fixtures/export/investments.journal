@@ -1,4 +1,4 @@
-; Plan 39 export fixture: securities written as QIF investment registers.
+; Export fixture: securities written as QIF investment registers.
 ;
 ; assets:broker is one Invst register: its sub-accounts hold securities plus
 ; one cash account. assets:ira holds its cash and its shares in the one

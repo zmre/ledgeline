@@ -2,7 +2,7 @@
  * Accounts-editor mockups. Tokens come from tokens.css (copied from the app's
  * theme). Spacing is on a 4px grid; UI text is 14px (text-sm), meta 12px
  * (text-xs), titles 20px (text-xl), as Ledgeline's screens use them.
- * Breakpoints are container queries on .app, as the app's are (plan 39).
+ * Breakpoints are container queries on .app, as the app's are.
  */
 
 *,

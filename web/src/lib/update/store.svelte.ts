@@ -1,4 +1,4 @@
-// Ledgeline's update checker (plan 53 WP4): the shared `UpdateChecker`
+// Ledgeline's update checker: the shared `UpdateChecker`
 // (packages/ui/src/update) over this app's settings store and engine address.
 // The layout starts it and mounts its dialogs; Settings → General shows its
 // toggle and Check now.

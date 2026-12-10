@@ -135,7 +135,7 @@ describe("UNIT journalView", () => {
         expect(rows.at(-1)?.index).toBe(2500);
         const pages = calls.filter((url) => url.searchParams.get("order") === "asc");
         expect(pages.map((url) => url.searchParams.get("limit"))).toEqual(["1000", "1000", "1000"]);
-        // An export writes transactions: transfer pairs (plan 35 D11) are not collapsed.
+        // An export writes transactions: transfer pairs are not collapsed.
         expect(pages.every((url) => url.searchParams.get("collapse") === "false")).toBe(true);
         expect(calls.filter((url) => url.searchParams.get("order") !== "asc").every((url) => !url.searchParams.has("collapse"))).toBe(true);
     });
@@ -151,7 +151,7 @@ describe("UNIT journalView", () => {
         expect(await journalView.locate(3)).toEqual({generation: "g1", position: 7, date: "2026-01-01", total: 10});
     });
 
-    describe("a pinned running balance (plan 36)", () => {
+    describe("a pinned running balance", () => {
         const PIN = {account: "assets:checking", commodity: null};
 
         it("asks every block for the pin's columns, and the commodity only when one was chosen", async () => {
@@ -197,7 +197,7 @@ describe("UNIT journalView", () => {
         });
     });
 
-    // Plan 45 D8: the recognition mode is a different list; the expanded
+    // The recognition mode is a different list; the expanded
     // months are a re-read of the same one.
     describe("recognition rows", () => {
         const GROUPED = {mode: "group" as const, expand: [] as string[]};
@@ -255,7 +255,7 @@ describe("UNIT journalView", () => {
         });
     });
 
-    // Plan 52 D9: the layout is fetched only while a caller wants it, held per
+    // The layout is fetched only while a caller wants it, held per
     // view key like the summary, and dropped with the list.
     describe("the layout", () => {
         /** `serve`, plus a layout route answering one run of `count` rows tagged by the request's query. */

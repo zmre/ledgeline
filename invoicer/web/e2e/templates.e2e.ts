@@ -1,4 +1,4 @@
-// The template editor end to end (invoicer PLAN 4d): create a child of the
+// The template editor end to end: create a child of the
 // invoice base, override its `theme` block, see the preview change before
 // saving, save it, and use it on an invoice; a broken template's error in
 // plain words with its line; leaving with unsaved changes; a starter is
@@ -15,7 +15,7 @@
 // the base's header is `.doc-head h1`, under the logo (`img.logo`) that 105
 // and 108 carry.
 //
-// Written in 4d and NOT run by the agent that wrote it (agents never run
+// NOT run by the agent that wrote it (agents never run
 // Playwright); the lead runs it.
 
 import {readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -39,7 +39,7 @@ const BODY = `{% extends "_invoice_base.v1.html" %}
 
 const read = (file: string): string => readFileSync(resolve(BOOKS, file), "utf8");
 const frame = (page: Page) => page.frameLocator('[data-testid="invoice-frame"]');
-// The code field is CodeMirror (PLAN 4d, D2): a contenteditable `.cm-content`
+// The code field is CodeMirror: a contenteditable `.cm-content`
 // with role textbox, which `fill` types into. It has no `value`, so its text
 // is read back line by line (`codeText`).
 const code = (page: Page) => page.getByRole("textbox", {name: "Template code", exact: true});
@@ -56,7 +56,7 @@ const tokenColour = (page: Page, token: string): Promise<string> =>
 
 async function open(page: Page): Promise<void> {
     await page.clock.setFixedTime(FIXED_NOW);
-    // `/app/` is the dashboard (5a, R1): start on the list.
+    // `/app/` is the dashboard: start on the list.
     await page.goto(`/app/invoices#token=${API_TOKEN}`);
     await expect(page).toHaveURL(/\/app\/invoices$/);
 }

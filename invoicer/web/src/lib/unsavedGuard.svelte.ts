@@ -1,4 +1,4 @@
-// Unsaved edits on a page (Phase 4 feedback H13, review TW-7/TW-8): leaving
+// Unsaved edits on a page: leaving
 // asks Save / Discard / Cancel in SaveDiscardDialog, and so does anything
 // else that would drop them (another catalog, Cancel editing). One guard for
 // every editing page, so each behaves the same:

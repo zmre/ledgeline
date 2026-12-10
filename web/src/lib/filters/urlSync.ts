@@ -1,4 +1,4 @@
-// Filters ⇄ URL sync (WP-04). The store is the source of truth; the URL is a
+// Filters ⇄ URL sync. The store is the source of truth; the URL is a
 // debounced projection written with replaceState (no history entries, no
 // loops — the URL is parsed into the store exactly once, at startup).
 import {browser} from "$app/env";
@@ -25,7 +25,7 @@ export function startUrlSync(): () => void {
     const dflt = defaultFilter();
     if (window.location.search !== "") {
         filters.replace(searchToFilter(window.location.search, dflt));
-        // Plan 45 Q7: `expand=2026-11` opens that month's recognition group.
+        // `expand=2026-11` opens that month's recognition group.
         // Read once, like the filter; the URL then mirrors the filter only.
         const expand = new URLSearchParams(window.location.search).get("expand");
         if (expand !== null) recognitionExpand.seed(parseExpand(expand), expandKeyOf(filters.value));

@@ -5,8 +5,8 @@
 <script lang="ts">
     import {COMPARE_PERIOD_REM, DELTA_PCT_REM, DELTA_REM, PERIOD_REM, TOTAL_REM} from "./statementGrid";
 
-    /** `compare`: the Δ and Δ% columns of a projection comparison (plan 34), in place of a Total. */
-    /** `budget`: the P&L's Budget column after the Total (plan 50 D12). */
+    /** `compare`: the Δ and Δ% columns of a projection comparison, in place of a Total. */
+    /** `budget`: the P&L's Budget column after the Total. */
     let {periods, total, compare = false, budget = false}: {periods: number; total: boolean; compare?: boolean; budget?: boolean} = $props();
 </script>
 

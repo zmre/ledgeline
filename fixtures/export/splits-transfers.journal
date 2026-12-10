@@ -1,4 +1,4 @@
-; Plan 39 export fixture: splits, transfers, statuses, classes and comments.
+; Export fixture: splits, transfers, statuses, classes and comments.
 ; Account types are declared, so nothing here is classified by name.
 
 account assets:bank:checking    ; type: C

@@ -1,4 +1,4 @@
-// The Insights dashboard's hide rules, mounted (plans/37 decision 4). The rule
+// The Insights dashboard's hide rules, mounted. The rule
 // itself is `startup.ts` `boxVisibility` (node-tested); this asks that the
 // dashboard applies it: which boxes reach the screen, and that Runway lands in
 // Net Worth's slot. Both stores are stubbed with a held payload.

@@ -1,4 +1,4 @@
-//! Exporting a journal to formats other apps can import (plan 39).
+//! Exporting a journal to formats other apps can import.
 //!
 //! - [`qif`] — Quicken Interchange Format, one file per commodity, with a
 //!   [`LossReport`] counting everything QIF cannot carry. This is the path to

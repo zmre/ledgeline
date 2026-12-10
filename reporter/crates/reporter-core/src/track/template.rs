@@ -1,4 +1,4 @@
-//! Entry templates (plan 59 F4–F7): an ordinary transaction tagged
+//! Entry templates: an ordinary transaction tagged
 //! `template:NAME` is both real data and the shape of the next entry like
 //! it. No separate file, no config.
 //!
@@ -12,7 +12,7 @@
 //! - **Finding them** ([`Templates::read`]): every journal-file transaction
 //!   whose own tags hold `template:`. Two of one name: the latest by date
 //!   wins (then the later in file order), and a warning says so.
-//! - **Untrusted** (F10): names and values come from journals. A name is
+//! - **Untrusted**: names and values come from journals. A name is
 //!   trimmed, at most [`MAX_NAME_CHARS`] characters, with no control
 //!   character; a template's text is bounded like a full entry's; the list
 //!   holds at most [`MAX_TEMPLATES`]. Anything else is left out with a
@@ -338,7 +338,7 @@ pub struct Marked {
     pub name: String,
 }
 
-/// Make the entry at `at` the template `name` (F5): `template:NAME` joins its
+/// Make the entry at `at` the template `name`: `template:NAME` joins its
 /// header comment, and nothing else in the file moves. Revision-checked.
 ///
 /// # Errors

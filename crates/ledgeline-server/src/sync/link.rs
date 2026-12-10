@@ -1,7 +1,7 @@
-//! The connect-a-bank wizard's server half (plan 43 §4.3): claiming a token,
+//! The connect-a-bank wizard's server half: claiming a token,
 //! listing the provider's accounts with suggested mappings, previewing a
 //! first sync, writing the links, and sharing an existing manual rules file's
-//! categorization (§3.2).
+//! categorization.
 //!
 //! # What is written, and how
 //!
@@ -810,7 +810,7 @@ struct PlannedShare {
     plan: SharePlan,
 }
 
-/// The commodity synced amounts should carry (lead decision 3): the one
+/// The commodity synced amounts should carry: the one
 /// most used on the account already; else the feed's code, as `$` when the
 /// journal is mostly `$` and the code is USD; else the code. A custom
 /// currency is `?` (its symbol, fetched from the connection's host, would be
@@ -1393,7 +1393,7 @@ fn print_with(
     }
     let output = hledger
         .invoke(["-f".as_ref(), dir.join("sync.csv").as_os_str()])
-        // As the rules wrote them (plan 55 WP5; see `Hledger::as_written`).
+        // As the rules wrote them (see `Hledger::as_written`).
         .args(hledger.as_written())
         .arg("--rules")
         .arg(dir.join("sync.csv.rules"))

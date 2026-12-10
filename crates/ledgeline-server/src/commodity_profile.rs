@@ -183,7 +183,7 @@ pub(crate) fn resolve(tags: &[(String, String)], yahoo: Option<&YahooProfile>) -
     };
 
     // A coin has no sector, industry, Morningstar category or risk rating,
-    // and Yahoo gives it none (plan 48 C7). Rather than leave it Unclassified
+    // and Yahoo gives it none. Rather than leave it Unclassified
     // in four of the six views, it is Crypto in each of them it has nothing
     // for. A tag, or anything Yahoo did say, still wins.
     let coin = security_type
@@ -562,7 +562,7 @@ mod tests {
         assert_eq!(labels(&crypto.asset_class), vec![("Crypto", 1.0)]);
     }
 
-    /// Plan 48 C7: a coin is Crypto in every view nothing else answers, so
+    /// A coin is Crypto in every view nothing else answers, so
     /// the pie never shows it as Unclassified.
     #[test]
     fn a_coin_is_crypto_in_every_view_nothing_else_answers() {

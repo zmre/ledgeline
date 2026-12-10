@@ -99,11 +99,11 @@ pub(crate) struct OpenBooks {
     /// every listener's stream (File → Open: the SPA reconnects to the new
     /// books).
     changes: broadcast::Sender<Changed>,
-    /// The editor's unsaved previews (invoicer PLAN 4a).
+    /// The editor's unsaved previews.
     drafts: DraftPreviews,
-    /// The time book (plan 46), read on first use and again after any
+    /// The time book, read on first use and again after any
     /// change to a time file ([`Self::forget_time`]); and the tracker's last
-    /// stop, which a timedot file doesn't record (snap, T-slots).
+    /// stop, which a timedot file doesn't record (snap).
     time: Mutex<TimeCache>,
     /// Serializes this app's time writes: each re-reads and re-applies on a
     /// change on disk, but two of ours needn't race.
@@ -155,7 +155,7 @@ impl OpenBooks {
     /// vault over the folder it was granted, written through its file
     /// coordinator — and MBR over the same folder without a watcher
     /// ([`MbrServer::Embedded`]): MBR reads the folder with `std::fs` at
-    /// `vault.root()` (plan 51 V11), and `mbr_probe` tells it which files
+    /// `vault.root()`, and `mbr_probe` tells it which files
     /// are listed but not downloaded. Must run inside the tokio runtime, as
     /// [`Self::open`].
     ///
@@ -179,7 +179,7 @@ impl OpenBooks {
                 .map_err(OpenFailure::other)?;
         let books = Self::assemble(journal, session, MbrServer::Embedded(Box::new(embedded)));
         // A note, template or time file not on the device is not in the
-        // books yet (V11): ask for it now, and say so until the refresh that
+        // books yet: ask for it now, and say so until the refresh that
         // finds it downloaded reads it in.
         let not_downloaded: Vec<VaultPath> = stamp.not_downloaded().cloned().collect();
         books.refresh.seed(stamp);
@@ -379,7 +379,7 @@ impl OpenBooks {
     }
 
     /// The books' files the last look (the open, then each refresh) found
-    /// listed but not downloaded, their downloads requested (plan 51 V11):
+    /// listed but not downloaded, their downloads requested:
     /// what the SPA's "Downloading…" notice names. Always empty on the
     /// desktop, whose reads wait for a download.
     pub(crate) fn downloading(&self) -> Vec<VaultPath> {
@@ -428,8 +428,8 @@ impl OpenBooks {
         &self,
         changed: &[PathBuf],
     ) -> (Option<Reconciled>, Option<String>) {
-        // The time book follows the roll-up and every file it reads (plan
-        // 46 Phase 2), as the recognition file is followed.
+        // The time book follows the roll-up and every file it reads,
+        // as the recognition file is followed.
         let time: BTreeSet<&PathBuf> = changed.iter().filter(|p| self.is_time_file(p)).collect();
         let settings_file = self.vault.root().join(SETTINGS_FILE);
         if !time.is_empty() || changed.iter().any(|p| same_file(p, &settings_file)) {

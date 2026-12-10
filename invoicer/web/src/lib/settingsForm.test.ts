@@ -1,4 +1,4 @@
-// The Settings form's model (SETTINGS-PLAN §3, §4): what Save sends, the
+// The Settings form's model: what Save sends, the
 // Default / Use the default states, the file name's chips, and the numbers.
 import {describe, expect, it} from "vitest";
 import {clampMatching, defaultMatching} from "./matching.js";

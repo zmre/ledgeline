@@ -1,11 +1,11 @@
-// The shell's pure parts (plan 58 A): which tab a URL shows, the URLs of
+// The shell's pure parts: which tab a URL shows, the URLs of
 // the tabs, the report breadcrumb, and the Browse drawer's filtered tree.
 // No DOM, no state: the layout and its components call these.
 
 import {groupByFolder, type TreeGroup} from "./tree.js";
 import type {ReportSummary} from "./types.js";
 
-/** The top bar's tabs (U1), Reports first as the usual starting point; Metrics is plan 57's Track area. */
+/** The top bar's tabs, Reports first as the usual starting point; Metrics is the Track area. */
 export type Tab = "metrics" | "reports";
 
 export const TABS: readonly {id: Tab; label: string}[] = [

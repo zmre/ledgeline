@@ -498,7 +498,7 @@ async fn the_route_requires_the_token() {
 }
 
 // ---------------------------------------------------------------------------
-// Crypto (plan 48 WP5)
+// Crypto
 // ---------------------------------------------------------------------------
 
 /// A chart feed whose every reply says the instrument is a coin.

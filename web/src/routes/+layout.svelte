@@ -61,7 +61,7 @@
         document.documentElement.style.scrollPaddingTop = `calc(${headerHeight}px + env(safe-area-inset-top, 0px))`;
     });
 
-    // Inside the iOS/iPadOS app (plan 42). Set before any script runs and never
+    // Inside the iOS/iPadOS app. Set before any script runs and never
     // changes for the life of the document, so a constant.
     const native = isNative();
 
@@ -77,7 +77,7 @@
 
     // Detect the native write endpoints so edit affordances only show against
     // the Ledgeline engine (not a plain, read-only hledger-web). Here, not on
-    // the journal page: Holdings (Track lots, plan 55 WP6) and the Problems
+    // the journal page: Holdings (Track lots) and the Problems
     // drawer gate on `editing.canEdit` as well, and a page opened directly
     // never visited the journal to probe.
     onServerReady(() => void editing.probe());
@@ -95,9 +95,9 @@
         if (untrack(() => editing.probeError) !== null) void editing.probe();
     });
 
-    // The assistant (plan 49): whether it exists at all comes from the engine,
+    // The assistant: whether it exists at all comes from the engine,
     // once per connection (Settings re-reads it after every change). Off means
-    // absent (A1): no header button, no shortcut, no panel. Turned off while
+    // absent: no header button, no shortcut, no panel. Turned off while
     // open, the panel closes and the chat is dropped.
     onServerReady((url) => void assistantStatus.connect(url));
     const ASSISTANT_KEY = formatKeys("mod+j")
@@ -122,7 +122,7 @@
     registerKeys(globalLayer());
     keymap.setGroupOrder(LEDGELINE_KEY_GROUPS);
 
-    // Theme and interface scale (plan 39): applied from the saved prefs and the
+    // Theme and interface scale: applied from the saved prefs and the
     // OS colour scheme, with the zoom shortcuts stepping the saved scale. The
     // keyboard half of zoom is in `globalLayer()` above; this is the desktop
     // View menu's half, which arrives as a `ledgeline:zoom` event on `window`.
@@ -136,7 +136,7 @@
     // loaded journal and the stores survive it.
     $effect(() => listenForMenuSettings(goToSettings));
 
-    // WP-08: connection status dot fed by journal.status (green ready / yellow
+    // Connection status dot fed by journal.status (green ready / yellow
     // loading / red error), with a reconnect affordance back to the setup modal.
     const conn = $derived<ConnState>(settings.serverUrl === null ? "none" : journal.status);
     const dotClass = $derived(
@@ -149,7 +149,7 @@
 
     // The section tabs, drawn as the header's tab row on a wide window and as
     // its menu on a narrow one. Imports hides on an engine with no rules route,
-    // and in the iOS app, which cannot run imports at all (plan 42).
+    // and in the iOS app, which cannot run imports at all.
     const sections = $derived.by(() => {
         const path = page.url.pathname;
         const all = [
@@ -159,7 +159,7 @@
             {id: "projections", href: resolve("projections"), label: "Projections", active: path.startsWith("/projections")},
             {id: "reports", href: resolve("reports"), label: "Reports", active: path.startsWith("/reports")},
             {id: "imports", href: resolve("imports"), label: "Imports", active: path.startsWith("/imports")},
-            // Invoice matching (plan 45 Q9): only when the ledger has accrual accounts (D-gate).
+            // Invoice matching: only when the ledger has accrual accounts.
             {id: "invoices", href: resolve("settlements"), label: "Invoices", active: path.startsWith("/settlements")},
         ] as const;
         return all.filter((s) => (s.id !== "imports" || (rulesStore.available && !native)) && (s.id !== "invoices" || accrual.enabled));
@@ -172,7 +172,7 @@
     let uiNoticeDismissed = $state(false);
 
     // The view state (columns, open panels, review numbers, …) lives on the
-    // engine: global, with per-ledger overrides (plan 38 WP-5). Loaded once per engine connection —
+    // engine: global, with per-ledger overrides. Loaded once per engine connection —
     // keyed on the nonce, like the journal refresh below, so a reconnect to a
     // restarted engine reloads it. The page waits for the FIRST load (it
     // settles within a few seconds even when the engine cannot answer), so no
@@ -198,7 +198,7 @@
         if (settings.serverUrl !== null) void journal.refresh({force: true});
     });
 
-    // WP-08: live updates on EVERY screen. This used to run on the journal page
+    // Live updates on EVERY screen. This used to run on the journal page
     // only, so a report, holdings or budget screen never heard that the file
     // had changed on disk and kept showing the old figures until you left and
     // came back. A round is one small `/api/journal` request the engine answers
@@ -211,7 +211,7 @@
     });
 
     // The problems badge is always on screen, so its list is fetched HERE, once
-    // per journal generation: the engine runs every check (plan 26 B4), as of
+    // per journal generation: the engine runs every check, as of
     // the browser's local date. `problems.load` dedupes on (server, generation,
     // today), so this re-running on unrelated changes costs nothing.
     $effect(() => {
@@ -221,7 +221,7 @@
         void problems.load(serverUrl, generation, localToday());
     });
 
-    // Lots (plan 55 WP6): whether the book uses them and how the configured
+    // Lots: whether the book uses them and how the configured
     // hledger reads them, once per journal generation, for the one-time
     // notice and the Problems badge's hledger 1.x warning.
     $effect(() => {
@@ -232,7 +232,7 @@
         void lotsStatus.load(serverUrl, {generation});
     });
 
-    // The accrual helpers' gate and badge counts (plan 45), once per journal
+    // The accrual helpers' gate and badge counts, once per journal
     // generation, on every page: the nav's Invoices item, the journal's
     // Recognition button and the editor's Accrual section all ask
     // `accrual.enabled`. `accrual.sync` dedupes on (server, generation, day).
@@ -243,12 +243,12 @@
         void accrual.sync(serverUrl, generation);
     });
 
-    // ---- The iOS app's native chrome (plan 42) — all of it inert elsewhere. ----
+    // ---- The iOS app's native chrome — all of it inert elsewhere. ----
     //
     // Imports and the new-ledger wizard need a desktop host (an hledger
     // subprocess, a folder to create a ledger in), so in the app they are not
     // routes at all: nothing renders there and the URL moves to the journal.
-    // Bank sync's status (plan 43): polled for the header dot and the Problems
+    // Bank sync's status: polled for the header dot and the Problems
     // badge, once per (server, reconnect). Not in the iOS app, which runs no
     // sync engine. An engine without the route answers 404 and the store goes
     // quiet; nothing here needs to know.
@@ -261,7 +261,7 @@
 
     const nativeBlocked = $derived(native && (page.url.pathname.startsWith("/imports") || page.url.pathname.startsWith("/new")));
 
-    // The opt-in update checker (plan 53): its status is asked for once the
+    // The opt-in update checker: its status is asked for once the
     // view settings have loaded (they hold the pref and say whether this is
     // Ledgeline's own engine), then again while the startup check runs. The
     // GET never goes to the network. Its dialogs wait for a ledger to be open,
@@ -330,7 +330,7 @@
             title: currentSection === "Menu" ? "Ledgeline" : currentSection,
             sections: [
                 ...sections.flatMap(({id, label, active}) => (id === "imports" || id === "invoices" ? [] : [{id, label, active}])),
-                // The header's assistant button, as a section: off means absent (plan 49 A1).
+                // The header's assistant button, as a section: off means absent.
                 ...(assistantStatus.enabled ? [{id: "assistant" as const, label: "Assistant", active: onAssistant}] : []),
                 {id: "settings" as const, label: "Settings", active: onSettings},
             ],

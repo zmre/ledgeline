@@ -1,4 +1,4 @@
-//! The `/api/import/qb-journal/*` HTTP surface (WP-17 Phase B), plus the
+//! The `/api/import/qb-journal/*` HTTP surface, plus the
 //! QuickBooks Journal branch of `POST /api/import/stage`.
 //!
 //! Hermetic throughout: nothing here shells out to hledger (this pipeline
@@ -168,7 +168,7 @@ async fn staged(tree: &Tree, fixture: &str) -> String {
 
 /// Add a plain alias mapping every account `preview` reports as unmapped to a
 /// synthetic `assets:qb:N` account, through the *existing* alias-editing
-/// route (`PUT /api/aliases/{*journalId}`) — the plan's "narrow alias
+/// route (`PUT /api/aliases/{*journalId}`) — the "narrow alias
 /// exception" reuses this path rather than growing a second one.
 async fn map_every_unmapped_account(tree: &Tree, stage_id: &str) {
     let (status, preview) = get(tree, &format!("/api/import/qb-journal/{stage_id}")).await;
@@ -543,8 +543,7 @@ async fn repeated_same_account_postings_merge_and_the_zero_rows_disappear() {
     );
 }
 
-/// The "re-downloading is safe" property `plans/17-quickbooks-journal-import.md`
-/// documents: a WIDER export that re-contains an already-imported transaction
+/// The "re-downloading is safe" property: a WIDER export that re-contains an already-imported transaction
 /// alongside a new one commits only the new one, with no duplication.
 ///
 /// `overlap.xlsx` carries group `441` byte-for-byte identical to the one
@@ -602,8 +601,7 @@ async fn a_second_commit_of_the_same_export_imports_nothing_new() {
     assert_eq!(status, StatusCode::OK, "{first}");
     let after_first = tree.journal_text();
 
-    // The same stage, committed again — the "re-downloading is safe" property
-    // the plan documents (`plans/17-quickbooks-journal-import.md`).
+    // The same stage, committed again — the "re-downloading is safe" property.
     let (status, second) = post(
         &tree,
         "/api/import/qb-journal/commit",
@@ -825,7 +823,7 @@ async fn with_auto_sort_the_touched_file_ends_up_in_date_order() {
 }
 
 // ===========================================================================
-// Import review (plan 32 D30): staged txns, overrides by Trans #, journal edits
+// Import review: staged txns, overrides by Trans #, journal edits
 // ===========================================================================
 
 /// Map every unmapped account of `stage_id`: QuickBooks' own "Uncategorized
@@ -907,7 +905,7 @@ async fn the_preview_lists_every_built_transaction_for_review() {
     assert_eq!(qb_txn(&preview, "78")["unknown"], json!(false));
 }
 
-/// D30: an override keyed by Trans # recategorises the aliased-to-unknown
+/// An override keyed by Trans # recategorises the aliased-to-unknown
 /// transaction; the other is written as built.
 #[tokio::test]
 async fn an_override_keyed_by_trans_number_recategorises_an_unknown() {
@@ -988,7 +986,7 @@ async fn a_stale_quickbooks_override_is_a_conflict_and_writes_nothing() {
     assert_eq!(tree.journal_text(), before);
 }
 
-/// D24 for QuickBooks: edits to existing transactions land in the same save
+/// For QuickBooks, edits to existing transactions land in the same save
 /// as the import, or not at all.
 #[tokio::test]
 async fn quickbooks_journal_edits_land_with_the_import() {
@@ -1041,7 +1039,7 @@ async fn quickbooks_journal_edits_land_with_the_import() {
 }
 
 // ===========================================================================
-// Per-line Name -> customer: (plan 37)
+// Per-line Name -> customer:
 // ===========================================================================
 
 /// The posting line of `text` that starts (after indentation) with `account`
@@ -1123,8 +1121,8 @@ async fn with_no_revenue_declared_the_target_journal_gets_no_customer_tags() {
     );
 }
 
-/// Re-importing an export committed BEFORE per-line Names became `customer:`
-/// (plan 37): that version merged the two customers' same-account lines into
+/// Re-importing an export committed BEFORE per-line Names became `customer:`:
+/// that version merged the two customers' same-account lines into
 /// one posting and wrote no `customer:`. The journal's copy now differs from
 /// what the export builds, so the entry is reported as changed, and
 /// `updateChanged` replaces it once with the per-customer lines (2 postings to

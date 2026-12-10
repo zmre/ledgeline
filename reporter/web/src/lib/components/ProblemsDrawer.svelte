@@ -1,4 +1,4 @@
-<!-- The Problems drawer (plan 58 U14), as in Ledgeline: every area's
+<!-- The Problems drawer, as in Ledgeline: every area's
      problems (`lib/problems.svelte.ts`), grouped by source, each with its
      fix where there is one and a link to the report it is about. Tab moves,
      Enter runs, Esc closes. -->

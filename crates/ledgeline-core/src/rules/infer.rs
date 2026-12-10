@@ -1,4 +1,4 @@
-//! Which rules file produced a journal transaction (plan 32 D27: "infer the
+//! Which rules file produced a journal transaction ("infer the
 //! rules file, don't record it"), so a review card in the Journal view can
 //! offer **Remember as a rule** without any new metadata in the journal.
 //!
@@ -171,7 +171,7 @@ pub struct RulesInference {
     /// Best first. Empty: no rules file books to the transaction's account,
     /// and "Remember as a rule" is not offered.
     pub candidates: Vec<RulesCandidate>,
-    /// Candidates exist but the D27 rules leave more than one possible file,
+    /// Candidates exist but the rules leave more than one possible file,
     /// so none is recommended: the user picks, with nothing preselected, and
     /// no rule is saved until they do.
     pub needs_choice: bool,
@@ -193,7 +193,7 @@ struct Group<'a> {
 /// The rules files that could have produced `txn`, best first.
 ///
 /// No candidates when no file books to `txn`'s funding account — the toggle
-/// is then hidden. One is `recommended` only when the D27 rules leave exactly
+/// is then hidden. One is `recommended` only when the rules leave exactly
 /// one winner (one family left after the FITID and `.latest` signals, whose
 /// year rule picks one file); otherwise [`RulesInference::needs_choice`]. See
 /// the module docs.
@@ -457,7 +457,7 @@ fn tags_id_from_field(value: &str) -> bool {
     })
 }
 
-/// D27's fallback live check, when no CSV is at hand.
+/// The fallback live check, when no CSV is at hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JournalMatch {
     /// Of `total`, how many have a description some pattern matches.

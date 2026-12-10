@@ -49,7 +49,7 @@ cd "$repo_root"
 
 CARGO_TOML="Cargo.toml"
 # The SPAs' manifests, and their bun.lock workspace keys (their paths).
-# MERGE SEAM (packaging): reporter/web joined with plan 57 phase 9.
+# MERGE SEAM (packaging): reporter/web joined with Reporter's first release.
 PACKAGE_JSONS=("web/package.json" "invoicer/web/package.json" "reporter/web/package.json")
 BUN_LOCK_MEMBERS=("web" "invoicer/web" "reporter/web")
 BUN_LOCK="bun.lock"
@@ -277,7 +277,7 @@ cmd_set() {
         die "unknown argument '$commit' (did you mean --commit?)"
     fi
 
-    # Plan 56: git.journal (repo activity, kept at the root) is refreshed at
+    # git.journal (repo activity, kept at the root) is refreshed at
     # release time, not on every push. A reminder only: it needs the network
     # and `gh`, and a release must not depend on either.
     echo "Reminder: refresh git.journal first (just git-journal) and commit it,"

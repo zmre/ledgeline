@@ -1,9 +1,9 @@
 //! What the API answers about reports: the folder's list, one report's
-//! blocks, and blocks rendered (plan 57 §4.2).
+//! blocks, and blocks rendered.
 //!
 //! A render reads the report fresh, resolves and pre-flights its journals
 //! (cached by the folder until the watcher sees a change), validates each
-//! block through the §3 allowlist (the only way to hledger), runs it
+//! block through the allowlist (the only way to hledger), runs it
 //! (hledger's results cached by argv and every source's fingerprint;
 //! Reporter's own commands computed natively), and draws it with the live
 //! theme's colours and the journals' account hints. Each result carries a
@@ -289,7 +289,7 @@ pub(crate) struct ReportInfo {
     pub blocks: Vec<BlockInfo>,
     pub warnings: Vec<String>,
     pub problems: Vec<String>,
-    /// No journal is named and none can be chosen (plan 58 B): the report
+    /// No journal is named and none can be chosen: the report
     /// shows one "Choose…" line, not the list of every candidate.
     pub no_journal: bool,
     /// `journal:` entries that start with `/` (they depend on the folder
@@ -434,7 +434,7 @@ pub(crate) struct BlockResult {
     pub command: Option<String>,
     pub native: bool,
     pub error: Option<String>,
-    /// What the block is waiting for instead of failing (plan 58 D8):
+    /// What the block is waiting for instead of failing:
     /// `"journal"` when the report has none, so the page shows a quiet
     /// placeholder rather than the same error on every block.
     pub needs: Option<&'static str>,
@@ -517,7 +517,7 @@ pub(crate) fn render_report(
     let (journals, inputs) = match resolved {
         Ok(resolved) => resolved,
         Err(problem) => {
-            // No journal at all is a state, not an error (plan 58 D8): one
+            // No journal at all is a state, not an error: one
             // quiet line per block, and the report offers a chooser.
             let none = matches!(
                 root.resolve_journals(path, &report.frontmatter),

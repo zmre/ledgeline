@@ -21,7 +21,7 @@
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
     import Palette from "#lib/components/Palette.svelte";
     import SampleDialog from "#lib/components/SampleDialog.svelte"; // MERGE SEAM (samples)
-    // MERGE SEAM (A): the shell (plan 58 A): top bar, drawers, tabs, problems.
+    // MERGE SEAM (shell): the shell: top bar, drawers, tabs, problems.
     import BrowseDrawer from "#lib/components/BrowseDrawer.svelte";
     import ProblemsDrawer from "#lib/components/ProblemsDrawer.svelte";
     import TopBar from "#lib/components/TopBar.svelte";
@@ -32,14 +32,14 @@
     import {folderProblems} from "#lib/reportProblems.js";
     import {tabOf} from "#lib/shell.js";
     import {shell} from "#lib/shell.svelte.js";
-    // MERGE SEAM (editor): the block editor's actions and overlays (phase 5).
+    // MERGE SEAM (editor): the block editor's actions and overlays.
     import EditorOverlays from "#lib/components/editor/EditorOverlays.svelte";
-    // MERGE SEAM (E): the dashboard layout editor ("Layout…", plan 58 E).
+    // MERGE SEAM (layout): the dashboard layout editor ("Layout…").
     import LayoutOverlay from "#lib/components/layout/LayoutOverlay.svelte";
     // MERGE SEAM (track): Track's keys and overlays, and its live reloads.
     import TrackGlobal from "#lib/track/TrackGlobal.svelte";
     import {track} from "#lib/track/store.svelte.js";
-    // MERGE SEAM (assistant): the assistant's panel, key and results (plan 57 phase 8).
+    // MERGE SEAM (assistant): the assistant's panel, key and results.
     import Assistant from "#lib/assistant/Assistant.svelte";
     import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
 
@@ -61,7 +61,7 @@
     // runs one, and while it is open its modal layer holds the keys anyway.
     const noOverlay = () => !app.chooserOpen && !app.settingsOpen && app.expand === null && !shell.drawerOpen;
     const folderOpen = (): boolean => app.folder?.open === true;
-    // MERGE SEAM (A): the tab shown, for `g r` (Browse when already there).
+    // MERGE SEAM (shell): the tab shown, for `g r` (Browse when already there).
     const onReports = (): boolean =>
         !page.url.pathname.startsWith(resolve("/settings")) && tabOf(page.url.searchParams, folderOpen() ? app.reports.length : null) === "reports";
     provideActions({
@@ -70,9 +70,9 @@
         palette: {run: () => (app.paletteOpen = true), enabled: () => noOverlay() && !app.paletteOpen},
         chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && folderOpen()},
         "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
-        // MERGE SEAM (samples): Open sample… (plan 57 §12).
+        // MERGE SEAM (samples): Open sample….
         "open-sample": {run: () => (app.sampleOpen = true), enabled: noOverlay},
-        // MERGE SEAM (A): Settings is a page; Browse and Problems are drawers; the tabs (plan 58 U1, U2, U4, U14).
+        // MERGE SEAM (shell): Settings is a page; Browse and Problems are drawers; the tabs.
         settings: {run: () => goSettings(), enabled: noOverlay},
         browse: {run: () => shell.openBrowse(), enabled: () => noOverlay() && folderOpen()},
         problems: {run: () => (shell.problemsOpen = !shell.problemsOpen), enabled: () => !app.chooserOpen && app.expand === null && shell.browse === null},
@@ -96,8 +96,8 @@
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path is resolve()d; only the query is added
     app.setNavigator((path) => void goto(`${resolve("/")}?${path === null ? "tab=reports" : `report=${encodeURIComponent(path)}`}`));
 
-    // MERGE SEAM (A): what the Problems drawer lists from the shell's side
-    // (U14, D8): the folder's own problems. The open report's are published
+    // MERGE SEAM (shell): what the Problems drawer lists from the shell's side:
+    // the folder's own problems. The open report's are published
     // by EditorOverlays (lib/editor/reportProblems.ts); Track sets "trackers".
     $effect(() => {
         const texts = app.folder?.open === true ? app.folder.problems : [];
@@ -153,7 +153,7 @@
 
 <svelte:window onkeydown={keymap.handle} onblur={keymap.disarm} onmessage={(event) => app.onFrameMessage(event, keymap.handle)} />
 
-<!-- MERGE SEAM (A): the top bar over the page (plan 58 U1); no sidebar. -->
+<!-- MERGE SEAM (shell): the top bar over the page; no sidebar. -->
 <div class="flex h-screen flex-col bg-base-100 text-base-content">
     <div bind:clientHeight={topBarHeight} class:hidden={shell.chromeHidden}><TopBar /></div>
     <!-- The assistant docks beside the page (md and up) instead of covering its options bar. -->
@@ -181,7 +181,7 @@
 {#if app.expand !== null}<ExpandSheet />{/if}
 <!-- MERGE SEAM (editor) -->
 <EditorOverlays />
-<LayoutOverlay /><!-- MERGE SEAM (E) -->
+<LayoutOverlay /><!-- MERGE SEAM (layout) -->
 <TrackGlobal /><!-- MERGE SEAM (track) -->
 <!-- MERGE SEAM (assistant) -->
 <Assistant top={topBarHeight} />

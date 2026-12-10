@@ -1,5 +1,5 @@
-// What the import screens' review buttons count and hand the overlay (plan 32
-// D26, D30), and how a held override reads when the panel lists it.
+// What the import screens' review buttons count and hand the overlay,
+// and how a held override reads when the panel lists it.
 //
 // Pure: no Svelte, no fetch. `stagedReview.test.ts` pins it.
 

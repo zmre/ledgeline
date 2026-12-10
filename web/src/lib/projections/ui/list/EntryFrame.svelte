@@ -1,4 +1,4 @@
-<!-- One entry's card: the frame every kind of rule shares (plan 31 C3).
+<!-- One entry's card: the frame every kind of rule shares.
 
      The grip (the mouse's way to move it), the kind badges, the header line,
      the body, and on the right the Edit button and the `⋯` menu. A turned-off

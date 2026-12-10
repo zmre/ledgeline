@@ -1,7 +1,7 @@
-<!-- Add a customer, minimally, from the customer combobox (invoicer PLAN 4a,
-     E13): a name, person or organization, a billing email and address, terms.
+<!-- Add a customer, minimally, from the customer combobox:
+     a name, person or organization, a billing email and address, terms.
      It writes a customer note in `customers-dir` (tagged `customer`) through
-     the customers API (`POST /api/customers`, 4b's K3/K4 rules); the
+     the customers API (`POST /api/customers`); the
      customers page edits everything else. -->
 <script lang="ts">
     import {modalKeys} from "#lib/keys/modalKeys.svelte.js";
@@ -20,9 +20,9 @@
         onCancel: () => void;
     } = $props();
 
-    // While open, the page beneath has no keys (PLAN 5k, Y8).
+    // While open, the page beneath has no keys.
     modalKeys("add-customer-dialog");
-    // The app's back button cancels, as Escape does (plan 51).
+    // The app's back button cancels, as Escape does.
     registerNativeOverlay(
         () => true,
         () => onCancel()
@@ -43,7 +43,7 @@
         busy = true;
         error = null;
         try {
-            // 4b's blank form with these filled in: only what was given is sent.
+            // The customers page's blank form with these filled in: only what was given is sent.
             const form = emptyForm(kind);
             form.title = name;
             form.emails = [{label: "billing", value: email}];

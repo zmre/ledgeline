@@ -1,4 +1,4 @@
-<!-- Step 5, Commodity (plan 58 B): every commodity as recorded, one of the
+<!-- Step 5, Commodity: every commodity as recorded, one of the
      books' commodities (a `cur:` filter), or all converted to one (-X), or
      another valuation. -->
 <script lang="ts">

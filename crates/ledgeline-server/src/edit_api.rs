@@ -1,4 +1,4 @@
-//! Native (non-hledger) WRITE endpoints — the Phase 5.2 wiring of the journal
+//! Native (non-hledger) WRITE endpoints — the wiring of the journal
 //! write path ([`ledgeline_core::edit::JournalEditor`]) into axum.
 //!
 //! These routes mutate the on-disk journal file, each serializing on the shared
@@ -186,7 +186,7 @@ struct AmountIn {
     quantity: WireDecIn,
     #[serde(default)]
     cost: Option<CostIn>,
-    /// The amount's lot (plan 55 WP6), as the user left it: date, label and
+    /// The amount's lot, as the user left it: date, label and
     /// cost, every part optional (`{}` is a lot with none). Written in the
     /// least syntax that holds it, or exactly as the file had it when it is
     /// unchanged ([`ledgeline_core::lot_writer::settle_lots`]). Read only
@@ -235,12 +235,11 @@ struct PostingIn {
     balance_assertion: Option<BalanceAssertionIn>,
     /// Present only on a posting an `=` rule GENERATED, echoed from the row
     /// it was read from (`RowPosting.generated`). Never written: a body that
-    /// carries one is refused with a `409` naming the rule (plan 30 Decision
-    /// 8), because writing it would turn the rule's output into a real
+    /// carries one is refused with a `409` naming the rule, because writing it would turn the rule's output into a real
     /// posting the rule then adds to a second time.
     #[serde(default)]
     generated: Option<GeneratedIn>,
-    /// Echoed from the row's lot info (`RowPosting.lot`, plan 55 WP5). A
+    /// Echoed from the row's lot info (`RowPosting.lot`). A
     /// posting lot tracking generated (`generated: true`: an inferred gain
     /// leg, a transfer fee's split) is dropped from a replace: hledger 2
     /// infers it again on every read, so writing it would freeze it.
@@ -285,7 +284,7 @@ pub(crate) struct AddRequest {
     postings: Vec<PostingIn>,
     #[serde(default)]
     position: Option<PositionIn>,
-    /// The client states every lot (plan 55 WP6): each amount's `lot` is
+    /// The client states every lot: each amount's `lot` is
     /// what it wants, and an amount without one has none. Without it the
     /// body's lots are ignored and a replace puts back each lot the file
     /// writes (a client that predates lot editing cannot lose one).
@@ -768,8 +767,7 @@ fn lots_generated_conflict() -> AppError {
 /// file does not ([`ledgeline_core::auto::apply_in`]), each inserted below the
 /// posting its rule matched. A served position is therefore the written one
 /// plus the generated postings above it, and a position that lands ON a
-/// generated posting is refused with a `409` naming its rule (plan 30
-/// Decision 8). With `--auto` off the two coincide and nothing moves.
+/// generated posting is refused with a `409` naming its rule. With `--auto` off the two coincide and nothing moves.
 ///
 /// The mapping is recomputed here, under the editor lock, from the editor's
 /// own transaction and the rules it parsed — never read from the snapshot —
@@ -783,7 +781,7 @@ fn written_positions(
     let journal = editor.journal();
     let snapshot = state.snapshot();
     // hledger 2's lot tracking can generate postings too (a gain leg, a
-    // transfer fee's split, plan 55 WP5): when the snapshot was built from
+    // transfer fee's split): when the snapshot was built from
     // the editor's own journal, its served entry says where they sit.
     let served = std::sync::Arc::ptr_eq(&snapshot.raw, journal)
         .then(|| {
@@ -903,10 +901,9 @@ pub(crate) struct Replacement {
 
 /// Add several transactions in one edit, saving once.
 ///
-/// The QuickBooks Journal import's write step (WP-17): calls
+/// The QuickBooks Journal import's write step: calls
 /// [`ledgeline_core::JournalEditor::add_transactions`] (the CORE bulk path,
-/// added to fix WP-17's real-world scale finding — see
-/// `plans/17-quickbooks-journal-import.md`'s dated note) through the same
+/// added to fix the import's real-world scale finding) through the same
 /// `lock_editor` → `bound` → `save_and_publish` sequence [`set_statuses`]
 /// already uses for a batch of writes, so a multi-year import costs ONE
 /// whole-journal reparse and ONE save, not one of each per transaction —
@@ -959,7 +956,7 @@ pub(crate) struct Replacement {
 /// # Editing, first
 ///
 /// `edits` — the batch route's edits to EXISTING transactions, a QuickBooks
-/// import review's `journalEdits` (plan 32 D24) — are applied before
+/// import review's `journalEdits` — are applied before
 /// anything else, under the same lock and in the same save, so they land with
 /// the import or not at all.
 ///
@@ -974,7 +971,7 @@ pub(crate) fn add_and_replace_transactions(
 ) -> Result<(Vec<std::path::PathBuf>, usize), AppError> {
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
-    // Plan 32 D24: the review's edits to EXISTING transactions go first, while
+    // The review's edits to EXISTING transactions go first, while
     // every index they name still means what it meant when the client read
     // it — the additions below shift them. In memory and atomic; any later
     // failure re-syncs from disk, which discards them with the rest.
@@ -1040,8 +1037,7 @@ fn apply_replacements(
             ));
         }
         // A replacement is built whole from the export, every amount
-        // explicit; a leg the journal leaves blank stays blank (plan 32 D35
-        // moved this choice out of the core replace, which now writes what
+        // explicit; a leg the journal leaves blank stays blank (this choice moved out of the core replace, which now writes what
         // it is given).
         let transaction = editor
             .with_elisions_restored(replacement.index, &replacement.transaction)
@@ -1489,7 +1485,7 @@ fn build_posting(
 /// reconcile-to-statement idiom) is accepted: the formatter writes it after
 /// the bare account, and the round-trip guard compares it. That used to be
 /// refused, back when the formatter dropped it; since the SPA leaves an elided
-/// leg blank (plan 32 D35), it is how such a leg round-trips.
+/// leg blank, it is how such a leg round-trips.
 fn build_assertion(
     journal: &Journal,
     input: &BalanceAssertionIn,
@@ -1683,7 +1679,7 @@ fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyl
     let mut amounts: Vec<&Amount> = Vec::new();
     for txn in &journal.transactions {
         // A posting an `=` rule generated is skipped: its style is borrowed
-        // and its precision an exact product nobody typed (plan 30).
+        // and its precision an exact product nobody typed.
         for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
             for amount in &posting.amounts {
                 collect_amounts(amount, &mut amounts);

@@ -101,7 +101,7 @@ fn closing_line(bytes: &[u8]) -> Option<usize> {
     line_end(&bytes[end..]).map(|_| end)
 }
 
-/// `snapshots:` — when Reporter writes snapshots into the file (plan 57 §5).
+/// `snapshots:` — when Reporter writes snapshots into the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SnapshotMode {
     /// Never.
@@ -112,7 +112,7 @@ pub enum SnapshotMode {
     Auto,
 }
 
-/// `snapshot-images:` — how snapshot images are stored (plan 57 §5, N7).
+/// `snapshot-images:` — how snapshot images are stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SnapshotImages {
     /// `data:` URIs in the report.

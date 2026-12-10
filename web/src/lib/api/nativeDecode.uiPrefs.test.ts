@@ -1,4 +1,4 @@
-// `GET`/`PATCH /api/ui-prefs` (plan 38 WP-5) over the committed golden that
+// `GET`/`PATCH /api/ui-prefs` over the committed golden that
 // crates/ledgeline-server/tests/native_wire_golden.rs replays byte for byte,
 // so renaming a Rust key fails both suites at once.
 
@@ -30,7 +30,7 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         }
     });
 
-    it("decodes the update check's pref and skipped version, absent, null or empty as none (plan 53)", () => {
+    it("decodes the update check's pref and skipped version, absent, null or empty as none", () => {
         const body = golden("ui-prefs");
         const withPrefs = (prefs: Record<string, unknown>) =>
             decodeUiPrefsState({...body, prefs: {...(body.prefs as Record<string, unknown>), ...prefs}}).prefs;
@@ -59,7 +59,7 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         ]);
     });
 
-    it("decodes the journal layout keys, and defaults them from an engine older than plan 52", () => {
+    it("decodes the journal layout keys, and defaults them from an older engine", () => {
         const body = golden("ui-prefs");
         const prefs = body.prefs as Record<string, unknown>;
         const set = decodeUiPrefsState({...body, prefs: {...prefs, journalRows: "compact", journalDetail: true, journalAmounts: "debitCredit"}}).prefs;

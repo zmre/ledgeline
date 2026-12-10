@@ -1,4 +1,4 @@
-<!-- Step 1, What (plan 58 B): the command, then accounts from a searchable
+<!-- Step 1, What: the command, then accounts from a searchable
      tree of the books (or typed), or a tracker's ready-made block. In the
      filter field ↑/↓ move through the tree and Enter ticks or unticks the
      account; the tree's rows are buttons too. -->

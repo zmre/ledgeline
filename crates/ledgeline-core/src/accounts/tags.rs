@@ -1,4 +1,4 @@
-//! Setting tags on an `account` directive in place (plan 57: Track's "save
+//! Setting tags on an `account` directive in place (Track's "save
 //! as tracker" and the assistant's `set_account_tag`). A tag already written
 //! on one of the directive's indented `;` lines is changed where it is;
 //! anything else on the lines stays byte for byte.

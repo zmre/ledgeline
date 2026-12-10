@@ -1,4 +1,4 @@
-//! One [`FeedAccount`] as the CSV its sync rules file reads (plan 43 §3.2).
+//! One [`FeedAccount`] as the CSV its sync rules file reads.
 //!
 //! Sync doesn't import anything itself. It writes a CSV with fixed columns and
 //! hands it to the existing Pipeline A (`hledger import` + the account's rules
@@ -26,7 +26,7 @@ use crate::reports::periods::iso_from_days;
 use std::collections::HashSet;
 
 /// The sync CSV's header names, in column order. The defaults are shown on
-/// each field; rules sharing (plan 43 §3.2) may rename them to borrow a manual
+/// each field; rules sharing may rename them to borrow a manual
 /// rules file's names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedColumns {

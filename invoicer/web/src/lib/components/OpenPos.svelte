@@ -1,8 +1,8 @@
-<!-- A customer's open POs on its page, read-only view (invoicer PLAN 5b,
-     S5–S6): each PO with its amount, expiry, what its sent invoices add up
+<!-- A customer's open POs on its page, read-only view:
+     each PO with its amount, expiry, what its sent invoices add up
      to and what is left; Add PO, Edit and Close save at once (the page writes
      `open_pos` by key, with the note's hash, so nothing else in the note
-     moves). Closing takes the PO off the list (S5): new invoices stop
+     moves). Closing takes the PO off the list: new invoices stop
      suggesting it, invoices that quote it keep their reference, and the
      server notes it under `## Closed POs` in the note's body.
 

@@ -1,5 +1,5 @@
-//! The grouped income statement in INTERVAL mode (`plans/24-report-intervals-
-//! and-totals.md`): one column per bucket across `[from, to]` plus a Total, no
+//! The grouped income statement in INTERVAL mode: one
+//! column per bucket across `[from, to]` plus a Total, no
 //! prior comparison.
 //!
 //! Interval mode is the Total-mode statement over a different window list, so

@@ -16,8 +16,8 @@ export interface KeyGroupNames {}
 /**
  * A help-sheet section. Each app names its own ("Journal", "Invoices") and
  * hands the keymap their order with `keymap.setGroupOrder` (see
- * `helpSections`): the engine is shared by Ledgeline and the invoicer
- * (invoicer PLAN J13), and their sections are not, so neither app's
+ * `helpSections`): the engine is shared by Ledgeline and the invoicer,
+ * and their sections are not, so neither app's
  * vocabulary leaks into the other's (see `KeyGroupNames`).
  */
 export type KeyGroup = keyof KeyGroupNames extends never ? string : keyof KeyGroupNames & string;
@@ -68,7 +68,7 @@ export interface Binding {
      * Cmd — a chord that needs different modifiers per platform because the
      * natural one is taken. The keymap resolves it once (`keysFor`), so the
      * dispatcher, the shadowing rule and the `?` sheet all see only the
-     * current platform's keys. Plan 46's slot toggle, for instance:
+     * current platform's keys. The time tracker's slot toggle, for instance:
      *
      *     {keys: "ctrl+shift+1", macKeys: "meta+alt+1", label: "Toggle slot 1", group: "Time", run}
      *

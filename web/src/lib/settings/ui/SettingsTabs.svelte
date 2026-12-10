@@ -12,12 +12,12 @@
 
     let {tab = $bindable()}: {tab: SettingsTab} = $props();
 
-    // The iOS app (plan 42) runs no background price updater or bank sync
+    // The iOS app runs no background price updater or bank sync
     // (both live in the desktop server's main loop), so the tabs that only
     // configure them go.
     const hosted = isNative() ? TAB_ORDER.filter((t) => t !== "prices" && t !== "sync") : TAB_ORDER;
-    // Books (plan 45) exists only with the accrual helpers on (D-gate): no tab, no number key.
-    // General (plan 53) holds only the update check for now, so it goes where
+    // Books exists only with the accrual helpers on: no tab, no number key.
+    // General holds only the update check for now, so it goes where
     // the engine can't check (a nix install, an older engine, the iOS app).
     const tabs = $derived(hosted.filter((t) => (t !== "books" || accrual.enabled) && (t !== "general" || updates.available)));
 

@@ -1,6 +1,6 @@
-// Plan 39: themes follow the OS unless pinned, are chosen from Settings →
+// Themes follow the OS unless pinned, are chosen from Settings →
 // Appearance, and the interface scale steps with Cmd/Ctrl +, −, 0. The e2e
-// engine keeps view prefs in the browser (plan 38 WP-5), so a choice survives
+// engine keeps view prefs in the browser, so a choice survives
 // a reload through localStorage, and the per-ledger pin is not offered.
 import {expect, test, type Page} from "@playwright/test";
 import {API_TOKEN} from "../playwright.config";

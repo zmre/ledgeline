@@ -1,4 +1,4 @@
-<!-- Settings → Appearance (plan 39), shared by Ledgeline and the invoicer: the
+<!-- Settings → Appearance, shared by Ledgeline and the invoicer: the
      theme and the interface scale. Both apply at once; there is no Save.
 
      A family card picks the family; for a family with both a light and a dark

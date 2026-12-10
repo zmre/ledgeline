@@ -80,7 +80,7 @@ export function parseAmountInput(raw: string): Dec | null {
 // ---------------------------------------------------------------------------
 
 /**
- * A posting amount's lot as the editor holds it (plan 55 WP6): each part as
+ * A posting amount's lot as the editor holds it: each part as
  * typed, `""` for a part left out. Every part blank is `{}`, the empty
  * selector (on a sale: let the reduction method choose, where no `lots:`
  * tag covers the commodity).
@@ -162,7 +162,7 @@ export interface PostingForm {
      */
     balanceAssertion: WireBalanceAssertion | null;
     /**
-     * The file writes this posting with NO amount (plan 32 D35): `amount`
+     * The file writes this posting with NO amount: `amount`
      * starts blank, and a blank amount is written back blank, so the leg keeps
      * auto-balancing. Typing an amount writes it out. Absent on new rows.
      */
@@ -174,7 +174,7 @@ export interface PostingForm {
      */
     inferred?: string;
     /**
-     * The amount's lot (plan 55 WP6), or `null` for none. Prefilled from what
+     * The amount's lot, or `null` for none. Prefilled from what
      * the file writes; the lot editor changes it. Absent is `null` (rows built
      * before lot editing).
      */
@@ -238,12 +238,12 @@ export function assertionLabel(assertion: WireBalanceAssertion): string {
 
 function postingToForm(posting: Posting): PostingForm {
     // What the file writes: a lot posting's served amounts may carry an
-    // inferred basis or `@`, or a transfer's quantity with its fee split off
-    // (plan 55 WP6). Sending those back would write them.
+    // inferred basis or `@`, or a transfer's quantity with its fee split off.
+    // Sending those back would write them.
     const first = (posting.elided === true ? undefined : posting.written?.[0]) ?? posting.amounts[0];
     const row: PostingForm = {
         account: posting.account,
-        // An elided leg stays blank (D35): prefilling the inferred value would
+        // An elided leg stays blank: prefilling the inferred value would
         // write it out on save and stop the leg auto-balancing.
         amount: first === undefined || posting.elided === true ? "" : decToInput(first.qty),
         commodity: first === undefined ? "" : first.commodity,
@@ -265,7 +265,7 @@ function postingToForm(posting: Posting): PostingForm {
  * Prefill the popup form from an existing transaction (EDIT-ALL → PUT). `date2`
  * defaults to "" when the txn has no secondary date; `comment` carries the
  * transaction's FULL comment text (tags included) so nothing is lost on save.
- * An elided posting's amount is left blank (D35; see `PostingForm.elided`).
+ * An elided posting's amount is left blank (see `PostingForm.elided`).
  */
 export function txnToForm(txn: Transaction): TxnForm {
     return {
@@ -277,8 +277,8 @@ export function txnToForm(txn: Transaction): TxnForm {
         comment: txn.comment,
         // Only the postings the file writes. A posting an `=` rule generated is
         // the rule's output, re-made on every read; writing it back would make
-        // it a real posting the rule then adds to a second time (plan 30). Lot
-        // tracking's inferred gain legs and fee splits likewise (plan 55). The
+        // it a real posting the rule then adds to a second time. Lot
+        // tracking's inferred gain legs and fee splits likewise. The
         // modal lists them read-only below the form instead.
         postings: txn.postings.filter((posting) => !isGeneratedPosting(posting)).map(postingToForm),
     };
@@ -288,7 +288,7 @@ export function txnToForm(txn: Transaction): TxnForm {
  * Form → the whole-transaction wire body (shared by ADD and REPLACE). Rows with
  * a blank account are dropped; a row with a blank/invalid amount becomes the
  * elided leg (no `amount` field) — which is how an untouched elided leg stays
- * elided through a re-render (D35), while one whose amount the user typed is
+ * elided through a re-render, while one whose amount the user typed is
  * written out. Optional string fields are omitted when empty so the body stays
  * minimal. Comments lose only their trailing whitespace: a comment that starts
  * on its own `;` line (a leading `\n`) keeps it, and stays there.
@@ -332,7 +332,7 @@ export function formToBody(form: TxnForm, defaultCommodity: string, position?: I
         postings.push(posting);
     }
     const body: AddTransactionBody = {date: form.date.trim(), postings};
-    // A form that holds lots states every one (plan 55 WP6): `lot` when an
+    // A form that holds lots states every one: `lot` when an
     // amount has one, none otherwise, so a lot the user removed stays
     // removed. A form that never had a lot sends the body it always did.
     if (form.postings.some((row) => row.lot !== undefined)) body.lotsAsSent = true;
@@ -385,7 +385,7 @@ function isCalendarDate(value: string): boolean {
     return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d;
 }
 
-/** What is wrong with a posting's lot, as hledger would refuse it (plan 55 WP6). */
+/** What is wrong with a posting's lot, as hledger would refuse it. */
 export function lotErrors(account: string, amount: string, lot: LotForm): string[] {
     const errors: string[] = [];
     if (parseAmountInput(amount) === null) errors.push(`"${account}" has a lot, which needs an amount on that posting — give it an amount, or remove the lot.`);
@@ -420,8 +420,8 @@ export function statusPatch(status: TxnStatus): PatchTransactionBody {
  *
  * Positions count every posting as served — generated ones included — because
  * that is what the engine's PATCH addresses: it maps a served position to the
- * file's line itself, and refuses (409) one that lands on a generated posting
- * (plan 30). So a generated posting on the same account is skipped here, never
+ * file's line itself, and refuses (409) one that lands on a generated posting.
+ * So a generated posting on the same account is skipped here, never
  * renumbered around.
  */
 export function postingIndicesForAccount(txn: Transaction, account: string): number[] {
@@ -442,12 +442,12 @@ export function accountPatch(txn: Transaction, oldAccount: string, newAccount: s
 }
 
 // ---------------------------------------------------------------------------
-// Review card → batch ops (plan 32 D9, D11)
+// Review card → batch ops
 // ---------------------------------------------------------------------------
 
-/** The tag a reviewed transaction carries (D1). */
+/** The tag a reviewed transaction carries. */
 export const REVIEWED_TAG = "reviewed";
-/** The tag a rename from the review card records the ORIGINAL similarity key in (D13a, Q12). */
+/** The tag a rename from the review card records the ORIGINAL similarity key in. */
 export const PAYEE_KEY_TAG = "payee-key";
 
 /**
@@ -533,7 +533,7 @@ function normalizedFreeText(text: string): string {
         .join("\n");
 }
 
-/** The review card's form for `txn` (D8, D33): the header, free-text comment, tag chips, and the written postings. */
+/** The review card's form for `txn`: the header, free-text comment, tag chips, and the written postings. */
 export function reviewFormOf(txn: Transaction): ReviewForm {
     return {
         date: txn.date,
@@ -548,11 +548,11 @@ export function reviewFormOf(txn: Transaction): ReviewForm {
 }
 
 /**
- * The comment a NEW transaction is written with (D36), from the card's free
+ * The comment a NEW transaction is written with, from the card's free
  * text and tag chips: the first free-text line, then every tag as
  * `name:value`, joined `", "` on the header's comment line; later free-text
  * lines follow, one per line. A checked Mark reviewed is a chip here, so the
- * stamp rides the one POST (p7 amendment 13).
+ * stamp rides the one POST.
  */
 export function addComment(form: ReviewForm): string {
     const [first = "", ...rest] = normalizedFreeText(form.comment).split("\n");
@@ -580,7 +580,7 @@ function postingComment(comment: string): string | null {
 
 /**
  * Whether `form` changes `original`'s postings in a way no surgical op can
- * write (D11's "split", D34): an amount, a commodity, a posting's status, type
+ * write (a "split"): an amount, a commodity, a posting's status, type
  * or cost, an assertion other than removed, or a posting added or removed.
  * Such a save re-renders the transaction (`replace`), and is never applied to
  * similar transactions. An elided amount left blank is not a change, and
@@ -622,7 +622,7 @@ function tagOps(before: readonly (readonly [string, string])[], after: readonly 
     return ops;
 }
 
-/** The surgical header ops turning `original`'s header into `form`'s (D34). */
+/** The surgical header ops turning `original`'s header into `form`'s. */
 function headerOps(original: Transaction, form: ReviewForm): WireEditOp[] {
     const ops: WireEditOp[] = [];
     const date = form.date.trim();
@@ -652,7 +652,7 @@ function postingOps(before: readonly PostingForm[], form: ReviewForm): WireEditO
 }
 
 /**
- * The batch ops that save `form` over `original` (D9, D34), in the order the
+ * The batch ops that save `form` over `original`, in the order the
  * engine wants them:
  *
  * - **No split:** one surgical op per changed field — `setDate`, `setDate2`,
@@ -663,7 +663,7 @@ function postingOps(before: readonly PostingForm[], form: ReviewForm): WireEditO
  * - **A split** (`isSplit`: an amount, a commodity, a posting added or
  *   removed): `replace` first, re-rendering the one transaction from the
  *   form's header and rows with its comment as it was. An elided leg left
- *   blank is written blank (D35).
+ *   blank is written blank.
  * - **Then, either way,** `setTxnTag` for each tag chip changed, added or
  *   removed, and `setTxnComment` when the free text changed — surgical over
  *   whichever text the ops before left.
@@ -700,7 +700,7 @@ export function formToOps(original: Transaction, form: ReviewForm, defaultCommod
 /**
  * The ops a review save sends for its own card: `formToOps`, plus — when the
  * description changed — `payee-key:<original key>` so the rename can be
- * suggested once the raw text is gone (Q12), plus `reviewed:<date>` when the
+ * suggested once the raw text is gone, plus `reviewed:<date>` when the
  * card is being marked reviewed.
  */
 export function cardOps(
@@ -718,7 +718,7 @@ export function cardOps(
     return ops;
 }
 
-/** What a card's save changes that may be applied to similar transactions (D11). */
+/** What a card's save changes that may be applied to similar transactions. */
 export interface CardChange {
     /** The new description, or null when it is unchanged. */
     description: string | null;
@@ -728,7 +728,7 @@ export interface CardChange {
 
 /**
  * What `form` changes over `original` that similar transactions could take:
- * the description and the accounts. Null for a split (D11: never applied to
+ * the description and the accounts. Null for a split (never applied to
  * similar transactions) and when nothing applicable changed.
  */
 export function cardChange(original: Transaction, form: ReviewForm): CardChange | null {
@@ -748,7 +748,7 @@ export function cardChange(original: Transaction, form: ReviewForm): CardChange 
  * The ops that apply `change` to one similar `candidate`: its description set,
  * and every WRITTEN posting on a moved account moved. Empty when nothing
  * applies (the candidate has none of the accounts and the description is
- * unchanged or already that). Never marks it reviewed (D11).
+ * unchanged or already that). Never marks it reviewed.
  */
 export function similarOps(candidate: Transaction, change: CardChange): WireEditOp[] {
     const ops: WireEditOp[] = [];

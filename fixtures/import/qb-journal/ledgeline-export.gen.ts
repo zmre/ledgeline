@@ -27,7 +27,7 @@ const txns = [
         post("expenses:food", [amt("$", dec(8720, 2))]),
         post("liabilities:card", [amt("$", dec(-8720, 2))]),
     ], {tags: [["customer", "Self"]]}),
-    // Plan 37: a recognition entry whose lines name DIFFERENT customers in the
+    // A recognition entry whose lines name DIFFERENT customers in the
     // per-line Name cell and leave the Customer column empty — QuickBooks' own
     // shape for a multi-customer Journal Entry. The exporter writes the
     // transaction's description into every row's Name, so the names are

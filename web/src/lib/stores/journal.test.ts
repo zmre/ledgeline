@@ -1,6 +1,6 @@
 // The journal METADATA store: which ledger is on screen, its account tables,
 // and the generation every journal-derived view keys on. One `/api/journal`
-// request per round (plan 26 B5 — the journal itself is no longer downloaded).
+// request per round (the journal itself is no longer downloaded).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {journalInfoBody} from "#lib/testing/fakeEngine.js";
@@ -76,7 +76,7 @@ describe("INTEGRATION journal metadata rounds", () => {
         expect(journal.accountNames).toEqual(["1000", "alpha", "zeta"]);
     });
 
-    it("leaves accounts closed before today out of the entry pickers, but not out of the full list (plan 57 R5)", async () => {
+    it("leaves accounts closed before today out of the entry pickers, but not out of the full list", async () => {
         const accounts = Object.fromEntries(
             ["assets:old", "assets:new", "assets:soon"].map((name) => [name, {type: "asset", typeDeclared: true, term: null, termGuessed: false}])
         );

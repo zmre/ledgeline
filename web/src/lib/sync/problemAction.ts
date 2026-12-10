@@ -1,9 +1,9 @@
-// What a bank sync problem's buttons DO (plan 43 §6): the server says which
+// What a bank sync problem's buttons DO: the server says which
 // action fits ("Fix at SimpleFIN ↗", "Reconnect…", "Edit rules"), and this
 // turns it into an effect the screen can carry out, scoped to the connection
 // or account the problem hangs off.
 //
-// Pure, so the whole §6 table is unit-tested. Relative imports only.
+// Pure, so the whole table is unit-tested. Relative imports only.
 
 import type {Severity, WireConnection, WireLinkedAccount, WireProblem, WireSyncStatus, Who} from "./types";
 
@@ -35,7 +35,7 @@ export type ProblemEffect =
     | {type: "connect"}
     /** The hledger path lives on New Transactions' banner. */
     | {type: "set-hledger"}
-    /** The account's running balance in the journal (plan 36). */
+    /** The account's running balance in the journal. */
     | {type: "show-balance"; accountKey: string | null};
 
 export interface ProblemButton {

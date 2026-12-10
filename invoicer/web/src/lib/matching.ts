@@ -1,5 +1,5 @@
-// The payment-matching settings the invoicer shares with Ledgeline
-// (SETTINGS-PLAN D2): their names in the shared prefs, ranges and defaults
+// The payment-matching settings the invoicer shares with Ledgeline:
+// their names in the shared prefs, ranges and defaults
 // (Ledgeline's, `ui_prefs/ledgeline.rs`).
 //
 // Ledgeline's third one, `settlementToleranceBps`, isn't here: the invoicer's

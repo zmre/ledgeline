@@ -1,4 +1,4 @@
-<!-- The conversation: header, transcript and input (plan 49). One component
+<!-- The conversation: header, transcript and input. One component
      for both the side panel and the full view (`/assistant`), over the one
      shared `AssistantChat` store, so switching between them keeps the chat.
 
@@ -103,7 +103,7 @@
     });
 
     const resultCount = $derived(chat.results.views.length);
-    /** The books' changes list (WP7) in place of the transcript. */
+    /** The books' changes list in place of the transcript. */
     let showChanges = $state(false);
 
     function show(item: Extract<ChatItem, {kind: "dataset" | "view"}>): void {
@@ -133,7 +133,7 @@
         if (!sent && chat.draft === "") chat.draft = text;
     }
 
-    // ---- Attachments (plan 49 §8): the Attach button, drop and paste ----
+    // ---- Attachments: the Attach button, drop and paste ----
 
     /** Which files the picker offers: PDFs, emails, images, text and CSV. */
     const ACCEPT = ".pdf,.eml,.txt,.csv,image/*,application/pdf,message/rfc822,text/plain,text/csv";

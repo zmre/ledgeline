@@ -1,8 +1,8 @@
-//! The bank-sync wire shapes (contract "Wire shapes") and the plan's §6 error
+//! The bank-sync wire shapes and the problem
 //! table: every way a sync can go wrong, as one [`WireProblem`] with who is
 //! responsible, a plain sentence, since when, one action and the raw detail.
 //!
-//! The sentences are the plan's, verbatim where it gives one. They are built
+//! The sentences are built
 //! here and nowhere else, so the web, the CLI and the diagnostics report all
 //! say the same thing.
 //!
@@ -32,7 +32,7 @@ pub enum Severity {
     Error,
 }
 
-/// One row of §6.
+/// One row of the problem table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProblemCode {
@@ -168,7 +168,7 @@ pub fn manage_url(host: Option<&str>) -> String {
     }
 }
 
-/// `Nov 11` for `2026-11-11` (the plan's "Data stops at Nov 11").
+/// `Nov 11` for `2026-11-11` (as in "Data stops at Nov 11").
 #[must_use]
 pub fn short_date(iso: &str) -> String {
     const MONTHS: [&str; 12] = [
@@ -256,7 +256,7 @@ impl WireProblem {
     }
 
     // -----------------------------------------------------------------------
-    // §6, one constructor per row
+    // The problem table, one constructor per row
     // -----------------------------------------------------------------------
 
     /// `con.auth`, or v1's "may need attention": the bank login needs fixing
@@ -778,7 +778,7 @@ pub struct WireRunAccount {
     pub added: usize,
     pub held: usize,
     pub already: usize,
-    /// Written rows still posted to the fallback account (WP-W: "Review N").
+    /// Written rows still posted to the fallback account ("Review N").
     pub uncategorized: usize,
     pub outcome: Outcome,
     pub problem: Option<WireProblem>,

@@ -1,4 +1,4 @@
-// Ledgeline's live `AssistantApi` (plan 49): the shared assistant's routes over
+// Ledgeline's live `AssistantApi`: the shared assistant's routes over
 // `LedgelineApi`, which maps the engine's statuses to the shared error classes.
 
 import {LedgelineApi} from "#lib/api/native.js";

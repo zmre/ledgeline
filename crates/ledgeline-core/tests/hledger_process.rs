@@ -1,5 +1,5 @@
 //! `ledgeline_core::hledger`'s runner, against real child processes: the
-//! scrubbed environment (plan 57 R1), the output cap, and — when
+//! scrubbed environment, the output cap, and — when
 //! `$LEDGELINE_HLEDGER` names one — a real hledger through the runner and the
 //! decoder together.
 //!

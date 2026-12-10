@@ -6,7 +6,7 @@ Corpus for `crates/ledgeline-core/src/rules/matching.rs` — deciding which of t
 This directory exists because of one empirical finding, and every file in it is shaped by it:
 
 > **A mismatched rules file frequently succeeds with garbage, exit 0.**
-> Parse success is not a matching signal. (`plans/11-enhanced-import.md`, fact 4.)
+> Parse success is not a matching signal.
 
 Verified against hledger 1.52. Running a checking-account rules file against a credit-card CSV
 produced transactions with `income:unknown` postings and a posting with **no amount at all** — and

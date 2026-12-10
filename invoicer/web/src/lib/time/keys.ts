@@ -1,4 +1,4 @@
-// Time tracking's keys (plan 46 K). Two layers:
+// Time tracking's keys. Two layers:
 //
 // - `timeAppLayer`, registered by the root layout, so they work on every
 //   screen: ⌥⌘1 … ⌥⌘0 on macOS and Ctrl+Shift+1 … 0 elsewhere toggle a slot
@@ -90,7 +90,7 @@ export interface TrackActions {
     running: () => boolean;
 }
 
-/** Track's own keys (plan 46 K, "Track"). */
+/** Track's own keys ("Track"). */
 export function trackLayer(actions: TrackActions): Layer {
     const digits: Binding[] = SLOT_KEYS.map((key) => ({
         keys: String(key),

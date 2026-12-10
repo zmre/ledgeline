@@ -1,4 +1,4 @@
-// INTEGRATION: the running-balance wire (plan 36) against a live engine
+// INTEGRATION: the running-balance wire against a live engine
 // (`just test-integration`, serving fixtures/sample.journal; every live suite
 // pins today to 2026-07-08). Skipped unless LEDGELINE_API_URL is set.
 //
@@ -11,7 +11,7 @@
 //   - The fixture has no `date:` posting tags, so in oldest-first order every
 //     balance is the previous one plus the row's change.
 //
-// The balance line (amendment A1, `/api/journal/running/series`) is held to
+// The balance line (`/api/journal/running/series`) is held to
 // the same facts: savings' last transaction is that 2026-04-05 transfer, so
 // its line reaches $13,500.00 in April 2026 and stays there to today; and at
 // every period end the line equals the column of the newest row on or before

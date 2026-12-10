@@ -1,4 +1,4 @@
-//! `include` of time files (plan 46 T12, facts 5–6): `.timedot`/`.timeclock`
+//! `include` of time files: `.timedot`/`.timeclock`
 //! by extension, `timedot:`/`timeclock:` prefixes, and globs (`*`, `?`,
 //! `[..]`, `**`) sorted for a stable order — every match still held to the
 //! include guards (confinement, hidden entries, caps).

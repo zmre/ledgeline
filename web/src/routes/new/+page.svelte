@@ -1,5 +1,5 @@
 <script lang="ts">
-    // File → New (plan 39 Phase 6): the new-ledger wizard's page. The desktop
+    // File → New: the new-ledger wizard's page. The desktop
     // app opens it from File → New… and on a first run with no journal.
     //
     // Once a ledger is open the engine is already serving it, so where to go

@@ -1,4 +1,4 @@
-<!-- "Downloading 3 files from iCloud…" (plan 51 V11): in the iOS app, the books
+<!-- "Downloading 3 files from iCloud…": in the iOS app, the books
      open without the notes and templates a cloud provider hasn't downloaded
      yet, so a list can be short a customer or an invoice for a moment. This
      quiet line says which are on their way; it goes once a refresh has read

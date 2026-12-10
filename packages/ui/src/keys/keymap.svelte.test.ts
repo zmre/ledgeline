@@ -156,7 +156,7 @@ describe("COMPONENT keymap chords", () => {
     });
 });
 
-describe("COMPONENT always bindings (zoom, plan 39)", () => {
+describe("COMPONENT always bindings (zoom)", () => {
     it("fires an `always` chord from inside a field and prevents the browser's default", () => {
         let zoomed = 0;
         let typed = 0;
@@ -184,7 +184,7 @@ describe("COMPONENT always bindings (zoom, plan 39)", () => {
     });
 });
 
-describe("COMPONENT field-scoped bindings (invoicer Phase 5k)", () => {
+describe("COMPONENT field-scoped bindings", () => {
     it("fires a `fields` chord from a field inside its scope, and not from one outside", () => {
         let moved = 0;
         const grid = document.createElement("div");
@@ -234,10 +234,10 @@ describe("COMPONENT field-scoped bindings (invoicer Phase 5k)", () => {
     });
 });
 
-// Plan 46 (K, T9): the slot keys, through the real store and real
+// The time slot keys, through the real store and real
 // KeyboardEvents. jsdom's platform is whatever the host says, so each press is
 // the current platform's own spelling.
-describe("COMPONENT per-platform digit chords (plan 46 K)", () => {
+describe("COMPONENT per-platform digit chords", () => {
     const toggle = IS_MAC ? {key: "¡", altKey: true, metaKey: true, code: "Digit1"} : {key: "!", ctrlKey: true, shiftKey: true, code: "Digit1"};
     const adjust = IS_MAC ? {altKey: true, metaKey: true, code: "ArrowDown"} : {ctrlKey: true, shiftKey: true, code: "ArrowDown"};
 

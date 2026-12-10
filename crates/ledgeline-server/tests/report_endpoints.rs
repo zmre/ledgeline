@@ -513,7 +513,7 @@ async fn balancesheet_grouped_reports_groups_and_their_provenance() {
         "a computed line stands for no accounts"
     );
 
-    // Rows are the plan 50 outline: `{kind, label, account, level, amount}`.
+    // Rows are the readable outline: `{kind, label, account, level, amount}`.
     // The bank accounts share `assets:bank`, so it heads them; the brokerage's
     // cash has no sibling in the group and is one leaf. This request clips at
     // depth 3, so `wise:eur` and `taxable:cash` fold into their ancestors,
@@ -1263,7 +1263,7 @@ async fn incomestatement_matches_is_d2_golden() {
 }
 
 // ===========================================================================
-// Grouped income statement (plans/13-income-statement-redesign.md)
+// Grouped income statement
 // ===========================================================================
 //
 // Every figure below was read off `hledger 1.52` in the dev shell, never off our
@@ -1413,7 +1413,7 @@ async fn incomestatement_grouped_matches_the_hledger_cli() {
     assert_amounts(&body["netIncome"], 518_521, Some(1_040_297), "Net income");
 }
 
-/// The group shape the SPA renders, with the plan's own pinned figures.
+/// The group shape the SPA renders, with its pinned figures.
 ///
 /// `hledger … is -V -b 2026-01-01 -e 2026-07-09 --depth 2` per account:
 /// Salary `$33,960.00`, Dividends `$50.00`; Depreciation `$3,500.00`, Food
@@ -1744,7 +1744,7 @@ async fn incomestatement_grouped_honors_value_and_value_in() {
 }
 
 /// The new route validates `value` and `compare`, rejecting rather than
-/// defaulting. `depth` (plan 50 D8) clips the rows and never the totals.
+/// defaulting. `depth` clips the rows and never the totals.
 #[tokio::test]
 async fn incomestatement_grouped_validates_value_and_compare() {
     let journal = sample_journal();
@@ -2979,7 +2979,7 @@ async fn hledger_date_spellings_normalize_to_the_iso_date() {
 ///   Net:  $-269,268.36, 19.5000 AAPL, 566,75 EUR, 5.0 GLD, 1.0 HOME, -2.0 TSLA, 17.0 VTI
 /// ```
 /// The $484.53 between them is the July visa activity ($412.80 of flights,
-/// $56.24 of groceries and $15.49 of Netflix) — the same gap the pre-`plans/14` figures had, so the
+/// $56.24 of groceries and $15.49 of Netflix) — the same gap the earlier figures had, so the
 /// test still separates "the date I asked for" from "everything".
 #[tokio::test]
 async fn hand_typed_as_of_no_longer_serves_the_all_time_total() {
@@ -3227,7 +3227,7 @@ async fn reports_accounts_takes_the_cash_flow_window() {
 }
 
 // ===========================================================================
-// /api/saas — startup metrics (plans/37-startup-metrics.md)
+// /api/saas — startup metrics
 // ===========================================================================
 
 fn saas_fixture_journal(name: &str) -> Journal {
@@ -3278,7 +3278,7 @@ async fn saas_headline_figures_over_the_year_over_year_span() {
     assert_eq!(wire_dec(&current["netBurnAdjusted"]), 44_070.0);
     assert_eq!(wire_dec(&current["netBurn"]), 43_720.0);
     assert!((current["grossMarginPct"].as_f64().unwrap() - 54_480.0 / 665.5).abs() < 1e-9);
-    // A1.1: runway on burn adjusted for prepayments and receivables.
+    // Runway on burn adjusted for prepayments and receivables.
     assert_eq!(current["runwayBasis"], "adjusted");
     assert_eq!(current["cashOutDate"], "2036-03-31");
     assert_eq!(wire_dec(&current["netBurnAvg3"]), 6_543.33);
@@ -3418,7 +3418,7 @@ async fn saas_as_of_and_the_data_horizon_stop_at_the_last_closed_month() {
         "/api/saas?start=2025-01-01&end=2026-12-31&asOf=2026-11-10",
     )
     .await;
-    // A2: the books are closed through 2026-06 (the last recurring posting),
+    // The books are closed through 2026-06 (the last recurring posting),
     // so the half stops there and the months after it are open.
     assert_eq!(body["available"]["closedThrough"], "2026-06");
     assert_eq!(body["current"]["month"], "2026-06");
@@ -3449,7 +3449,7 @@ async fn saas_as_of_and_the_data_horizon_stop_at_the_last_closed_month() {
     );
 }
 
-/// A1.2 on the wire: the clearing books count customers from billings.
+/// On the wire, the clearing books count customers from billings.
 #[tokio::test]
 async fn saas_counts_customers_from_billings_on_clearing_books() {
     let journal = saas_fixture_journal("clearing.journal");
@@ -3476,7 +3476,7 @@ async fn saas_counts_customers_from_billings_on_clearing_books() {
     assert_eq!(body["current"]["runwayBasis"], "adjusted");
 }
 
-/// Plan 50 WP5: `budget=1` adds the Budget column. Without it no `budget` key
+/// `budget=1` adds the Budget column. Without it no `budget` key
 /// appears anywhere (the bytes of every other request stand); with it every
 /// row, group, section, subtotal and the net carry `budget` (`null` where no
 /// goal sits), sections carry `budgetUnplaced`, and a budgeted heading gains

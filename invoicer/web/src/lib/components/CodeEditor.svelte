@@ -1,4 +1,4 @@
-<!-- A code field for a template's HTML and Tera (invoicer PLAN 4d, D2):
+<!-- A code field for a template's HTML and Tera:
      CodeMirror 6, loaded on first use (./codeView.ts, its own chunk) so the
      rest of the app doesn't carry it. Line numbers, no wrapping, HTML and
      Tera highlighting, bracket matching, undo (Cmd/Ctrl+Z), search

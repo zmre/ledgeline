@@ -100,7 +100,7 @@ fn accepted_specs_run_on_hledger() {
         let argv = spec
             .hledger_argv(std::slice::from_ref(&journal))
             .expect("an hledger command");
-        // Scrubbed environment, argv only, root as working directory (plan 57 §3).
+        // Scrubbed environment, argv only, root as working directory.
         let mut command = Command::new(&hledger);
         command.args(&argv).current_dir(&root).env_clear();
         // Windows programs can fail to start without SYSTEMROOT.

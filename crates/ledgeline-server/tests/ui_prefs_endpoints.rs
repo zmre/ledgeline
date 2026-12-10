@@ -1,4 +1,4 @@
-//! `GET`/`PATCH /api/ui-prefs` (plan 38, WP-5; save routing reworked
+//! `GET`/`PATCH /api/ui-prefs` (save routing reworked
 //! 2026-11-12): the SPA's view state in `ui-prefs.toml` in the config
 //! directory, overridden key by key by a hand-made `ledgeline.toml` beside the
 //! journal, over the built-in defaults. A save goes to `ledgeline.toml` only
@@ -742,7 +742,7 @@ async fn browser_mode_never_creates_or_modifies_either_settings_file() {
 }
 
 // ---------------------------------------------------------------------------
-// `POST /api/ui-prefs/pin` (plan 39): keep `theme`/`uiScale` for one ledger.
+// `POST /api/ui-prefs/pin`: keep `theme`/`uiScale` for one ledger.
 // ---------------------------------------------------------------------------
 
 const LEDGER: &str = "a/ledgeline.toml";

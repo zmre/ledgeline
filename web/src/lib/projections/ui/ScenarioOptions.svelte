@@ -1,11 +1,11 @@
 <script lang="ts">
     // The scenario `<option>`s, grouped, shared by the Projections tab's
-    // picker and Settings → Projections (plan 33 D22), so the two cannot
+    // picker and Settings → Projections, so the two cannot
     // label a file differently.
     //
     // `projection-*.journal` files are the ones Ledgeline wrote and come first,
     // under their own heading; everything else is "Other journals". Only the
-    // first group has a `; projection:` name. The default scenario (D21) reads
+    // first group has a `; projection:` name. The default scenario reads
     // "<name> (default)".
     //
     // Options only: the caller owns the `<select>` and whatever leading option

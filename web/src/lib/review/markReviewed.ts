@@ -1,8 +1,8 @@
-// Mark one transaction reviewed straight from the journal list (plan 42: the
+// Mark one transaction reviewed straight from the journal list (the
 // narrow card's swipe right and its long-press menu), without opening the
 // review card.
 //
-// The same `reviewed:<date>` tag the card's "Reviewed" box writes (plan 32),
+// The same `reviewed:<date>` tag the card's "Reviewed" box writes,
 // through the same batch route. Journal rows carry no fingerprint, so the
 // review item route is asked for it first, inside the one write, as the
 // matcher's unlink does (stores/matches.svelte.ts `taggedHalf`).

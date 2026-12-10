@@ -1,4 +1,4 @@
-// A STAGED review run (plan 32 Phase 4): the overlay over an import's
+// A STAGED review run: the overlay over an import's
 // transactions before they are written. Cards are handed in, similar is found
 // by key, and a save goes to the import's sink — never to the network.
 

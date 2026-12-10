@@ -1,5 +1,5 @@
-//! Checks on hledger arguments that come from untrusted input (plan 49 §5.2,
-//! plan 57 §3): the assistant's tool arguments, and Reporter's report blocks.
+//! Checks on hledger arguments that come from untrusted input: the
+//! assistant's tool arguments, and Reporter's report blocks.
 //!
 //! The model is an allowlist built by the caller — a command it names, flags
 //! it chooses — with free text allowed in exactly two places, each checked

@@ -1,11 +1,11 @@
-// Proposals and changesets (plan 49 §7): the details behind each proposal
+// Proposals and changesets: the details behind each proposal
 // card, the actions on it, and the books' undo history.
 //
 // This is the only part of the SPA that writes the user's books on the
 // assistant's behalf, so it does as little as it can on its own:
 //
 // - It never decides whether a proposal may be approved. The engine says
-//   (`approvable`, A10) and the card only offers Approve when the engine's
+//   (`approvable`) and the card only offers Approve when the engine's
 //   latest answer says pending AND approvable.
 // - Approve sends `{}` when the user kept the staged selection, and the exact
 //   indices otherwise; the engine stages and checks a different subset again

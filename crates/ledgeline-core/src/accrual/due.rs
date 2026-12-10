@@ -1,4 +1,4 @@
-//! What is due, whether it ties, and the entries that post it (plan 45 D6).
+//! What is due, whether it ties, and the entries that post it.
 //!
 //! An occurrence is **due** when its date is on or before `today`, its
 //! `(id, date)` isn't posted, and it falls after the schedule's restated cut
@@ -7,9 +7,9 @@
 //! posted into the closed month, only as one catch-up adjustment dated today
 //! ([`closed_adjustments`]).
 //!
-//! [`entries_to_post`] gives each due occurrence the D6 entry shape: the rule
+//! [`entries_to_post`] gives each due occurrence the entry shape: the rule
 //! as `hledger print --forecast` prints it, without `generated-transaction`,
-//! with `recognized:` added, no status mark and no `reviewed:` tag (Q6).
+//! with `recognized:` added, no status mark and no `reviewed:` tag.
 
 use super::AccrualRole;
 use super::book::RecognitionBook;
@@ -77,7 +77,7 @@ impl DueSet {
 }
 
 /// The due set as of `today` (never later), with `closed_through` splitting
-/// off the closed ones (D6).
+/// off the closed ones.
 #[must_use]
 pub fn due(
     index: &RecognitionIndex,
@@ -225,7 +225,7 @@ pub fn entry_for(rule: &PeriodicTransaction, recognized: &str, date: &str) -> Tr
     )
 }
 
-/// The entries that post `entries` (D6 shape), in the given order.
+/// The entries that post `entries`, in the given order.
 #[must_use]
 pub fn entries_to_post(book: &RecognitionBook, entries: &[DueEntry]) -> Vec<Transaction> {
     entries
@@ -266,7 +266,7 @@ pub(crate) fn merged(postings: impl IntoIterator<Item = Posting>) -> Vec<Posting
 }
 
 /// One catch-up adjustment per schedule for its closed due occurrences
-/// (D6's closed section), dated `today` and tagged `recognition: ID,
+/// (the closed section), dated `today` and tagged `recognition: ID,
 /// restated: TODAY, restated-through: CLOSED_THROUGH`, so none of them is ever
 /// due again. A schedule's closed occurrences are always folded together.
 #[must_use]
@@ -309,7 +309,7 @@ pub fn closed_adjustments(
 // Ties
 // ---------------------------------------------------------------------------
 
-/// One month's check of one deferred/prepaid account (D6 "Ties").
+/// One month's check of one deferred/prepaid account ("Ties").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tie {
     /// `YYYY-MM`.
@@ -408,7 +408,7 @@ impl<'a> Balances<'a> {
     }
 }
 
-/// The D6 ties for every month the open due entries fall in, for every
+/// The ties for every month the open due entries fall in, for every
 /// deferred/prepaid account a schedule draws on: the account's month-end
 /// balance before and after posting, and the scheduled remaining balance.
 #[must_use]
@@ -847,7 +847,7 @@ account assets:bank  ; type: C
         }
     }
 
-    /// The D6 ties for every month the open due entries fall in, for every
+    /// The ties for every month the open due entries fall in, for every
     /// deferred/prepaid account a schedule draws on: the account's month-end
     /// balance before and after posting, and the scheduled remaining balance.
     fn reference_ties(

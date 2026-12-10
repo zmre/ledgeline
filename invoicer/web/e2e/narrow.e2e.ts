@@ -1,4 +1,4 @@
-// Phone widths (plan 51 phase 4, PLAN J12): at an iPhone 15 Pro's 393 px, in
+// Phone widths: at an iPhone 15 Pro's 393 px, in
 // the iOS app's native mode, at the UI scales its pinch steps to, no page
 // scrolls sideways. What genuinely needs width (the lists, the bill table,
 // the books' postings) scrolls in its own box; the invoice is shown whole,

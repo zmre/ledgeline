@@ -1,4 +1,4 @@
-//! Reporter's UI preferences (plan 57 §4.1): the same files, merge and
+//! Reporter's UI preferences: the same files, merge and
 //! routing as Ledgeline's and the invoicer's ([`ledgeline_core::ui_prefs`]),
 //! so the theme and scale are shared, plus a `[reporter]` group of its own.
 //!
@@ -7,7 +7,7 @@
 //! only (the slot is `NoLedger` when saving), so the app never creates or
 //! edits a folder's `ledgeline.toml`.
 //!
-//! Per-folder keys (the quick-log favourites, plan 58 U9) are kept in the
+//! Per-folder keys (the quick-log favourites) are kept in the
 //! global file under `[ledgers."<folder>"]`, keyed by the open folder's
 //! path ([`core::Context::ledger_id`]), never in the folder.
 
@@ -25,7 +25,7 @@ use super::AppState;
 /// preferences to the browser, so a run over a fixture writes no settings.
 pub(crate) const IN_BROWSER_ENV: &str = "LEDGELINE_UI_PREFS_IN_BROWSER";
 
-/// `reporter.snapshots`: when the app writes snapshots into a report (§5).
+/// `reporter.snapshots`: when the app writes snapshots into a report.
 /// Default `off`; a report's `snapshots:` frontmatter wins.
 pub(crate) const SNAPSHOTS: Spec = Spec {
     key: "reporter.snapshots",
@@ -35,7 +35,7 @@ pub(crate) const SNAPSHOTS: Spec = Spec {
     },
 };
 
-/// `reporter.snapshot-images`: inline `data:` images or SVG files (N7).
+/// `reporter.snapshot-images`: inline `data:` images or SVG files.
 pub(crate) const SNAPSHOT_IMAGES: Spec = Spec {
     key: "reporter.snapshot-images",
     kind: Kind::Choice {
@@ -48,8 +48,8 @@ pub(crate) const SNAPSHOT_IMAGES: Spec = Spec {
 /// through the global `ui-prefs.toml`.
 pub(crate) const AUTO_SORT_JOURNAL: &str = "autoSortJournal";
 
-/// `reporter.favourites`: the quick logger's pinned slots 1–5 (plan 58 U9,
-/// U10): a tracker and its commodity, or a money pair (`from`) and its
+/// `reporter.favourites`: the quick logger's pinned slots 1–5: a
+/// tracker and its commodity, or a money pair (`from`) and its
 /// commodity. Per folder, and read by the server (it builds the slots).
 pub(crate) const FAVOURITES: Spec = Spec {
     key: "reporter.favourites",
@@ -76,9 +76,9 @@ pub(crate) static SCHEMA: Schema = Schema {
         SNAPSHOT_IMAGES,
         core::flag("reporter.sidebarOpen", true),
         // MERGE SEAM (track): Ledgeline's setting, read so Track's entries
-        // keep a file date-ordered as Ledgeline's do (plan 57 §6).
+        // keep a file date-ordered as Ledgeline's do.
         core::flag(AUTO_SORT_JOURNAL, false),
-        // MERGE SEAM (C): the quick logger's favourites, per folder.
+        // MERGE SEAM (metrics): the quick logger's favourites, per folder.
         FAVOURITES,
         LAST_REPORT,
     ],

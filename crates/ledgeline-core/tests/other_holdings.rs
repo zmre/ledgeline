@@ -1,4 +1,4 @@
-//! The Other holdings tab (`plans/14-other-holdings.md`) against
+//! The Other holdings tab against
 //! `fixtures/reports/other-holdings.journal` and hledger 1.52 ground truth.
 //!
 //! Every value below was read off the `hledger` binary in the dev shell, and the

@@ -1,6 +1,6 @@
 <script lang="ts">
     // Settings → Journal: how the list lays out a transaction (`journalRows`,
-    // `journalAmounts`, plan 52), and keeping journal files in date order
+    // `journalAmounts`), and keeping journal files in date order
     // (`autoSortJournal`). The `d` toggle (`journalDetail`) has no control
     // here: it is a reading mode, switched from the list.
     //

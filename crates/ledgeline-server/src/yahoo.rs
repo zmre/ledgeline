@@ -63,7 +63,7 @@ pub struct FetchedPrice {
     pub quantity: Dec,
 }
 
-/// One delayed market quote (plan 47 D11): what the chart endpoint's `meta`
+/// One delayed market quote: what the chart endpoint's `meta`
 /// says the instrument last traded at — `regularMarketPrice` at
 /// `regularMarketTime`. Held in memory only (`intraday::QuoteCache`), never
 /// written to any journal. `pub` for the same reason as [`FetchedPrice`].
@@ -80,7 +80,7 @@ pub struct MarketQuote {
     pub currency: Option<String>,
 }
 
-/// What Yahoo says an instrument IS (plan 48): the chart reply's
+/// What Yahoo says an instrument IS: the chart reply's
 /// `meta.instrumentType` (`EQUITY`, `ETF`, `CRYPTOCURRENCY`, …), its name and
 /// its exchange. Every chart reply carries these, so knowing that `BTC` was
 /// answered by an ETF costs no extra request. `pub` for the same reason as
@@ -122,7 +122,7 @@ impl Instrument {
 
 /// One chart reply, as a [`PriceFeed`] hands it back: what was asked for
 /// (`data`), plus the two facts every reply's `meta` carries for free — the
-/// delayed market quote (plan 47 D11) and what the instrument is (plan 48).
+/// delayed market quote and what the instrument is.
 /// `pub` for the same reason as [`FetchedPrice`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartReply<T> {
@@ -194,7 +194,7 @@ pub trait PriceFeed: Send + Sync {
 
     /// [`Self::latest_close`], plus the market quote and instrument the same
     /// reply carried in its `meta` — so a close fetch refreshes the intraday
-    /// cache for free (plan 47 D11) and says what was priced (plan 48). The
+    /// cache for free and says what was priced. The
     /// default answers neither ([`ChartReply::bare`]).
     async fn latest_close_and_quote(
         &self,
@@ -462,7 +462,7 @@ pub(crate) struct ChartMeta {
     #[serde(default, rename = "currentTradingPeriod")]
     pub(crate) current_trading_period: Option<TradingPeriods>,
     /// The last trade's price — during the session a delayed intraday quote,
-    /// after it the close. Plan 47's intraday valuation reads it
+    /// after it the close. The intraday valuation reads it
     /// ([`parse_chart_quote`]); nothing ever records it as a close.
     #[serde(default, rename = "regularMarketPrice")]
     pub(crate) regular_market_price: Option<f64>,
@@ -473,7 +473,7 @@ pub(crate) struct ChartMeta {
     #[serde(default)]
     pub(crate) currency: Option<String>,
     /// What the instrument is: `EQUITY`, `ETF`, `MUTUALFUND`,
-    /// `CRYPTOCURRENCY`, … (plan 48: `BTC` is an ETF, `BTC-USD` the coin).
+    /// `CRYPTOCURRENCY`, … (`BTC` is an ETF, `BTC-USD` the coin).
     #[serde(default, rename = "instrumentType")]
     pub(crate) instrument_type: Option<String>,
     #[serde(default, rename = "longName")]
@@ -981,7 +981,7 @@ mod tests {
         assert_eq!(parse_chart_quote(priceless.as_bytes()).unwrap(), None);
     }
 
-    /// Recorded chart replies (plan 48), fetched 2026-11-27 ~10:43 UTC.
+    /// Recorded chart replies, fetched 2026-11-27 ~10:43 UTC.
     macro_rules! recorded {
         ($name:literal) => {
             include_bytes!(concat!(

@@ -1,4 +1,4 @@
-//! hledger 2 cost-basis parity (plan 55, "Basis parity, 2026-12-05").
+//! hledger 2 cost-basis parity (2026-12-05).
 //!
 //! `fixtures/corpus/hledger2/basis/` holds the cases of hledger 2.0's own
 //! `holdings.test` and `journal/gain.test`, each with its input journal

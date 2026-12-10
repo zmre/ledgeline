@@ -1,8 +1,8 @@
-// The quick logger's pure helpers (plan 58 U9–U11): slot keys, the pin
+// The quick logger's pure helpers: slot keys, the pin
 // list, a request's signature (so `Enter` writes only the entry shown), and
 // answering an "ask" by putting the chosen account into the line. The line
 // itself is read by the server (one parser: reporter-core's quick and money
-// modules). A favourite may be a template (plan 59 F7), by name.
+// modules). A favourite may be a template, by name.
 
 import {canonical, chordToken, IS_MAC, type KeyEventLike} from "#ui/keys/chord.js";
 import type {Favourite, QuickPreview, Slot} from "./types.js";
@@ -40,7 +40,7 @@ export function slotLabel(slot: Pick<Favourite, "account" | "from" | "template">
     return slot.from === null || slot.from === undefined ? slot.account : `${slot.from} → ${slot.account}`;
 }
 
-/** A template's favourite (F7). */
+/** A template's favourite. */
 export const templateFavourite = (name: string): Favourite => ({account: "", from: null, commodity: null, template: name});
 
 /** Two favourites name the same thing (account, pair and commodity, or template). */

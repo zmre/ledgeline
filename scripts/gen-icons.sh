@@ -49,7 +49,7 @@
 #   assets/invoicer/Assets.car                 the invoicer's compiled icon (CFBundleIconName
 #                                              LedgelineInvoicer)
 #   assets/invoicer/ledgeline-invoicer{,-small}.png   its flattened render, for the icns
-#                                              and hicolor icons (Phase 6 wires them in)
+#                                              and hicolor icons
 #   invoicer/crates/ledgeline-invoicer/src/app/window-icon{,-small}.png   its window icons
 #   The invoicer's "-small" files are copies of the full ones, not a zoomed
 #   crop: its "i" sits low on the right, and any crop that keeps both it and

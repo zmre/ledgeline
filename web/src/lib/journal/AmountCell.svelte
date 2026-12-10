@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Right-aligned amounts (WP-03): one line per commodity, negatives in text-error-text.
+    // Right-aligned amounts: one line per commodity, negatives in text-error-text.
     import {formatAmount} from "#lib/domain/money.js";
     import type {Amount} from "#lib/domain/types.js";
 

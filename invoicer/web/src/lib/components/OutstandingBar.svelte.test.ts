@@ -1,4 +1,4 @@
-// The outstanding bar (R16), mounted on the server's golden: segment
+// The outstanding bar, mounted on the server's golden: segment
 // geometry on the axis, the tick labels, and the tooltip on hover and on
 // keyboard focus (the same details either way), hidden by Escape.
 import {fireEvent, render, screen} from "@testing-library/svelte";

@@ -1,5 +1,5 @@
-// One posting line on its own (plan 52 D1, D4–D6), mounted inside a real
-// <tbody> so jsdom keeps the <tr>: the running balance's ▸ (D2's pinned
+// One posting line on its own, mounted inside a real
+// <tbody> so jsdom keeps the <tr>: the running balance's ▸ (the pinned
 // subtree), Debit/Credit's muted virtual amount, and the shortened account
 // that still says its whole name.
 

@@ -7,7 +7,7 @@ tags: [development]
 
 # Architecture
 
-This page is for maintainers. It describes how the code is layered after plan 26 (platform readiness), and where a new user interface would plug in.
+This page is for maintainers. It describes how the code is layered, and where a new user interface would plug in.
 
 Most of the logic is in `ledgeline-core`. It reads journals, edits them safely, and computes every report and view. `ledgeline-server` wraps it in an HTTP API. Each host reaches that API in its own way: a desktop window, a headless server, or an iOS app calling the router in-process. The Svelte app in `web/` only displays what the API returns.
 
@@ -34,7 +34,7 @@ It is a plain library with no platform `cfg`s, no clock reads in report code, no
 | Journal view | `view/` | The windowed journal: filter, sort, search text, summary, charts, local checks, cash balances. |
 | Classification and display | `reports/account_types.rs`, `reports/account_class.rs`, `display.rs` | One resolver for account types and terms (declared, else inferred), the sign rule for entered amounts (`signed_entry`: revenue is entered positive and written negative), and the number formatter the UI uses. |
 | Projections | `projections.rs` | The what-if engine, the scenario model, and the section a scenario line belongs in (`line_section`). |
-| UI preferences | `ui_prefs.rs`, `ui_prefs/ledgeline.rs` | The settings-files data model (plan 38/39): per-key merge of `ledgeline.toml [ui]` over `ui-prefs.toml` over the defaults, save routing, the theme pin, `edit_ledger_text`. Generic over a `Schema` each app registers; `theme` and `uiScale` are common to all of them. |
+| UI preferences | `ui_prefs.rs`, `ui_prefs/ledgeline.rs` | The settings-files data model: per-key merge of `ledgeline.toml [ui]` over `ui-prefs.toml` over the defaults, save routing, the theme pin, `edit_ledger_text`. Generic over a `Schema` each app registers; `theme` and `uiScale` are common to all of them. |
 
 Pure functions that used to be in TypeScript were ported here, with golden fixtures captured from the TypeScript first. See `fixtures/journal-view/`, `fixtures/journal-meta/`, `fixtures/display-format/`, `fixtures/budget-summary/` and `fixtures/projections-signs/`, and the `*_golden.rs` tests that read them.
 
@@ -54,7 +54,7 @@ The server is an axum `Router` over an `AppState`. Every host links the library,
 
 ## Assistant: `crates/ledgeline-assistant`
 
-The assistant (plan 49) as shared code, so Reporter can host it too (plan 57 R2). It holds the model providers, the agent loop, the `Tool` trait and the built-in tools, datasets, verification, proposals and undo, saved reports and the `/api/ai/*` routes. An app implements `AssistantHost` (prompt text, tools, docs, books, editor, settings, keychain) and merges `ledgeline_assistant::routes()` into its router with `Host: FromRef<AppState>`. Ledgeline's host is `crates/ledgeline-server/src/ai/`; Reporter's is `reporter/crates/ledgeline-reporter/src/ai/` (plan 57 phase 8). A host names itself in its `PromptText` (`app`, `docs`): the shared tools' texts say `{app}` and `{docs}` and are filled in per host. A host's own proposals that write whole files (a report, tracker entries) go through `ledgeline_assistant::files` and use the same card, approval and undo. Its features follow the server's: `external-tools` (the hledger tools) and `test-fakes` (the scripted model). The shared UI is `packages/ui/src/assistant`.
+The assistant as shared code, so Reporter can host it too. It holds the model providers, the agent loop, the `Tool` trait and the built-in tools, datasets, verification, proposals and undo, saved reports and the `/api/ai/*` routes. An app implements `AssistantHost` (prompt text, tools, docs, books, editor, settings, keychain) and merges `ledgeline_assistant::routes()` into its router with `Host: FromRef<AppState>`. Ledgeline's host is `crates/ledgeline-server/src/ai/`; Reporter's is `reporter/crates/ledgeline-reporter/src/ai/`. A host names itself in its `PromptText` (`app`, `docs`): the shared tools' texts say `{app}` and `{docs}` and are filled in per host. A host's own proposals that write whole files (a report, tracker entries) go through `ledgeline_assistant::files` and use the same card, approval and undo. Its features follow the server's: `external-tools` (the hledger tools) and `test-fakes` (the scripted model). The shared UI is `packages/ui/src/assistant`.
 
 ## Shell: `crates/ledgeline-shell`
 
@@ -70,15 +70,15 @@ This crate has the code that turns a router and a built SPA into a hardened loca
 
 - **Desktop** (`ledgeline`, default features). `gui.rs` binds axum to an ephemeral loopback port and opens a wry webview at it, through the boot pieces in `crates/ledgeline-shell` (shared with the invoicer). The SPA is embedded in the binary.
 - **Headless** (`ledgeline --server`, or a build with `--no-default-features --features watcher,external-tools`). This runs the same router on a fixed port, token-guarded, for a browser or another client.
-- **iOS** (`crates/ledgeline-ffi`, `mobile` feature). There is no socket. `LedgelineApp::handle(method, url, headers, body)` runs the router in-process (`Router::oneshot`) behind the app's custom-scheme handler. Storage is a `CoordinatedVault` that writes through a Swift `FileCoordinator` (conditionally, against the expected revision), detects iCloud placeholder files and fails fast with `NotDownloaded` instead of blocking. The `mobile` feature builds the server without `gui`, `watcher` or `external-tools`. UniFFI exports are compiled on Apple targets only, so the crate builds and tests everywhere. The Swift shell is in `apple/ios` (plan 42) and shows the same SPA in native mode, below.
+- **iOS** (`crates/ledgeline-ffi`, `mobile` feature). There is no socket. `LedgelineApp::handle(method, url, headers, body)` runs the router in-process (`Router::oneshot`) behind the app's custom-scheme handler. Storage is a `CoordinatedVault` that writes through a Swift `FileCoordinator` (conditionally, against the expected revision), detects iCloud placeholder files and fails fast with `NotDownloaded` instead of blocking. The `mobile` feature builds the server without `gui`, `watcher` or `external-tools`. UniFFI exports are compiled on Apple targets only, so the crate builds and tests everywhere. The Swift shell is in `apple/ios` and shows the same SPA in native mode, below.
 
 ## The web app
 
-`web/` is a SvelteKit SPA. Since plan 26 it requires the native API and holds no journal-sized data. The Journal tab reads windows of rows, the budget bars come with their pace and verdicts, and a projection line is sent signed as the file writes it, which the engine writes unchanged. The TypeScript that remains handles presentation: layout, formatting with the engine's styles, chart and bar geometry, and form state. A component may still preview something while the user types (for example, whether a projection rule's postings balance on their own), but once the engine's answer arrives, it replaces the preview.
+`web/` is a SvelteKit SPA. It requires the native API and holds no journal-sized data. The Journal tab reads windows of rows, the budget bars come with their pace and verdicts, and a projection line is sent signed as the file writes it, which the engine writes unchanged. The TypeScript that remains handles presentation: layout, formatting with the engine's styles, chart and bar geometry, and form state. A component may still preview something while the user types (for example, whether a projection rule's postings balance on their own), but once the engine's answer arrives, it replaces the preview.
 
 ### Native mode (the iOS app)
 
-The iOS app shows the same SPA bundle with its own navigation bar in place of the HTML header. Its document-start script sets `window.__LEDGELINE_NATIVE__ = {platform, idiom, version}` and the `ll-native` class on `<html>`; `isNative()` in `packages/ui/src/native/` (the UI package web/ shares with the invoicer) reads either. Every native-only path is gated on it, so the desktop app and a browser behave as before. The contract is in `plans/42-mobile-app.md`.
+The iOS app shows the same SPA bundle with its own navigation bar in place of the HTML header. Its document-start script sets `window.__LEDGELINE_NATIVE__ = {platform, idiom, version}` and the `ll-native` class on `<html>`; `isNative()` in `packages/ui/src/native/` (the UI package web/ shares with the invoicer) reads either. Every native-only path is gated on it, so the desktop app and a browser behave as before.
 
 - **Page to app.** `window.webkit.messageHandlers.ledgeline.postMessage(msg)` with `{type: "page", title, sections, actions, canGoBack}` (posted from the root layout after every navigation and whenever an action, an open overlay or the history depth changes, deduped), `{type: "share", filename, mime, base64}` for an export, and `{type: "haptic", style}`.
 - **App to page.** `window.ledgelineNative.navigate(sectionId)`, `.action(actionId)`, `.back()` and `.state()`. `back()` closes the topmost overlay, else goes back in in-app history, else returns `false` and the app shows its home screen.
@@ -91,9 +91,9 @@ Two related changes depend on the device, not on native mode, so they apply in a
 
 ## The invoicer: `invoicer/`
 
-Ledgeline Invoicer is under `invoicer/` in the same Cargo and bun workspaces, so it can move out later. Its design is in `invoicer/ARCHITECTURE.md` and its build order in `invoicer/PLAN.md`.
+Ledgeline Invoicer is under `invoicer/` in the same Cargo and bun workspaces, so it can move out later. Its design is in `invoicer/ARCHITECTURE.md`.
 
-- **`invoicer/crates/invoicer-core`** (lib). Invoice documents, the bill-table engine, the booking bridge, reconciliation and the views, on top of `ledgeline-core`. The same plan 26 rules as core: no globals, all IO through a `Vault`, no platform `cfg`.
+- **`invoicer/crates/invoicer-core`** (lib). Invoice documents, the bill-table engine, the booking bridge, reconciliation and the views, on top of `ledgeline-core`. The same rules as core: no globals, all IO through a `Vault`, no platform `cfg`.
 - **`invoicer/crates/ledgeline-invoicer`** (bin). The CLI, the axum API, the desktop window on `ledgeline-shell`, and PDF export through mbr.
 - **`invoicer/web`**. A SvelteKit SPA served under `/app` (the root belongs to mbr's router). It imports `packages/ui` as `web/` does, so the themes, UI scale and keymap are shared.
 
@@ -108,4 +108,4 @@ A native desktop UI (egui, GPUI) or a SwiftUI app can connect in two ways:
 
 Either way, nothing in core needs to change, and new domain logic belongs in core rather than in a UI.
 
-Deferred until a UI is chosen (plan 26): a view-model crate that shapes report rows for display, server-side xlsx export, and protocols for the edit and import forms.
+Deferred until a UI is chosen: a view-model crate that shapes report rows for display, server-side xlsx export, and protocols for the edit and import forms.

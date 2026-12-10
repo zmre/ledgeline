@@ -1,4 +1,4 @@
-// The shared UI prefs (SETTINGS-PLAN §2): the theme saves at once, the text
+// The shared UI prefs: the theme saves at once, the text
 // size once a zoom burst settles (and as the page hides), the matching
 // settings only on Save, and the books' pin through its own route.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
@@ -70,7 +70,7 @@ describe("COMPONENT UiPrefs", () => {
         expect(api.patch).toHaveBeenCalledTimes(1);
     });
 
-    it("loads the update check's pref, shared with Ledgeline, and saves an answer at once (plan 53)", async () => {
+    it("loads the update check's pref, shared with Ledgeline, and saves an answer at once", async () => {
         const api = fakeApi();
         api.load.mockResolvedValueOnce({prefs: {checkForUpdates: "off", skippedUpdateVersion: ""}, storage: "files", localKeys: [], issues: []});
         const prefs = new UiPrefs(api, 400);

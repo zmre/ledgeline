@@ -8,7 +8,7 @@
 // # Why the scenario is `$state` and the projection is a resource
 //
 // The scenario is the only thing on this page the user owns, and it is not
-// fetched: Phase 2 seeds it once from the engine and then never reads it back.
+// fetched: it is seeded once from the engine and then never reads it back.
 // The PROJECTION is fetched, from a body built out of that scenario, so the
 // invariant that matters is that a projection on screen answers the table above
 // it — which is what `revision` in the query key is for. Every edit bumps it;
@@ -22,9 +22,9 @@
 // same reason: it is under the threshold where a person notices a pause, and
 // over the one where a keystroke costs a request.
 //
-// # Phase 3 seams
+// # Load and save seams
 //
-// Loading and saving files are Phase 3's. What they need from here is already
+// Loading and saving files live in `fileStore`. What they need from here is already
 // here: [`adopt`] replaces the whole scenario and resets `dirty` (a load), and
 // [`markSaved`] clears `dirty` without touching the scenario (a save). Nothing
 // else writes `dirty`, so "is there unsaved work" has exactly one answer.
@@ -57,7 +57,7 @@ export interface ProjectionWindow {
     accounts: AccountsRequest | null;
     /** Whether to carry the generated transactions (the Journal tab). Off for the same reason. */
     journal: boolean;
-    /** Compare vs actuals (plan 34): already `compare && lookback > 0`. Runs the backtest only while ticked. */
+    /** Compare vs actuals: already `compare && lookback > 0`. Runs the backtest only while ticked. */
     compare: boolean;
 }
 
@@ -77,7 +77,7 @@ export interface ProjectionQuery extends ProjectionWindow {
  * Which branch the what-if table renders.
  *
  * Gated on whether a scenario has been ADOPTED, not on the seed resource alone.
- * Reopening the remembered file on mount (decision 10) deliberately never reads
+ * Reopening the remembered file on mount deliberately never reads
  * the seed, so a table gated on the seed's status saw it `idle` forever and
  * drew a spinner over a loaded scenario — every reload of the tab with a file
  * open, with no way out but a fresh origin (a relaunch, on the desktop's
@@ -120,7 +120,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 /**
  * The seed, keyed by the DEPTH it names its unbudgeted categories at.
  *
- * The page's depth slider, not a constant (plan 28, follow-ups 2026-10-26): the
+ * The page's depth slider, not a constant: the
  * slider is where a user says how finely they want to plan, and the seed is the
  * starting point of that plan. Only the starting point — once seeded, rows sit
  * at whatever level the user puts them, leaves beside parents, and moving the
@@ -180,7 +180,7 @@ export const scenarioStore = {
     },
 
     /**
-     * Replace the scenario with an edited one, as ONE edit (plan 31 C3).
+     * Replace the scenario with an edited one, as ONE edit.
      *
      * The list editor's dialog edits a draft and applies it here on Done, so a
      * whole dialog's worth of fields costs one revision and one debounced run.
@@ -193,13 +193,13 @@ export const scenarioStore = {
     },
 
     /**
-     * Replace the whole scenario — a seed, or (Phase 3) a loaded file.
+     * Replace the whole scenario — a seed, or a loaded file.
      *
      * Cloned on the way in: `decodeScenario` freezes what it returns, as every
      * decoder here does, and the editor has to be able to write into what it
      * holds.
      *
-     * Every entry, disabled ones included (plan 31 C3): the list shows a
+     * Every entry, disabled ones included: the list shows a
      * turned-off entry in place, and `projectable` keeps it out of a run. A
      * scenario without a layout is given the derived one, so the list always
      * has the file's order to show.
@@ -212,7 +212,7 @@ export const scenarioStore = {
         seedDepth = seededAt;
     },
 
-    /** Phase 3: the scenario was written to disk unchanged, so there is no unsaved work. */
+    /** The scenario was written to disk unchanged, so there is no unsaved work. */
     markSaved(): void {
         dirty = false;
     },

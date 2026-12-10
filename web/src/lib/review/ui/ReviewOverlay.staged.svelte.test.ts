@@ -1,7 +1,7 @@
-// The review overlay over an import's transactions before they are written
-// (plan 32 Phase 4): its title, saves into the import's sink and never to the
-// network, the two Similar groups (D24), the run summary, closing, and
-// "Remember as a rule" (D25) — offered only on a CSV card whose description or
+// The review overlay over an import's transactions before they are written:
+// its title, saves into the import's sink and never to the
+// network, the two Similar groups, the run summary, closing, and
+// "Remember as a rule" — offered only on a CSV card whose description or
 // account changed, saved BEFORE the card, then the import regenerated.
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
@@ -155,7 +155,7 @@ describe("COMPONENT ReviewOverlay — over an import", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay — Similar over an import (D24)", () => {
+describe("COMPONENT ReviewOverlay — Similar over an import", () => {
     it("shows two groups, each collapsed with its own count, nothing checked", async () => {
         await open("all");
         await similarLoaded();
@@ -213,7 +213,7 @@ describe("COMPONENT ReviewOverlay — Similar over an import (D24)", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay — Remember as a rule (D25)", () => {
+describe("COMPONENT ReviewOverlay — Remember as a rule", () => {
     it("is offered only once the description or an account changed", async () => {
         await open("all");
         expect(screen.queryByTestId("review-rule")).toBeNull();
@@ -241,7 +241,7 @@ describe("COMPONENT ReviewOverlay — Remember as a rule (D25)", () => {
         expect(screen.queryByTestId("review-rule")).toBeNull();
     });
 
-    it("is not offered over a QuickBooks import (D30)", async () => {
+    it("is not offered over a QuickBooks import", async () => {
         const item = decodeQbStagedTxn(qbStagedTxnWire(txnFixture(1, "QB DEPOSIT"), "441"), "qb");
         await open("all", {items: [item], rules: false});
         await fireEvent.input(accountField(), {target: {value: "expenses:home:supplies"}});

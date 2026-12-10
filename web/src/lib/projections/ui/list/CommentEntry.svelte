@@ -1,4 +1,4 @@
-<!-- A free-standing comment piece (plan 31 C4), in one of three styles:
+<!-- A free-standing comment piece, in one of three styles:
 
      - **section** — a `;;;;` divider block, drawn as a section HEADING: small
        caps with a rule, sticky under the page header while its run scrolls

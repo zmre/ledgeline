@@ -217,7 +217,7 @@ pub fn is_us_dollar(commodity: &str) -> bool {
 /// prefixed dollars (`C$` → `CAD`, …), and an active ISO code as itself.
 /// `None` for anything else, including `¥` (yen or yuan).
 ///
-/// Plan 48: a coin is looked up on Yahoo as `<SYMBOL>-<this>`. A `$` is taken
+/// A coin is looked up on Yahoo as `<SYMBOL>-<this>`. A `$` is taken
 /// as the US dollar, as everywhere else in the holdings engine
 /// ([`is_us_dollar`]).
 #[must_use]

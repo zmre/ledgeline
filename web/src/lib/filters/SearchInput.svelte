@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Debounced free-text filter input (WP-04). Local text echoes the store so
+    // Debounced free-text filter input. Local text echoes the store so
     // external changes (chip removal, reset, URL restore) refresh the field.
     //
     // Owns the `/` binding. The component that owns the input registers the key

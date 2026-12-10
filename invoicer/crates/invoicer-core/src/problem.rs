@@ -43,7 +43,7 @@ pub enum ProblemCode {
     /// `paid:` doesn't follow the mirror's grammar.
     BadPaid,
     /// A mirror (`paid`, `sent_date`, `void_date`) the books disagree with
-    /// (Phase 2's reconciler).
+    /// (the reconciler).
     MissingMirror,
     /// No bill table in the body.
     NoBillTable,

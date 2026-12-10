@@ -1,4 +1,4 @@
-// Holdings report contracts (WP-10). Pure TS: no Svelte/DOM imports — ports
+// Holdings report contracts. Pure TS: no Svelte/DOM imports — ports
 // to Rust later. Computed by ./engine.ts over the normalized journal.
 
 import type {Dec, MixedAmount} from "../domain/money";
@@ -22,7 +22,7 @@ export interface HoldingsScope {
     /** Gain window: "all" sends no gainSince (all-time), others narrow the gain to a period. */
     gainPeriod: GainPeriod;
     /**
-     * The holdings filter (plan 47 D6): which rows the CHART and the stat tiles
+     * The holdings filter: which rows the CHART and the stat tiles
      * are narrowed to — symbols on the Stocks tab, account names on Other.
      * Empty = every row. Switching tab clears it, so it always names rows of the
      * tab on screen. The table, pie and gainers/losers ignore it (they keep every
@@ -77,7 +77,7 @@ export interface ClosedPosition {
 export interface HoldingsWarning {
     symbol: string;
     /**
-     * `ticker-mismatch` (plan 48): Yahoo answered this symbol's ticker with
+     * `ticker-mismatch`: Yahoo answered this symbol's ticker with
      * something that is not what the journal says it is — a coin-tagged
      * commodity answered by an ETF, or an untagged `BTC` priced as one.
      */
@@ -116,13 +116,13 @@ export interface HoldingsReport {
     warnings: HoldingsWarning[];
     /**
      * Unix seconds of the newest intraday quote this report was valued with
-     * (plan 47 D10, `live=1`), or null when every price is a saved one. Absent
-     * on an engine from before plan 47, which decodes as null.
+     * (`live=1`), or null when every price is a saved one. Absent
+     * on an older engine, which decodes as null.
      */
     liveAt: number | null;
 }
 
-// Other holdings (plans/14): the tracked assets that are neither a security nor
+// Other holdings: the tracked assets that are neither a security nor
 // cash — a house, a van, a partnership interest. Served by GET
 // /api/holdings/other; the trend under it reuses HoldingsSeries below byte for
 // byte, which is what lets HoldingsTrend.svelte render both tabs.
@@ -219,8 +219,8 @@ export interface HoldingsPoint {
     /** Total cost basis at `date`, null when any held lot is tainted or unpriced (same refusal as HoldingsReport.totals.basis). */
     basis: Dec | null;
     /**
-     * Net money INTO the scoped holdings during the bucket ending at this point
-     * (plan 47 A1): buys at cost paid, sells at proceeds (negative), transfers
+     * Net money INTO the scoped holdings during the bucket ending at this point:
+     * buys at cost paid, sells at proceeds (negative), transfers
      * in or out of scope. Zero on the first point. Drives the Value chart's
      * bought/sold markers.
      */
@@ -228,7 +228,7 @@ export interface HoldingsPoint {
     /**
      * Cumulative time-weighted return since the window's first point, as a
      * fraction (0.123 = +12.3 %), Modified Dietz per bucket, chain-linked; null
-     * before anything is held. Buying and selling do not move it (A1b). A plain
+     * before anything is held. Buying and selling do not move it. A plain
      * number: it only ever places a line on a percent axis.
      */
     returnPct: number | null;
@@ -241,18 +241,18 @@ export interface HoldingsSeries {
     /** True when at least one point has a non-null basis (so the UI knows whether to draw the basis line). */
     hasBasis: boolean;
     /**
-     * The y-axis anchor (plan 47 D1/D2): min and max of the value over a horizon
+     * The y-axis anchor: min and max of the value over a horizon
      * at least as long as the shown window (`anchor=1yr|5yr|all`), leading
      * points ≤ 0 skipped, unioned with the shown points — UNPADDED (padding is
      * presentation, `ui/yAxis.ts`). Null when the request carried no anchor,
-     * when nothing in the horizon is > 0, and on an engine from before plan 47.
+     * when nothing in the horizon is > 0, and on an older engine.
      *
      * Numbers, not Decs: it only ever places an axis, like `gainPct` only ever
      * labels one — no total is computed from it.
      */
     anchor: {min: number; max: number} | null;
     /**
-     * The Performance chart's anchor (plan 47 A1c): min and max of the return
+     * The Performance chart's anchor: min and max of the return
      * index over the same horizon as `anchor`, REBASED to the window's first
      * point, as fractions. Unpadded. Null when the request carried no anchor or
      * nothing in the horizon had a return.

@@ -1,7 +1,7 @@
-// Running balances (plan 36), end to end against the real engine serving
+// Running balances, end to end against the real engine serving
 // fixtures/sample.journal on :5099 (playwright.config.ts webServer).
 //
-// The flow the plan's phase C is "done" on: pin an account, change the account
+// The core flow: pin an account, change the account
 // filter, and the Change/Balance columns survive (the pin is NOT the filter);
 // the pin's ✕ removes them and leaves the filter alone. Fixture fact:
 // `assets:bank:savings` asserts `= $13,500.00` on 2026-04-05.
@@ -63,7 +63,7 @@ test("running balance: a Balances-view row filters to the account and pins it", 
         const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
         localStorage.setItem(key, JSON.stringify({...stored, insightsOpen: true, insightsTab: "balances"}));
     });
-    // Pinning keeps the date range (plan 36 decision 5), and the fixture's last
+    // Pinning keeps the date range, and the fixture's last
     // savings transaction (2026-04-05) is outside the default 90 days.
     await page.goto("/?preset=all");
     const row = page.getByTestId("balances-view").locator(`button[data-account="${SAVINGS}"]`);
@@ -73,7 +73,7 @@ test("running balance: a Balances-view row filters to the account and pins it", 
     await expect(balanceHeader(page)).toBeVisible();
 });
 
-// Amendment A1: while an account is pinned, the Balances tab's cash pie is that
+// While an account is pinned, the Balances tab's cash pie is that
 // account's balance line; ✕ on the pin brings the pie back. 1280px wide, the
 // width the plan says to check: the chart, like the pie, is hidden below `lg`.
 test("balance line: pin from Balances → the line replaces the pie → ✕ brings the pie back", async ({page}) => {

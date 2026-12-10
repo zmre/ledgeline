@@ -1,4 +1,4 @@
-// Exact decimal money math (WP-02), the core every SPA shares. Non-negotiable:
+// Exact decimal money math, the core every SPA shares. Non-negotiable:
 // money is NEVER accumulated as floats. `Dec` is a scaled bigint built from
 // hledger's decimalMantissa / decimalPlaces. Pure TS: no Svelte/DOM imports.
 // Ledgeline's `domain/money.ts` re-exports this and adds display formatting.

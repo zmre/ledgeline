@@ -1,4 +1,4 @@
-// The results pane's pure logic (plan 49 §6.2): exact sorting, what a chart
+// The results pane's pure logic: exact sorting, what a chart
 // may draw (and what it must refuse), the waterfall's running total.
 
 import {describe, expect, it} from "vitest";

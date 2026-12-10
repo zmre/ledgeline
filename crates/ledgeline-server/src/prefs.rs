@@ -1,4 +1,4 @@
-//! General application preferences — the app's FIRST such store (WP-11).
+//! General application preferences — the app's FIRST such store.
 //!
 //! `recents.rs` is the model for this file: same config directory, same
 //! `$LEDGELINE_CONFIG_DIR` override, same
@@ -16,14 +16,14 @@
 //!   the desktop app is launched from Finder and inherits a `$PATH` that has
 //!   never seen the user's shell profile.
 //!
-//! TOML rather than JSON (plan 38, WP-5) so a person can edit it by hand. It is
+//! TOML rather than JSON so a person can edit it by hand. It is
 //! read and rewritten through `toml_edit`'s document model, so a comment, the
 //! key order and any key this build does not know all survive a save from the
 //! settings form.
 //!
 //! # Migration from `prefs.json`
 //!
-//! Builds before WP-5 wrote `prefs.json`. The first [`load`] or [`store`] that
+//! Older builds wrote `prefs.json`. The first [`load`] or [`store`] that
 //! finds `prefs.json` and no `prefs.toml` converts it once: it creates
 //! `prefs.toml` exclusively (`O_EXCL`, so two processes migrating at once
 //! cannot clobber each other) and only then renames the old file to
@@ -103,7 +103,7 @@ use toml_edit::{DocumentMut, Item};
 /// File name of the preferences store within the config directory.
 const PREFS_FILE: &str = "prefs.toml";
 
-/// The store's name before WP-5, migrated once by [`migrate_legacy_json`].
+/// The store's old name, migrated once by [`migrate_legacy_json`].
 const LEGACY_JSON_FILE: &str = "prefs.json";
 
 /// The one key this store owns.

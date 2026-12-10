@@ -1,4 +1,4 @@
-<!-- The Δ and Δ% column headings of a projection comparison (plans/34), in
+<!-- The Δ and Δ% column headings of a projection comparison, in
      place of a statement's Total heading. -->
 <script lang="ts">
     let {cellClass = "text-right font-normal"}: {cellClass?: string} = $props();

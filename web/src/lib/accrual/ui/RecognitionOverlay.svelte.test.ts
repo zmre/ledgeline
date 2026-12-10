@@ -1,4 +1,4 @@
-// The Recognition overlay (plan 45 D6) against a fake engine: the Due
+// The Recognition overlay against a fake engine: the Due
 // table's months and tri-state checks, the closed row, Post through, the
 // toast, Needs a schedule's Open in editor, and the button's gate.
 

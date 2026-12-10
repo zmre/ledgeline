@@ -35,7 +35,7 @@ let generation = 0;
 let entries = $state.raw<ReadonlyMap<string, BenchmarkState>>(new Map());
 
 /**
- * The holdings filter, as the benchmark route takes it (D8): the line is seeded
+ * The holdings filter, as the benchmark route takes it: the line is seeded
  * from the SELECTED holdings' own flows, so "VTI vs SPY" compares the money that
  * went into VTI. Undefined (every holding) when nothing is selected.
  */
@@ -119,7 +119,7 @@ export const benchmarkLines = {
 };
 
 // ---------------------------------------------------------------------------
-// The catalog (plan 26 B1): which benchmarks exist, their labels and their
+// The catalog: which benchmarks exist, their labels and their
 // slot order, served by the engine so the SPA keeps no copy. Fetched once per
 // server; a failure leaves it null (the picker then shows nothing to tick) and
 // lets the next `ensure` try again.

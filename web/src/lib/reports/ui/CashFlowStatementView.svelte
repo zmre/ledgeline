@@ -1,4 +1,4 @@
-<!-- The statement of cash flows (plans/27): net income, then the change in
+<!-- The statement of cash flows: net income, then the change in
      every non-cash balance-sheet account sorted into operating, investing and
      financing, then the net change in cash and the cash balances either side of
      it.
@@ -18,7 +18,7 @@
 
      Cash lines start OPEN (the per-account cash detail this tab used to show);
      section lines start closed. An open line lists the engine's outline of its
-     accounts (plan 50): indented by level, headings without amounts, and the
+     accounts: indented by level, headings without amounts, and the
      full account path on hover over every label. Keyboard: j/k walk every visible row, Enter opens
      a line or shows an account's postings for the report's dates. -->
 <script lang="ts">
@@ -41,9 +41,9 @@
     import {projectedEdge} from "./projectedColumns";
     import {statementMinWidth} from "./statementGrid";
 
-    // `projectedFrom` (plans/28): the first FORECAST column on the Projections
+    // `projectedFrom`: the first FORECAST column on the Projections
     // tab, drawn as a divider under "Projected". Null changes nothing.
-    // `compareFrom` (plans/34): a projection comparison; the Total becomes Δ and
+    // `compareFrom`: a projection comparison; the Total becomes Δ and
     // Δ% — of the window sum for a flow, of the first beginning cash and the
     // last ending cash for the two cash blocks.
     let {
@@ -162,7 +162,7 @@
     {/if}
 {/snippet}
 
-<!-- A heading's row: its label groups the rows beneath it, so every figure cell is empty (plan 50 D4). -->
+<!-- A heading's row: its label groups the rows beneath it, so every figure cell is empty. -->
 {#snippet blankFigures()}
     {#if buckets !== null}
         {#each buckets as bucket, i (bucket.key)}<td class="w-28 min-w-28 {projectedEdge(i, edgeAt)}"></td>{/each}

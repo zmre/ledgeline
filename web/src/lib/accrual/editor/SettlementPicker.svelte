@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A payment's invoice candidates (D-editor, D-settle), as Find match's
+    // A payment's invoice candidates, as Find match's
     // focused view shows a transfer's: `GET /api/settlements/for/{index}`,
     // each proposal with what ties it (the invoice number, the customer), its
     // fit, and Link. A short payment asks for the fee account — prefilled

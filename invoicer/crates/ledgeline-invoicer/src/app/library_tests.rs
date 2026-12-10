@@ -1,4 +1,4 @@
-//! The catalog and snippet routes (PLAN 4c) in-process, over a private
+//! The catalog and snippet routes in-process, over a private
 //! fixture copy.
 
 use axum::body::Body;

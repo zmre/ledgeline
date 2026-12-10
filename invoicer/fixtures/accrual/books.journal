@@ -1,5 +1,5 @@
-; Invoicer accrual fixture books (invoicer PLAN 0d): a copy of
-; fixtures/accrual (plan 45) with the invoicer's documents booked at the end.
+; Invoicer accrual fixture books: a copy of
+; fixtures/accrual with the invoicer's documents booked at the end.
 ; Every name and figure here is invented. Clock: 2026-11-17.
 commodity $1,000.00
 
@@ -365,9 +365,9 @@ include books-2025.journal
     liabilities:accounts payable   $-4812.33  ; vendor: Gusto
 
 ; ---------------------------------------------------------------------------
-; The invoicer's documents (invoices/*.md), booked as Phase 2 will book them.
+; The invoicer's documents (invoices/*.md), booked as the invoicer books them.
 ; 101-106 are the receivables fixture's cases; 107 is part-paid; 108 is a
-; draft and so is not here (I2).
+; draft and so is not here.
 ; ---------------------------------------------------------------------------
 
 2026-08-01 Wingtip | Invoice 106  ; invoice: 106, document: invoices/2026-08-01 Wingtip Invoice 106.md, due: 2026-08-31

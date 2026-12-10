@@ -1,4 +1,4 @@
-//! Plan 45 Phase 2: the accrual routes over a temp copy of
+//! The accrual routes over a temp copy of
 //! `fixtures/accrual` (synthetic; clock 2026-11-17), and the gate off on
 //! `sample.journal`. Every write is checked on disk.
 
@@ -300,7 +300,7 @@ async fn rows_group_expand_and_hide_with_totals_unchanged() {
     let shown = get(&state, "/api/journal/rows?limit=500&recognition=show").await;
     assert!(shown["total"].as_u64() > grouped["total"].as_u64());
 
-    // Totals are the same whichever way the rows are shown (D8, Q11).
+    // Totals are the same whichever way the rows are shown.
     let summary = |mode: &str| format!("/api/journal/summary?recognition={mode}&today={TODAY}");
     let a = get(&state, &summary("hide")).await;
     let b = get(&state, &summary("show")).await;

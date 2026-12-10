@@ -1,17 +1,17 @@
-//! Editing the catalog (invoicer PLAN 4c, ARCHITECTURE §3.6): a catalog
+//! Editing the catalog (ARCHITECTURE §3.6): a catalog
 //! note's table as a grid, and the note a grid makes. One library call each,
 //! shared by the API and, later, the CLI.
 //!
 //! - [`list`] reads every `type: catalog` note afresh: its table as a
 //!   [`GridForm`] (the table's own headers, raw markdown cells, as the invoice
-//!   editor's grid, E2), the note's content hash and its problems.
+//!   editor's grid), the note's content hash and its problems.
 //! - [`apply`] makes the note's text from a grid: **only the table's bytes
 //!   change**. The frontmatter, the prose around the table, other tables and
 //!   the line endings stay byte for byte; an unchanged grid is the file as
 //!   it is. A changed table is written aligned, keeping the table's
 //!   alignments, indent and hand-widened columns when its header is the same.
 //! - [`save`] writes it, if the file is still the bytes the caller was shown
-//!   (the content hash, as customers, K2), conditional on that revision.
+//!   (the content hash, as customers), conditional on that revision.
 //! - [`create`] writes an empty catalog at `[invoicer] catalog` when there is
 //!   none.
 //!

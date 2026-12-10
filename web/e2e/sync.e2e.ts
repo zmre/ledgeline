@@ -1,4 +1,4 @@
-// Bank sync (plan 43) end to end, against the sync engine on :5093: a scratch
+// Bank sync end to end, against the sync engine on :5093: a scratch
 // copy of sample.journal (target/e2e-sync/, staged fresh per run) whose
 // SimpleFIN is the fake bridge in fixtures/feeds/fake-bridge/ (see its README
 // for what each account shows). Linking writes files beside the journal, which

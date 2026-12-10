@@ -1,4 +1,4 @@
-//! The startup-metrics Problems checks (plan 37): `recurring-billing-clearing`
+//! The startup-metrics Problems checks: `recurring-billing-clearing`
 //! and `customer-name-variants`, through [`wire::journal_to_saas_diagnostics`]
 //! and the combined `/api/diagnostics` payload.
 

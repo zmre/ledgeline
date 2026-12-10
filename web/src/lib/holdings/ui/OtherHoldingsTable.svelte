@@ -1,4 +1,4 @@
-<!-- Other holdings table (plans/14): one row per tracked asset that is neither a
+<!-- Other holdings table: one row per tracked asset that is neither a
      security nor cash — a house, a van, a partnership interest. Columns: Name,
      Account, Holding, Value, Cost, Change, Change %.
 
@@ -51,7 +51,7 @@
         /** One held commodity as the journal writes it, e.g. "1 HOUSE". */
         formatUnits: (commodity: string, qty: Dec) => string;
         gainPeriod?: GainPeriod;
-        /** The holdings filter (plan 47): these rows (accounts) are highlighted. Every row is still listed. */
+        /** The holdings filter: these rows (accounts) are highlighted. Every row is still listed. */
         selected?: ReadonlySet<string>;
         /** A row was clicked (or `f` pressed on the cursor row): filter the chart to that account. */
         onSelect?: (account: string) => void;
@@ -125,7 +125,7 @@
     });
 
     /**
-     * A click anywhere on a row filters the chart to it (plan 47 D7) and puts
+     * A click anywhere on a row filters the chart to it and puts
      * the keyboard cursor there — except a click on a control inside the row
      * (the basis tooltip's button), which keeps doing only its own thing.
      */

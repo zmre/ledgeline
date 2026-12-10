@@ -23,7 +23,7 @@ export async function openJournal(target: JournalTarget): Promise<void> {
 }
 
 /**
- * Plan 45 Q7 (and the "Posted N entries" toast): the journal on month `month`
+ * Top Transactions' recognition line (and the "Posted N entries" toast): the journal on month `month`
  * (`YYYY-MM`) with its recognition group expanded. Like `openJournal`, the
  * store and the URL both: the journal page may already be mounted (the
  * Insights panel lives on it), where only the store write takes effect.

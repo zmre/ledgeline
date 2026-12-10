@@ -1,5 +1,5 @@
-// The drawer's fixes for transfer matching's findings (plan 35 D10,
-// Amendment A2): "in transit" offers Find match (jump to the row, then Find
+// The drawer's fixes for transfer matching's findings:
+// "in transit" offers Find match (jump to the row, then Find
 // Matches focused on that transaction), "broken match" offers Unlink (asks
 // first). Only on an editable journal, and only for those two rules.
 

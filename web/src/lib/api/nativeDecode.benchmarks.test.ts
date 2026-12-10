@@ -71,7 +71,7 @@ describe("UNIT decodeBenchmarks", () => {
         expect(() => decodeBenchmarks(missingDate)).toThrow(ApiShapeError);
     });
 
-    // Plan 47 A1d: the Performance chart draws `returnPct`. Always on the wire
+    // The Performance chart draws `returnPct`. Always on the wire
     // (null where the benchmark has no price), so a missing key is a renamed one.
     it("refuses a point without returnPct, or with one that is not a finite fraction", () => {
         const point = (extra: Record<string, unknown>) => ({benchmarks: [{...WIRE.benchmarks[0], points: [{date: "2025-01-31", value: 1100, ...extra}]}]});

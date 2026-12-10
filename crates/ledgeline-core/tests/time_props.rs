@@ -1,4 +1,4 @@
-//! Property tests for the time writer (plan 46 Phase 1):
+//! Property tests for the time writer:
 //!
 //! - parse → write → parse: every edit on a generated timedot file reads
 //!   back as exactly that edit, every line it didn't name is byte-for-byte

@@ -1,11 +1,11 @@
-// Open a report and see its blocks rendered by the widget (plan 57 §15).
+// Open a report and see its blocks rendered by the widget.
 import {expect, test} from "@playwright/test";
 import {API_TOKEN, SERVER_URL} from "../playwright.config";
 import {blocksRendered, browseTo, openApp, reportFrame} from "./helpers";
 
 test("the folder's reports are listed and a report's blocks render", async ({page}) => {
     await openApp(page, SERVER_URL);
-    // MERGE SEAM (A): the list is the Browse drawer now (plan 58 U4).
+    // MERGE SEAM (shell): the list is the Browse drawer now.
     await browseTo(page, "Health");
     await expect(page.getByTestId("report-title")).toHaveText("Health");
     await blocksRendered(page);

@@ -1,5 +1,5 @@
-//! Files for the customer page's contracts and PO attachments (Phase 4
-//! feedback J5, J6): what to pick from, the system's open dialog, and
+//! Files for the customer page's contracts and PO attachments:
+//! what to pick from, the system's open dialog, and
 //! opening one in its viewer.
 //!
 //! | Route                   | Does                                                          |

@@ -1,4 +1,4 @@
-// Recently updated (R15), mounted on the server's golden: a card per
+// Recently updated, mounted on the server's golden: a card per
 // invoice, latest first, each a link to it, its status in words on a band
 // of the list badges' colours.
 import {render, screen, within} from "@testing-library/svelte";
@@ -47,7 +47,7 @@ describe("COMPONENT RecentInvoices", () => {
     });
 });
 
-describe("COMPONENT RecentInvoices keys (PLAN 5k)", () => {
+describe("COMPONENT RecentInvoices keys", () => {
     listenForKeys();
 
     it("steps focus through the cards with j and k", async () => {

@@ -141,7 +141,7 @@ describe("UNIT export/journalXlsx", () => {
         expect(journalGroups([virtual], styleOf)[0].rows.map((r) => r.account)).toEqual(["(budget:food)", "[assets:envelope]"]);
     });
 
-    describe("with a running balance pinned (plan 36)", () => {
+    describe("with a running balance pinned", () => {
         const cell = (change: Dec | null, balance: Dec): RunningCell => ({
             change: change === null ? null : amount("$", change),
             balance: amount("$", balance),

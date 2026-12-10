@@ -1,14 +1,14 @@
 //! Engines run a validated [`DataSpec`] over pre-flighted [`Inputs`] and
-//! answer a [`DataTable`] (plan 57 §4, Q2).
+//! answer a [`DataTable`].
 //!
 //! - [`HledgerEngine`] (feature `hledger`, desktop v1) runs the hledger
 //!   binary through `ledgeline_core::hledger`'s runner: argv only, scrubbed
 //!   environment, `--no-conf`, the root as working directory, a 30 s timeout,
 //!   an 8 MB output cap and at most [`MAX_CONCURRENT`] processes at once.
 //! - [`crate::NativeEngine`] computes Reporter's own report commands
-//!   (§3.1) in core, with no process; they are native only, so
+//!   in core, with no process; they are native only, so
 //!   `HledgerEngine` hands them to its own native engine. Running every
-//!   hledger command natively too is the later plan (§9).
+//!   hledger command natively too is the later plan.
 //!
 //! Results are cached ([`ResultCache`]) by the canonical argv, every source
 //! file's content fingerprint (from the pre-flight parse) and today's date,
@@ -32,7 +32,7 @@ use crate::root::{Inputs, SourceStamp};
 use crate::spec::DataSpec;
 use crate::table::{DataTable, MAX_CELLS, TableError};
 
-/// The most hledger processes one engine runs at once (plan 57 §3).
+/// The most hledger processes one engine runs at once.
 pub const MAX_CONCURRENT: usize = 4;
 
 /// How many results an engine keeps.
@@ -54,7 +54,7 @@ pub trait Engine {
 /// Why a block has no table.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EngineError {
-    /// A Reporter report command (§3.1) that can't answer: a flag it doesn't
+    /// A Reporter report command that can't answer: a flag it doesn't
     /// take, books it can't read (no receivable account), a bad setting.
     #[error("{0}")]
     Command(String),

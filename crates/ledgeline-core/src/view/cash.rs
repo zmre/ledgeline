@@ -1,5 +1,5 @@
 //! Cash and short-term-liability balances: the journal tab's Balances view and
-//! the `negative-cash` check (plan 26 B3; a port of the SPA's former
+//! the `negative-cash` check (a port of the SPA's former
 //! `web/src/lib/reports/cashBalances.ts`).
 //!
 //! # What this answers, and what it deliberately does not

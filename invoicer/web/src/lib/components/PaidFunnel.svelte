@@ -1,4 +1,4 @@
-<!-- Getting paid (PLAN R14, R17): the page's headline figures as a funnel,
+<!-- Getting paid: the page's headline figures as a funnel,
      Drafts → Outstanding → Paid in the last N days, a card each with its
      amount, a count badge and a line under it, chevrons between. Each card
      is one link to the invoice list, filtered: `status=draft`,
@@ -14,7 +14,7 @@
      under prefers-reduced-motion). Narrow widths: the cards stack and the
      chevrons point down (container queries).
 
-     Keyboard (PLAN 5k): `1`, `2`, `3` open Drafts, Outstanding and Paid;
+     Keyboard: `1`, `2`, `3` open Drafts, Outstanding and Paid;
      `w` and `W` step the paid window longer and shorter. -->
 <script lang="ts">
     import {registerKeys} from "#ui/keys/keymap.svelte.js";

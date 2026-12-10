@@ -1,4 +1,4 @@
-; Small books for the time-tracking fixture (plan 46). The time roll-up is
+; Small books for the time-tracking fixture. The time roll-up is
 ; NOT included here; with-time.journal includes both, to prove that hours
 ; never reach a money report.
 account assets:checking                 ; type: C

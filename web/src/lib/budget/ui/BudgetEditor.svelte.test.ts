@@ -1,4 +1,4 @@
-// The goals editor's `hidden` filter (plan 41 WP-B).
+// The goals editor's `hidden` filter.
 //
 // The table above shows every goal that backs one of its rows,
 // and the editor lists only the rest. The two claims worth pinning: the filter

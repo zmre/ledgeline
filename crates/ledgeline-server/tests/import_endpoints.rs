@@ -1,4 +1,4 @@
-//! The `/api/import/*` and `/api/prefs` HTTP surface (WP-11 lane E).
+//! The `/api/import/*` and `/api/prefs` HTTP surface.
 //!
 //! # What is hermetic and what is not
 //!
@@ -26,7 +26,7 @@
 //! # The one that matters most
 //!
 //! [`concatenation_and_two_f_flags_disagree_and_two_f_is_wrong`] is the
-//! regression test for fact 3 in `plans/11-enhanced-import.md`. Everything else
+//! regression test for fact 3 in `docs/development/imports-internals.md`. Everything else
 //! here guards a refusal; that one guards a **wrong answer that exits zero**,
 //! which is the only class of bug in this feature a user would never notice.
 
@@ -489,7 +489,7 @@ async fn a_path_shaped_upload_filename_is_refused() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
-/// PDF is out of scope for WP-11 and is refused **by name** — the whole reason
+/// PDF is out of scope and is refused **by name** — the whole reason
 /// `convert::detect` returns a `Result` rather than an `Option`. A generic
 /// "unsupported file type" would send the user looking for a setting.
 #[tokio::test]
@@ -831,7 +831,7 @@ async fn a_legacy_git_autocommit_pref_loads_and_is_refused_on_the_wire() {
     assert_eq!(std::fs::read(&stored).expect("read prefs.toml"), before);
 }
 
-/// The `AppDirs` seam (plan 26, A2): a state given its own directories keeps
+/// The `AppDirs` seam: a state given its own directories keeps
 /// its preferences and its staged uploads THERE, with no environment variable
 /// involved — the shape a sandboxed host (iOS) relies on. In-process, no child:
 /// nothing here reads the environment, which is the point.
@@ -875,7 +875,7 @@ async fn injected_app_dirs_hold_the_prefs_and_the_staging_area() {
 }
 
 /// A too-old hledger is reported with a reason code and an actionable sentence,
-/// never a stack trace and never a silent failure — the WP-11 definition of done
+/// never a stack trace and never a silent failure — the import's definition of done
 /// for the banner.
 #[tokio::test]
 async fn capabilities_reports_a_too_old_hledger() {
@@ -959,7 +959,7 @@ async fn capabilities_unrunnable_child() {
 /// **Balance assertions do not aggregate across two `-f` flags, and it is a
 /// silent wrong answer.**
 ///
-/// This is the regression test for fact 3 in `plans/11-enhanced-import.md`, and
+/// This is the regression test for fact 3 in `docs/development/imports-internals.md`, and
 /// it is the most important test in this file: every other failure in this
 /// feature is loud, and this one exits zero with a plausible number.
 ///
@@ -970,7 +970,7 @@ async fn capabilities_unrunnable_child() {
 /// | form | what it means |
 /// | --- | --- |
 /// | `-f A -f B` | two journals. B's assertions never see A's balances |
-/// | `cat A B \| -f-` | one journal, the plan's literal spelling |
+/// | `cat A B \| -f-` | one journal, the literal concatenation |
 /// | `include A` + B via stdin | one journal, what `verify_balance` actually sends |
 ///
 /// The two concatenations agree with each other and with the truth; the two-`-f`
@@ -1074,7 +1074,7 @@ fn concatenation_and_two_f_flags_disagree_and_two_f_is_wrong() {
         "two -f flags must compute the second file ALONE ({ALONE}); hledger said: {diagnostic}"
     );
 
-    // And the same split with `check`, which is the spelling the plan quotes.
+    // And the same split with `check`.
     let checked =
         |invocation: hledger::Invocation| invocation.run().expect("hledger runs").success();
     assert!(
@@ -2822,7 +2822,7 @@ async fn the_appended_bytes_are_hledgers_own_append() {
         ])
         .arg("import")
         // The layout our import asks for: hledger 2's own default aligns
-        // amounts at column 53, and we keep 1.x's (plan 55 D5).
+        // amounts at column 53, and we keep 1.x's.
         .args(hledger.hledger1_layout())
         .arg("--rules")
         .arg(oracle.path().join("bank.csv.rules"))
@@ -3921,7 +3921,7 @@ async fn a_hijacking_config_breaks_the_terminal_and_not_this_engine() {
 }
 
 // ===========================================================================
-// Re-import matching by row id (WP-16 Phase 4)
+// Re-import matching by row id
 // ===========================================================================
 
 /// The scenario tree: `fixtures/import/reimport/pending-then-cleared/`'s rules
@@ -4364,7 +4364,7 @@ async fn a_status_sync_outside_the_target_is_reported_and_not_written() {
 }
 
 // ===========================================================================
-// Import review (plan 32 Phase 4): overrides, journal edits, the rule preview,
+// Import review: overrides, journal edits, the rule preview,
 // raw records
 // ===========================================================================
 
@@ -4471,7 +4471,7 @@ async fn a_dry_run_lists_every_staged_transaction_with_its_raw_record() {
     assert_eq!(dry["cliNote"], Value::Null);
 }
 
-/// D23: an override changes the bytes the commit appends, and the dry run's
+/// An override changes the bytes the commit appends, and the dry run's
 /// `entries` with that override are exactly those bytes.
 #[tokio::test]
 async fn an_override_changes_the_appended_bytes_and_the_preview_is_those_bytes() {
@@ -4578,7 +4578,7 @@ async fn opening_fingerprint(tree: &Tree) -> (u64, String) {
     )
 }
 
-/// D24: `journalEdits` and the append land together, in ONE write: after the
+/// `journalEdits` and the append land together, in ONE write: after the
 /// commit the journal carries both, and the files on disk that changed are
 /// exactly the import's own three.
 #[tokio::test]
@@ -4682,7 +4682,7 @@ async fn review_fields_are_explicit_and_typos_are_still_refused() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
-/// The live check's counts (D25) on `fixtures/rules/simple/checking.csv.rules`.
+/// The live check's counts on `fixtures/rules/simple/checking.csv.rules`.
 #[tokio::test]
 async fn rule_preview_counts_on_the_simple_checking_rules() {
     require_hledger!();
@@ -4787,7 +4787,7 @@ async fn rule_preview_counts_on_the_simple_checking_rules() {
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
 }
 
-/// D25's alignment: ordinal N is record N after the rules file's own `skip`,
+/// Record alignment: ordinal N is record N after the rules file's own `skip`,
 /// in file order even when the file is newest first.
 #[tokio::test]
 async fn records_line_up_through_a_skipped_preamble_and_a_newest_first_file() {
@@ -4850,7 +4850,7 @@ async fn a_skip_rule_breaks_the_alignment_and_says_so() {
     );
 }
 
-/// D25: a rules file edited during the import ("Remember as a rule") is what
+/// A rules file edited during the import ("Remember as a rule") is what
 /// the commit imports with — the rule saved a moment ago applies to the rows
 /// appended now. The commit itself writes only the import's own three files;
 /// the rules file was written by its own save.

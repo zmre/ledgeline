@@ -1,4 +1,4 @@
-// Display model for the grouped balance sheet (plans/12).
+// Display model for the grouped balance sheet.
 //
 // Presentation, not engine: it lives under `reports/ui/` because collapsing a
 // disclosure and demoting a commodity to a secondary line are decisions about a
@@ -29,7 +29,7 @@ export {amountCell, type AmountCell} from "./amountCell";
 
 /**
  * A group line (always shown); inside an expanded group, an outline HEADING
- * (plan 50: a label over two or more of the group's accounts, no figure) or an
+ * (a label over two or more of the group's accounts, no figure) or an
  * account (including a heading account's own `(other)` postings); a
  * current/non-current SUBHEADING, or that band's SUBTOTAL.
  *
@@ -70,7 +70,7 @@ export interface BsDisplayRow<A = MixedAmount> {
      * band's engine-computed subtotal. EMPTY on a subheading row and on an
      * outline heading, neither of which carries a figure of its own: the band's
      * total belongs to the subtotal row that closes it, and a heading's to the
-     * group total (plan 50 D4).
+     * group total.
      */
     amount: A;
     /**
@@ -299,7 +299,7 @@ export function bsSectionBlocks<S extends SheetSection>(section: S): BsSectionBl
  * opens, every group heading, each followed by its accounts when it is expanded,
  * and the band's subtotal where one closes.
  *
- * Inside an expanded group the rows are the engine's outline (plan 50),
+ * Inside an expanded group the rows are the engine's outline,
  * indented by level: headings carry no figure, and a single-child chain is
  * already one row.
  *
@@ -382,7 +382,7 @@ function displayRows<A>(section: FigureSection<A>, isExpanded: (key: string) => 
                     label: row.label,
                     indent: row.level + 1,
                     account: row.account,
-                    // D4: a heading prints no figure; the group total covers it.
+                    // A heading prints no figure; the group total covers it.
                     amount: heading ? figures.empty() : row.amount,
                     term: null,
                     expanded: false,

@@ -1,4 +1,4 @@
-// Report engine result shapes (WP-06). Pure TS: no Svelte/DOM imports —
+// Report engine result shapes. Pure TS: no Svelte/DOM imports —
 // this module ports to Rust in a later phase.
 //
 // Sign conventions (matching hledger's bs/is presentation, verified against
@@ -44,13 +44,13 @@ export interface SectionedReport {
     grandTotal: MixedAmount;
 }
 
-/** Extra result info (contract extension, see plans/06-reports-engine.md). */
+/** Extra result info (contract extension). */
 export interface ReportMeta {
     /** Commodities skipped during valuation because no direct price to the target existed (sorted, deduped). */
     unpriced: string[];
 }
 
-// --- Grouped balance sheet (plans/12-balance-sheet-redesign.md) --------------
+// --- Grouped balance sheet --------------
 // The market-valued, three-box balance sheet. Structurally distinct from
 // `SectionedReport` (which still backs the income statement and the hledger
 // parity golden): every line here is ONE number in `base`, accounts are bucketed
@@ -78,7 +78,7 @@ export type BsSectionKind = "assets" | "liabilities" | "equity";
 export type GroupSource = "tag" | "type" | "commodity" | "segment" | "computed";
 
 /**
- * Plan 50 outline fields, carried by every statement row the engine lays out
+ * Outline fields, carried by every statement row the engine lays out
  * (P&L, Cash Flow, Balance Sheet). The engine decides structure and labels;
  * the UI only indents by `level`, hides amounts on headings, and shows
  * `account` (the full path) on hover.
@@ -87,8 +87,8 @@ export type GroupSource = "tag" | "type" | "commodity" | "segment" | "computed";
  * - `account`: an account, or a depth-clipped ancestor standing for its subtree.
  * - `other`: a heading account's own postings, labelled "<label> (other)".
  * - `total`: "Total <heading>", closing a heading's children. Only the P&L
- *   sends one, and only for a budgeted heading with the Budget column on
- *   (plan 50 D4 exception): it carries the heading's subtree and its goal.
+ *   sends one, and only for a budgeted heading with the Budget column on:
+ *   it carries the heading's subtree and its goal.
  */
 export type OutlineKind = "heading" | "account" | "other" | "total";
 
@@ -139,9 +139,9 @@ export interface BsSubsection {
 }
 
 /**
- * One outline row of a balance sheet group (plan 50). `amount` is the sum of
+ * One outline row of a balance sheet group. `amount` is the sum of
  * the accounts the row stands for; on a `heading` it is the subtree's sum and
- * is NOT displayed (D4: the group's total covers it).
+ * is NOT displayed (the group's total covers it).
  */
 export interface BsRow<A = MixedAmount> extends OutlineFields {
     /** The full account path: the hover text and the journal drill-down. */
@@ -165,7 +165,7 @@ export interface BsGroup {
      */
     term: BsTerm | null;
     /**
-     * The group's outline (plan 50), in display order, laid out and labelled by
+     * The group's outline, in display order, laid out and labelled by
      * the engine. EMPTY for a computed group — "Retained earnings" summarizes
      * accounts that are not on the balance sheet at all, so it has a total and
      * no rows.
@@ -232,7 +232,7 @@ export interface BalanceSheetReport {
     meta?: ReportMeta;
 }
 
-// --- Multi-column balance sheet (plans/28-projected-statements.md) -----------
+// --- Multi-column balance sheet -----------
 // The SAME tree as `BalanceSheetReport` — same keys at every level — with every
 // figure an array, one entry per column. The engine pivots the columns
 // (`pivot_balance_sheets`), so a group that has a balance only in later columns
@@ -284,7 +284,7 @@ export interface BalanceSheetColumns {
     meta?: ReportMeta;
 }
 
-// --- Grouped income statement (plans/13-income-statement-redesign.md) --------
+// --- Grouped income statement --------
 // The market-valued, adaptive-GAAP income statement. Same redesign as the
 // balance sheet one section up, and deliberately the same shapes where they
 // mean the same thing (`GroupSource`, `ReportMeta`, the decoder-applied `kind`).
@@ -296,7 +296,7 @@ export interface BalanceSheetColumns {
 //   2. A section can trail SUBTOTALS (Gross profit, EBITDA, …), which print
 //      between the boxes rather than inside them.
 //   3. Rows carry one figure, not the `own`/`inclusive` pair, and arrive as
-//      the engine's readable outline (plan 50): headings, labels and indent
+//      the engine's readable outline: headings, labels and indent
 //      are decided in Rust, so nothing here compresses chains.
 //
 // `kind` is added by the decoder and is not on the wire. THREE report types now
@@ -311,7 +311,7 @@ export interface DateRange {
 }
 
 /**
- * One interval-mode column (plans/24): its bucket key, its header label (the
+ * One interval-mode column: its bucket key, its header label (the
  * engine's `bucket_label`), and the inclusive dates it covers — the first
  * clamped to the report's `from` and the last to its `to`, so a mid-month range
  * does not quietly include the rest of its first month.
@@ -322,7 +322,7 @@ export interface IsBucket extends DateRange {
 }
 
 /**
- * One period-report column's display facts, served beside its key (plan 26 B1):
+ * One period-report column's display facts, served beside its key:
  * the engine's label ("Jul 2026", "Q3 2026") and the bucket's own, UNCLAMPED
  * bounds. A Total report's `{from}..{to}` key spans exactly that range.
  */
@@ -385,7 +385,7 @@ export type IsSectionKind = "revenue" | "cogs" | "opex" | "depreciation" | "inte
 export type IsSubtotalKind = "grossProfit" | "ebitda" | "operatingIncome" | "pretaxIncome";
 
 /**
- * One outline row inside a group (plan 50). `amounts` is the figure of the
+ * One outline row inside a group. `amounts` is the figure of the
  * members the row stands for: a heading's or a depth-clipped account's whole
  * subtree within the group, an `other` row's own postings. Headings print no
  * amount; `account` is the full path, shown on hover.
@@ -396,14 +396,14 @@ export interface IsRow extends OutlineFields {
     depth: number;
     amounts: Amounts;
     /**
-     * The Budget column (plan 50 D13): the goals placed on this row or beneath
+     * The Budget column: the goals placed on this row or beneath
      * it over the whole `[from, to]`, display-signed. Null when no goal sits
      * here, and always null when `IncomeStatementReport.budgeted` is false.
      */
     budget: MixedAmount | null;
 }
 
-/** A goal shown only in its section's total, because its accounts span groups (plan 50 D14). */
+/** A goal shown only in its section's total, because its accounts span groups. */
 export interface UnplacedBudget {
     account: string;
     label: string;
@@ -452,7 +452,7 @@ export interface IsSection {
     trailing: IsSubtotal[];
     /** Every goal in this box, placed in a group or not, or null. */
     budget: MixedAmount | null;
-    /** Goals counted only in `budget` because their accounts span groups (plan 50 D14). Empty without the Budget column. */
+    /** Goals counted only in `budget` because their accounts span groups. Empty without the Budget column. */
     budgetUnplaced: UnplacedBudget[];
 }
 
@@ -497,7 +497,7 @@ export interface IncomeStatementReport {
      * guessing that would relabel a box the engine had already named.
      */
     multiStep: boolean;
-    /** The deepest member account's segment count, unclipped: the Depth slider's max (plan 50 D8). 0 with no members. */
+    /** The deepest member account's segment count, unclipped: the Depth slider's max. 0 with no members. */
     maxDepth: number;
     /** Present only when something noteworthy happened (commodities with no price to `base`). */
     meta?: ReportMeta;
@@ -591,7 +591,7 @@ export interface PeriodRow {
     pin?: "info" | "secondary" | "accent" | "other";
 }
 
-/** A section of the Accounts report, in display order (plans/30 follow-up, 2026-10-28). */
+/** A section of the Accounts report, in display order (2026-10-28). */
 export type AccountSectionKind = "assets" | "liabilities" | "equity" | "revenue" | "expenses" | "other";
 export const ACCOUNT_SECTION_KINDS: readonly AccountSectionKind[] = ["assets", "liabilities", "equity", "revenue", "expenses", "other"];
 
@@ -676,7 +676,7 @@ export interface BudgetReport {
     periods: PeriodInfo[];
     rows: BudgetRow[];
     totals: BudgetCell[];
-    /** The Budget tab's reading: one bar per leaf budget over the whole span (plan 26 B6). */
+    /** The Budget tab's reading: one bar per leaf budget over the whole span. */
     summary: BudgetSummary;
 }
 
@@ -770,7 +770,7 @@ export interface BudgetGaps {
 }
 
 // ---------------------------------------------------------------------------
-// Statement of cash flows (plans/27-cash-flow-statement.md)
+// Statement of cash flows
 // ---------------------------------------------------------------------------
 
 /**
@@ -789,7 +789,7 @@ export type CfLineSource = "group" | "account";
 export type CfSectionKind = "operating" | "investing" | "financing";
 
 /**
- * One outline row inside a line (plan 50): an account, a heading over two or
+ * One outline row inside a line: an account, a heading over two or
  * more of the line's accounts, or a heading's own postings. Its contribution
  * (−Δ) per column is the sum of the accounts it stands for; a heading's is
  * not printed.
@@ -857,6 +857,6 @@ export interface CashFlowStatement {
     endingCash: CfColumns;
     /** Net change equals ending − beginning cash in every column. False only when a posting date splits a transaction across columns. */
     reconciles: boolean;
-    /** Segments in the deepest account behind any line: the Depth control's max (plan 50 D9). */
+    /** Segments in the deepest account behind any line: the Depth control's max. */
     maxDepth: number;
 }

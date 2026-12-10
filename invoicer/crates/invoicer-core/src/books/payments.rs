@@ -1,4 +1,4 @@
-//! **Apply payment** in cash books (I17, PLAN 2b): an invoice books nothing
+//! **Apply payment** in cash books: an invoice books nothing
 //! at send, so when its payment arrives — a deposit Ledgeline imported or
 //! synced — the deposit's income side is re-split into the invoice's row
 //! accounts and tagged `invoice:` (Ledgeline's
@@ -7,7 +7,7 @@
 //! invoicer never writes a payment transaction of its own: that would
 //! duplicate the bank import.
 //!
-//! - **Candidates** are ranked as plan 45 ranks settlements, less the
+//! - **Candidates** are ranked as Ledgeline ranks settlements, less the
 //!   receivable leg: the invoice number in the description, then the
 //!   customer, then the amount (exact, then short), then the date gap. Each
 //!   has a `reference`, the fingerprint of its text, which names it across
@@ -100,7 +100,7 @@ pub struct ApplyPayment {
     /// Today: candidates are looked for within the lookback before it.
     pub today: String,
     /// How candidates are matched: the user's effective settings (shared
-    /// with Ledgeline, RC-10), as [`InvoiceBooks::payment_options`] listed
+    /// with Ledgeline), as [`InvoiceBooks::payment_options`] listed
     /// them, so the deposit chosen is still among them.
     pub settle: SettleSettings,
     /// Refuse unless the books are still as listed.
@@ -424,7 +424,7 @@ impl InvoiceBooks {
     /// The deposits that might pay sent invoice `number` (cash books), best
     /// first; none once it is paid. `settle` is how far back to look and how
     /// early a payment may come: the user's effective `settlementLookbackDays`
-    /// and `settlementLeadDays`, shared with Ledgeline's matcher (RC-10). Its
+    /// and `settlementLeadDays`, shared with Ledgeline's matcher. Its
     /// `tolerance_bps` changes nothing here: a deposit short of what is due
     /// is offered as a part payment whatever it is.
     ///
@@ -596,7 +596,7 @@ impl InvoiceBooks {
         })
     }
 
-    /// **Apply payment** (I17): re-split the deposit `request.reference`
+    /// **Apply payment**: re-split the deposit `request.reference`
     /// into invoice `request.number`'s rows — pro rata when it pays part,
     /// each row's remainder when it pays the rest — tag it `invoice:` and
     /// its new postings `customer:`, and keep every other line byte for byte.

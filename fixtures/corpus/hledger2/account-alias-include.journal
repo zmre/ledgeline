@@ -1,4 +1,4 @@
-; plan 55 WP4: aliases reach an included file and never come back out of it;
+; Aliases reach an included file and never come back out of it;
 ; an `end aliases` inside it ends the parent's only there. (They reach an
 ; included timedot file too: tests/time_include.rs.)
 

@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {FLOW_MARK_SHARE, flowLine, flowMarkers} from "./flowMarkers";
 
-describe("UNIT holdings flowMarkers — net bought/sold markers (plan 47 A1e)", () => {
+describe("UNIT holdings flowMarkers — net bought/sold markers", () => {
     // A 100k span: the bar is 5 % of it, $5,000.
     const DOMAIN: [number, number] = [100_000, 200_000];
     const VALUES = [150_000, 160_000, 110_000, 115_000, 120_000];

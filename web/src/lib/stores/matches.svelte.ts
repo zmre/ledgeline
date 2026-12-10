@@ -1,4 +1,4 @@
-// Find Matches (plan 35, Phase 3): the proposals behind the journal's badge,
+// Find Matches: the proposals behind the journal's badge,
 // the overlay's run, and every match write.
 //
 // The proposals are read once per (server, generation, window, lookback):
@@ -9,17 +9,17 @@
 // the proposals are read again at the new generation. Writes are not
 // optimistic: the card waits for its write, then the re-read moves it on.
 //
-// Skip (D9) lasts for the run: a skipped pair is remembered by its halves'
+// Skip lasts for the run: a skipped pair is remembered by its halves'
 // fingerprints (indices move on every write; untouched text does not) until
 // the overlay closes.
 //
-// An import's result screen opens a SCOPED run (D9 "Import"): `since`
+// An import's result screen opens a SCOPED run: `since`
 // (`JOURNAL_ID:COUNT`, the transactions the commit appended) is part of the
 // read's key while the run is open, so the overlay shows only the pairs with
 // a new half; closing it drops the scope and reads the whole list again for
 // the badge.
 //
-// Amendment A2: `openFor(index)` opens the same overlay FOCUSED on one
+// `openFor(index)` opens the same overlay FOCUSED on one
 // transaction, read from `/api/matches/for/{index}` with its own window
 // (the ▾ setting to start with, widenable in the view). Every write re-reads
 // it too.
@@ -52,7 +52,7 @@ let scope = $state<string | null>(null);
 let skipped = $state.raw<readonly string[]>([]);
 let busy = $state(false);
 
-/** The focused view (A2): the transaction asked about, and what the engine offered it. */
+/** The focused view: the transaction asked about, and what the engine offered it. */
 export interface MatchFocus {
     index: number;
     /** Null until the first answer. */
@@ -70,7 +70,7 @@ function keyOf(serverUrl: string, generation: string): string {
     return `${serverUrl}|${generation}|${settings.matchWindow}|${settings.matchLookback}|${scope ?? ""}`;
 }
 
-/** `GET /api/matches` with the per-browser settings (D8), scoped by `since` when given. */
+/** `GET /api/matches` with the per-browser settings, scoped by `since` when given. */
 async function fetchPage(serverUrl: string, since: string | null): Promise<MatchesPage> {
     return decodeMatches(
         await new LedgelineApi(serverUrl).matches({
@@ -182,15 +182,15 @@ export const matches = {
     get count(): number {
         return page?.proposals.length ?? 0;
     },
-    /** Whether a clearing account is declared (D2); null until the engine has said. */
+    /** Whether a clearing account is declared; null until the engine has said. */
     get clearing(): boolean | null {
         return page?.clearing ?? null;
     },
-    /** How many more pairs there would be with no lookback (A1). */
+    /** How many more pairs there would be with no lookback. */
     get older(): number {
         return page?.older ?? 0;
     },
-    /** Show all (A1): the lookback to All time, and read again. */
+    /** Show all: the lookback to All time, and read again. */
     showAll(): Promise<void> {
         settings.matchLookback = 0;
         return reread();
@@ -250,7 +250,7 @@ export const matches = {
     async scopedCount(serverUrl: string, since: string): Promise<number> {
         return (await fetchPage(serverUrl, since)).proposals.length;
     },
-    // -- the focused view (A2) ----------------------------------------------
+    // -- the focused view ----------------------------------------------
 
     /**
      * Open the overlay focused on transaction `index`: its unlinked clearing
@@ -298,36 +298,36 @@ export const matches = {
     get queue(): MatchProposal[] {
         return (page?.proposals ?? []).filter((proposal) => !skipped.includes(pairKey(proposal.a, proposal.b)));
     },
-    /** Skip (D9): this run only. */
+    /** Skip: this run only. */
     skip(proposal: MatchProposal): void {
         skipped = [...skipped, pairKey(proposal.a, proposal.b)];
     },
 
-    /** ✓ Link (D1): a pair, or a group (A3: a combination, or postings picked by hand), with any description edits in the same write. */
+    /** ✓ Link: a pair, or a group (a combination, or postings picked by hand), with any description edits in the same write. */
     link(body: MatchPairBody | MatchGroupBody): Promise<MatchOutcome> {
         return write(async (api) => decodeMatchWrite(await api.linkMatch(body)));
     },
-    /** ✕ Not a match (D12), with any description edits in the same write. */
+    /** ✕ Not a match, with any description edits in the same write. */
     reject(body: MatchPairBody): Promise<MatchOutcome> {
         return write(async (api) => decodeMatchWrite(await api.rejectMatch(body)));
     },
-    /** Ignore this side (D1): `match:ignore` on one half. */
+    /** Ignore this side: `match:ignore` on one half. */
     ignore(half: WireMatchHalf): Promise<MatchOutcome> {
         return write(async (api) => decodeMatchWrite(await api.ignoreMatchHalf(half)));
     },
-    /** Link all clear matches (D9): one request; the engine writes them in batch-sized saves. */
+    /** Link all clear matches: one request; the engine writes them in batch-sized saves. */
     linkAll(pairs: readonly {a: MatchHalf; b: MatchHalf}[]): Promise<MatchOutcome<LinkAllResult>> {
         const body = {pairs: pairs.map(({a, b}) => ({a: wireHalf(a), b: wireHalf(b)}))};
         return write(async (api) => decodeLinkAll(await api.linkAllMatches(body)));
     },
-    /** Unlink a collapsed transfer row (D5): `match:ID` off both halves. */
+    /** Unlink a collapsed transfer row: `match:ID` off both halves. */
     unlink(transfer: TransferRow): Promise<MatchOutcome> {
         return write(async (api) => {
             const halves = await Promise.all(transfer.halves.map((half) => taggedHalf(api, half.txn.index, MATCH_TAG, transfer.matchId)));
             return decodeMatchWrite(await api.unlinkMatch({matchId: transfer.matchId, halves}));
         });
     },
-    /** Unlink (D5, A3) a link the engine described (`/for`): `match:ID` off every member, each named. */
+    /** Unlink a link the engine described (`/for`): `match:ID` off every member, each named. */
     unlinkLink(link: MatchLink): Promise<MatchOutcome> {
         return write(async (api) => decodeMatchWrite(await api.unlinkMatch({matchId: link.matchId, halves: link.members.map((half) => wireHalf(half))})));
     },
@@ -349,7 +349,7 @@ export const matches = {
             return last;
         });
     },
-    /** Forget rejection (D12 Undo): `nomatch:VALUE` off every posting carrying it, named from transaction `index`. */
+    /** Forget rejection: `nomatch:VALUE` off every posting carrying it, named from transaction `index`. */
     forget(index: number, value: string): Promise<MatchOutcome> {
         return write(async (api) => {
             const half = await taggedHalf(api, index, NOMATCH_TAG, value);

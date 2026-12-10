@@ -1,4 +1,4 @@
-// Domain types for the accrual recognition helpers (plan 45, Phase 3). Pure
+// Domain types for the accrual recognition helpers. Pure
 // TS: no Svelte/DOM imports. Decoded from the wire by `./decode.ts`; every
 // computation behind them (schedules, due sets, ties, restatements,
 // settlement proposals) lives in `crates/ledgeline-core/src/accrual/`. The
@@ -7,7 +7,7 @@
 import type {Dec} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 
-/** An account's accrual role (D-gate). */
+/** An account's accrual role. */
 export type AccrualRole = "deferred-revenue" | "prepaid" | "receivable" | "payable";
 export const ACCRUAL_ROLES: readonly AccrualRole[] = ["deferred-revenue", "prepaid", "receivable", "payable"];
 
@@ -25,7 +25,7 @@ export interface Party {
     name: string;
 }
 
-/** `contract:` values (Q5). */
+/** `contract:` values. */
 export type ContractKind = "new" | "renewal" | "expansion" | "reactivation";
 export const CONTRACT_KINDS: readonly ContractKind[] = ["new", "renewal", "expansion", "reactivation"];
 
@@ -97,7 +97,7 @@ export interface DueMonth {
     ties: readonly DueTie[];
 }
 
-/** `GET /api/recognition/due` — the catch-up table (D6). */
+/** `GET /api/recognition/due` — the catch-up table. */
 export interface DueView {
     generation: string;
     today: ISODate;
@@ -140,7 +140,7 @@ export interface NeedsView {
 
 export type FitKind = "exact" | "short" | "over";
 
-/** One invoice ↔ payment proposal (D-settle). */
+/** One invoice ↔ payment proposal. */
 export interface SettleProposal {
     invoice: SettleSide;
     payment: SettleSide;

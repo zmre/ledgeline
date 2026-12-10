@@ -1,4 +1,4 @@
-<!-- Open sample… (plan 57 §12): the sample folders, invented books written
+<!-- Open sample…: the sample folders, invented books written
      out as of today and opened. Keys: ↑/↓, j/k or Ctrl+N/P move; Enter opens;
      Esc closes. -->
 <script lang="ts">

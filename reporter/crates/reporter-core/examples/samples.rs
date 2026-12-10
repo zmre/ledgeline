@@ -1,4 +1,4 @@
-//! Writes the sample folders' generated journals (plan 57 §12):
+//! Writes the sample folders' generated journals:
 //!
 //! ```text
 //! cargo run -p ledgeline-reporter-core --example samples -- reporter/crates/reporter-core/samples [--today YYYY-MM-DD]

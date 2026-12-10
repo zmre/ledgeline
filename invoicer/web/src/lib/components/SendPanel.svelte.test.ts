@@ -174,7 +174,7 @@ describe("COMPONENT SendPanel", () => {
     });
 });
 
-describe("COMPONENT SendPanel keys (PLAN 5k)", () => {
+describe("COMPONENT SendPanel keys", () => {
     listenForKeys();
 
     it("exports with Shift+P, as the button does", async () => {

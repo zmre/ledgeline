@@ -1,4 +1,4 @@
-// The rule editor, mounted on a bare form (plan 30 Phase 4).
+// The rule editor, mounted on a bare form.
 //
 // What only a mount can answer: that each field writes the form it was handed,
 // that `onChange` fires on a committed edit and not on an unreadable one, and

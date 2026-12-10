@@ -1,4 +1,4 @@
-// The Balances tab's balance line (plan 36 amendment A1), as pure functions:
+// The Balances tab's balance line, as pure functions:
 // labels, the heading's window, the tooltip's lines and the failure markers.
 // No Svelte runtime, so node-testable; `BalanceTrend.svelte` draws them.
 //

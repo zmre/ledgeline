@@ -1,4 +1,4 @@
-<!-- Inside Void…'s confirmation (plan 46 B-invoice lifecycle): what happens
+<!-- Inside Void…'s confirmation: what happens
      to the invoice's time. Release it (the default: back to To bill, to bill
      again) or mark it not billed (written off). Nothing shows for an invoice
      no time is on. -->

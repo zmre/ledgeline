@@ -1,4 +1,4 @@
-<!-- Add or edit an assistant profile (plan 49 §4.1, §4.2, A7).
+<!-- Add or edit an assistant profile.
 
      Says where the server is before anything is saved ("on your network" or
      "a third-party service"), and before a third-party service is given more

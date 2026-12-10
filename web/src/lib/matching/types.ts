@@ -1,4 +1,4 @@
-// Domain types for transfer matching (plan 35). Pure TS: no Svelte/DOM
+// Domain types for transfer matching. Pure TS: no Svelte/DOM
 // imports. Decoded from the wire by `api/matchDecode.ts`; the model behind
 // them lives in `crates/ledgeline-core/src/matching.rs` and the routes in
 // `crates/ledgeline-server/src/match_api.rs`.
@@ -20,18 +20,18 @@ export interface MatchHalf extends ReviewTxn {
     file: string;
 }
 
-/** Another legal pair sharing a half with a proposal: the card's radio choices (D9). */
+/** Another legal pair sharing a half with a proposal: the card's radio choices. */
 export interface MatchAlternative {
     a: MatchHalf;
     b: MatchHalf;
     gapDays: number;
-    /** The D7 score: a tie-breaker. */
+    /** The match score: a tie-breaker. */
     score: number;
     /** The half it does not share with the proposal is in another proposal. */
     taken: boolean;
 }
 
-/** One proposed pair (D4, D6, D7). */
+/** One proposed pair. */
 export interface MatchProposal {
     /** The earlier half (by effective date, then file order). */
     a: MatchHalf;
@@ -48,7 +48,7 @@ export interface MatchProposal {
     /** Nearest first. */
     alternatives: MatchAlternative[];
     /**
-     * Empty for a pair. For a suggested combination (Amendment A4): the many
+     * Empty for a pair. For a suggested combination: the many
      * side, 2–4 halves in different transactions summing to exactly `a`'s
      * negation, nearest first. Then `a` is the single posting (not
      * necessarily the earlier), `b` is `group[0]`, `gapDays` is the widest
@@ -61,11 +61,11 @@ export interface MatchProposal {
 /** `GET /api/matches`. */
 export interface MatchesPage {
     generation: string;
-    /** Whether any account declares `clearing:` (D2). False → Find Matches is disabled. */
+    /** Whether any account declares `clearing:`. False → Find Matches is disabled. */
     clearing: boolean;
     /** Over the proposals returned (so scoped by `since`). */
     counts: {clear: number; check: number};
-    /** How many more proposals there would be with no lookback (A1): "N more older than the lookback". 0 when the lookback is 0. */
+    /** How many more proposals there would be with no lookback: "N more older than the lookback". 0 when the lookback is 0. */
     older: number;
     /** Earliest first. */
     proposals: MatchProposal[];
@@ -88,12 +88,12 @@ export interface LinkAllResult {
     matchIds: string[];
 }
 
-/** Another posting offered for one of a transaction's (A2): a half plus its gap in days. */
+/** Another posting offered for one of a transaction's: a half plus its gap in days. */
 export interface MatchPartner extends MatchHalf {
     gapDays: number;
 }
 
-/** What the matcher offers one unlinked clearing posting of a transaction (A2). */
+/** What the matcher offers one unlinked clearing posting of a transaction. */
 export interface PostingMatches {
     /** The posting's position among the postings the FILE writes. */
     posting: number;
@@ -114,10 +114,10 @@ export interface MatchLink {
     members: MatchHalf[];
 }
 
-/** `GET /api/matches/for/{index}` (A2). */
+/** `GET /api/matches/for/{index}`. */
 export interface TransactionMatches {
     generation: string;
-    /** Whether any account declares `clearing:` (D2). */
+    /** Whether any account declares `clearing:`. */
     clearing: boolean;
     /** The transaction asked about, as a review route serves it. */
     transaction: ReviewTxn;

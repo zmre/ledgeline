@@ -1,4 +1,4 @@
-//! The index's caches (review RA-3, RC-5): list, show, sidebar and customer
+//! The index's caches: list, show, sidebar and customer
 //! requests read templates, catalogs and each customer's documents from the
 //! index, never the files. A hand edit shows on the next request once the
 //! watcher reports it, and the app's own writes show at once.

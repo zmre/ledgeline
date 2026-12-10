@@ -1,4 +1,4 @@
-//! The journal filter and the display order (plan 26 B5; a port of the SPA's
+//! The journal filter and the display order (a port of the SPA's
 //! `journal/rowModel.ts` `filterTxns` + `sortTxnsDesc`).
 //!
 //! # Semantics (unchanged from the TypeScript)

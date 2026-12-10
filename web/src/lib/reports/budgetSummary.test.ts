@@ -57,7 +57,7 @@ describe("UNIT budgetSummary — barGeometry", () => {
     });
 });
 
-describe("UNIT budgetSummary — barGradient (plan 41: a gradient fixed to the track)", () => {
+describe("UNIT budgetSummary — barGradient (a gradient fixed to the track)", () => {
     it("ramps an expense green → amber → orange up to the goal marker, and red past it", () => {
         const g = barGeometry(352, 400, 400); // marker at 80 %
         expect(barGradient("expense", g)).toBe(

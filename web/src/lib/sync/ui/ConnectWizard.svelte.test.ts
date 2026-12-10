@@ -1,5 +1,5 @@
 // The Connect-a-bank wizard end to end over a fake engine: choose, the guided
-// SimpleFIN step with the live token check, a refused claim in the plan's
+// SimpleFIN step with the live token check, a refused claim in its fixed
 // words, the link step's drafts and share prompt, the preview, Finish, and
 // Review now.
 
@@ -80,7 +80,7 @@ describe("COMPONENT ConnectWizard", () => {
         expect(screen.getByText(/A setup token works once/)).toBeTruthy();
     });
 
-    it("shows a refused claim in the plan's words, with Open SimpleFIN", async () => {
+    it("shows a refused claim in its fixed words, with Open SimpleFIN", async () => {
         const api = fakeSyncApi();
         api.connect.mockRejectedValue(new SyncProblemError(tokenUsedProblem()));
         await open(api);

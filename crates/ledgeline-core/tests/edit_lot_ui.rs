@@ -1,8 +1,8 @@
-//! Plan 55 WP6: lot editing from a client that states every lot.
+//! Lot editing from a client that states every lot.
 //!
 //! - a lot the client sends back unchanged keeps the file's spelling;
 //! - a lot the client adds or changes is written in the least syntax that
-//!   holds it (D9), and an amountless leg beside it is written out;
+//!   holds it, and an amountless leg beside it is written out;
 //! - a lot the client removes stays removed (no restore, no refusal);
 //! - a sale can name a specific lot;
 //! - the "track lots" action writes the `lots:` tag on the commodity
@@ -19,7 +19,7 @@ use ledgeline_core::model::{
     Amount, AmountStyle, Commodity, CommoditySide, Cost, CostKind, Lot, Tindex, Transaction,
 };
 
-const PATH: &str = "/tmp/wp6-edit-lots/main.journal";
+const PATH: &str = "/tmp/edit-lot-ui/main.journal";
 
 fn editor(text: &str) -> JournalEditor {
     JournalEditor::from_text(PATH, text).expect("the journal parses")

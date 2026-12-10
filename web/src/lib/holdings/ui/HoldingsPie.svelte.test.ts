@@ -190,7 +190,7 @@ describe("COMPONENT HoldingsPie", () => {
         expect(legend()).toContain("Technology");
     });
 
-    describe("a wedge is a filter (plan 47 D7)", () => {
+    describe("a wedge is a filter", () => {
         const arcs = (): SVGPathElement[] => [...screen.getByTestId("holdings-pie").querySelectorAll<SVGPathElement>("path.lc-arc-line")];
 
         it("a holding's wedge selects that holding", async () => {

@@ -1,4 +1,4 @@
-//! Entries (plan 46 T-entries): the table over the roll-up, and its writes —
+//! Entries: the table over the roll-up, and its writes —
 //! add, edit, delete and bulk (*Mark billable · Mark nobill · Move to
 //! account · Set person*). A line on a sent invoice or a booked bill is
 //! locked ([`super::Locks`]); the unlock path is to void or release it.
@@ -20,7 +20,7 @@ use ledgeline_core::vault::VaultPath;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// Which billing state an entry is in (B-states).
+/// Which billing state an entry is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Billed {
@@ -505,7 +505,7 @@ pub fn delete(
     })
 }
 
-/// A bulk action (T-entries "Bulk").
+/// A bulk action.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]
 pub enum BulkOp {

@@ -1,5 +1,5 @@
 //! The GitHub samples: an invented repository's activity in the shape
-//! `ledgeline-repo-journal` writes (plan 56): unbalanced virtual postings
+//! `ledgeline-repo-journal` writes: unbalanced virtual postings
 //! under `github:OWNER:REPO:`, one commodity per unit, `= N` assertions on
 //! the stocks (open issues and pull requests, stars, lines per extension).
 
@@ -128,9 +128,9 @@ pub(crate) fn git_journal(today: &str, repo: &Repo, days: i64) -> String {
     let prefix = format!("github:{}:{}", repo.owner, repo.name);
     let mut out = format!(
         "; Activity of github.com/{owner}/{name}, an invented repository, in the\n\
-         ; shape ledgeline-repo-journal writes (plan 56): counters, not money.\n\
+         ; shape ledgeline-repo-journal writes: counters, not money.\n\
          ; Every posting is an unbalanced virtual posting, and the accounts carry\n\
-         ; no type. Invented sample data for Ledgeline Reporter (plan 57 §12),\n\
+         ; no type. Invented sample data for Ledgeline Reporter,\n\
          ; written by reporter_core::samples as of {today}; `just reporter-samples`\n\
          ; rewrites the checked-in copy.\n\n",
         owner = repo.owner,

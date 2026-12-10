@@ -25,7 +25,7 @@ enum BooksAccessError: LocalizedError {
     case accessDenied(String)
     case bookmarkUnresolvable(String)
     case notInside(file: String, folder: String)
-    /// This app has no bookmark that resolves (V3): "Allow Access…".
+    /// This app has no bookmark that resolves: "Allow Access…".
     case needsAccess(String)
 
     var errorDescription: String? {
@@ -54,8 +54,8 @@ enum BooksAccessError: LocalizedError {
 }
 
 /// The saved entries, persisted as JSON in the App Group's defaults
-/// (`SharedStorage`): the list both apps show (V2). Bookmarks are per app
-/// (V3); the sample is per app; Face ID is per entry, shared (V13).
+/// (`SharedStorage`): the list both apps show. Bookmarks are per app;
+/// the sample is per app; Face ID is per entry, shared.
 ///
 /// The other app may change the list while this one is in the background, so
 /// every change re-reads the stored list first (`mutate`) and the list is
@@ -177,7 +177,7 @@ final class BooksStore {
         }
     }
 
-    /// "Allow access" (V3): stores this app's bookmark of `url`, the folder
+    /// "Allow access": stores this app's bookmark of `url`, the folder
     /// (or, for a file entry, the journal) the owner picked for `id`. The
     /// entry's journal must be there; the location follows the pick.
     @discardableResult
@@ -259,13 +259,13 @@ final class BooksStore {
 
     /// Resolves the entry's bookmark and starts security-scoped access. Off
     /// the main thread: resolving can wait on the file provider. This app's
-    /// own bookmark first; failing that, the other app's (V3; spike S3 asks
-    /// whether that ever works, so the log says), which, when it resolves,
+    /// own bookmark first; failing that, the other app's (it may not
+    /// resolve here, so the log says whether it did), which, when it resolves,
     /// is turned into a bookmark of this app's own. A stale bookmark is
     /// re-saved. No bookmark that resolves is `BooksAccessError.needsAccess`
     /// (or the own bookmark's own failure).
     /// Keeps `location` where the bookmark last resolved: the other app's
-    /// "Allow access" picker opens there (V3, `SavedBooks.savedFolder`), and
+    /// "Allow access" picker opens there (`SavedBooks.savedFolder`), and
     /// entries migrated from before the App Group had none. `url` is the
     /// granted folder (`.folder`) or the journal itself (`.file`).
     private func recordLocation(of entry: SavedBooks, at url: URL) {
@@ -314,7 +314,7 @@ final class BooksStore {
                 let (access, _) = try await Task.detached(priority: .userInitiated) {
                     try Self.resolve(data)
                 }.value
-                Log.info("ledger \(entry.id): S3: \(app)'s bookmark resolved in this app")
+                Log.info("ledger \(entry.id): \(app)'s bookmark resolved in this app")
                 if let mine = try? await Self.makeBookmark(access.url) {
                     self.update(entry.id) { $0.bookmarks[self.bundleID] = mine }
                 }
@@ -322,7 +322,7 @@ final class BooksStore {
                 self.unresolvable.remove(entry.id)
                 return access
             } catch {
-                Log.info("ledger \(entry.id): S3: \(app)'s bookmark did not resolve here: "
+                Log.info("ledger \(entry.id): \(app)'s bookmark did not resolve here: "
                     + "\(error.localizedDescription)")
             }
         }
@@ -332,7 +332,7 @@ final class BooksStore {
 
     /// Resolves the entry's located includes (`SavedBooks.located`) and
     /// starts access to each, for the session's lifetime: in-folder name →
-    /// access. This app's bookmark first, then the other app's (V3), which,
+    /// access. This app's bookmark first, then the other app's, which,
     /// when it resolves, becomes a bookmark of this app's own; a stale one is
     /// re-saved. A pick that resolves nowhere is left out — the engine then
     /// asks for it again, and Locate… replaces it. Folder entries only.
@@ -350,7 +350,7 @@ final class BooksStore {
                             $0.setLocated(path, bookmark: fresh, for: self.bundleID, replacing: false)
                         }
                     } else if app != self.bundleID, let mine = try? await Self.makeBookmark(access.url) {
-                        Log.info("ledger \(entry.id): S3: \(app)'s pick for \(path) resolved in this app")
+                        Log.info("ledger \(entry.id): \(app)'s pick for \(path) resolved in this app")
                         self.update(entry.id) {
                             $0.setLocated(path, bookmark: mine, for: self.bundleID, replacing: false)
                         }

@@ -1,10 +1,10 @@
-<!-- A tracker's detail (plan 57 §6): by day, week, month or year (`D` `W`
+<!-- A tracker's detail: by day, week, month or year (`D` `W`
      `M` `Y`), its summary, trend, goal, streaks and calendar as reporter-
      core draws them (the same blocks "Save as report" writes, `S`), its
      goals (`G`; several periods stack, and say so), and its recent entries.
-     It logs like its card (plan 58 C): `space` checks off, `i` types a value.
-     `T` (or a row's "Use as template…") makes a recent entry a template
-     (plan 59 F5). `Escape` goes back to Metrics. -->
+     It logs like its card: `space` checks off, `i` types a value.
+     `T` (or a row's "Use as template…") makes a recent entry a template.
+     `Escape` goes back to Metrics. -->
 <script lang="ts">
     import {untrack} from "svelte";
     import ActionButton from "#lib/components/ActionButton.svelte";

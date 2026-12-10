@@ -1,4 +1,4 @@
-// The invoicer's API client (invoicer PLAN 3a, 3b). The SPA is served by the
+// The invoicer's API client. The SPA is served by the
 // ledgeline-invoicer server under /app, so every request is same-origin and
 // relative; under `vite dev` and `vite preview` (port 4273) the vite proxy
 // forwards everything outside /app to the `--server` on 5199. The token comes
@@ -74,7 +74,7 @@ export function fetchBooks(today: string = localToday()): Promise<BooksInfo> {
     return json<BooksInfo>("GET", `/api/books?today=${today}`, (body) => isObject(body) && "basis" in body);
 }
 
-/** `GET /api/dashboard`: the receivables dashboard on `today` (PLAN 5a). */
+/** `GET /api/dashboard`: the receivables dashboard on `today`. */
 export function fetchDashboard(today: string = localToday(), paidDays: number | null = null): Promise<Dashboard> {
     const paid = paidDays === null ? "" : `&paid_days=${paidDays}`;
     return json<Dashboard>("GET", `/api/dashboard?today=${today}${paid}`, isDashboard);
@@ -124,7 +124,7 @@ export function renderPreview(request: PreviewRequest): Promise<Preview> {
     return json<Preview>("POST", "/api/preview", (body) => isObject(body) && typeof body.html === "string", request);
 }
 
-/** `GET /api/invoices/{number}/pdf`: what the Send panel needs (PLAN 3c). */
+/** `GET /api/invoices/{number}/pdf`: what the Send panel needs. */
 export function fetchDelivery(number: string): Promise<Delivery> {
     return json<Delivery>("GET", `/api/invoices/${encodeURIComponent(number)}/pdf`, (body) => isObject(body) && "destination" in body);
 }

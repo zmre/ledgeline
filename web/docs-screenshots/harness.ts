@@ -1,7 +1,7 @@
 // Shared harness for the docs screenshots: the per-spec engine choice, the
 // annotation overlay, and the `shot` helper that writes into docs/.
 //
-// Annotations are drawn IN the page (plans/25: no ImageMagick), as one
+// Annotations are drawn IN the page (no ImageMagick), as one
 // fixed-position SVG computed from locator bounding boxes. Because the overlay
 // is `position: fixed` at the viewport origin, a bounding box (viewport
 // coordinates) is also an SVG coordinate, and so is a screenshot `clip`.

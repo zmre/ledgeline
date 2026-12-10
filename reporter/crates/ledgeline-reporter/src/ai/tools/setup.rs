@@ -1,4 +1,4 @@
-//! `suggest_account_setup` (plan 57 §8): what the books' accounts are
+//! `suggest_account_setup`: what the books' accounts are
 //! missing, each finding with a ready edit for `propose_changes`
 //! (`declare_account`, `set_account_tag`), so the user approves the setup
 //! on a card as for any other change.

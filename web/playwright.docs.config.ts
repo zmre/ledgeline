@@ -1,6 +1,6 @@
 import {defineConfig} from "@playwright/test";
 
-// Docs screenshot harness (plans/25-published-docs.md, "Screenshots").
+// Docs screenshot harness.
 //
 //     just docs-screenshots
 //
@@ -54,8 +54,8 @@ const JOURNAL_FILE: Readonly<Record<DocsJournal, string>> = {
 };
 
 /**
- * The fake SimpleFIN each sync set's engine talks to (`LEDGELINE_FEED_FAKE`,
- * plan 43; needs a `--features test-fakes` build, which `just docs-screenshots`
+ * The fake SimpleFIN each sync set's engine talks to (`LEDGELINE_FEED_FAKE`;
+ * needs a `--features test-fakes` build, which `just docs-screenshots`
  * makes). Relative to web/, where the engines start.
  */
 const FEED_FAKE: Partial<Record<DocsJournal, string>> = {
@@ -67,7 +67,7 @@ const BIN = process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline";
 
 const engine = (set: DocsJournal) => ({
     command: `bun docs-screenshots/stage.ts ${set} && exec ${BIN} --server ../target/docs-screenshots/${set}/${JOURNAL_FILE[set]} --port ${DOCS_ENGINES[set]}`,
-    // UI view state stays in the browser, where the shots seed it (plan 38 WP-5).
+    // UI view state stays in the browser, where the shots seed it.
     env: {LEDGELINE_TOKEN: DOCS_TOKEN, LEDGELINE_UI_PREFS_IN_BROWSER: "1", ...(FEED_FAKE[set] ? {LEDGELINE_FEED_FAKE: FEED_FAKE[set]} : {})},
     url: `http://127.0.0.1:${DOCS_ENGINES[set]}/`,
     reuseExistingServer: false,

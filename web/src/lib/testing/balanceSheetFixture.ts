@@ -1,5 +1,5 @@
 // A hand-written `GET /api/reports/balancesheet/grouped` response body, in the
-// exact wire shape plans/12-balance-sheet-redesign.md specifies.
+// exact wire shape of the engine's grouped route.
 //
 // TEMPORARY, and it says so on purpose. Every other native decoder is tested
 // against `fixtures/native/v1/*.json` — bytes a live engine actually produced,
@@ -44,9 +44,9 @@
 //
 // Those choices are what make the identity hold, and the fixture is built so it
 // does — `check` is `{}` here because A − L − E is exactly zero in every
-// commodity. See the note in the plan review about `Equity, declared`: the
+// commodity. Note on `Equity, declared`: the
 // AT-COST equity ($14,550.00 + 5 GLD) is what balances; the unvalued $15,550.00
-// figure the plan's table quotes does not.
+// figure does not.
 //
 // Decimal places are the engine's, not a display convention: unrounded products
 // keep their full precision (`$17162.375` is places 3), and GLD/TSLA arrive as
@@ -92,7 +92,7 @@ export const GROUPED_BALANCE_SHEET: unknown = {
                     source: "type", // every member resolves to the declared `type: C`
                     term: null, // no `bsterm:` anywhere in this journal
                     total: {$: CASH_TOTAL},
-                    // The engine's plan 50 outline: `assets:bank` spans the whole
+                    // The engine's outline: `assets:bank` spans the whole
                     // group, so it is absorbed by the group line, and the lone
                     // `wise` → `eur` chain collapses into its leaf.
                     rows: [

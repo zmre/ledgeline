@@ -150,7 +150,7 @@ fn benches(c: &mut Criterion) {
         .write_atomic(&target, original.as_bytes())
         .expect("restores");
 
-    // Send (PLAN 2b): the newest draft, booked and marked sent; the journal
+    // Send: the newest draft, booked and marked sent; the journal
     // and the file are put back between iterations (untimed).
     let books = InvoiceBooks::open(&main).expect("the corpus books open");
     let draft_doc = index
@@ -204,7 +204,7 @@ fn benches(c: &mut Criterion) {
         .expect("restores the draft");
     index.refresh(&vault, std::slice::from_ref(&draft_path));
 
-    // A journal change (PLAN 2c): Ledgeline links the rest of a part-paid
+    // A journal change: Ledgeline links the rest of a part-paid
     // invoice's payment. The reconciler reloads the books, diffs their
     // payment state against the last, and mirrors `paid:` for what moved.
     let loaded = books.load().expect("loads");
@@ -373,7 +373,7 @@ fn benches(c: &mut Criterion) {
     });
 
     // What every list, show and customer request computes, on the session
-    // the app holds (RA-3, RC-5): the documents' problems (templates and
+    // the app holds: the documents' problems (templates and
     // catalogs included), and the customer list with each account.
     let session = Session::open_local(&main).expect("the corpus session opens");
     let _ = session.book_states();
@@ -390,7 +390,7 @@ fn benches(c: &mut Criterion) {
     drop(session);
 
     // A heavy user's folder (`heavy_books.rs`): 30 templates, and two
-    // customers billed with a deposit every month for years (RA-3, RC-15).
+    // customers billed with a deposit every month for years.
     let heavy = heavy_books::build();
     let heavy_session = Session::open_local(&heavy.journal()).expect("the heavy books open");
     let heavy_label = format!("{}", heavy_books::DOCUMENTS);

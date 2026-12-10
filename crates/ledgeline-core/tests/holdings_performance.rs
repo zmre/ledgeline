@@ -1,4 +1,4 @@
-//! Plan 47 A1: per-point flows and the time-weighted return on the holdings
+//! Per-point flows and the time-weighted return on the holdings
 //! series, over small inline journals so every expected number is
 //! hand-checkable from the text above it.
 //!
@@ -55,7 +55,7 @@ fn near(actual: Option<f64>, expected: f64) -> bool {
     actual.is_some_and(|actual| (actual - expected).abs() < 1e-9)
 }
 
-/// The scenario behind A1: 1,000 shares at $100; on 2025-02-15 999 of them are
+/// The scenario behind per-point flows: 1,000 shares at $100; on 2025-02-15 999 of them are
 /// sold at $105; the price ends February at $110. The value collapses from
 /// $100,000 to $110, and the return is positive.
 const SELL_ALMOST_ALL: &str = "\
@@ -153,9 +153,9 @@ P 2025-01-01 FUND $100.00
     income:dividends
 ";
 
-/// REVISED for plan 48 WP4 (was `a_reinvested_dividend_is_a_small_inflow_and_no_return_on_its_own`,
-/// which pinned plan 47's A1f limit: the reinvestment counted as $50 of new
-/// money, so the dividend never showed in Performance). Under C6 a buy funded
+/// REVISED for income-funded buys (was `a_reinvested_dividend_is_a_small_inflow_and_no_return_on_its_own`,
+/// which pinned an earlier limit: the reinvestment counted as $50 of new
+/// money, so the dividend never showed in Performance). Now a buy funded
 /// by an income account is return: no flow, no marker, +0.5 %.
 #[test]
 fn a_reinvested_dividend_is_return_not_new_money() {
@@ -293,7 +293,7 @@ fn other_flows_are_read_from_the_balance_sheet_counter_legs() {
     );
 }
 
-// ── Plan 48 WP4 (C6): income-funded buys and in-kind fees are not flows ──
+// ── Income-funded buys and in-kind fees are not flows ──
 //
 // Every journal below holds a position at a flat price from January and does
 // one thing in February, so the February return is that one thing's value
@@ -535,7 +535,7 @@ fn a_windowed_gain_counts_the_reward_while_the_all_time_gain_does_not() {
 }
 
 /// The Other tab reads its flows from balance-sheet counter-legs, so income,
-/// expense and equity counter-legs were never flows there. Pinned so WP4's
+/// expense and equity counter-legs were never flows there. Pinned so the
 /// Stocks change cannot leak into it.
 #[test]
 fn other_tab_flows_still_exclude_income_expense_and_equity_counter_legs() {

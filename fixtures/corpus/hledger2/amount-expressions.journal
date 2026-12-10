@@ -1,4 +1,4 @@
-; plan 55 §3.2: amount expressions. `*` and `/` round half-to-even to the entry's
+; Amount expressions. `*` and `/` round half-to-even to the entry's
 ; places for that commodity; `+`/`-` are exact; a cost expression is exact.
 ; (declared so the decimal mark is not the separate `precision` gap)
 commodity 1. GBP

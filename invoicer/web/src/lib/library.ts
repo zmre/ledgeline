@@ -1,4 +1,4 @@
-// The catalog and snippets editors (invoicer PLAN 4c): the shapes the API
+// The catalog and snippets editors: the shapes the API
 // answers, the pure helpers the pages read them through, and the calls.
 //
 // The catalog is a note whose body is one table (ARCHITECTURE §3.6); the

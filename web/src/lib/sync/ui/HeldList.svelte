@@ -1,4 +1,4 @@
-<!-- "Needs a look" (plan 43 §3.4, §4.2): rows a sync held back because they
+<!-- "Needs a look": rows a sync held back because they
      look like a transaction already in the journal. Held rows never write on
      their own; each gets the two answers. -->
 <script lang="ts">

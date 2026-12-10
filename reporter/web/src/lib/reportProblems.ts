@@ -1,4 +1,4 @@
-// The shell's side of the Problems drawer (plan 58 U14, D8): the folder's
+// The shell's side of the Problems drawer: the folder's
 // own problems, and the report's no-journal state. The open report's
 // entries are lib/editor/reportProblems.ts (published by EditorOverlays).
 import {isActionId, type ActionId} from "./keys/actions.js";
@@ -23,7 +23,7 @@ export function folderProblems(texts: readonly string[]): Problem[] {
 
 /**
  * What "Choose…" a journal runs: section B's action, when it has registered
- * one (MERGE SEAM (A): its id is one of these), else Edit markdown, where
+ * one (MERGE SEAM (shell): its id is one of these), else Edit markdown, where
  * `journal:` is written by hand.
  */
 export function chooseJournalsAction(): ActionId {

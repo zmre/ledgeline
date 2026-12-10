@@ -1,4 +1,4 @@
-//! `qb_import` against the real QuickBooks Journal fixtures (WP-17 Phase B),
+//! `qb_import` against the real QuickBooks Journal fixtures,
 //! rather than the constructed shapes `qb_import.rs`'s own inline tests use.
 //!
 //! `many-postings.xlsx` is the one fixture in the corpus whose transaction has

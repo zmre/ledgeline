@@ -1,4 +1,4 @@
-//! Plan 45: **Link all** links exactly the clear pairs listed at the request's
+//! **Link all** links exactly the clear pairs listed at the request's
 //! generation, in ONE write; and **Post** writes N entries in one write too.
 //!
 //! One test in its own binary, on purpose: generations come from a

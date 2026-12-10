@@ -1,4 +1,4 @@
-//! The transaction-review model (plan 32 Phase 1): review state, the
+//! The transaction-review model: review state, the
 //! similarity key, the two queues, similar transactions and suggestions.
 //!
 //! Most cases read `fixtures/review/review.journal` as of 2026-10-30 (its
@@ -76,7 +76,7 @@ fn opts(kind: QueueKind) -> QueueOpts<'static> {
 }
 
 // ---------------------------------------------------------------------------
-// ReviewState (D1)
+// ReviewState
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -121,7 +121,7 @@ fn a_reviewed_tag_on_a_posting_is_ignored() {
 }
 
 // ---------------------------------------------------------------------------
-// similarity_key (D10)
+// similarity_key
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -223,12 +223,12 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// Unknown (D3)
+// Unknown
 // ---------------------------------------------------------------------------
 
 #[test]
 fn a_generated_posting_to_an_unknown_account_makes_the_transaction_unknown() {
-    // Amendment A: an `=` rule that books to an uncategorized account has
+    // An `=` rule that books to an uncategorized account has
     // produced an uncategorised posting like any other — review and the
     // Problems drawer both count it.
     let journal = auto::apply_journal(&inline(
@@ -321,7 +321,7 @@ fn the_fixtures_periodic_rule_adds_nothing_to_review_or_the_drawer() {
 }
 
 // ---------------------------------------------------------------------------
-// Queues (D4)
+// Queues
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -505,7 +505,7 @@ fn limit_and_offset_page_the_queue_but_not_its_total() {
         },
     );
     assert_eq!(second.items, all.items[15..]);
-    // The D4 defaults: 50 Recents, Unknowns paged at 100, a 365-day window.
+    // The defaults: 50 Recents, Unknowns paged at 100, a 365-day window.
     let defaults = QueueOpts::new(QueueKind::Recents, TODAY);
     assert_eq!(
         (defaults.limit, defaults.max_days, defaults.offset),
@@ -530,7 +530,7 @@ fn a_read_only_include_is_counted_as_not_editable() {
 }
 
 // ---------------------------------------------------------------------------
-// Similar (D11)
+// Similar
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -609,7 +609,7 @@ fn a_description_with_no_key_has_no_similar() {
 }
 
 // ---------------------------------------------------------------------------
-// Suggest (D13a)
+// Suggest
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -807,7 +807,7 @@ fn queries_on_a_missing_transaction_are_empty() {
 }
 
 // ---------------------------------------------------------------------------
-// Autocomplete vocabularies (D15)
+// Autocomplete vocabularies
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -851,7 +851,7 @@ fn tag_uses_count_header_tags_and_rank_their_values() {
 }
 
 // ---------------------------------------------------------------------------
-// similarity_key: Unicode NFKC (amendment B)
+// similarity_key: Unicode NFKC
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -888,8 +888,8 @@ fn similarity_key_folds_compatibility_forms_through_nfkc() {
 }
 
 // ---------------------------------------------------------------------------
-// Staged transactions (plan 32 Phase 4): suggest_staged, rule-file
-// precedent (D13a source 2), similar_by_key (D24)
+// Staged transactions: suggest_staged, rule-file
+// precedent (source 2), similar_by_key
 // ---------------------------------------------------------------------------
 
 /// A journal with a coffee history, and a staged (not-in-the-journal)
@@ -992,7 +992,7 @@ fn similar_by_key_is_similar_without_a_transaction_to_leave_out() {
 }
 
 // ---------------------------------------------------------------------------
-// Suggestions for a description alone (plan 32 D36)
+// Suggestions for a description alone
 // ---------------------------------------------------------------------------
 
 #[test]

@@ -1,4 +1,4 @@
-//! The body of a `ledgeline-report` block (plan 57 §2).
+//! The body of a `ledgeline-report` block.
 //!
 //! ```text
 //! bal fitness:run -W -b "12 weeks ago" --budget     ← source (up to a blank line)
@@ -413,7 +413,7 @@ impl ArgsPath {
 }
 
 /// A file named in a report (`@x.args`, `file=blocks/x.html`), resolved
-/// as plan 57 §2 resolves args files: relative to the report's folder
+/// as args files are resolved: relative to the report's folder
 /// (`report_dir`, root-relative, `/`-separated), or to the root with a
 /// leading `/`; never a home, drive or network path, never out of the root
 /// (`..` is folded lexically and may not climb past it; `\` counts as a

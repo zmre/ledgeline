@@ -102,7 +102,7 @@ describe("COMPONENT SankeyPanel", () => {
     });
 
     it("drops the header total once the panel is open, because the box below repeats it", () => {
-        // The duplicate-total complaint plans/13 exists to fix: expanded, the
+        // The duplicate-total complaint this fixes: expanded, the
         // node labels hold the detail and the statement footer below holds the
         // same figure, so the header adds a second copy of it to one screen.
         // Guarded end to end by smoke.e2e.ts's one-and-only-one count on

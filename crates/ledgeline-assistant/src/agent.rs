@@ -1,4 +1,4 @@
-//! The agent loop (plan 49 WP2): send, stream, dispatch tool calls, repeat,
+//! The agent loop: send, stream, dispatch tool calls, repeat,
 //! within the profile's tool-round limit, a context budget and the
 //! session's tier.
 //!

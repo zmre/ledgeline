@@ -1,4 +1,4 @@
-// The lists' URL state (invoicer PLAN 5b, S1–S4): parse and serialize round
+// The lists' URL state: parse and serialize round
 // trip, unreadable values are dropped, the sort toggles, quick jump.
 import {describe, expect, it} from "vitest";
 import {

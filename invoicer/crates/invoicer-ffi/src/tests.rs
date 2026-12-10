@@ -1,5 +1,5 @@
-//! `InvoicerApp` driven the way the Swift shell drives it (plan 51 spike
-//! S1): requests through [`InvoicerApp::handle`], awaited from an executor
+//! `InvoicerApp` driven the way the Swift shell drives it:
+//! requests through [`InvoicerApp::handle`], awaited from an executor
 //! that is NOT tokio (`futures::executor::block_on`, standing in for
 //! UniFFI's), over a private copy of the accrual fixture written through a
 //! [`FileCoordinator`], as the app's `NSFileCoordinator` would.
@@ -227,7 +227,7 @@ impl Reply {
 }
 
 /// One request as the scheme handler makes it: the full URL on the app's
-/// scheme, the bearer token added unless `authorized` is false (V7).
+/// scheme, the bearer token added unless `authorized` is false.
 fn send(
     app: &InvoicerApp,
     method: &str,
@@ -349,7 +349,7 @@ fn the_books_name_is_the_sidebars() {
     assert_eq!(f.app.books_name(), shown);
 }
 
-/// MBR's pages pass the gate with the bearer token alone (V7: the scheme
+/// MBR's pages pass the gate with the bearer token alone (the scheme
 /// handler adds it; no cookie), under MBR's policies, and nothing else on
 /// the custom origin breaks them.
 #[test]
@@ -680,7 +680,7 @@ fn an_include_outside_the_folder_is_asked_for_then_served_once_located() {
     assert!(open(located).is_ok());
 }
 
-/// The sample books (plan 51) as the Swift shell opens them: written into
+/// The sample books as the Swift shell opens them: written into
 /// the app's own folder by `write_sample_books`, opened with no coordinator
 /// (the app's container), and served: the dashboard tells the story, and an
 /// invoice's MBR page renders with the bearer token. The books move by

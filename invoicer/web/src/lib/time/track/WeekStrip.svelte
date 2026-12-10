@@ -1,4 +1,4 @@
-<!-- This week, Monday to Sunday (plan 46 T-slots' "week"): each day's total,
+<!-- This week, Monday to Sunday: each day's total,
      today marked, and the week's total against the weekly target when one
      is set. Today's figure is live (`todaySeconds`, the running timer in). -->
 <script lang="ts">

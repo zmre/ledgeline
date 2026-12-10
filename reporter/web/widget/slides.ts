@@ -1,4 +1,4 @@
-// Slides (plan 58 U8): MBR's deck lays each slide out at a fixed size
+// Slides: MBR's deck lays each slide out at a fixed size
 // (960 × 700 by default) and scales the whole deck to the window, so a
 // block taller or wider than its slide is cut off, and Reveal keeps the
 // wheel and the arrows, so it can't scroll. Shrink each block on the

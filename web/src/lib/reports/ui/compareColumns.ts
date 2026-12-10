@@ -1,4 +1,4 @@
-// Compare vs actuals (plans/34-projection-backtest.md, D5): the two figure
+// Compare vs actuals: the two figure
 // columns that replace a statement's Total when a projection is compared with
 // what happened.
 //
@@ -15,7 +15,7 @@
 // Computed here rather than in the engine for the reason the income
 // statement's % change column is: every input is on the row, so a Δ can never
 // disagree with the cells beside it, and none of the four statement wire types
-// changes. Kept to one small pure module so plan 26 can port it.
+// changes. Kept to one small pure module so it can be ported.
 //
 // "Difference", never "miss" or "error": coming in above the projection is as
 // worth reading as coming in below it, so nothing here (or in the cells that
@@ -36,7 +36,7 @@ export interface CompareCells {
     projected: MixedAmount;
     /** `actual − projected`, per commodity. */
     delta: MixedAmount;
-    /** `delta ÷ |projected|` as a percentage to one decimal, or null (D5). */
+    /** `delta ÷ |projected|` as a percentage to one decimal, or null. */
     pct: number | null;
 }
 
@@ -85,7 +85,7 @@ export function deltaIsZero(cells: CompareCells): boolean {
 /** The largest |Δ%| printed as a number; beyond it the cell reads `>999%` or `<-999%` and the exact figure is in its title. */
 export const PCT_DISPLAY_CAP = 1000;
 
-/** Δ% for display: one decimal, `—` for null, capped at ±999% (D5). */
+/** Δ% for display: one decimal, `—` for null, capped at ±999%. */
 export function fmtComparePct(pct: number | null): string {
     if (pct !== null && pct >= PCT_DISPLAY_CAP) return ">999%";
     if (pct !== null && pct <= -PCT_DISPLAY_CAP) return "<-999%";

@@ -82,7 +82,7 @@
         "ptransaction_": "1"
       }
     ],
-    "tprecedingcomment": "; PARSE-4: hledger 1.52 rejected an underscore digit group (`1_000.00` was a parse\n; error); hledger 2 accepts it, so this moved out of the error set (plan 55).\n",
+    "tprecedingcomment": "; PARSE-4: hledger 1.52 rejected an underscore digit group (`1_000.00` was a parse\n; error); hledger 2 accepts it, so this moved out of the error set.\n",
     "tsourcepos": [
       {
         "sourceColumn": 1,

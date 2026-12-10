@@ -1,4 +1,4 @@
-<!-- The Metrics tab's options bar (plan 58 U3), the Reports bar's twin: where
+<!-- The Metrics tab's options bar, the Reports bar's twin: where
      you are on the left (Today, or Today / a tracker), the tab's options on
      the right. -->
 <script lang="ts">
@@ -27,8 +27,8 @@
         {/if}
     </nav>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
-    <!-- MERGE SEAM (A): section C's filter field, New tracker and sorting go
-         here (plan 58 C), passed in as `children` by MetricsTab or written in
+    <!-- MERGE SEAM (shell): Metrics' filter field, New tracker and sorting go
+         here, passed in as `children` by MetricsTab or written in
          place. -->
     <div class="flex flex-wrap items-center gap-1" data-testid="metrics-options">
         {@render children?.()}

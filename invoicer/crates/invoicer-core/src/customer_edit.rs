@@ -1,4 +1,4 @@
-//! Creating and editing customer notes (invoicer PLAN 4b; ARCHITECTURE
+//! Creating and editing customer notes (ARCHITECTURE
 //! §3.4, §5.5). One library call each, shared by the API and the CLI
 //! (`customers new`, `customers import-csv`).
 //!
@@ -101,7 +101,7 @@ pub struct CustomerFields {
     /// `billing_portal:`. Its keys the form doesn't know are kept.
     #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub billing_portal: Option<Option<BillingPortal>>,
-    /// `open_pos:`, the whole list in order (PLAN 5b, S5). A PO left out is
+    /// `open_pos:`, the whole list in order. A PO left out is
     /// closed: removed from the list. Each entry's keys the form doesn't
     /// know are kept.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,7 +157,7 @@ pub struct CustomerSaved {
     /// The keys written, in order.
     pub changed: Vec<String>,
     /// The open POs closed by this save, each noted under `## Closed POs`
-    /// in the note's body (PLAN 5b, S5).
+    /// in the note's body.
     pub noted: Vec<String>,
 }
 
@@ -300,7 +300,7 @@ fn clean_title(title: &str) -> Result<String, CustomerError> {
     link_safe_title(title, "customer").map_err(CustomerError::Invalid)
 }
 
-/// A note title that a `[[Title]]` link and a file name can both carry (K4):
+/// A note title that a `[[Title]]` link and a file name can both carry:
 /// one line, none of `[ ] | # ^ / \`, not ending in `.md`, at most 120
 /// characters. `noun` names the thing in the refusal ("name the snippet").
 pub(crate) fn link_safe_title(title: &str, noun: &str) -> Result<String, String> {
@@ -1045,8 +1045,8 @@ pub fn update(
     update_on(index, vault, path, expected, fields, None)
 }
 
-/// [`update`], with `today` for the date a closed PO is noted with (PLAN
-/// 5b, S5): an open PO the new `open_pos` leaves out (none names it by
+/// [`update`], with `today` for the date a closed PO is noted with: an open
+/// PO the new `open_pos` leaves out (none names it by
 /// `was`, or by reference when new) is noted in the body under
 /// [`CLOSED_POS_HEADING`], with what was invoiced against it, in the same
 /// write as the frontmatter (one hash check, one conditional replace).

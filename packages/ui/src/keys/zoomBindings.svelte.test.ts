@@ -1,4 +1,4 @@
-// The shared zoom keys (plan 39), as both apps register them: each step lands
+// The shared zoom keys, as both apps register them: each step lands
 // in the scale sink, from a field too, and the browser's own zoom is stopped.
 import {render} from "@testing-library/svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";

@@ -1,4 +1,4 @@
-//! Time tracking routes (plan 46), in process over a copy of
+//! Time tracking routes, in process over a copy of
 //! `invoicer/fixtures/time` (clock 2026-11-26), and setup over the accrual
 //! fixture, which has none.
 
@@ -116,7 +116,7 @@ async fn setup_on_books_with_no_time() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_tracker_toggles_adjusts_notes_and_stops() {
     let app = time_app();
-    // The person is the tracker's (P-person): save it first.
+    // The person is the tracker's: save it first.
     let (status, _, body) = super::tests::send(
         &app.router,
         with_body(

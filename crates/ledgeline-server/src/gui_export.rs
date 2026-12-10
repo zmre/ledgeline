@@ -1,4 +1,4 @@
-//! File → Export (plan 39): the submenu, and the native dialogs around one
+//! File → Export: the submenu, and the native dialogs around one
 //! export of the journal that is open.
 //!
 //! Kept out of `gui.rs` so the menu bar's own code only gains the lines that

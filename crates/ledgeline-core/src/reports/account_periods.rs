@@ -76,7 +76,7 @@ pub fn account_periods(
 }
 
 /// Every account's balance strictly before `from`: what Balance mode opens
-/// on. A projection's real side keeps it (plan 29).
+/// on. A projection's real side keeps it.
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow.

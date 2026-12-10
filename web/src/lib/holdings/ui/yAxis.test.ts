@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {gainTrend, paddedDomain, paddedReturnDomain, returnTrend, trendOf} from "./yAxis";
 
-describe("UNIT holdings yAxis — the anchored, padded domain (plan 47 D1–D3)", () => {
+describe("UNIT holdings yAxis — the anchored, padded domain", () => {
     it("pads the anchor's range 10 % above and 20 % below", () => {
         // A quiet week (101–102) inside a year that ranged 80–120: drawn against the year.
         expect(paddedDomain({min: 80, max: 120}, [[101, 102]])).toEqual([72, 124]);
@@ -50,7 +50,7 @@ describe("UNIT holdings yAxis — the anchored, padded domain (plan 47 D1–D3)"
     });
 });
 
-describe("UNIT holdings yAxis — the period's direction (plan 47 D4)", () => {
+describe("UNIT holdings yAxis — the period's direction", () => {
     it("compares the first non-null point with the last", () => {
         expect(trendOf([null, 100, 90, 120])).toBe("up");
         expect(trendOf([120, 130, 100, null])).toBe("down");
@@ -63,7 +63,7 @@ describe("UNIT holdings yAxis — the period's direction (plan 47 D4)", () => {
     });
 });
 
-describe("UNIT holdings yAxis — the Performance domain (plan 47 A1c)", () => {
+describe("UNIT holdings yAxis — the Performance domain", () => {
     const close = (domain: [number, number] | null, expected: [number, number]): void => {
         expect(domain).not.toBeNull();
         expect(domain?.[0]).toBeCloseTo(expected[0], 10);
@@ -106,7 +106,7 @@ describe("UNIT holdings yAxis — the Performance domain (plan 47 A1c)", () => {
     });
 });
 
-describe("UNIT holdings yAxis — the Value colour follows the gain (plan 47 A1a)", () => {
+describe("UNIT holdings yAxis — the Value colour follows the gain", () => {
     it("is the gain's sign, whatever the value did", () => {
         // $60k sold out of a fund that rose: value down, gain up — green.
         expect(gainTrend(12_000, [100_000, 52_000])).toBe("up");
@@ -121,7 +121,7 @@ describe("UNIT holdings yAxis — the Value colour follows the gain (plan 47 A1a
     });
 });
 
-describe("UNIT holdings yAxis — the Performance colour (plan 47 A1b)", () => {
+describe("UNIT holdings yAxis — the Performance colour", () => {
     it("is the sign of the last return", () => {
         expect(returnTrend([0, -0.1, 0.02])).toBe("up");
         expect(returnTrend([0, 0.3, -0.01, null])).toBe("down");

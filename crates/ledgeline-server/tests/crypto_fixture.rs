@@ -1,4 +1,4 @@
-//! Plan 48 WP6: the crypto fixture ledgers (`fixtures/crypto/`) through the
+//! The crypto fixture ledgers (`fixtures/crypto/`) through the
 //! real HTTP surface.
 //!
 //! Each test copies the fixture into a scratch directory first, so nothing
@@ -203,7 +203,7 @@ P 2026-11-22 ETH $1733.0000000001
     assert_eq!(dec(&eth["marketValue"]), "1733000213.9507153370123456789");
 }
 
-/// Plan 48 C6 as refined: income is return only on accounts the
+/// Income is return only on accounts the
 /// `returnIncomeAccounts` setting names (default `dividend`, `staking`). An
 /// RSU vest is new money by default; a ledger that lists `rsu` makes it
 /// return. A reinvested dividend is return either way.

@@ -1,4 +1,4 @@
-<!-- The header's bank sync dot (plan 43 §4.1): hidden while nothing is linked;
+<!-- The header's bank sync dot: hidden while nothing is linked;
      a spinner while syncing; amber when something needs attention; red for a
      broken connection. A link to Imports → Accounts, with the status line as
      its name. -->

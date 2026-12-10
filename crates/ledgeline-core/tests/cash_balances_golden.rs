@@ -1,5 +1,4 @@
-//! The engine's cash-balances view reproduces the TypeScript it replaced
-//! (plan 26 B3).
+//! The engine's cash-balances view reproduces the TypeScript it replaced.
 //!
 //! `fixtures/journal-view/cash-balances.json` was CAPTURED from the SPA's
 //! `reports/cashBalances.ts` (`accountBalances`, `guessedLongTerm`,

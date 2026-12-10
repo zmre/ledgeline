@@ -145,7 +145,7 @@ describe("COMPONENT Sidebar", () => {
         expect(settings.getAttribute("aria-current")).toBe("page");
     });
 
-    it("puts a plain group's links under its heading, before Settings, and the lamp above them all (plan 46)", () => {
+    it("puts a plain group's links under its heading, before Settings, and the lamp above them all", () => {
         const groups = [{id: "more", title: "More", links: [{id: "extra", href: "/app/extra", label: "Extra", narrowLabel: "More extra", active: true}]}];
         const lamp = createRawSnippet(() => ({render: () => '<div data-testid="lamp-probe">lamp</div>'}));
         render(Sidebar, {links, books, groups, lamp, settings: {id: "settings", href: "/app/settings", label: "Settings", active: false}});

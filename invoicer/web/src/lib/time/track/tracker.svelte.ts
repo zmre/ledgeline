@@ -1,4 +1,4 @@
-// The tracker's shared state (plan 46 T-slots, T-light, T-running): one store
+// The tracker's shared state: one store
 // that Track, the sidebar lamp and the app-wide time keys all read, so a
 // press anywhere lights the same lamp.
 //
@@ -123,7 +123,7 @@ export class Tracker {
         }
     }
 
-    /** Toggle slot `key` (T-slots): stop it if it runs, else switch to it. */
+    /** Toggle slot `key`: stop it if it runs, else switch to it. */
     toggle(key: number): Promise<boolean> {
         return this.#optimistic(
             (state) => optimisticToggle(state, {slot: key}, this.elapsed, this.#clock()),
@@ -189,7 +189,7 @@ export class Tracker {
         await this.refresh();
     }
 
-    /** Save who is tracking (P-person); `""` for no one. */
+    /** Save who is tracking; `""` for no one. */
     async savePerson(person: string): Promise<void> {
         const value = person.trim();
         await this.#serial(() => this.#api.savePrefs({person: value === "" ? null : value}));

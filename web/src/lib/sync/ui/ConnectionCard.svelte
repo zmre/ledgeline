@@ -1,8 +1,8 @@
-<!-- One connection on the Accounts tab (plan 43 §4.2): "SimpleFIN Bridge ●
+<!-- One connection on the Accounts tab: "SimpleFIN Bridge ●
      Connected", who sees the data, the ⋯ menu, its problems, and every account
      it reaches — linked rows first, then the ones not linked yet with Link….
 
-     Disconnect asks first, with the plan's wording: it removes the access key
+     Disconnect asks first, with fixed wording: it removes the access key
      from this computer only, and says how to stop SimpleFIN itself. -->
 <script lang="ts">
     import {dismissible} from "#ui/keys/dismissible.js";

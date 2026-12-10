@@ -5,7 +5,7 @@
 export type SettingsTab =
     "accounts" | "aliases" | "hledgerConf" | "auto" | "projections" | "appearance" | "prices" | "sync" | "books" | "assistant" | "journal" | "general";
 
-/** "Accounts" is the first (default) tab. New tabs go LAST (Projections, plan 33 D22; Appearance, plan 39; Prices, plan 41; Sync, plan 43; Books, plan 45; Assistant, plan 49; Journal; General, plan 53), so the number keys keep their tabs. */
+/** "Accounts" is the first (default) tab. New tabs go LAST (Projections, Appearance, Prices, Sync, Books, Assistant, Journal, General), so the number keys keep their tabs. */
 export const TAB_ORDER: SettingsTab[] = [
     "accounts",
     "aliases",
@@ -32,24 +32,24 @@ export const TAB_LABELS: Record<SettingsTab, string> = {
     // hledger's own name for `= QUERY` rules is "auto postings"; spelled out
     // for the same reason as above.
     auto: "Automatic postings",
-    // Which scenario the Projections tab opens by default (plan 33 D22).
+    // Which scenario the Projections tab opens by default.
     projections: "Projections",
-    // Theme and text size (plan 39).
+    // Theme and text size.
     appearance: "Appearance",
-    // Automatic stock price updates (plan 41).
+    // Automatic stock price updates.
     prices: "Prices",
-    // Bank sync through SimpleFIN (plan 43).
+    // Bank sync through SimpleFIN.
     sync: "Sync",
-    // Revenue and expense recognition, closed periods, invoice matching (plan 45).
-    // Only with the accrual helpers on (D-gate).
+    // Revenue and expense recognition, closed periods, invoice matching.
+    // Only with the accrual helpers on.
     books: "Books",
-    // The optional AI assistant (plan 49). Always present, even with the
-    // assistant off: this is the one place that says how to turn it on (A1).
+    // The optional AI assistant. Always present, even with the
+    // assistant off: this is the one place that says how to turn it on.
     assistant: "Assistant",
     // Keep journal files in date order after imports, syncs and assistant
     // changes (`autoSortJournal`).
     journal: "Journal",
-    // App-wide options (plan 53 U14): for now, the opt-in update check. Hidden
+    // App-wide options: for now, the opt-in update check. Hidden
     // where that can't run (nix installs, the iOS app), which leaves it empty.
     general: "General",
 };

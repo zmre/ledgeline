@@ -41,7 +41,7 @@ export function statementMinWidth(periods: number, total: boolean, compare = fal
  */
 export const NARROW_LABEL_VAR = "--ll-statement-label";
 
-// A projection comparison (plan 34) draws every period twice plus Δ and Δ%,
+// A projection comparison draws every period twice plus Δ and Δ%,
 // so it runs on a tighter template: at the usual one, three actual months
 // came to 85rem and pushed Δ% past the 1280px page. On this one they come to
 // 74.5rem and fit; wider windows still scroll (see `HScroll.svelte`).

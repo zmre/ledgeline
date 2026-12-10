@@ -1,4 +1,4 @@
-// Reporter's one assistant (plan 57 phase 8): the shared stores
+// Reporter's one assistant: the shared stores
 // (`#ui/assistant`) wired to Reporter's live client and its app store.
 
 import {AssistantChat} from "#ui/assistant/chatStore.svelte.js";

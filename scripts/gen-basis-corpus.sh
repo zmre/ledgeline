@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the hledger 2 cost-basis parity goldens (plan 55, "Basis parity,
-# 2026-12-05").
+# Regenerate the hledger 2 cost-basis parity goldens.
 #
 # Splits hledger 2.0's own shelltests into cases and captures what hledger 2
 # says about BASIS and the gains built on it, for

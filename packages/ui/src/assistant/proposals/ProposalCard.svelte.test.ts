@@ -1,4 +1,4 @@
-// The proposal card (plan 49 §7.3, A10), mounted over a fake engine. What is
+// The proposal card, mounted over a fake engine. What is
 // pinned here is what may write the books: Approve exists only for a pending,
 // approvable proposal; a subset is sent as exactly those indices; a restage
 // is shown, not written; an undo refusal is shown verbatim.
@@ -39,7 +39,7 @@ describe("COMPONENT ProposalCard", () => {
         expect(card().hasAttribute("data-kind")).toBe(false);
     });
 
-    it("labels a host file proposal by its kind (plan 57 phase 8)", async () => {
+    it("labels a host file proposal by its kind", async () => {
         mount(proposalBody({kind: "entries", report: null}));
         await screen.findByTestId("proposal-approve");
         expect(card().getAttribute("data-kind")).toBe("entries");

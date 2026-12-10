@@ -118,7 +118,7 @@
         "ptransaction_": "1"
       }
     ],
-    "tprecedingcomment": "; plan 55 §3.2: Ledger's lot syntax, which hledger 2 reads too: a note and a date\n; in any order, the fixed-price `{=…}`, and the total `{{…}}`.\n",
+    "tprecedingcomment": "; Ledger's lot syntax, which hledger 2 reads too: a note and a date\n; in any order, the fixed-price `{=…}`, and the total `{{…}}`.\n",
     "tsourcepos": [
       {
         "sourceColumn": 1,

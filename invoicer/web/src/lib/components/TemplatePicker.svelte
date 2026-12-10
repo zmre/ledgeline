@@ -1,4 +1,4 @@
-<!-- The invoice's template (invoicer PLAN, Phase 3 feedback F9): which one it
+<!-- The invoice's template: which one it
      uses, a picker that previews another, and "Use this template", which
      writes the invoice's `template:` (a starter is copied into the books
      then). Presentational: the page does the call, so `onUse` is a callback

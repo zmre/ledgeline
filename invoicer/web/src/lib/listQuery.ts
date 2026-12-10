@@ -1,5 +1,5 @@
-// The two lists' filters and sort as URL query strings (invoicer PLAN 5b,
-// S1–S4): one parse and one serialize each, so a link, a reload and
+// The two lists' filters and sort as URL query strings:
+// one parse and one serialize each, so a link, a reload and
 // Back/Forward all land on the same list. The server does the filtering and
 // sorting (`invoicer_core::views::query`): the page hands it the URL's
 // parameters as they are, and a value the server doesn't read is dropped here
@@ -44,7 +44,7 @@ export interface InvoiceQuery {
     to: string;
     /** Open and this many days past due: `current`, `31-60`, `91+`. */
     aged: string;
-    /** Money received on or after (YYYY-MM-DD; the dashboard's "paid in the last N days", PLAN R14). URL `paid_from`. */
+    /** Money received on or after (YYYY-MM-DD; the dashboard's "paid in the last N days"). URL `paid_from`. */
     paidFrom: string;
     /** Money received on or before. URL `paid_to`. */
     paidTo: string;
@@ -234,7 +234,7 @@ export function countText(count: number, one: string, many: string): string {
 }
 
 /**
- * Quick jump (S3): the invoice Enter in the search box opens. An exact
+ * Quick jump: the invoice Enter in the search box opens. An exact
  * number wins (`105`, any case); else the one row the search left; else none.
  */
 export function quickJump<T extends {number: string | null}>(rows: readonly T[], text: string): T | null {

@@ -14,7 +14,7 @@
      the statements; on the Reports tab `projectedFrom` is null and there is
      neither.
 
-     `compareFrom` (plan 34): the report is a projection comparison, its first
+     `compareFrom`: the report is a projection comparison, its first
      `compareFrom` columns actual and the rest as projected. The last column
      becomes Δ and Δ% over the window, each section read its own way (a
      balance compares the last period, a change the sum).
@@ -52,7 +52,7 @@
         report: AccountReport;
         styles: ReadonlyMap<string, AmountStyle>;
         projectedFrom?: number | null;
-        /** Plan 34: the first as-projected column of a comparison, or null. */
+        /** The first as-projected column of a comparison, or null. */
         compareFrom?: number | null;
         /** The band's middle heading while comparing ("As projected from …"). */
         compareLabel?: string | null;

@@ -1,7 +1,7 @@
-; Ledgeline sample journal — hand-authored fixture (WP-09 Phase A).
+; Ledgeline sample journal — hand-authored fixture.
 ; ~24 months (2024-07 .. 2026-07) of a small household ledger.
 ;
-; Coverage checklist (plans/09-fixtures-testing.md, stock additions per plans/10):
+; Coverage checklist:
 ;   - multi-commodity: USD ($), EUR (comma-decimal, symbol right), AAPL bought with @ cost
 ;   - P price directives for AAPL and VTI at several dates, and for EUR at every
 ;     month end while EUR is held (2025-06 on), so a Budget tab span that ends
@@ -12,10 +12,10 @@
 ;   - transaction + posting comments; tags (trip:, payroll:, receipt:, name:)
 ;   - multi-posting splits (salary: 4 postings); elided amounts (most txns); balance assertions
 ;   - varied amount styles: digit-grouped $1,234.56 and comma-decimal 1.000,00 EUR
-;   - stock holdings (WP-10): AAPL + VTI with @ costs and name: tags (average-cost math
+;   - stock holdings: AAPL + VTI with @ costs and name: tags (average-cost math
 ;     incl. the 2026-04-14 partial VTI sell), NVDA bought then fully sold (must NOT appear
 ;     in holdings), GLD held with unknown basis and no P price, TSLA never bought
-;   - other holdings (WP-14): the assets that are neither securities nor cash — a home
+;   - other holdings: the assets that are neither securities nor cash — a home
 ;     booked as its own HOME commodity and revalued by P directives (tagged
 ;     `holdings: other`, or the commodity would file it under Stocks), and a car booked
 ;     in dollars and written down by explicit depreciation entries. Together they cover
@@ -23,7 +23,7 @@
 ;     The car also demonstrates the contra-asset shape: cost and accumulated
 ;     depreciation are sibling accounts rolled into one holding, with the second
 ;     tagged `valuation: depreciation` so it counts against value and not cost.
-;   - current vs non-current (WP-14b): the home, the car and the mortgage carry
+;   - current vs non-current: the home, the car and the mortgage carry
 ;     `bsterm: noncurrent`, which switches the balance sheet's Current /
 ;     Non-current subheadings on. Everything else defaults: cash is current, and
 ;     the built-in Investments group is non-current without being told.
@@ -41,7 +41,7 @@
 ;     file (fixtures/sample-projection.journal, embedded in ledgeline-core) and
 ;     is written next to the sample wherever the sample is written.
 ;
-; Deliberate problem records for WP-08/WP-10 (do not "fix" these):
+; Deliberate problem records (do not "fix" these):
 ;   - 2026-06-20  posting to expenses:unknown (also left undeclared)
 ;   - 2026-06-28  transaction with an empty description
 ;   - 2026-07-02  pending (!) transaction
@@ -834,7 +834,7 @@ P 2026-06-30 VTI $310.75
     expenses:transport:fuel       $57.62
     liabilities:cc:visa
 
-; WP-10 problem record: gift of GLD shares with no basis records and no P price.
+; Problem record: gift of GLD shares with no basis records and no P price.
 ; The conversion rides on the equity leg so the txn balances while the GLD lot
 ; itself carries NO cost annotation (→ stock-missing-basis + stock-unpriced).
 2025-08-20 * Vaulted | gold ETF gift from grandpa
@@ -1309,14 +1309,14 @@ P 2026-06-30 VTI $310.75
     liabilities:cc:visa
 
 2026-06-20 Venmo payment
-    expenses:unknown              $75.00  ; WP-08 problem record: uncategorized
+    expenses:unknown              $75.00  ; problem record: uncategorized
     assets:bank:checking
 
 2026-06-20 Apple | iCloud+ storage
     expenses:subscriptions         $2.99
     liabilities:cc:visa
 
-; WP-10 problem record: TSLA sold but never bought (→ stock-negative).
+; Problem record: TSLA sold but never bought (→ stock-negative).
 2026-06-22 Fidelity | sell TSLA (position was never entered)
     assets:broker:taxable:tsla    -2 TSLA @ $315.00
     assets:broker:taxable:cash

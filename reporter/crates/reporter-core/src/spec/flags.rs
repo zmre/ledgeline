@@ -1,4 +1,4 @@
-//! The flag table (plan 57 §3): every flag a report may use, with its arity
+//! The flag table: every flag a report may use, with its arity
 //! and the commands it applies to, and every flag refused with a reason.
 //!
 //! The applicability sets were read off hledger 2.0 itself: each allowed flag
@@ -7,7 +7,7 @@
 //! gives the author the reason up front instead of an hledger error later.
 
 /// A set of commands, as bits. hledger's commands are grouped by the flags
-/// they take; Reporter's own commands (§3.1) have their own bits.
+/// they take; Reporter's own commands have their own bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Commands(u16);
 
@@ -109,8 +109,8 @@ const AGING_BALANCES: Commands = Commands::AGING.or(Commands::BALANCES);
 const NO: Arity = Arity::None;
 const REQ: Arity = Arity::Required;
 
-/// Every allowed flag (plan 57 §3 "Allowed"), plus the flags of Reporter's
-/// own commands (§3.1). Reporter's commands take the period, interval,
+/// Every allowed flag, plus the flags of Reporter's
+/// own commands. Reporter's commands take the period, interval,
 /// status and `--pivot` flags ("the same query, period and pivot flags");
 /// nothing else of hledger's.
 pub static FLAGS: &[FlagDef] = &[
@@ -175,7 +175,7 @@ pub static FLAGS: &[FlagDef] = &[
     flag("pending", Some('P'), NO, ALL),
     flag("real", Some('R'), NO, ALL),
     flag("date2", None, NO, ALL),
-    // Reporter's own (§3.1).
+    // Reporter's own.
     FlagDef {
         check: ValueCheck::OneOf(&["customer", "vendor"]),
         ..flag("by", None, REQ, AGING_BALANCES)
@@ -226,7 +226,7 @@ const CONFIG: &str = "Reporter runs hledger without a config file";
 const OUTPUT: &str = "Reporter controls hledger's output";
 const META: &str = "it shows help or information instead of a report";
 
-/// Every flag refused with a reason (plan 57 §3 "Refused").
+/// Every flag refused with a reason.
 pub static REFUSED: &[Refused] = &[
     refused(Some("file"), Some('f'), INPUT),
     refused(

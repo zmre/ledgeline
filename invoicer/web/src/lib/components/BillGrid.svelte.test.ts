@@ -76,7 +76,7 @@ function mount(over: Record<string, unknown> = {}) {
 const lastTable = (onChange: ReturnType<typeof vi.fn>): GridForm => onChange.mock.calls.at(-1)?.[0] as GridForm;
 
 describe("COMPONENT BillGrid", () => {
-    // Alt+Arrow and the row-type keys are keymap bindings (PLAN 5k).
+    // Alt+Arrow and the row-type keys are keymap bindings.
     listenForKeys();
 
     it("shows the server's amounts and each adjustment's base", () => {
@@ -250,7 +250,7 @@ describe("COMPONENT BillGrid", () => {
     });
 });
 
-describe("COMPONENT BillGrid keys (PLAN 5k)", () => {
+describe("COMPONENT BillGrid keys", () => {
     listenForKeys();
 
     it("adds each row type with Alt+Shift and its letter, from a cell, and focuses the new row", async () => {

@@ -35,7 +35,7 @@ test("settings: is reachable from the gear icon and lists a declared account", a
     await page.getByRole("link", {name: "Settings"}).click();
     await expect(page).toHaveTitle("Ledgeline — Settings");
 
-    // The shared accounts editor (plan 57 R5): a table, a row opens in place.
+    // The shared accounts editor: a table, a row opens in place.
     await page.getByTestId("accounts-filter").fill("assets:bank:checking");
     const row = page.locator('[data-testid="accounts-row"][data-account="assets:bank:checking"]');
     await row.getByTestId("accounts-row-open").click();

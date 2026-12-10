@@ -1,4 +1,4 @@
-//! The mapping step's suggested journal accounts (plan 39: the account tree is
+//! The mapping step's suggested journal accounts (the account tree is
 //! derived from the export, then reviewed by the user before any alias is
 //! saved), over real importer output.
 

@@ -2,7 +2,7 @@
 //!
 //! Every claim below was measured against a real QuickBooks Online export — 204
 //! rows, 46 groups, 102 posting rows — read with this crate's own `calamine`,
-//! not with a description of it. See `plans/17-quickbooks-journal-import.md`.
+//! not with a description of it.
 //!
 //! # Why this is not a `convert::Tabular`
 //!
@@ -232,8 +232,8 @@ pub struct QbPosting {
     #[serde(default)]
     pub name: Option<String>,
     /// Units of a commodity other than the journal's currency, when the
-    /// source records them: shares of a security in a QIF investment record
-    /// (plan 39). [`QbPosting::amount`] stays the value in the journal's
+    /// source records them: shares of a security in a QIF investment record.
+    /// [`QbPosting::amount`] stays the value in the journal's
     /// currency, so a transaction still balances on `amount` alone. `None` for
     /// QuickBooks, which reports money only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -270,7 +270,7 @@ pub struct QbTransaction {
     pub postings: Vec<QbPosting>,
     /// The clearing mark the source recorded. QuickBooks' Journal report has
     /// none, so it is always [`ImportStatus::Unmarked`] there; QIF (`C*`/`CX`)
-    /// and the posting-row CSV formats do carry one (plan 39).
+    /// and the posting-row CSV formats do carry one.
     #[serde(default)]
     pub status: ImportStatus,
 }
@@ -305,7 +305,7 @@ pub struct QbJournal {
     pub date_format: DateFormatGuess,
     /// Which app the export came from. Every importer that produces this shape
     /// (QuickBooks Journal, QIF, the posting-row and single-entry CSV presets)
-    /// sets it, so labels and `id:` prefixes can follow the source (plan 39).
+    /// sets it, so labels and `id:` prefixes can follow the source.
     #[serde(default)]
     pub source: ImportSource,
     /// What kind of account each source account name is, where the export

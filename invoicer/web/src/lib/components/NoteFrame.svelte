@@ -1,6 +1,6 @@
-<!-- A note as MBR renders it, in a frame (the in-app note view, Phase 4
-     feedback J9). By URL, never `srcdoc` (Phase 3 feedback F1), sandboxed
-     with `allow-same-origin` only, as the invoice frame is (PLAN B2): no
+<!-- A note as MBR renders it, in a frame (the in-app note
+     view). By URL, never `srcdoc`, sandboxed
+     with `allow-same-origin` only, as the invoice frame is: no
      script in the page runs, so nothing in a note can reach this window's
      token, and its links can move only the frame, never the app.
 

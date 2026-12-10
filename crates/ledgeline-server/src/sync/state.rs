@@ -1,4 +1,4 @@
-//! `sync-state.json` (plan 43 §3.6, "Machine state is not config").
+//! `sync-state.json` ("Machine state is not config").
 //!
 //! What a sync remembers between runs and relaunches: per connection, when it
 //! last tried and last succeeded, how many requests it made per UTC day (the

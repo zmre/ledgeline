@@ -1,4 +1,4 @@
-// The accrual store (plan 45 Phase 3) against a fake engine: the gate read
+// The accrual store against a fake engine: the gate read
 // once per generation, every accrual write's body, and the re-reads after.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";

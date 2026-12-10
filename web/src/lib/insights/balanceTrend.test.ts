@@ -1,4 +1,4 @@
-// The balance line's display decisions (plan 36 amendment A1). The numbers are
+// The balance line's display decisions. The numbers are
 // the engine's — crates/ledgeline-core/tests/running_balance.rs pins them
 // against `hledger reg`; this file pins only how they are labelled.
 

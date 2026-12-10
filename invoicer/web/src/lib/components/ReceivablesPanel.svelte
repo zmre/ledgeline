@@ -1,4 +1,4 @@
-<!-- What is owed in one commodity (PLAN 5a, R16): the outstanding bar on its
+<!-- What is owed in one commodity: the outstanding bar on its
      axis (`OutstandingBar`, with its legend), the total as the page's hero
      figure with its caption to the bar's right, and the aging buckets as a
      compact aligned list beside it: name, amount and count per row, each a

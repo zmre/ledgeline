@@ -1,4 +1,4 @@
-// INTEGRATION: reviewing an import before it is written (plan 32 Phase 4)
+// INTEGRATION: reviewing an import before it is written
 // against a live engine. Skipped unless LEDGELINE_API_URL is set — `just
 // test-integration` sets it, serving fixtures/sample.journal, whose directory
 // is the rules discovery root, so `fixtures/rules/simple/checking.csv.rules`

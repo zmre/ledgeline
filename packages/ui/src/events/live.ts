@@ -1,4 +1,4 @@
-// Live reload (2026-11-23; shared by the apps since plan 57 R3): the server's
+// Live reload (2026-11-23; shared by the apps): the server's
 // change events, `GET /api/events`
 // (server-sent events), read with `fetch` because the route needs the bearer
 // token and an `EventSource` can't send a header. The server sends `ready`

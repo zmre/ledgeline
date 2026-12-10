@@ -1,4 +1,4 @@
-//! What an invoice books (PLAN 2b, ARCHITECTURE §4.2), on an in-memory
+//! What an invoice books (ARCHITECTURE §4.2), on an in-memory
 //! books folder: §3.3's worked example, the header tags, the customer, and
 //! the setup errors.
 
@@ -189,7 +189,7 @@ fn header_tags_items_and_the_customer() {
     assert_eq!(tag_text(" , "), None);
 }
 
-/// RC-3: Ledgeline refuses `;` and `#` in a description, so a payee or
+/// Ledgeline refuses `;` and `#` in a description, so a payee or
 /// number holding one is written without it rather than blocking the send.
 #[test]
 fn a_payee_or_number_with_a_comment_mark_still_books() {
@@ -293,7 +293,7 @@ fn what_cannot_be_booked_says_why() {
 fn the_deposit_account_and_inferred_revenue() {
     let journal = ledgeline_core::parse_journal(JOURNAL, "books.journal").expect("parses");
     let settings = Settings::default();
-    // Declared kpi: deferred-revenue wins over the I11 default name.
+    // Declared kpi: deferred-revenue wins over the default name.
     assert_eq!(
         spec::deposit_account(&settings, &journal),
         "liabilities:deferred-revenue"

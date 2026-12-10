@@ -1,4 +1,4 @@
-// The accrual UI's pure helpers (plan 45 Phase 3): the Post-through date, the
+// The accrual UI's pure helpers: the Post-through date, the
 // source posting's tags, fresh ids, and specs on the way to the wire.
 
 import {describe, expect, it} from "vitest";

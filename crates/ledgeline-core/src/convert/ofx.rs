@@ -1,7 +1,6 @@
 //! OFX 1.x (SGML), OFX 2.x (XML) and QFX statements, normalised to one [`Tabular`].
 //!
-//! Hand-rolled on purpose — see `plans/11-enhanced-import.md` § Preprocessor
-//! decisions. The crate named `ofx` is the *visual effects* plugin API; `ofx-rs`
+//! Hand-rolled on purpose. The crate named `ofx` is the *visual effects* plugin API; `ofx-rs`
 //! silently drops entity references **and the whitespace around them**, turning
 //! `AT &amp;amp; T` into `ATT`, and hard-errors on the raw `&` that real bank
 //! memos are full of. In an app where `NAME` is what categorisation rules match

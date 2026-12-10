@@ -1,4 +1,4 @@
-// `GET /api/time/summary` (plan 46 T-dash, `app/time.rs`): time grouped by
+// `GET /api/time/summary` (`app/time.rs`): time grouped by
 // any of account, branch, customer, person, billable, billed, note or a
 // period bucket, over the same filters as Entries (from, to, person,
 // customer, billable, billed, account, q), with an optional depth cut, top N (the

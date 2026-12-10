@@ -1,4 +1,4 @@
-// The Settings page's requests (SETTINGS-PLAN §5). A refusal is an
+// The Settings page's requests. A refusal is an
 // EditorApiError with the server's `code`: `changed` (with the current
 // revision), `no-file`, `unusable`, `confirm` (with `effects`), `invalid`
 // (with `problems`) and `refused` (with `refused`).

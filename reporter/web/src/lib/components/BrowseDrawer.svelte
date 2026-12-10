@@ -1,4 +1,4 @@
-<!-- Browse (plan 58 U4, D7): the folder's reports as a tree, in a drawer over
+<!-- Browse: the folder's reports as a tree, in a drawer over
      the page. Type to filter (every word, in the title or the path); ↑/↓ or
      Ctrl+N/P move, Enter opens, Esc closes. Opened from a breadcrumb it holds
      that folder's reports, shown as a chip that Backspace in an empty field

@@ -1,4 +1,4 @@
-// Find Matches after Amendment A (plan 35) against a fake engine: the
+// Find Matches against a fake engine: the
 // combination card (one posting against a group: Link writes every member,
 // no Not a match, Ignore this side is the single's, never in Link all), the
 // older-than-the-lookback note with Show all, and the view FOCUSED on one
@@ -21,7 +21,7 @@ import {clearingHalf, combinationWire, matchesPageWire, matchHalfWire, proposalW
 import {reviewTxnWire, type SeenRequest} from "#lib/testing/reviewFixture.js";
 import MatchOverlay from "./MatchOverlay.svelte";
 
-// Bill.com (A4): one $2,247.50 debit paid out as a $2,000 bill and a $247.50 bill.
+// Bill.com: one $2,247.50 debit paid out as a $2,000 bill and a $247.50 bill.
 const DEBIT = clearingHalf(1, "2019-02-19", "BILL.COM PAYABLES", "assets:checking", -224750);
 const BILL_A = clearingHalf(2, "2019-02-20", "ACME INV 12", "expenses:services", 200000);
 const BILL_B = clearingHalf(3, "2019-02-21", "BOLT INV 7", "expenses:software", 24750);
@@ -142,7 +142,7 @@ afterEach(async () => {
     settings.matchWindow = 10;
 });
 
-describe("COMPONENT MatchOverlay combination card (A4)", () => {
+describe("COMPONENT MatchOverlay combination card", () => {
     it("shows the single posting against its group, and links every member", async () => {
         await serve([COMBINATION]);
         matches.openRun();
@@ -202,7 +202,7 @@ describe("COMPONENT MatchOverlay combination card (A4)", () => {
     });
 });
 
-describe("COMPONENT MatchOverlay older than the lookback (A1)", () => {
+describe("COMPONENT MatchOverlay older than the lookback", () => {
     it("says how many, and Show all sets the lookback to All time and reads again", async () => {
         await serve([PAIR], {older: 3});
         matches.openRun();
@@ -223,7 +223,7 @@ describe("COMPONENT MatchOverlay older than the lookback (A1)", () => {
     });
 });
 
-describe("COMPONENT MatchOverlay focused on one transaction (A2)", () => {
+describe("COMPONENT MatchOverlay focused on one transaction", () => {
     it("offers exact partners as radios, the nearest picked, flagged when outside the window; Link writes the pair", async () => {
         await serve();
         // These are years old: All time, so only the window flags them.

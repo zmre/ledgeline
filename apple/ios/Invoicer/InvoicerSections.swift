@@ -1,9 +1,9 @@
 import Foundation
 
-// The invoicer's half of the native bridge contract (plans/51-invoicer-ios.md,
-// "The native bridge contract"): the section ids its SPA reports in
-// `page.sections` and accepts in `window.ledgelineNative.navigate(id)`. The
-// rest of the contract (message handler, message types, the API methods) is
+// The invoicer's half of the native bridge contract: the section ids its
+// SPA reports in `page.sections` and accepts in
+// `window.ledgelineNative.navigate(id)`. The rest of the contract (message
+// handler, message types, the API methods) is
 // shared with Ledgeline's app. Every id is spelled out as a literal: a vitest
 // on the SPA side (invoicer/web/src/lib/native/contract.test.ts) reads this
 // file and checks each one the SPA can publish, so a rename on either side

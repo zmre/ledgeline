@@ -1,4 +1,4 @@
-<!-- Step 4, Group by (plan 58 B): one row per account (as deep as asked),
+<!-- Step 4, Group by: one row per account (as deep as asked),
      or pivoted by a tag or payee from the books' tag index. -->
 <script lang="ts">
     import {groupingOf, withGrouping, type Grouping} from "#lib/editor/builder.js";

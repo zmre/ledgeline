@@ -9,7 +9,7 @@
 // Not purity-guarded (this is `lib/budget/`, not `lib/reports/`), but it still
 // imports no Svelte and reads no clock, so the whole module is unit-testable
 // under node. The annual factors that make goals of different periods
-// comparable are the engine's (`BudgetGoal.annual`, plan 26 B6); this only
+// comparable are the engine's (`BudgetGoal.annual`); this only
 // orders what it is handed.
 
 import {toNumber, type MixedAmount} from "#lib/domain/money.js";

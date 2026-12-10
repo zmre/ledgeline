@@ -23,7 +23,7 @@
     //     on every change would throw away the corrections the user came here
     //     to make.
     //
-    // Phase 1's `RuleSummaryCard`/`RulesList` are deliberately NOT reused: a
+    // The edit panel's `RuleSummaryCard`/`RulesList` are deliberately NOT reused: a
     // drafted file has no `if` rules in it at all (guessing a category from a
     // payee is a separate, out-of-scope piece of work), so a rules list would
     // render an empty state next to the only thing worth looking at. What the

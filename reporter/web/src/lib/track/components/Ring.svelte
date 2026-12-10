@@ -1,4 +1,4 @@
-<!-- A tracker's ring toward its period goal (plan 57 §6, Today). One series,
+<!-- A tracker's ring toward its period goal (Today). One series,
      so no legend: the card's text says the numbers, and "done" is a word and
      a check mark beside the colour, never the colour alone. -->
 <script lang="ts">

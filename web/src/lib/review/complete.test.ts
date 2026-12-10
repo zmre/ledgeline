@@ -1,4 +1,4 @@
-// Description and tag completion (plan 32 D15).
+// Description and tag completion.
 
 import {describe, expect, it} from "vitest";
 import {parseTag, payeeWeight, rankCommodities, rankPayees, tagCompletions} from "./complete";

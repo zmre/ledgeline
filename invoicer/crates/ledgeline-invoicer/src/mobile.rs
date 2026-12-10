@@ -1,15 +1,15 @@
-//! The invoicer served in-process, for the iOS app (plan 51, the `mobile`
+//! The invoicer served in-process, for the iOS app (the `mobile`
 //! feature; `invoicer-ffi` is the only user).
 //!
 //! [`Served`] is the desktop server's router and state with nothing that
 //! listens or watches: `/api` (bearer token required), the SPA under
 //! `/app`, MBR's pages at the root behind the same gate, exactly as the
-//! desktop serves them (V6). The app's scheme handler runs every request
-//! through [`Served::router`]; [`Served::refresh`] stands in for the watcher
-//! (V8). The native side (PDF, Share…, the pickers) is the desktop's
-//! [`Native`] trait, implemented by the iOS crate over its Swift host (V9).
+//! desktop serves them. The app's scheme handler runs every request
+//! through [`Served::router`]; [`Served::refresh`] stands in for the watcher.
+//! The native side (PDF, Share…, the pickers) is the desktop's
+//! [`Native`] trait, implemented by the iOS crate over its Swift host.
 //!
-//! **Access** (V7): the token is required as on the desktop
+//! **Access**: the token is required as on the desktop
 //! ([`ledgeline_shell::security::Security::in_process`]: no Host guard, since
 //! there is no socket to rebind). WebKit keeps no cookies a custom scheme
 //! sets, so the scheme handler adds `Authorization: Bearer` to every request
@@ -37,7 +37,7 @@ pub use mbr_core::pdf_config;
 /// ([`Served::open`]'s `mbr_probe`).
 pub use mbr_core::vault::{Availability as MbrAvailability, AvailabilityProbe as MbrProbe};
 
-/// The origin the app loads the SPA from (V6): its pages get the token
+/// The origin the app loads the SPA from: its pages get the token
 /// ([`Served::token_init_script`]) only there.
 pub const ORIGIN: &str = "ledgeline-invoicer://localhost";
 
@@ -68,7 +68,7 @@ impl Served {
     /// thread that may block (the books are read).
     ///
     /// A note, template, catalog or time file that is not downloaded does
-    /// not keep the books from opening (V11): it is missing from them until
+    /// not keep the books from opening: it is missing from them until
     /// a refresh finds it downloaded, its download is requested now, and
     /// [`Self::downloading`] names it. `ledgeline.toml` and MBR's `.mbr/`
     /// do, as the journal does: the books would open wrong without them.
@@ -117,7 +117,7 @@ impl Served {
         }
         let token = AccessToken::generate().map_err(|e| OpenRefused::because(e.to_string()))?;
         // No port: the gate's cookie is named for port 0, and never stored
-        // anyway (V7).
+        // anyway.
         let router = router(
             state.clone(),
             Security::in_process(token.clone()),

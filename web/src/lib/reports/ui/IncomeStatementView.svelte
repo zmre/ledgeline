@@ -1,4 +1,4 @@
-<!-- The grouped income statement (plans/13): ladder-ordered boxes instead of one
+<!-- The grouped income statement: ladder-ordered boxes instead of one
      long `hledger is` lookalike, mirroring BalanceSheetView beat for beat.
 
      The complaint this fixes: the old table printed a section roll-up, then each
@@ -23,7 +23,7 @@
      secondary line by the shared `amountCell`, rather than stacked as a second
      balance in the same cell.
 
-     Two column layouts (plans/24). Interval = Total: Amount, Prior and % change
+     Two column layouts. Interval = Total: Amount, Prior and % change
      ((current − prior) / |prior|, `—` when the prior is zero). Any other
      interval: one column per bucket and a Total that sums them, with no prior
      and no percentage. There every box, ladder line and the net income row
@@ -33,7 +33,7 @@
      ladder lines' figures sat under no heading at all. Each ladder line also
      carries the period headings (and the Actual/Projected band) itself.
 
-     The Budget column (plan 50 D12–D14), when the controls ask for it: one
+     The Budget column, when the controls ask for it: one
      italic figure per line, the goals over the whole From–To, immediately
      after the Total (Total mode: after Amount, before Prior). A budgeted
      heading gains a ruled `Total <heading>` row; a goal spread over several
@@ -68,9 +68,9 @@
     // `flows` is OPTIONAL with a null default deliberately: it keeps
     // IncomeStatementView.svelte.test.ts scoped exactly as it was written, and
     // the panels carry their own tests.
-    // `projectedFrom` (plans/28): the first FORECAST bucket on the Projections
+    // `projectedFrom`: the first FORECAST bucket on the Projections
     // tab, drawn as a divider under "Projected". Null — every Reports-tab
-    // statement — changes nothing. `compareFrom` (plans/34): the statement is a
+    // statement — changes nothing. `compareFrom`: the statement is a
     // projection comparison — actual buckets, then the same ones as projected
     // from here on — and the Total column becomes Δ and Δ% of the window sums.
     let {
@@ -87,7 +87,7 @@
         styles: ReadonlyMap<string, AmountStyle>;
         flows?: FlowsPanel | null;
         projectedFrom?: number | null;
-        /** Plan 34: the first as-projected bucket of a comparison, or null. */
+        /** The first as-projected bucket of a comparison, or null. */
         compareFrom?: number | null;
         /** The band's middle heading while comparing ("As projected from …"). */
         compareLabel?: string | null;
@@ -213,13 +213,13 @@
     const grid = $derived(buckets !== null);
     const label = $derived(grid ? "truncate" : "w-full");
     /** How many figure cells a line has — for the empty-box row's colspan. */
-    /** Plan 34: comparing a projection with actuals (interval mode only). */
+    /** Comparing a projection with actuals (interval mode only). */
     const versus = $derived(compareFrom !== null && buckets !== null);
     const figureColumns = $derived((buckets !== null ? buckets.length + (versus ? 2 : 1) : comparing ? 3 : 1) + (model.budgeted && !versus ? 1 : 0));
     const split = $derived(compareFrom ?? 0);
     const edgeAt = $derived(versus ? compareFrom : projectedFrom);
     const band = $derived(versus ? compareLabel : null);
-    /** Plan 50 D12: the Budget column. Never beside a projection comparison, which asks for none. */
+    /** The Budget column. Never beside a projection comparison, which asks for none. */
     const budgeted = $derived(model.budgeted && !versus);
     const trailing = $derived((versus ? 2 : 1) + (budgeted ? 1 : 0));
 
@@ -282,7 +282,7 @@
 
 <!-- An outline heading's figure cells: empty, one per column, so the row's
      cells (and the projected divider) line up with every other row. A heading
-     prints no amount (plan 50 D4); the group's Total says it. -->
+     prints no amount; the group's Total says it. -->
 {#snippet blankFigures()}
     {#if buckets !== null}
         {#each buckets as bucket, i (bucket.key)}
@@ -436,7 +436,7 @@
                                             {:else}
                                                 <!-- Inline padding, not a class: the level is data, and `ReportTable`
                                          indents its own rows the same way (1rem per level). The label is the
-                                         engine's outline label; the full path is on hover (plan 50 D6). -->
+                                         engine's outline label; the full path is on hover. -->
                                                 <span
                                                     class="whitespace-nowrap {row.kind === 'heading'
                                                         ? ''
@@ -478,7 +478,7 @@
                         </table>
                     </div>
                     {#if budgeted && box.footnotes.length > 0}
-                        <!-- Plan 50 D14: a goal spread over several groups matches no one row. -->
+                        <!-- A goal spread over several groups matches no one row. -->
                         <ul class="border-t border-base-content/10 px-4 py-2 text-xs text-muted italic" data-testid="is-budget-footnotes">
                             {#each box.footnotes as note (note)}<li>{note}</li>{/each}
                         </ul>

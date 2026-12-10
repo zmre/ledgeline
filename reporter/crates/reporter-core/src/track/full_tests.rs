@@ -1,4 +1,4 @@
-//! Full entries and templates (plan 59) over an in-memory vault: rows as
+//! Full entries and templates over an in-memory vault: rows as
 //! written, the real rows' balance in words, the target file, templates read
 //! (ties, last use, what is left out), and "Use as template" as a one-line
 //! edit. The same entries are read back by hledger 2.0 in

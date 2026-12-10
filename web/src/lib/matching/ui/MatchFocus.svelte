@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Find match for ONE transaction (plan 35 Amendment A2), in the Find
+    // Find match for ONE transaction, in the Find
     // Matches overlay's frame: what `GET /api/matches/for/{index}` offers each
     // of its unlinked clearing postings.
     //
@@ -17,7 +17,7 @@
     // and ticking nearby postings builds one by hand. Link is enabled only
     // when the selection sums to exactly zero with this posting (decimal
     // arithmetic, `selectionTotal`). One partner links as a pair; more as a
-    // group (A3). Not a match is for a single exact partner; Ignore this side
+    // group. Not a match is for a single exact partner; Ignore this side
     // is always offered. The transaction's links are listed with Unlink.
     //
     // Writes go through the `matches` store, which re-reads this view. A link
@@ -178,7 +178,7 @@
         void settle(matches.reject({a: wireHalf(focused), b: wireHalf(partner)}), false);
     }
 
-    /** Ignore this side: arm, then confirm (it is permanent, D1). */
+    /** Ignore this side: arm, then confirm (it is permanent). */
     function ignore(): void {
         if (focused === null || busy) return;
         if (armed?.kind !== "ignore") {

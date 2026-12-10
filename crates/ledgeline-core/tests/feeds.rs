@@ -1,4 +1,4 @@
-//! Bank feeds (plan 43, WP-A) over the committed, hand-written fixtures in
+//! Bank feeds over the committed, hand-written fixtures in
 //! `fixtures/feeds/`.
 //!
 //! The modules' own `#[cfg(test)]` blocks cover each rule in isolation. This

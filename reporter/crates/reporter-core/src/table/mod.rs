@@ -1,4 +1,4 @@
-//! [`DataTable`]: the one normalised shape every display reads (plan 57 §4).
+//! [`DataTable`]: the one normalised shape every display reads.
 //!
 //! ```text
 //! DataSpec ──Engine──▶ DataTable ──BlockKind──▶ SVG / HTML / markdown
@@ -43,7 +43,7 @@
 //! - **Text fields.** [`DataTable::fields`] names text columns (an invoice's
 //!   number, a due date) shown after the row header; every row, totals and
 //!   section totals included, has either no [`Row::fields`] or exactly one
-//!   per name. Only Reporter's own commands (§3.1) set them; charts ignore
+//!   per name. Only Reporter's own commands set them; charts ignore
 //!   them.
 //! - **Reporter's own kinds.** [`TableKind::Summary`] is a grid of rows
 //!   (customers, accounts, metrics) by named or periodic columns, read like
@@ -66,8 +66,8 @@ use ledgeline_core::model::AmountStyle;
 
 pub use build::TableError;
 
-/// The most cells (rows × columns, totals included) a report block may hold
-/// (plan 57 §3 "Caps"). Past it the block asks the author to narrow the query.
+/// The most cells (rows × columns, totals included) a report block may hold.
+/// Past it the block asks the author to narrow the query.
 pub const MAX_CELLS: usize = 5_000;
 
 /// Which hledger report the table came from, which decides what its columns

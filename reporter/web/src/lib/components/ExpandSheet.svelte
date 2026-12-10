@@ -1,4 +1,4 @@
-<!-- A block, expanded (`f`; plan 57 §7, plan 58 B): it fills the window. The
+<!-- A block, expanded (`f`): it fills the window. The
      chart takes the space; the table is sized to its content and centred, up
      to the full width and height. Show entries (`s`) lists the transactions
      behind the numbers: the block's own query and period as `print`, run

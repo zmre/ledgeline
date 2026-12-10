@@ -1,4 +1,4 @@
-// Plan 55 WP6: posting lines show lot annotations, and lot tracking's
+// Posting lines show lot annotations, and lot tracking's
 // generated legs read as inferred (italic, never `auto`).
 
 import {describe, expect, it} from "vitest";

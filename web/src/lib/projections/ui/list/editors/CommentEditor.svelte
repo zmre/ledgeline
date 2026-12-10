@@ -1,4 +1,4 @@
-<!-- The dialog's fields for a free-standing comment (plan 31 C4): its text,
+<!-- The dialog's fields for a free-standing comment: its text,
      without `; ` prefixes, and whether it is a section heading or a note. A
      new heading is written in Patrick's house style — 22 semicolons, then
      `;; Title` — and an existing one keeps its own framing. A `comment … end

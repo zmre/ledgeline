@@ -1,7 +1,7 @@
-//! The assistant's tools (plan 49 §5): small, fixed, typed, and each a Rust
+//! The assistant's tools: small, fixed, typed, and each a Rust
 //! function behind the server's own checks. There is no shell, no general
 //! file system and no network tool, and nothing here writes: a change is
-//! only ever a proposal (WP6).
+//! only ever a proposal.
 //!
 //! Every tool declares the [`Tier`] it needs. The list sent to the model is
 //! filtered by the session's tier, and a call to anything outside it —
@@ -20,7 +20,7 @@ use super::session::ChatSession;
 use crate::Host;
 
 /// How much one tool result may send to the model, from the model's context
-/// window (§5: "a 16k-context local model gets 50 rows, not 5,000").
+/// window ("a 16k-context local model gets 50 rows, not 5,000").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Budget {
     pub max_bytes: usize,
@@ -145,7 +145,7 @@ pub fn catalog() -> Vec<Arc<dyn Tool>> {
 }
 
 /// `propose_changes` and `revise_proposal` with `set_account_tag` among
-/// their edits, for a host that sets up accounts (Reporter, plan 57 §8): it
+/// their edits, for a host that sets up accounts (Reporter): it
 /// swaps them for the catalog's two.
 #[must_use]
 pub fn proposal_tools_with_account_tags() -> Vec<Arc<dyn Tool>> {

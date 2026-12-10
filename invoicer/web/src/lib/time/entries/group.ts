@@ -1,4 +1,4 @@
-// Entries' three views over one list (T-entries): by day (the timesheet,
+// Entries' three views over one list: by day (the timesheet,
 // with day subtotals), by account, and the weekly grid (accounts × seven
 // days), plus what an edited grid cell writes and the day-over-24-hours
 // check. Pure, so each is unit-tested without the page.

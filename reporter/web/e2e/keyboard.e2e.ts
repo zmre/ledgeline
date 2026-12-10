@@ -1,4 +1,4 @@
-// Keyboard-only flows (plan 57 §7.1): the chooser, blocks, expand, copy,
+// Keyboard-only flows: the chooser, blocks, expand, copy,
 // views, help and the palette, with no mouse.
 import {expect, test} from "@playwright/test";
 import {SERVER_URL} from "../playwright.config";
@@ -78,7 +78,7 @@ test("? lists the actions and the palette runs one", async ({page}) => {
     const palette = page.getByTestId("palette");
     await expect(palette).toBeVisible();
     await expect(palette.getByRole("textbox")).toBeFocused();
-    // MERGE SEAM (A): Settings is a page (plan 58 U2).
+    // MERGE SEAM (shell): Settings is a page.
     await page.keyboard.type("settings");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("settings")).toBeVisible();

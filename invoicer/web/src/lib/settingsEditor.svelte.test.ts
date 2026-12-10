@@ -1,4 +1,4 @@
-// Save on the Settings page (SETTINGS-PLAN §3, D1, D5): the checks before
+// Save on the Settings page: the checks before
 // anything is written, each question it asks, the conflict with an outside
 // edit, live validation and the read-only states.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";

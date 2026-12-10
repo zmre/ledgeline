@@ -1,4 +1,4 @@
-<!-- Holdings details table (WP-10): one row per held stock. Columns: Name,
+<!-- Holdings details table: one row per held stock. Columns: Name,
      Symbol, Shares, Basis, Price, Price date, Market value, Unrealized ($),
      Gain %, Realized ($).
      Default order is the engine's (market value desc, unpriced last);
@@ -21,7 +21,7 @@
      tiles. Basis, Market value and Realized get totals; the Realized total
      also counts positions sold out over the period, which have no row
      (`report.closed`), so it can exceed the column's sum. Unrealized + Realized
-     is hledger's `bal --gain` (basis parity, plan 55). -->
+     is hledger's `bal --gain` (basis parity). -->
 <script lang="ts">
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
@@ -47,11 +47,11 @@
         totals: HoldingsReport["totals"];
         format: (v: Dec) => string;
         gainPeriod?: GainPeriod;
-        /** The holdings filter (plan 47): these rows are highlighted. Every row is still listed. */
+        /** The holdings filter: these rows are highlighted. Every row is still listed. */
         selected?: ReadonlySet<string>;
         /** A row was clicked (or `f` pressed on the cursor row): filter the chart to that symbol. */
         onSelect?: (symbol: string) => void;
-        /** `T` on a row: track that holding's lots (plan 55 WP6). Absent when the book can't be edited. */
+        /** `T` on a row: track that holding's lots. Absent when the book can't be edited. */
         onTrack?: (symbol: string) => void;
         /** The lot method a `lots:` tag tracks a symbol by, or null: shown as a badge on the row. */
         methodOf?: (symbol: string) => string | null;
@@ -91,7 +91,7 @@
     }
 
     // "Holdings", not "Journal". These borrowed the Journal heading while this
-    // table was the page's only keyboard surface; plans/14 added a second (the
+    // table was the page's only keyboard surface; the Other tab added a second (the
     // tab strip), and one feature filed under two headings in the help drawer is
     // how a reader stops trusting the drawer.
     registerKeys({
@@ -132,7 +132,7 @@
                     const holding = cursor.item;
                     // A holding can span several accounts (the same stock in two
                     // brokerages), so all of them go into the filter. The running
-                    // balance (plan 36) — in SHARES of this symbol — is pinned only
+                    // balance — in SHARES of this symbol — is pinned only
                     // for a single account: with two there is no one to pin.
                     if (holding === null) return;
                     const only = holding.accounts.length === 1 ? holding.accounts[0] : null;
@@ -143,7 +143,7 @@
     });
 
     /**
-     * A click anywhere on a row filters the chart to it (plan 47 D7) and puts
+     * A click anywhere on a row filters the chart to it and puts
      * the keyboard cursor there — except a click on a control inside the row
      * (the basis tooltip's button), which keeps doing only its own thing.
      */

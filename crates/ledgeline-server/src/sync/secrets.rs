@@ -1,4 +1,4 @@
-//! Where a bank connection's credential lives (plan 43 §3.6): the OS keychain,
+//! Where a bank connection's credential lives: the OS keychain,
 //! one item per connection, keyed `ledgeline.sync.<connection id>`.
 //!
 //! The item holds the SimpleFIN **access URL**, credentials and host included.
@@ -169,7 +169,7 @@ impl SecretStore for UnavailableStore {
 /// On macOS the item is a generic password in the login keychain, which does
 /// not sync through iCloud: a second Mac opening the same ledger reads "Not
 /// connected on this computer" and needs its own setup token. That is the
-/// safer default, and the plan accepts it.
+/// safer default.
 ///
 /// # Items written by keyring 3
 ///

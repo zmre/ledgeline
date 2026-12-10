@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A month of posted recognition entries as ONE journal row (plan 45 D8):
+    // A month of posted recognition entries as ONE journal row:
     // "Recognition · Nov 2026 · 37 entries · $41,250.00". The engine serves
     // it (its `txn` is the month's latest entry) and, when expanded, serves the
     // members as ordinary rows right under it; this row only says what it
@@ -34,11 +34,11 @@
         columns: ColumnConfig;
         mode?: "row" | "card";
         cursor?: boolean;
-        /** A pinned running balance (plan 36) never groups; kept for the column count. */
+        /** A pinned running balance never groups; kept for the column count. */
         pinned?: string | null;
         at?: number;
         onToggle?: () => void;
-        /** The table has Debit and Credit columns (plan 52 D6): the month's total spans both. */
+        /** The table has Debit and Credit columns: the month's total spans both. */
         debitCredit?: boolean;
     } = $props();
 
@@ -103,7 +103,7 @@
         {/if}
     </tr>
 {:else}
-    <!-- The narrow list's card (plan 42): the same h-20 as any card. -->
+    <!-- The narrow list's card: the same h-20 as any card. -->
     <div class="mb-2 h-20" data-slot={at}>
         <article
             class={["card relative flex h-full flex-row items-center gap-2 overflow-hidden bg-base-200/60 px-3", cursor && "ring-2 ring-primary ring-inset"]}

@@ -1,6 +1,6 @@
 //! Templates (ARCHITECTURE §3.5): any non-ignored `.html` file whose Tera
 //! source mentions `invoice_num` or extends an invoice base
-//! (`{% extends "_invoice_base.v1.html" %}`, PLAN Q1), and whose name
+//! (`{% extends "_invoice_base.v1.html" %}`), and whose name
 //! doesn't start with `_`: a `_` file is a base or a partial for templates
 //! to extend or include, never a template of its own. A Tera comment on the
 //! first line may name it and the document types it is for:
@@ -258,7 +258,7 @@ mod tests {
         assert!(find(&all, "/invoices/tpl/missing.html").is_none());
     }
 
-    /// PLAN Q1: a base (`_…`) is never a template, even though it mentions
+    /// A base (`_…`) is never a template, even though it mentions
     /// `invoice_num`; a child that only restyles is one, though it doesn't.
     #[test]
     fn discovery_skips_bases_and_finds_their_children() {

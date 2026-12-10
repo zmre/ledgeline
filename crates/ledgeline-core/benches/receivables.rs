@@ -1,5 +1,5 @@
-//! Criterion coverage of the invoicer's books bridge (invoicer PLAN Phase 2a,
-//! ARCHITECTURE §5.6) on the plan-26 corpus with [`INVOICES`] invoices added
+//! Criterion coverage of the invoicer's books bridge (invoicer
+//! ARCHITECTURE §5.6) on the corpus with [`INVOICES`] invoices added
 //! for [`CUSTOMERS`] customers over 2021–2025: about 60% paid 1:1, 10% paid
 //! in two parts, 10% part-paid (an open N:1 link), 5% voided, the rest
 //! open; every payment tagged with its invoice.

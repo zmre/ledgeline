@@ -10,7 +10,7 @@
 //
 // Lives in `#lib/stores/`, not `#lib/holdings/`: that directory's purity test
 // (`holdings/purity.test.ts`) forbids anything but relative imports, because it
-// is the pure engine WP-10 ported to Rust — a store that calls the API and
+// is the pure engine that was ported to Rust — a store that calls the API and
 // holds Svelte runes state belongs beside `stores/holdings.svelte.ts`, the
 // scope store for the same tab, not inside the engine it drives.
 
@@ -70,7 +70,7 @@ export const pricesStore = {
      * screen.
      *
      * The Other tab is reloaded only once it has actually been opened: before
-     * that it holds nothing that could be stale, and plans/14's whole point is
+     * that it holds nothing that could be stale, and the whole point is
      * that a user who never clicks it pays for nothing.
      */
     async afterWrite(serverUrl: string): Promise<void> {

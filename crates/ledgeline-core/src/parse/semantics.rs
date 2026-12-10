@@ -1,5 +1,5 @@
 //! hledger 2's journal-wide commodity semantics, applied once the whole file
-//! tree has been read (plan 55 WP4). Each fact below was verified against
+//! tree has been read. Each fact below was verified against
 //! hledger 2.0 with `print -O json` on invented journals, 2026-12-04.
 //!
 //! # Declarations merge
@@ -43,7 +43,7 @@
 //!
 //! `print` (text) would show amounts as written; `print -O json`, the wire
 //! Ledgeline serves, shows them canonical, and so does the model.
-// MERGE SEAM (WP3/WP4): a re-rendered posting writes the canonical symbol
+// MERGE SEAM: a re-rendered posting writes the canonical symbol
 // (`USD 5`), not the alias it was written with (`$5`). hledger 2 reads both
 // the same; hledger 1.x does not. The writer would need the written symbol,
 // which the model does not keep.

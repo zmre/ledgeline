@@ -1,10 +1,10 @@
-// The view state on the engine (plan 38 WP-5): `loadUiPrefs` takes the
+// The view state on the engine: `loadUiPrefs` takes the
 // engine's values, moves an old localStorage blob's view state to the engine —
 // once, then drops it — and every later change is one debounced PATCH naming
 // only the keys that changed. Which file a key lands in is the engine's
 // routing; the SPA only leaves out of the migration the keys the ledger's own
 // file sets. An engine that leaves the view state to the browser (the e2e
-// harness) or cannot answer keeps the pre-WP-5 behaviour: localStorage.
+// harness) or cannot answer keeps the older behaviour: localStorage.
 
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {SETTINGS_STORAGE_KEY} from "#lib/api/client.js";
@@ -261,7 +261,7 @@ describe("COMPONENT settings — view state on the engine", () => {
     });
 });
 
-// Plan 39 follow-up: a change must not be lost when the app quits or the page
+// A change must not be lost when the app quits or the page
 // goes away inside the save debounce.
 describe("COMPONENT settings — saves that must not be lost", () => {
     const patches = (calls: Call[]) => calls.filter((c) => c.method === "PATCH");

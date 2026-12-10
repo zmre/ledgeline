@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Goldens for `ledgeline_core::hledger::json` (plan 57 R1): hledger's `-O json`
+# Goldens for `ledgeline_core::hledger::json`: hledger's `-O json`
 # for every report shape the decoder reads, over the invented books in
 # `books/` (the spike S3 journal, reporter/spikes/s3). Re-run after an hledger
 # upgrade and review the diff:

@@ -1,4 +1,4 @@
-//! Reporter's own report commands (plan 57 §3.1) on the invented business
+//! Reporter's own report commands on the invented business
 //! books (`tests/fixtures/business`), against figures computed by hand from
 //! `books.journal` (the comments say how), and — where hledger can compute
 //! the same thing — against hledger itself.
@@ -445,7 +445,7 @@ fn the_reports_reconcile_with_each_other() {
     );
 }
 
-/// The gallery reports (every command, every §12 business group) all run
+/// The gallery reports (every command, every business group) all run
 /// without hledger, except their hledger blocks.
 #[test]
 fn every_gallery_report_runs_its_native_blocks() {

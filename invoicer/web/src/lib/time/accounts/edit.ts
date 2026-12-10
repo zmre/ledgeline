@@ -1,4 +1,4 @@
-// What the account dialog writes (T-accounts: Link customer, Billable,
+// What the account dialog writes (Link customer, Billable,
 // Default item, Archive): the account's own tags as a form, and the
 // `set-tag` calls that turn one form into another. A value the account only
 // inherits is not its own: the form shows it empty ("inherit"), and leaving

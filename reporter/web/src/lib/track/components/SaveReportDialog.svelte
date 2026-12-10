@@ -1,4 +1,4 @@
-<!-- "Save as report" (plan 57 §6): the tracker detail as a `type: report`
+<!-- "Save as report": the tracker detail as a `type: report`
      file in a folder of yours. A name already taken gets a number; nothing
      is ever written over. The new report opens. -->
 <script lang="ts">

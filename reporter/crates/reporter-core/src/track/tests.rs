@@ -503,7 +503,7 @@ fn auto_sort_puts_the_file_back_in_date_order() {
 }
 
 // ---------------------------------------------------------------------------
-// Money lines (plan 58 U10)
+// Money lines
 // ---------------------------------------------------------------------------
 
 fn money(line: &str, today: &str) -> money::MoneyLog {

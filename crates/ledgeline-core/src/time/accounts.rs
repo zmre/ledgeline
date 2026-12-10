@@ -406,7 +406,7 @@ fn check_tags(tags: &[(String, String)]) -> Result<(), TimeError> {
 
 /// Whether `value` can be written as a tag value and read back as itself: no
 /// `,` or `;` (they end it), no line break or control character. `pub` for
-/// Reporter's tracker entries (plan 57 §6), which write tags the same way.
+/// Reporter's tracker entries, which write tags the same way.
 ///
 /// # Errors
 /// [`TimeError::Invalid`] naming the value.

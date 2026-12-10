@@ -1,7 +1,7 @@
 //! `statement cashflow`, `ledger` and `trial-balance`.
 //!
 //! - **`statement cashflow`** is core's indirect-method statement
-//!   ([`cash_flow_statement`], plan 27) as a compound table: Operating
+//!   ([`cash_flow_statement`]) as a compound table: Operating
 //!   (net income first), Investing, Financing, the effect of exchange rates
 //!   when there is one, and Cash (beginning, then ending as its total); the
 //!   net row is the net change in cash. The window defaults to the book's
@@ -125,7 +125,7 @@ pub(super) fn cashflow(ctx: &Ctx<'_>) -> Result<DataTable, String> {
             }),
         })
         .collect();
-    // `cur:` terms keep the statement to those commodities (plan 58: the
+    // `cur:` terms keep the statement to those commodities (the
     // builder's Commodity step); the statement itself is computed whole.
     let shown = |amount: &_| {
         let all = mixed(amount);

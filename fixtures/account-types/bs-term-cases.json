@@ -1,7 +1,7 @@
 {
   "_comment": [
     "GOLDEN for the bsterm name heuristic, captured from web/src/lib/domain/accountTerms.ts inferBsTerm",
-    "before it moved to Rust (plan 26 B1). `term` is null for 'no opinion'.",
+    "before it moved to Rust. `term` is null for 'no opinion'.",
     "Asserted by crates/ledgeline-core/tests/account_types.rs (infer_bs_term)."
   ],
   "cases": [

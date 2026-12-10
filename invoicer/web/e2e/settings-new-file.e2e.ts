@@ -1,5 +1,5 @@
-// The Settings page over books with no settings file (SETTINGS-PLAN D1, §3
-// rule 6): opening the page writes nothing, and Save asks "These books have
+// The Settings page over books with no settings file:
+// opening the page writes nothing, and Save asks "These books have
 // no settings file yet. Create it?" before it creates one. Cancel leaves
 // the books without a file and the edit unsaved; confirming writes a file
 // that opens with the header comment and holds the one changed setting.

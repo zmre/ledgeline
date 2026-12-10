@@ -1,4 +1,4 @@
-<!-- Saved reports (plan 49 §6.3): the recipes kept by the engine, the open
+<!-- Saved reports: the recipes kept by the engine, the open
      books' first. Run replays one on today's books without the model and
      opens it as a results tab; Rename and Delete edit the engine's file. A
      run that can't go ahead (the books lack its accounts, a hand edit the

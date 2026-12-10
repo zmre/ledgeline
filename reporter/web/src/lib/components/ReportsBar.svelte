@@ -1,4 +1,4 @@
-<!-- The Reports tab's options bar (plan 58 U3, U5), in three parts:
+<!-- The Reports tab's options bar, in three parts:
      - left, finding and making reports: Browse (an icon), New report, then
        the breadcrumb, drawn here from the report's root-relative path (a
        folder crumb opens Browse on that folder; nothing navigates inside MBR);
@@ -116,7 +116,7 @@
                         data-testid="blocks-menu"
                         onclick={() => (app.blocksMenuOpen = false)}
                     >
-                        <!-- MERGE SEAM (E): the dashboard layout editor (plan 58 E). -->
+                        <!-- MERGE SEAM (layout): the dashboard layout editor. -->
                         <ActionButton action="new-block" class={item} showKeys>Add block</ActionButton>
                         <ActionButton action="report.layout" class={item}>Layout</ActionButton>
                         {#if blocks.length > 0}

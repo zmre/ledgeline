@@ -1,4 +1,4 @@
-<!-- Disconnect, asked first (plan 43 §4.4), with the plan's wording: it
+<!-- Disconnect, asked first, with fixed wording: it
      removes the access key from this computer only, and says how to stop
      SimpleFIN itself. Used by the connection card's ⋯ menu and Settings → Sync. -->
 <script lang="ts">

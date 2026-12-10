@@ -1,5 +1,5 @@
-// The cash flow chart's colours are the statement's heading colours (plans/31,
-// A1), and the theme's three of them read apart on the chart (A3).
+// The cash flow chart's colours are the statement's heading colours,
+// and the theme's three of them read apart on the chart.
 //
 // `ACCENT` is a static literal inside `CashFlowStatementView.svelte` (Tailwind's
 // scanner needs the class names spelled out), so it is read here from the
@@ -39,7 +39,7 @@ describe("UNIT cash flow colours", () => {
     });
 });
 
-// ── DISTINGUISHABILITY (A3) ──────────────────────────────────────────────────
+// ── DISTINGUISHABILITY────────────────────────────────────────────────
 //
 // CIEDE2000 between the three activity colours, the net-change line and the
 // exchange grey, on daisy dark (`DEFAULT_PALETTE`, itself pinned to daisyUI).

@@ -1,6 +1,6 @@
 <script lang="ts">
-    // Find Matches (plan 35 D9): one proposed transfer pair at a time, on the
-    // review overlay's frame, keys and motion (plan 32 D16, D29).
+    // Find Matches: one proposed transfer pair at a time, on the
+    // review overlay's frame, keys and motion.
     //
     // # Screens
     //
@@ -12,15 +12,15 @@
     // pair's alternatives as radio choices (the nearest selected). The run
     // ends on a tally.
     //
-    // A suggested combination (Amendment A4) is a card too: the single posting
+    // A suggested combination is a card too: the single posting
     // on the left, its group (2–4 postings) on the right. Link writes one id
     // on every member; it has no Not a match (rejections are pairwise), and
     // Ignore this side is for the single. It is never "clear", so never in
-    // Link all. When the lookback hides older pairs (A1), the first screen
+    // Link all. When the lookback hides older pairs, the first screen
     // says how many, with Show all.
     //
     // Opened with `matches.openFor(index)`, the overlay is FOCUSED on one
-    // transaction instead (A2): `MatchFocus` takes the deck and its own keys.
+    // transaction instead: `MatchFocus` takes the deck and its own keys.
     //
     // # Writes
     //
@@ -103,7 +103,7 @@
     let seededFor: string | null = null;
 
     const page = $derived(matches.page);
-    /** Focused on one transaction (A2): `MatchFocus` owns the deck and the keys. */
+    /** Focused on one transaction: `MatchFocus` owns the deck and the keys. */
     const focused = $derived(matches.focus !== null);
     const older = $derived(olderLabel(page?.older ?? 0));
     const queue = $derived(matches.queue);
@@ -115,7 +115,7 @@
     const clearPairs = $derived((page?.proposals ?? []).filter((candidate) => candidate.clear));
     const checkCount = $derived((page?.proposals.length ?? 0) - clearPairs.length);
     const empty = $derived(page !== null && page.proposals.length === 0 && linkedAll === null && !started);
-    /** A suggested combination (A4): one posting against a group. */
+    /** A suggested combination: one posting against a group. */
     const combination = $derived(proposal !== null && proposal.group.length > 0);
     const finished = $derived(started && proposal === null);
     const busy = $derived(matches.busy);
@@ -174,7 +174,7 @@
      * A write's outcome: a conflict re-read everything; another failure stays
      * on the card. Either way the descriptions typed (`kept`, as they were
      * when the write went) stay on the card for the halves still showing:
-     * the re-read may have re-seeded it underneath (review's D14 rule).
+     * the re-read may have re-seeded it underneath (as in the review overlay).
      */
     /**
      * False once unmounted (as in MatchFocus): a write that lands after the
@@ -206,7 +206,7 @@
         return {a: wireHalf(choice.a, describe(choice.a)), b: wireHalf(choice.b, describe(choice.b))};
     }
 
-    /** What Link writes: the pair, or a combination's single and its whole group (A3). */
+    /** What Link writes: the pair, or a combination's single and its whole group. */
     function linkBody(): ReturnType<typeof pairBody> | {members: ReturnType<typeof wireHalf>[]} {
         if (choice === null || proposal === null) return null;
         if (!combination) return pairBody();
@@ -253,7 +253,7 @@
         if (settle(await matches.reject(body), kept)) tally.rejected += 1;
     }
 
-    /** ⋯ → Ignore this side: arm it, then confirm (it is permanent, D1). A combination has one side: its single. */
+    /** ⋯ → Ignore this side: arm it, then confirm (it is permanent). A combination has one side: its single. */
     async function ignore(side: 0 | 1): Promise<void> {
         if (choice === null || busy || (combination && side === 1)) return;
         if (confirmIgnore !== side) {
@@ -415,7 +415,7 @@
         >
             <h2 class="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-wide whitespace-nowrap"><ReviewIcon name="link" /> Find Matches</h2>
             {#if matches.scope !== null}
-                <!-- Opened from an import's result (D9 "Import"): only pairs with a new half. -->
+                <!-- Opened from an import's result: only pairs with a new half. -->
                 <span class="badge badge-ghost badge-sm" data-testid="match-scope">this import</span>
             {/if}
             {#if focused}
@@ -490,7 +490,7 @@
                     <button type="button" class="btn btn-sm" onclick={close}>Close</button>
                 </div>
             {:else if !started}
-                <!-- The counts screen (D9 Bulk). -->
+                <!-- The counts screen. -->
                 <div
                     class="{PANEL} flex flex-col items-center gap-4 px-5 py-12 text-center"
                     data-testid="match-intro"

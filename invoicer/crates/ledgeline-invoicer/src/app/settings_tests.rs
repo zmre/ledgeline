@@ -1,5 +1,5 @@
-//! The Settings page's API (`/api/settings`, settings plan §5) and the
-//! shared payment-matching preferences (D2), over private copies of the
+//! The Settings page's API (`/api/settings`) and the
+//! shared payment-matching preferences, over private copies of the
 //! fixtures. The app's config folder is a temp dir: no real `ui-prefs.toml`
 //! is read or written.
 //!
@@ -420,7 +420,7 @@ async fn bad_values_are_refused_by_setting() {
     assert_eq!(settings_text(&app), before);
 }
 
-/// D5: in cash books, 206's deposit wire went to revenue and 207, which
+/// In cash books, 206's deposit wire went to revenue and 207, which
 /// applies it, is unpaid: changing how deposit payments book is refused,
 /// listing the deposit, whatever is confirmed.
 #[tokio::test(flavor = "multi_thread")]
@@ -506,7 +506,7 @@ async fn outside_edits_reload_and_echoes_do_not() {
     assert_eq!(page["problems"][0]["key"], "dso-days");
 }
 
-/// Settings that change what the index holds (RA-3's caches) take effect
+/// Settings that change what the index holds (its caches) take effect
 /// at once: the session is opened afresh.
 #[tokio::test(flavor = "multi_thread")]
 async fn folders_and_the_catalog_take_effect_at_once() {
@@ -536,7 +536,7 @@ async fn folders_and_the_catalog_take_effect_at_once() {
     );
 }
 
-/// D2: the matcher's keys are shared with Ledgeline and pinnable here, and
+/// The matcher's keys are shared with Ledgeline and pinnable here, and
 /// Apply payment uses the effective value. 203 ($1,200, Wingtip) is paid by
 /// an ACH dated 2026-11-16; 200 days later it is outside the default 180.
 #[tokio::test(flavor = "multi_thread")]

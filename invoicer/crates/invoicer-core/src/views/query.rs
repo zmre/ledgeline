@@ -1,4 +1,4 @@
-//! Sorting and filtering the two lists (invoicer PLAN 5b, S1–S4): the
+//! Sorting and filtering the two lists: the
 //! words a query names, parsed once here so the API, the CLI and the SPA's
 //! URL all mean the same thing by them.
 //!

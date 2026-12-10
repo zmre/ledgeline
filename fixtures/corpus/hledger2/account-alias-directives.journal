@@ -1,4 +1,4 @@
-; plan 55 WP4: account alias directives as hledger 2 applies them. Plain
+; Account alias directives as hledger 2 applies them. Plain
 ; aliases match a whole name or a parent, case-sensitively; regex aliases
 ; replace every match, case-insensitively, longest match first; the latest
 ; alias applies first; `end aliases` stops them all, account tags included.

@@ -1,4 +1,4 @@
-// The windowed journal (plan 26 B5), end to end against the real engine serving
+// The windowed journal, end to end against the real engine serving
 // fixtures/sample.journal on :5099 (playwright.config.ts webServer).
 //
 // The client no longer holds the journal: rows arrive in 200-row blocks, a jump
@@ -55,7 +55,7 @@ test("journal: the editor opens on the transaction the engine has now", async ({
     const description = (await row.locator('button[title^="Click to edit"]').innerText()).trim();
     await page.keyboard.press("Enter");
 
-    // The review card in single mode (plan 32 D31), fetched by index.
+    // The review card in single mode, fetched by index.
     const popup = page.getByRole("dialog", {name: "Edit transaction"});
     await expect(popup).toBeVisible();
     await expect(popup.getByLabel("Description", {exact: true})).toHaveValue(description);

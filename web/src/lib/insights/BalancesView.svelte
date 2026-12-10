@@ -16,8 +16,8 @@
         page is one window tall with only the transaction table scrolling,
         so every pixel this box takes comes straight out of the table.
 
-     4. WHILE AN ACCOUNT IS PINNED, THE PIE IS ITS BALANCE LINE (plan 36
-        amendment A1). The pin decides it — clicking a row pins, ✕ on the pin
+     4. WHILE AN ACCOUNT IS PINNED, THE PIE IS ITS BALANCE LINE.
+        The pin decides it — clicking a row pins, ✕ on the pin
         chip unpins — and there is no separate toggle. Unlike the list, the
         line follows the journal's DATE range: it describes the rows on screen.
         It takes the pie's place and its `lg` breakpoint, a little wider. While

@@ -1,4 +1,4 @@
-// Apply payment's dialog (cash books, I17), mounted over a fake server: the
+// Apply payment's dialog (cash books), mounted over a fake server: the
 // deposits listed best first, the first chosen and previewed (a dry run),
 // another choice previewed in turn, Apply payment off until a preview is in,
 // and the apply itself sent without dry_run.

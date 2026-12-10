@@ -1,4 +1,4 @@
-# Fake SimpleFIN bridge (plan 43, WP-S)
+# Fake SimpleFIN bridge
 
 What `LEDGELINE_FEED_FAKE=<dir>` serves, for e2e and docs screenshots: a
 `ledgeline` built with `--features test-fakes` answers every `/accounts`

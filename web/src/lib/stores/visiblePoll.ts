@@ -2,7 +2,7 @@
 // when they come back to it."
 //
 // The one shape every "did the disk change behind our back?" check here takes.
-// It began as the journal's live-update loop (WP-08, `startPolling`) and was
+// It began as the journal's live-update loop (`startPolling`) and was
 // lifted out when the Projections tab needed the same thing for its open
 // scenario file, which the engine's journal watcher does not watch (a scenario
 // is by definition a file the main journal does not include).

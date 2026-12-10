@@ -1,9 +1,9 @@
-<!-- The customer list's filter bar (invoicer PLAN 5b, S2): a search, "Owes
+<!-- The customer list's filter bar: a search, "Owes
      money" and "Overdue" toggles, and person or organization. Like the
      invoice list's (InvoiceFilters): it shows the URL's state and asks for a
      new one; the search is debounced and replaces the history step, the rest
      add one. Enter in the search opens the customer when only one is left.
-     Keyboard (PLAN 5k): `/` focuses the search; Escape in it clears it, a
+     Keyboard: `/` focuses the search; Escape in it clears it, a
      second Escape leaves it for the list's `j`/`k`. -->
 <script lang="ts">
     import {untrack} from "svelte";

@@ -1,4 +1,4 @@
-<!-- "Sync now" (plan 43 §4.5): the twin of Holdings' Update prices — a
+<!-- "Sync now": the twin of Holdings' Update prices — a
      primary button with a spinner, the click is the consent and writes, and a
      toast says what happened: "Synced 3 accounts · 9 new transactions ·
      Review 4". Review opens Journal → Review Recents over what came in.

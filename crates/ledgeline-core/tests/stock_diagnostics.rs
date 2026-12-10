@@ -337,7 +337,7 @@ fn a_journal_with_no_securities_adds_nothing() {
     );
 }
 
-/// A `ledgeline-repo-journal` book (plans/56): every posting an unbalanced virtual
+/// A `ledgeline-repo-journal` book: every posting an unbalanced virtual
 /// counter in its own unit, on untyped accounts. None of those units is a
 /// security, so the Problems drawer has no stock finding for any of them —
 /// it used to have one `stock-missing-basis` per counter posting.
@@ -387,7 +387,7 @@ fn sample_journal_reports_its_three_deliberate_stock_records() {
     // the 2025-08-20 GLD gift with no cost and no price directive, and the
     // 2026-06-22 TSLA sell of a position that was never entered. The positions
     // are 0-based, so the SPA resolves them to `tindex` 160 and 273. (They
-    // moved by 3 when WP-14 added the two 2024-07-01 opening positions and the
+    // moved by 3 when other holdings added the two 2024-07-01 opening positions and the
     // 2025-06-30 vehicle depreciation, and again when the subscriptions landed
     // ahead of each: 57 charges before the GLD gift, 90 before the TSLA sale.)
     //

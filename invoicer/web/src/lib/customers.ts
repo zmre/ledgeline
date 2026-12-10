@@ -1,4 +1,4 @@
-// Customers (invoicer PLAN 4b): the shapes `/api/customers` answers, the
+// Customers: the shapes `/api/customers` answers, the
 // pure helpers the pages read them through, and the four calls. The server
 // does every write by key (`invoicer_core::customer_edit`): the SPA sends
 // only the fields the user changed, so a key it never touched is never
@@ -29,8 +29,8 @@ export interface Portal {
 }
 
 /**
- * One open PO as the form edits it (`invoicer_core::customer_edit::PoFields`,
- * PLAN 5b S5): the keys the core reads. `was` is the reference it had when
+ * One open PO as the form edits it (`invoicer_core::customer_edit::PoFields`):
+ * the keys the core reads. `was` is the reference it had when
  * read (null for a new one), so the note's entry keeps keys the form doesn't
  * know. A PO left out of the list is closed: it comes off the note.
  */
@@ -49,7 +49,7 @@ export interface PoForm {
     was: string | null;
 }
 
-/** An open PO and what has been invoiced against it (`customers show`'s `po_usage`, S6). */
+/** An open PO and what has been invoiced against it (`customers show`'s `po_usage`). */
 export interface PoUsage {
     reference: string;
     amount: string | null;
@@ -115,7 +115,7 @@ export interface CustomerSaved {
     hash: string;
     written: boolean;
     changed: string[];
-    /** Open POs this save closed, each noted under "Closed POs" in the note's body (PLAN 5b, S5). */
+    /** Open POs this save closed, each noted under "Closed POs" in the note's body. */
     noted?: string[];
 }
 

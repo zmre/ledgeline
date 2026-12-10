@@ -1,5 +1,5 @@
 //! An `= QUERY` auto-posting rule as a FORM: the shape the rule editor edits,
-//! and its exact mapping to and from the text hledger reads (plan 30, Phase 4).
+//! and its exact mapping to and from the text hledger reads.
 //!
 //! # The form
 //!
@@ -9,7 +9,7 @@
 //! amount. [`render`] writes it as text; [`form_from_rule`] reads a parsed rule
 //! back, or says `None` when the rule says something the form cannot — the
 //! editor then shows the raw text, locked (the "still parsed, still carried,
-//! locked" contract plan 21 set for period expressions).
+//! locked" contract for period expressions).
 //!
 //! # Form ↔ text
 //!
@@ -25,7 +25,7 @@
 //!   `revenue:sales` matches that too) — then, when the form is
 //!   [`forecast_only`](AutoRuleForm::forecast_only), `tag:_generated-transaction`,
 //!   which limits the rule to forecast transactions in stock hledger exactly
-//!   as Ledgeline applies a scenario's rules (Decision 6), then any extra terms
+//!   as Ledgeline applies a scenario's rules, then any extra terms
 //!   as typed. An account with a space is quoted.
 //! - **A percentage** is a `*N` multiplier: `3.5` is `*0.035`, signed by
 //!   [`sign inference`](#sign-inference).
@@ -34,7 +34,7 @@
 //!   amountless posting: `*-(sum of the multipliers)`, or the negated sum of
 //!   the fixed amounts. hledger infers an amountless auto posting per
 //!   TRANSACTION, so a rule with one that fires twice in one transaction makes
-//!   hledger refuse the file (plan 30 amendment 8); the explicit multiplier
+//!   hledger refuse the file; the explicit multiplier
 //!   always loads and means the same. A counter therefore needs legs of one
 //!   kind: all percentages, or fixed amounts in one commodity.
 //!
@@ -93,8 +93,8 @@ use crate::parse::JournalStyles;
 use crate::query::Query;
 use crate::reports::account_types::{AccountType, AccountTypes};
 
-/// The query term that limits a rule to forecast transactions in stock hledger
-/// (plan 30 semantics 5). A [`forecast_only`](AutoRuleForm::forecast_only)
+/// The query term that limits a rule to forecast transactions in stock hledger.
+/// A [`forecast_only`](AutoRuleForm::forecast_only)
 /// form's query carries it.
 pub const FORECAST_ONLY_TERM: &str = "tag:_generated-transaction";
 
@@ -161,7 +161,7 @@ pub enum FormAmount {
     /// A percentage of the matched amount: `3.5` is 3.5%.
     Percent(Dec),
     /// A fixed amount per match. An empty commodity is a bare number, which
-    /// hledger 1.52 leaves commodity-less (plan 30 amendment 9).
+    /// hledger 1.52 leaves commodity-less.
     Fixed {
         /// The commodity symbol, `$` or `USD`, or empty.
         commodity: String,
@@ -717,7 +717,7 @@ fn unescape(pattern: &str) -> Option<String> {
 }
 
 // ===========================================================================
-// Unknown accounts (Decision 11)
+// Unknown accounts
 // ===========================================================================
 
 /// One warning per (rule, account) where `rule` posts to an account `known`

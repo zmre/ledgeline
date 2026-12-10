@@ -1,5 +1,5 @@
-// The Settings page's "These books" form, as pure functions (SETTINGS-PLAN
-// §3, §4): the sections in screen order, the form as read and as edited, what
+// The Settings page's "These books" form, as pure functions:
+// the sections in screen order, the form as read and as edited, what
 // Save sends (only what changed; "Use the default" removes a setting), the
 // new invoice file name as Date / Customer / Number chips, and the number
 // fields' parsing.

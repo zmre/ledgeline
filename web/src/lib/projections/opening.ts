@@ -1,8 +1,8 @@
 // What the Projections tab opens on the first mount after a page load, and
-// whether the open file can be starred as the default (plan 33). Pure: the
+// whether the open file can be starred as the default. Pure: the
 // page drives the stores; this only decides.
 //
-// # The default is the FIRST marked file in listing order (D6)
+// # The default is the FIRST marked file in listing order
 //
 // The engine lists `projection-*` files first and by id, and reads the
 // `; default-scenario: true` marker from those files only, so "first marked in
@@ -28,7 +28,7 @@ export function effectiveDefault(files: readonly ProjectionFile[]): ProjectionFi
 }
 
 /**
- * The files to try on the first mount after a page load, in order (D2, D9).
+ * The files to try on the first mount after a page load, in order.
  *
  * The default always comes first. The last-opened file follows it as the
  * fallback when the default cannot be opened, and is the whole of the list
@@ -44,7 +44,7 @@ export function openingSteps(defaultId: string | null, lastId: string | null, av
 }
 
 /**
- * The listing's warning about several marked files, or null (D6).
+ * The listing's warning about several marked files, or null.
  *
  * The engine appends that warning LAST, after the scan's own (see `index` in
  * `projections_api.rs`), and only when two or more files are marked — which is
@@ -55,11 +55,11 @@ export function defaultConflict(index: ProjectionIndex): string | null {
     return marked >= 2 ? (index.warnings.at(-1) ?? null) : null;
 }
 
-/** The one sentence for "this file can't carry the marker because it isn't a scenario file" (D5). */
+/** The one sentence for "this file can't carry the marker because it isn't a scenario file". */
 export const NOT_A_SCENARIO_FILE = "Only a scenario file Ledgeline saved (projection-….journal) can be the default. Use Save as to make one.";
 
 /**
- * Whether a file can be the default (D5): one of Ledgeline's own scenario
+ * Whether a file can be the default: one of Ledgeline's own scenario
  * files, and one the tab may write.
  */
 export function canBeDefault(file: ProjectionFile): boolean {
@@ -67,8 +67,8 @@ export function canBeDefault(file: ProjectionFile): boolean {
 }
 
 /**
- * Why the open scenario cannot be starred, or null when it can (D18, D5,
- * D20). The sentence is the star's tooltip.
+ * Why the open scenario cannot be starred, or null when it can.
+ * The sentence is the star's tooltip.
  *
  * `file` is the open file's listing entry, or null when nothing was loaded
  * from a file (a seed) — or the listing does not have it yet.

@@ -1,6 +1,6 @@
-// The assistant's two shortcuts (plan 49 A8): `mod+j` shows or hides the chat
+// The assistant's two shortcuts: `mod+j` shows or hides the chat
 // panel, `g a` opens the full view. Both are `enabled` only while the engine
-// says the assistant is on (A1), so when it is off they neither fire nor
+// says the assistant is on, so when it is off they neither fire nor
 // appear on the `?` sheet, and `g` does not arm on their behalf.
 //
 // Pure (no `$app`, no stores): the root layout passes the effects in, and the

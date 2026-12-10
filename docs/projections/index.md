@@ -32,9 +32,6 @@ This section has five pages:
 - [Asset rows](asset-rows.md): balances that compound, contributions, and `opening:` overrides;
 - [Comparing with actuals](compare.md): re-running the scenario from the first actual period and setting it beside what happened.
 
-Design notes and the reasoning behind each decision live in
-[`plans/22-projections.md`](https://github.com/zmre/ledgeline/blob/main/plans/22-projections.md).
-
 ## The scenario list
 
 The list is the scenario file, top to bottom, in the file's order. Each entry is

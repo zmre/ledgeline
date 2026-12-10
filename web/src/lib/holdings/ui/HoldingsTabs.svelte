@@ -1,4 +1,4 @@
-<!-- Holdings tab strip (plans/14): daisyUI tabs, one per sub-screen. The third of
+<!-- Holdings tab strip: daisyUI tabs, one per sub-screen. The third of
      the family — ReportTabs and ImportTabs are the others — and deliberately the
      same markup, so the e2e convention (click by role, assert `aria-selected`)
      works here unchanged and the three subnavs stay the same thing to look at

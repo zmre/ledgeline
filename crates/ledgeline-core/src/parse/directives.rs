@@ -242,7 +242,7 @@ pub(super) fn is_data_path(path: &str) -> bool {
 /// transactions. Ledgeline does not: its rules model is a format-preserving
 /// editor, not a converter, and every conversion runs hledger as a subprocess
 /// — which iOS does not have and the parser must never start. So the book
-/// opens without those transactions, and says so. (Plan 55 WP2 decision.)
+/// opens without those transactions, and says so.
 pub(super) fn data_include(path: &str) -> Option<String> {
     is_data_path(path).then(|| {
         format!(

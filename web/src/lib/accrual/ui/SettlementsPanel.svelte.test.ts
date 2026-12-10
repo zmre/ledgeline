@@ -1,4 +1,4 @@
-// Invoice ↔ payment matching (plan 45 D-settle) against a fake engine: a
+// Invoice ↔ payment matching against a fake engine: a
 // proposal card's fit, the fee account a short payment needs, Link's body,
 // Link all clear's confirm, and the open lists.
 
@@ -181,7 +181,7 @@ describe("COMPONENT SettlementsPanel", () => {
         expect(percentToBps(" ")).toBeNull();
     });
 
-    // -- Phase 3b: full transaction details ----------------------------------
+    // -- full transaction details ---------------------------------------------
 
     /**
      * Serve `GET /api/transactions/{index}` on top of the accrual engine,

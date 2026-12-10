@@ -417,7 +417,7 @@ async fn hledger_reads_a_memo_per_posting_on_a_multi_line_journal_entry() {
     );
 }
 
-/// Plan 37: the per-line `customer:` tags written from QuickBooks' Name cells
+/// The per-line `customer:` tags written from QuickBooks' Name cells
 /// leave a journal the real hledger accepts, and hledger reads them back as
 /// posting tags on exactly the revenue and deferred-revenue lines.
 #[tokio::test]

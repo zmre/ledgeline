@@ -1,5 +1,5 @@
-//! [`HledgerEngine`]: report blocks run on the hledger binary (plan 57 §3
-//! "Running hledger"), desktop only.
+//! [`HledgerEngine`]: report blocks run on the hledger binary,
+//! desktop only.
 
 use std::ffi::OsString;
 use std::path::PathBuf;

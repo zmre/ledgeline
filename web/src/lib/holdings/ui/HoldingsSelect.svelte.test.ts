@@ -1,4 +1,4 @@
-// The scope bar's Holdings dropdown (plan 47 D6), mounted: its options, its
+// The scope bar's Holdings dropdown, mounted: its options, its
 // checkboxes, and — because the page is meant to be driven from the keyboard —
 // the whole keyboard path, open to tick. Then ScopeBar, against the real scope
 // store, to pin that a tick lands in the scope and shows as a removable chip.

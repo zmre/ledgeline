@@ -1,6 +1,6 @@
-# Accounts editor: mockups (plan 57, phase 6a)
+# Accounts editor: mockups
 
-Design material for the session with Patrick. Nothing here is built. The editor replaces today's `web/src/lib/accounts/ui/AccountsPanel.svelte`. It will live in `packages/ui`, and both Ledgeline and Ledgeline Reporter will use it (plan 57 §6.1).
+Design material for the session with Patrick. Nothing here is built. The editor replaces today's `web/src/lib/accounts/ui/AccountsPanel.svelte`. It will live in `packages/ui`, and both Ledgeline and Ledgeline Reporter will use it.
 
 Open `index.html` in a browser. There's no build step; a small script (`editor.js`) renders every case from `data.js`. The dark bar at the top of each mockup switches between:
 
@@ -68,7 +68,7 @@ Every case works in both layouts, both apps, both themes and both widths.
   - A tag that doesn't apply still shows in Advanced and is kept when you save.
 - **Each section tells you what's in it while collapsed.** For example, "Expense (guessed)", or "issection: opex · clearing".
 - **The directive preview is always visible.** The footer shows the exact `account` line the save will write, with added tags in green and removed or changed tags in red. `y` copies it.
-- **Subtype lives in Basics, not Money.** Plan §6.1 lists "type/subtype" under Money, but it's the same `type:` tag. Cash/Gain/Conversion is a checkbox under the five main types (`C`/`G`/`V` toggle it). See question 4.
+- **Subtype lives in Basics, not Money.** Money could hold "type/subtype", but it's the same `type:` tag. Cash/Gain/Conversion is a checkbox under the five main types (`C`/`G`/`V` toggle it). See question 4.
 
 ## Field inventory: today → new design
 
@@ -126,16 +126,16 @@ At most three cards are shown, ordered by impact: missing from a report, then wr
 | S7 | Asset or liability with mortgage/loan/property/vehicle in the name and no `bsterm:` | `bsterm: noncurrent` | "Long-term items sit below current ones on the balance sheet." |
 | S8 | At least half of its declared siblings share a statement tag (`issection`, `bsgroup`, `bsterm`, `cfsection`, `kpi`) that it lacks | That tag and value | "expenses:hosting, your other declared expense, uses issection: opex. Match it so both land in the same box of the income statement." |
 | S9 | Named transfers/clearing, and its postings net to zero in pairs | `clearing:` | "Find Matches pairs the two halves of your transfers on a clearing account." |
-| T1 | No `track:` tag, but the §6 inference gives a kind (Reporter) | `track: <kind>`: **Save as a tracker** (`T`) | "Writes track: check, so Track shows it with streaks and a calendar. Today it's only a guess from 64 postings that are all 1; one entry of 2 would change the guess to sum." |
+| T1 | No `track:` tag, but the tracker inference gives a kind (Reporter) | `track: <kind>`: **Save as a tracker** (`T`) | "Writes track: check, so Track shows it with streaks and a calendar. Today it's only a guess from 64 postings that are all 1; one entry of 2 would change the guess to sum." |
 | T2 | Tracker with no `unit:`, and every posting uses one commodity | `unit: <commodity>` | "Every entry so far uses mi." |
 | T3 | sum, level or score tracker with no `better:` | Up / Down (two buttons, no default) | "Colours a change green or red in charts and cards." |
 | T4 | A tag on at least 25% of the last 50 entries that `tags:` doesn't list | Add it to `tags:` | "31 of your recent runs carry a shoes: tag. Adding it to tags: puts it beside type and route as a chip in quick log." |
 
-Money rules (S) run in both apps. Tracker rules (T) run in Reporter only. A level `target:` isn't a suggestion; the Target field notes that hledger can't express it as a budget (plan §6).
+Money rules (S) run in both apps. Tracker rules (T) run in Reporter only. A level `target:` isn't a suggestion; the Target field notes that hledger can't express it as a budget.
 
 ## Keymap
 
-The editor's bindings register once in `packages/ui/src/keys` with a label and a group, so the same registration feeds `?` help, the command palette, menus and tooltips (plan §7.1). They reuse Ledgeline's existing conventions: `j`/`k`, `g g`/`G`, `/`, `n`, `t` add a tag, `space` toggles, `y` copy, `z` revert, `Esc`.
+The editor's bindings register once in `packages/ui/src/keys` with a label and a group, so the same registration feeds `?` help, the command palette, menus and tooltips. They reuse Ledgeline's existing conventions: `j`/`k`, `g g`/`G`, `/`, `n`, `t` add a tag, `space` toggles, `y` copy, `z` revert, `Esc`.
 
 | Where | Keys |
 | --- | --- |
@@ -174,9 +174,9 @@ The single-letter keys work only when no text field has focus. `a`, `T`, `E` and
 ## Open questions for Patrick
 
 1. **Decided (Patrick, 2026-12-07): layout B.** ~~Layout A or B?~~ Or both: A as the editor, and B's table as the "Needs a look" review view?
-2. **Where does it live in Ledgeline, and what's its key?** It could stay in Settings → Accounts or become a top-level area. In Ledgeline `g a` is already Go to Assistant, while the plan gives `g a` to accounts in Reporter. Options: keep `g a` per app, or use `g A` for accounts in both.
+2. **Where does it live in Ledgeline, and what's its key?** It could stay in Settings → Accounts or become a top-level area. In Ledgeline `g a` is already Go to Assistant, while Reporter gives `g a` to accounts. Options: keep `g a` per app, or use `g A` for accounts in both.
 3. **Tracking in Ledgeline:** hidden unless relevant (as proposed), always shown, or never shown?
-4. **Subtype:** in Basics with the type (as mocked), or in Money (as the plan says)?
+4. **Subtype:** in Basics with the type (as mocked), or in Money?
 5. **A `closed:` tag** (shown dashed as "proposed")? What should it do: hide the account from pickers, warn about postings after the date, or both? hledger ignores it either way.
 6. **Rename:** today's editor can't rename an account. Should this editor rename (rewriting every posting and the declaration), or is that a separate tool?
 7. **Suggestions that write to a parent** (S4 puts `kpi: receivable` on `assets:receivable`): OK? Before we ship it, check that aging and recognition honour an inherited `kpi:`. The code reads "a declared `kpi: receivable`", and inheritance isn't confirmed.

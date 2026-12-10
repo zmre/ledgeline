@@ -1,10 +1,10 @@
 <script lang="ts">
-    // Problems drawer (WP-08): the drawer-side panel of the layout's daisyUI
+    // Problems drawer: the drawer-side panel of the layout's daisyUI
     // drawer, listing problems grouped by rule. Clicking one closes the drawer,
     // widens the date filter if needed, navigates to the journal, and asks the
     // table (via problems.requestFocus) to scroll to and pulse the row.
     //
-    // Transfer matching's findings (plan 35 D10, Amendment A2) carry a fix
+    // Transfer matching's findings carry a fix
     // beside the jump, on an editable journal: "in transit" offers Find match
     // (Find Matches focused on that transaction, over the journal), and
     // "broken match" offers Unlink (asks first; removes every broken `match:`
@@ -27,12 +27,12 @@
     const RULE_LABELS: Record<string, string> = {
         unbalanced: "Unbalanced",
         assertion: "Balance assertion",
-        // Plan 30: an `=` rule hledger --auto would refuse the journal over
+        // An `=` rule hledger --auto would refuse the journal over
         // (anchored to the transaction it breaks), and one posting to an
         // account nothing else names (anchored to that account, likely a typo).
         "auto-rule": "Automatic posting rule",
         "auto-account": "Unknown account in a rule",
-        // Plan 55: what hledger 2 checks that 1.x did not. An `assert`
+        // What hledger 2 checks that 1.x did not. An `assert`
         // directive that failed (or that Ledgeline can't check), syntax
         // hledger 2 refuses, CSV data included into the journal that
         // Ledgeline doesn't convert, and lot tracking's own errors.
@@ -48,14 +48,14 @@
         "negative-cash": "Negative cash balance",
         "missing-description": "Missing description",
         "future-date": "Future date",
-        // Plan 57 R5: a posting dated after its account's `closed:` date.
+        // A posting dated after its account's `closed:` date.
         "posted-after-closed": "Posting to a closed account",
         // Engine-computed, and the only rule anchored to an ACCOUNT rather than
         // a transaction: an `account` directive whose type:/issection:/bsterm:/
         // holdings:/valuation: value is outside its closed vocabulary. The tag
         // is ignored and the report falls back, so this is a warning.
         "account-tag": "Unknown account tag value",
-        // Plan 37: startup metrics. A declared `kpi:` on an account of the wrong
+        // Startup metrics. A declared `kpi:` on an account of the wrong
         // type (account-anchored); recurring revenue booked as billings and
         // moved to deferred revenue (info, anchored to the first such entry);
         // customer names that differ only by case, punctuation or a legal suffix.
@@ -66,11 +66,11 @@
         "stock-missing-basis": "Stock with no cost basis",
         "stock-negative": "Negative share count",
         "stock-unpriced": "Stock with no price",
-        // Plan 35 D10: transfer matching.
+        // Transfer matching.
         "in-transit": "In transit",
         "broken-match": "Broken match",
         "unusual-clearing": "Unusual clearing posting",
-        // Plan 45: revenue and expense recognition (docs/journal/problems.md).
+        // Revenue and expense recognition (docs/journal/problems.md).
         "recognition-file-included": "Recognition file included",
         "recognition-duplicate": "Duplicate recognition entry",
         "recognition-sum": "Schedule total mismatch",
@@ -79,7 +79,7 @@
         "recognition-rule-account": "Undeclared account in a schedule",
     };
 
-    /** The findings a click can fix, and how (plan 35 A2). */
+    /** The findings a click can fix, and how. */
     const FIXES: Record<string, "find" | "unlink"> = {"in-transit": "find", "broken-match": "unlink"};
     /** The broken-match finding whose Unlink is armed (by transaction), and the last fix that failed. */
     let armedUnlink = $state<number | null>(null);
@@ -213,9 +213,9 @@
                 <span class="text-sm text-muted">{total === 1 ? "1 finding" : `${total} findings`}</span>
             </header>
 
-            <!-- Bank sync (plan 43): its own group, first — a broken connection is the most time-sensitive thing here. -->
+            <!-- Bank sync: its own group, first — a broken connection is the most time-sensitive thing here. -->
             <SyncProblemsGroup />
-            <!-- Plan 55 D10: hledger 1.x on a book with lots. -->
+            <!-- hledger 1.x on a book with lots. -->
             <LotsProblemsGroup />
 
             {#if problems.count === 0 && (syncStore.problems.length > 0 || lotsWarnings > 0)}

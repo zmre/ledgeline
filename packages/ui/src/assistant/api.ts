@@ -1,4 +1,4 @@
-// The assistant routes as one typed interface (plan 49): what the stores call,
+// The assistant routes as one typed interface: what the stores call,
 // decoded. Each app supplies the live implementation over its own client
 // (Ledgeline's is `liveAssistantApi` in web/src/lib/assistant/live.ts); tests
 // hand in their own, so nothing above this line knows which it is talking to.
@@ -54,7 +54,7 @@ export interface AssistantApi {
     changesets(): Promise<WireChangesets>;
     undo(changesetId: string): Promise<WireUndo>;
     close(sessionId: string): Promise<void>;
-    /** Saved reports (§6.3), the open books' first. */
+    /** Saved reports, the open books' first. */
     recipes(): Promise<WireRecipes>;
     /** Keep a result view's recipe under `name`. */
     saveRecipe(sessionId: string, datasetId: string, name: string, view: ViewSpec): Promise<WireRecipe>;

@@ -1,4 +1,4 @@
-; Plan 39 export fixture: the corners of hledger 1.52's print -O csv that the
+; Export fixture: the corners of hledger 1.52's print -O csv that the
 ; posting-row CSV export must reproduce byte for byte (quoting, multi-line
 ; comments, secondary dates, virtual postings, mixed amounts, zeros, costs,
 ; and the dates hledger writes into an auto-generated posting's comment).

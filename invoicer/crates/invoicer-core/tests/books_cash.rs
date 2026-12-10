@@ -1,4 +1,4 @@
-//! The books bridge on the cash fixture (PLAN 2b, I17): sending writes the
+//! The books bridge on the cash fixture: sending writes the
 //! markdown only, and Apply payment re-splits an imported deposit into the
 //! invoice's rows, keeping its bank leg byte for byte. With
 //! `LEDGELINE_HLEDGER_INVOICER_CHECK=1` (inside the dev shell), hledger reads
@@ -254,7 +254,7 @@ fn apply_payment_in_full_in_parts_and_undone() {
     }
 }
 
-/// RC-9: a partial payment can leave the largest row exactly paid while a
+/// A partial payment can leave the largest row exactly paid while a
 /// smaller one still lacks a cent; the last payment's split must leave the
 /// paid row out (Ledgeline refuses a zero row), not send it as zero.
 #[test]
@@ -915,7 +915,7 @@ fn liability_until_final_books_a_covered_final_against_the_liability() {
     }
 }
 
-/// RC-10: the matcher takes the user's settings (shared with Ledgeline),
+/// The matcher takes the user's settings (shared with Ledgeline),
 /// not the built-in defaults. 203 is $1,200 to Wingtip, dated 2026-11-05.
 #[test]
 fn the_matcher_uses_the_lookback_and_lead_it_is_given_not_the_tolerance() {

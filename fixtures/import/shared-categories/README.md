@@ -1,4 +1,4 @@
-# Shared categorization fixtures (plan 43, WP-R)
+# Shared categorization fixtures
 
 Corpus for `crates/ledgeline-core/src/rules/share.rs` and the feed template in
 `rules/generate.rs`, driven by `crates/ledgeline-core/tests/rules_share.rs` and

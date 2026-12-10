@@ -27,21 +27,21 @@ const PIE_DIMENSIONS: &[&str] = &[
 
 /// The keys [`super::pin`] may write into [`super::LEDGER_FILE`]: what a
 /// person would want to tell one ledger from another by. The automatic price
-/// update keys (plan 41) are here because "fetch prices for my real books, but
+/// update keys are here because "fetch prices for my real books, but
 /// not for the sample ledger I demo with" is exactly a per-ledger choice.
 ///
-/// The bank sync keys (plan 43) are here for the same reason: sync the real
+/// The bank sync keys are here for the same reason: sync the real
 /// books automatically, not the demo ledger.
 ///
-/// The invoice matcher's three keys (plan 45 D-settle) are here because
-/// how far back to look and how early a payment may come differ by books
-/// (settings plan D2): Ledgeline Invoicer pins them too, and reads them
+/// The invoice matcher's three keys are here because
+/// how far back to look and how early a payment may come differ by books:
+/// Ledgeline Invoicer pins them too, and reads them
 /// for its Apply payment.
 ///
 /// `autoSortJournal` is here because date order is a house rule of one set of
 /// books (a pre-commit `hledger check ordereddates`), not of every ledger.
 ///
-/// `journalRows` and `journalAmounts` (plan 52) are here because business
+/// `journalRows` and `journalAmounts` are here because business
 /// books want posting lines and debit/credit columns where a household ledger
 /// does not. `journalDetail` is not: it is a reading mode, not a property of
 /// the books.
@@ -76,7 +76,7 @@ pub const SYNC_KEYS: &[&str] = &[
     "syncKeepSourceDays",
 ];
 
-/// The background recognition switch (plan 45), whose change wakes the
+/// The background recognition switch, whose change wakes the
 /// recognizer.
 pub const AUTO_RECOGNIZE_KEYS: &[&str] = &["autoRecognize"];
 
@@ -131,7 +131,7 @@ const SPECS: &[Spec] = &[
     // The two common keys, in the place the wire has always listed them.
     THEME,
     UI_SCALE,
-    // Plan 48 C6: which income accounts' credits are RETURN on the holdings
+    // Which income accounts' credits are RETURN on the holdings
     // they buy (a reinvested dividend, a staking reward) rather than new
     // money in (an RSU vest). Account-name fragments, any case.
     Spec {
@@ -140,14 +140,14 @@ const SPECS: &[Spec] = &[
             default: crate::holdings::DEFAULT_RETURN_INCOME,
         },
     },
-    // Plan 41: the engine's background price updater (`auto_prices`). Off
+    // The engine's background price updater (`auto_prices`). Off
     // until asked for — it makes network requests on the user's behalf.
     flag("autoPrices", false),
     // How many past Monday–Sunday weeks it backfills a missing weekly close
     // for. 0 = the latest close only. A year is plenty; every extra week only
     // makes the one request per symbol a little larger.
     whole("autoPricesWeeks", 0, 52, 6),
-    // Plan 43: bank sync in the background. Off until asked for — it fetches
+    // Bank sync in the background. Off until asked for — it fetches
     // from the bank feed and writes to the journal on the user's behalf.
     flag("autoSync", false),
     // The floor of 3 protects SimpleFIN's ~24-requests-a-day quota.
@@ -164,10 +164,10 @@ const SPECS: &[Spec] = &[
     // Days without a new transaction before a manually imported account's
     // row turns amber on Imports → Accounts.
     whole("manualRemindDays", 1, 3650, 35),
-    // Plan 45: post due recognition entries in the background. Off until
+    // Post due recognition entries in the background. Off until
     // asked for — it writes to the journal on the user's behalf.
     flag("autoRecognize", false),
-    // Plan 45 D8: how the journal shows posted recognition entries.
+    // How the journal shows posted recognition entries.
     Spec {
         key: "recognitionRows",
         kind: Kind::Choice {
@@ -175,7 +175,7 @@ const SPECS: &[Spec] = &[
             default: "group",
         },
     },
-    // Plan 45 D-settle: the invoice ↔ payment matcher, beside the match
+    // The invoice ↔ payment matcher, beside the match
     // settings; shared with Ledgeline Invoicer (see the specs).
     SETTLEMENT_LOOKBACK_DAYS,
     SETTLEMENT_TOLERANCE_BPS,
@@ -185,11 +185,11 @@ const SPECS: &[Spec] = &[
     // date edit wrote, with the same format-preserving sort as Re-sort by date. Off
     // until asked for — it moves transactions in the user's files.
     flag("autoSortJournal", false),
-    // Plan 53: the opt-in update check, shared with Ledgeline Invoicer. Global
+    // The opt-in update check, shared with Ledgeline Invoicer. Global
     // only — never read from ledgeline.toml.
     CHECK_FOR_UPDATES,
     SKIPPED_UPDATE_VERSION,
-    // Plan 52: how the journal lays out a transaction. `compact` is one line
+    // How the journal lays out a transaction. `compact` is one line
     // each; `auto` expands every transaction that is not a simple flow into a
     // header line plus a line per posting.
     Spec {
@@ -202,7 +202,7 @@ const SPECS: &[Spec] = &[
     // The `d` toggle: every transaction shows its postings. Saved so it
     // survives a restart.
     flag("journalDetail", false),
-    // Plan 55 D1: the one-time notice on a book with lots ("Ledgeline reads
+    // The one-time notice on a book with lots ("Ledgeline reads
     // them as hledger 2 does") was dismissed. Once, for every book.
     flag("lotsNoticeSeen", false),
     // Signed amounts, or Debit and Credit columns (which expand every
@@ -214,7 +214,7 @@ const SPECS: &[Spec] = &[
             default: "signed",
         },
     },
-    // Plan 57 R5: the accounts editor's suggestions dismissed with "Not now",
+    // The accounts editor's suggestions dismissed with "Not now",
     // one `RULE ACCOUNT` entry each (`S4 assets:receivable:alder-co`). Per
     // ledger: an account name means nothing beside another journal.
     Spec {

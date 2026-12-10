@@ -4,7 +4,7 @@
 //! spans, pinned as the report's pretty `Debug` text: every `Dec` mantissa and
 //! scale, and every `f64` in its round-trip form, so a change that moves any
 //! figure at all shows up here. It exists so performance work on the dashboard
-//! (plan 38 WP-1 shared the price database and the holdings replays) can prove
+//! (sharing the price database and the holdings replays) can prove
 //! it changed nothing.
 //!
 //! An intended change to the report regenerates the snapshots with

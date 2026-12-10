@@ -1,4 +1,4 @@
-//! Reporter as the assistant's host (plan 57 §8). The assistant itself
+//! Reporter as the assistant's host. The assistant itself
 //! (providers, the agent loop, the shared tools, proposals, `/api/ai/*`) is
 //! the `ledgeline-assistant` crate; this module is what Reporter supplies:
 //!
@@ -18,7 +18,7 @@
 //! changed on disk. With no single main journal the book tools say "no books
 //! are open" and proposals can't be approved.
 //!
-//! **hledger** is reached only through the §3 validator (`run_source`):
+//! **hledger** is reached only through the validator (`run_source`):
 //! Ledgeline's raw `hledger` tool is left out, and so is `ledgeline_report`
 //! (it reads Ledgeline's own routes).
 

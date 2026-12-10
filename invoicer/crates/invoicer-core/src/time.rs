@@ -1,23 +1,23 @@
-//! Time tracking in the Invoicer (plan 46 Phase 2): a thin layer over
+//! Time tracking in the Invoicer: a thin layer over
 //! [`ledgeline_core::time`] that joins the time book to what the Invoicer
 //! knows — customers, the catalog, invoices, timekeeper notes — and adds the
 //! operations the app and the CLI share.
 //!
 //! - [`TimeBooks`]: one books folder's time book (its `[time]` settings and
 //!   paths), read and written with [`TimeBooks::write`], which re-reads and
-//!   re-applies once when a file changed on disk (T-running "Two machines").
+//!   re-applies once when a file changed on disk.
 //! - [`link`]: time accounts ↔ customers (`customer:` ↔ `ledger_customer`),
-//!   the customer note's time keys, and timekeeper notes (T18).
-//! - [`track`]: the slot tracker (T8, T-slots, T-running): state, toggle,
+//!   the customer note's time keys, and timekeeper notes.
+//! - [`track`]: the slot tracker: state, toggle,
 //!   stop, adjust, snap, note.
-//! - [`entries`]: Entries (T-entries): list, add, edit, delete, bulk.
-//! - [`accounts`]: the Accounts page (T-accounts).
-//! - [`report`]: summaries, unbilled and unpaid time (T-dash, B-unbilled).
-//! - [`round`]: billing rounding (B-round).
-//! - [`bill`]: time → an invoice draft, and releasing it (B-invoice).
-//! - [`pay`]: contractor time → an accounts-payable bill (B-ap).
+//! - [`entries`]: Entries: list, add, edit, delete, bulk.
+//! - [`accounts`]: the Accounts page.
+//! - [`report`]: summaries, unbilled and unpaid time.
+//! - [`round`]: billing rounding.
+//! - [`bill`]: time → an invoice draft, and releasing it.
+//! - [`pay`]: contractor time → an accounts-payable bill.
 //!
-//! Plan 26 rules apply: no clock (every `now` and `today` is a parameter),
+//! These rules apply: no clock (every `now` and `today` is a parameter),
 //! no globals, all IO through a [`Vault`].
 
 pub mod accounts;
@@ -46,7 +46,7 @@ use std::sync::Arc;
 use thiserror::Error;
 
 /// The tag a person or organization note carries to be a timekeeper: whose
-/// time a card is, and who is paid for it (T18).
+/// time a card is, and who is paid for it.
 pub const TIMEKEEPER_TAG: &str = "timekeeper";
 
 /// Why a time operation wrote nothing.
@@ -58,7 +58,7 @@ pub enum TimeOpError {
     /// The engine refused.
     #[error(transparent)]
     Time(#[from] TimeError),
-    /// A note hledger would read differently (T-slots "Note"): nothing is
+    /// A note hledger would read differently: nothing is
     /// rewritten silently; the suggestion is offered instead.
     #[error("{message}")]
     Note {
@@ -69,7 +69,7 @@ pub enum TimeOpError {
         /// The note reworded so it can be written.
         suggestion: Option<String>,
     },
-    /// The line is on a sent invoice or a booked bill (T-entries).
+    /// The line is on a sent invoice or a booked bill.
     #[error("{0}")]
     Locked(String),
     /// No such entry, account, customer or person.
@@ -145,11 +145,11 @@ pub fn check_note(note: &str) -> Result<(), TimeOpError> {
     }
 }
 
-/// The tracker's preferences (`ui-prefs.toml [time]`, plan 46 Settings), as
+/// The tracker's preferences (`ui-prefs.toml [time]`), as
 /// the effective preferences carry them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TimePrefs {
-    /// Who is tracking (P-person).
+    /// Who is tracking.
     pub person: Option<String>,
     /// Slots 1–5, `""` for an empty pin.
     pub pinned: Vec<String>,
@@ -237,7 +237,7 @@ pub fn parse_time_of_day(text: &str) -> Option<u32> {
     (parts.next().is_none() && h < 24 && m < 60 && s < 60).then_some(h * 3600 + m * 60 + s)
 }
 
-/// A duration as people type it (T-entries "Add"): `45m`, `2h`, `1h30`,
+/// A duration as people type it: `45m`, `2h`, `1h30`,
 /// `1h 30m`, `1.5` (hours), `0:45`, `90s`. Never negative.
 ///
 /// # Errors
@@ -376,7 +376,7 @@ pub fn find_entries(book: &TimeBook, id: &str) -> Result<Vec<usize>, TimeOpError
 
 /// Which invoice numbers can still be changed: drafts. An entry tagged with
 /// any other known invoice (sent, paid, void, or booked with no file) is
-/// locked, and so is one on a bill (T-entries).
+/// locked, and so is one on a bill.
 #[derive(Debug, Clone, Default)]
 pub struct Locks {
     /// Numbers whose document is a draft.
@@ -641,7 +641,7 @@ impl TimeBooks {
 
     /// Add an `include` to the roll-up for each of `files` it doesn't reach,
     /// and, with a timeclock file among them, the `commodity h` strict mode
-    /// needs when the roll-up lacks it (plan 46 fact 10).
+    /// needs when the roll-up lacks it.
     fn cover(&self, files: &[VaultPath]) -> Result<Vec<String>, TimeOpError> {
         let rollup = &self.paths.rollup;
         if files.is_empty() || TimeFormat::of_path(rollup.as_str()).is_some() {

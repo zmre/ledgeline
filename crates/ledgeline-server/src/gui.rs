@@ -13,7 +13,7 @@
 //!     its worker threads while the (diverging) event loop owns the main thread.
 //!
 //! What is Ledgeline's here, and not the shell's: the journal, File → New (the
-//! plan 39 wizard), File → Export, opening Ledgeline Invoicer from the
+//! wizard), File → Export, opening Ledgeline Invoicer from the
 //! Invoices page, the "Make Ledgeline the Default" command,
 //! which outside pages may open in the system browser, and the event loop that
 //! ties them to the state.
@@ -54,7 +54,7 @@ use tao::{
 
 use crate::{AppError, Cli};
 
-// plan 39 export: File → Export → QIF… / CSV (posting rows)….
+// File → Export → QIF… / CSV (posting rows)….
 #[path = "gui_export.rs"]
 mod export;
 
@@ -93,7 +93,7 @@ static MAKE_DEFAULT: shell::file_assoc::DefaultHandler = shell::file_assoc::Defa
 /// The "Settings…" item's id.
 const SETTINGS_ID: &str = "settings";
 
-/// File → Open in Ledgeline Reporter (plan 57 R4): the open journal in
+/// File → Open in Ledgeline Reporter: the open journal in
 /// Reporter, which opens its folder.
 const OPEN_REPORTER_ID: &str = "open-in-reporter";
 
@@ -111,12 +111,11 @@ const SETTINGS_SCRIPT: &str = "window.dispatchEvent(new CustomEvent('ledgeline:s
 enum UserEvent {
     Menu(MenuEvent),
     JournalPicked(PathBuf),
-    // plan 39 wizard: the server has already bound its editor to this journal
+    // File → New: the server has already bound its editor to this journal
     // (File → New, or the sample); the shell only has to catch up.
     JournalAdopted(PathBuf),
 }
 
-// plan 39 wizard
 /// The shell's side of File → New ([`DesktopHost`]): the folder picker, and
 /// the notice that the server opened a journal on its own.
 ///
@@ -164,12 +163,12 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     // it out of band, from `token_init_script`.
     let (process_token, security_plan) = crate::plan_security(cli)?;
     // Built before the server so the server's File → New routes can reach the
-    // loop through a proxy (plan 39 wizard). Still on the main thread.
+    // loop through a proxy. Still on the main thread.
     let event_loop = shell::build_event_loop::<UserEvent>();
     let host = Arc::new(GuiHost {
         proxy: Mutex::new(event_loop.create_proxy()),
     });
-    // plan 39 wizard: with no journal named and none recent — a first run —
+    // With no journal named and none recent — a first run —
     // the window opens on the New ledger wizard over an empty, read-only
     // state rather than on a sample journal.
     let journal_path = crate::resolve_journal(cli, &app_dirs);
@@ -238,14 +237,14 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
             .map_err(|error| error.to_string())
     });
 
-    // Plan 41: the background price updater, on the same runtime and the same
+    // The background price updater, on the same runtime and the same
     // state, so it follows File → Open. Idle unless `autoPrices` is on.
     let _auto_prices = runtime.spawn(ledgeline::run_auto_prices(state.clone()));
-    // Plan 45: background recognition posting, idle unless `autoRecognize`.
+    // Background recognition posting, idle unless `autoRecognize`.
     let _auto_recognize = runtime.spawn(ledgeline::run_auto_recognize(state.clone()));
-    // Plan 43: background bank sync, idle unless `autoSync` is on.
+    // Background bank sync, idle unless `autoSync` is on.
     let _auto_sync = runtime.spawn(ledgeline::run_auto_sync(state.clone()));
-    // Plan 53: one check for a newer release, only when the user said yes
+    // One check for a newer release, only when the user said yes
     // (`checkForUpdates = "on"`) and this isn't a nix install.
     let _update_check = runtime.spawn(ledgeline::run_update_check(state.clone()));
 
@@ -266,7 +265,7 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
             None
         }
     };
-    // plan 39 wizard: a first run starts on the wizard's page.
+    // A first run starts on the wizard's page.
     let start = match editor_path {
         Some(_) => url.clone(),
         None => wizard_url(&url),
@@ -288,7 +287,6 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     // event loop runs.
 }
 
-// plan 39 wizard
 /// The state a first run serves while the wizard is up: an empty journal with
 /// no file behind it, so nothing can be edited until a ledger is created or
 /// opened.
@@ -298,7 +296,6 @@ fn no_journal_state() -> Result<AppState, AppError> {
     Ok(AppState::from_journal(&empty))
 }
 
-// plan 39 wizard
 /// The New ledger wizard's page under the app's base url.
 fn wizard_url(base: &str) -> String {
     format!("{base}new")
@@ -308,7 +305,7 @@ fn wizard_url(base: &str) -> String {
 struct GuiContext {
     url: String,
     /// The page the window opens on: `url` itself, or the wizard on a first
-    /// run (plan 39 wizard).
+    /// run.
     start: String,
     /// The access token, handed to the WebView by [`token_init_script`].
     token: AccessToken,
@@ -327,7 +324,7 @@ struct GuiContext {
 const DOCS_HOST: &str = "zmre.github.io";
 const DOCS_PATH: &str = "/ledgeline/";
 
-/// SimpleFIN's own sites (plan 43): the Bridge, where a user makes a setup
+/// SimpleFIN's own sites: the Bridge, where a user makes a setup
 /// token, fixes a bank sign-in or revokes access, and the protocol's home page.
 /// Any path on these hosts.
 const SIMPLEFIN_HOSTS: [&str; 4] = [
@@ -339,9 +336,9 @@ const SIMPLEFIN_HOSTS: [&str; 4] = [
 
 /// `candidate`, re-serialized, when it is a page the webview may hand to the
 /// system browser: the published docs site, SimpleFIN's, a page under
-/// Ledgeline's GitHub releases (plan 53 U9: the update dialog's download
+/// Ledgeline's GitHub releases (the update dialog's download
 /// link, [`update_check::release_url_ok`]), or exactly one of
-/// `saved` — the bank download pages saved for the open ledger (plan 43). Both
+/// `saved` — the bank download pages saved for the open ledger. Both
 /// sides of that last test are re-serialized, so a saved `https://bank.example`
 /// matches the `https://bank.example/` a click produces. Everything else stays
 /// blocked: a link the SPA did not mean to show (or one injected into it) must
@@ -507,7 +504,7 @@ fn build_menu() -> (AppMenu, MenuItem) {
         &APP,
         &MenuSpec {
             version: env!("CARGO_PKG_VERSION"),
-            new_label: "&New…", // plan 39 wizard
+            new_label: "&New…",
             open_label: "&Open journal…",
             app_menu_items,
             after_recent,
@@ -616,7 +613,7 @@ fn run_event_loop(
         // page. Canonicalize to match the watcher's path, as at startup.
         //
         // `adopt` is the half that follows a successful rebind. File → New
-        // (plan 39 wizard) runs it on its own: the server has already rebound
+        // (the wizard) runs it on its own: the server has already rebound
         // the editor, and the SPA navigates itself, so there is no page reload.
         let adopt = |editor_path: &Path| {
             watcher.replace(crate::spawn_watcher(editor_path, state.clone()).ok());
@@ -651,7 +648,6 @@ fn run_event_loop(
         // enclosing `FnMut`, and capturing it here as well would not compile.
         let perform_shortcut = |shortcut: Shortcut| -> bool {
             match shortcut {
-                // plan 39 wizard
                 Shortcut::New => {
                     let _ = webview.load_url(&wizard_url(&url));
                 }
@@ -683,7 +679,7 @@ fn run_event_loop(
                 }
             }
             Event::UserEvent(UserEvent::Menu(menu_event)) => {
-                // plan 39 export: runs on its own thread, against the open journal.
+                // File → Export: runs on its own thread, against the open journal.
                 if export::handle(&menu_event.id, &current.borrow()) {
                     return;
                 }
@@ -717,7 +713,6 @@ fn run_event_loop(
             Event::UserEvent(UserEvent::JournalPicked(path)) => {
                 open_journal(&path);
             }
-            // plan 39 wizard
             Event::UserEvent(UserEvent::JournalAdopted(path)) => {
                 adopt(&path);
             }

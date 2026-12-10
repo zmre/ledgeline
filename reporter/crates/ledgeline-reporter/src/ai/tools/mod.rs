@@ -1,18 +1,18 @@
-//! The tools Reporter offers (plan 57 §8): the shared book tools, and its
+//! The tools Reporter offers: the shared book tools, and its
 //! own.
 //!
 //! | Tool | Tier | What it does |
 //! | --- | --- | --- |
 //! | `list_trackers` | read | the trackers: kind, unit, source, entries, goals |
 //! | `list_reports` | read | the folder's reports and their blocks (ids, sources) |
-//! | `run_source` | read | one block source through the §3 validator and the engine |
+//! | `run_source` | read | one block source through the validator and the engine |
 //! | `suggest_account_setup` | read | missing types, declarations and tracker tags, with ready edits |
 //! | `propose_block` | propose | add or change one block of a report |
 //! | `propose_report` | propose | a new report file |
 //! | `propose_entries` | propose | tracker entries, written by Track's own writers |
 //!
 //! Left out of the shared catalog: `hledger` (the only path to hledger is
-//! the validator, §3) and `ledgeline_report` (Ledgeline's own routes).
+//! the validator) and `ledgeline_report` (Ledgeline's own routes).
 //! `propose_changes` and `revise_proposal` are the variants with
 //! `set_account_tag`.
 

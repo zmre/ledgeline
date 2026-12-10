@@ -1,13 +1,13 @@
 <!-- The Stocks tab's value-over-time chart: HoldingsTrend plus the Value /
      Performance switch and the benchmark overlay.
 
-     The switch (plan 47 A1b) is a two-button segmented control in the chart's
+     The switch is a two-button segmented control in the chart's
      heading row, each button tabbable and `aria-pressed`, and `v` flips it. It
      writes `holdingsChartView`, which the page's one URL writer mirrors as
      `?view=perf`. Both views come from the same series, so switching fetches
      nothing.
 
-     Compare is Performance-only (A1d): benchmarks are cumulative returns, so
+     Compare is Performance-only: benchmarks are cumulative returns, so
      they are drawn only beside the portfolio's own return. In Value mode no
      overlay is drawn and nothing is fetched, and pressing Compare switches to
      Performance and opens the picker.

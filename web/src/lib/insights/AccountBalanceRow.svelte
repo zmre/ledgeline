@@ -25,9 +25,9 @@
      beside it and never from its own content — a longer label cannot widen the
      box that decided how long the label may be.
 
-     The row is a button (plan 36): click or Enter filters the journal to the
+     The row is a button: click or Enter filters the journal to the
      account AND pins its running balance, keeping the date range. The pinned
-     account's row is highlighted (amendment A1), so the row you clicked is
+     account's row is highlighted, so the row you clicked is
      visibly the one the line beside the list charts. -->
 <script lang="ts">
     import AccountLabel from "#lib/components/AccountLabel.svelte";

@@ -120,7 +120,7 @@ describe("UNIT urlCodec", () => {
         expect(parsed.to).toBe(dflt.to);
     });
 
-    describe("running-balance pin (plan 36)", () => {
+    describe("running-balance pin", () => {
         it("writes bal alone for the engine's default commodity, so a shared link stays short", () => {
             const params = new URLSearchParams(filterToSearch(filter({pin: {account: "assets:bank:checking", commodity: null}}), dflt));
             expect(params.get("bal")).toBe("assets:bank:checking");
@@ -160,7 +160,7 @@ describe("UNIT urlCodec", () => {
         });
     });
 
-    describe("calendar view (plan 40)", () => {
+    describe("calendar view", () => {
         it("writes cal=1 beside the month's dates, and reads it back", () => {
             const search = filterToSearch(filter({from: "2026-11-01", to: "2026-11-30", calendar: true}), dflt);
             expect(new URLSearchParams(search).get("cal")).toBe("1");

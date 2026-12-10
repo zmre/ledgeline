@@ -1,4 +1,4 @@
-// Ledgeline's section ids in the native bridge contract (plans/42-mobile-app.md):
+// Ledgeline's section ids in the native bridge contract:
 // the `sections[].id` values the SPA reports, spelled out as string literals
 // so web/src/lib/native/contract.test.ts can read them. The shared shell takes
 // the icons through `ShellConfig.sectionSymbol` (`LedgelineShell.config`).

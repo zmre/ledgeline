@@ -1,5 +1,5 @@
-// What the Projections page says while comparing a projection with actuals
-// (plans/34-projection-backtest.md): the "as projected from" date, the
+// What the Projections page says while comparing a projection with actuals:
+// the "as projected from" date, the
 // runway's sentence, and the comparison's warnings. Pure, so each is tested
 // under node.
 //
@@ -51,7 +51,7 @@ export function compareRunwayStatement(compare: Comparison, commodity: string, f
     return {tone: "ok", headline, detail: `${size}${pct} ${way} than projected on ${on}.`};
 }
 
-/** How many active rules are untouched seed averages: the lookahead the backtest cannot see (D7). */
+/** How many active rules are untouched seed averages: the lookahead the backtest cannot see. */
 export function untouchedSeedLines(scenario: Scenario): number {
     const groups = new Set(
         activeScenario(scenario)
@@ -74,7 +74,7 @@ export function comparisonWarnings(compare: Comparison): string[] {
 /**
  * A neutral note, shown in grey beside the comparison rather than in the
  * warnings alert (Patrick, 2026-11-09): how many rows are still the seed's
- * 12-month averages, which include the compared months (D7). It states a
+ * 12-month averages, which include the compared months. It states a
  * fact about how those rows were made; it is not a problem to fix, and the
  * scenario is never re-seeded or adjusted. Null when there are none.
  */

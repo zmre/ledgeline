@@ -1,5 +1,4 @@
-//! The engine's budget summary reproduces the TypeScript it replaced (plan 26
-//! B6).
+//! The engine's budget summary reproduces the TypeScript it replaced.
 //!
 //! `fixtures/budget-summary/budget-summary.json` was CAPTURED from the SPA's
 //! `reports/budgetSummary.ts` plus the bar, label and section logic in

@@ -1,5 +1,5 @@
 //! The QIF fixtures in `fixtures/import/qif/`, read end to end through
-//! `book_import::detect_and_parse` (plan 39 Phase 2). Each fixture is
+//! `book_import::detect_and_parse`. Each fixture is
 //! synthetic; see that directory's README for what each one exercises.
 
 mod common;

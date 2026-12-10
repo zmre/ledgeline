@@ -1,4 +1,4 @@
-//! The statement of cash flows (`plans/27-cash-flow-statement.md`) against
+//! The statement of cash flows against
 //! `fixtures/reports/cf-statement.journal` and hledger 1.52 ground truth.
 //!
 //! Every expected figure was read off the `hledger` binary, never off our own
@@ -276,7 +276,7 @@ fn a_cfgroup_collapses_accounts_from_different_parts_of_the_tree_into_one_line()
 }
 
 // ---------------------------------------------------------------------------
-// Lines as outlines (plan 50 WP3)
+// Lines as outlines
 // ---------------------------------------------------------------------------
 
 /// Two banks with checking and savings each (one bank named by `name:`), a

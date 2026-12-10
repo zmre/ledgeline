@@ -1,4 +1,4 @@
-<!-- The time dashboard's stat tiles (plan 46 T-dash): total hours, billable
+<!-- The time dashboard's stat tiles: total hours, billable
      hours and share, the average per working day (Monday to Friday, to the
      period's end or today), days tracked of working days and, when some
      billable account names a customer, unbilled hours. Each shows its change

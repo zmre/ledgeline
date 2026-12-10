@@ -1,4 +1,4 @@
-// The transfer-matching decoders (plan 35) and the journal row's transfer
+// The transfer-matching decoders and the journal row's transfer
 // fields: every field checked, nothing defaulted to a quiet zero. The live
 // round trip is `matching/matchingLive.integration.test.ts`; the writes are
 // pinned in Rust (crates/ledgeline-server/tests/match_endpoints.rs).
@@ -84,7 +84,7 @@ describe("UNIT match write decoders", () => {
     });
 });
 
-describe("UNIT transfer rows (plan 35 D11)", () => {
+describe("UNIT transfer rows", () => {
     const transferRow = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
         ...wireRow(OUT),
         linked: true,
@@ -125,7 +125,7 @@ describe("UNIT transfer rows (plan 35 D11)", () => {
     });
 });
 
-describe("UNIT decodeMatches: Amendment A", () => {
+describe("UNIT decodeMatches: combinations", () => {
     const BILL_A = txnFixture(6, "Rent bill", "transfers:cc", "2026-12-01");
     const BILL_B = txnFixture(7, "Hosting bill", "transfers:cc", "2026-12-02");
     const combination = (overrides: Record<string, unknown> = {}) =>

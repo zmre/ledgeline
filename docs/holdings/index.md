@@ -33,11 +33,6 @@ This section has eight pages:
 - [Comparing against a benchmark](benchmarks.md): the index-fund lines on the Performance chart;
 - [Crypto](crypto.md): bitcoin, ether, stablecoins and other coins.
 
-Design notes and the reasoning behind each decision live in
-[`plans/10-stock-holdings.md`](https://github.com/zmre/ledgeline/blob/main/plans/10-stock-holdings.md) and
-[`plans/14-other-holdings.md`](https://github.com/zmre/ledgeline/blob/main/plans/14-other-holdings.md), and for the chart
-[`plans/47-holdings-charts.md`](https://github.com/zmre/ledgeline/blob/main/plans/47-holdings-charts.md).
-
 ## Why two tabs and not one list
 
 They are keyed differently, and no single table can be keyed both ways. A

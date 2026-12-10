@@ -1,5 +1,5 @@
 {"_comment": [
- "GOLDEN, captured from the TypeScript implementation before it was deleted (plan 26 B5).",
+ "GOLDEN, captured from the TypeScript implementation before it was deleted.",
  "Source: web/src/lib/journal/rowModel.ts filterTxns+sortTxnsDesc and insights/series.ts commoditiesInUse/maxAccountDepth/visibleNet/bigNumbers/categoriesInUse/styleFor/signConventions, run over each fixture journal's /transactions + /api/journal wire (normalize.ts).",
  "Decs are {m: mantissa string, p: places}. Do not regenerate from Rust: a mismatch is the port drifting."
 ],

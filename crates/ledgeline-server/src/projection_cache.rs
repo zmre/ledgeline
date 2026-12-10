@@ -1,4 +1,4 @@
-//! The projection run's real side, cached per snapshot (plan 29).
+//! The projection run's real side, cached per snapshot.
 //!
 //! Every edit in the Projections what-if table re-runs the projection, and
 //! everything the run reads from the REAL journal is the same from one edit to
@@ -169,7 +169,7 @@ account equity:opening   ; type: E
         assert!(Arc::ptr_eq(&first, &again));
     }
 
-    /// Plan 34: a comparison holds the backtest side under its own key, so it
+    /// Compare vs actuals: a comparison holds the backtest side under its own key, so it
     /// adds exactly one side, and every later edit hits both.
     #[test]
     fn a_comparison_adds_one_side_and_an_edit_hits_both() {

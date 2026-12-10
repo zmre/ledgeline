@@ -11,7 +11,7 @@ const scope = (overrides: Partial<HoldingsScope> = {}): HoldingsScope => ({
     ...overrides,
 });
 
-describe("UNIT holdings selection — click-to-filter (plan 47 D7)", () => {
+describe("UNIT holdings selection — click-to-filter", () => {
     it("a click selects exactly what it names", () => {
         expect([...toggledSelection(new Set(), ["VTI"])]).toEqual(["VTI"]);
         expect([...toggledSelection(new Set(["AAPL"]), ["VTI"])]).toEqual(["VTI"]);

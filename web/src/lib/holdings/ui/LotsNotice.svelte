@@ -1,4 +1,4 @@
-<!-- The one-time lots notice (plan 55 D1): on the first book that uses lots,
+<!-- The one-time lots notice: on the first book that uses lots,
      say once that Ledgeline reads them as hledger 2 does. "Got it" saves
      `lotsNoticeSeen`, for every book. A toast like the layout's other
      notices, its button in tab order. -->

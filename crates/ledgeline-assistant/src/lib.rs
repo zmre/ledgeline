@@ -1,8 +1,8 @@
-//! The assistant (plan 49), shared by Ledgeline's apps (plan 57 R2): a chat
+//! The assistant, shared by Ledgeline's apps: a chat
 //! panel that answers hledger and app questions, reads the books through a small fixed set of tools,
 //! and proposes changes the user approves.
 //!
-//! # Off means absent (A1)
+//! # Off means absent
 //!
 //! With no usable provider profile, `GET /api/ai/status` says so and the SPA
 //! shows nothing about the assistant outside Settings.
@@ -86,9 +86,9 @@ pub struct AiSession {
     memory_global: Mutex<String>,
     /// The last discovery per profile, for status and the tool budget.
     discovered: Mutex<HashMap<ProfileId, Discovery>>,
-    /// Open conversations, in memory only (A4).
+    /// Open conversations, in memory only.
     sessions: session::Sessions,
-    /// Saved-report runs (§6.3): their datasets, apart from chats so a run
+    /// Saved-report runs: their datasets, apart from chats so a run
     /// never pushes a conversation out.
     reports: session::Sessions,
     /// Browser mode's saved reports file text (nothing is written then).

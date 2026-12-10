@@ -1,11 +1,11 @@
-<!-- The app's home: the receivables dashboard (PLAN 5a, R1), from
+<!-- The app's home: the receivables dashboard, from
      `GET /api/dashboard` on the browser's local date, again whenever a file
      changes on disk (live reload). Books without an invoice (and nothing
      owed in the journal) get the shared empty state, with no button of its
-     own: it points at the sidebar's New (R13), as the page has no New
+     own: it points at the sidebar's New, as the page has no New
      invoice button either.
 
-     The paid window is the URL's (`/app/?paid_days=90`, R14): absent, the
+     The paid window is the URL's (`/app/?paid_days=90`): absent, the
      server's `[invoicer] paid-window-days`. Picking another is a history
      step (Back returns to the last one); the setting's own writes no
      query.

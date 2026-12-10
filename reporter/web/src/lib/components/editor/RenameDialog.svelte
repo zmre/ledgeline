@@ -1,4 +1,4 @@
-<!-- Rename or move the report shown (plan 58 B; `report.rename`): a folder
+<!-- Rename or move the report shown (`report.rename`): a folder
      and a file name. Moving rewrites its relative `journal:` paths so they
      still resolve; it is all or nothing, and refused if the report changed
      on disk since. Enter moves it, Escape closes. -->

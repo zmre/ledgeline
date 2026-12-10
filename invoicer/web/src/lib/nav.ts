@@ -1,4 +1,4 @@
-// The sidebar's sections (ARCHITECTURE §6.3, plan 46), built from the current
+// The sidebar's sections (ARCHITECTURE §6.3), built from the current
 // path, the open books and the unbilled count. The root layout resolves the
 // hrefs and renders the result with Sidebar.svelte; this is the part a test
 // can call without SvelteKit's router.
@@ -7,7 +7,7 @@
 //   Library ▸ Catalog, Snippets, Templates, Time accounts   (collapsible)
 //   Settings                                                 (the foot)
 //
-// Counts (Phase 4 feedback J11, H17) say what they count. Invoices shows
+// Counts say what they count. Invoices shows
 // overdue (red) and open but not yet due, exclusive, when more than none,
 // drafts in the tooltip only; To bill, the customers with unbilled time.
 // Time is one link, current on its Overview, Entries and Track; its
@@ -70,7 +70,7 @@ export interface NavInput {
     path: string;
     hrefs: NavHrefs;
     books: BooksInfo | null;
-    /** Customers with unbilled time (plan 46 B-unbilled); null before time is set up. */
+    /** Customers with unbilled time; null before time is set up. */
     unbilledCustomers: number | null;
 }
 
@@ -98,7 +98,7 @@ export function sectionLinks({path, hrefs, books, unbilledCustomers}: NavInput):
     const toBill: SidebarCount[] =
         unbilledCustomers === null || unbilledCustomers === 0 ? [] : total(unbilledCustomers, "customer with unbilled time", "customers with unbilled time");
     return [
-        // The dashboard is home (PLAN 5a, R1): current only on the root itself.
+        // The dashboard is home: current only on the root itself.
         {id: "home", href: hrefs.home, label: "Home", active: path.replace(/\/$/, "") === hrefs.home.replace(/\/$/, "")},
         {
             id: "invoices",

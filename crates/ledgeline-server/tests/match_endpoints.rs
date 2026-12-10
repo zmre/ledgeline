@@ -1,6 +1,6 @@
-//! The transfer-matching routes over HTTP (plan 35 Phase 2): proposals, the
+//! The transfer-matching routes over HTTP: proposals, the
 //! link / reject / unlink / forget / ignore / link-all writes, the batch's
-//! posting-tag ops, and linked pairs collapsing into one journal row (D11).
+//! posting-tag ops, and linked pairs collapsing into one journal row.
 //!
 //! Every test runs over a fresh temp-dir journal written here (never
 //! `fixtures/sample.journal`, whose totals e2e asserts). Write tests assert
@@ -646,7 +646,7 @@ async fn the_batch_sets_adds_and_removes_posting_tags() {
 }
 
 // ---------------------------------------------------------------------------
-// Rows (D11)
+// Rows
 // ---------------------------------------------------------------------------
 
 async fn rows(state: &AppState, query: &str) -> Value {
@@ -725,7 +725,7 @@ async fn a_linked_pair_is_one_row_and_every_count_agrees() {
     assert_eq!(found["total"], 1);
 }
 
-/// Plan 36 meets D11: with an account pinned, a transfer row carries the
+/// Running balances meet collapsed transfers: with an account pinned, a transfer row carries the
 /// running cell of the half it anchors on — the half the pin's filter keeps.
 #[tokio::test]
 async fn a_pinned_transfer_row_carries_its_anchoring_halfs_running_cell() {
@@ -914,8 +914,8 @@ async fn proposals_on_a_read_only_fixture_have_no_fingerprints() {
 }
 
 // ---------------------------------------------------------------------------
-// Amendment A: `older` (A1), one transaction's matcher (A2), group links
-// (A3) and suggested combinations (A4)
+// `older`, one transaction's matcher, group links and suggested
+// combinations
 // ---------------------------------------------------------------------------
 
 /// Transactions, in file order:

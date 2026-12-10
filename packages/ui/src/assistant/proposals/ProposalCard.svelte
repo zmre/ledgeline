@@ -1,11 +1,11 @@
-<!-- A proposal card in the transcript (plan 49 §7.3, A10). The one screen
+<!-- A proposal card in the transcript. The one screen
      that writes to the books for the assistant, so it states plainly what
      would be written and lets the user approve only what the engine says may
      be approved:
 
      - Approve exists only while the proposal is pending AND the engine says
        it is approvable. A failed check means no Approve button at all and no
-       override (A10): the card says so and offers Send back and Discard.
+       override: the card says so and offers Send back and Discard.
      - With several edits, the user may pick a subset; a different subset is
        checked again by the engine before anything is written.
      - "The books changed since this was checked" is shown above the
@@ -39,7 +39,7 @@
     // The engine's latest answer wins; the transcript's state is the fallback while it loads.
     const status = $derived(data?.state ?? item.state);
     const pending = $derived(status.state === "pending");
-    /** A10: approvable only when pending and the engine says so, in both its event and its body. */
+    /** Approvable only when pending and the engine says so, in both its event and its body. */
     const canApprove = $derived(data !== null && pending && item.state.state === "pending" && data.approvable && item.approvable);
     const blocked = $derived(data !== null && pending && !canApprove);
 
@@ -90,7 +90,7 @@
         target?.focus({preventScroll: true});
     }
 
-    /** A host file proposal's own heading (plan 57 phase 8); an ordinary change keeps "Proposed change". */
+    /** A host file proposal's own heading; an ordinary change keeps "Proposed change". */
     const KIND_LABEL: Record<ProposalKind, string> = {block: "Proposed report block", report: "Proposed report", entries: "Proposed tracker entries"};
     const kindLabel = $derived(data?.kind === undefined ? "Proposed change" : KIND_LABEL[data.kind]);
     /** The report an applied block or report proposal wrote, when the host can open it. */

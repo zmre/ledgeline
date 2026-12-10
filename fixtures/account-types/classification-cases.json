@@ -2,7 +2,7 @@
   "_comment": [
     "The shared truth table for account classification, resolved by the engine",
     "(crates/ledgeline-core/src/reports/account_types.rs) and checked by",
-    "crates/ledgeline-core/tests/account_types.rs. Since plan 26 B1 the browser",
+    "crates/ledgeline-core/tests/account_types.rs. Since the move to Rust the browser",
     "no longer resolves declarations: it reads the engine's answer off",
     "/api/journal `accounts`, and infers only names the engine never saw — so",
     "web/src/lib/domain/accountClass.test.ts runs the rows with no declarations.",
@@ -12,7 +12,7 @@
     "ENGLISH NAME INFERENCE, so `income:contractors ; type: expenses` resolved as",
     "revenue in the browser and as expense in the engine makes the Projections",
     "tab negate a cost — and an expense that pays money IN builds cash forever",
-    "(plan 22, amendment 42).",
+    "(a reported bug: the browser's `type:` vocabulary had drifted).",
     "",
     "`type` is the resolved type (null = untyped). `isRevenue`/`isExpense`/",
     "`isAsset`/`isEquity` are the SUBTYPE-FOLDING membership tests, which are",
@@ -57,7 +57,7 @@
       "type": "gain"
     },
     {
-      "_why": "hledger 2's Imbalance and UnrealisedGain subtypes of Equity, resolved as Equity (plan 55 WP2)",
+      "_why": "hledger 2's Imbalance and UnrealisedGain subtypes of Equity, resolved as Equity",
       "value": "M",
       "type": "equity"
     },

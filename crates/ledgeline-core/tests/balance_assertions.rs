@@ -920,7 +920,7 @@ fn no_shipped_fixture_has_a_failing_assertion() {
     collect_journals(&fixtures, &mut journals);
     journals.sort();
 
-    // As served: with hledger 2's lot tracking applied (plan 55 WP5).
+    // As served: with hledger 2's lot tracking applied.
     let parsed: Vec<(&PathBuf, Journal)> = journals
         .iter()
         .map(|path| (path, ledgeline_core::lots::apply_journal(&journal_at(path))))
@@ -964,7 +964,7 @@ fn no_shipped_fixture_has_a_failing_assertion() {
             .count();
         asserting += count;
         // A fixture whose `hledger.conf` says `--auto` is checked the way
-        // hledger checks it: after its `=` rules applied (plan 30).
+        // hledger checks it: after its `=` rules applied.
         let applied;
         let journal = if auto_in_force(path) {
             applied = ledgeline_core::auto::apply_journal(journal);
@@ -1035,7 +1035,7 @@ fn collect_journals(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             // `errors/` are refused journals; `corpus/hledger2/lots/` is checked,
-            // as served, by `tests/lots_corpus.rs` (plan 55 WP5).
+            // as served, by `tests/lots_corpus.rs`.
             if path
                 .file_name()
                 .is_some_and(|name| name == "errors" || name == "lots")
@@ -1062,7 +1062,7 @@ fn auto_in_force(journal: &Path) -> bool {
         })
 }
 
-/// hledger evaluates balance assertions AFTER auto postings (plan 30):
+/// hledger evaluates balance assertions AFTER auto postings:
 /// `= $90` holds only once the rule's `$-10` reached `assets:checking`.
 #[test]
 fn assertions_see_auto_postings_once_the_rules_are_applied() {

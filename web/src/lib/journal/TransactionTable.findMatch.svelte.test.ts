@@ -1,4 +1,4 @@
-// The journal's Amendment A entry points (plan 35): Find Matches' ▾ (the
+// The journal's Find Matches entry points: Find Matches' ▾ (the
 // window and the lookback, presets included, clamped, re-read on change),
 // the older-than-the-lookback count in the button's tooltip, and Find match
 // for one transaction — the row's hover action and `M` — on a row with an
@@ -79,7 +79,7 @@ afterEach(() => {
     settings.matchWindow = 10;
 });
 
-describe("COMPONENT TransactionTable Find Matches ▾ (A1)", () => {
+describe("COMPONENT TransactionTable Find Matches ▾", () => {
     it("holds the window and the lookback, with presets; each change reads again", async () => {
         await show();
         render(TransactionTable);
@@ -125,7 +125,7 @@ describe("COMPONENT TransactionTable Find Matches ▾ (A1)", () => {
     });
 });
 
-describe("COMPONENT TransactionTable Find match for one transaction (A2)", () => {
+describe("COMPONENT TransactionTable Find match for one transaction", () => {
     it("offers the row action only on a row with an unlinked clearing posting", async () => {
         await show();
         render(TransactionTable);

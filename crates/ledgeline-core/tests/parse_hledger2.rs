@@ -1,4 +1,4 @@
-//! What the parser KEEPS from hledger 2.0's new grammar (plan 55 WP2): the
+//! What the parser KEEPS from hledger 2.0's new grammar: the
 //! model-level facts the `print -O json` corpus cannot see — assert rules,
 //! alias tags, the lot notation, `apply` scoping, findings. Every expected value
 //! was checked against `hledger2 -f FILE print -O json` on the same text
@@ -312,8 +312,7 @@ fn strict_syntax_is_read_the_hledger_1_way() {
 #[test]
 fn the_wire_carries_preal_and_the_lot_basis() {
     let journal = parse("2026-01-15 buy\n    b  10 AAPL {2026-01-10, $50.00}\n    c  $-500.00\n");
-    // The `@` is hledger 2's lot tracking's, which the served journal has
-    // (plan 55 WP5).
+    // The `@` is hledger 2's lot tracking's, which the served journal has.
     let journal = ledgeline_core::lots::apply_journal(&journal);
     let value = wire::journal_to_value(&journal).unwrap();
     let posting = &value[0]["tpostings"][0];

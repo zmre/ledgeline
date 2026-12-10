@@ -1,5 +1,5 @@
 //! Entries → journal text: the header, account declarations for accounts not
-//! yet declared, and transactions with their `=` assertions (plan 56 D6).
+//! yet declared, and transactions with their `=` assertions.
 //! Also the sanitizers that keep descriptions, tags and account segments
 //! inside hledger's syntax.
 
@@ -43,8 +43,8 @@ pub fn clean_text(s: &str) -> String {
         .join(" ")
 }
 
-/// A tag value: [`clean_text`], and no commas (they end the value; plan 56
-/// turns them into `-`) or brackets (hledger reads `[…]` in a comment as a
+/// A tag value: [`clean_text`], and no commas (they end the value;
+/// they become `-`) or brackets (hledger reads `[…]` in a comment as a
 /// date).
 pub fn tag_value(s: &str) -> String {
     clean_text(s)
@@ -106,14 +106,14 @@ pub fn header(owner_repo: &str, prefix: &str) -> String {
         "; Activity of github.com/{owner_repo}, written by ledgeline-repo-journal.\n\
          ; Re-run `ledgeline-repo-journal sync --file THIS` to append what's new.\n\
          ; Counters, not money: every posting is an unbalanced virtual posting,\n\
-         ; and the accounts carry no type. See plans/56-repo-journal.md.\n\
+         ; and the accounts carry no type.\n\
          \n{commodities}\n{accounts}"
     )
 }
 
 /// The `= BALANCE` for each posting of each entry, in order: `Some` where the
 /// posting is a stock and its date is on or after the last date already
-/// posted to that account (plan 56 D6). Balances run on from `accounts`.
+/// posted to that account. Balances run on from `accounts`.
 pub fn assertions(
     prefix: &str,
     entries: &[Entry],

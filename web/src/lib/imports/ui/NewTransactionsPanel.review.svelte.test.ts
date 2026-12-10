@@ -1,4 +1,4 @@
-// The New Transactions screen's review wiring (plan 32 Phase 4), end to end
+// The New Transactions screen's review wiring, end to end
 // against a fake engine: a dry run offers Review Unknowns, the overlay opens
 // over the staged transactions, "Remember as a rule" checks the rule live and
 // saves it before the card, the dry run then re-runs with the card's override,
@@ -116,7 +116,7 @@ describe("COMPONENT NewTransactionsPanel — review before writing", () => {
         await importStore.runDryRun();
         await vi.waitFor(() => expect(screen.getByTestId("imports-review-unknowns-count").textContent).toBe("1"));
 
-        // `u`, as D17 has it, once the dry run is on screen.
+        // `u`, once the dry run is on screen.
         await press("u");
         await vi.waitFor(() => expect(screen.getByRole("dialog", {name: "Review Unknowns"})).toBeTruthy());
         expect(review.source).toBe("staged");

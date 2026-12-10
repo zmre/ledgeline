@@ -1,4 +1,4 @@
-// Find Matches' pure decisions (plan 35 Phase 3): what a card shows of each
+// Find Matches' pure decisions: what a card shows of each
 // half, its choices and header, how a pair is remembered across re-reads, and
 // what a write names.
 

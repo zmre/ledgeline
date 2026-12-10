@@ -1,6 +1,6 @@
-<!-- Holdings scope bar (WP-10): account tree (fed only accounts that ever hold
+<!-- Holdings scope bar: account tree (fed only accounts that ever hold
      a stock commodity), include/exclude mode toggle (mode change keeps the
-     selection), the holdings filter (plan 47: which rows the chart and the
+     selection), the holdings filter (which rows the chart and the
      stat tiles show — the tab's report rows, passed in), and the as-of date.
      All state lives in the holdings scope store. -->
 <script lang="ts">

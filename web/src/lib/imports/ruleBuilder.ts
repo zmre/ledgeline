@@ -1,4 +1,4 @@
-// The decisions behind "Remember as a rule" (plan 32 D25): which CSV field a
+// The decisions behind "Remember as a rule": which CSV field a
 // rule built from a review card should match, the pattern it is prefilled
 // with, what it sets, and how its live check's changed rows read.
 //
@@ -10,14 +10,14 @@ import type {Transaction} from "#lib/domain/types.js";
 import type {QueueItem} from "#lib/review/types.js";
 import type {RulePrefill, RuleSpec, RulesCandidate, StagedRecords, StagedTxn} from "./reviewTypes";
 
-/** How long a candidate rule must sit still before its live check runs (D25: debounced). */
+/** How long a candidate rule must sit still before its live check runs (debounced). */
 export const RULE_PREVIEW_DEBOUNCE_MS = 250;
 
 /** The rules-file field a description comes from. */
 const DESCRIPTION_FIELD = "description";
 
 /**
- * The words of `text` the engine's `similarity_key` keeps (D10): the payee
+ * The words of `text` the engine's `similarity_key` keeps: the payee
  * part, NFKC-folded and lowercased, without any token that holds a digit, split
  * on everything that is not a letter or a digit. Mirrors
  * `ledgeline_core::review::similarity_key`.
@@ -50,7 +50,7 @@ function inOrder(tokens: readonly string[], text: string): boolean {
 }
 
 /**
- * The pattern a new rule is prefilled with (D25): the similarity key's
+ * The pattern a new rule is prefilled with: the similarity key's
  * tokens, regex-escaped, joined with `.*`. hledger's matchers are already
  * case-insensitive, so the lowercased key matches the bank's capitals.
  *
@@ -97,7 +97,7 @@ function csvOrdinal(item: QueueItem): number {
 }
 
 /**
- * An import's prefill (D25): scoped to `description` when the dry run lined
+ * An import's prefill: scoped to `description` when the dry run lined
  * the CSV records up and the rules file names it, and patterned on the card's
  * own raw CSV cell for that field (the description's, for a whole-record
  * match).
@@ -111,7 +111,7 @@ export function importPrefill(records: StagedRecords): RulePrefill {
 }
 
 /**
- * A journal card's prefill (D27): there is no CSV record, so the pattern is
+ * A journal card's prefill: there is no CSV record, so the pattern is
  * built from the transaction's own description — usually the bank's text,
  * because an unknown matched no categorising rule. Scoped to the candidate's
  * `matchField` (`description` when its `fields` names one, else the whole
@@ -140,7 +140,7 @@ export interface RuleTarget {
  * writes posting N from `accountN`), and the new description.
  *
  * An import's transaction is hledger's own output, so its postings are in slot
- * order. A journal card's (D27) may have been reordered by hand, so with
+ * order. A journal card's may have been reordered by hand, so with
  * `account1` (the rules file's own) the posting booked to it is slot 1 and the
  * rest follow in order — what the rules file would generate.
  *

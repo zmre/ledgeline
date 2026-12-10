@@ -1,4 +1,4 @@
-//! Journal views for thin clients (plan 26 B3–B5): the computations the SPA
+//! Journal views for thin clients: the computations the SPA
 //! used to run over the whole downloaded journal, moved into the engine so any
 //! UI — the web SPA, a native desktop shell, an iOS app — asks for exactly the
 //! slice it draws.
@@ -13,11 +13,11 @@
 //!   and the display order, formerly `journal/rowModel.ts`.
 //! - [`series`] — the insights summary and charts, formerly
 //!   `insights/series.ts`.
-//! - [`legs`] — each row's posting-line count and whether it stays one line
-//!   (plan 52 D8, D9). New engine logic; its flow test is held to
+//! - [`legs`] — each row's posting-line count and whether it stays one line.
+//!   New engine logic; its flow test is held to
 //!   `rowModel.ts::accountFlow`'s cases.
-//! - [`running`] — a pinned account's running balance and assertion marks
-//!   (plan 36). New engine logic rather than a port, held to an `hledger reg`
+//! - [`running`] — a pinned account's running balance and assertion marks.
+//!   New engine logic rather than a port, held to an `hledger reg`
 //!   golden instead.
 //!
 //! Every module is a PORT, held to goldens captured from the TypeScript before

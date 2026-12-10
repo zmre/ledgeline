@@ -1,4 +1,4 @@
-//! Files a cloud provider lists but has not downloaded (plan 51 V11), over
+//! Files a cloud provider lists but has not downloaded, over
 //! the sample books: which keep the books from opening, which they open
 //! without (and say so), and how they fill in once downloaded.
 //!

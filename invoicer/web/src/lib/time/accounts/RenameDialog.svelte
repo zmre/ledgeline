@@ -1,4 +1,4 @@
-<!-- Rename an account and everything under it (T-accounts *Rename*): every
+<!-- Rename an account and everything under it: every
      matching line in every time file and the accounts file. First a preview
      lists each line it changes, before and after; nothing is written until
      Rename. Billed lines keep their tags. Changing the new name after a

@@ -30,7 +30,7 @@ const MBR_DIR: &str = ".mbr";
 /// The note type report pages have.
 const REPORT_TYPE: &str = "report";
 
-/// The least MBR does with raw HTML in a report (plan 57 §4.2): authors
+/// The least MBR does with raw HTML in a report: authors
 /// can't run script.
 const RAW_HTML_FLOOR: RawHtmlPolicy = RawHtmlPolicy::Sanitize;
 
@@ -52,13 +52,13 @@ pub(crate) struct OpenFolder {
     /// Pre-flighted journals by the journal list asked for; emptied on every
     /// change the watcher reports.
     inputs: Mutex<HashMap<Vec<VaultPath>, Arc<Inputs>>>,
-    /// The folder the last export was saved in (plan 58 D6: PDF and Excel
+    /// The folder the last export was saved in (PDF and Excel
     /// both start there, else in the books folder). Memory only.
     export_dir: Mutex<Option<PathBuf>>,
     /// Report texts handed to the editors, by revision (decisions
     /// 2026-12-09): a save after a snapshot write is rebased, not refused.
     served: super::served::ServedTexts,
-    /// `snapshots: auto`'s throttle (plan 57 §5). Memory only.
+    /// `snapshots: auto`'s throttle. Memory only.
     #[cfg(feature = "server")]
     auto_snapshots: super::auto_snapshots::AutoSnapshots,
 }
@@ -211,7 +211,7 @@ impl OpenFolder {
     }
 
     /// Where an export's save dialog starts: the folder the last export went
-    /// to, while it still exists, else the books folder (plan 58 D6).
+    /// to, while it still exists, else the books folder.
     pub(crate) fn export_dir(&self) -> PathBuf {
         self.export_dir
             .lock()
@@ -252,8 +252,7 @@ impl OpenFolder {
     /// changed report reloads its page through MBR's live reload, a changed
     /// `.mbr/` template or config is reloaded), then tell every listener.
     /// The watcher calls it for each settled burst; the editor's routes call
-    /// it for their own writes, so those never wait on the watcher (plan 58
-    /// D1).
+    /// it for their own writes, so those never wait on the watcher.
     pub(crate) async fn apply_changes(&self, changed: &[PathBuf]) {
         self.forget_inputs();
         let root = self.root();
@@ -416,7 +415,7 @@ pub(crate) fn mbr_config(root: &Path) -> Result<MbrConfig, mbr_core::errors::Mbr
 /// fence claimed (MD2) and folded (MD3, MBR's default), MBR's page shortcuts
 /// off (MD9: Reporter owns the keys), per-note page templates off for
 /// reports (MD8), editing and tasks off, and Reporter's own page template
-/// (`templates`, plan 58 U6: no MBR chrome). The CSP is set per response by
+/// (`templates`: no MBR chrome). The CSP is set per response by
 /// [`super::mbr::fallback`] (it names the origin a request came to).
 pub(crate) fn customize(
     mut config: ServerConfig,
@@ -597,7 +596,7 @@ mod config_tests {
 mod export_dir_tests {
     use super::*;
 
-    // Plan 58 D6: Excel and PDF start where the last export went, else in
+    // Excel and PDF start where the last export went, else in
     // the books folder (never Downloads).
     #[tokio::test(flavor = "multi_thread")]
     async fn exports_start_in_the_last_export_folder_else_the_books() {

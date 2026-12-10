@@ -689,7 +689,7 @@ mod tests {
         assert_eq!(first, second);
     }
 
-    /// Every spelling `parse_bs_term_tag` accepts, pinned one by one. The plan
+    /// Every spelling `parse_bs_term_tag` accepts, pinned one by one. The design
     /// locks the vocabulary to `current | noncurrent` — the two the
     /// `account-tag` diagnostic names — and the synonyms are accepted on top of
     /// it, so an "align the parser with the diagnostic" cleanup that
@@ -724,7 +724,7 @@ mod tests {
         }
     }
 
-    /// plans/12, decision 3: once the split is on, an untagged account on the
+    /// Once the split is on, an untagged account on the
     /// BUILT-IN Investments group defaults to NON-current, and untagged
     /// accounts on every other group default to Current. Flipping (or
     /// deleting) the `INVESTMENTS_GROUP` branch in `resolve_bs_term` fails the

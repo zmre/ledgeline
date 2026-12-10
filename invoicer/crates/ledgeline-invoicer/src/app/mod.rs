@@ -1,7 +1,7 @@
 //! The app (the `server` feature): one local HTTP server, either headless
 //! (`--server`) or in-process behind the desktop window (`gui`), booted
-//! through `ledgeline-shell` exactly as Ledgeline boots (invoicer PLAN 3a,
-//! ARCHITECTURE §6.1).
+//! through `ledgeline-shell` exactly as Ledgeline boots
+//! (ARCHITECTURE §6.1).
 //!
 //! The one server's routes:
 //!
@@ -150,7 +150,7 @@ pub(crate) fn run(args: &AppArgs) -> Result<(), String> {
 #[derive(Clone)]
 pub(crate) struct AppState {
     inner: Arc<Shared>,
-    /// Plan 53's update check: this launch's result, in memory only. Never
+    /// The update check: this launch's result, in memory only. Never
     /// checks unless the desktop boot or `--server` installed a real one
     /// ([`AppState::with_update_checker`]).
     update: Arc<UpdateChecker>,
@@ -205,7 +205,7 @@ impl AppState {
         }
     }
 
-    /// Check for newer releases with `checker` (plan 53): the desktop app and
+    /// Check for newer releases with `checker`: the desktop app and
     /// `--server` pass [`UpdateChecker::for_this_install`]; tests a fake.
     #[cfg(any(feature = "server", test))]
     #[must_use]

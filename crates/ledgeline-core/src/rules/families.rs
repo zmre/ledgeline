@@ -1,4 +1,4 @@
-//! Rules-file **families** (plan 32 D27): one rules file per year, all for the
+//! Rules-file **families**: one rules file per year, all for the
 //! same account, read as one family, and which of them a given date belongs to.
 //!
 //! A common layout keeps one rules file per year — `citi-2025.csv.rules`,
@@ -354,7 +354,7 @@ pub fn order_family(members: &[Member<'_>], date: Option<&str>) -> Vec<(usize, P
 }
 
 /// Whether [`order_family`]'s pick (the first of `order`) was decided by a
-/// D27 rule — stamp, `.latest` date or mtime — rather than by the id alone.
+/// rule — stamp, `.latest` date or mtime — rather than by the id alone.
 /// `false` when another member is indistinguishable from it, which is a
 /// choice the user has to make (Patrick, 2026-10-31: "if after our rules there
 /// are still multiple possible rules files, let the user decide").

@@ -1,5 +1,5 @@
 <script lang="ts">
-    // "Track lots" (plan 55 §5.1, WP6): turn on hledger 2's lot tracking for a
+    // "Track lots": turn on hledger 2's lot tracking for a
     // commodity, choose its reduction method, or stop. It writes one thing,
     // the `lots:` tag on the commodity's `commodity` directive (adding the
     // directive when the journal has none); that tag is the whole setting.

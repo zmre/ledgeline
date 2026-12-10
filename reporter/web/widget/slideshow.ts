@@ -1,4 +1,4 @@
-// Slides that advance on their own (plan 58 U8 follow-up): Reporter's
+// Slides that advance on their own: Reporter's
 // widget, not MBR, plays the deck. A small play/pause button sits in the
 // corner of the slides, and the `a` key (the app's `slides-play` action,
 // listed in `?`) does the same. Frontmatter `slide-advance: N` sets the

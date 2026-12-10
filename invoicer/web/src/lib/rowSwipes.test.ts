@@ -1,4 +1,4 @@
-// The swipe map per list row (plan 51 phase 4): what a finger offers for each
+// The swipe map per list row: what a finger offers for each
 // invoice status and each customer, as pure data.
 import {describe, expect, it, vi} from "vitest";
 import {customerSwipe, EDITOR_STEPS, invoiceSwipe, requestedStep, swipeActions, VIEW_STEPS, type RowSwipe} from "./rowSwipes";

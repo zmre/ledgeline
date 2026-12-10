@@ -1,4 +1,4 @@
-// The rule FORM's client half (plan 30 Phase 4): copying, completeness, the
+// The rule FORM's client half: copying, completeness, the
 // wire shape and the one-line preview. Rendering and signing are the
 // engine's, pinned in `auto_form.rs`.
 

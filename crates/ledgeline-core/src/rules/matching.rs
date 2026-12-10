@@ -1,5 +1,5 @@
-//! Scoring a `*.rules` file against a dropped statement file (Imports, WP-11
-//! lane D) — deciding which of the user's rules files, if any, actually fits the
+//! Scoring a `*.rules` file against a dropped statement file (Imports)
+//! — deciding which of the user's rules files, if any, actually fits the
 //! data they just handed us.
 //!
 //! # The obvious approach does not work
@@ -17,8 +17,8 @@
 //!
 //! Both are silent. Neither is an error, an exit code, or a line of stderr. So:
 //!
-//! > **Parse success is not a matching signal.** (`plans/11-enhanced-import.md`,
-//! > fact 4 — the whole reason this module exists.)
+//! > **Parse success is not a matching signal.** (The whole reason this
+//! > module exists.)
 //!
 //! What *is* a signal is the **shape of what hledger produced**, which is why
 //! stage 2 reads `hledger print -O json` rather than hledger's exit status.
@@ -454,7 +454,7 @@ pub fn rank(rankings: &mut [Ranking]) {
     });
 }
 
-/// [`rank`], then the family tie-break (plan 32 D27) for a statement whose
+/// [`rank`], then the family tie-break for a statement whose
 /// newest transaction is dated `date`.
 ///
 /// Among TIED candidates (the same shown percentage and the same name
@@ -602,7 +602,7 @@ pub struct PrefilterPass {
 /// ([`Tabular`]):
 ///
 /// 0. **The file cannot read a CSV on its own** ([`reads_csv_alone`]). A
-///    plan-43 categories file holds only `if` blocks and is included by the
+///    bank sync categories file holds only `if` blocks and is included by the
 ///    files that do read CSVs; offering it as a candidate would be offering a
 ///    fragment.
 /// 1. **The `fields` list is wider than the data.** The rules file addresses a
@@ -691,7 +691,7 @@ pub fn prefilter(doc: &RulesDoc, data: &Tabular) -> Option<PrefilterPass> {
 /// this crate keeps opaque, such as quoted names), or an `include` that may
 /// supply one — `paypal.csv.rules` + `paypal-common.rules` is a real layout.
 ///
-/// A categories file (plan 43 §3.2) has neither, which is the point: it is
+/// A categories file has neither, which is the point: it is
 /// never offered as an import candidate, because it cannot read a CSV alone.
 #[must_use]
 pub fn reads_csv_alone(doc: &RulesDoc) -> bool {

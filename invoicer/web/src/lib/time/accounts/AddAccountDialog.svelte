@@ -1,4 +1,4 @@
-<!-- Add an account (T-accounts *Add child*), declared in the accounts file;
+<!-- Add an account, declared in the accounts file;
      under `parent` the name starts as `parent:`. It inherits its parent's
      customer, billable and item until it says otherwise. -->
 <script lang="ts">

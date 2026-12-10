@@ -1,8 +1,8 @@
-// The complete review card (plan 32 Phase 7b, D33–D35): every field the old
+// The complete review card: every field the old
 // TransactionModal could edit, edited on the card, and the exact batch each
 // sends (the parity matrix); the details row collapsed and expanded; its keys
-// (`D`, `!`, `#`); the comment textarea that keeps continuation lines (p7
-// amendment 17); and the elided leg's placeholder (amendment 18). Over an
+// (`D`, `!`, `#`); the comment textarea that keeps continuation lines;
+// and the elided leg's placeholder. Over an
 // import the same edits reach the import's sink.
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
@@ -332,7 +332,7 @@ describe("COMPONENT ReviewOverlay — the complete card (parity with the old edi
     });
 });
 
-describe("COMPONENT ReviewOverlay — the comment keeps its lines (p7 amendment 17)", () => {
+describe("COMPONENT ReviewOverlay — the comment keeps its lines", () => {
     const twoLines = (): Transaction => coffee({comment: "first note, id:7\nsecond note"});
 
     it("is a textarea holding every line of the free text", async () => {
@@ -385,7 +385,7 @@ describe("COMPONENT ReviewOverlay — the comment keeps its lines (p7 amendment 
     });
 });
 
-describe("COMPONENT ReviewOverlay — the details row (D33)", () => {
+describe("COMPONENT ReviewOverlay — the details row", () => {
     const rich = (): Transaction => coffee({status: "cleared", code: "1042", date2: "2026-10-14"});
     const summary = (): HTMLElement => screen.getByTestId("review-details-summary");
     /** The line as read: the separators are drawn apart by the layout's gap, not by spaces. */
@@ -482,7 +482,7 @@ describe("COMPONENT ReviewOverlay — the details row (D33)", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay — details keys (D40)", () => {
+describe("COMPONENT ReviewOverlay — details keys", () => {
     it("D opens the details on the date, # on the code, and ! cycles the status, in card mode only", async () => {
         serve(coffee());
         await mountOverlay();
@@ -521,7 +521,7 @@ describe("COMPONENT ReviewOverlay — details keys (D40)", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay — postings (D33, D35)", () => {
+describe("COMPONENT ReviewOverlay — postings", () => {
     it("shows an elided leg's balancing value as its placeholder, blank, and sends nothing for it", async () => {
         const bodies = serve(coffee());
         await mountOverlay();

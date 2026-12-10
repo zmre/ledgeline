@@ -1,4 +1,4 @@
-//! PDF export and the Send flow over the API (invoicer PLAN 3c), and the
+//! PDF export and the Send flow over the API, and the
 //! CLI's `pdf` in a desktop build.
 //!
 //! | Route                                 | Does                                                        |
@@ -82,7 +82,7 @@ pub(crate) async fn export_invoice(
     let planning = Arc::clone(&books);
     let (plan, pdf) = run_blocking(move || {
         // A starter an invoice names but the books don't have yet would
-        // print MBR's "not found" page (RA-2). The app copies them in on
+        // print MBR's "not found" page. The app copies them in on
         // open; the CLI's `pdf` opens no app, so copy them here too.
         planning.install_starters();
         let plan = {
@@ -740,7 +740,7 @@ mod tests {
         ] {
             assert_eq!(plain_https(refused), None, "{refused}");
         }
-        // Offered as the browser reads it (RA-10): the shell's parser, not
+        // Offered as the browser reads it: the shell's parser, not
         // the text as written.
         assert_eq!(
             plain_https("https://evil.example\\@good.example/").as_deref(),

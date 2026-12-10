@@ -1,4 +1,4 @@
-//! Restatement (plan 45 D4, D-credit): when a schedule's inputs change, what
+//! Restatement: when a schedule's inputs change, what
 //! happens to the rule and to everything already posted from it.
 //!
 //! Posted entries are matched to periods by **ordinal**: the entry filling
@@ -98,7 +98,7 @@ pub struct RuleChange {
     pub after: String,
 }
 
-/// Everything a restatement writes (D4), for a preview and then
+/// Everything a restatement writes, for a preview and then
 /// [`super::ops`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Restatement {
@@ -247,7 +247,7 @@ fn adjustment_postings(
 }
 
 /// The restatement of schedule `old` (as its rules now stand) into `new`,
-/// given what `info` says is posted in `journal` (D4).
+/// given what `info` says is posted in `journal`.
 ///
 /// # Errors
 /// [`RestateError::IdChanged`] when the ids differ; [`RestateError::Schedule`]

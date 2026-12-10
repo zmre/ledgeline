@@ -1,4 +1,4 @@
-<!-- One account's settings (T-accounts): the customer it bills (a picker
+<!-- One account's settings: the customer it bills (a picker
      over the Invoicer's customers, or a new one), whether its time is
      billable, the catalog item it bills as, and whether it is archived
      (hidden from pickers; its history still reports). Each field shows what

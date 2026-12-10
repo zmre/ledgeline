@@ -1,4 +1,4 @@
-// Decoders for the bank sync routes (plan 43): raw JSON in, the typed wire
+// Decoders for the bank sync routes: raw JSON in, the typed wire
 // shapes of `./types` out, or an `ApiShapeError` naming the field that broke.
 //
 // Strict like every decoder in `api/nativeDecode.ts`: the server answers every

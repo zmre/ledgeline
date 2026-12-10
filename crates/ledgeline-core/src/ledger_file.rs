@@ -3,7 +3,7 @@
 //! through a symlink, and written only over the exact revision that was read
 //! (retrying when another writer got there first).
 //!
-//! Shared by the server's settings and bank sync writers and by plan 45's
+//! Shared by the server's settings and bank sync writers and by accrual recognition's
 //! `[books]` table ([`crate::accrual::books_config`]), so a program built on
 //! this crate edits the file exactly as Ledgeline does. Every writer edits
 //! through `toml_edit`, so comments, key order and other tables come back

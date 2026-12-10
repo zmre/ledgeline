@@ -38,7 +38,7 @@ export function trendLabels(points: readonly Pick<HoldingsPoint, "bucket" | "dat
  * catalog position), with `null` gaps where the benchmark has no price.
  *
  * Each is the benchmark's cumulative total return since the first point
- * (`returnPct`, plan 47 A1d), so it sits on the Performance chart's percent
+ * (`returnPct`), so it sits on the Performance chart's percent
  * axis beside the portfolio's own return. Benchmarks are never drawn on the
  * Value chart.
  *
@@ -57,8 +57,8 @@ export function benchmarkOverlays(trend: HoldingsSeries, picked: readonly string
 }
 
 /**
- * The heading-note suffix while the chart's last point is an intraday quote
- * (plan 47 D10): " · live 2:35 PM (delayed)", in the reader's local time. "" when
+ * The heading-note suffix while the chart's last point is an intraday quote:
+ * " · live 2:35 PM (delayed)", in the reader's local time. "" when
  * `liveAt` is null (every price a saved one). `formatTime` is injectable so the
  * wording is testable without pinning a timezone.
  */

@@ -1,4 +1,4 @@
-<!-- The weekly grid (T-entries, as Harvest and Clockify draw it): accounts ×
+<!-- The weekly grid (as Harvest and Clockify draw it): accounts ×
      the seven days from Monday, with each row's, each day's and the week's
      totals. A cell is a field: type a new total (`2h`, `1h30`, `1.5`, `0:45`)
      and Enter or leaving it writes the difference (`planCellEdit`): more time

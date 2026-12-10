@@ -1,4 +1,4 @@
-// The guided builder's step navigation and the books it offers (plan 58 B),
+// The guided builder's step navigation and the books it offers,
 // shared by the Source tab and the drawer (whose commodity warnings open the
 // Commodity step, and whose keys move between steps).
 import {fetchBooks} from "#lib/editor/api.js";

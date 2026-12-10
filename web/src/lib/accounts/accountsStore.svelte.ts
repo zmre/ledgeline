@@ -1,5 +1,5 @@
-// Ledgeline's side of the shared accounts editor (`#ui/accounts`, plan 57
-// R5): the listing resource, and the write routes as the editor's
+// Ledgeline's side of the shared accounts editor (`#ui/accounts`):
+// the listing resource, and the write routes as the editor's
 // `AccountsApi`, over Ledgeline's engine client.
 //
 // Same two shapes `aliasStore.svelte.ts` uses: `createResource` for the

@@ -1,4 +1,4 @@
-// The block editor's client (`/api/editor/*`, plan 57 §7).
+// The block editor's client (`/api/editor/*`).
 import {requestJson} from "../api.js";
 import {
     isBooks,
@@ -82,7 +82,7 @@ export const createReport = (body: {
     title?: string;
     folder?: string;
     path?: string;
-    /** Root-relative journals, written relative to the report (plan 58 B). */
+    /** Root-relative journals, written relative to the report. */
     journals?: string[];
     /** The file name (from the title, editable). */
     name?: string;
@@ -98,7 +98,7 @@ export const fetchPivots = (path: string): Promise<Pivots> => requestJson("GET",
 export const refreshSnapshots = (path: string): Promise<{changed: boolean}> =>
     requestJson("POST", "/api/editor/snapshots", (v): v is {changed: boolean} => typeof v === "object" && v !== null && "changed" in v, {path});
 
-// ---- plan 58 B: authoring ----
+// ---- authoring ----
 
 export const fetchJournals = (path: string | null): Promise<JournalChoices> =>
     requestJson("GET", path === null ? "/api/editor/journals" : `/api/editor/journals?path=${q(path)}`, isJournalChoices);

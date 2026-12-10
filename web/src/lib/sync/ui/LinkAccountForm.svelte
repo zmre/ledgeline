@@ -1,4 +1,4 @@
-<!-- One account in the wizard's link step (plan 43 §4.3 step 3): where it
+<!-- One account in the wizard's link step: where it
      goes (an existing account, a new one with its opening balance, or not at
      all), the balance check and sign question, the start date, the file it
      writes into, its rules file, and — when a manual rules file already

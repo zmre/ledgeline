@@ -1,4 +1,4 @@
-// The block editor and report creation (plan 57 §7, phase 5), by keyboard,
+// The block editor and report creation, by keyboard,
 // on the `editor` fixture copy (port 5183): each spec edits its own report
 // and checks the file on disk. Specs run in order; the copy is fresh per run.
 import {appendFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";

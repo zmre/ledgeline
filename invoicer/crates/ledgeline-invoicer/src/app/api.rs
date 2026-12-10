@@ -2,39 +2,39 @@
 //! the bearer token ([`ledgeline_shell::security::protect`], applied by the
 //! caller), and every body is marked `no-store`.
 //!
-//! Phase 3a serves what the shell needs plus the read-only views the CLI
+//! The API serves what the shell needs plus the read-only views the CLI
 //! already has, in the CLI's `--json` shapes (`invoicer_core::views`):
 //!
 //! | Route                       | Answers                                        |
 //! |-----------------------------|------------------------------------------------|
 //! | `GET /api/version`          | The app, its version, and whether it can check for updates (`updateCheck`). |
-//! | `GET /api/update`, `POST /api/update/check` | The opt-in update check (plan 53): the last result; one check now. |
+//! | `GET /api/update`, `POST /api/update/check` | The opt-in update check: the last result; one check now. |
 //! | `GET /api/books`            | The open books: journal, basis, counts.        |
-//! | `GET /api/dashboard`, `POST /api/ledgeline/open` | The receivables dashboard; the books in Ledgeline ([`super::dashboard`], 5a). |
-//! | `GET /api/invoices`         | `list --json` (`status`, `customer`, `type`, `open`, `overdue`, `from`, `to`, `aged`, `q`, `sort`, `dir`, `today`; PLAN 5b S1). |
+//! | `GET /api/dashboard`, `POST /api/ledgeline/open` | The receivables dashboard; the books in Ledgeline ([`super::dashboard`]). |
+//! | `GET /api/invoices`         | `list --json` (`status`, `customer`, `type`, `open`, `overdue`, `from`, `to`, `aged`, `q`, `sort`, `dir`, `today`). |
 //! | `GET /api/invoices/{num}`   | `show --json` (`today`).                       |
 //! | `DELETE /api/invoices/{num}` | Delete a draft, releasing its time ([`super::editor`]). |
-//! | `GET /api/invoices/{num}/books` | The Books panel: what the journal holds (3b). |
-//! | `POST /api/preview`         | An invoice rendered from unsaved text (3b).    |
-//! | `/api/templates…`           | The templates, and starters not copied in (3b); the template editor (4d): [`super::templates`]. |
-//! | `GET /api/invoices/{num}/pdf` | Sending it: where a PDF goes, kept PDFs, the portal, `sent_hash` (3c). |
-//! | `POST /api/invoices/{num}/pdf` | Export its PDF ([`super::pdf`], 3c).         |
-//! | `POST /api/invoices/{num}/send` | Mark it sent (book it), `sent_via` (3c).    |
-//! | `POST /api/invoices/{num}/portal` | Open its customer's billing portal (3c).  |
+//! | `GET /api/invoices/{num}/books` | The Books panel: what the journal holds. |
+//! | `POST /api/preview`         | An invoice rendered from unsaved text.    |
+//! | `/api/templates…`           | The templates, and starters not copied in; the template editor: [`super::templates`]. |
+//! | `GET /api/invoices/{num}/pdf` | Sending it: where a PDF goes, kept PDFs, the portal, `sent_hash`. |
+//! | `POST /api/invoices/{num}/pdf` | Export its PDF ([`super::pdf`]).         |
+//! | `POST /api/invoices/{num}/send` | Mark it sent (book it), `sent_via`.    |
+//! | `POST /api/invoices/{num}/portal` | Open its customer's billing portal.  |
 //! | `POST /api/invoices/{num}/template` | Use a template: write `template:`, copy a starter in ([`super::edits`]). |
 //! | `POST /api/invoices/{num}/recalc` | Rewrite its amounts; a sent one is re-booked too ([`super::edits`]). |
 //! | `POST /api/invoices/{num}/company` | Update from company: its `invoicer_*` keys from the company note; a sent one is re-booked too ([`super::edits`]). |
-//! | `POST /api/pdf/share`, `/api/pdf/copy` | Share… or Copy file an exported PDF (3c). |
+//! | `POST /api/pdf/share`, `/api/pdf/copy` | Share… or Copy file an exported PDF. |
 //! | `POST /api/pdf/open`        | Open an exported PDF in the default viewer.    |
 //! | `GET /api/events`           | Change events (server-sent events), see [`events`]. |
-//! | `GET`/`POST /api/customers`, `GET`/`PUT /api/customers/{*key}` | Customers: list, create, show, edit ([`super::customers`], 4b). |
-//! | `GET`/`POST /api/catalog`, `PUT /api/catalog/{*path}`; `GET`/`POST /api/snippets`, `PUT`/`DELETE /api/snippets/{*path}` | The catalog and snippets editors ([`super::library`], 4c). |
+//! | `GET`/`POST /api/customers`, `GET`/`PUT /api/customers/{*key}` | Customers: list, create, show, edit ([`super::customers`]). |
+//! | `GET`/`POST /api/catalog`, `PUT /api/catalog/{*path}`; `GET`/`POST /api/snippets`, `PUT`/`DELETE /api/snippets/{*path}` | The catalog and snippets editors ([`super::library`]). |
 //! | `GET /api/files`, `POST /api/files/pick`, `/api/files/open` | Files in the books folder for contracts: list, the open dialog, open one ([`super::files`]). |
 //! | `GET`/`PATCH /api/ui-prefs`, `POST /api/ui-prefs/pin` | The shared theme, scale and payment matching, and keeping one for these books (Ledgeline's shapes). |
 //! | `GET`/`PUT /api/settings`, `POST /api/settings/check` | The Settings page: `[invoicer]`, read and saved ([`super::settings`]). |
 //! | `POST /api/session`         | The cookie MBR's pages need ([`super::mbr`]).  |
-//! | the invoice editor's routes | Form, compute, save, new, void, rebook… (4a): [`super::editor`]. |
-//! | `/api/time/…`               | Time tracking (plan 46): [`super::time`].      |
+//! | the invoice editor's routes | Form, compute, save, new, void, rebook…: [`super::editor`]. |
+//! | `/api/time/…`               | Time tracking: [`super::time`].      |
 //!
 //! Every route answers errors in one envelope ([`ApiError`]):
 //! `{"error": "…", "code": "…"}` with a status, plus any detail the case
@@ -108,20 +108,20 @@ pub(crate) fn routes() -> Router<AppState> {
         .merge(super::files::routes())
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/ui-prefs/pin", post(pin_ui_pref))
-        // Plan 53: the update check shared with Ledgeline. `409` unless the
+        // The update check shared with Ledgeline. `409` unless the
         // install checks and `checkForUpdates` is `on` or it's Check now.
         .route("/api/update", get(update_status))
         .route("/api/update/check", post(update_check))
         .merge(super::settings::routes())
         .route("/api/session", post(session))
-        // The invoice editor (4a): its own table, merged.
+        // The invoice editor: its own table, merged.
         .merge(super::editor::routes())
-        // Time tracking (plan 46).
+        // Time tracking.
         .merge(super::time::routes())
 }
 
-/// An API failure, the one envelope every route under `/api` answers with
-/// (RA-4): `{"error": "…", "code": "…"}` plus any `detail` (`revision`,
+/// An API failure, the one envelope every route under `/api` answers with:
+/// `{"error": "…", "code": "…"}` plus any `detail` (`revision`,
 /// `problems`, `customers`, …) merged in, with its status, `no-store`.
 ///
 /// `code` is the stable name the SPA branches on. A route that names no
@@ -232,8 +232,8 @@ fn cloud_provider(root: &std::path::Path) -> Option<&'static str> {
     })
 }
 
-/// `503` `downloading` while notes of the books are not on the device yet
-/// (plan 51 V11): a document the index doesn't have could hold the number a
+/// `503` `downloading` while notes of the books are not on the device yet:
+/// a document the index doesn't have could hold the number a
 /// new invoice would take, and a Send needs the company's and the
 /// customer's notes. `what` names the action for the message. Their
 /// downloads are already requested; the SPA's notice says so.
@@ -329,7 +329,7 @@ pub(crate) fn to_value(value: impl serde::Serialize) -> Result<Value, ApiError> 
     serde_json::to_value(value).map_err(|e| ApiError::internal(e.to_string()))
 }
 
-/// `?today=` (YYYY-MM-DD), else the local date (as the CLI, PLAN C5).
+/// `?today=` (YYYY-MM-DD), else the local date (as the CLI).
 pub(crate) fn today(given: Option<&str>) -> Result<String, ApiError> {
     match given {
         Some(date) if is_iso_date(date) => Ok(date.to_string()),
@@ -396,14 +396,14 @@ async fn books(State(state): State<AppState>, Query(params): Query<BooksParams>)
             "catalog": catalog_items,
             "snippets": invoicer_core::snippets::snippets(index.site()).len(),
             // What the templates page lists: the books' own, and the
-            // starters not copied in (4d).
+            // starters not copied in.
             "templates": super::templates::count_in(&session),
             "nextNumber": next.number.to_string(),
-            // What it follows, and where that is (H19): `document`, `books`
+            // What it follows, and where that is: `document`, `books`
             // (booked in the journal, no file) or `start`.
             "nextNumberAfter": next.after,
             "nextNumberSource": next.source.as_str(),
-            // Files listed but not downloaded yet (the iOS app, V11): the
+            // Files listed but not downloaded yet (the iOS app): the
             // books open without them, so the SPA says they're coming.
             "downloading": books
                 .downloading()
@@ -416,8 +416,8 @@ async fn books(State(state): State<AppState>, Query(params): Query<BooksParams>)
     .await
 }
 
-/// `GET /api/invoices`' query: the invoice list's URL contract (PLAN 5b,
-/// S1, with R14's `paid_from`/`paid_to`), plus `type`, `open`, `overdue`
+/// `GET /api/invoices`' query: the invoice list's URL contract
+/// (with `paid_from`/`paid_to`), plus `type`, `open`, `overdue`
 /// and `today`. A blank value is no
 /// filter, so the SPA can pass its URL through as it is.
 #[derive(Debug, Default, Deserialize)]
@@ -437,7 +437,7 @@ struct ListParams {
     from: Option<String>,
     /// Dated on or before.
     to: Option<String>,
-    /// Money received on or after (YYYY-MM-DD; PLAN R14).
+    /// Money received on or after (YYYY-MM-DD).
     paid_from: Option<String>,
     /// Money received on or before.
     paid_to: Option<String>,
@@ -525,7 +525,7 @@ async fn invoices(State(state): State<AppState>, Query(params): Query<ListParams
     let mut query = params.query()?;
     with_books(&state, StatusCode::OK, move |books| {
         let session = books.session();
-        // The dashboard links a customer by the books' name (R5).
+        // The dashboard links a customer by the books' name.
         if let Some(name) = &query.filter.customer {
             query.filter.customer = Some(views::customer_filter_name(session.index(), name));
         }
@@ -639,7 +639,7 @@ async fn update_prefs(state: &AppState) -> Result<UpdatePrefs, ApiError> {
     .map_err(|error| ApiError::internal(format!("the request failed: {error}")))
 }
 
-/// `GET /api/update`: the last update check's result (plan 53). Never
+/// `GET /api/update`: the last update check's result. Never
 /// touches the network.
 async fn update_status(State(state): State<AppState>) -> ApiResult {
     let prefs = update_prefs(&state).await?;
@@ -664,7 +664,7 @@ async fn update_check(
     Ok(no_store_json(status))
 }
 
-/// The startup update check (plan 53 U7): one request when
+/// The startup update check: one request when
 /// `checkForUpdates` is `on` and this install checks at all, else nothing.
 /// A failure is only logged.
 #[cfg(any(feature = "server", test))]

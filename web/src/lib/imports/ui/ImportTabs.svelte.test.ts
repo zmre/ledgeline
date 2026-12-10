@@ -1,4 +1,4 @@
-// The Imports strip (plan 43): Accounts joined FIRST, so the digits are
+// The Imports strip: Accounts joined FIRST, so the digits are
 // 1 Accounts, 2 New Transactions, 3 Edit Rules.
 
 import {render, screen} from "@testing-library/svelte";

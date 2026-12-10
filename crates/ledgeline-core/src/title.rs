@@ -21,8 +21,8 @@
 //! # Why the comment is filtered rather than trusted
 //!
 //! Most leading comments are NOT titles. `fixtures/sample.journal` opens with
-//! `; Ledgeline sample journal — hand-authored fixture (WP-09 Phase A).` — an
-//! eight-word sentence describing the file, which as a window title is noise. A
+//! `; Ledgeline sample journal — hand-authored fixture.` — an
+//! six-word sentence describing the file, which as a window title is noise. A
 //! separator rule (`; ==========`) is not a title either, and neither is a
 //! paragraph of licence text. The four acceptance rules in [`reads_as_a_title`]
 //! exist to let the first kind through and hold the rest back, and every one of
@@ -272,7 +272,7 @@ mod tests {
         );
         assert_eq!(
             titled(
-                "; Ledgeline sample journal — hand-authored fixture (WP-09 Phase A).\n",
+                "; Ledgeline sample journal — hand-authored fixture.\n",
                 MAIN
             )
             .as_deref(),

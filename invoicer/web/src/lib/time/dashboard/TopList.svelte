@@ -1,4 +1,4 @@
-<!-- One top-N list (plan 46 T-dash): the ten largest, then the rest as
+<!-- One top-N list: the ten largest, then the rest as
      Other, each with its hours, a thin ranked bar of its share (one hue:
      one series, so slot 1 for every row) and, with comparison on, its
      change against the previous period. Ranked by hours, or for notes by

@@ -1,4 +1,4 @@
-; Plan 48: a crypto portfolio for tests, docs screenshots and manual smoke
+; A crypto portfolio for tests, docs screenshots and manual smoke
 ; checks. Every coin is tagged `type: crypto`, so each is looked up on Yahoo
 ; as its dollar pair (BTC-USD, ETH-USD, …) with no `yahoo:` tag, except the
 ; two tokens Yahoo lists under a numbered ticker. Prices live in prices.journal,

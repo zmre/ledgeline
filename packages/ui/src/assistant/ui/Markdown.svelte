@@ -1,4 +1,4 @@
-<!-- The assistant's answer as Markdown (plan 49 §4.4). Renders the token tree
+<!-- The assistant's answer as Markdown. Renders the token tree
      from `../markdown.ts` with text interpolation only: no `{@html}`, so raw
      HTML in the model's text is shown as text, images are the words
      "[image: alt]" and never load, and a link is its text followed by its full
@@ -13,7 +13,7 @@
         onTable,
     }: {
         source: string;
-        /** Numbers in this answer that no tool result contained (§6.4): marked "not from your books". Never in code. */
+        /** Numbers in this answer that no tool result contained: marked "not from your books". Never in code. */
         unverified?: readonly string[];
         /** Offers "Open in results" under each table, to chart what the model typed. */
         onTable?: (header: string[], rows: string[][]) => void;

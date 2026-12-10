@@ -70,8 +70,8 @@ test-integration port="5055":
 # build.rs mirrored into crates/ledgeline-server/spa/ when it was compiled —
 # the placeholder on a fresh checkout, which makes that spec skip. The config's
 # own `bun run build` (for `bun run preview`) then runs again; it takes seconds.
-# `--features test-fakes` so the engine honours `LEDGELINE_FEED_FAKE=<dir>`
-# (plan 43): bank-sync specs run against fixtures/feeds/fake-bridge/, never a
+# `--features test-fakes` so the engine honours `LEDGELINE_FEED_FAKE=<dir>`:
+# bank-sync specs run against fixtures/feeds/fake-bridge/, never a
 # real bank feed, and a release build can't be pointed at fake data.
 # Run e2e tests (playwright)
 e2e:
@@ -92,7 +92,7 @@ invoicer-e2e:
     cargo build -p ledgeline-invoicer
     cd invoicer/web && bun run test:e2e
 
-# Reporter's suite (reporter/web/e2e, plan 57): servers on 5181 (books),
+# Reporter's suite (reporter/web/e2e): servers on 5181 (books),
 # 5182 (live updates) and 5183 (the assistant, with a scripted model), each
 # over a scratch copy under target/. The specs load the SPA the server
 # embeds, so it is built before the binary, with the test fakes the
@@ -134,7 +134,7 @@ check:
     cd invoicer/web && bun run check
     cd reporter/web && bun run check
 
-# CI's `spa` job runs the same three `bun run lint`s (invoicer/PLAN.md I20);
+# CI's `spa` job runs the same three `bun run lint`s;
 # it is in `pre-push` below too, so a push never finds out from CI.
 # prettier --check + eslint over the SPAs and the shared UI package
 lint:
@@ -162,7 +162,7 @@ spa-hash-check:
 repin-spa-hashes:
     ./scripts/repin-spa-hashes.sh
 
-# Plan 56: append this repo's new commits, issue/PR events, stars and traffic
+# Append this repo's new commits, issue/PR events, stars and traffic
 # to git.journal at the repo root (crates/ledgeline-repo-journal). Run at release time
 # (scripts/release.sh set reminds you) and commit the result with the release.
 # Not part of pre-push: editing a tracked file during a push fails the hook.
@@ -217,7 +217,7 @@ pre-push: version-check spa-hash-check audit engine-check lint check test test-i
 sample-books:
     cargo run -q -p ledgeline-invoicer --example sample_books -- crates/ledgeline-core/src
 
-# MERGE SEAM (samples): Reporter's sample folders (plan 57 §12). Writes the
+# MERGE SEAM (samples): Reporter's sample folders. Writes the
 # generated journals under reporter/crates/reporter-core/samples/ as of
 # reporter_core::samples::REFERENCE_DATE (the reports there are hand-written);
 # a test fails until you run it after changing reporter-core/src/samples/.
@@ -253,7 +253,7 @@ match-golden:
 # rather than syntax we did not damage. See docs/development/imports-internals.md.
 #
 # Core tests run `hledger` off PATH and server tests read LEDGELINE_HLEDGER, so
-# the chosen binary is shimmed in as `hledger` for both (plan 55 WP0).
+# the chosen binary is shimmed in as `hledger` for both.
 # The opt-in hledger-backed checks. `hledger` is 2.0 in the dev shell;
 # `just hledger-checks hledger1` runs them against nixpkgs' 1.52
 hledger-checks bin="hledger":
@@ -362,7 +362,7 @@ build-invoicer:
     cd invoicer/web && bun run build
 
 # The invoicer's headless server (port 5199) over a journal, for the SPA's
-# `vite dev` on 4273 (invoicer PLAN 3a). Run it on a copy of a fixture: the
+# `vite dev` on 4273. Run it on a copy of a fixture: the
 # reconciler writes `paid:` mirrors.
 invoicer-server JOURNAL:
     cargo run -p ledgeline-invoicer -- --server {{JOURNAL}}
@@ -433,9 +433,9 @@ version-set version:
 # `publish = false`, but `cargo package --workspace` packages unpublished
 # members anyway and then rejects their version-less path dependencies.
 # Excluding them beats adding version literals for scripts/release.sh to keep
-# in step. `ledgeline-repo-journal` (plan 56) is a nix-only CLI, not on crates.io.
-# MERGE SEAM (packaging): Reporter's two crates are published from plan 57
-# phase 9 on.
+# in step. `ledgeline-repo-journal` is a nix-only CLI, not on crates.io.
+# MERGE SEAM (packaging): Reporter's two crates are published from its
+# first release on.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
 # ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter.
@@ -462,7 +462,7 @@ engine-build:
 engine-test:
     cargo test --features ledgeline-ffi/mobile
 
-# Plan 49 §10. Not in CI or pre-push: it needs a model, and takes minutes per
+# The assistant eval. Not in CI or pre-push: it needs a model, and takes minutes per
 # task on a local one. Tasks are fixtures/ai-eval/tasks/*.toml, run on scratch
 # copies of invented books through the real /api/ai routes; the result JSON
 # lands in fixtures/ai-eval/results/ (checked in). URL may be `-` for a
@@ -490,7 +490,7 @@ engine-check:
 ios-check app="all":
     ./scripts/ios-check.sh check {{app}}
 
-# iOS app (plan 42; docs/development/ios.md). macOS + Xcode only.
+# iOS app (docs/development/ios.md). macOS + Xcode only.
 # Build the iOS simulator app (SPA + release staticlib + bindings + xcframework)
 ios-build:
     ./apple/ios/build.sh build
@@ -511,7 +511,7 @@ ios-install:
 ios-test:
     ./apple/ios/build.sh test
 
-# Run the local engine server (Phase 2+): `just serve-engine ~/finance/2026.journal`
+# Run the local engine server: `just serve-engine ~/finance/2026.journal`
 serve-engine file="fixtures/sample.journal":
     cargo run -p ledgeline -- {{file}}
 
@@ -527,7 +527,7 @@ perf-corpus *sizes:
 bench filter="":
     cargo bench -p ledgeline-core -- {{filter}}
 
-# Same, plus the 200k corpus CLEANUP.md's Phase 6 table was measured on (~30 min).
+# Same, plus the 200k corpus (~30 min).
 bench-big filter="":
     LEDGELINE_BENCH_SIZES=5000,50000,200000 cargo bench -p ledgeline-core -- {{filter}}
 
@@ -542,10 +542,10 @@ bench-save name="baseline":
 bench-compare name="baseline":
     LEDGELINE_BENCH_SIZES=5000,50000,200000 cargo bench -p ledgeline-core -- --baseline-lenient {{name}}
 
-# The invoicer's benches (table engine, and the document engine on the §5.6
-# corpus of 5,000 invoices), then the gate: any bench more than 20% slower
-# than invoicer/crates/invoicer-core/benches/baseline.json fails. Timings are
-# per machine; see that file's `machine`.
+# The invoicer's benches (table engine, and the document engine on the
+# invoicer/ARCHITECTURE.md §5.6 corpus of 5,000 invoices), then the gate: any
+# bench more than 20% slower than invoicer/crates/invoicer-core/benches/baseline.json
+# fails. Timings are per machine; see that file's `machine`.
 invoicer-bench-gate:
     cargo bench -p ledgeline-invoicer-core
     cargo run -q -p ledgeline-invoicer-core --example bench_gate

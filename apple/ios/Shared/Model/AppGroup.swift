@@ -1,6 +1,6 @@
 import Foundation
 
-/// The App Group both apps belong to (plans/51-invoicer-ios.md, V2): the
+/// The App Group both apps belong to: the
 /// saved-books list and the config folder live in it, so an entry added (or
 /// a theme chosen) in one app shows in the other.
 enum AppGroup {

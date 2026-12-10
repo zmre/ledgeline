@@ -1,8 +1,8 @@
-<!-- Settings › Assistant (plan 49). The one place that mentions the assistant
-     when it is off (A1): says so and how to turn it on (add a profile), or
+<!-- Settings › Assistant. The one place that mentions the assistant
+     when it is off: says so and how to turn it on (add a profile), or
      that this build doesn't include it.
 
-     Profiles live in the global ui-prefs.toml (A2) and keys in the keychain.
+     Profiles live in the global ui-prefs.toml and keys in the keychain.
      A ledger's own `[ai]` choice is hand-edited in its ledgeline.toml, so it is
      shown here, not changed. Every change re-reads the assistant's status,
      which is what shows or hides it everywhere else. -->

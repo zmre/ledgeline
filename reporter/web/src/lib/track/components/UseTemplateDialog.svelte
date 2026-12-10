@@ -1,4 +1,4 @@
-<!-- "Use as template…" (plan 59 F5): one of the tracker detail's recent
+<!-- "Use as template…": one of the tracker detail's recent
      entries becomes a template, `template:NAME` added to its header comment
      and nothing else in the file moved. `↑`/`↓` choose the entry, the name
      field has the keys, `Enter` saves, `Escape` cancels. Entries in time

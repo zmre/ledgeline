@@ -1,4 +1,4 @@
-// The Settings tab strip's digits (plan 33 D22): Projections joined LAST, so
+// The Settings tab strip's digits: Projections joined LAST, so
 // keys 1–4 keep the tabs they always had, and 5 is the new one.
 
 import {render, screen} from "@testing-library/svelte";
@@ -10,7 +10,7 @@ import SettingsTabs from "./SettingsTabs.svelte";
 // The accrual gate, settable per test (read once at render: Books shows or not).
 const gate = vi.hoisted(() => ({enabled: false}));
 vi.mock("#lib/accrual/store.svelte.js", () => ({accrual: gate}));
-// Whether the engine can check for updates (plan 53): General shows or not.
+// Whether the engine can check for updates: General shows or not.
 const updates = vi.hoisted(() => ({available: false}));
 vi.mock("#lib/update/store.svelte.js", () => ({updates}));
 
@@ -45,7 +45,7 @@ describe("COMPONENT SettingsTabs", () => {
         }
     });
 
-    it("8 selects Sync, the last tab (plan 43)", async () => {
+    it("8 selects Sync, the last tab", async () => {
         render(SettingsTabs, {tab: "accounts"});
         await press("8");
         expect(selected()).toBe("Sync");
@@ -73,7 +73,7 @@ describe("COMPONENT SettingsTabs", () => {
         expect(selected()).toBe("Books");
     });
 
-    it("hides General when the engine can't check for updates (plan 53)", () => {
+    it("hides General when the engine can't check for updates", () => {
         render(SettingsTabs, {tab: "accounts"});
         expect(visible()).not.toContain("General");
     });

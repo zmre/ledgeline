@@ -260,7 +260,7 @@ pub fn delete_block(text: &str, id: &str) -> Result<Edited, EditError> {
 
 /// Move block `id` one step: past its neighbour in the same section; or,
 /// at the edge of a section it shares, into the next section; or, alone in
-/// its section, the whole section past the next one (plan 57 §7: moving
+/// its section, the whole section past the next one (moving
 /// blocks moves `---` sections, attributed rules with them).
 ///
 /// # Errors

@@ -1,5 +1,5 @@
-// Wire → domain decoders for the transfer-matching routes (plan 35;
-// `crates/ledgeline-server/src/match_api.rs`).
+// Wire → domain decoders for the transfer-matching routes
+// (`crates/ledgeline-server/src/match_api.rs`).
 //
 // Same discipline as reviewDecode.ts, whose review-transaction decoder every
 // half goes through: every field is checked, a missing or mistyped one throws
@@ -68,7 +68,7 @@ function decodeProposal(raw: unknown, context: string): MatchProposal {
     const alternatives = arr(value.alternatives, `${context}.alternatives`).map((alt, i) => decodeAlternative(alt, `${context}.alternatives[${i}]`));
     const group = arr(value.group, `${context}.group`).map((half, i) => decodeHalf(half, `${context}.group[${i}]`));
     if (group.length > 0) {
-        // A combination (A4): `b` is the group's first, and every posting is in its own transaction.
+        // A combination: `b` is the group's first, and every posting is in its own transaction.
         const txns = new Set([a.txn.index, ...group.map((half) => half.txn.index)]);
         if (group.length < 2 || group[0]?.txn.index !== b.txn.index || group[0]?.posting !== b.posting || txns.size !== group.length + 1) {
             throw new ApiShapeError(`${context}: a combination's group must be 2+ halves in their own transactions, starting with b`);
@@ -143,7 +143,7 @@ function decodeLink(raw: unknown, context: string): MatchLink {
     });
 }
 
-/** `GET /api/matches/for/{index}` → the matcher for one transaction (A2). */
+/** `GET /api/matches/for/{index}` → the matcher for one transaction. */
 export function decodeTransactionMatches(raw: unknown): TransactionMatches {
     const body = obj(raw, "transaction matches");
     const transaction = decodeReviewTxn(body.transaction, "transaction matches transaction");

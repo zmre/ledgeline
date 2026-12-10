@@ -1,5 +1,5 @@
 // The review run AT REST: opening a queue, moving through it, and what is
-// fetched ahead of the user (D12, D14). Saves are `review.save.svelte.test.ts`
+// fetched ahead of the user. Saves are `review.save.svelte.test.ts`
 // — the store is a singleton, so the two are kept in separate files.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";

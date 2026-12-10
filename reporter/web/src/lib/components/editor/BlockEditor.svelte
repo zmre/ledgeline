@@ -1,4 +1,4 @@
-<!-- The Edit drawer (`e`; plan 57 §7): a live preview over two tabs.
+<!-- The Edit drawer (`e`): a live preview over two tabs.
      Source is the structured builder, two-way synced with the raw source;
      Display is the type gallery and each display's options. mod+1/mod+2
      switch tabs, mod+s saves (Revision-checked: only this block and its
@@ -20,7 +20,7 @@
 
     onMount(() => builderNav.reset());
 
-    /** The builder's step `delta` away (plan 58 B), from either tab. */
+    /** The builder's step `delta` away, from either tab. */
     function step(delta: number): void {
         draft.showTab("source");
         if (delta > 0) builderNav.next();

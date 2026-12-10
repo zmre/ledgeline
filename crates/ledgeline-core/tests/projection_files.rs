@@ -1,4 +1,4 @@
-//! Projection scenario FILES (plan 22, Phase 3): what the discovery scan will
+//! Projection scenario FILES: what the discovery scan will
 //! and will not offer, and what the serializer writes.
 //!
 //! The scan's guards — the caps, the symlink refusal, the hidden skip, the
@@ -226,7 +226,7 @@ fn the_listing_reports_the_default_marker_only_where_it_reads_a_header() {
     scratch.write("projection-a.journal", &marked("A"));
     scratch.write("projection-b.journal", &sample("B"));
     // Not a projection file: its header is never read, so it is never the
-    // default however it is marked (plan 33 D5, D19).
+    // default however it is marked.
     scratch.write("budget.journal", &marked("Budget"));
 
     let discovery = discover(&main);
@@ -625,8 +625,8 @@ fn a_save_that_changes_one_amount_changes_only_that_line_s_bytes() {
 
 /// `=` auto-posting rules in a scenario file survive every save byte for
 /// byte, wherever they sit — between `~` blocks, after the last one, and with
-/// the rule just above them edited. Ledgeline does not model them yet (plan 30
-/// Phases 2–4), so a save that dropped them would silently delete the user's
+/// the rule just above them edited. Ledgeline does not model them yet, so a
+/// save that dropped them would silently delete the user's
 /// commission and payroll-tax rules.
 #[test]
 fn a_save_keeps_every_auto_posting_rule_byte_for_byte() {
@@ -892,7 +892,7 @@ fn cross_check_scenario() -> Scenario {
 }
 
 /// The scenario the ASSET cross-check writes: the format
-/// `plans/23-asset-growth.md` verified, built from the model so that what
+/// verified against hledger, built from the model so that what
 /// hledger reads is what this crate's own writer produces.
 fn asset_scenario() -> Scenario {
     let growing = |rate: i128| Growth {
@@ -1054,7 +1054,7 @@ fn hledger_reads_a_scenario_we_wrote() {
 
 #[test]
 fn hledger_ignores_the_default_marker() {
-    // Plan 33 D4: `; default-scenario: true` is a top-level comment, so it is
+    // `; default-scenario: true` is a top-level comment, so it is
     // neither a tag nor data. Proven by hledger itself: the same scenario
     // with and without the line prints, and forecasts, identically.
     let Some(_) = hledger(&["--version"]) else {
@@ -1158,7 +1158,7 @@ fn hledger_reads_the_growth_tag_as_a_tag_and_not_as_arithmetic() {
     );
 }
 
-/// **The asset-row cross-check** (plan 23, Phase 2). Four claims, none of which
+/// **The asset-row cross-check**. Four claims, none of which
 /// a round trip through our own parser can make, because all four are about
 /// what somebody ELSE's reader does with the bytes we wrote.
 ///
@@ -1316,14 +1316,14 @@ fn the_committed_asset_fixture_reads_and_rewrites_unchanged() {
 
     let doc = ProjectionDoc::parse(&text, &name, &declared()).expect("it parses");
     let rewritten = write_scenario(&doc, &scenario, &name).expect("it writes");
-    // The fixture predates plan 28, and its growing asset rows book
+    // The fixture predates counter-accounts, and its growing asset rows book
     // appreciation to `equity:unrealized gains`, which neither the main journal
     // nor the file declares. So the FIRST save declares it in the file
-    // (Decision 4), under the header.
+    // under the header.
     //
     // And it drops the one `line:` tag the fixture carries: `line: savings` is
     // on a row with a single segment, and `line:` is written only for a step
-    // change now (plan 28, follow-ups 2026-10-26). That block is re-rendered
+    // change now. That block is re-rendered
     // without it — in the writer's own alignment — and nothing else changes.
     assert_eq!(
         rewritten,
@@ -1355,8 +1355,8 @@ fn the_committed_asset_fixture_reads_and_rewrites_unchanged() {
     );
 }
 
-/// Plan 28: a scenario with counter-accounts is ordinary BALANCED hledger.
-/// The complaint the plan opens with — `hledger bs --forecast` showed salary in
+/// A scenario with counter-accounts is ordinary BALANCED hledger.
+/// The original complaint — `hledger bs --forecast` showed salary in
 /// the P&L and never in any bank account — is what this pins: forecast over the
 /// written file, checking moves by the net of the rule, and the file's own
 /// gains declaration passes `check`.
@@ -1449,7 +1449,7 @@ fn hledger_forecasts_a_balanced_scenario_into_the_counter_account() {
 }
 
 // ---------------------------------------------------------------------------
-// Plan 28, Phase 6: per-account, per-period parity with hledger
+// Per-account, per-period parity with hledger
 // ---------------------------------------------------------------------------
 //
 // For every scenario under `fixtures/projections-parity/` WITHOUT growth, the
@@ -1536,10 +1536,10 @@ impl Parity {
         Self::build(main, file, cadence, false)
     }
 
-    /// Plan 34: the BACKTEST of `file` at `cadence` — the projection made on
+    /// The BACKTEST of `file` at `cadence` — the projection made on
     /// the first actual day `F`, over the `cadence.lookback` actual periods —
-    /// against `main.journal` with every `P` dated on or after `F` removed (D8:
-    /// hledger cannot leave a price out by date, so "the journal as it stood
+    /// against `main.journal` with every `P` dated on or after `F` removed
+    /// (hledger cannot leave a price out by date, so "the journal as it stood
     /// on F" is that copy). Saved at today's cutoff exactly as
     /// [`Parity::over`] saves, so every counter is explicit.
     fn backtest(file: &'static str, cadence: Cadence) -> Self {
@@ -1685,7 +1685,7 @@ impl Parity {
             &self.scenario,
             command,
             &format!("--forecast={cutoff}..{end}"),
-            // Plan 30: the scenario's `=` rules. Ledgeline applies them to the
+            // The scenario's `=` rules. Ledgeline applies them to the
             // forecast always; hledger only under `--auto`.
             "--auto",
             "-b",
@@ -2069,7 +2069,7 @@ fn is_table(report: &IncomeStatementReport<Columns>, skip: usize) -> Table {
     };
     // hledger's rows ([`Parity::hledger_is_rows`]) are the accounts with
     // postings of their own, each at its SUBTREE figure. The outline's leaf
-    // rows (plan 50) — `Account` rows and `(other)` rows, which carry a parent's
+    // rows — `Account` rows and `(other)` rows, which carry a parent's
     // own postings — partition the members, so each of those accounts' subtree
     // is the sum of the leaves at or under it. Headings are not read: a
     // parent whose subtree is its whole group gets no heading row of its own.
@@ -2096,7 +2096,7 @@ fn is_table(report: &IncomeStatementReport<Columns>, skip: usize) -> Table {
 }
 
 /// `F` for a backtest at `cadence`: the first lookback day of the forward
-/// run at [`PARITY_TODAY`] (plan 34 D1).
+/// run at [`PARITY_TODAY`].
 fn backtest_from(cadence: Cadence) -> String {
     let main = std::fs::read_to_string(parity_dir().join("main.journal")).expect("main reads");
     let journal = parse_journal(&main, "main.journal").expect("main parses");
@@ -2206,7 +2206,7 @@ fn parity_multi_commodity_lines() {
     parity(&["commodities.journal"], &[MONTHLY]);
 }
 
-/// Plan 30: the period forms Ledgeline used to warn about — `every 1st Apr`,
+/// The period forms Ledgeline used to warn about — `every 1st Apr`,
 /// `every 3rd mon`, `every weekday`, `every 2/29`, `monthly in 2027q1`,
 /// `monthly D..D` — fire on hledger's dates.
 #[test]
@@ -2244,7 +2244,7 @@ fn parity_needs_the_documented_expr_to_leave_out_real_data_after_the_cutoff() {
 }
 
 /// WITH growth, hledger and Ledgeline differ by exactly the two accepted
-/// deviations (plan 28 Decisions 2 and 3) and by nothing else:
+/// deviations and by nothing else:
 ///
 /// 1. `growth:` on a flow: hledger books the BASE amount in every period; we
 ///    book the grown one. The difference reaches the counter-account (cash)
@@ -2266,7 +2266,7 @@ fn parity_with_growth_differs_only_by_the_accepted_deviations() {
     assert_growth_deviations(&Parity::new("growth.journal", MONTHLY));
 }
 
-/// Plan 34: the same two deviations, and nothing else, over the backtest
+/// The same two deviations, and nothing else, over the backtest
 /// window (growth anchored at `F`, prices grown from the last `P` before it).
 #[test]
 fn backtest_parity_with_growth_differs_only_by_the_accepted_deviations() {
@@ -2286,7 +2286,7 @@ fn backtest_parity_with_growth_differs_only_by_the_accepted_deviations() {
 /// [`parity_with_growth_differs_only_by_the_accepted_deviations`]'s claims
 /// over `run`'s window.
 fn assert_growth_deviations(run: &Parity) {
-    // Decision 4: the gains account the main journal lacks is declared in the
+    // The gains account the main journal lacks is declared in the
     // scenario, so `check --strict` passes over both files.
     assert!(
         run.text
@@ -2415,7 +2415,7 @@ fn assert_growth_deviations(run: &Parity) {
 }
 
 // ---------------------------------------------------------------------------
-// The Accounts and Journal tabs (plan 28, follow-ups of 2026-10-26)
+// The Accounts and Journal tabs
 // ---------------------------------------------------------------------------
 //
 // The two raw readings beside the statements: `reports::account_periods`
@@ -2879,7 +2879,7 @@ impl Parity {
                     .iter()
                     .map(|posting| {
                         // Every generated posting is regular, a legacy
-                        // `(account)` line too (amendment 26): hledger keeps
+                        // `(account)` line too: hledger keeps
                         // that one virtual, which its JSON says in `ptype`, not
                         // in `paccount`, so account names compare as they are.
                         assert_eq!(posting.ptype, ledgeline_core::model::PostingType::Regular);
@@ -3033,7 +3033,7 @@ fn tabs_parity_multi_commodity_lines() {
     tabs_parity(&["commodities.journal"], &[MONTHLY]);
 }
 
-/// Plan 30: a scenario's `= QUERY` auto-posting rules — the user's own
+/// A scenario's `= QUERY` auto-posting rules — the user's own
 /// commission and payroll-tax rules, verbatim — generate the postings
 /// `hledger --auto --forecast` generates, in every statement.
 #[test]
@@ -3084,7 +3084,7 @@ fn tabs_parity_auto_posting_rules_on_the_forecast() {
     tabs_parity(&["auto.journal"], &[MONTHLY]);
 }
 
-/// Plan 30 Phase 4: rules exactly as the rule editor writes them — anchored
+/// Rules exactly as the rule editor writes them — anchored
 /// subtree queries, forecast-only, and the counter-account as the opposite
 /// multiplier — including two people in one `~` block, where each rule fires
 /// twice in one transaction (hledger would refuse an amountless counter
@@ -3162,7 +3162,7 @@ fn editing_rules_through_forms_rewrites_only_their_blocks() {
     assert_eq!(scenario.auto_rules.len(), 3);
     // Edited the way the Settings forms edit them: by position in
     // `auto_rules`, with no layout — so the save takes the legacy one, which
-    // fills the file's `=` slots in scenario order (plan 31 C8).
+    // fills the file's `=` slots in scenario order.
     scenario.layout.clear();
 
     // The commission goes from 3.5% to 4%, through its form.
@@ -3455,7 +3455,7 @@ fn accounts_parity_empty_rows_beyond_declared() {
 }
 
 // ---------------------------------------------------------------------------
-// Plan 31: comments, section headings and disabled entries
+// Comments, section headings and disabled entries
 // ---------------------------------------------------------------------------
 
 /// `fixtures/projections-parity/comments.journal`, its path, and its text.
@@ -3529,7 +3529,7 @@ fn the_comments_fixture_reads_as_its_pieces_and_rewrites_unchanged() {
     assert_eq!(
         write_scenario(&doc, &legacy, &name).expect("writes"),
         text,
-        "a client from before plan 31 keeps every comment and disabled entry"
+        "a client from before the piece model keeps every comment and disabled entry"
     );
 }
 
@@ -3594,7 +3594,7 @@ fn hledger_forecasts_disabled_entries_as_if_they_were_deleted() {
     assert_eq!(active(&text).events, active(&stripped).events);
 }
 
-/// A user's own comment beside Ledgeline's tags (plan 31 C6) reads the same
+/// A user's own comment beside Ledgeline's tags reads the same
 /// tags in hledger as in Ledgeline: `growth:` on the posting that has it, the
 /// user's `owner:` on theirs, and the header's on every posting.
 #[test]
@@ -3670,12 +3670,12 @@ fn hledger_reads_ledgeline_s_tags_and_a_user_s_own_side_by_side() {
 }
 
 // ===========================================================================
-// Plan 34: hledger parity for the backtest window
+// hledger parity for the backtest window
 // ===========================================================================
 //
 // The projected block of a comparison is the projection made on `F`, the
 // first actual day, over the N actual periods. Its documented command is the
-// forward one with `F` as the cutoff and `C` as the end (D8):
+// forward one with `F` as the cutoff and `C` as the end:
 //
 //   hledger -f <main> -f <scenario> <cmd> --forecast=<F>..<C> --auto \
 //     -b <F> -e <C> -<interval> expr:"NOT (date:<F>.. AND NOT tag:generated)"
@@ -3843,7 +3843,7 @@ fn backtest_parity_multi_commodity_lines() {
 /// and hledger's `-E --declared` lists a scenario-declared account that
 /// nothing in the window posts to, while Ledgeline's known accounts are the
 /// main journal's plus the generated ones. The forward run never shows this
-/// because the November sale posts to it. Recorded in plan 34's amendments.
+/// because the November sale posts to it.
 #[test]
 fn backtest_parity_auto_posting_rules() {
     backtest_parity_with(&["auto.journal"], &[MONTHLY, QUARTERLY], |run| {
@@ -3927,7 +3927,7 @@ fn backtest_parity_actual_block_is_the_reports_command() {
     }
 }
 
-/// D8's caveat, pinned as fact: against the UNTOUCHED main journal, the
+/// The price caveat, pinned as fact: against the UNTOUCHED main journal, the
 /// valued balance sheet of the documented command differs from ours by the
 /// EUR holdings revalued at the real 2026-09-15 `P`, in the September column,
 /// and by nothing else.

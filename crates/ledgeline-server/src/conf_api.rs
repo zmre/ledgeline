@@ -1,5 +1,4 @@
-//! `GET`/`PUT /api/hledger-conf` — Settings › hledger config (plan 30,
-//! Decision 10 and Phase 4b).
+//! `GET`/`PUT /api/hledger-conf` — Settings › hledger config.
 //!
 //! # What this reads, and where
 //!
@@ -37,7 +36,7 @@
 //!    read by every hledger invocation an import makes.
 //!
 //! A write republishes the snapshot, so the generation changes and every
-//! client re-reads its reports — and Phase 5's `--auto` application re-runs.
+//! client re-reads its reports — and the `--auto` application re-runs.
 
 use crate::AppState;
 use crate::edit_api::json_body;

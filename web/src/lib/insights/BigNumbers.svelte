@@ -1,4 +1,4 @@
-<!-- Big numbers (WP-05): Income / Expenses / Net for the filtered period.
+<!-- Big numbers: Income / Expenses / Net for the filtered period.
      Primary (most-used) commodity prominent; other commodities listed small.
      Every figure is the engine's exact Dec (`/api/journal/summary`, sign-adjusted
      per the journal's detected conventions), formatted with formatAmount — no

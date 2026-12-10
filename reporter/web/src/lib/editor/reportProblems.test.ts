@@ -21,7 +21,7 @@ describe("a report's problems", () => {
         expect(reportProblems(detail(), {chooseJournals: vi.fn(), makeRelative: vi.fn()})).toEqual([]);
     });
 
-    it("say once that there is no journal, with a chooser (D8)", () => {
+    it("say once that there is no journal, with a chooser", () => {
         const choose = vi.fn();
         const [only, ...rest] = reportProblems(detail({noJournal: true}), {chooseJournals: choose, makeRelative: vi.fn()});
         expect(rest).toEqual([]);

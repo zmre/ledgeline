@@ -1,4 +1,4 @@
-//! The allowlist a template's output goes through (plan 57 §11): MBR's
+//! The allowlist a template's output goes through: MBR's
 //! sanitiser (ammonia) with Reporter's lists.
 //!
 //! - **Tags:** text and structure (`div span p h1`–`h6 strong em b i u s

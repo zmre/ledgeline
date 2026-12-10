@@ -1,4 +1,4 @@
-// An invoice's time (plan 46 T10): what its delete or void gives back to
+// An invoice's time: what its delete or void gives back to
 // Unbilled. Books with no time files, or an invoice no time is on, have
 // none: the invoice dialogs then say nothing about time.
 import {EditorApiError} from "#lib/editorApi.js";

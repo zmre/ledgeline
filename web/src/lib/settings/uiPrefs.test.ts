@@ -1,4 +1,4 @@
-// The pure half of the view-state move (plan 38 WP-5): reading an old
+// The pure half of the view-state move: reading an old
 // localStorage blob, turning it into the one-time migration patch, and keeping
 // pending saves to the keys that changed.
 
@@ -22,7 +22,7 @@ import {
 } from "./uiPrefs";
 
 describe("UNIT uiPrefs", () => {
-    it("keeps dismissed suggestions as the engine does: trimmed, deduplicated, no blanks or control characters (plan 57 R5)", () => {
+    it("keeps dismissed suggestions as the engine does: trimmed, deduplicated, no blanks or control characters", () => {
         expect(cleanDismissed([" S1 expenses:software ", "S1 expenses:software", "", "S4 a\u0001", 7, "S8 b"])).toEqual(["S1 expenses:software", "S8 b"]);
         expect(cleanDismissed("S1 a")).toEqual([]);
         expect(cleanDismissed([`S1 ${"x".repeat(300)}`])).toEqual([]);
@@ -88,14 +88,14 @@ describe("UNIT uiPrefs", () => {
         expect(isThemeId(undefined)).toBe(false);
     });
 
-    it("defaults the update check to ask, with nothing skipped, and cleans hand edits (plan 53)", () => {
+    it("defaults the update check to ask, with nothing skipped, and cleans hand edits", () => {
         expect(defaultUiPrefs()).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
         expect(cleanUiPrefs({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"})).toMatchObject({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"});
         expect(cleanUiPrefs({checkForUpdates: true, skippedUpdateVersion: ""})).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
         expect(cleanUiPrefs({checkForUpdates: "yes", skippedUpdateVersion: 5})).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
     });
 
-    it("never lets a ledger pin the update check (plan 53 U1)", () => {
+    it("never lets a ledger pin the update check", () => {
         expect(PINNABLE_UI_PREF_KEYS).not.toContain("checkForUpdates");
         expect(PINNABLE_UI_PREF_KEYS).not.toContain("skippedUpdateVersion");
     });

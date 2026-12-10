@@ -1,4 +1,4 @@
-// Pure gain-window helpers (WP-10 gain period): map a GainPeriod selection to
+// Pure gain-window helpers: map a GainPeriod selection to
 // the `gainSince=YYYY-MM-DD` query param the engine's /api/holdings accepts, to
 // the label suffix the UI appends so a windowed gain number isn't misread, and
 // to the window the value-over-time chart draws. One control drives all three:
@@ -51,7 +51,7 @@ function yearsBefore(asOf: ISODate, years: number): ISODate {
 }
 
 /**
- * The horizon the chart's y-axis is anchored on (plan 47 D1): at least as long
+ * The horizon the chart's y-axis is anchored on: at least as long
  * as the shown window, so a quiet week is drawn against the year it sits in
  * rather than stretched to fill the plot. Sent as `anchor=` on the series
  * requests; the engine answers with that horizon's min/max.
@@ -70,9 +70,9 @@ interface PeriodFacts {
     interval: TrendWindow["interval"];
     /** The `gainSince` date for `asOf`, or undefined for all-time. */
     since: (asOf: ISODate) => ISODate | undefined;
-    /** The y-axis anchor horizon (D1): every window under a year anchors on the last year. */
+    /** The y-axis anchor horizon: every window under a year anchors on the last year. */
     anchor: AnchorHorizon;
-    /** Whether today's point may be valued with an intraday quote (D10): the two short windows only. */
+    /** Whether today's point may be valued with an intraday quote: the two short windows only. */
     intraday: boolean;
 }
 
@@ -156,13 +156,13 @@ export function trendWindowNote(period: GainPeriod): string {
     return PERIODS[period].note;
 }
 
-/** The y-axis anchor horizon for `period` (plan 47 D1), sent as the series requests' `anchor=`. */
+/** The y-axis anchor horizon for `period`, sent as the series requests' `anchor=`. */
 export function anchorFor(period: GainPeriod): AnchorHorizon {
     return PERIODS[period].anchor;
 }
 
 /**
- * Whether a scope shows intraday quotes (plan 47 D10): a 1-week or 1-month
+ * Whether a scope shows intraday quotes: a 1-week or 1-month
  * window ending TODAY. A past asOf is history, and a longer window's last point
  * is one of dozens — a delayed quote there answers a question nobody asked.
  */

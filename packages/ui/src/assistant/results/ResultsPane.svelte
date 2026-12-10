@@ -1,7 +1,7 @@
-<!-- The results pane (plan 49 §6.2): one tab per view the model asked for,
+<!-- The results pane: one tab per view the model asked for,
      or per dataset the user chose to Show, newest selected. Lives on the
      full view (`/assistant`); the side panel only links here. Memory only,
-     cleared with the chat (A4). -->
+     cleared with the chat. -->
 <script lang="ts">
     import type {Component} from "svelte";
     import {exportDatasetXlsx} from "../../export/xlsx";

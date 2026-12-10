@@ -1,9 +1,8 @@
-//! Lots the writers CREATE, in the least syntax that holds what they know
-//! (plan 55 D9, §5.1).
+//! Lots the writers CREATE, in the least syntax that holds what they know.
 //!
 //! Hand-written lot syntax is never touched here: [`crate::edit`] writes a
 //! parsed [`Lot`] back exactly as it was read. This module is for an entry
-//! Ledgeline makes up itself — the lot editor (WP6), an importer, an opening
+//! Ledgeline makes up itself — the lot editor, an importer, an opening
 //! balance — and answers one question: given the units, an optional lot the
 //! user described, an optional price and how the commodity tracks lots, what
 //! is the simplest amount hledger 2 reads that way?
@@ -30,8 +29,8 @@
 //! UNITS — `-5 X`, a lot transfer — and any other account the cost. Ledgeline's
 //! parser infers the cost either way, so an entry this module helps create
 //! always writes its balancing amount out: [`with_explicit_balancing_leg`].
-//! (Plan 55 §5.1 attributed the units case to a dated lot; on 2.0 it is the
-//! equity account that decides, dated or not.)
+//! (On 2.0 it is the equity account that decides the units case, dated or
+//! not.)
 
 use crate::decimal::{Dec, DecError};
 use crate::edit::render_amount;
@@ -399,7 +398,7 @@ pub fn with_explicit_balancing_leg(
 }
 
 /// `txn`, about to be written over `existing` (or added, with `None`), with
-/// every lot it carries settled for writing (plan 55 D9, WP6).
+/// every lot it carries settled for writing.
 ///
 /// A client that edits lots (the SPA's lot editor) sends each lot as the user
 /// left it: date, label and cost, every part optional. Here:
@@ -514,7 +513,7 @@ fn same_lot(a: &Lot, b: &Lot) -> bool {
         }
 }
 
-/// A lot as a client describes it (the edit wire's `lot`, plan 55 WP6), for
+/// A lot as a client describes it (the edit wire's `lot`), for
 /// [`settle_lots`] to write: hledger notation, every part optional. A total
 /// cost (`{{$500}}`) gets the per-unit basis hledger derives from it,
 /// dividing by `units`' quantity.
@@ -629,7 +628,7 @@ mod tests {
         render_lot_amount(&x(units), lot, price.as_ref(), TODAY, tracking).expect("renders")
     }
 
-    // §5.1 row 1: without a tag or `{…}`, `@` is a plain conversion.
+    // Without a tag or `{…}`, `@` is a plain conversion.
     #[test]
     fn no_lots_keeps_a_plain_conversion() {
         assert_eq!(
@@ -643,7 +642,7 @@ mod tests {
         assert_eq!(written(10, None, None, LotTracking::Off), "10 X");
     }
 
-    // §5.1 row 2: under a `lots:` tag an ordinary buy keeps `@`, even when the
+    // Under a `lots:` tag an ordinary buy keeps `@`, even when the
     // writer knows the lot's cost and date — the date is the transaction's.
     #[test]
     fn a_tagged_buy_keeps_at() {
@@ -658,7 +657,7 @@ mod tests {
         );
     }
 
-    // §5.1 row 3: under a tag an ordinary sale keeps `@` and no gain leg.
+    // Under a tag an ordinary sale keeps `@` and no gain leg.
     #[test]
     fn a_tagged_sale_keeps_at() {
         assert_eq!(
@@ -667,7 +666,7 @@ mod tests {
         );
     }
 
-    // §5.1 row 4: with lots from `{…}` alone, a sale says `{}`; a tag makes it
+    // With lots from `{…}` alone, a sale says `{}`; a tag makes it
     // unnecessary; a buy without a tag starts tracking with `{$C}`.
     #[test]
     fn annotations_alone_need_the_empty_selector() {
@@ -686,7 +685,7 @@ mod tests {
         );
     }
 
-    // §5.1 row 5: the date only when it differs, the label only when there is
+    // The date only when it differs, the label only when there is
     // one.
     #[test]
     fn date_and_label_only_when_they_say_something() {
@@ -726,7 +725,7 @@ mod tests {
         );
     }
 
-    // §5.1 row 7: a specific lot on a sale, in full.
+    // A specific lot on a sale, in full.
     #[test]
     fn a_picked_lot_is_named_in_full() {
         let spec = LotSpec::new().dated("2025-06-01").costing(usd(40, 0));

@@ -1,6 +1,6 @@
 //! Per-account classification served to clients: each account's resolved TYPE
 //! and balance-sheet TERM, resolved once on the engine so no client has to
-//! re-implement [`resolve_account_type`] or the `bsterm:` rules (plan 26 B1).
+//! re-implement [`resolve_account_type`] or the `bsterm:` rules.
 //!
 //! # What `term` means here
 //!

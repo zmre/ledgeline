@@ -1,4 +1,4 @@
-<!-- One `= QUERY` auto-posting rule, edited as a form (plan 30 Phase 4).
+<!-- One `= QUERY` auto-posting rule, edited as a form.
 
      "When a posting to MATCH ACCOUNT is projected, add these postings below
      it": each a percentage of the matched amount or a fixed amount, plus a

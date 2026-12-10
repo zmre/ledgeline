@@ -114,7 +114,7 @@ describe("UNIT menuPosition", () => {
     });
 });
 
-// Plan 42: in the iOS app the page runs under the native bar, which covers
+// In the iOS app the page runs under the native bar, which covers
 // `top` px of the viewport. Nothing may open into it.
 describe("UNIT covered viewport top (native bar)", () => {
     const viewport = {width: 400, height: 800, top: 116};

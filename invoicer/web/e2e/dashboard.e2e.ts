@@ -1,6 +1,6 @@
-// The receivables dashboard end to end (invoicer PLAN 5a): the app opens on
+// The receivables dashboard end to end: the app opens on
 // it, its figures are the accrual fixture's, every figure opens the invoice
-// list filtered by the documented query parameters (R5), it works from the
+// list filtered by the documented query parameters, it works from the
 // keyboard, and it fits a narrow window.
 //
 // Against `--server` on :5199 over the shared scratch copy of
@@ -23,16 +23,16 @@
 //   - recently updated, latest first: 108 (dated 11-17, draft), 105 (sent
 //     11-10, open), 107 (paid 11-05, overdue), 102 (paid 10-20), 103 (voided
 //     10-10), 104. The scratch copy's file times are the run's (`cp -R`),
-//     after the clock, so they don't count (R15);
+//     after the clock, so they don't count;
 //   - the bar's axis: 0, 5k … 25k.
 //
-// Screenshots for review (and, in Phase 6, the docs) go to
+// Screenshots for review (and the docs) go to
 // target/e2e-invoicer-shots/ (gitignored): wide and narrow, dark and light,
 // in the app's own theme (`openThemed`: the prefs answer the variant, a full
 // reload, transitions settled), with the OS scheme emulated to match. A
 // contrast check runs each theme against the opposite OS scheme.
 //
-// Written with 5a, reworked with R13–R18; NOT run by the agent that wrote
+// NOT run by the agent that wrote
 // it (agents never run Playwright); the lead runs it.
 
 import {resolve} from "node:path";
@@ -124,7 +124,7 @@ test.describe("the dashboard over the accrual fixture (:5199)", () => {
     test("is the app's home and the sidebar's first section", async ({page}) => {
         await open(page);
         await expect(page.getByRole("heading", {name: "Home", exact: true})).toBeVisible();
-        // No New invoice button of its own: the sidebar's New is the one (R13).
+        // No New invoice button of its own: the sidebar's New is the one.
         await expect(page.getByTestId("dashboard-new")).toHaveCount(0);
         await expect(page.getByTestId("dashboard").getByRole("link", {name: "New invoice", exact: true})).toHaveCount(0);
         const sections = page.getByTestId("sidebar").getByRole("navigation", {name: "Sections"}).getByRole("link");

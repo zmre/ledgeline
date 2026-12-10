@@ -113,7 +113,7 @@ function file(): Scenario {
 
 const keys = (scenario: Scenario): string[] => scenario.layout.map((candidate) => candidate.key);
 
-describe("UNIT entries — the file's pieces as a list (plan 31 C1)", () => {
+describe("UNIT entries — the file's pieces as a list", () => {
     it("lists every piece in FILE order, each kind as itself", () => {
         const entries = entriesOf(file(), DECLARED);
         expect(entries.map((entry) => [entry.kind, entry.key])).toEqual([
@@ -250,7 +250,7 @@ describe("UNIT entries — the counter-account line", () => {
     });
 });
 
-describe("UNIT entries — filters (plan 31 C12)", () => {
+describe("UNIT entries — filters", () => {
     it("counts each chip, headings only under All and Notes", () => {
         expect(filterCounts(entriesOf(file(), DECLARED))).toEqual({
             all: 9,
@@ -356,7 +356,7 @@ describe("UNIT entries — delete, turn off, insert", () => {
     });
 });
 
-describe("UNIT entries — duplicate, and duplicate as alternative (plan 31 C11)", () => {
+describe("UNIT entries — duplicate, and duplicate as alternative", () => {
     it("a copy takes fresh keys and fresh posting ids, so it is never a step of the original", () => {
         const copy = copyEntry(file(), "rule:1");
         expect(copy?.payload.kind).toBe("rule");
@@ -413,7 +413,7 @@ describe("UNIT entries — add", () => {
     });
 });
 
-describe("UNIT entries — step changes (plan 31 C2)", () => {
+describe("UNIT entries — step changes", () => {
     it("splits the WHOLE block at a date: every posting bounded, a new block from it", () => {
         const split = splitBlock(file(), "rule:0", "2027-06-01");
         expect(split?.before.map((l) => l.period.raw)).toEqual(["monthly to 2027-06-01", "monthly to 2027-06-01"]);

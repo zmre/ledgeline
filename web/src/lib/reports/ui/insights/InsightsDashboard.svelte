@@ -110,7 +110,7 @@
                 <!-- Cost of living is averaged at the display boundary (engine keeps totals exact). -->
                 {@const colCur = monthlyAverage(report.costOfLiving.currentTotal.get(base), report.costOfLiving.monthsCurrent)}
                 {@const colPrev = monthlyAverage(report.costOfLiving.previousTotal.get(base), report.costOfLiving.monthsPrevious)}
-                <!-- plans/37 decision 4: boxes that don't apply hide, and the grid reflows. -->
+                <!-- Boxes that don't apply hide, and the grid reflows. -->
                 {@const shows = boxVisibility(report, startup)}
                 {@const runway = shows.runway && startup !== null ? runwayText(startup.current, base, styles) : null}
                 <div class="text-xs text-muted">

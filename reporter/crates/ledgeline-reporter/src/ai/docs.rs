@@ -1,4 +1,4 @@
-//! Reporter's manual for `search_docs` and `read_doc` (plan 57 §8): the
+//! Reporter's manual for `search_docs` and `read_doc`: the
 //! block grammar, every display type and its options (from
 //! `reporter_core::blocks`, so it can't drift), the commands, trackers and
 //! account setup. Ids start `reporter:`.
@@ -54,7 +54,7 @@ fn display_types() -> String {
     out
 }
 
-/// What a type reads (plan 57 §2's table).
+/// What a type reads.
 fn what(name: &str) -> &'static str {
     match name {
         "Table" => "The whole table. The default when a block has no display block.",

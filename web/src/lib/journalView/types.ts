@@ -1,4 +1,4 @@
-// Domain types for the engine's journal-view routes (plan 26 B3–B5). Pure TS:
+// Domain types for the engine's journal-view routes. Pure TS:
 // no Svelte/DOM imports. Decoded from the wire by `api/journalViewDecode.ts`;
 // the computations behind them live in `crates/ledgeline-core/src/view/`.
 
@@ -52,7 +52,7 @@ export interface JournalRow {
     /** The findings anchored to this transaction (as of the client's today), for the row's flag dot. */
     flags: Problem[];
     /**
-     * Review marker (plan 32 D20): a posting — one an `=` rule generated
+     * Review marker: a posting — one an `=` rule generated
      * included — is to an uncategorised account, and the transaction is not
      * `reviewed:ignore`. Exactly what puts it in Review Unknowns (bar the window).
      */
@@ -60,30 +60,30 @@ export interface JournalRow {
     /** Review marker: it carries a `reviewed` tag of any value (`ignore` included), so Recents skips it. */
     reviewed: boolean;
     /**
-     * The pinned account's running balance at this row (plan 36): null when
+     * The pinned account's running balance at this row: null when
      * nothing is pinned, absent on rows from routes that never carry one (the
      * review queue).
      */
     running?: RunningCell | null;
     /**
-     * Plan 35 D11: the transaction has a half in a valid transfer link (the ⇄
+     * The transaction has a half in a valid transfer link (the ⇄
      * icon) — including one in two links, which does not collapse. Absent
      * (read as false) on every other row, and on rows outside `/api/journal/rows`.
      */
     linked?: boolean;
     /**
-     * Plan 35 D11: this row IS a collapsed linked pair. The row's own `txn` is
+     * This row IS a collapsed linked pair. The row's own `txn` is
      * the anchoring half (the earliest half the filter keeps); `transfer`
      * carries both halves for the expanded view. Absent on an ordinary row.
      */
     transfer?: TransferRow;
     /**
-     * Plan 45 D8: this row stands for a month of posted recognition entries
+     * This row stands for a month of posted recognition entries
      * (its own `txn` is the month's latest entry). Absent on every other row.
      */
     recognitionGroup?: RecognitionGroup;
     /**
-     * Plan 52 D8: the row stays one line in auto mode (its written postings
+     * The row stays one line in auto mode (its written postings
      * are a simple flow, none virtual, none with two amounts). Always true on
      * a transfer or recognition group row. The decoder reads an absent flag
      * (an older engine, a route that does not send it) as false; a row built
@@ -92,7 +92,7 @@ export interface JournalRow {
     compact?: boolean;
 }
 
-/** A month of posted recognition entries shown as one journal row (plan 45 D8). */
+/** A month of posted recognition entries shown as one journal row. */
 export interface RecognitionGroup {
     /** `YYYY-MM`. */
     month: string;
@@ -114,7 +114,7 @@ export interface TransferEnd {
     label: string | null;
 }
 
-/** A linked pair shown as one journal row (plan 35 D11): "Checking → Amex". */
+/** A linked pair shown as one journal row: "Checking → Amex". */
 export interface TransferRow {
     /** The `match` id both clearing postings carry. */
     matchId: string;
@@ -224,7 +224,7 @@ export interface BalanceSeriesPoint {
 
 /**
  * `GET /api/journal/running/series` — the pinned subtree's balance at the end
- * of every period of the journal filter's date range (plan 36 amendment A1).
+ * of every period of the journal filter's date range.
  * Every figure is in `commodity` and displays in `style`.
  */
 export interface BalanceSeries {
@@ -241,12 +241,12 @@ export interface BalanceSeries {
 }
 
 /**
- * `GET /api/journal/layout` (plan 52 D9) — every row of the filtered view's
+ * `GET /api/journal/layout` — every row of the filtered view's
  * height before it loads, in display order: `runs` are run-length encoded
  * `[lines, compact, count]` over consecutive rows, their counts summing to
  * `total`. `lines` is the posting lines the row takes when expanded (0 for a
  * recognition group row, 2 for a collapsed transfer); `compact` is the row's
- * D8 flag. `generation` and `total` mean what they mean on `RowsPage`.
+ * one-line flag. `generation` and `total` mean what they mean on `RowsPage`.
  */
 export interface JournalLayout {
     generation: string;
@@ -262,7 +262,7 @@ export interface RowsPage {
     total: number;
     offset: number;
     rows: JournalRow[];
-    /** Posted recognition entries `recognition=hide` left out of the rows (plan 45 Q11); 0 otherwise. */
+    /** Posted recognition entries `recognition=hide` left out of the rows; 0 otherwise. */
     recognitionHidden: number;
 }
 
@@ -283,7 +283,7 @@ export interface CommoditySummary {
 /** `GET /api/journal/summary` — the footer, the big numbers and the chart selectors for one filter. */
 export interface JournalSummary {
     generation: string;
-    /** Rows, as the journal shows them: a collapsed transfer pair counts once (plan 35 D11). */
+    /** Rows, as the journal shows them: a collapsed transfer pair counts once. */
     total: number;
     /** How many of `total` are collapsed transfer pairs; nonzero means "rows", not "transactions". 0 from an older engine. */
     transfers: number;
@@ -296,12 +296,12 @@ export interface JournalSummary {
     /** Deepest account under the account selection; at least 1. */
     maxDepth: number;
     primary: string | null;
-    /** The review queues' sizes for the toolbar badges (plan 32 D18), or null from an engine that predates them. */
+    /** The review queues' sizes for the toolbar badges, or null from an engine that predates them. */
     review: ReviewCounts | null;
-    /** Posted recognition entries hidden from the rows but still in every figure (plan 45 Q11); 0 otherwise. */
+    /** Posted recognition entries hidden from the rows but still in every figure; 0 otherwise. */
     recognitionHidden: number;
     /**
-     * Posted recognition entries folded into month group rows (plan 45 D8);
+     * Posted recognition entries folded into month group rows;
      * nonzero means `total` counts rows, as `transfers` does. 0 otherwise, and
      * from an engine that predates it.
      */

@@ -357,7 +357,7 @@ async fn save_as_report_writes_a_new_file_and_never_overwrites() {
     );
     let text = h.read("reports/fitness-run.md");
     assert!(text.starts_with("---\ntype: report\n"), "{text}");
-    // Plan 58 B: relative to the report, so it works from any folder opened.
+    // Relative to the report, so it works from any folder opened.
     assert!(text.contains("journal: ../main.journal"), "{text}");
     let (_, second) = h.call("POST", "/api/track/save-report", Some(save)).await;
     assert_eq!(second["path"], "reports/fitness-run-2.md");
@@ -448,7 +448,7 @@ async fn the_accounts_editor_lists_and_saves_a_tag() {
 }
 
 // ---------------------------------------------------------------------------
-// Plan 58 C: money lines, favourites, the date chip, live announcements
+// Money lines, favourites, the date chip, live announcements
 // ---------------------------------------------------------------------------
 
 async fn quick(h: &Harness, body: Value) -> (StatusCode, Value) {
@@ -658,7 +658,7 @@ async fn a_write_is_announced_at_once() {
 }
 
 // ---------------------------------------------------------------------------
-// Plan 59: full entry and templates
+// Full entry and templates
 // ---------------------------------------------------------------------------
 
 fn book(log: bool) -> Value {
@@ -873,7 +873,7 @@ async fn use_as_template_tags_the_listed_entry_only() {
     );
 }
 
-// Plan 57 §1: a hand-made `[reporter] journals` narrows what Track and
+// A hand-made `[reporter] journals` narrows what Track and
 // Metrics read; an entry it can't use goes to the Problems drawer.
 #[tokio::test(flavor = "multi_thread")]
 async fn reporter_journals_narrow_track_and_bad_entries_are_problems() {

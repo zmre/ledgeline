@@ -1,4 +1,4 @@
-// Plan 55 (hledger 2): lot tracking, for docs/hledger-2.md, docs/holdings/lots.md
+// hledger 2 lot tracking, for docs/hledger-2.md, docs/holdings/lots.md
 // and docs/journal/index.md. Engine: the staged copy of
 // fixtures/lots-e2e/books.journal (AAPL tracked FIFO, a sale of 15 that takes
 // both lots and has a $250 gain inferred; VTI untracked).

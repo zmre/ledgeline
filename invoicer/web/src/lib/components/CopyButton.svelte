@@ -1,4 +1,4 @@
-<!-- Copy one value from the customer card (contact design §3.5): a small
+<!-- Copy one value from the customer card: a small
      square button beside the value, revealed on hover or focus on a wide
      window with a mouse, always shown on touch and narrow windows (app.css,
      `.copy-reveal`), and always in the tab order. On success it shows a

@@ -1,12 +1,12 @@
-<!-- A customer, read-only: the body of the contact card (contact design
-     §3.4), under `CustomerCardHeader`. Groups, not boxes: Contact (emails,
+<!-- A customer, read-only: the body of the contact card,
+     under `CustomerCardHeader`. Groups, not boxes: Contact (emails,
      phones and addresses side by side when there is room, each value its
      own action, mailto or tel, with a copy button), Invoicing, the vendor
      portal, the open POs (`pos`, the page's), contracts, default snippets
      and the notes. Optional groups hide when empty, and one line at the end
      says what Edit can add.
 
-     Names, never syntax (J6): a snippet or contract shows its name, never
+     Names, never syntax: a snippet or contract shows its name, never
      `[[…]]` or a path (`AttachmentLink`). Notes: the note's markdown body,
      rendered read-only by MBR's markdown field (`ProseField`), clamped when
      long; the "Closed POs" section the app writes is folded away. -->

@@ -1,4 +1,4 @@
-// The report controls bar, mounted per tab (plans/24): which controls each tab
+// The report controls bar, mounted per tab: which controls each tab
 // shows, which Interval options it offers, and which params its From/To edit.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";

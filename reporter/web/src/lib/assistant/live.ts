@@ -1,4 +1,4 @@
-// Reporter's live `AssistantApi` (plan 57 phase 8): the shared assistant's
+// Reporter's live `AssistantApi`: the shared assistant's
 // `/api/ai/*` routes, served by `ledgeline-reporter` on the SPA's own origin.
 //
 // The assistant's routes answer errors in plain text (unlike the rest of

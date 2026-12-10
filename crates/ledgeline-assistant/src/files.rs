@@ -1,4 +1,4 @@
-//! Host proposals that write whole files (plan 57 §8): a report block, a new
+//! Host proposals that write whole files: a report block, a new
 //! report, tracker entries. The host works out each file's new text; the
 //! assistant shows it as a diff on the same card as a journal proposal, and
 //! writes it only when the user approves.
@@ -14,7 +14,7 @@
 //!   the proposal created is removed again if it still holds what was
 //!   written.
 //!
-//! A failed check means no approval (A10), as everywhere.
+//! A failed check means no approval, as everywhere.
 
 use std::sync::Arc;
 

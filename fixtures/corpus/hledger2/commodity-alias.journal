@@ -1,5 +1,5 @@
-; plan 55 §3.2: `alias:` tags on a commodity directive. hledger 2 converts `$5`
-; to USD, and so does Ledgeline (WP4), so the two legs balance.
+; `alias:` tags on a commodity directive. hledger 2 converts `$5`
+; to USD, and so does Ledgeline, so the two legs balance.
 commodity USD 1.00    ; alias: $, alias: US$
 
 2024-01-01 lunch

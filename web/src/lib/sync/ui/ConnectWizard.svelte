@@ -1,4 +1,4 @@
-<!-- The Connect-a-bank wizard (plan 43 §4.3): a modal with a step rail —
+<!-- The Connect-a-bank wizard: a modal with a step rail —
      choose, SimpleFIN setup, link accounts, first sync preview — and Back on
      every step. Nothing is written until Finish (claiming a token stores the
      access key; that is SimpleFIN's side, not the journal's).

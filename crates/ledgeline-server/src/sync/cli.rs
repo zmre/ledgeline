@@ -1,5 +1,5 @@
-//! `ledgeline sync …` — bank sync without a window, for dogfooding (plan 43
-//! Phase 1). The same engine and the same routes' functions: connect claims
+//! `ledgeline sync …` — bank sync without a window, for dogfooding.
+//! The same engine and the same routes' functions: connect claims
 //! and keeps the key in the keychain, link writes `[sync]` and the rules
 //! file and runs the first sync, `now` runs Sync now.
 //!

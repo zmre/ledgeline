@@ -88,7 +88,7 @@ test.describe("income statement", () => {
     });
 });
 
-// The statement of cash flows over the first half of 2026 (plans/27): the
+// The statement of cash flows over the first half of 2026: the
 // From/To range boxed, Interval circled, and the Total column boxed from its
 // heading to Net cash from operating activities. Only the Operating section is
 // in frame: the whole statement is taller than the viewport, and measuring it

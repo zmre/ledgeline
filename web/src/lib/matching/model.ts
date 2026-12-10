@@ -1,5 +1,5 @@
-// Every decision the Find Matches overlay and the journal's transfer rows make
-// (plan 35, Phase 3), as pure functions: no Svelte, no DOM, no fetch, so the
+// Every decision the Find Matches overlay and the journal's transfer rows make,
+// as pure functions: no Svelte, no DOM, no fetch, so the
 // node vitest project covers them.
 //
 // A proposal half names its clearing posting by its position among the
@@ -13,12 +13,12 @@ import {writtenPostings} from "#lib/journal/rowModel.js";
 import {daysBetween} from "#lib/reports/periods.js";
 import type {MatchHalf, MatchPartner, MatchProposal} from "./types";
 
-/** The posting tag a link writes (D1), and a rejection (D12). Fixed names in v1. */
+/** The posting tag a link writes, and a rejection. Fixed names in v1. */
 export const MATCH_TAG = "match";
 export const NOMATCH_TAG = "nomatch";
-/** `match:ignore`: never propose this posting (D1). */
+/** `match:ignore`: never propose this posting. */
 export const IGNORE_VALUE = "ignore";
-/** The account tag that makes a clearing account (D2); a posting's tags carry it inherited. */
+/** The account tag that makes a clearing account; a posting's tags carry it inherited. */
 export const CLEARING_TAG = "clearing";
 /** The most postings one link may name (`POST /api/matches/link` takes 2–16). */
 export const MAX_LINK_MEMBERS = 16;
@@ -48,7 +48,7 @@ export function halfView(half: MatchHalf): HalfView {
     return {clearing, real, realAmount: own ?? fromClearing};
 }
 
-/** A choice on the card (D9): the proposal itself first, then each alternative, nearest first. */
+/** A choice on the card: the proposal itself first, then each alternative, nearest first. */
 export interface MatchChoice {
     a: MatchHalf;
     b: MatchHalf;
@@ -79,7 +79,7 @@ export function otherHalf(choice: MatchChoice, proposal: MatchProposal): MatchHa
     return shared(choice.a) && !shared(choice.b) ? choice.b : choice.a;
 }
 
-/** The card's header (D9): "Checking → Amex" and the amount moved. */
+/** The card's header: "Checking → Amex" and the amount moved. */
 export interface TransferHeader {
     from: string;
     to: string;
@@ -89,7 +89,7 @@ export interface TransferHeader {
     amount: string | null;
 }
 
-/** Short labels for two accounts: last segments, or the full names when those collide (D11). */
+/** Short labels for two accounts: last segments, or the full names when those collide. */
 export function endLabels(from: string | null, to: string | null): [string, string] {
     const short = (account: string | null): string => (account === null ? "?" : lastSegment(account));
     if (from !== null && to !== null && short(from) === short(to) && from !== to) return [from, to];
@@ -128,7 +128,7 @@ export function gapLabel(days: number): string {
     return `${days} ${days === 1 ? "day" : "days"} apart`;
 }
 
-/** What a write names a half by, with its new description when it was edited (D9 "Link and Save"). */
+/** What a write names a half by, with its new description when it was edited. */
 export function wireHalf(half: MatchHalf, description?: string): WireMatchHalf {
     const out: WireMatchHalf = {index: half.txn.index, posting: half.posting, fingerprint: half.fingerprint ?? ""};
     const next = description?.trim();
@@ -141,15 +141,15 @@ export function postingsTagged(txn: Transaction, name: string, value: string): n
     return writtenPostings(txn).flatMap((posting, at) => (posting.tags.some(([tag, tagged]) => tag === name && tagged === value) ? [at] : []));
 }
 
-/** Every `nomatch` value `txn`'s written postings carry (D12), once each, in order. */
+/** Every `nomatch` value `txn`'s written postings carry, once each, in order. */
 export function rejectionsOf(txn: Transaction): string[] {
     const values = writtenPostings(txn).flatMap((posting) => posting.tags.filter(([tag]) => tag === NOMATCH_TAG).map(([, value]) => value));
     return [...new Set(values)];
 }
 
 /**
- * The `since` scope (`JOURNAL_ID:COUNT`) of an import's Find Matches (D9
- * "Import"): the transactions a CSV commit appended to the end of
+ * The `since` scope (`JOURNAL_ID:COUNT`) of an import's Find Matches:
+ * the transactions a CSV commit appended to the end of
  * `journalId`. Null — Find Matches over the whole journal — when nothing was
  * written to a journal, or once a re-sort has moved them from the file's end.
  */
@@ -157,14 +157,14 @@ export function importSince(journalId: string | null, imported: number, resorted
     return journalId === null || imported <= 0 || resorted ? null : `${journalId}:${imported}`;
 }
 
-// -- Amendment A: a matcher for one transaction --------------------------------
+// -- A matcher for one transaction ----------------------------------------------
 
 /**
- * The written positions of `txn`'s postings the matcher could still pair (D3,
- * as far as the transaction alone can tell): on a clearing account (a
+ * The written positions of `txn`'s postings the matcher could still pair (as
+ * far as the transaction alone can tell): on a clearing account (a
  * posting's tags carry the account's inherited `clearing:` tag), real, with
  * no `match` tag (`match:ignore` included), one amount, no cost and no
- * assertion. The lookback does not apply: Find match looks at any date (A2).
+ * assertion. The lookback does not apply: Find match looks at any date.
  * What the journal row and the editor read to offer ⇄ Find match without
  * asking the engine.
  */
@@ -200,7 +200,7 @@ export function flowAmount(half: MatchHalf): Amount | null {
 
 const magnitude = (amount: Amount): Amount => (amount.qty.m < 0n ? {...amount, qty: neg(amount.qty)} : amount);
 
-/** The focused view's running total (A2): the picked postings against the one being matched. */
+/** The focused view's running total: the picked postings against the one being matched. */
 export interface SelectionTotal {
     /** "$2,247.50 of $2,247.50". */
     label: string;
@@ -241,7 +241,7 @@ export function focusedHalf(transaction: Omit<MatchHalf, "posting" | "file">, po
 
 /**
  * The link a focused selection writes: a pair (`{a, b}`) for one partner, a
- * group (`{members}`, A3) for several. The focused posting comes first.
+ * group (`{members}`) for several. The focused posting comes first.
  */
 export function focusLinkBody(focused: MatchHalf, picked: readonly MatchHalf[]): {a: WireMatchHalf; b: WireMatchHalf} | {members: WireMatchHalf[]} {
     const [only] = picked;
@@ -254,7 +254,7 @@ export function combinationMembers(proposal: MatchProposal): MatchHalf[] {
     return [proposal.a, ...proposal.group];
 }
 
-/** Where an exact partner falls outside the settings (A2): "outside the 10-day window", "before the lookback", or null. */
+/** Where an exact partner falls outside the settings: "outside the 10-day window", "before the lookback", or null. */
 export function partnerFlags(partner: MatchPartner, today: string, window: number, lookback: number): string[] {
     const flags: string[] = [];
     if (partner.gapDays > window) flags.push(`outside the ${window}-day window`);
@@ -262,7 +262,7 @@ export function partnerFlags(partner: MatchPartner, today: string, window: numbe
     return flags;
 }
 
-/** The lookback presets of the ▾ (A1), in days; 0 is All time. */
+/** The lookback presets of the ▾, in days; 0 is All time. */
 export const LOOKBACK_PRESETS: readonly {days: number; label: string}[] = [
     {days: 90, label: "90 days"},
     {days: 365, label: "1 year"},
@@ -270,7 +270,7 @@ export const LOOKBACK_PRESETS: readonly {days: number; label: string}[] = [
     {days: 0, label: "All time"},
 ];
 
-/** "12 more older than the lookback" (A1), or null when there are none. */
+/** "12 more older than the lookback", or null when there are none. */
 export function olderLabel(older: number): string | null {
     return older > 0 ? `${older} more older than the lookback` : null;
 }

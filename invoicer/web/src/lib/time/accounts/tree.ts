@@ -1,4 +1,4 @@
-// The Accounts tree's pure parts (plan 46 T-accounts): which rows show with
+// The Accounts tree's pure parts: which rows show with
 // some branches folded, where ← and → go, and the lists other pages read
 // from the tree (the account picker's names, the customers time is linked
 // to). The server sends the rows already in tree order (by segment).

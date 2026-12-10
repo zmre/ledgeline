@@ -1,9 +1,9 @@
-// The page's half of the iOS app bridge (plan 42), in the node project: the
+// The page's half of the iOS app bridge, in the node project: the
 // window, document and history it touches are stubbed per test, so every
 // branch — native and not — is a function call.
 //
-// The message shapes pinned here are the contract the Swift side decodes
-// (plans/42-mobile-app.md, "The native bridge contract"): a renamed key
+// The message shapes pinned here are the contract the Swift side decodes:
+// a renamed key
 // compiles on both sides and silently empties the app's menu.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";

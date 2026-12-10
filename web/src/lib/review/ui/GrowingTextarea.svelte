@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A comment box that grows with its text (plan 32 D33, p7 amendment 17).
+    // A comment box that grows with its text.
     //
     // A comment can span lines — the transaction's free text over `;`
     // continuation lines, a posting's comment over the lines under it — and a

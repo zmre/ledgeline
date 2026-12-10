@@ -1,4 +1,4 @@
-# Receivables fixture (invoicer Phase 2a)
+# Receivables fixture
 
 Synthetic books for the invoicer's books bridge: documents found by number,
 N:1 settlement, voids, deposits, aging and cash-books **Apply payment**.
@@ -22,7 +22,7 @@ nix develop -c fixtures/receivables/capture.sh
 | Invoice | What happens | At 2026-11-17 |
 |---|---|---|
 | 101 Contoso, $4,000 | Paid in two parts (09-20 $1,500, 10-05 $2,500), both joined to one `match:` link with `link_payments`: open after the first, complete after the second. | Paid, 34 days |
-| 102 Fabrikam | Sent at $3,000, **re-booked** (delivery $1,200, a −$300 discount line) to $2,900, then paid exactly and linked 1:1 (plan 45's `link_settlement`). | Paid, 35 days |
+| 102 Fabrikam | Sent at $3,000, **re-booked** (delivery $1,200, a −$300 discount line) to $2,900, then paid exactly and linked 1:1 (`link_settlement`). | Paid, 35 days |
 | 103 Tailspin, $800 | **Voided** on 10-10: a reversal tagged `invoice:` and `void:`, linked with `match:`. | Void |
 | 104 Customer X, $8,350 | A **deposit** invoice to `liabilities:customer-deposits`, paid 10-08. | Paid, 7 days |
 | 105 Customer X | The **final** invoice (ARCHITECTURE §4.2): $7,200 + $9,500 less the $8,350 deposit (a negative line), `reference:` sanitized from `PO #PY75334, rev. 2`. The deposit liability nets to zero. | Open $8,350, current (due 12-10) |

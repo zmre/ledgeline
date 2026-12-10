@@ -1,4 +1,4 @@
-<!-- A dataset as a chart (plan 49 §6.2): bar, stacked bar, line, area, pie or
+<!-- A dataset as a chart: bar, stacked bar, line, area, pie or
      waterfall, all LayerChart with the app's chart styling.
 
      The model picked the kind and the columns; every number is the engine's

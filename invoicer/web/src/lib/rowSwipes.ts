@@ -1,4 +1,4 @@
-// What a finger does to a list row (plan 51 phase 4): the pure choice of
+// What a finger does to a list row: the pure choice of
 // actions per row, so each list's map is tested by status rather than by a
 // swipe. The cards (packages/ui's SwipeCard) turn these into gestures: swipe
 // right = `leading`, swipe left reveals `trailing`, long press = `longPress`.

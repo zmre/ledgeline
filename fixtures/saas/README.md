@@ -1,6 +1,6 @@
 # Startup-metrics fixtures
 
-The fixtures for `plans/37-startup-metrics.md`. Tests:
+The fixtures for the startup metrics (`docs/reports/startup-metrics.md`). Tests:
 `crates/ledgeline-core/tests/saas_metrics.rs` (engine),
 `crates/ledgeline-core/tests/saas_diagnostics.rs` (Problems checks) and
 `crates/ledgeline-server/tests/report_endpoints.rs` (`/api/saas`).
@@ -132,11 +132,11 @@ Span 2024-07-01 … 2026-06-30 (the YoY preset with the clock at 2026-07-08).
 | Gross profit / margin | 54,480 / 81.863…% | 14,760 / 80% |
 | Net burn (Σ over F) | 43,720 | 24,120 |
 | Net burn, 3-mo avg (cash) | 19,630 / 3 = 6,543.33 | 19,730 / 3 = 6,576.67 |
-| Adjusted burn, 3-mo avg (A1.1) | 11,080 / 3 = 3,693.33 | 14,130 / 3 = 4,710.00 |
+| Adjusted burn, 3-mo avg | 11,080 / 3 = 3,693.33 | 14,130 / 3 = 4,710.00 |
 | Cash | 432,160 | 475,880 |
 | Runway (basis: adjusted) | 432,160 × 3 / 11,080 = 117.01 months; cash-out 2036-03-31 | 475,880 × 3 / 14,130 = 101.04 months; cash-out 2033-12-01 |
-| Net burn Σ over F, adjusted (A3) | 44,070 | 29,520 |
-| Burn multiple (basis: adjusted, A3) | 44,070 / 27,000 = 1.632… | 29,520 / 43,200 = 0.683… |
+| Net burn Σ over F, adjusted | 44,070 | 29,520 |
+| Burn multiple (basis: adjusted) | 44,070 / 27,000 = 1.632… | 29,520 / 43,200 = 0.683… |
 | Rule of 40 | (66,550 / 18,450 − 1) × 100 − 43,720 / 66,550 × 100 = 195.0… | none (no revenue before the half) |
 | S&M / R&D / G&A | 33,000 / 48,000 / 18,000 | 12,000 / 24,000 / 9,000 |
 | CAC | 33,000.00 (1 new logo) | 1,333.33 |
@@ -146,7 +146,7 @@ Span 2024-07-01 … 2026-06-30 (the YoY preset with the clock at 2026-07-08).
 | DSO | 4,650 / 66,550 × 365 = 25.50 days | 2,600 / 18,450 × 365 = 51.44 days |
 | DPO | 1,170 / 111,070 × 365 = 3.84 days | 720 / 48,690 × 365 = 5.40 days |
 
-Adjusted burn per month (A1.1: NetBurn + Δdeferred − ΔAR, from
+Adjusted burn per month (NetBurn + Δdeferred − ΔAR, from
 `expected/cash.csv`, `expected/deferred.csv` and the receivable balance):
 
 | | M1 | M2 | M3 | M4 | M5 | M6 | M7 | M8 | M9 | M10 | M11 | M12 | M13 | M14 | M15 | M16 | M17 | M18 |
@@ -158,7 +158,7 @@ Adjusted burn per month (A1.1: NetBurn + Δdeferred − ΔAR, from
   −15,290 there; adjusted burn stays in line.
 - M10 is negative because Granite's $5,000 services fee counts when it is
   invoiced.
-- Burn multiple uses adjusted burn too (A3); raw net burn is still reported.
+- Burn multiple uses adjusted burn too; raw net burn is still reported.
 
 Visibility:
 - recurring, customers, business and cogs are all available.

@@ -1,11 +1,11 @@
-// Pure row-model helpers for the journal view (WP-03): the source→destination
+// Pure row-model helpers for the journal view: the source→destination
 // arrow heuristic, display amounts, totals formatting, and the fixed-pitch
 // windowing math for the virtualized table (the fixed-pitch case of
 // lineGeometry.ts, which the table now uses directly). No runtime Svelte imports, so
 // vitest runs these in node.
 //
-// Filtering and display ORDER are the engine's now (plan 26 B5:
-// crates/ledgeline-core/src/view/filter.rs): the client holds only the rows
+// Filtering and display ORDER are the engine's now
+// (crates/ledgeline-core/src/view/filter.rs): the client holds only the rows
 // near the viewport.
 
 import {add, formatAmount, isZero, neg, type Dec, type MixedAmount} from "#lib/domain/money.js";
@@ -39,8 +39,8 @@ export type AccountFlow = {kind: "flow"; source: string; dest: string} | {kind: 
 
 /**
  * Whether the file does NOT write this posting: an `=` rule generated it
- * (`hledger --auto`, plan 30), or hledger 2's lot tracking did (an inferred
- * gain leg, a transfer fee's split, plan 55). Neither is ever edited.
+ * (`hledger --auto`), or hledger 2's lot tracking did (an inferred
+ * gain leg, a transfer fee's split). Neither is ever edited.
  */
 export function isGeneratedPosting(posting: Posting): boolean {
     return posting.generated !== undefined || posting.lot?.generated === true;
@@ -160,7 +160,7 @@ export function formatTotals(totals: MixedAmount, styles: ReadonlyMap<string, Am
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
- * A journal card's date (plan 42): "Jun 20" in the current year, "Jun 20 '25"
+ * A journal card's date: "Jun 20" in the current year, "Jun 20 '25"
  * in any other, so a card stays short without a year ever going missing in an
  * all-dates list. The table keeps the ISO date.
  */
@@ -172,8 +172,8 @@ export function cardDate(date: ISODate, today: ISODate): string {
 
 /**
  * The totals footer's noun: "row" when the view folds something into one row
- * — a linked transfer pair (plan 35 D11) or a month of recognition entries
- * (plan 45 D8) — so `total` counts rows; "transaction" otherwise. Recognition
+ * — a linked transfer pair or a month of recognition entries
+ * — so `total` counts rows; "transaction" otherwise. Recognition
  * is never grouped while a running balance is pinned, so the pin turns that
  * half off.
  */
@@ -191,10 +191,10 @@ export function periodLabel(from: ISODate | null, to: ISODate | null): string {
 
 /**
  * The table's row geometry, in rem because the classes that draw it are: an
- * `h-10` table row, an `h-7` posting line (plan 52 D11), an `h-20`
+ * `h-10` table row, an `h-7` posting line, an `h-20`
  * (three-line) card plus its `mb-2`, the card wrapper's `p-2`, and the
  * container width below which the table becomes cards. That is the
- * `md` breakpoint (48rem on <body>, plan 42) less <main>'s 2rem of padding:
+ * `md` breakpoint (48rem on <body>) less <main>'s 2rem of padding:
  * the list's own width is what is measured. In rem, because what has to fit
  * is rem-sized columns.
  */
@@ -289,7 +289,7 @@ export function nearestOffset(
 }
 
 // ---------------------------------------------------------------------------
-// Expanded transfer rows (plan 35 D11)
+// Expanded transfer rows
 //
 // A collapsed transfer row expands IN PLACE into its two halves, each an
 // ordinary row of the same pitch: two more slots per expanded row, given to
@@ -301,7 +301,7 @@ export function nearestOffset(
 /** How many halves an expanded transfer row shows under itself. */
 export const TRANSFER_HALVES = 2;
 
-/** An expanded transfer's override (plan 52): two extra one-line slots. */
+/** An expanded transfer's override: two extra one-line slots. */
 export const TRANSFER_HALF_SLOTS: {readonly extraSlots: readonly number[]} = Object.freeze({
     extraSlots: Object.freeze(new Array<number>(TRANSFER_HALVES).fill(0)),
 });
@@ -339,7 +339,7 @@ export function halfPageRows(viewportHeight: number, pitch: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// Rows modes (plan 52)
+// Rows modes
 // ---------------------------------------------------------------------------
 
 /** The journal settings that decide the rows mode. */
@@ -350,14 +350,14 @@ export interface RowsPrefs {
 }
 
 /**
- * The rows mode the settings ask for: Debit and Credit (D6) and the `d`
- * toggle (D14) show every posting; otherwise the Rows setting decides.
+ * The rows mode the settings ask for: Debit and Credit and the `d`
+ * toggle show every posting; otherwise the Rows setting decides.
  */
 export function requestedRowsMode(prefs: RowsPrefs): RowsMode {
     return prefs.journalAmounts === "debitCredit" || prefs.journalDetail ? "detail" : prefs.journalRows;
 }
 
-/** D17: posting lines need the Accounts and Amount columns, so auto and detail keep them on whatever the View menu says. */
+/** Posting lines need the Accounts and Amount columns, so auto and detail keep them on whatever the View menu says. */
 export function effectiveColumns(columns: ColumnConfig, mode: RowsMode): ColumnConfig {
     return mode === "compact" || (columns.accounts && columns.amount) ? columns : {...columns, accounts: true, amount: true};
 }
@@ -368,7 +368,7 @@ export function nextStatus(status: TxnStatus): TxnStatus {
 }
 
 /**
- * Plan 45 D8: the month a posted recognition entry is grouped under (its
+ * The month a posted recognition entry is grouped under (its
  * date's), or null when `txn` is not one — a transaction tagged with both
  * `recognition` and `recognized`, as `accrual::is_posted_entry` reads it.
  * The table indents an expanded month's members by it.

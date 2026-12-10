@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The journal as a month calendar (plan 40): the same filtered view the
+    // The journal as a month calendar: the same filtered view the
     // table shows — search and account filters included — with the date range
     // held to one month by the filter store (`holdMonth`). Navigating months
     // moves that range, so the insights panel, the footer and the URL follow.
@@ -13,7 +13,7 @@
     // Not for phones: a day cell at phone width holds a few characters, and a
     // one-day view would only repeat the list. Below the `md` breakpoint
     // TransactionTable never mounts this: no toggle, no `v`, and a `cal=1`
-    // filter shows the list (`calendarFits` in calendarModel.ts, plan 42).
+    // filter shows the list (`calendarFits` in calendarModel.ts).
     //
     // Rows come from the journal view's block cache (`ensure` over the whole
     // month), so an edit re-reads them exactly as it re-reads the table's.

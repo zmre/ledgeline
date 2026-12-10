@@ -1,4 +1,4 @@
-//! The `sent_hash` mirror (ARCHITECTURE §5.3, PLAN 3c): what a sent
+//! The `sent_hash` mirror (ARCHITECTURE §5.3): what a sent
 //! invoice's file said when its PDF was last kept, so a later export can warn
 //! that the PDF differs from what the customer has.
 //!

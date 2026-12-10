@@ -1,4 +1,4 @@
-// The Track routes' shapes (ledgeline-reporter's `app/track`, plan 57 §6).
+// The Track routes' shapes (ledgeline-reporter's `app/track`).
 // Numbers are exact decimal strings, as the books write them.
 
 import type {BlockResult} from "#lib/types.js";
@@ -106,7 +106,7 @@ export interface TrackerPreview {
     note: string;
 }
 
-/** A money line, read back (plan 58 U10): the entry exactly as it will be written. */
+/** A money line, read back: the entry exactly as it will be written. */
 export interface MoneyPreview {
     type: "money";
     journal: string;
@@ -138,8 +138,8 @@ export interface QuickAnswer {
 }
 
 /**
- * A quick-log favourite (plan 58 U9): a tracker, or a money pair (`from`), and the commodity a bare number is in;
- * or an entry template by name (plan 59 F7; its account is empty).
+ * A quick-log favourite: a tracker, or a money pair (`from`), and the commodity a bare number is in;
+ * or an entry template by name (its account is empty).
  */
 export interface Favourite {
     account: string;
@@ -155,13 +155,13 @@ export interface Slot extends Favourite {
     kind: "pinned" | "recent";
     journal: string | null;
     trackerKind: TrackerKind | null;
-    /** The template it names (plan 59 F7), or null. */
+    /** The template it names, or null. */
     template: string | null;
     /** Its account (or pair, or template) isn't in the books. */
     missing: boolean;
 }
 
-/** One row of a template (plan 59 F6): its amount is only a hint. */
+/** One row of a template: its amount is only a hint. */
 export interface TemplateRow {
     account: string;
     amount: string | null;
@@ -170,7 +170,7 @@ export interface TemplateRow {
     real: boolean;
 }
 
-/** A transaction tagged `template:NAME` (plan 59 F4). Every text comes from the books: shown as text. */
+/** A transaction tagged `template:NAME`. Every text comes from the books: shown as text. */
 export interface Template {
     journal: string;
     name: string;
@@ -183,7 +183,7 @@ export interface Template {
     lastUsed: string | null;
 }
 
-/** An account full entry offers, and the commodity a new row in it starts with (F2). */
+/** An account full entry offers, and the commodity a new row in it starts with. */
 export interface EntryAccount {
     journal: string;
     account: string;

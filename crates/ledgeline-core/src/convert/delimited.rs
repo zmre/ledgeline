@@ -19,8 +19,8 @@
 //! `csv-sniffer` is unmaintained and panics on untrusted input, `qsv-sniffer`
 //! declares itself superseded, and `csv-nose` misfires on European exports that
 //! have both a preamble and decimal-comma amounts — silently returning a
-//! two-column parse of a three-column file. See the plan's *Preprocessor
-//! decisions*. [`sniff_delimiter`] scores each candidate on how consistent the
+//! two-column parse of a three-column file.
+//! [`sniff_delimiter`] scores each candidate on how consistent the
 //! field count is across records and prefers the wider table on a tie, which is
 //! what separates `;`-with-decimal-commas (three consistent fields) from reading
 //! the same file on `,` (two consistent fields).

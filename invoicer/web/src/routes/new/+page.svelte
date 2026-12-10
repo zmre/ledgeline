@@ -1,10 +1,10 @@
-<!-- New invoice (invoicer PLAN 4a; File → New Invoice loads /app/new, A9): a
+<!-- New invoice (File → New Invoice loads /app/new): a
      customer, a template and a date, then the CLI's `new` writes the draft
      (the customer's and your company's contact snapshot, terms and due date,
      default snippets, a bill table with its total row) and the editor opens
-     on it. Drafts never touch the books (I2).
+     on it. Drafts never touch the books.
 
-     The customer field has focus on arrival (`n` brings you here, PLAN 5k):
+     The customer field has focus on arrival (`n` brings you here):
      type, Enter to choose, Tab on, Enter on Create draft. `?customer=Name`
      (New invoice on a customer's page) fills it in and focuses Create.
 
@@ -62,7 +62,7 @@
             .catch((e: unknown) => console.warn("templates:", e));
     });
 
-    // The field shows names; the file gets `[[Name]]` (Phase 4 feedback H2).
+    // The field shows names; the file gets `[[Name]]`.
     const customerOptions = $derived<ComboOption[]>((options?.customers ?? []).map((c) => ({value: c.title, label: c.title, detail: c.kind})));
     const chosen = $derived((options?.customers ?? []).find((c) => c.title.toLowerCase() === customer.trim().toLowerCase()));
 
@@ -121,7 +121,7 @@
         <label class="flex flex-col gap-1 text-sm">Date <DateInput bind:value={date} aria-label="Date" required /></label>
         {#if options !== null}
             {@const reason = nextNumberReason(options.next_number_after, options.next_number_source)}
-            <!-- Where the number comes from (H19): one booked in the journal with no file is never reused. -->
+            <!-- Where the number comes from: one booked in the journal with no file is never reused. -->
             <p class="text-xs text-base-content/60" data-testid="new-number">
                 It will be number <span class="font-medium text-base-content">{options.next_number}</span>{#if reason !== null}<span
                         data-testid="new-number-reason"

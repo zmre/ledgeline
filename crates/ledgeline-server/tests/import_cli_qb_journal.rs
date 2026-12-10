@@ -1,6 +1,4 @@
-//! `ledgeline import` against a QuickBooks Online "Journal" report export
-//! (WP-17 Phase D — see `plans/17-quickbooks-journal-import.md`'s Phase D
-//! section and its "Contract amendments made during implementation" there).
+//! `ledgeline import` against a QuickBooks Online "Journal" report export.
 //!
 //! Mirrors `import_cli.rs`'s own discipline (spawn the real binary, assert on
 //! exit codes / stdout / stderr / the journal's own bytes) rather than
@@ -30,8 +28,7 @@ const OPENING: &str = "2026-01-01 opening balances\n\
 /// for where these four names came from — measured against the fixture, not
 /// invented). The alias on the PARENT `6000 Sales and Marketing` covers the
 /// sub-account `6000 Sales and Marketing:6001 Sales & Marketing Tools` the
-/// posting actually uses, via the plain-alias prefix rule
-/// `plans/17-quickbooks-journal-import.md`'s Phase B section documents.
+/// posting actually uses, via the plain-alias prefix rule.
 const ALIASES: &str = "alias Riverbank BUSINESS CHECKING (0002) = assets:bank:qb-checking\n\
                        alias 3000 Member Equity = equity:member\n\
                        alias 2005 Northbank Credit Card = liabilities:card\n\
@@ -354,7 +351,7 @@ fn dry_run_reports_and_writes_nothing_for_a_quickbooks_journal_export() {
 // ---------------------------------------------------------------------------
 
 /// Re-running the same export a second time writes nothing new — the
-/// "re-downloading is safe" property the plan documents, reached from the
+/// "re-downloading is safe" property, reached from the
 /// command line rather than the HTTP surface
 /// (`a_second_commit_of_the_same_export_imports_nothing_new` in
 /// `qb_journal_endpoints.rs` is the HTTP half).

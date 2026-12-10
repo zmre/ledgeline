@@ -429,7 +429,7 @@ fn a_cell_that_widens_its_column_realigns_every_row() {
     );
 }
 
-/// RC-4: the catalog matches codes case-insensitively everywhere, so a
+/// The catalog matches codes case-insensitively everywhere, so a
 /// row's `arch` books to `ARCH`'s account, not the next default.
 #[test]
 fn the_catalog_default_matches_codes_case_insensitively() {

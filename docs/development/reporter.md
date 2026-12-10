@@ -11,9 +11,7 @@ Ledgeline Reporter is under `reporter/`, in the same Cargo and bun workspaces as
 
 The design documents are in the repository:
 
-- [`plans/57-reporter.md`](https://github.com/zmre/ledgeline/blob/main/plans/57-reporter.md): the approved design and its decisions, with [plan 58](https://github.com/zmre/ledgeline/blob/main/plans/58-reporter-ux.md) (the shell rework) and [plan 59](https://github.com/zmre/ledgeline/blob/main/plans/59-reporter-full-entry.md) (full entry and templates);
 - [`reporter/ARCHITECTURE.md`](https://github.com/zmre/ledgeline/blob/main/reporter/ARCHITECTURE.md): the code as built, phase by phase, with the decisions taken while building;
-- [`reporter/PLAN.md`](https://github.com/zmre/ledgeline/blob/main/reporter/PLAN.md): the phases and the build log. Where it differs from the plans, the build log is right;
 - [`reporter/MBR-CHANGES.md`](https://github.com/zmre/ledgeline/blob/main/reporter/MBR-CHANGES.md): what Reporter needed from mbr.
 
 ```text
@@ -25,7 +23,7 @@ reporter/
   web/                    the SvelteKit SPA, served under /app
     widget/               the script injected into report pages
   docs-gallery/           the invented books and report behind docs/reporter/images
-  spikes/                 phase 0 spike inputs
+  spikes/                 spike inputs
 packages/ui/              theme, keymap, accounts editor, assistant panel, xlsx export (shared)
 crates/ledgeline-core/    journal engine, hledger runner, vault, ui-prefs (shared)
 crates/ledgeline-shell/   desktop and server shell, live events (shared)

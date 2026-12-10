@@ -78,7 +78,7 @@ describe("UNIT reports/ui/incomeStatementRows — sectionDisplayRows", () => {
     it("expands one group without expanding its neighbours", () => {
         const rows = rowsOf(EXPENSES, only(isGroupKey("opex", "Food")));
 
-        // Labels are the engine's outline labels (plan 50): the group's
+        // Labels are the engine's outline labels: the group's
         // accounts by their own humanized segment, no `expenses:food` path and
         // no Food heading repeating the group's own name.
         expect(rows.map((r) => r.label)).toEqual([
@@ -124,7 +124,7 @@ describe("UNIT reports/ui/incomeStatementRows — sectionDisplayRows", () => {
             ["account", "Lodging (other)", 2],
             ["account", "Hotels", 2],
         ]);
-        // A heading prints its label only (plan 50 D4): no figure, no change.
+        // A heading prints its label only: no figure, no change.
         const heading = rows[1];
         expect(heading.amounts).toBeNull();
         expect(heading.pct).toBeNull();
@@ -364,7 +364,7 @@ describe("UNIT reports/ui/incomeStatementRows — isSummary", () => {
         // already in a box footer and every intermediate figure is already a rung
         // of the ladder, so repeating them was the duplicate-totals complaint
         // this redesign exists to fix, one panel further down.
-        // `netBudget` is the Budget column's bottom line (plan 50), not a restatement.
+        // `netBudget` is the Budget column's bottom line, not a restatement.
         expect(Object.keys(summary).sort()).toEqual(["netBudget", "netIncome", "netPct"]);
     });
 
@@ -458,7 +458,7 @@ describe("UNIT reports/ui/incomeStatementRows — over the committed engine gold
     });
 });
 
-// Interval mode (plans/24), over the engine's own monthly golden:
+// Interval mode, over the engine's own monthly golden:
 // `?from=2026-01-01&to=2026-07-08&interval=monthly&compare=none`.
 describe("UNIT reports/ui/incomeStatementRows — interval mode", () => {
     const MONTHLY = golden("incomestatement-grouped-monthly");
@@ -488,7 +488,7 @@ describe("UNIT reports/ui/incomeStatementRows — interval mode", () => {
     });
 });
 
-describe("UNIT reports/ui/incomeStatementRows — the Budget column (plan 50)", () => {
+describe("UNIT reports/ui/incomeStatementRows — the Budget column", () => {
     const budgeted = decodeIncomeStatementReport(BUDGETED_INCOME_STATEMENT);
     const cents = (ma: MixedAmount | null | undefined): bigint | null => ma?.get("$")?.m ?? null;
 
@@ -508,7 +508,7 @@ describe("UNIT reports/ui/incomeStatementRows — the Budget column (plan 50)", 
         expect(travel.slice(0, 6).map((row) => [row.kind, row.label, cents(row.budget)])).toEqual([
             ["group", "Travel", 80000n],
             ["account", "Flights", 50000n],
-            // A heading prints nothing (D4); its Total row carries the goal.
+            // A heading prints nothing; its Total row carries the goal.
             ["heading", "Lodging", null],
             ["account", "Lodging (other)", null],
             ["account", "Hotels", null],

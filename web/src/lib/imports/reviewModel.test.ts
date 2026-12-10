@@ -1,4 +1,4 @@
-// How a card's saves combine into one override, and what replay (D25) does
+// How a card's saves combine into one override, and what replay does
 // with the held overrides when the import is regenerated.
 
 import {describe, expect, it} from "vitest";
@@ -48,7 +48,7 @@ describe("UNIT reviewModel — mergeOps", () => {
     });
 });
 
-describe("UNIT reviewModel — the D34 ops (plan 32 Phase 7a)", () => {
+describe("UNIT reviewModel — the edit ops", () => {
     const DATED: WireEditOp = {op: "setDate", date: "2026-10-02"};
     const COMMENTED: WireEditOp = {op: "setPostingComment", posting: 0, comment: "receipt in the drawer"};
 
@@ -90,7 +90,7 @@ describe("UNIT reviewModel — the D34 ops (plan 32 Phase 7a)", () => {
     });
 });
 
-describe("UNIT reviewModel — replayOverrides (D25)", () => {
+describe("UNIT reviewModel — replayOverrides", () => {
     it("keeps an override whose text is unchanged", () => {
         const item = staged(2, "fp-a");
         const report = replayOverrides([override(item, [RECATEGORISE, REVIEWED])], [staged(0, "x"), staged(1, "y"), staged(2, "fp-a")]);

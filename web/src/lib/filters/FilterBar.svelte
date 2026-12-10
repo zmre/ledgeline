@@ -1,8 +1,8 @@
 <script lang="ts">
-    // Top filter bar (WP-04): date range + account tree + search in a wrapping
+    // Top filter bar: date range + account tree + search in a wrapping
     // row (single row on desktop; controls wrap/stack at 375px, with the
     // account tree in a compact dropdown popover). Removable chips appear when
-    // filters differ from the default. A pinned running balance (plan 36) gets
+    // filters differ from the default. A pinned running balance gets
     // its own chip, and each account chip a ⚖ button that pins that account.
     import {accrual} from "#lib/accrual/store.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -114,7 +114,7 @@
     );
     const selectedAccounts = $derived([...accounts].sort());
 
-    // Plan 45 D8: how the journal shows posted recognition entries — one row
+    // How the journal shows posted recognition entries — one row
     // per month (Grouped), left out of the rows (Hidden; every total and chart
     // still counts them), or every entry a row (Shown). Remembered as the
     // `recognitionRows` UI preference; offered only when the accrual helpers

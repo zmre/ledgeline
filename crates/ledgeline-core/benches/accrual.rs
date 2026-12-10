@@ -1,4 +1,4 @@
-//! Criterion coverage of plan 45's accrual recognition on the plan-26 corpus
+//! Criterion coverage of accrual recognition on the corpus
 //! with [`CONTRACTS`] schedules added: each a deferred-revenue payment tagged
 //! `recognition:`, its rules in a recognition file, and about half of its
 //! periods up to "today" posted.
@@ -9,7 +9,7 @@
 //! | `accrual/index_with_roles` | the same with roles cached per snapshot | < 10 ms |
 //! | `accrual/book_parse` | the recognition file's parse | < 15 ms |
 //! | `accrual/due` | the due set as of today | < 5 ms |
-//! | `accrual/ties` | the D6 ties over the due set | < 5 ms |
+//! | `accrual/ties` | the ties over the due set | < 5 ms |
 //! | `accrual/schedule_build_5k` | building 5,000 schedules and their rules | — |
 //! | `accrual/group_rows` | `RecognitionRows::group`, no filter | < 2 ms |
 //! | `accrual/post_5k` | 5,000 entries through one `add_transactions` | < 600 ms |

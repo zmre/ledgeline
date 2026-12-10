@@ -1,4 +1,4 @@
-// The accrual recognition helpers' store (plan 45, Phase 3): the gate and the
+// The accrual recognition helpers' store: the gate and the
 // badge counts, the Recognition overlay (Due · Needs a schedule · Invoices),
 // the settlements page, and every accrual write.
 //
@@ -6,7 +6,7 @@
 // needs-lookback): the journal toolbar keeps it in step with the journal, and
 // everything else — the overlay, the editor's Accrual section, the journal's
 // chip, the settings — asks `accrual.enabled` before showing anything. With
-// the helpers off (`{enabled: false}`, D-gate) `status` stays null and no
+// the helpers off (`{enabled: false}`) `status` stays null and no
 // accrual UI appears anywhere.
 //
 // Writes go through `editing.write`, so the journal is re-read on success and
@@ -52,7 +52,7 @@ export type AccrualOutcome<T> = {ok: true; value: T} | {ok: false; failure: Edit
 
 export type RecognitionTab = "due" | "needs" | "invoices";
 
-/** The note a write leaves for the toast (D6: "Posted 37 recognition entries through Nov 17"). */
+/** The note a write leaves for the toast ("Posted 37 recognition entries through Nov 17"). */
 export interface AccrualNotice {
     message: string;
     /** The month whose group row the toast links to, or null. */
@@ -77,7 +77,7 @@ let busy = $state(false);
 let notice = $state.raw<AccrualNotice | null>(null);
 /** Bumped per overlay/page read, so a stale answer is dropped. */
 let viewSeq = 0;
-/** Whether the settlements page (Q9) is showing, so writes re-read its list too. */
+/** Whether the settlements page is showing, so writes re-read its list too. */
 let pageOpen = false;
 
 function api(serverUrl: string): LedgelineApi {
@@ -248,7 +248,7 @@ export const accrual = {
         return reread();
     },
 
-    // -- the Recognition overlay (D6, Q8) ------------------------------------
+    // -- the Recognition overlay ------------------------------------
 
     get open(): boolean {
         return open;
@@ -296,7 +296,7 @@ export const accrual = {
         return loadViews();
     },
 
-    // -- the settlements page (Q9) -------------------------------------------
+    // -- the settlements page -------------------------------------------
 
     /** The page mounted (true) or unmounted (false): its list is read, and re-read after writes. */
     setPageOpen(on: boolean): void {
@@ -315,7 +315,7 @@ export const accrual = {
     },
 
     /**
-     * **Post through ‹date›** (D6): exactly `entries` (the checked rows), in
+     * **Post through ‹date›**: exactly `entries` (the checked rows), in
      * one write, against the generation the table was read at. With
      * `includeClosed`, the closed periods' entries become one adjustment per
      * schedule, dated today.
@@ -352,17 +352,17 @@ export const accrual = {
         });
     },
 
-    /** Create the recognition file (D1), after the user agreed. */
+    /** Create the recognition file, after the user agreed. */
     createFile(): Promise<AccrualOutcome<{generation: string; path: string}>> {
         return write(async (client) => decodeCreatedFile(await client.recognitionCreateFile()));
     },
 
-    /** **Close books through…** (Q1): set, or with null clear, `[books] closed-through`. */
+    /** **Close books through…**: set, or with null clear, `[books] closed-through`. */
     setClosedThrough(date: string | null): Promise<AccrualOutcome<{generation: string; closedThrough: string | null}>> {
         return write(async (client) => decodeClosedThrough(await client.booksClosedThrough(date)));
     },
 
-    /** Link one proposal (D-settle), with the fee edit for a short payment. */
+    /** Link one proposal, with the fee edit for a short payment. */
     link(proposal: SettleProposal, feeAccount: string | null = null): Promise<AccrualOutcome<{generation: string; matchId: string}>> {
         const {invoice, payment} = proposal;
         if (invoice.fingerprint === null || payment.fingerprint === null) {
@@ -402,7 +402,7 @@ export const accrual = {
         });
     },
 
-    // -- the editor's Accrual section (D-editor) -----------------------------
+    // -- the editor's Accrual section -----------------------------
 
     /** One source transaction's schedules, periods, renewal prefill and party suggestion; null when off. */
     async forTransaction(index: number): Promise<TransactionSchedules | null> {
@@ -427,7 +427,7 @@ export const accrual = {
 
     /**
      * Write `schedules`' rule groups (and any restatement) — step 2 of the
-     * editor's save (D-editor), after the source transaction with its tags
+     * editor's save, after the source transaction with its tags
      * went through the editor's normal save. `createFile` when the user agreed
      * to create the recognition file.
      */

@@ -1,4 +1,4 @@
-; Plan 48: an UNTAGGED `BTC`. On Yahoo Finance `BTC` is the Grayscale Bitcoin
+; An UNTAGGED `BTC`. On Yahoo Finance `BTC` is the Grayscale Bitcoin
 ; Mini Trust ETF, so Update prices prices this as that ETF and warns that a
 ; well-known coin symbol was priced as something that is not a coin.
 

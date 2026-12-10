@@ -1,4 +1,4 @@
-// The goal modal's plan-54 controls: Remove for an existing goal, and a period
+// The goal modal's controls: Remove for an existing goal, and a period
 // picker for one that can move to a rule of another period.
 //
 // What is pinned is what the modal offers and what it hands back. Which change

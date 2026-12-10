@@ -1,6 +1,6 @@
 //! Opening another app on the same books: the invoicer's and Reporter's
 //! "Open in Ledgeline", Ledgeline's "Open in Ledgeline Invoicer" (its
-//! Invoices page) and "Open in Ledgeline Reporter" (plan 57 R4). Reporter
+//! Invoices page) and "Open in Ledgeline Reporter". Reporter
 //! takes a journal as it takes a folder: it opens the journal's folder.
 //!
 //! The journal is one argument to a fixed program, never a shell:
@@ -49,7 +49,7 @@ pub const INVOICER: Companion = Companion {
     install_folder: "Ledgeline Invoicer",
 };
 
-/// Ledgeline Reporter (plan 57; `assets/reporter/Info.plist.in`,
+/// Ledgeline Reporter (`assets/reporter/Info.plist.in`,
 /// `assets/windows/ledgeline-reporter.wxs`).
 pub const REPORTER: Companion = Companion {
     name: "Ledgeline Reporter",

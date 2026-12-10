@@ -1,4 +1,4 @@
-//! Rules-file inference for journal transactions (plan 32 D27), over the
+//! Rules-file inference for journal transactions, over the
 //! committed tree `fixtures/review-rules/`: one test per selection rule.
 //!
 //! The README there maps each transaction to the rule it exercises.

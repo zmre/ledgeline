@@ -1,4 +1,4 @@
-// Export (plan 57 §4.2): Excel downloads a workbook; PDF is saved, or says
+// Export: Excel downloads a workbook; PDF is saved, or says
 // it needs the desktop app when the server has no webview.
 import {expect, test} from "@playwright/test";
 import {API_TOKEN, SERVER_URL} from "../playwright.config";

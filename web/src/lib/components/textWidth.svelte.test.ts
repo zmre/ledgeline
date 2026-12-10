@@ -93,7 +93,7 @@ describe("UNIT textWidth", () => {
     });
 });
 
-describe("UNIT textWidth at the interface scale (plan 39)", () => {
+describe("UNIT textWidth at the interface scale", () => {
     const sized = () => ({
         font: "",
         measureText(this: {font: string}, text: string) {

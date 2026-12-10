@@ -1,6 +1,6 @@
 <!-- Top Transactions (Box 10): the largest transactions in the current period by
      base-commodity money moved. A month of posted recognition entries is ONE
-     line (plan 45 Q7): "Recognition, Nov · $41,250 (37 entries)", opening
+     line: "Recognition, Nov · $41,250 (37 entries)", opening
      that month in the journal with its group row expanded. -->
 <script lang="ts">
     import {openRecognitionMonth} from "#lib/journal/openJournal.js";

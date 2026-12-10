@@ -1,5 +1,4 @@
-//! Bank feeds: the pure half of bank sync (see `plans/43-bank-sync.md` and
-//! its contract, `plans/43-bank-sync-contract.md`, section WP-A).
+//! Bank feeds: the pure half of bank sync.
 //!
 //! Nothing in this module touches the network, the filesystem or the clock.
 //! `ledgeline-server` fetches, stores secrets and writes; this module only
@@ -94,7 +93,7 @@ pub enum FeedCurrency {
     /// An ISO 4217 code such as `USD`.
     Code(String),
     /// A SimpleFIN custom currency: a URL describing it (points, miles). The
-    /// server fetches it only from the connection's own host (plan §7).
+    /// server fetches it only from the connection's own host.
     Url(String),
 }
 

@@ -1,4 +1,4 @@
-// xlsx export (WP-07). exceljs is loaded via `await import("exceljs")` ONLY —
+// xlsx export. exceljs is loaded via `await import("exceljs")` ONLY —
 // it must never reach the initial bundle (vite splits it into a lazy chunk).
 //
 // Numbers cross the exact-money display boundary here, but the ROUNDING never
@@ -38,14 +38,14 @@ import {compareCells, type WindowReading} from "#lib/reports/ui/compareColumns.j
 import type {Bridge, PeriodMetrics, RunwayBasis, SaasMonth, SaasReport} from "#lib/reports/saasTypes.js";
 import type {Workbook, Worksheet} from "exceljs"; // type-only: erased at build time
 // The generic half (number formats, amounts, title rows, sheet names, the
-// assistant's dataset workbook, downloads) is shared with the other SPAs
-// (plan 57 R6); its names are re-exported for this module's importers.
+// assistant's dataset workbook, downloads) is shared with the other SPAs;
+// its names are re-exported for this module's importers.
 import {addTitleRows, amountsText, downloadWorkbook, labelCell, setAmount, setDec, sortedEntries, type Cell} from "#ui/export/xlsx.js";
 export {buildDatasetWorkbook, downloadWorkbook, numberFormat, sheetName, type DatasetForExport} from "#ui/export/xlsx.js";
 
-// --- Grouped balance sheet (plans/12) ---------------------------------------
+// --- Grouped balance sheet ---------------------------------------
 
-/** Plan 50 D6: the full account path behind an outline label, as an Excel cell note. */
+/** The full account path behind an outline label, as an Excel cell note. */
 function accountNote(ws: Worksheet, rowIx: number, account: string | null): void {
     if (account !== null) ws.getCell(rowIx, 1).note = account;
 }
@@ -109,7 +109,7 @@ function ruleAbove(ws: Worksheet, rowIx: number, style: "thin" | "medium", width
 
 /**
  * The grouped balance sheet: a coloured header per box, a bold row per group
- * with its subtotal, the group's outline beneath it (plan 50: headings with no
+ * with its subtotal, the group's outline beneath it (headings with no
  * figure, the full account path as a cell note on every label), a ruled section
  * total, then the same tie-out the screen shows — the three section totals,
  * `Liabilities + equity` against `Total assets`, the verdict, and net worth as
@@ -167,7 +167,7 @@ function addBalanceSheet(ws: Worksheet, sheet: BalanceSheetColumns): void {
                     put(rowIx, row.amount, true);
                     break;
                 case "heading":
-                    // Plan 50 D4: an outline heading carries no figure.
+                    // An outline heading carries no figure.
                     labelCell(ws, rowIx, row.label, row.indent + groupIndent);
                     accountNote(ws, rowIx, row.account);
                     break;
@@ -238,7 +238,7 @@ function addBalanceSheet(ws: Worksheet, sheet: BalanceSheetColumns): void {
     }
 }
 
-// --- Grouped income statement (plans/13) ------------------------------------
+// --- Grouped income statement ------------------------------------
 
 /**
  * Section fills, matching the on-screen accents at a darkness that reads against
@@ -282,7 +282,7 @@ interface IsColumn {
  *   leftovers: a pair of columns per bucket would double the sheet's width for
  *   commodities the Total already names.
  *
- * With the Budget column on (plan 50 D12) an italic Budget column follows the
+ * With the Budget column on, an italic Budget column follows the
  * Total (Total mode: Amount) and everything after it shifts one right, as on
  * screen.
  */
@@ -335,7 +335,7 @@ function isColumns(report: IncomeStatementReport): IsColumns {
 }
 
 /**
- * A line's Budget figure (plan 50 D13), in italics. Empty when no goal sits
+ * A line's Budget figure, in italics. Empty when no goal sits
  * there. A real number in `base` like the money columns; a goal holding any
  * other commodity is written as text instead, so nothing is dropped.
  */
@@ -448,7 +448,7 @@ function addIncomeStatement(ws: Worksheet, report: IncomeStatementReport, cols: 
             setIsAmounts(ws, rowIx, cols, group.total, pct(group.total), base, true);
             setIsBudget(ws, rowIx, cols, group.budget, base, true);
             rowIx += 1;
-            // The engine's outline (plan 50), exactly as the screen indents it:
+            // The engine's outline, exactly as the screen indents it:
             // a heading prints its label and no figure, and every label carries
             // its full account path as a cell note (the screen's hover). A
             // budgeted heading's `total` row is ruled, as on screen.
@@ -470,7 +470,7 @@ function addIncomeStatement(ws: Worksheet, report: IncomeStatementReport, cols: 
         setIsAmounts(ws, rowIx, cols, section.total, pct(section.total), base, true);
         setIsBudget(ws, rowIx, cols, section.budget, base, true);
         rowIx += 1;
-        // Plan 50 D14: the goals counted only in that total, footnoted under it.
+        // The goals counted only in that total, footnoted under it.
         if (report.budgeted) {
             for (const goal of section.budgetUnplaced) {
                 labelCell(ws, rowIx, budgetFootnote(goal), 0);
@@ -684,12 +684,12 @@ export async function buildIncomeStatementWorkbook(report: IncomeStatementReport
 }
 
 /**
- * Statement of cash flows workbook (plans/27): the screen's own rows, from the
+ * Statement of cash flows workbook: the screen's own rows, from the
  * same display model, so the workbook shows exactly what the page shows, at
  * the screen's depth. Every line is opened, because a workbook has no
  * disclosure to click; the cash detail is there as on screen. Outline rows
  * indent by level, headings carry no figures, and each label's full account
- * path is a cell note (plan 50).
+ * path is a cell note.
  *
  * One money column per period plus Total (or a single Amount), in `base`.
  * Anything in another commodity goes to an "Other commodities" column for the
@@ -711,10 +711,10 @@ export async function buildCashFlowWorkbook(report: CashFlowStatement, meta: {ti
     let rowIx = 5;
     const write = (label: string, indent: number, columns: CfColumns | null, bold: boolean, path: string | null = null): void => {
         labelCell(ws, rowIx, label, indent, bold);
-        // The full account path rides on the label as an Excel note, as hover does on screen (plan 50 D6).
+        // The full account path rides on the label as an Excel note, as hover does on screen.
         accountNote(ws, rowIx, path);
         if (columns === null) {
-            rowIx += 1; // an outline heading: its rows below carry the money (plan 50 D4)
+            rowIx += 1; // an outline heading: its rows below carry the money
             return;
         }
         const figures = periods.length > 0 ? [...columns.values, columns.total] : [columns.total];
@@ -814,7 +814,7 @@ export async function buildBudgetWorkbook(report: BudgetReport, meta: {title: st
     return workbook;
 }
 /**
- * The Projections runway as a workbook (plans/30 follow-up): the cash the
+ * The Projections runway as a workbook: the cash the
  * scenario leaves at the end of each FORECAST period, after the real opening
  * balance it starts from. The runway sentence the page shows above the chart
  * travels in the title row's params, where a reader of the file looks first.
@@ -890,7 +890,7 @@ export async function exportAccountReportXlsx(report: AccountReport, meta: {titl
 }
 
 // ---------------------------------------------------------------------------
-// Compare vs actuals (plans/34)
+// Compare vs actuals
 // ---------------------------------------------------------------------------
 
 /** One line of a comparison sheet: a heading (`values` null) or 2N figures read one way. */
@@ -985,7 +985,7 @@ export async function buildRunwayCompareWorkbook(
     return workbook;
 }
 
-// --- Startup metrics (plans/37) ---------------------------------------------
+// --- Startup metrics ---------------------------------------------
 
 /** The sheet names, in workbook order. Customer MRR and By segment are left out rather than written empty. */
 export const SAAS_SHEETS = {metrics: "Metrics", periods: "Periods", segments: "By segment", customers: "Customer MRR", definitions: "Definitions"} as const;
@@ -1137,7 +1137,7 @@ const PERIOD_ROWS: [string, (p: PeriodMetrics) => SaasValue][] = [
     ["DPO (days)", (p) => decimal(p.dpoDays)],
 ];
 
-/** The Periods rows for customer counts from billings (Amendment A1.2), written only when either half has them. */
+/** The Periods rows for customer counts from billings, written only when either half has them. */
 const BILLING_PERIOD_ROWS: [string, (p: PeriodMetrics) => SaasValue][] = [
     ["Customers (from billings)", (p) => count(p.billingCustomers?.customers ?? null)],
     ["Customer growth (from billings)", (p) => pctUnits(p.billingCustomers?.customerGrowthPct ?? null)],
@@ -1219,7 +1219,7 @@ const DEFINITIONS: [string, string, string, "recurring" | "customers" | "busines
 ];
 
 /**
- * The startup metrics as a workbook (plans/37): Metrics (one column per month
+ * The startup metrics as a workbook: Metrics (one column per month
  * across the whole span), Periods (current vs previous), By segment, Customer
  * MRR (needs `detail=customers`), Definitions. Every number is a real number
  * in the base currency, like the other exports.
@@ -1228,7 +1228,7 @@ export async function buildSaasWorkbook(report: SaasReport, meta: {title: string
     const {Workbook: ExcelWorkbook} = await import("exceljs");
     const workbook = new ExcelWorkbook();
     const base = report.base;
-    // An open month (A2: after the last month with recurring revenue booked) is
+    // An open month (after the last month with recurring revenue booked) is
     // also partial; "(open)" says why no metric uses it.
     const monthHeaders = report.months.map((month) => (month.open ? `${month.month} (open)` : month.partial ? `${month.month} (partial)` : month.month));
 

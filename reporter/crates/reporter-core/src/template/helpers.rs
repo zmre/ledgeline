@@ -1,4 +1,4 @@
-//! The helpers a template block may use (plan 57 §11), all filters:
+//! The helpers a template block may use, all filters:
 //!
 //! | Filter | Example | Gives |
 //! | --- | --- | --- |

@@ -1,4 +1,4 @@
-// Report tab/controls ⇄ URL-query codec (WP-07). Pure module (no Svelte/DOM
+// Report tab/controls ⇄ URL-query codec. Pure module (no Svelte/DOM
 // imports) so the round-trip is unit-testable under node; the reports page owns
 // the replaceState glue (same pattern as filters/urlSync.ts).
 //
@@ -7,11 +7,11 @@
 // reloaded URL reproduces the exact report even when the defaults (today-based)
 // have moved on. Params for inactive tabs are never written.
 //
-// Two older URL shapes are still read (plans/24): a P&L link with no
+// Two older URL shapes are still read: a P&L link with no
 // `interval` predates that control and means Total, and a cash-flow link with
 // `end`/`count` but no `from` is translated to the from/to range it showed.
 // A balance-sheet link with no `interval` is the single-date sheet it always
-// was; its multi-period mode adds `interval` and `from` (plans/28 follow-ups).
+// was; its multi-period mode adds `interval` and `from`.
 
 import type {ISODate} from "#lib/domain/types.js";
 import type {DepthCommand, DepthSpec} from "#lib/settings/hledgerConfTypes.js";
@@ -117,12 +117,12 @@ export interface ReportParams {
     /** Account depth clamp. */
     depth: number;
     /**
-     * The P&L's own depth (plan 50 D8): null = unlimited, its default. Its own
+     * The P&L's own depth: null = unlimited, its default. Its own
      * field rather than `depth` because that one defaults to 3 and is shared
      * by the period reports, while a P&L opens on every account.
      */
     isDepth: number | null;
-    /** The P&L's Budget column (plan 50 D12): on writes `budget=1`, off writes nothing. */
+    /** The P&L's Budget column: on writes `budget=1`, off writes nothing. */
     isBudget: boolean;
     /** Accounts: whether declared and known accounts with nothing in any column are rows too. */
     empty: boolean;
@@ -153,7 +153,7 @@ export interface ControlsConfig {
     intervals: readonly ReportInterval[];
     count: boolean;
     depth: boolean;
-    /** The P&L's Budget checkbox (plan 50 D12): an italic Budget column beside Total. */
+    /** The P&L's Budget checkbox: an italic Budget column beside Total. */
     budget: boolean;
 }
 
@@ -171,17 +171,16 @@ export const TAB_CONTROLS: Record<ReportTab, ControlsConfig> = {
     // The Interval defaults to Total, shown as "Single date": the sheet as of
     // one day, exactly as before. Monthly, Quarterly or Yearly turn it into one
     // column per period end from a From date, the last column at As of: the
-    // P&L's range-and-grain parameterisation (plans/24), anchored on As of.
+    // P&L's range-and-grain parameterisation, anchored on As of.
     bs: {asOf: true, asOfFrom: true, range: false, end: false, intervals: ALL_INTERVALS, count: false, depth: false, budget: false},
-    // The income statement's depth slider is back (plan 50 D8, re-opening plans/13
-    // D5): its rows are a readable outline now, so lowering the depth visibly
+    // The income statement's depth slider is back: its rows are a readable outline now, so lowering the depth visibly
     // folds leaves into their ancestor rows and raising it brings them back. It
     // reads `isDepth` (null = unlimited, the default), never the shared `depth`.
     // The range stays — a P&L is a report ABOUT a period, and that is the one
     // thing it cannot infer. The Interval is Total (one column, compared with
-    // the prior window) or one column per bucket plus a Total (plans/24).
+    // the prior window) or one column per bucket plus a Total.
     is: {asOf: false, asOfFrom: false, range: true, end: false, intervals: ALL_INTERVALS, count: false, depth: true, budget: true},
-    // Cash flow is a report about a period too (plans/24): From/To replaced
+    // Cash flow is a report about a period too: From/To replaced
     // End + Periods, so the range is named rather than counted backwards.
     cf: {asOf: false, asOfFrom: false, range: true, end: false, intervals: ALL_INTERVALS, count: false, depth: true, budget: false},
     nw: {asOf: false, asOfFrom: false, range: false, end: true, intervals: PERIODIC_INTERVALS, count: true, depth: true, budget: false},
@@ -208,13 +207,13 @@ export function controlsSummary(p: ReportParams): string {
         const interval = intervalLabel(p.tab, p.interval);
         parts.push(config.count ? `${p.count} × ${interval.toLowerCase()} to ${p.end}` : interval);
     } else if (config.end) parts.push(`to ${p.end}`);
-    // Plan 50: the P&L names its own depth.
+    // The P&L names its own depth.
     if (config.depth) parts.push(p.tab === "is" ? (p.isDepth === null ? "all depths" : `depth ${p.isDepth}`) : `depth ${p.depth}`);
     if (config.budget && p.isBudget) parts.push("budget");
     return parts.join(" · ");
 }
 
-// --- The P&L's depth (plan 50 D8) -------------------------------------------
+// --- The P&L's depth -------------------------------------------
 
 /** What the P&L's Depth slider shows: its depth, or the max for unlimited. */
 export function isDepthShown(p: ReportParams, max: number): number {
@@ -467,7 +466,7 @@ export function paramsToSearch(p: ReportParams): string {
     if (c.end) q.set("end", p.end);
     if (c.intervals.length > 0) q.set("interval", p.interval);
     if (c.count) q.set("count", String(p.count));
-    // Plan 50: the P&L's `depth` is its own, absent = unlimited.
+    // The P&L's `depth` is its own, absent = unlimited.
     if (c.depth && p.tab === "is") {
         if (p.isDepth !== null) q.set("depth", String(p.isDepth));
     } else if (c.depth) q.set("depth", String(p.depth));
@@ -549,7 +548,7 @@ export function searchToParams(search: string, dflt: ReportParams): ReportParams
         end: parseDate(q.get("end"), dflt.end),
         interval,
         count: clampedInt(q.get("count"), 1, MAX_COUNT, dflt.count),
-        // Plan 50: on the P&L, `depth` is the P&L's own.
+        // On the P&L, `depth` is the P&L's own.
         depth: tab === "is" ? dflt.depth : clampedInt(q.get("depth"), 1, 99, dflt.depth),
         isDepth: tab === "is" ? isDepthParam(q) : dflt.isDepth,
         isBudget: tab === "is" ? q.get("budget") === "1" : dflt.isBudget,
@@ -586,7 +585,7 @@ export function budgetRedirect(search: string): string | null {
     return carried === "" ? "" : `?${carried}`;
 }
 
-// --- hledger.conf's `--depth` (plan 30, Decision 10) -------------------------
+// --- hledger.conf's `--depth` -------------------------
 
 /**
  * The hledger command whose `--depth` seeds each tab's depth control: Cash
@@ -610,8 +609,8 @@ export function confDepthDefault(tab: ReportTab, effective: Readonly<Record<Dept
 }
 
 /**
- * The P&L's depth from hledger.conf's `[incomestatement] --depth N` (plan 50
- * D9's rule, applied to the P&L): clamped like the URL's, or null when the file
+ * The P&L's depth from hledger.conf's `[incomestatement] --depth N` (the other
+ * tabs' rule, applied to the P&L): clamped like the URL's, or null when the file
  * sets none. The page seeds the slider with it once per config revision, never
  * on a tab switch, and a URL `depth=` on a P&L link wins.
  */

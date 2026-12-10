@@ -1,4 +1,4 @@
-// The card as the Journal's transaction editor (plan 32 Phase 7c, D31–D40):
+// The card as the Journal's transaction editor:
 // single mode's open and load, the Mark reviewed checkbox, add mode with its
 // payee suggestions, delete, the keys, a conflict, and the behaviour the old
 // TransactionModal's tests pinned (generated postings read-only, validation,
@@ -160,7 +160,7 @@ describe("COMPONENT ReviewOverlay single mode: open and load", () => {
         expect(screen.queryByTestId("review-peek")).toBeNull();
         expect(screen.queryByTestId("review-skip")).toBeNull();
         expect(screen.getByTestId("review-footer").dataset.state).toBe("single");
-        // Card mode, and the details row open (D33).
+        // Card mode, and the details row open.
         expect(document.activeElement).toBe(card());
         expect(screen.getByTestId("review-details")).toBeTruthy();
         expect(screen.queryByRole("button", {name: "Hide the details"})).toBeNull();
@@ -193,7 +193,7 @@ async function openEditUnloaded(): Promise<void> {
     await settle();
 }
 
-describe("COMPONENT ReviewOverlay single mode: Mark reviewed (D32)", () => {
+describe("COMPONENT ReviewOverlay single mode: Mark reviewed", () => {
     it.each([
         ["unreviewed", [] as [string, string][], false, "Mark reviewed"],
         ["reviewed", [["reviewed", "2026-10-30"]] as [string, string][], true, "Mark reviewed"],
@@ -387,7 +387,7 @@ describe("COMPONENT ReviewOverlay single mode: saving", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay single mode: add (D36)", () => {
+describe("COMPONENT ReviewOverlay single mode: add", () => {
     const netflix = {
         generation: "g1",
         key: "netflix",
@@ -492,7 +492,7 @@ describe("COMPONENT ReviewOverlay single mode: add (D36)", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay single mode: delete (D37)", () => {
+describe("COMPONENT ReviewOverlay single mode: delete", () => {
     it("⇧X arms the delete in the footer, and ⇧X again deletes and closes", async () => {
         const seen = serveSingle({item: queueItemWire(safeway(), {unknown: false}), remove: (index) => ({deletedIndex: index, remaining: 3})});
         await openEdit();
@@ -534,7 +534,7 @@ describe("COMPONENT ReviewOverlay single mode: delete (D37)", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay single mode: keys (D40)", () => {
+describe("COMPONENT ReviewOverlay single mode: keys", () => {
     it("adds v and ⇧X, and drops Skip, Back, Ignore and Reviewed-and-next", async () => {
         serveSingle({item: queueItemWire(safeway(), {unknown: false})});
         await openEdit();
@@ -676,7 +676,7 @@ describe("COMPONENT ReviewOverlay single mode: postings", () => {
 });
 
 describe("COMPONENT ReviewOverlay queue card", () => {
-    it("has no 'Open in full editor': the card is the full editor now (D39)", async () => {
+    it("has no 'Open in full editor': the card is the full editor now", async () => {
         serveReview({queue: () => queuePageWire("unknowns", [queueItemWire(txnFixture(1, "BLUE BOTTLE"))])});
         await mountOverlay("unknowns");
 

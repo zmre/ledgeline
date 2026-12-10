@@ -1,5 +1,5 @@
 <script lang="ts">
-    // One side of a Find Matches card (plan 35 D9, Card mockup): the date and
+    // One side of a Find Matches card: the date and
     // status, the description (editable, with the review card's payee
     // completion), the real account and its amount, the clearing account the
     // money went "via", and the file the transaction is written in.

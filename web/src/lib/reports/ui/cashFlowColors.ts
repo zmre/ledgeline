@@ -1,4 +1,4 @@
-// The cash flow chart's colours (plans/31, A1): each activity is drawn in the
+// The cash flow chart's colours: each activity is drawn in the
 // colour of its heading in the statement below it, so the chart and the
 // statement read as one thing.
 //

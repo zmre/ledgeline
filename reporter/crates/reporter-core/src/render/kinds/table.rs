@@ -1,5 +1,5 @@
 //! `Table` (no SVG: an HTML table; snapshots use the markdown one) and
-//! `Template` (sanitised HTML from a template block, §11).
+//! `Template` (sanitised HTML from a template block).
 
 use super::super::options::{Common, TableOptions, TemplateOptions};
 use super::super::{Drawn, RenderContext};
@@ -47,7 +47,7 @@ pub(in super::super) fn shown(
     }
 }
 
-/// A template block (plan 57 §11): its sandboxed, sanitised HTML; on any
+/// A template block: its sandboxed, sanitised HTML; on any
 /// failure (no `file=`, unreadable, a template error) the table, with a
 /// warning saying why.
 pub(super) fn template(

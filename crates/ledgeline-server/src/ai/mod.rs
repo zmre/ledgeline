@@ -1,4 +1,4 @@
-//! Ledgeline as the assistant's host (plan 49; plan 57 R2).
+//! Ledgeline as the assistant's host.
 //!
 //! The assistant itself (providers, the agent loop, tools, proposals, the
 //! `/api/ai/*` routes) is the shared `ledgeline-assistant` crate. This module

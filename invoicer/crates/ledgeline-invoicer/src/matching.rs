@@ -1,5 +1,5 @@
 //! The invoicer's UI preferences schema, and the payment matcher's
-//! effective settings from it (RC-10, settings plan D2), for the CLI and
+//! effective settings from it, for the CLI and
 //! the app alike.
 //!
 //! The matcher's three keys are Ledgeline's (`settlementLookbackDays`,
@@ -26,11 +26,11 @@ use std::sync::Arc;
 
 /// The invoicer's preferences: the theme and scale, and the matcher's
 /// three keys, all shared with Ledgeline and all pinnable; and the time
-/// tracker's `[time]` (plan 46 Settings), the invoicer's own, whose pins and
+/// tracker's `[time]`, the invoicer's own, whose pins and
 /// slot 0 are kept per ledger (account names belong to one ledger). And the
 /// SPA's own view state: whether the sidebar's Library section is open
-/// (`sidebarLibraryOpen`, closed by default). And the update check's two keys
-/// (plan 53 U12), shared with Ledgeline, so one answer covers both apps.
+/// (`sidebarLibraryOpen`, closed by default). And the update check's two keys,
+/// shared with Ledgeline, so one answer covers both apps.
 pub(crate) static SCHEMA: Schema = Schema {
     specs: &[
         THEME,

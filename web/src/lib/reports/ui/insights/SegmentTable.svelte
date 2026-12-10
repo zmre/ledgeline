@@ -1,4 +1,4 @@
-<!-- MRR by dimension value (plans/37): one row per value of the chosen key,
+<!-- MRR by dimension value: one row per value of the chosen key,
      straight from the engine's `segments` (MRR desc, `(unassigned)` last), with
      MRR at the current half's month, its change from the previous half's,
      customers, ARPA and NRR. A picker appears when more than one key is

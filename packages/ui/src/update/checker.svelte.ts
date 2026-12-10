@@ -1,10 +1,10 @@
-// The update checker's state (plan 53 WP4): what the engine said, whether the
+// The update checker's state: what the engine said, whether the
 // "newer version" dialog was answered this launch, and the answers the dialogs
 // and Settings give. One instance per app (each app's `update/store`), handed
 // the app's own prefs and engine address; the rules for when a dialog shows are
 // the pure ones in `update.ts`.
 //
-// Memory only, like the engine's side (U7): a reload asks the engine again,
+// Memory only, like the engine's side: a reload asks the engine again,
 // which never goes to the network for a GET.
 
 import {MAX_POLLS, POLL_DELAY_MS, shouldPoll, UNAVAILABLE, UpdateRequestError, updateApi, type CheckPref, type UpdateApi, type UpdateStatus} from "./update.js";
@@ -22,7 +22,7 @@ export interface UpdateCheckerOptions {
     prefs: UpdatePrefs;
     /** The product name in the dialog: "Ledgeline", "Ledgeline Invoicer". */
     appName: string;
-    /** The crate `cargo install` names (U10). */
+    /** The crate `cargo install` names. */
     crate: string;
     /** For tests: the requests, the poll delay and count. */
     api?: (base: string) => UpdateApi;
@@ -72,7 +72,7 @@ export class UpdateChecker {
 
     /**
      * Ask the engine once for this launch's status, then again a little later
-     * while its startup check may still land (U7). Once per engine address;
+     * while its startup check may still land. Once per engine address;
      * returns the teardown, which cancels a poll still waiting.
      */
     start(): () => void {
@@ -114,9 +114,9 @@ export class UpdateChecker {
     }
 
     /**
-     * `POST /api/update/check`. `manual` is Settings' Check now (U2), whose
+     * `POST /api/update/check`. `manual` is Settings' Check now, whose
      * answer is shown inline there and so needs no dialog as well. The startup
-     * check's failures are silent (U3).
+     * check's failures are silent.
      */
     async check(manual: boolean): Promise<void> {
         const api = this.#api();
@@ -139,7 +139,7 @@ export class UpdateChecker {
     }
 
     /**
-     * The consent dialog's answer (U1). Yes saves "on" and checks straight
+     * The consent dialog's answer. Yes saves "on" and checks straight
      * away, so the first check needs no restart: the save lands first, since
      * the engine refuses an unasked check while the pref isn't "on".
      */
@@ -158,7 +158,7 @@ export class UpdateChecker {
         this.dismissed = true;
     }
 
-    /** Skip this version (U8): it and older never prompt again; a later release does. */
+    /** Skip this version: it and older never prompt again; a later release does. */
     async skip(): Promise<void> {
         const status = this.status;
         this.dismissed = true;

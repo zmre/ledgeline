@@ -1,4 +1,4 @@
-// Reporter's tables workbook (plan 57 §4.2, R6) through a real exceljs round
+// Reporter's tables workbook through a real exceljs round
 // trip: a Cover sheet, one sheet per table with deduplicated names, numbers
 // with formats `numberFormat` could have made (and nothing a journal's
 // commodity smuggled in), total rows bold, nested rows indented.

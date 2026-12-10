@@ -1,4 +1,4 @@
-// The invoice editor's model (invoicer PLAN 4a): the shapes the editor API
+// The invoice editor's model: the shapes the editor API
 // answers, and the pure operations on a bill table the grid makes. No Svelte.
 //
 // The form is the server's (`GET /api/invoices/{num}/form`): header fields,
@@ -142,7 +142,7 @@ export interface EditorOptions {
     fields: string[];
     words: Words;
     next_number: string;
-    /** The number `next_number` follows, null at the start (Phase 4 feedback H19). */
+    /** The number `next_number` follows, null at the start. */
     next_number_after?: string | null;
     /** Where that is: `document`, `books` (only the journal books it) or `start`. */
     next_number_source?: NumberSource | null;

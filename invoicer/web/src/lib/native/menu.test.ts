@@ -1,4 +1,4 @@
-// The invoicer's native menu (plan 51), built from what the sidebar is
+// The invoicer's native menu, built from what the sidebar is
 // built from (lib/nav.ts): the sections in the sidebar's order with the ids
 // the Swift side knows, the title per route, the New menu's choices as
 // actions (a page's own New winning over the menu's link to it), and the

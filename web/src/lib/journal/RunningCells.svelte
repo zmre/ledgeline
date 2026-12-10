@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The Change and Balance cells of a pinned running balance (plan 36): two
+    // The Change and Balance cells of a pinned running balance: two
     // `<td>`s in table mode, one compact line in card mode.
     //
     //   - Change: the pinned subtree's net in the chosen commodity on this row.

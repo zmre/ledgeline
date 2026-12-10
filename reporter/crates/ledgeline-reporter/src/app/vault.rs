@@ -1,4 +1,4 @@
-//! MBR's vault in Reporter (plan 57 §4.2, spike S1): MBR's own
+//! MBR's vault in Reporter: MBR's own
 //! `LocalVault` over the folder, with two changes to what MBR reads from a
 //! report, and no writes to markdown at all.
 //!
@@ -30,7 +30,7 @@ const MAX_REWRITE_BYTES: usize = 4 << 20;
 /// The grid a dashboard gets when its report names none: two columns.
 pub(crate) const DEFAULT_DASHBOARD_GRID: &str = "none / repeat(2, minmax(0, 1fr))";
 
-/// How a report is shown (plan 57 §1 "Views").
+/// How a report is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum View {

@@ -18,7 +18,7 @@ struct RootView: View {
                 }
         }
         // The app switcher's snapshot is taken while the scene is inactive:
-        // cover the figures before it is. A locked ledger (Face ID, plan 42)
+        // cover the figures before it is. A locked ledger (Face ID)
         // keeps the cover, with a way to unlock, until the owner does.
         .overlay {
             if self.scenePhase != .active || self.model.lock.locked {
@@ -136,7 +136,7 @@ struct AppTitle: View {
 }
 
 /// The home screen: saved entries, add / rename / remove, and "Allow
-/// access" for an entry this app has no grant of its own for (V3).
+/// access" for an entry this app has no grant of its own for.
 struct BooksListView: View {
     @Environment(AppModel.self) private var model
     @Environment(BooksStore.self) private var store
@@ -394,9 +394,9 @@ private struct LedgerRow: View {
     }
 }
 
-/// "Allow access" (V3): this app has no grant of its own for `entry`, or
+/// "Allow access": this app has no grant of its own for `entry`, or
 /// its grant no longer resolves. First the stored bookmarks, the other app's
-/// included (`BooksStore.access`, which logs whether it resolved: spike S3);
+/// included (`BooksStore.access`, which logs whether it resolved);
 /// failing that, the folder picker (the file picker, for a single-file
 /// entry) opened at the saved folder, and the pick becomes this app's grant.
 @MainActor

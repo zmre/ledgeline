@@ -1,4 +1,4 @@
-// The SPA's view state (plan 38 WP-5): types, defaults, bounds and the pure
+// The SPA's view state: types, defaults, bounds and the pure
 // helpers the settings store uses to load, migrate and save it.
 //
 // These used to be persisted in localStorage under `ledgeline.settings.v1`. The
@@ -16,7 +16,7 @@
 import {PIE_DIMENSIONS, type PieDimension} from "#lib/holdings/profileTypes.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
-/** Journal table column toggles (defaults per WP-03: Date, Status, Description, Accounts, Amount). */
+/** Journal table column toggles (defaults: Date, Status, Description, Accounts, Amount). */
 export interface ColumnConfig {
     date: boolean;
     status: boolean;
@@ -33,7 +33,7 @@ export type InsightsTab = "activity" | "balances";
 export const INSIGHTS_TABS: readonly InsightsTab[] = ["activity", "balances"];
 
 /**
- * Theme ids (plan 39). A family id (`github`) follows the OS light/dark
+ * Theme ids. A family id (`github`) follows the OS light/dark
  * setting; a variant id (`github-dark`) pins one; dark-only families have one
  * id. The engine checks the same list (`THEMES` in ui_prefs.rs).
  */
@@ -66,15 +66,15 @@ export type ThemeId = (typeof THEME_IDS)[number];
 
 export const THEME_DEFAULT: ThemeId = "default";
 
-/** Interface scale, whole percent (plan 39). The engine clamps hand edits to this range; the UI steps inside it. */
+/** Interface scale, whole percent. The engine clamps hand edits to this range; the UI steps inside it. */
 export const UI_SCALE_RANGE = [50, 300] as const;
 export const UI_SCALE_DEFAULT = 100;
 
-/** Automatic price updates (plan 41): how many past weeks to backfill, 0 (the latest close only)–52. */
+/** Automatic price updates: how many past weeks to backfill, 0 (the latest close only)–52. */
 export const AUTO_PRICES_WEEKS_RANGE = [0, 52] as const;
 export const AUTO_PRICES_WEEKS_DEFAULT = 6;
 
-/** Bank sync (plan 43): how often a background sync may run, 3–24 hours. Default 6. */
+/** Bank sync: how often a background sync may run, 3–24 hours. Default 6. */
 export const AUTO_SYNC_HOURS_RANGE = [3, 24] as const;
 export const AUTO_SYNC_HOURS_DEFAULT = 6;
 /** Where synced statements are saved, relative to the journal's folder. */
@@ -85,19 +85,19 @@ export const SYNC_KEEP_DAYS_DEFAULT = 0;
 /** Days without a new transaction before a manually imported account turns amber, 1–3650. Default 35. */
 export const MANUAL_REMIND_DAYS_RANGE = [1, 3650] as const;
 export const MANUAL_REMIND_DAYS_DEFAULT = 35;
-/** How the journal shows posted recognition entries (plan 45 D8). */
+/** How the journal shows posted recognition entries. */
 export const RECOGNITION_ROWS = ["group", "hide", "show"] as const;
 export type RecognitionRows = (typeof RECOGNITION_ROWS)[number];
 export const RECOGNITION_ROWS_DEFAULT: RecognitionRows = "group";
 /**
- * How the journal lays out a transaction when detail is off (plan 52):
+ * How the journal lays out a transaction when detail is off:
  * `compact` is one line each, `auto` gives every transaction that is not a
  * simple flow a header line plus a line per posting.
  */
 export const JOURNAL_ROWS = ["compact", "auto"] as const;
 export type JournalRows = (typeof JOURNAL_ROWS)[number];
 export const JOURNAL_ROWS_DEFAULT: JournalRows = "auto";
-/** Signed amounts, or Debit and Credit columns (plan 52 D6). */
+/** Signed amounts, or Debit and Credit columns. */
 export const JOURNAL_AMOUNTS = ["signed", "debitCredit"] as const;
 export type JournalAmounts = (typeof JOURNAL_AMOUNTS)[number];
 export const JOURNAL_AMOUNTS_DEFAULT: JournalAmounts = "signed";
@@ -188,7 +188,7 @@ export interface UiPrefs {
      * One flag for both lists inside it (income and expenses).
      */
     budgetGapsOpen: boolean;
-    /** Insights' "More metrics" list under the startup boxes (plans/37). Closed by default. */
+    /** Insights' "More metrics" list under the startup boxes. Closed by default. */
     startupMoreOpen: boolean;
     /** What the Holdings pie is divided by: one slice per holding (the default), or per asset class / sector / … */
     holdingsPieDimension: PieDimension;
@@ -202,31 +202,31 @@ export interface UiPrefs {
     lastProjectionId: string | null;
     /** Which benchmark lines the Stocks value-over-time chart overlays, by catalog symbol. None by default. */
     benchmarks: string[];
-    /** Review Recents' cap (plan 32 D19): how many unreviewed transactions one run takes. Default 50. */
+    /** Review Recents' cap: how many unreviewed transactions one run takes. Default 50. */
     reviewRecentLimit: number;
-    /** Both review queues' lookback window in days, and the journal's "unreviewed" stripe window (D4, D20). `0` means no limit. */
+    /** Both review queues' lookback window in days, and the journal's "unreviewed" stripe window. `0` means no limit. */
     reviewMaxDays: number;
-    /** The journal's review stripes (D20). On by default. */
+    /** The journal's review stripes. On by default. */
     reviewMarkers: boolean;
-    /** Find Matches (plan 35 D8): how many days apart two halves of a transfer may be. Default 10. */
+    /** Find Matches: how many days apart two halves of a transfer may be. Default 10. */
     matchWindow: number;
     /** Find Matches: only clearing postings this many days back are proposed. `0` means no limit. Default 365. */
     matchLookback: number;
-    /** The "In transit" finding's threshold (D10). Default 10. */
+    /** The "In transit" finding's threshold. Default 10. */
     matchTransitDays: number;
-    /** The colour theme (plan 39): a family id follows the OS light/dark setting, a variant id pins one. */
+    /** The colour theme: a family id follows the OS light/dark setting, a variant id pins one. */
     theme: ThemeId;
-    /** Interface scale in whole percent (plan 39), 50–300. Default 100. */
+    /** Interface scale in whole percent, 50–300. Default 100. */
     uiScale: number;
     /**
-     * The engine fetches missing stock prices in the background (plan 41).
+     * The engine fetches missing stock prices in the background.
      * Off by default: it makes requests to Yahoo Finance on the user's behalf.
      */
     autoPrices: boolean;
     /** How many past Monday–Sunday weeks it backfills a missing weekly close for, 0–52. Default 6. */
     autoPricesWeeks: number;
     /**
-     * Bank sync in the background (plan 43). Off by default: with it off,
+     * Bank sync in the background. Off by default: with it off,
      * Ledgeline only talks to SimpleFIN when Sync now is clicked.
      */
     autoSync: boolean;
@@ -239,7 +239,7 @@ export interface UiPrefs {
     /** Days without a new transaction before a manually imported account turns amber, 1–3650. Default 35. */
     manualRemindDays: number;
     /**
-     * Post due recognition entries in the background (plan 45). Off by
+     * Post due recognition entries in the background. Off by
      * default: it writes to the journal on the user's behalf.
      */
     autoRecognize: boolean;
@@ -252,7 +252,7 @@ export interface UiPrefs {
     /** Days a payment may precede its invoice, 0–60. Default 4. */
     settlementLeadDays: number;
     /**
-     * Plan 48 C6: account-name fragments (any case) marking the income
+     * Account-name fragments (any case) marking the income
      * accounts whose credits are RETURN on the holdings they buy — a
      * reinvested dividend, a staking reward. Income on any other account (an
      * RSU vest) is new money in. Default `dividend`, `staking`.
@@ -265,22 +265,22 @@ export interface UiPrefs {
      */
     autoSortJournal: boolean;
     /**
-     * Plan 53 U1: check GitHub for a newer release on startup. "ask" until the
+     * Check GitHub for a newer release on startup. "ask" until the
      * consent dialog is answered; app-wide (never in a ledger's file).
      */
     checkForUpdates: CheckPref;
-    /** Plan 53 U8: the release "Skip this version" was pressed on; it and older never prompt. Null when none. */
+    /** The release "Skip this version" was pressed on; it and older never prompt. Null when none. */
     skippedUpdateVersion: string | null;
-    /** Plan 52: compact rows, or posting lines for transactions that are not a simple flow. */
+    /** Compact rows, or posting lines for transactions that are not a simple flow. */
     journalRows: JournalRows;
-    /** Plan 52: the `d` toggle, every transaction with its postings. Not pinnable: a reading mode. */
+    /** The `d` toggle, every transaction with its postings. Not pinnable: a reading mode. */
     journalDetail: boolean;
-    /** Plan 52 D6: signed amounts, or Debit and Credit columns. */
+    /** Signed amounts, or Debit and Credit columns. */
     journalAmounts: JournalAmounts;
-    /** Plan 55 D1: the one-time "this book uses lots" notice was dismissed (once, for every book). */
+    /** The one-time "this book uses lots" notice was dismissed (once, for every book). */
     lotsNoticeSeen: boolean;
     /**
-     * Plan 57 R5: suggestions put aside with "Not now" in Settings → Accounts,
+     * Suggestions put aside with "Not now" in Settings → Accounts,
      * one `RULE account` each. Kept per ledger in ui-prefs.toml (an account
      * name means nothing beside another journal), never in the journal.
      */
@@ -368,14 +368,14 @@ export interface UiPrefsState {
     readonly issues: readonly UiPrefsIssue[];
 }
 
-/** Review Recents' default cap, and the queues' default window (D19). */
+/** Review Recents' default cap, and the queues' default window. */
 export const REVIEW_RECENT_LIMIT = 50;
 export const REVIEW_MAX_DAYS = 365;
 /** Bounds the two review numbers are clamped to: a run of 1–1000, a window of 0 (no limit)–36500 days. */
 export const REVIEW_LIMIT_RANGE = [1, 1000] as const;
 export const REVIEW_DAYS_RANGE = [0, 36500] as const;
 
-/** Find Matches' defaults and bounds (plan 35 D8): a window of 1–60 days, a lookback of 0 (no limit)–36500, in transit after 1–365. */
+/** Find Matches' defaults and bounds: a window of 1–60 days, a lookback of 0 (no limit)–36500, in transit after 1–365. */
 export const MATCH_WINDOW = 10;
 export const MATCH_LOOKBACK = 365;
 export const MATCH_TRANSIT_DAYS = 10;

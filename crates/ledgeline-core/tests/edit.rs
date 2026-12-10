@@ -615,7 +615,7 @@ fn header_rewrite_keeps_a_multi_line_comment_on_its_own_lines() {
 fn replace_writes_every_comment_line_as_an_indented_comment() {
     let mut editor = JournalEditor::from_text("mem.journal", MULTI_LINE_COMMENTS).unwrap();
     let mut txn = editor.journal().transactions[0].clone();
-    // What a client sends back: the elided leg blank (plan 32 D35).
+    // What a client sends back: the elided leg blank.
     txn.postings
         .iter_mut()
         .filter(|posting| posting.elided)
@@ -1518,7 +1518,7 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// Bulk add (WP-17 perf fix): `JournalEditor::add_transactions`.
+// Bulk add (perf fix): `JournalEditor::add_transactions`.
 //
 // The core safety anchor is EQUIVALENCE: a bulk call must produce the same
 // journal, byte for byte, as adding the same transactions one at a time via
@@ -1847,7 +1847,7 @@ fn bulk_add_empty_batch_is_a_no_op() {
     assert!(editor.dirty_files().is_empty());
 }
 
-/// The property WP-17 exists to fix: bulk-inserting several hundred
+/// The property the bulk path exists to fix: bulk-inserting several hundred
 /// transactions in ONE call must not scale like one whole-journal reparse per
 /// transaction. A generous wall-clock margin (the hermetic, deterministic
 /// proof — a reparse call counter asserted to be exactly 1 regardless of
@@ -1883,7 +1883,7 @@ fn bulk_add_of_many_transactions_into_an_existing_journal_completes_quickly() {
     // A VERY generous margin (20s): this test runs alongside every other test
     // binary in `cargo test --workspace`, where CPU contention alone pushed a
     // sub-second-in-isolation run past 4s. The margin exists to catch a
-    // regression back to O(N) reparises — which, per WP-17's real import,
+    // regression back to O(N) reparises — which, per the QuickBooks import that found it,
     // means the operation does not finish in any practical time at all for a
     // batch this size, not "a few seconds slower" — while tolerating ordinary
     // parallel-test-suite noise. The deterministic, contention-proof version

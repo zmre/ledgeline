@@ -76,7 +76,7 @@ describe("COMPONENT DryRunPanel — the equivalent command line", () => {
         mount(run);
 
         // Byte for byte. The engine builds this with the same argv builder
-        // `ledgeline import` is parsed into (WP-16 Phase 3), so any re-quoting,
+        // `ledgeline import` is parsed into, so any re-quoting,
         // splitting or prettifying here would break the one property the whole
         // feature rests on.
         if (!run.ok) throw new Error("unreachable");
@@ -112,7 +112,7 @@ describe("COMPONENT DryRunPanel — the equivalent command line", () => {
     });
 });
 
-describe("COMPONENT DryRunPanel — rows matched by id (WP-16 Phase 4)", () => {
+describe("COMPONENT DryRunPanel — rows matched by id", () => {
     it("shows nothing when the rules file declares no id", () => {
         // The overwhelming common case: every rules file written before this
         // feature existed. `idMatches` decodes to null and nothing renders.

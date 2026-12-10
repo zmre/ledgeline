@@ -1,4 +1,4 @@
-<!-- Bill… (plan 46 B-invoice): one customer's unbilled time for a period (or
+<!-- Bill…: one customer's unbilled time for a period (or
      the lines Entries picked) as an invoice draft. Choose how the rows group
      the time; per row, the catalog item (the suggestion and where it came
      from, in words), its rate, books account and description, whether to

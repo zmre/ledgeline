@@ -1,4 +1,4 @@
-// E2E for lots (plan 55 WP6) against the REAL stack: the engine serving a
+// E2E for lots against the REAL stack: the engine serving a
 // scratch copy of fixtures/lots-e2e/books.journal on :5089
 // (playwright.config.ts webServer) with the built SPA in front.
 //

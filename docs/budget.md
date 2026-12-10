@@ -18,9 +18,6 @@ progress, and you change a goal by clicking its budgeted amount. See
 
 ![The Budget tab for the year to 8 July 2026: the controls, then a bar for each budgeted expense. Subscriptions is over its goal and the other five are under, travel included](images/budget-overview.png)
 
-The design notes and the reasons for each decision are in
-[`plans/15-budget-editor.md`](https://github.com/zmre/ledgeline/blob/main/plans/15-budget-editor.md).
-
 ## What a budget is, in the file
 
 A budget goal is one posting inside a `~` periodic transaction rule:

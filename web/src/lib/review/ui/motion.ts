@@ -1,4 +1,4 @@
-// The review overlay's motion (plan 32 D29, reworked as a card deck): cards
+// The review overlay's motion (reworked as a card deck): cards
 // knocked off a pile. The top card leaves the viewport entirely; the card
 // waiting beneath it (the "peek") rises into its place at the same time.
 //
@@ -74,7 +74,7 @@ export const DURATIONS = {
     counter: 300,
     /** The reduced-motion cross-fade, standing in for every move above. */
     reduced: 120,
-    /** Single mode (D31): the card opens like a dialog. */
+    /** Single mode: the card opens like a dialog. */
     dialog: 140,
     /** Single mode: the ✓ shows this long after a save, then the layer closes. */
     flash: 260,
@@ -234,7 +234,7 @@ export function cardIn(_node: Element, params: MotionParams): TransitionConfig {
 }
 
 /**
- * Single mode's card (D31) as the editor opens: a dialog's scale and fade, from
+ * Single mode's card as the editor opens: a dialog's scale and fade, from
  * 0.96, with no travel. Reduced motion is the usual cross-fade.
  */
 export function dialogIn(_node: Element, params: {reduced: boolean}): TransitionConfig {
@@ -303,7 +303,7 @@ export function footerFade(_node: Element, params: {reduced: boolean}): Transiti
 export {prefersReducedMotion} from "#ui/ui/motion.js";
 
 /**
- * End every animation running under `root` at its last frame, at once (D29: a
+ * End every animation running under `root` at its last frame, at once (a
  * keystroke mid-animation finishes it). Svelte runs `css` transitions through
  * the Web Animations API, so `finish()` also completes the outro and removes
  * the outgoing card. The peeks' slot moves are CSS transitions, which

@@ -1,4 +1,4 @@
-<!-- One Metrics card (plan 57 §6, plan 58 C): the ring toward the period
+<!-- One Metrics card: the ring toward the period
      goal, the streak, the last seven days, then the way to log
      (LogControls: `space` checks off a check, a value field logs anything
      else, tag chips pick the entry's tags). The card itself takes focus

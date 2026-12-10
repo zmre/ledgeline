@@ -1,4 +1,4 @@
-//! The books bridge on the accrual fixture (PLAN 2b): every operation on a
+//! The books bridge on the accrual fixture: every operation on a
 //! copy of `invoicer/fixtures/accrual` under `target/`, with the journal text
 //! asserted exactly. With `LEDGELINE_HLEDGER_INVOICER_CHECK=1` (inside the
 //! dev shell), hledger reads the result too.
@@ -146,7 +146,7 @@ fn sending_books_exactly_what_the_fixture_holds() {
 }
 
 /// A draft follows the company note; Send freezes the copy; a sent invoice
-/// keeps it when the company changes again (invoicer PLAN D18).
+/// keeps it when the company changes again.
 #[test]
 fn sending_freezes_the_company_as_it_is_now() {
     let dir = scratch("accrual", "company-freeze");
@@ -318,7 +318,7 @@ fn send_rebook_and_void_on_accrual_books() {
         "re-booked in place, keeping its schedule id"
     );
 
-    // RC-7: the check a caller runs before writing the file evaluates the
+    // The check a caller runs before writing the file evaluates the
     // text it will write. Dropping the deferred row would drop its schedule:
     // refused, and nothing is written. Another hour is fine, and is still
     // only checked.
@@ -938,7 +938,7 @@ fn a_rebook_moves_between_a_zero_and_a_positive_total() {
     }
 }
 
-/// Open deposits count applications from the index (review RC-15): a hand
+/// Open deposits count applications from the index: a hand
 /// edit to a draft applying one counts once the index refreshes it, and a
 /// draft billed to another customer never counts.
 #[test]

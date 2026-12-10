@@ -1,4 +1,4 @@
-// A whole `Projection` for the web tests (plan 28): two forecast months after
+// A whole `Projection` for the web tests: two forecast months after
 // two months of actuals, with the three statements filled in.
 //
 // The statements are the Reports tab's own fixtures, laid out as a projection's
@@ -226,11 +226,11 @@ export function journalFixture(n = 2): ForecastJournal {
 }
 
 // ---------------------------------------------------------------------------
-// Compare vs actuals (plan 34)
+// Compare vs actuals
 // ---------------------------------------------------------------------------
 
 /** The per-column arrays of a decoded report: re-picked, and a picked column in the second half keyed `projected:`. */
-// Plan 50: `amount` is the balance sheet outline row's per-column figure.
+// `amount` is the balance sheet outline row's per-column figure.
 const COLUMN_ARRAYS = new Set(["buckets", "columns", "periods", "values", "own", "inclusive", "amount", "total", "totals", "netWorth", "check", "balanced"]);
 
 /**

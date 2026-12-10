@@ -1,4 +1,4 @@
-//! The receivables dashboard (invoicer PLAN Phase 5a): what is owed and how
+//! The receivables dashboard: what is owed and how
 //! late, in one read of the index and the books, for `GET /api/dashboard`.
 //!
 //! Everything comes from [`receivables`](crate::receivables::receivables),
@@ -25,7 +25,7 @@
 //! - **Recently updated invoices**: the latest few by their last event
 //!   (edited, sent, paid, voided), each with where it stands
 //!   ([`RecentView`]).
-//! - **Recognition due** (plan 45 schedules, when the books have a
+//! - **Recognition due** (Ledgeline's schedules, when the books have a
 //!   recognition file): the entries Ledgeline's **Post through ‹today›**
 //!   would post, and those due in closed periods it leaves to a catch-up.
 //!
@@ -209,7 +209,7 @@ pub struct DraftsView {
     pub oldest: Option<String>,
 }
 
-/// Recognition entries due (plan 45), as Ledgeline counts them.
+/// Recognition entries due, as Ledgeline counts them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RecognitionView {
     /// Due on or before `today` in open periods: what **Post through
@@ -602,8 +602,8 @@ fn standing_of(doc: &IndexedDoc, states: &BookStates, today: &str) -> String {
     }
 }
 
-/// The invoices updated most recently on or before `today`, latest first
-/// (PLAN R15). An invoice's update is the latest of its date, its file's
+/// The invoices updated most recently on or before `today`, latest first.
+/// An invoice's update is the latest of its date, its file's
 /// modification day, its sent date, the last money received and its void
 /// date; anything after `today` doesn't count (the dashboard is as of
 /// `today`). A same-day tie goes to the later event in an invoice's life

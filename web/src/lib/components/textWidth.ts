@@ -20,7 +20,7 @@ import {rootPx} from "#ui/theme/scale.js";
 // wanted, so this is read from the stylesheet's constant rather than from an
 // element; the family still comes from the live document, since that is the part
 // a theme or a user stylesheet actually changes. In rem, because the interface
-// scale (plan 39) moves the root: 12px at 100 %, 24px at 200 %.
+// scale moves the root: 12px at 100 %, 24px at 200 %.
 export const CHIP_FONT_SIZE_REM = 0.75;
 
 // Per font size IN PX — the size actually rendered, so the same rem at two

@@ -1,8 +1,7 @@
 # QIF and QMTF fixtures
 
 Corpus for `crates/ledgeline-core/src/qif.rs` (the reader) and `qif_import.rs` (QIF to the
-multi-posting import shape). See `plans/39-onboarding-offboarding.md` Phase 2 and
-`docs/imports/qif.md`.
+multi-posting import shape). See `docs/imports/qif.md`.
 
 Everything here is synthetic: the shapes follow the QIF spec and the exporters' documented
 habits, and the payees, accounts and amounts are made up.

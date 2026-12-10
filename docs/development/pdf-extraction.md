@@ -7,7 +7,7 @@ tags: [development, imports]
 
 # Extracting tables from PDF statements (deferred research notes)
 
-PDF import was cut from WP-11 on purpose ([`plans/11-enhanced-import.md`](https://github.com/zmre/ledgeline/blob/main/plans/11-enhanced-import.md)). This document
+PDF import was cut from the enhanced imports on purpose. This document
 records the survey so whoever picks it up does not repeat it. Everything here was measured in
 August 2026. The versions, closure sizes and capability claims were compiled and run, not
 read off a README. Re-check the version numbers before relying on them. The conclusions are
@@ -21,10 +21,10 @@ right-aligned amount columns.
 ## Why it was deferred
 
 Bank PDF layouts vary far more than OFX or CSV do, and a wrong extraction in a bookkeeping
-app is worse than no extraction. The other formats in WP-11 have a *correct* answer we can
+app is worse than no extraction. The other import formats have a *correct* answer we can
 validate. A PDF gives a plausible answer that needs a human to check every row. That needs a
 different UX and a different amount of work, and adding it to the same milestone risked
-delaying the rest of WP-11.
+delaying the rest of the enhanced imports.
 
 ## Recommendation
 
@@ -103,13 +103,13 @@ writing the column logic.
 ## If you build it
 
 - Put a `PositionedWord { x, y, w, h, text }` interface in front of the extractor, so `pdf-extract`
-  and `pdftotext -tsv` are swappable without touching the table logic. WP-11's `convert`
+  and `pdftotext -tsv` are swappable without touching the table logic. The importer's `convert`
   module already fits this. A PDF backend only needs to produce
   `Tabular`.
 - **Scanned PDFs have no text layer at all.** Detect zero positioned words and tell
   the user ("this looks like a scan. OCR is not supported.") rather than returning an empty
   table. OCR is a separate project.
-- Reuse WP-11's arithmetic validation: assert `previous_balance + amount == balance` per row
+- Reuse the importer's arithmetic validation: assert `previous_balance + amount == balance` per row
   and `opening + Σ == closing` per statement. For PDF this matters more than anywhere else,
   because it is the only cheap way to catch a column that shifted without any error. Treat it as the
   main correctness check, not an optional extra.
@@ -120,4 +120,4 @@ writing the column logic.
 
 When this survey was written, QuickBooks was also deferred, and that reasoning still explains its design. A QuickBooks export is not a bank statement. It already carries both sides of every transaction, in QuickBooks' own chart of accounts, so going through a rules file would mean flattening two-sided data into one-sided rows and then guessing the other side back.
 
-It has since shipped as its own pipeline (WP-17, [`plans/17-quickbooks-journal-import.md`](https://github.com/zmre/ledgeline/blob/main/plans/17-quickbooks-journal-import.md)) for the QuickBooks Online Journal report. It has no intermediate CSV and no `hledger import`. The account mapping is stored as plain hledger `alias` directives in the journal rather than in a separate store, and the file goes in through the same New Transactions drop target. See [Importing from QuickBooks](../imports/quickbooks.md) for the user side and [the internals](imports-internals.md#importing-a-quickbooks-online-journal-export) for the parser. `.qbo` files are OFX and go through the ordinary OFX path.
+It has since shipped as its own pipeline for the QuickBooks Online Journal report. It has no intermediate CSV and no `hledger import`. The account mapping is stored as plain hledger `alias` directives in the journal rather than in a separate store, and the file goes in through the same New Transactions drop target. See [Importing from QuickBooks](../imports/quickbooks.md) for the user side and [the internals](imports-internals.md#importing-a-quickbooks-online-journal-export) for the parser. `.qbo` files are OFX and go through the ordinary OFX path.

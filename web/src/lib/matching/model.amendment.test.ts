@@ -1,4 +1,4 @@
-// Amendment A's pure decisions (plan 35): which postings Find match is
+// Find match's pure decisions: which postings Find match is
 // offered for, a transaction's links, the focused view's running total in
 // exact decimals, the body a selection links with, the flags on an exact
 // partner, and the lookback presets.
@@ -32,7 +32,7 @@ function forView(txn: Transaction, nearby: Transaction[]) {
     );
 }
 
-describe("UNIT findableClearing / linkIdsOf (A2 entry points)", () => {
+describe("UNIT findableClearing / linkIdsOf (entry points)", () => {
     it("offers an unlinked clearing posting, by its written position", () => {
         expect(findableClearing(DEBIT)).toEqual([1]);
     });
@@ -44,7 +44,7 @@ describe("UNIT findableClearing / linkIdsOf (A2 entry points)", () => {
         expect(findableClearing(plain)).toEqual([]);
     });
 
-    it("does not offer a virtual posting, one with a cost, or one with an assertion (D3)", () => {
+    it("does not offer a virtual posting, one with a cost, or one with an assertion", () => {
         const withClearing = (change: object): Transaction => ({
             ...DEBIT,
             postings: DEBIT.postings.map((posting, at) => (at === 1 ? {...posting, ...change} : posting)),
@@ -64,7 +64,7 @@ describe("UNIT findableClearing / linkIdsOf (A2 entry points)", () => {
     });
 });
 
-describe("UNIT selectionTotal (A2 running total)", () => {
+describe("UNIT selectionTotal (running total)", () => {
     const view = forView(DEBIT, [BILL_A, BILL_B]);
     const focused = focusedHalf(view.transaction, 1);
     const [billA, billB] = view.postings[0]?.nearby ?? [];
@@ -109,7 +109,7 @@ describe("UNIT selectionTotal (A2 running total)", () => {
     });
 });
 
-describe("UNIT partnerFlags / presets (A1, A2)", () => {
+describe("UNIT partnerFlags / presets", () => {
     const partner = (gapDays: number): MatchPartner => {
         const view = decodeTransactionMatches(
             transactionMatchesBody(reviewTxnWire(DEBIT, {unknown: false}), {

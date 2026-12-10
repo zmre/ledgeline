@@ -1,4 +1,4 @@
-//! What the API asks of the desktop (invoicer PLAN 3c): print a page to
+//! What the API asks of the desktop: print a page to
 //! PDF, show Share…, put a file on the pasteboard, open a URL in the
 //! browser or a file in its viewer, choose a file, open the books in
 //! Ledgeline. Printing, Share… and the pasteboard ([`NativeRequest`],
@@ -12,8 +12,8 @@
 //! - the `gui` feature's event-loop host ([`super::desktop`]): the window
 //!   (everything), `--server` in a desktop build (PDF only: no window to
 //!   share from, and no browser to open), and the CLI's `pdf`;
-//! - the iOS app's Swift host (`invoicer-ffi`'s `InvoicerHost`, plan 51
-//!   V9), through [`crate::mobile`], which is why these types are `pub`;
+//! - the iOS app's Swift host (`invoicer-ffi`'s `InvoicerHost`),
+//!   through [`crate::mobile`], which is why these types are `pub`;
 //! - none: a server-only build, or `--server` where the platform can't
 //!   print (Linux with no display). The routes answer `503` with why.
 //! - a mock in the router tests, which "prints" a stub PDF.
@@ -105,7 +105,7 @@ pub struct Capabilities {
     /// window: `open` on macOS, the shell on Windows, `xdg-open` on Linux).
     pub open_file: bool,
     /// Choose a file with the system's open dialog (the window): the
-    /// contract picker (customers, Phase 4 feedback J5).
+    /// contract picker (customers).
     pub pick_file: bool,
     /// Open these books in Ledgeline (the window: Launch Services by
     /// bundle id on macOS, its executable elsewhere): the dashboard's

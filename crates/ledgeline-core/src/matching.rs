@@ -1,27 +1,27 @@
 //! Transfer matching: find the two halves of a transfer on a clearing account
-//! and link them with a posting tag (`plans/35-transfer-matching.md`).
+//! and link them with a posting tag.
 //!
 //! Each side of a transfer is imported from its own bank feed and lands on a
 //! **clearing account** — one whose inherited account tags include
-//! `clearing` (D2). This module:
+//! `clearing`. This module:
 //!
-//! - lists the **candidates** (D3): real, written clearing postings with one
+//! - lists the **candidates**: real, written clearing postings with one
 //!   plain amount and no `match` tag, inside the lookback;
-//! - **proposes** pairs (D4, D6, D7): same clearing account, same commodity,
+//! - **proposes** pairs: same clearing account, same commodity,
 //!   exactly opposite amounts, effective dates within the window, not
 //!   rejected; assigned by smallest date gap across the whole set, with the
-//!   score breaking ties; then **suggested combinations** for what is left
-//!   (Amendment A4): one posting and the unique 2–4 opposite postings that
+//!   score breaking ties; then **suggested combinations** for what is left:
+//!   one posting and the unique 2–4 opposite postings that
 //!   sum to its negation;
 //! - lists what one transaction's clearing postings could link to
-//!   ([`partners_for`], A2);
-//! - indexes existing **links** (`match:ID` on two or more postings, A3) and
+//!   ([`partners_for`]);
+//! - indexes existing **links** (`match:ID` on two or more postings) and
 //!   the broken ones, and **rejections** (`nomatch:ID` shared by two
-//!   postings, D12);
+//!   postings);
 //! - builds the [`EditOp`]s that link, reject, unlink, forget a rejection or
 //!   ignore a posting, so every caller writes exactly the same tags.
 //!
-//! Plan 45 (D-settle) adds **settlement links**: an invoice's receivable
+//! Accrual recognition adds **settlement links**: an invoice's receivable
 //! (or a bill's payable) posting linked to its payment's with the same
 //! `match:` tag. A link is valid when its postings are all clearing postings
 //! on one account, **or** all settlement postings (an account whose accrual
@@ -50,28 +50,27 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use thiserror::Error;
 
-/// The account directive tag that marks a clearing account (D2).
+/// The account directive tag that marks a clearing account.
 pub const CLEARING_TAG: &str = "clearing";
-/// The posting tag that links two halves (D1).
+/// The posting tag that links two halves.
 pub const MATCH_TAG: &str = "match";
-/// The posting tag that remembers a rejected pair (D12).
+/// The posting tag that remembers a rejected pair.
 pub const NOMATCH_TAG: &str = "nomatch";
-/// The `match` value that takes a posting out of matching for good (D1).
+/// The `match` value that takes a posting out of matching for good.
 pub const IGNORE_VALUE: &str = "ignore";
 
-/// Default match window, in days (D8).
+/// Default match window, in days.
 pub const DEFAULT_WINDOW_DAYS: u32 = 10;
-/// Default lookback, in days (D8). `0` means no limit.
+/// Default lookback, in days. `0` means no limit.
 pub const DEFAULT_LOOKBACK_DAYS: u32 = 365;
-/// Default age, in days, after which an unmatched candidate is "in transit"
-/// (D8, D10).
+/// Default age, in days, after which an unmatched candidate is "in transit".
 pub const DEFAULT_IN_TRANSIT_DAYS: u32 = 10;
 
-/// The length of a generated `match`/`nomatch` id (D1).
+/// The length of a generated `match`/`nomatch` id.
 const ID_LEN: usize = 6;
 const ID_ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
-/// What the matcher is asked for (D8).
+/// What the matcher is asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchSettings {
     /// The most days two halves' effective dates may be apart.
@@ -115,7 +114,7 @@ impl PostingRef {
     }
 }
 
-/// A candidate posting (D3).
+/// A candidate posting.
 #[derive(Debug, Clone)]
 pub struct Candidate<'j> {
     /// Where it is.
@@ -128,7 +127,7 @@ pub struct Candidate<'j> {
     pub amount: &'j Amount,
 }
 
-/// A proposed pair (D6, D7).
+/// A proposed pair.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {
     /// The earlier half (by effective date, then file order).
@@ -137,7 +136,7 @@ pub struct Proposal {
     pub b: PostingRef,
     /// Days between the halves' effective dates.
     pub gap_days: u32,
-    /// The D7 score: a tie-breaker and the confidence label's input.
+    /// The score: a tie-breaker and the confidence label's input.
     pub score: i32,
     /// Unambiguous with a non-negative score: eligible for "Link all clear".
     pub clear: bool,
@@ -148,7 +147,7 @@ pub struct Proposal {
     pub alternatives: Vec<Alternative>,
     /// Each half's real (non-clearing) account, `[a, b]`, for display.
     pub real_accounts: [Option<String>; 2],
-    /// Empty for a pair. For a **suggested combination** (Amendment A4): the
+    /// Empty for a pair. For a **suggested combination**: the
     /// many side, 2–4 postings in different transactions whose amounts sum
     /// to exactly `a`'s negation, nearest first. Then `a` is the single
     /// posting (not necessarily the earlier), `b` is `group[0]`, `gap_days`
@@ -185,20 +184,20 @@ pub struct Alternative {
     pub b: PostingRef,
     /// Days between the halves.
     pub gap_days: u32,
-    /// The D7 score.
+    /// The score.
     pub score: i32,
     /// The half this alternative does NOT share with the proposal is already
     /// in another proposal.
     pub taken: bool,
 }
 
-/// Why a `match` id is not a valid link (D5, D10, A3).
+/// Why a `match` id is not a valid link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrokenReason {
     /// The id is on this many postings: fewer than two.
     Count(usize),
     /// The postings are neither all on a clearing account nor all on a
-    /// receivable or payable account (plan 45 D-settle).
+    /// receivable or payable account.
     NotClearing,
     /// The postings are on more than one clearing account.
     DifferentAccounts,
@@ -210,7 +209,7 @@ pub enum BrokenReason {
 }
 
 /// A `match` id that is not a valid link: N ≥ 2 clearing postings on one
-/// account, in N transactions, whose amounts sum to exactly zero (A3).
+/// account, in N transactions, whose amounts sum to exactly zero.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrokenLink {
     /// The id.
@@ -222,14 +221,14 @@ pub struct BrokenLink {
 }
 
 /// Every `match` id in a journal: the valid links (pairs, and groups of
-/// three or more, A3) and the broken ones.
+/// three or more) and the broken ones.
 #[derive(Debug, Clone, Default)]
 pub struct LinkIndex {
     pairs: BTreeMap<String, (PostingRef, PostingRef)>,
     groups: BTreeMap<String, Vec<PostingRef>>,
     broken: Vec<BrokenLink>,
     by_position: HashMap<usize, Vec<String>>,
-    /// The valid links whose postings are settlement postings (plan 45).
+    /// The valid links whose postings are settlement postings.
     settlement: BTreeSet<String>,
     /// The settlement links still short of their invoice (invoicer L4).
     open: BTreeSet<String>,
@@ -242,7 +241,7 @@ impl LinkIndex {
         &self.pairs
     }
 
-    /// The valid links of three or more postings (A3), by id, each in file
+    /// The valid links of three or more postings, by id, each in file
     /// order. They never collapse into a transfer row.
     #[must_use]
     pub fn groups(&self) -> &BTreeMap<String, Vec<PostingRef>> {
@@ -272,7 +271,7 @@ impl LinkIndex {
 
     /// The ids of the valid links with a half in the transaction at
     /// `position`, in id order. A transaction in more than one link is not
-    /// collapsed into a transfer row (plan 35 Risks).
+    /// collapsed into a transfer row.
     #[must_use]
     pub fn links_at(&self, position: usize) -> &[String] {
         self.by_position.get(&position).map_or(&[], Vec::as_slice)
@@ -285,8 +284,8 @@ impl LinkIndex {
     }
 
     /// Whether the valid link `id` is a settlement link — an invoice or bill
-    /// and its payment, through a receivable or payable account (plan 45
-    /// D-settle) — rather than a transfer.
+    /// and its payment, through a receivable or payable account —
+    /// rather than a transfer.
     #[must_use]
     pub fn is_settlement(&self, id: &str) -> bool {
         self.settlement.contains(id)
@@ -302,7 +301,7 @@ impl LinkIndex {
     }
 }
 
-/// Every `nomatch` value in a journal and the postings carrying it (D12).
+/// Every `nomatch` value in a journal and the postings carrying it.
 #[derive(Debug, Clone, Default)]
 pub struct Rejections {
     by_value: BTreeMap<String, Vec<PostingRef>>,
@@ -381,7 +380,7 @@ pub type TxnOps = Vec<(Tindex, Vec<EditOp>)>;
 // ---------------------------------------------------------------------------
 
 /// Every account — declared or posted to — whose inherited account tags
-/// include `clearing` (D2). Subaccounts inherit the tag, as in hledger (the
+/// include `clearing`. Subaccounts inherit the tag, as in hledger (the
 /// ancestor walk `wire::inherited_account_tags` does), never only the
 /// exact-name [`Journal::account_tags`].
 #[must_use]
@@ -422,8 +421,8 @@ pub fn clearing_accounts(journal: &Journal) -> BTreeSet<String> {
     names.into_iter().map(str::to_string).collect()
 }
 
-/// The settlement role of an account — receivable or payable (plan 45
-/// D-gate) — or `None`. Built from the declarations only, and asked only
+/// The settlement role of an account — receivable or payable — or
+/// `None`. Built from the declarations only, and asked only
 /// about accounts that carry a `match` tag, so it costs nothing on a journal
 /// with no settlement links.
 pub(crate) fn settlement_resolver(
@@ -442,7 +441,7 @@ pub(crate) fn settlement_resolver(
 type SettlementRole<'j> = Box<dyn Fn(&str) -> Option<crate::accrual::AccrualRole> + 'j>;
 
 /// Which postings a link may join: clearing postings, or settlement
-/// postings (plan 45).
+/// postings.
 struct Linkable<'j> {
     clearing: BTreeSet<String>,
     settlement: SettlementRole<'j>,
@@ -466,7 +465,7 @@ impl<'j> Linkable<'j> {
 }
 
 /// Whether any account directive declares the `clearing` tag. With none,
-/// Find Matches is disabled (D2).
+/// Find Matches is disabled.
 #[must_use]
 pub fn has_clearing_accounts(journal: &Journal) -> bool {
     journal
@@ -524,7 +523,7 @@ fn tag_values<'p>(posting: &'p Posting, name: &'p str) -> impl Iterator<Item = &
 }
 
 /// Why `posting` (on a clearing account) can never be paired, or `None` when
-/// it can: D3 less the lookback.
+/// it can: the candidate rule less the lookback.
 fn unmatchable(posting: &Posting) -> Option<&'static str> {
     if tag_values(posting, MATCH_TAG).next().is_some() {
         return Some("it already has a `match` tag");
@@ -561,7 +560,7 @@ fn candidates_in<'j>(
         .collect()
 }
 
-/// The candidate postings (D3), in file order: real written postings on a
+/// The candidate postings, in file order: real written postings on a
 /// clearing account, with no `match` tag (`match:ignore` included), exactly
 /// one amount with no cost, no balance assertion, a non-zero quantity, and an
 /// effective date inside `settings.lookback_days` before `today`.
@@ -580,7 +579,7 @@ pub fn candidates<'j>(
 }
 
 /// The clearing postings that can never be matched because they carry a cost
-/// or a balance assertion (D10 "Unusual clearing posting"). A posting marked
+/// or a balance assertion ("Unusual clearing posting"). A posting marked
 /// `match:ignore` is the user's to keep and is not listed.
 #[must_use]
 pub fn unusual_clearing_postings(journal: &Journal) -> Vec<PostingRef> {
@@ -658,7 +657,7 @@ impl<'j> Scorer<'j> {
             })
     }
 
-    /// The D7 score of pairing `a` with `b`.
+    /// The score of pairing `a` with `b`.
     fn score(&self, a: PostingRef, b: PostingRef) -> i32 {
         let accounts = [self.real_account(a), self.real_account(b)];
         let is = |account: &str, category| self.types.is_type(account, category);
@@ -728,7 +727,7 @@ pub fn real_account<'j>(
         .map(|posting| posting.account.0.as_str())
 }
 
-/// `[source, destination]` of the pair `a`/`b` (D11 "Direction"): the source
+/// `[source, destination]` of the pair `a`/`b`: the source
 /// is the half whose real posting is negative, so its clearing posting is the
 /// positive one. A pair whose clearing amounts are not one positive and one
 /// negative keeps its given order.
@@ -746,7 +745,7 @@ pub fn direction(journal: &Journal, a: PostingRef, b: PostingRef) -> [PostingRef
     }
 }
 
-/// Short names for accounts in the "Checking → Amex" labels (D9, D11).
+/// Short names for accounts in the "Checking → Amex" labels.
 ///
 /// Each account is named by its shortest run of trailing segments that no
 /// other account in the journal ends with. A lone `assets:bank:checking`
@@ -826,7 +825,7 @@ impl AccountLabels {
     }
 }
 
-/// Every legal pair among `candidates` (D4), `a` the earlier half.
+/// Every legal pair among `candidates`, `a` the earlier half.
 fn legal_pairs(
     candidates: &[Candidate<'_>],
     days: &[i64],
@@ -880,14 +879,14 @@ fn legal_pairs(
     pairs
 }
 
-/// The smallest and largest many side of a suggested combination (A4).
+/// The smallest and largest many side of a suggested combination.
 const COMBINATION_SIZES: std::ops::RangeInclusive<usize> = 2..=4;
 /// How many opposite-sign postings, nearest first, a combination is sought
-/// among (A4). `C(20,2) + C(20,3) + C(20,4)` ≈ 6k subsets at most, pruned by
+/// among. `C(20,2) + C(20,3) + C(20,4)` ≈ 6k subsets at most, pruned by
 /// amount.
 const COMBINATION_POOL: usize = 20;
 
-/// A suggested combination, by candidate index (A4).
+/// A suggested combination, by candidate index.
 #[derive(Debug, Clone)]
 struct Combination {
     single: usize,
@@ -897,7 +896,7 @@ struct Combination {
     gap: u32,
 }
 
-/// The one-to-one assignment (D6) and the combinations (A4) over one set of
+/// The one-to-one assignment and the combinations over one set of
 /// candidates: what [`propose_in`] reports and [`count_proposals`] counts.
 struct Assignment<'j> {
     candidates: Vec<Candidate<'j>>,
@@ -931,7 +930,7 @@ impl Assignment<'_> {
     }
 }
 
-/// Each candidate's `nomatch` values (D12).
+/// Each candidate's `nomatch` values.
 fn nomatch_values<'j>(journal: &'j Journal, candidates: &[Candidate<'j>]) -> Vec<Vec<&'j str>> {
     candidates
         .iter()
@@ -1001,7 +1000,7 @@ fn subsets_summing_to(values: &[i128], txns: &[usize], target: i128) -> Vec<Vec<
     found
 }
 
-/// A4: for each candidate the one-to-one pass left without a partner, the
+/// For each candidate the one-to-one pass left without a partner, the
 /// one subset (2–4) of the nearest [`COMBINATION_POOL`] opposite-sign
 /// untaken candidates on its account and commodity, within the window, that
 /// sums to exactly its negation. A posting with two or more such subsets
@@ -1162,7 +1161,7 @@ fn assign<'j>(
     let at = |index: usize| candidates[index].at.sort_key();
     pairs.sort_by_key(|pair| (pair.gap, -pair.score, at(pair.a), at(pair.b)));
 
-    // D6: smallest gap first, score breaking ties; first come, first served.
+    // Smallest gap first, score breaking ties; first come, first served.
     let mut taken: Vec<bool> = vec![false; candidates.len()];
     let mut chosen: Vec<usize> = Vec::new();
     let mut touching: Vec<Vec<usize>> = vec![Vec::new(); candidates.len()];
@@ -1301,8 +1300,8 @@ fn propose_in(
     proposals
 }
 
-/// Propose pairs among the candidates (D4, D6, D7), then suggested
-/// combinations (A4), ordered by `a`'s effective date, then its file
+/// Propose pairs among the candidates, then suggested
+/// combinations, ordered by `a`'s effective date, then its file
 /// position.
 ///
 /// Every legal pair is built (same clearing account, same commodity, exactly
@@ -1318,7 +1317,7 @@ pub fn propose(journal: &Journal, settings: &MatchSettings, today: &str) -> Vec<
 
 /// How many proposals [`propose`] would return, without building them (no
 /// alternatives, no accounts): `GET /api/matches`' `older` count runs the
-/// matcher a second time with no lookback (A1).
+/// matcher a second time with no lookback.
 #[must_use]
 pub fn count_proposals(journal: &Journal, settings: &MatchSettings, today: &str) -> usize {
     let clearing = clearing_accounts(journal);
@@ -1339,7 +1338,7 @@ pub fn count_proposals(journal: &Journal, settings: &MatchSettings, today: &str)
 
 /// The candidates (no lookback) older than `flag_days` before `today` that
 /// [`propose`] finds no partner for — neither a pair nor a suggested
-/// combination (A5) — with no lookback limit either (D10 "In transit"). In
+/// combination — with no lookback limit either ("In transit"). In
 /// file order.
 #[must_use]
 pub fn in_transit<'j>(
@@ -1366,9 +1365,9 @@ pub fn in_transit<'j>(
         .collect()
 }
 
-/// The most exact partners [`partners_for`] lists per posting (A2).
+/// The most exact partners [`partners_for`] lists per posting.
 pub const MAX_EXACT_PARTNERS: usize = 20;
-/// The most nearby postings [`partners_for`] lists per posting (A2).
+/// The most nearby postings [`partners_for`] lists per posting.
 pub const MAX_NEARBY: usize = 50;
 
 /// Another posting, with its gap in days from the one asked about.
@@ -1380,7 +1379,7 @@ pub struct Partner {
     pub gap_days: u32,
 }
 
-/// What the matcher can offer one clearing posting (A2).
+/// What the matcher can offer one clearing posting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostingPartners {
     /// The posting asked about.
@@ -1390,7 +1389,7 @@ pub struct PostingPartners {
     /// in other transactions: nearest first, at most
     /// [`MAX_EXACT_PARTNERS`].
     pub exact: Vec<Partner>,
-    /// The suggested combinations (A4, no lookback) that include it, as the
+    /// The suggested combinations (no lookback) that include it, as the
     /// single posting or a member.
     pub combinations: Vec<Proposal>,
     /// Candidates on the same clearing account and commodity with the
@@ -1399,7 +1398,7 @@ pub struct PostingPartners {
     pub nearby: Vec<Partner>,
 }
 
-/// A2: for each candidate posting (D3 with no lookback: unlinked, not
+/// For each candidate posting (with no lookback: unlinked, not
 /// `match:ignore`) of the transaction at `position`, its exact partners, the
 /// suggested combinations it is in, and the nearby opposite postings. Empty
 /// when the transaction has no such posting (or does not exist).
@@ -1519,7 +1518,7 @@ fn posting_at(journal: &Journal, at: PostingRef) -> Option<&Posting> {
 }
 
 /// Why `postings` (2 or more, all real) are not one valid link, or `None`
-/// when they are (A3): every one on the same clearing account, in its own
+/// when they are: every one on the same clearing account, in its own
 /// transaction, with one cost-free amount of one commodity, the amounts
 /// summing to exactly zero.
 fn broken_reason(
@@ -1615,9 +1614,9 @@ fn sums_to_zero<'p>(postings: impl IntoIterator<Item = &'p Posting>) -> bool {
     sum.is_zero()
 }
 
-/// Every `match` id: the valid links (A3: N ≥ 2 clearing postings on one
-/// account, in N transactions, summing to exactly zero) and the broken ones
-/// (D5, D10). `match:ignore` is not a link.
+/// Every `match` id: the valid links (N ≥ 2 clearing postings on one
+/// account, in N transactions, summing to exactly zero) and the broken ones.
+/// `match:ignore` is not a link.
 #[must_use]
 pub fn links(journal: &Journal) -> LinkIndex {
     let linkable = Linkable::of(journal);
@@ -1676,7 +1675,7 @@ pub fn links(journal: &Journal) -> LinkIndex {
     index
 }
 
-/// Every `nomatch` value and the postings carrying it (D12).
+/// Every `nomatch` value and the postings carrying it.
 #[must_use]
 pub fn rejections(journal: &Journal) -> Rejections {
     Rejections {
@@ -1691,7 +1690,7 @@ pub fn rejections(journal: &Journal) -> Rejections {
 /// Fresh ids: 6 base-36 characters, unique across a namespace of values
 /// already in use and every id this generator has handed out (so a bulk
 /// action can draw many from one journal). Shared by `match`/`nomatch`
-/// ([`MatchIds`]) and plan 45's `recognition:` ids, each with its own
+/// ([`MatchIds`]) and accrual recognition's `recognition:` ids, each with its own
 /// namespace.
 #[derive(Debug)]
 pub struct IdGenerator {
@@ -1818,7 +1817,7 @@ impl OpsBuilder {
         );
     }
 
-    /// D12 rule 3: every `nomatch` value on any of `postings`, removed from
+    /// Every `nomatch` value on any of `postings`, removed from
     /// every posting carrying it.
     fn forget_rejections_of(
         &mut self,
@@ -1855,7 +1854,7 @@ fn check_id(id: &str) -> Result<(), MatchError> {
 }
 
 /// A posting that may be paired: a real, written clearing posting that
-/// passes D3 (the lookback aside).
+/// is a candidate (the lookback aside).
 fn matchable<'j>(
     journal: &'j Journal,
     linkable: &Linkable<'_>,
@@ -1896,7 +1895,7 @@ fn matchable<'j>(
 pub const MAX_LINK_MEMBERS: usize = 16;
 
 /// Every member matchable, in its own transaction, on one clearing account,
-/// summing to exactly zero in one commodity (D4 and A3, less the window and
+/// summing to exactly zero in one commodity (less the window and
 /// the rejections).
 fn legal_group<'j>(
     journal: &'j Journal,
@@ -1930,12 +1929,12 @@ fn legal_group<'j>(
     }
 }
 
-/// Link `a` and `b` with `match:id` (D1), and clean up every rejection
-/// either carries, on both sides of each (D12 rule 3).
+/// Link `a` and `b` with `match:id`, and clean up every rejection
+/// either carries, on both sides of each.
 ///
 /// # Errors
 /// [`MatchError`] when either posting is missing or not a candidate, the two
-/// are not a legal pair (D4, window and rejections aside — linking by hand is
+/// are not a legal pair (window and rejections aside — linking by hand is
 /// the user's call), or `id` is unusable.
 pub fn link_ops(
     journal: &Journal,
@@ -1947,8 +1946,8 @@ pub fn link_ops(
 }
 
 /// Link every posting of `members` (2 to [`MAX_LINK_MEMBERS`]) with one
-/// `match:id` (A3): a many-to-one group, or a pair. Every rejection any
-/// member carries is cleaned up on both sides (D12 rule 3); `nomatch` stays
+/// `match:id`: a many-to-one group, or a pair. Every rejection any
+/// member carries is cleaned up on both sides; `nomatch` stays
 /// pairwise.
 ///
 /// # Errors
@@ -2016,7 +2015,7 @@ impl<'j> Linker<'j> {
     }
 }
 
-/// Reject the pair `a`/`b` ("Not a match", D12): add `nomatch:id` to both.
+/// Reject the pair `a`/`b` ("Not a match"): add `nomatch:id` to both.
 ///
 /// # Errors
 /// As [`link_ops`].
@@ -2035,7 +2034,7 @@ pub fn reject_ops(
 }
 
 /// Unlink `id`: remove `match:id` from every posting carrying it, a broken
-/// link's included (D5). Other `match` values stay.
+/// link's included. Other `match` values stay.
 ///
 /// # Errors
 /// [`MatchError::UnknownId`] when no posting carries it.
@@ -2044,7 +2043,7 @@ pub fn unlink_ops(journal: &Journal, id: &str) -> Result<TxnOps, MatchError> {
 }
 
 /// Forget the rejection `value`: remove `nomatch:value` from every posting
-/// carrying it (D12 Undo).
+/// carrying it.
 ///
 /// # Errors
 /// [`MatchError::UnknownId`] when no posting carries it.
@@ -2071,8 +2070,8 @@ fn remove_everywhere(
     Ok(ops.build())
 }
 
-/// Mark `at` `match:ignore` ("Ignore this side", D1, D9), cleaning up its
-/// rejections on both sides as a link does (D12 rule 3).
+/// Mark `at` `match:ignore` ("Ignore this side"), cleaning up its
+/// rejections on both sides as a link does.
 ///
 /// # Errors
 /// As [`link_ops`], for the one posting.

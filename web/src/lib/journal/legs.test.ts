@@ -1,4 +1,4 @@
-// Posting lines (plan 52 D3–D6, D16) over the plan's own examples: the
+// Posting lines over worked examples: the
 // month-end revenue recognition, the VTI sale at cost, the invoice with tags,
 // and the Corner Grocer entry with a code, date2 and a pending leg.
 
@@ -109,7 +109,7 @@ const drcr = (row: AmountRow): [string | null, string | null] =>
     row.kind === "debitCredit" ? [row.debit?.text ?? null, row.credit?.text ?? null] : [null, null];
 const summary = (lines: readonly PostingLine[]) => lines.map((line) => [line.account, line.note, line.amounts.map(signedTexts)]);
 
-describe("UNIT legs — header line (D2)", () => {
+describe("UNIT legs — header line", () => {
     it("carries the code, =date2 and the written transaction tags, never hidden ones", () => {
         expect(legHeader(GROCER)).toEqual({
             code: "1042",
@@ -129,7 +129,7 @@ describe("UNIT legs — header line (D2)", () => {
     });
 });
 
-describe("UNIT legs — signed posting lines (D1, D3, D5)", () => {
+describe("UNIT legs — signed posting lines", () => {
     it("draws every posting of the revenue recognition with its comment and signed amount", () => {
         const {header, lines} = transactionLegs(RECOGNITION, {amounts: "signed", styleOf});
         expect(header.factsText).toBe("ref:JE-0412");
@@ -263,7 +263,7 @@ describe("UNIT legs — signed posting lines (D1, D3, D5)", () => {
     });
 });
 
-describe("UNIT legs — Debit and Credit (D6)", () => {
+describe("UNIT legs — Debit and Credit", () => {
     it("puts positives in Debit and negatives unsigned in Credit, a priced leg at cost with its quantity noted", () => {
         const {lines} = transactionLegs(VTI_SALE, {amounts: "debitCredit", styleOf});
         expect(lines.map((line) => [line.note, line.amounts.map(drcr)])).toEqual([
@@ -292,7 +292,7 @@ describe("UNIT legs — Debit and Credit (D6)", () => {
     });
 });
 
-describe("UNIT legs — group by account (D16)", () => {
+describe("UNIT legs — group by account", () => {
     it("is offered only when an account repeats", () => {
         expect(canGroup(RECOGNITION)).toBe(true);
         expect(canGroup(VTI_SALE)).toBe(false);
@@ -368,7 +368,7 @@ describe("UNIT legs — group by account (D16)", () => {
     });
 });
 
-describe("UNIT legRows and clipLegRows (D5, D9)", () => {
+describe("UNIT legRows and clipLegRows", () => {
     const twoCommodities = txn("Swap", [
         posting("assets:broker", [shares("VTI", dec(10, 0)), usd(-50_000)]),
         posting("assets:cash", [usd(50_000)]),
@@ -400,7 +400,7 @@ describe("UNIT legRows and clipLegRows (D5, D9)", () => {
     });
 });
 
-describe("UNIT transferLegLines (D13)", () => {
+describe("UNIT transferLegLines", () => {
     const out = txn("ACH AMEX EPAYMENT", [posting("assets:checking", [usd(-50_000)]), posting("assets:transfers", [usd(50_000)])], {index: 10});
     const inbound = txn("PAYMENT THANK YOU", [posting("liabilities:amex", [usd(50_000)]), posting("assets:transfers", [usd(-50_000)])], {index: 11});
 

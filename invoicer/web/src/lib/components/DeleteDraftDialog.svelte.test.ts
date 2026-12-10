@@ -1,4 +1,4 @@
-// Delete draft… and Void…'s time choice (plan 46 T10): each says how much
+// Delete draft… and Void…'s time choice: each says how much
 // time the invoice holds and what becomes of it; an invoice with no time
 // says nothing about time.
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";

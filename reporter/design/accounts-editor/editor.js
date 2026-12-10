@@ -44,7 +44,7 @@
     ];
 
     // The order a save writes tags in: today's special tags (model.ts), then
-    // clearing, then the Track tags (plan 57 §6), then the rest in file order.
+    // clearing, then the Track tags, then the rest in file order.
     const WRITE_ORDER = ["type", "name", "issection", "isgroup", "bsgroup", "bsterm", "cfsection", "cfgroup", "holdings",
         "valuation", "kpi", "clearing", "track", "unit", "better", "target", "scale", "from", "file", "tags"];
 

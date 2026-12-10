@@ -1,7 +1,7 @@
-// Track's and the lamp's pure helpers (plan 46 T-slots, T-light): how a
+// Track's and the lamp's pure helpers: how a
 // running timer reads, the slot key hints per platform, the day card's text,
-// and the optimistic toggle (a slot lights before the write comes back,
-// T-perf). Durations are ../duration.ts, dates ../dates.ts and the note
+// and the optimistic toggle (a slot lights before the write comes
+// back). Durations are ../duration.ts, dates ../dates.ts and the note
 // check ../note.ts, shared with Entries and billing.
 // No runes, no DOM: every function here is tested in the node project.
 import type {Qty, RunningView, Slot, TrackState} from "#lib/time/types.js";
@@ -74,7 +74,7 @@ export interface CardRow {
 }
 
 /**
- * Today's lines per account (the day card, T-slots), in first-seen order,
+ * Today's lines per account (the day card), in first-seen order,
  * with the running timer's time added to its account. Labels come from the
  * slots when one holds the account.
  */

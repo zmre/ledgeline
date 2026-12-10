@@ -1,5 +1,5 @@
 <!-- An invoice as its template renders it, in a frame, always by URL (both
-     need the session cookie: invoicer PLAN A2):
+     need the session cookie):
 
      - `page` mode: MBR's own page for the saved file;
      - `preview` mode: the saved file through another template
@@ -16,7 +16,7 @@
      export-ready partial only matters inside a PDF export, which has its own
      webview.
 
-     The frame never scrolls itself (plan 51 phase 4: on a phone a frame that
+     The frame never scrolls itself (on a phone a frame that
      could scroll a pixel or two panned under a finger in every direction).
      It is as tall as its page, measured again whenever the page or the room
      changes size (web fonts arriving, a narrower window, the UI scale), and a

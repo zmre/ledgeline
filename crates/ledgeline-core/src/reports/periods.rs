@@ -233,7 +233,7 @@ pub fn bucket_label(key: &str) -> String {
 }
 
 /// A report column's display facts, served beside its key so no client has to
-/// re-derive them from the key's grammar (plan 26 B1).
+/// re-derive them from the key's grammar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeriodInfo {
     /// The bucket key, exactly as the report's `buckets` lists it.
@@ -272,7 +272,7 @@ pub fn period_info(key: &str) -> PeriodInfo {
 }
 
 /// The prefix on a projection comparison's as-projected column keys
-/// (`projected:2026-08`, plan 34), so a report holding both blocks never
+/// (`projected:2026-08`), so a report holding both blocks never
 /// repeats a key. A prefixed key labels and bounds itself as the bare key.
 pub const PROJECTED_KEY_PREFIX: &str = "projected:";
 

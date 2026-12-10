@@ -1,4 +1,4 @@
-; Budget summary fixture (plan 26 B6). Exercises the span summary the Budget
+; Budget summary fixture. Exercises the span summary the Budget
 ; tab draws: income goals written negative, nested budgets, a declared revenue
 ; root with a non-standard name, a declared gain subtype, a goal in another
 ; commodity, a multi-commodity goal, yearly and weekly rules, a positive goal on

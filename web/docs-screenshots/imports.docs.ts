@@ -129,7 +129,7 @@ test.describe("review before writing", () => {
     });
 });
 
-/** Escape closes an open completion list first, then leaves the field (D16): press until the card has focus. */
+/** Escape closes an open completion list first, then leaves the field: press until the card has focus. */
 async function leaveField(page: Page, card: Locator): Promise<void> {
     for (let tries = 0; tries < 3 && !(await card.evaluate((element) => element === document.activeElement)); tries += 1) {
         await page.keyboard.press("Escape");

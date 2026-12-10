@@ -114,7 +114,7 @@ describe("COMPONENT CustomerForm", () => {
     });
 });
 
-describe("COMPONENT CustomerForm open POs (PLAN 5b)", () => {
+describe("COMPONENT CustomerForm open POs", () => {
     it("adds, edits and closes POs in the form", async () => {
         const original = customerX().form;
         original.open_pos = [{reference: "PO #1", amount: "$1,000", expires: null, was: "PO #1"}];

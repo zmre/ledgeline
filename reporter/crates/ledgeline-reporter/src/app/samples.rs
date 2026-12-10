@@ -1,4 +1,4 @@
-//! "Open sample…" (plan 57 §12): the sample folders, written out as of
+//! "Open sample…": the sample folders, written out as of
 //! today and opened.
 //!
 //! | Route | Does |

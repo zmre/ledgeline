@@ -1,5 +1,5 @@
-// The review run AFTER ACTIONS: saves are optimistic and serial (D14), their
-// results reshape the run at once (D5a), a failure rewinds to the failed card
+// The review run AFTER ACTIONS: saves are optimistic and serial, their
+// results reshape the run at once, a failure rewinds to the failed card
 // with its edits intact, and a generation change re-validates the queue.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";

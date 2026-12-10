@@ -67,7 +67,7 @@ describe("UNIT settings/params", () => {
             }
         });
 
-        it("round-trips the Projections tab (plan 33)", () => {
+        it("round-trips the Projections tab", () => {
             expect(paramsToSearch({tab: "projections"})).toBe("tab=projections");
             expect(searchToParams("?tab=projections", DFLT)).toEqual({tab: "projections"});
         });

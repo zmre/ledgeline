@@ -53,14 +53,14 @@
 //! `alias`/`end aliases` are parsed into [`model::AliasDirective`]s on
 //! `Journal.aliases`, in file order, with their scope resolved, and they are
 //! APPLIED to every account name read while they are in force, as hledger 2.0
-//! applies them (plan 55 D1/WP4): newest first, before the `apply account`
+//! applies them: newest first, before the `apply account`
 //! parent, account `alias:` tags included. [`account_aliases`] holds the rules
 //! and the one place the regex form's dialect differs from hledger's.
 //!
-//! Until plan 55, Ledgeline declined to apply them: the `/REGEX/` form is
+//! Until hledger 2, Ledgeline declined to apply them: the `/REGEX/` form is
 //! POSIX ERE in hledger and Rust's `regex` is a different dialect, and a
 //! near-miss reimplementation would be a silent wrong answer. Every book being
-//! read the way hledger 2 reads it (D1) reversed that, so the differences are
+//! read the way hledger 2 reads it reversed that, so the differences are
 //! bridged where they can be and reported where they can't: a pattern
 //! Ledgeline cannot compile, or an alias that cannot be applied, is a
 //! strict-syntax finding and the name stays as written.
@@ -685,7 +685,7 @@ pub(crate) fn parse_in(
     })
 }
 
-/// Parse a time roll-up (plan 46): [`parse_journal_in`], except that time
+/// Parse a time roll-up: [`parse_journal_in`], except that time
 /// files are only read and recorded in [`ParsedJournal::sources`] (with their
 /// format), never turned into transactions or refused for a bad line: the
 /// time book parses each one losslessly itself and reports its lines as
@@ -1009,7 +1009,7 @@ fn parse_journal_source(
     // when it ends (hledger 2), so remember how deep the stacks were.
     let apply_years_depth = ctx.apply_years.len();
     let prefixes_depth = ctx.account_prefixes.len();
-    // The run of comment lines directly above the next transaction (D7): its
+    // The run of comment lines directly above the next transaction: its
     // first line, while nothing but comment lines has followed it.
     let mut comment_run: Option<usize> = None;
 
@@ -1190,7 +1190,7 @@ fn parse_journal_source(
                 let target =
                     include_target(trimmed).map_err(|e| locate(source_name, line_no, line, e))?;
                 // CSV data and rules files are hledger 2 input that Ledgeline
-                // does not convert (plan 55 WP2): say so, and read on.
+                // does not convert: say so, and read on.
                 if let Some(message) = directives::data_include(&target.path) {
                     ctx.find(FindingKind::CsvInclude, &source_file, line_no, message);
                     i += 1;
@@ -2695,7 +2695,7 @@ fn resolve_placed(
 }
 
 /// Where a journal a host names by a path the user wrote — Ledgeline
-/// Reporter's frontmatter `journal:` (plan 57 §1) — is read, judged exactly as
+/// Reporter's frontmatter `journal:` — is read, judged exactly as
 /// an `include` of `written` in a file in `base` would be: `~` expanded
 /// against [`Vault::home_dir`]; `../x`, an absolute path and a link out of the
 /// folder followed only by a vault that follows links out
@@ -2796,7 +2796,7 @@ fn outside_refusal(refused: &VaultError, as_written: &str, by_path: bool) -> Par
 }
 
 /// Parse a timedot or timeclock source into `ctx.time_transactions`, as
-/// hledger reads one (plan 46 facts 3 and 9): a cleared transaction per
+/// hledger reads one: a cleared transaction per
 /// timedot date line, its description and tags, and an unbalanced virtual
 /// posting per entry (per letter, for a letters entry) in hours, in no
 /// commodity — or the `D` default commodity in force, as hledger applies it;
@@ -2834,7 +2834,7 @@ fn parse_time_source(
     };
     let aliases = ctx.alias_rules.clone();
     // hledger 2 keeps a duration exact and styles it by its own places
-    // ([`crate::time::TimeQty::hledger_hours`]; plan 55 D11).
+    // ([`crate::time::TimeQty::hledger_hours`]).
     let posting = |account: &str,
                    quantity: crate::time::TimeQty,
                    comment: &str,
@@ -3494,8 +3494,7 @@ const MAX_PERIOD_MULTIPLIER: u32 = 1000;
 /// Read a periodic rule's period expression. **Infallible.**
 ///
 /// The grammar is hledger 1.52's, verified by driving `print --forecast` and
-/// `bal -M --budget` over scratch journals (the table in
-/// `plans/21-periodic-rule-parser.md`). Anything it does not recognise —
+/// `bal -M --budget` over scratch journals. Anything it does not recognise —
 /// including the forms hledger itself rejects — becomes
 /// [`PeriodKind::Unsupported`] with [`PeriodSpec::raw`] intact. That is the whole
 /// point: a period expression is one line of one rule, and a journal that
@@ -3503,10 +3502,7 @@ const MAX_PERIOD_MULTIPLIER: u32 = 1000;
 ///
 /// The shape is hledger's `[INTERVAL] [in] [PERIOD]` — see [`read_period`] for
 /// how the two halves are told apart and [`parse_bounds`] for every PERIOD
-/// form. With no interval words the expression is a single occurrence. The
-/// forms added after plan 21 (`every 1st apr`, `every weekday`,
-/// `monthly in 2027`, `2027q2`, …) are tabled in
-/// `plans/30-auto-postings-and-period-grammar.md`.
+/// form. With no interval words the expression is a single occurrence.
 ///
 /// Shared, rather than copied, for [`crate::periodic`], whose scan must reach the
 /// *same* verdict about a header as this parse does — a block's ordinal is joined
@@ -3664,7 +3660,7 @@ fn parse_bounds(tokens: &[&str], bounded_span: bool) -> Option<Bounds> {
 /// it names ends (exclusive), as `(year, month, day)`. Kept as numbers and
 /// formatted only when used: most bounds never need their end, and the
 /// formatting was a fifth of parsing a file of `~ monthly from … to …` rules
-/// (plan 45's recognition file).
+/// (the recognition file).
 #[derive(Debug)]
 struct SmartDate {
     start: (i32, i32, i32),
@@ -5182,7 +5178,7 @@ pub(crate) fn cost_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountSty
 /// [`cost_value`], except that a DISPOSAL carrying both a lot basis and a
 /// transacted price (`-5 AAPL {$50} @ $70`) is valued at its basis — hledger
 /// 2's view of a sale whose gain is written out explicitly.
-// MERGE SEAM (WP3/WP4): `edit::imbalance` values amounts through this and
+// MERGE SEAM: `edit::imbalance` values amounts through this and
 // `cost_value`, so the editor balances exactly as the parser does.
 pub(crate) fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError> {
     match amount.lot_cost() {
@@ -5201,8 +5197,8 @@ pub(crate) fn basis_value(amount: &Amount) -> Result<(&Commodity, Dec, &AmountSt
 /// hledger 2 drops a commodity that nets to exactly zero from a MIXED
 /// inferred amount (`[$0.00, -3 AAPL]` is `[-3 AAPL]`), but an amount that is
 /// zero in every commodity keeps them all (`[$0.00]`, or `[$0.00, 0 AAPL]`),
-/// so an all-zero leg is never left empty. Verified on 2.0, 2026-12-04 (plan
-/// 55 WP4); hledger 1.52 kept every zero.
+/// so an all-zero leg is never left empty. Verified on 2.0, 2026-12-04;
+/// hledger 1.52 kept every zero.
 fn inferred_amounts(sums: &[CommoditySum]) -> Result<Vec<Amount>, ParseError> {
     let any_nonzero = sums.iter().any(|entry| !entry.total.is_zero());
     sums.iter()
@@ -5387,7 +5383,7 @@ pub fn check_transaction_balances(
 
 /// The transactions whose `=`-rule-generated postings, taken on their own, do
 /// not balance — what hledger 1.52 refuses a journal for under `--auto`
-/// ("A regular posting left unbalanced is a hard load error", plan 30). A
+/// ("A regular posting left unbalanced is a hard load error"). A
 /// transaction's own postings balance (or [`check_transaction_balances`]
 /// says otherwise), so these are exactly the transactions the rules unbalanced.
 ///
@@ -5445,7 +5441,7 @@ fn unbalanced_where(
             // hledger 2 also accepts a sale with an explicit basis whose gain
             // is written out: it balances at the BASIS, not at the price.
             // (Balanced at the price instead, hledger infers the gain leg.)
-            // WP5: replace with real disposal classification and inferred gains.
+            // Replace with real disposal classification and inferred gains.
             if sells_at_basis(transaction, group, keep)
                 && balances(unbalanced_count(&group_residual(
                     transaction,
@@ -6327,7 +6323,7 @@ mod tests {
     }
 
     /// A quoted symbol is a symbol, on either side or alone, and keeps the
-    /// directive's tags (plan 48: `"PEPE24478"`'s `yahoo:` tag was lost).
+    /// directive's tags (`"PEPE24478"`'s `yahoo:` tag was lost).
     #[test]
     fn commodity_directive_quoted_symbol() {
         let (commodity, style, tags) =
@@ -6401,7 +6397,7 @@ mod tests {
     #[test]
     fn tags_take_last_token_before_colon() {
         assert_eq!(
-            parse_tags("WP-08 problem record: uncategorized"),
+            parse_tags("problem record: uncategorized"),
             vec![("record".to_string(), "uncategorized".to_string())]
         );
         assert_eq!(
@@ -6587,7 +6583,7 @@ mod tests {
         journal.periodic_transactions[0].period.clone()
     }
 
-    /// Every accepted row of the table in `plans/21-periodic-rule-parser.md`,
+    /// Every accepted period form,
     /// each verified against `hledger 1.52` before it was written down here.
     #[test]
     fn periodic_rule_accepts_every_form_hledger_accepts() {
@@ -6689,7 +6685,7 @@ mod tests {
         }
     }
 
-    /// Every form plan 30 added, each verified against `hledger 1.52 print
+    /// Every later period form, each verified against `hledger 1.52 print
     /// --forecast` on 2026-10-27 before it was written down here. The first
     /// three are the lines that reported "not a recurrence this engine can
     /// enumerate".
@@ -7385,7 +7381,7 @@ mod tests {
             ]
         );
         assert!(journal.aliases.iter().all(|alias| !alias.ended));
-        // Applied, as hledger 2 applies them (plan 55 WP4): `a` reads as
+        // Applied, as hledger 2 applies them: `a` reads as
         // `b = c`, the plain alias split at its FIRST `=`.
         assert_eq!(
             journal.transactions[0].postings[0].account,

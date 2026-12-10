@@ -1,4 +1,4 @@
-//! The renderer gallery for visual review (plan 57 phase 2): every display
+//! The renderer gallery for visual review: every display
 //! type with representative options, run through hledger over the invented
 //! books in `tests/fixtures/books`, written to `target/reporter-gallery/`:
 //!

@@ -1,10 +1,10 @@
-<!-- The bill table as a grid (invoicer PLAN 4a, ARCHITECTURE §3.3, §6.3): one
+<!-- The bill table as a grid (ARCHITECTURE §3.3, §6.3): one
      row per table row, a field per column by role, the raw markdown cells the
-     file holds. Discounts, subtotals and taxes are positional rows (I3), so
+     file holds. Discounts, subtotals and taxes are positional rows, so
      the row-type buttons add rows and reordering moves them; each adjustment
      says what it applies to.
 
-     Row shapes (Phase 4 feedback H6–H8): an item, discount or tax row has a
+     Row shapes: an item, discount or tax row has a
      field per column; a subtotal is its label (one of the books' total words)
      and its amount; a spacer is an empty separator with only its handle and
      buttons. The final total isn't a row here: it is the footer line, always
@@ -20,9 +20,9 @@
      focused row; each row also has Move up, Move down and Delete buttons.
      Alt+Shift+I, D, F, S, T and B add an item, a % discount, a fixed
      discount, a subtotal, a tax and a spacer, from any field on the page,
-     and focus the new row (keymap bindings, PLAN 5k Y7). A
+     and focus the new row (keymap bindings). A
      pointer can drag a row by its handle; a line shows where it will land.
-     New rows always go at the bottom, above the total (H9). -->
+     New rows always go at the bottom, above the total. -->
 <script lang="ts">
     import {tick} from "svelte";
     import AccountInput from "#ui/components/AccountInput.svelte";

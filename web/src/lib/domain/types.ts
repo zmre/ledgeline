@@ -1,4 +1,4 @@
-// Frozen domain types — Ledgeline's stable data model (WP-02).
+// Frozen domain types — Ledgeline's stable data model.
 // Only lib/api/normalize.ts may construct these from hledger wire JSON.
 // Pure TS: no Svelte/DOM imports (ports to Rust later).
 
@@ -10,7 +10,7 @@ export type ISODate = string;
 
 export type TxnStatus = "unmarked" | "pending" | "cleared";
 
-// Shared with the other SPAs (`#ui/money/format`, plan 57 R6).
+// Shared with the other SPAs (`#ui/money/format`).
 export type {AmountStyle} from "#ui/money/format.js";
 
 export interface Amount {
@@ -25,7 +25,7 @@ export interface Amount {
      */
     cost?: {commodity: string; qty: Dec; per: boolean};
     /**
-     * A lot annotation (`{2026-01-15, "L1", $50}`, plan 55): every part
+     * A lot annotation (`{2026-01-15, "L1", $50}`): every part
      * optional, `{}` has none. On a served amount lot tracking may have
      * inferred it (the lot a sale took); on a posting's `written` amounts it
      * is exactly what the file says. `cost.per` false is a `{{TOTAL}}`.
@@ -55,7 +55,7 @@ export interface LotFragment {
     basis?: Amount;
 }
 
-/** What lot tracking made of a posting (plan 55 WP5/WP6). */
+/** What lot tracking made of a posting. */
 export interface PostingLot {
     role: LotRole;
     /**
@@ -102,13 +102,13 @@ export interface Posting {
     /** Absent when the posting asserts nothing. */
     balanceAssertion?: BalanceAssertion;
     /**
-     * Present only on a posting an `= QUERY` rule GENERATED (`hledger --auto`,
-     * plan 30) — never written in a file, never editable. Absent otherwise.
+     * Present only on a posting an `= QUERY` rule GENERATED (`hledger --auto`) —
+     * never written in a file, never editable. Absent otherwise.
      */
     generated?: GeneratedBy;
     /**
      * `true` when the file writes this posting with NO amount: `amounts` is
-     * what the engine's balancer inferred (plan 32 D35). An editor leaves such
+     * what the engine's balancer inferred. An editor leaves such
      * a leg blank so a save keeps it auto-balancing. Absent otherwise — and
      * from an engine that predates the marker, which reads as "written".
      */

@@ -1,4 +1,4 @@
-// The Find Matches overlay (plan 35 D9) against a fake engine: the counts
+// The Find Matches overlay against a fake engine: the counts
 // screen and Link all (asks first), one card per pair with its header,
 // confidence and gap, Link / Link and Save / Not a match / Skip / Ignore this
 // side, an ambiguous pair's alternatives, and a 409. Every write re-reads the

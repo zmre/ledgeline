@@ -36,8 +36,8 @@ unicode-width = "0.2"
 # (`attachment`): the WHATWG parser percent-encodes and decodes them. The
 # version ledgeline-core uses, so this adds no crate.
 url = "2"
-# Frontmatter is read with the YAML parser MBR uses (ARCHITECTURE §5.5,
-# PLAN 1b), so a note reads the same here as in MBR: YAML 1.2 core schema
+# Frontmatter is read with the YAML parser MBR uses (ARCHITECTURE §5.5),
+# so a note reads the same here as in MBR: YAML 1.2 core schema
 # (`no` is a string, `2026-11-17` is a string), insertion-ordered maps. The
 # one new crate family this PR adds (with `hashlink` and `arraydeque`); pure
 # Rust, no unsafe in the parser. Default features off, as MBR has them.

@@ -1,4 +1,4 @@
-// Reporter's action registry (plan 57 §7.1: every action has a keyboard path).
+// Reporter's action registry: every action has a keyboard path.
 //
 // Each action is declared ONCE here, as data: its label, its help-sheet
 // group, its keys and where it applies. That one declaration feeds the `?`
@@ -52,10 +52,10 @@ export const ACTIONS = [
     {id: "palette", label: "Open the command palette", group: "Global", scope: "global", keys: ["mod+P"], palette: false},
     {id: "chooser", label: "Find a report", group: "Global", scope: "global", keys: ["/", "mod+k"]},
     {id: "open-folder", label: "Open folder…", group: "Global", scope: "global", keys: ["mod+o"]},
-    // MERGE SEAM (samples): palette and File menu (plan 57 §12).
+    // MERGE SEAM (samples): palette and File menu.
     {id: "open-sample", label: "Open sample…", group: "Global", scope: "global", keys: []},
-    // MERGE SEAM (A): the top bar's actions (plan 58 U1, U2, U4, U14). "Open in
-    // Ledgeline" is gone (U12); Settings is a page with Accounts in it.
+    // MERGE SEAM (shell): the top bar's actions. "Open in
+    // Ledgeline" is gone; Settings is a page with Accounts in it.
     {id: "settings", label: "Settings", group: "Global", scope: "global", keys: ["mod+,"]},
     {id: "browse", label: "Browse reports", group: "Global", scope: "global", keys: ["b"]},
     {id: "toggle-chrome", label: "Hide or show the bars", group: "Global", scope: "global", keys: ["mod+."], fields: true},
@@ -65,13 +65,13 @@ export const ACTIONS = [
     {id: "go-reports", label: "Go to Reports", group: "Go to", scope: "global", keys: ["g r"]},
     {id: "go-metrics", label: "Go to Metrics", group: "Go to", scope: "global", keys: ["g m"]},
     {id: "go-accounts", label: "Go to Settings → Accounts", group: "Go to", scope: "global", keys: ["g a"]},
-    // MERGE SEAM (editor): phase 5's actions.
+    // MERGE SEAM (editor): the block editor's actions.
     {id: "new-report", label: "New report…", group: "Global", scope: "global", keys: ["mod+n"]},
-    // MERGE SEAM (track): Track's global actions. MERGE SEAM (A): `g t` / `g a`
+    // MERGE SEAM (track): Track's global actions. MERGE SEAM (shell): `g t` / `g a`
     // became the shell's `go-metrics` / `go-accounts` (above).
-    // MERGE SEAM (C): quick log moves from `l` to `q` (plan 58 U13); `⌘⌥1`–`⌘⌥0` pick a favourite from anywhere (U9).
+    // MERGE SEAM (metrics): quick log moves from `l` to `q`; `⌘⌥1`–`⌘⌥0` pick a favourite from anywhere.
     {id: "quick-log", label: "Quick log", group: "Global", scope: "global", keys: ["q", "mod+l"]},
-    // Plan 59 F1: the quick logger opened as a full entry (`Tab` from its line does the same).
+    // The quick logger opened as a full entry (`Tab` from its line does the same).
     {id: "full-entry", label: "Full entry", group: "Global", scope: "global", keys: ["Q"]},
     {
         id: "quick-log-slot",
@@ -82,7 +82,7 @@ export const ACTIONS = [
         palette: false,
         fields: true,
     },
-    // MERGE SEAM (assistant): phase 8's action, promoted from PLANNED_ACTIONS.
+    // MERGE SEAM (assistant): the assistant's action, promoted from PLANNED_ACTIONS.
     {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"], fields: true},
     // Report
     {id: "next-block", label: "Next block", group: "Report", scope: "report", keys: ["j"]},
@@ -98,14 +98,14 @@ export const ACTIONS = [
     {id: "view-dashboard", label: "Show as a dashboard", group: "Report", scope: "report", keys: []},
     {id: "view-slides", label: "Show as slides", group: "Report", scope: "report", keys: []},
     {id: "present", label: "Present as slides", group: "Report", scope: "report", keys: ["p"]},
-    // MERGE SEAM (A): plan 58 U8, slides play at once and Escape leaves them.
+    // MERGE SEAM (shell): slides play at once and Escape leaves them.
     {id: "leave-slides", label: "Leave the slides", group: "Report", scope: "report", keys: ["Escape"]},
     // MERGE SEAM (app fixes): slides advance on their own; `a` is free in Reveal (its autoslide key, unused here).
     {id: "slides-play", label: "Play or pause the slides", group: "Report", scope: "report", keys: ["a"]},
     // Block
     {id: "expand", label: "Expand the block", group: "Block", scope: "report", keys: ["f"]},
     {id: "copy-command", label: "Copy the hledger command", group: "Block", scope: "report", keys: ["y"]},
-    // MERGE SEAM (editor): phase 5's block and report editing.
+    // MERGE SEAM (editor): block and report editing.
     {id: "edit-block", label: "Edit the block", group: "Block", scope: "report", keys: ["e"]},
     {id: "new-block", label: "Add a block at the end", group: "Block", scope: "report", keys: ["n"]},
     {id: "move-block-up", label: "Move the block up", group: "Block", scope: "report", keys: ["alt+ArrowUp"]},
@@ -114,20 +114,20 @@ export const ACTIONS = [
     {id: "edit-source", label: "Edit the report's markdown", group: "Report", scope: "report", keys: ["E"]},
     {id: "refresh-snapshots", label: "Refresh snapshots", group: "Report", scope: "report", keys: ["R"]},
     {id: "duplicate-report", label: "Duplicate the report", group: "Report", scope: "report", keys: []},
-    // MERGE SEAM (B): plan 58 B. Section A's Reports bar finds these by id.
+    // MERGE SEAM (authoring): the shell's Reports bar finds these by id.
     {id: "report.rename", label: "Rename or move the report…", group: "Report", scope: "report", keys: []},
     {id: "choose-journals", label: "Choose the report's journals…", group: "Report", scope: "report", keys: []},
-    // MERGE SEAM (E): plan 58 E, the dashboard layout editor (the options bar shows it by id).
+    // MERGE SEAM (layout): the dashboard layout editor (the options bar shows it by id).
     {id: "report.layout", label: "Layout", group: "Report", scope: "report", keys: []},
     // Export
     {id: "blocks-menu", label: "Blocks menu", group: "Block", scope: "report", keys: []},
     {id: "export-menu", label: "Export…", group: "Export", scope: "report", keys: ["mod+e"], palette: false},
     {id: "export-pdf", label: "Export as PDF", group: "Export", scope: "report", keys: []},
     {id: "export-xlsx", label: "Export as Excel", group: "Export", scope: "report", keys: []},
-    // MERGE SEAM (track): the Track area (plan 57 §7.1 "Track").
-    // MERGE SEAM (C): Metrics keys (plan 58 U13): hjkl by screen position, 1–9
+    // MERGE SEAM (track): the Track area.
+    // MERGE SEAM (metrics): Metrics keys: hjkl by screen position, 1–9
     // in reading order, o/Enter detail, f the filter, s the sort; the
-    // Today/Yesterday keys are gone (the date lives in the quick logger, U11).
+    // Today/Yesterday keys are gone (the date lives in the quick logger).
     {id: "track-card", label: "Focus tracker card 1–9", group: "Track", scope: "track", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], palette: false},
     {id: "track-left", label: "Card to the left", group: "Track", scope: "track", keys: ["h"], palette: false},
     {id: "track-down", label: "Card below", group: "Track", scope: "track", keys: ["j"], palette: false},
@@ -147,7 +147,7 @@ export const ACTIONS = [
     {id: "track-year", label: "Show by year", group: "Track", scope: "track", keys: ["Y"]},
     {id: "track-goal", label: "Set a goal", group: "Track", scope: "track", keys: ["G"]},
     {id: "track-save-report", label: "Save as report", group: "Track", scope: "track", keys: ["S"]},
-    // Plan 59 F5: tag one of the detail's recent entries `template:NAME`.
+    // Tag one of the detail's recent entries `template:NAME`.
     {id: "track-use-template", label: "Use an entry as a template…", group: "Track", scope: "track", keys: ["T"]},
 ] as const satisfies readonly ActionDef[];
 
@@ -171,11 +171,11 @@ export function menuAction(detail: unknown): ActionId | null {
 }
 
 /**
- * Later phases' actions (plan 57 §7.1) with the keys they will take. Not
- * built, not bound, not shown: listed so no phase-4 action takes their keys.
+ * Actions not built yet, with the keys they will take. Not
+ * built, not bound, not shown: listed so no built action takes their keys.
  */
 export const PLANNED_ACTIONS: readonly {id: string; label: string; phase: string; keys: readonly string[]}[] = [
-    // MERGE SEAM (assistant): "assistant" (mod+j) is built now (phase 8), in ACTIONS.
+    // MERGE SEAM (assistant): "assistant" (mod+j) is built now, in ACTIONS.
 ];
 
 const BY_ID = new Map<string, ActionDef>(ACTIONS.map((a) => [a.id, a]));

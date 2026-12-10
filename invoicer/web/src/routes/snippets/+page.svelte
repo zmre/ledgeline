@@ -1,4 +1,4 @@
-<!-- Snippets (invoicer PLAN 4c, ARCHITECTURE §3.7): payment instructions,
+<!-- Snippets (ARCHITECTURE §3.7): payment instructions,
      terms, late-fee wording, thank-yous. The list on the left (with how each
      is used), the chosen one's form on the right; New snippet asks a title
      and a kind and writes the note at once in `<templates-dir>/snippets/`.
@@ -9,11 +9,11 @@
      made meanwhile is refused (409): reload theirs, or keep mine. Delete asks
      first, and says which customers name it as a default.
 
-     New snippet is top right once there is one (H21), else the empty
-     state's button; `?new=1` (the sidebar's New menu, H20) opens the form
+     New snippet is top right once there is one, else the empty
+     state's button; `?new=1` (the sidebar's New menu) opens the form
      on arrival and drops the parameter.
 
-     Keyboard (PLAN 5k): Cmd/Ctrl+S saves; in the list, `j`/`k` move a
+     Keyboard: Cmd/Ctrl+S saves; in the list, `j`/`k` move a
      cursor and Enter or `o` opens the snippet. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
@@ -248,7 +248,7 @@
     const customerHref = (use: SnippetUse): string => resolve("/customers/[...path]", {path: routeParam(use.path)});
     const invoiceHref = (use: SnippetUse): string => resolve("/invoices/[number]", {number: use.number ?? use.path});
 
-    // The iOS app's menu (plan 51): the open snippet's Save and Discard while
+    // The iOS app's menu: the open snippet's Save and Discard while
     // something is unsaved, Delete… (it confirms), and New snippet in place
     // (over the New menu's link here).
     registerNativeActions(() =>

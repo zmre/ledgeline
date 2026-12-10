@@ -1,13 +1,13 @@
 import type {Dec} from "#ui/money/dec.js";
 
-// The assistant's wire shapes (plan 49, `crates/ledgeline-assistant/src/api.rs`).
+// The assistant's wire shapes (`crates/ledgeline-assistant/src/api.rs`).
 // Decoded by `./decode`; everything above that line works with these.
 
 export const PROVIDER_KINDS = ["openai-compatible", "ollama", "openai", "anthropic", "gemini", "openrouter"] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
 export const TIERS = ["help", "read", "propose"] as const;
-/** How much of the books a profile's model may see (§4.2). Ordered: each tier includes the one before. */
+/** How much of the books a profile's model may see. Ordered: each tier includes the one before. */
 export type Tier = (typeof TIERS)[number];
 
 export const NETWORKS = ["local", "hosted"] as const;
@@ -38,7 +38,7 @@ export interface WireProfile {
     capabilities: WireCapabilities | null;
 }
 
-/** `GET /api/ai/status`: drives whether the assistant exists anywhere outside Settings (A1). */
+/** `GET /api/ai/status`: drives whether the assistant exists anywhere outside Settings. */
 export interface WireAiStatus {
     /** This build has the assistant at all. */
     built: boolean;
@@ -144,7 +144,7 @@ export interface WireEvents {
 }
 
 // ---------------------------------------------------------------------------
-// Results (plan 49 WP5, §6): datasets and the views of them.
+// Results: datasets and the views of them.
 // ---------------------------------------------------------------------------
 
 export const CHART_KINDS = ["bar", "stacked_bar", "line", "area", "pie", "waterfall"] as const;
@@ -195,7 +195,7 @@ export interface WireDataset {
 }
 
 // ---------------------------------------------------------------------------
-// Attachments (plan 49 WP9, §8)
+// Attachments
 // ---------------------------------------------------------------------------
 
 export const ATTACHMENT_KINDS = ["pdf", "email", "image", "text"] as const;
@@ -215,10 +215,10 @@ export interface WireAttachment {
 }
 
 // ---------------------------------------------------------------------------
-// Proposals and changesets (plan 49 WP6–7, §7)
+// Proposals and changesets
 // ---------------------------------------------------------------------------
 
-/** Where a proposal stands. Only `pending` can ever be approved (A10). */
+/** Where a proposal stands. Only `pending` can ever be approved. */
 export type ProposalState =
     {state: "pending"} | {state: "applied"; changeset: string} | {state: "discarded"} | {state: "superseded"; by: string} | {state: "sentBack"};
 
@@ -268,7 +268,7 @@ export interface WireProposal {
      */
     includeChanges: IncludeChange[];
     /**
-     * What a host's own file proposal writes (plan 57 phase 8, Reporter): a
+     * What a host's own file proposal writes (Reporter): a
      * report block, a whole report, or tracker entries. Absent on an ordinary
      * change to the books (Ledgeline's every proposal).
      */
@@ -288,7 +288,7 @@ export type ApproveOutcome =
     /** The books changed since staging: checked again, to review again. */
     | {applied: false; restaged: true; message: string; proposal: WireProposal};
 
-/** One applied changeset in the books' history (kept across restarts, A3). */
+/** One applied changeset in the books' history (kept across restarts). */
 export interface WireChangeset {
     id: string;
     title: string;
@@ -311,7 +311,7 @@ export interface WireUndo {
     undone: boolean;
 }
 
-/** A saved report (plan 49 §6.3): the recipe that makes a result, never its numbers. */
+/** A saved report: the recipe that makes a result, never its numbers. */
 export interface WireRecipe {
     /** `null` only for an entry the engine couldn't read (a hand edit). */
     id: string | null;

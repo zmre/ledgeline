@@ -1,4 +1,4 @@
-// The templates list and the template editor (invoicer PLAN 4d): the shapes
+// The templates list and the template editor: the shapes
 // the API answers, the pure helpers the pages read them through, and the
 // calls.
 //

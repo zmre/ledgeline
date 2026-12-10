@@ -40,7 +40,7 @@ describe("COMPONENT KeyHelp", () => {
         expect(screen.getAllByText("j")).toHaveLength(1);
     });
 
-    it("shows a per-platform binding in the current platform's keys (plan 46 K)", async () => {
+    it("shows a per-platform binding in the current platform's keys", async () => {
         render(KeysProbe, {
             props: {
                 layerOf: () => layer("time", [{keys: "ctrl+shift+1", macKeys: "meta+alt+1", label: "Toggle slot 1", group: "Time", run: () => {}}]),

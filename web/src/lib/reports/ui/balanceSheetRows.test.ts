@@ -74,7 +74,7 @@ describe("UNIT reports/ui/balanceSheetRows — sectionDisplayRows", () => {
     it("expands one group without expanding its neighbours", () => {
         const rows = sectionDisplayRows(ASSETS, only(bsGroupKey("assets", "Cash and cash equivalents")));
 
-        // The labels are the engine's outline labels (plan 50), passed through:
+        // The labels are the engine's outline labels, passed through:
         // the shared `assets:bank` is absorbed by the group line, and the lone
         // `wise` → `eur` chain is one row.
         expect(rows.map((r) => r.label)).toEqual(["Cash and cash equivalents", "Checking", "Savings", "Eur", "Investments"]);
@@ -555,7 +555,7 @@ describe("UNIT reports/ui/balanceSheetRows — bsSummary", () => {
     });
 });
 
-describe("UNIT balanceSheetRows — columns (plan 28)", () => {
+describe("UNIT balanceSheetRows — columns", () => {
     const SHEET = asColumns(REPORT);
 
     it("a single-date sheet is a one-column sheet labelled Amount, figure for figure", () => {
@@ -576,7 +576,7 @@ describe("UNIT balanceSheetRows — columns (plan 28)", () => {
         }
     });
 
-    describe("plan 50 outline rows", () => {
+    describe("outline rows", () => {
         const usd = (n: number): MixedAmount => new Map([["$", dec(n, 0)]]);
         const row = (kind: "heading" | "account" | "other", label: string, account: string, level: number, n: number) => ({
             kind,
@@ -624,7 +624,7 @@ describe("UNIT balanceSheetRows — columns (plan 28)", () => {
             ]);
         });
 
-        it("gives a heading no figure (D4) but keeps its path for hover", () => {
+        it("gives a heading no figure but keeps its path for hover", () => {
             const headings = rows.filter((r) => r.kind === "heading");
             expect(headings.map((r) => [r.amount, r.account])).toEqual([
                 [[], "assets:bank:a"],

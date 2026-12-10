@@ -1,10 +1,10 @@
-//! The Accounts page (plan 46 T-accounts): the time-account tree with each
+//! The Accounts page: the time-account tree with each
 //! tag resolved and where it comes from, this month's and the unbilled
 //! hours, the accounts used but not declared, and the actions — declare,
 //! set a tag (link a customer, billable, default item), archive, rename
 //! (with a preview).
 //!
-//! Every write is to the accounts file (F-accounts layout, through
+//! Every write is to the accounts file (through
 //! [`AccountsDoc`]) or, for a rename, to it and every time file
 //! ([`rename_plan`]), verified and saved together.
 
@@ -195,7 +195,7 @@ fn edit_accounts(
     Ok(())
 }
 
-/// Declare `name` with `tags` (T-accounts *Add child*, *Declare*).
+/// Declare `name` with `tags` (*Declare*).
 ///
 /// # Errors
 /// [`TimeOpError`].

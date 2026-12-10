@@ -253,7 +253,7 @@ test.describe("the journal cursor", () => {
 });
 
 test.describe("account completion", () => {
-    /** The editor (the review card's add mode, plan 32 D36). Everything below is scoped to it. */
+    /** The editor (the review card's add mode). Everything below is scoped to it. */
     const popup = (page: Page) => page.getByRole("dialog", {name: "Add transaction"});
 
     /**
@@ -282,7 +282,7 @@ test.describe("account completion", () => {
 
         await page.keyboard.press("n");
         await expect(popup(page)).toBeVisible();
-        // The add card starts in the description (D36).
+        // The add card starts in the description.
         await expect(descriptionField(page)).toBeFocused();
         await accountField(page).click();
     }
@@ -325,7 +325,7 @@ test.describe("account completion", () => {
     });
 
     test("Escape walks out: the suggestions, the field, then the card, asking first", async ({page}) => {
-        // D31: field → card → close, and a card with edits asks before it is
+        // Field → card → close, and a card with edits asks before it is
         // thrown away.
         await openPopup(page);
         await accountField(page).fill("ex");

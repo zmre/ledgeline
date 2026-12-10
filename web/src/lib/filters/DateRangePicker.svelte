@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Date range with quick presets (WP-04). Native date inputs for good
+    // Date range with quick presets. Native date inputs for good
     // mobile UX; all range math goes through presetRange (pure, tested).
     import DateInput from "#ui/components/DateInput.svelte";
     import type {ISODate} from "#lib/domain/types.js";

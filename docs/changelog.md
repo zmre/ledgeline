@@ -9,6 +9,12 @@ tags: []
 
 What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. Downloads are on the [GitHub releases page](https://github.com/zmre/ledgeline/releases), and [Install](index.md#install) has instructions for your system. This list starts at 0.4.0.
 
+## 0.5.1 (unreleased)
+
+### New
+
+- **A `stable` ref for Nix.** `github:zmre/ledgeline/stable` now follows the newest release, so `nix profile install` and `nix run` can track releases instead of `main`. See [Install](index.md#install).
+
 ## 0.5.0
 
 Released 2026-12-06.

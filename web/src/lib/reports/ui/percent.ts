@@ -1,6 +1,6 @@
 // A percentage change between two exact money figures, shared by the income
-// statement's Total-mode "% change" column and the projection comparison's Δ%
-// (plan 34). Moved here from `incomeStatementRows.ts`, which re-exports it.
+// statement's Total-mode "% change" column and the projection comparison's Δ%.
+// Moved here from `incomeStatementRows.ts`, which re-exports it.
 
 import {roundTo, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import {ZERO} from "#lib/format/amounts.js";
@@ -42,13 +42,13 @@ function divRoundHalfAway(numerator: bigint, denominator: bigint): bigint {
  * has no single figure to form a ratio from rather than one picked at random.
  *
  * `precision`, when given, also refuses a `prior` that rounds to zero at that
- * many places (plan 34 D5). Without it, only an exact zero is refused.
+ * many places. Without it, only an exact zero is refused.
  */
 export function pctChange(current: MixedAmount, prior: MixedAmount | undefined, base: string | null, precision?: number): number | null {
     if (base === null || prior === undefined) return null;
     const was: Dec | undefined = prior.get(base);
     if (was === undefined || was.m === 0n) return null;
-    // Opt-in (plan 34 D5): a denominator the reader sees as zero at the base
+    // Opt-in: a denominator the reader sees as zero at the base
     // commodity's display precision ($0.004 reads $0.00) gives a ratio that is
     // noise. The income statement's % change column never passes it.
     if (precision !== undefined && roundTo(was, precision).m === 0n) return null;

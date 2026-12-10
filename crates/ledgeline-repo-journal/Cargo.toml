@@ -1,12 +1,12 @@
 [package]
 name = "ledgeline-repo-journal"
-description = "Writes an hledger journal of a git + GitHub repository's activity (commits, lines by file type, issues, PRs, stars, forks, watchers, traffic), appending only what's new on each run. See plans/56-repo-journal.md."
+description = "Writes an hledger journal of a git + GitHub repository's activity (commits, lines by file type, issues, PRs, stars, forks, watchers, traffic), appending only what's new on each run."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-# A side tool for tracking Ledgeline's own repo (plan 56 D1), never published.
+# A side tool for tracking Ledgeline's own repo, never published.
 publish = false
 
 [[bin]]
@@ -15,7 +15,7 @@ path = "src/main.rs"
 bench = false
 
 [dependencies]
-# Reads the existing journal: the journal is the state (plan 56 D2).
+# Reads the existing journal: the journal is the state.
 ledgeline-core = { workspace = true }
 # All three are already in Cargo.lock through ledgeline-server and the
 # invoicer, with the same features, so this crate adds none to the graph.

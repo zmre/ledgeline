@@ -411,11 +411,11 @@ describe("UNIT editMapping — PATCH builders", () => {
 });
 
 /**
- * Plan 32 D35: a leg the file writes blank stays blank through the popup (and
+ * A leg the file writes blank stays blank through the popup (and
  * the review card's replace), and a leg whose amount the user typed is written.
  * The engine serves the inferred amount AND marks it `elided`.
  */
-describe("UNIT editMapping — elided legs (D35)", () => {
+describe("UNIT editMapping — elided legs", () => {
     const inferred = (account: string, amounts: Amount[], extra: Parameters<typeof posting>[2] = {}): Posting => ({
         ...posting(account, amounts, extra),
         elided: true,

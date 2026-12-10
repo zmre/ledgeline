@@ -1,4 +1,4 @@
-//! The sample books (plan 51): generated for two different days, read back
+//! The sample books: generated for two different days, read back
 //! the way the app reads them, and checked against the story [`INVOICES`]
 //! tells; the checked-in copy both apps open checked against the generator;
 //! and that copy moved through time, checked to tell the same story.

@@ -558,7 +558,7 @@ fn the_sample_books_end_in_the_given_month() {
     ));
 }
 
-/// The phone runs no model server of its own (plan 49 on iOS): a profile on
+/// The phone runs no model server of its own: a profile on
 /// localhost is skipped, so with only those the assistant is off, and one
 /// can't be added.
 #[test]

@@ -221,7 +221,7 @@ async fn the_line_is_the_same_money_into_the_benchmark() {
     assert_eq!(spy["error"], Value::Null);
 }
 
-/// Plan 47 A1d: beside the simulated value, each point carries the
+/// Beside the simulated value, each point carries the
 /// benchmark's own total return since the line's first point — the adjusted
 /// close's growth from January's $100: +10 % in February, +32 % in March,
 /// untouched by the portfolio's March buy.
@@ -509,7 +509,7 @@ async fn the_benchmarks_route_requires_the_token() {
     assert_eq!(tree.calls(), 0);
 }
 
-/// Plan 26 B1: the catalog is served, so the SPA keeps no copy. Its order is the
+/// The catalog is served, so the SPA keeps no copy. Its order is the
 /// colour contract, so the whole list is pinned, order included.
 #[tokio::test]
 async fn the_catalog_lists_every_benchmark_in_slot_order() {
@@ -533,7 +533,7 @@ async fn the_catalog_lists_every_benchmark_in_slot_order() {
     assert_eq!(tree.calls(), 0);
 }
 
-/// Plan 47 D8: `holdings=` narrows the SEED to the selected holdings' own
+/// `holdings=` narrows the SEED to the selected holdings' own
 /// flows. An AAPL position bought alongside changes nothing about a VTI-only
 /// comparison: it matches the journal that never held AAPL, byte for byte.
 #[tokio::test]

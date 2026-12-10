@@ -1,4 +1,4 @@
-<!-- The sidebar's New split button (Phase 4 feedback H20): the main part
+<!-- The sidebar's New split button: the main part
      makes the first choice (New invoice); the arrow opens a menu of every
      choice. Links arrive resolved, as the sidebar's do.
 
@@ -7,7 +7,7 @@
      last); in the menu ArrowUp/ArrowDown move (wrapping), Home/End jump,
      Enter follows the item, Escape closes it and puts focus back on the
      arrow, Tab closes it and moves on. A click outside closes it too.
-     Shift+N, anywhere (PLAN 5k), opens it on its first item. -->
+     Shift+N, anywhere, opens it on its first item. -->
 <script lang="ts" module>
     /** One thing the menu can make, its link already resolved. */
     export interface NewChoice {

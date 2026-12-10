@@ -1,5 +1,5 @@
-// Field names as people say them (invoicer PLAN, Phase 4 feedback H1 and
-// J10): messages, problems and notes name a field by its label ("Invoicee
+// Field names as people say them:
+// messages, problems and notes name a field by its label ("Invoicee
 // email"), never by its frontmatter key (`invoicee_email`). The core's text,
 // its codes and `check --json` keep the keys (CLI readers edit the file);
 // this is presentation only. One flat map, shared by the customer, invoice,
@@ -119,7 +119,7 @@ export interface SettingLabel {
 }
 
 /**
- * Every setting the Settings page shows (SETTINGS-PLAN §1), by its name in the
+ * Every setting the Settings page shows, by its name in the
  * settings file (`invoices-dir`, `words.quantity`) or in the shared prefs
  * (`settlementLeadDays`), plus Ledgeline's `[books]` facts (`books.*`). The
  * names are lookup keys only: the page shows the label and the help, never a
@@ -190,7 +190,7 @@ export const SETTINGS: Readonly<Record<string, SettingLabel>> = {
 };
 
 /**
- * The choices not built yet (SETTINGS-PLAN D3), shown disabled: for a setting
+ * The choices not built yet, shown disabled: for a setting
  * with choices, the choice itself; for one with none yet, what happens now and
  * what will be offered.
  */

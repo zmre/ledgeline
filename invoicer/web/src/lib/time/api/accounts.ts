@@ -1,4 +1,4 @@
-// Time tracking's Accounts calls (plan 46 T-accounts, `app/time.rs`): the
+// Time tracking's Accounts calls (`app/time.rs`): the
 // tree with each tag resolved nearest-ancestor-wins, and the page's writes
 // (declare, set a tag, archive, rename). Every write edits the accounts
 // file (and, for a rename, every time file), so the caller fetches the tree

@@ -1,10 +1,10 @@
 //! A lossless, line-level timeclock parser with hledger 1.52's pairing
-//! semantics (plan 46 fact 9, re-verified 2026-11-26).
+//! semantics (re-verified 2026-11-26).
 //!
 //! - `i DATE TIME ACCOUNT␣␣DESCRIPTION  ; comment` starts a session; the
 //!   account ends at two or more spaces. `o DATE TIME [ACCOUNT]  ; comment`
 //!   ends one: the named account's, or with no account the most recently
-//!   started open one. Times are `HH:MM` or `HH:MM:SS`, kept exactly (T13).
+//!   started open one. Times are `HH:MM` or `HH:MM:SS`, kept exactly.
 //! - Comments on the `i` line, on the `o` line, and on indented `;` lines
 //!   right after either (only other such lines between) are all the
 //!   session's (transaction) tags. A blank line, an unindented comment or

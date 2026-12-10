@@ -1,4 +1,4 @@
-// A unified diff as lines to colour (plan 49 §7.3). Pure classification: the
+// A unified diff as lines to colour. Pure classification: the
 // card renders each line as a text node, so a hostile line (`+<img onerror>`)
 // is shown as the text it is.
 

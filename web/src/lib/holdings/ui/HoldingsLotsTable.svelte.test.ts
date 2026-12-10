@@ -1,4 +1,4 @@
-// The holdings per-lot view (plan 55 WP6) and the "track lots" dialog,
+// The holdings per-lot view and the "track lots" dialog,
 // mounted: one row per lot with its gains, the realised gains below, and the
 // keys (`j`, `T`) that reach both.
 

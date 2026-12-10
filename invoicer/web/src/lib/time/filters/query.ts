@@ -1,7 +1,7 @@
 // The Time area's filters as a URL query, shared by its two tabs, Overview
 // (/time) and Entries (/time/entries), so one filter bar means the same on
-// both and a tab switch keeps it (the invoicer's list contract, PLAN 5b
-// S1–S4: one parse and one serialize, so a link, a reload and Back/Forward
+// both and a tab switch keeps it (the invoicer's list contract:
+// one parse and one serialize, so a link, a reload and Back/Forward
 // land on the same view).
 //
 // URL parameters: `period` (a preset; absent is this month), `from`/`to`
