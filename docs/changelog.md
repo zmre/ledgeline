@@ -15,6 +15,10 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 - **A `stable` ref for Nix.** `github:zmre/ledgeline/stable` now follows the newest release, so `nix profile install` and `nix run` can track releases instead of `main`. See [Install](index.md#install).
 
+### Changed
+
+- **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
+
 ## 0.5.0
 
 Released 2026-12-06.

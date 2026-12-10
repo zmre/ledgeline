@@ -2014,7 +2014,7 @@ export class LedgelineApi {
         return this.getJson(`/api/budget/reference${queryString({account: query.account, interval: query.interval, count: query.count, asOf: query.asOf})}`);
     }
 
-    /** Which currently-held stock symbols need a quote, and where prices can go (decode with `decodePricesStatus`). */
+    /** Which currently-held stock symbols need a quote, and where each one's prices go (decode with `decodePricesStatus`). */
     getPricesStatus(): Promise<unknown> {
         return this.getJson("/api/prices/status");
     }
@@ -2031,24 +2031,15 @@ export class LedgelineApi {
     }
 
     /**
-     * Create a `prices.journal` beside the main journal and `include` it. → 200
-     * (decode with `decodeCreatedPricesFile`); 409 when the journal already has
-     * price directives, or when a file of that name is already there.
-     *
-     * Takes no body, for the same reason `createBudgetFile` does not: there is
-     * exactly one file this creates, at one place.
-     */
-    createPricesFile(): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/prices/file", 200, {});
-    }
-
-    /**
      * Fetch every currently-held symbol's latest close from Yahoo Finance and
-     * append it to `journalId`. → 200, the file's new state and every symbol's
-     * outcome (decode with `decodePricesUpdateResponse`).
+     * write each to its own file: where that symbol's prices already are, else
+     * `prices/<SYM>.prices` when the journal keeps that layout, else
+     * `journalId` (when given) or the engine's default — which, in a journal
+     * with no prices at all, creates `prices/` and `include`s it. → 200, every
+     * symbol's outcome and file (decode with `decodePricesUpdateResponse`).
      */
-    updatePrices(journalId: string): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/prices/update", 200, {journalId});
+    updatePrices(journalId?: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/prices/update", 200, journalId === undefined ? {} : {journalId});
     }
 
     /**

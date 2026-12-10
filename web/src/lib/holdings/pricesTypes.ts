@@ -18,7 +18,7 @@ export interface PriceSymbol {
     yahooTicker: string;
 }
 
-/** One candidate (or, after an update, the actual) target file. */
+/** One file that holds (or could hold) prices, or, after an update, one a price went to. */
 export interface PricesFile {
     journalId: string;
     label: string;
@@ -26,13 +26,22 @@ export interface PricesFile {
     priceCount: number;
 }
 
+/** Where one symbol's next price goes. */
+export interface PriceRoute {
+    symbol: string;
+    /** The file's handle (`prices/AAPL.prices`), whether or not it exists yet. */
+    journalId: string;
+    /** The file does not exist yet; the update creates it. */
+    create: boolean;
+}
+
 /**
- * How the engine's last automatic price run ended (plan 41; `RunOutcome` in
+ * How the engine's last automatic price run ended (`RunOutcome` in
  * `auto_prices.rs`).
  *  - `updated`: new `P` lines were written (`lastAdded` of them).
  *  - `up-to-date`: the journal already had what it wanted; nothing was fetched.
  *  - `nothing-new`: fetched, but nothing new came back (a holiday, a delisted ticker).
- *  - `no-prices-file`: no file holds prices yet, so nothing was done.
+ *  - `no-prices-file`: no file holds prices yet (and there is no `prices/` include), so nothing was done.
  *  - `rate-limited`: Yahoo asked it to slow down; see `backoffUntil`.
  *  - `conflict`: the file changed while it was writing; the next run retries.
  *  - `failed`: a fetch or the write failed; the next run retries.
@@ -68,25 +77,17 @@ export interface PricesStatus {
     /** The commodity fetched prices are recorded in. */
     quoteCommodity: string;
     symbols: PriceSymbol[];
-    defaultTarget: string | null;
-    canCreateFile: boolean;
-    createFileName: string;
+    /** Where each symbol's next price goes; empty when an update has nowhere to write. */
+    routes: PriceRoute[];
+    /** Every file already holding prices, most first; with none, the files a first price could go to. */
     files: PricesFile[];
     auto: AutoPricesStatus;
 }
 
-/** `POST /api/prices/file` → the file it created and the include it wrote. */
-export interface CreatedPricesFile {
-    journalId: string;
-    label: string;
-    includedAs: string;
-    mainJournalId: string;
-}
-
 /** What happened to one symbol during an update — the structured equivalent of what the bash scripts printed per symbol. */
 /**
- * `refused` (plan 48): Yahoo answered a coin-tagged commodity's ticker with
- * something that is not a coin, so nothing was written; `warning` says why.
+ * `refused`: Yahoo answered a coin-tagged commodity's ticker with something
+ * that is not a coin, so nothing was written; `warning` says why.
  */
 export type PriceOutcome = "updated" | "duplicate" | "not-found" | "fetch-error" | "refused";
 
@@ -94,6 +95,8 @@ export interface PriceResult {
     symbol: string;
     yahooTicker: string;
     outcome: PriceOutcome;
+    /** The file the price was written to (`updated`) or already in (`duplicate`). */
+    journalId: string | null;
     /** Present for `updated` and `duplicate`. */
     date: string | null;
     /** Present for `updated` and `duplicate`. */
@@ -101,7 +104,7 @@ export interface PriceResult {
     /** What Yahoo says it priced ("Bitcoin USD"), when it says. */
     name: string | null;
     /**
-     * Something to tell the user about this symbol (plan 48): priced as
+     * Something to tell the user about this symbol: priced as
      * something other than the coin its symbol suggests, refused for that
      * reason, or its ticker could not be chosen as asked.
      */
@@ -110,13 +113,16 @@ export interface PriceResult {
 
 /** `POST /api/prices/update`. */
 export interface PricesUpdateResponse {
-    file: PricesFile;
+    /** Every file a price went to (or was already in), as it is now. */
+    files: PricesFile[];
     results: PriceResult[];
+    /** The `include` line appended to the main journal when this update created the `prices/` layout. */
+    includedAs: string | null;
 }
 
 /**
- * One intraday quote the engine holds in memory (plan 47 D11). Never written to
- * a file; a `live=1` read is what values with it.
+ * One intraday quote the engine holds in memory. Never written to a file; a
+ * `live=1` read is what values with it.
  */
 export interface IntradayQuote {
     symbol: string;

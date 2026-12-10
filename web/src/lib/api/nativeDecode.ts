@@ -47,9 +47,9 @@ import {
     AUTO_PRICES_OUTCOMES,
     type AutoPricesOutcome,
     type AutoPricesStatus,
-    type CreatedPricesFile,
     type PriceOutcome,
     type PriceResult,
+    type PriceRoute,
     type PricesFile,
     type PricesStatus,
     type PricesUpdateResponse,
@@ -5492,13 +5492,17 @@ interface RawPricesFile {
     priceCount?: number;
 }
 
+interface RawPriceRoute {
+    symbol?: string;
+    journalId?: string;
+    create?: boolean;
+}
+
 interface RawPricesStatus {
     editable?: boolean;
     quoteCommodity?: string;
     symbols?: RawPriceSymbol[];
-    defaultTarget?: string;
-    canCreateFile?: boolean;
-    createFileName?: string;
+    routes?: RawPriceRoute[];
     files?: RawPricesFile[];
     auto?: RawAutoPricesStatus;
 }
@@ -5511,17 +5515,11 @@ interface RawAutoPricesStatus {
     backoffUntil?: number | null;
 }
 
-interface RawCreatedPricesFile {
-    journalId?: string;
-    label?: string;
-    includedAs?: string;
-    mainJournalId?: string;
-}
-
 interface RawPriceResult {
     symbol?: string;
     yahooTicker?: string;
     outcome?: string;
+    journalId?: string;
     date?: string;
     price?: RawDec;
     name?: string;
@@ -5529,8 +5527,9 @@ interface RawPriceResult {
 }
 
 interface RawPricesUpdateResponse {
-    file?: RawPricesFile;
+    files?: RawPricesFile[];
     results?: RawPriceResult[];
+    includedAs?: string;
 }
 
 const PRICE_OUTCOMES: PriceOutcome[] = ["updated", "duplicate", "not-found", "fetch-error", "refused"];
@@ -5569,11 +5568,19 @@ function decodePricesFile(raw: RawPricesFile | undefined, context: string): Pric
     });
 }
 
-/** `GET /api/prices/status` → which symbols need a quote and where prices can go. */
+function decodePriceRoute(raw: RawPriceRoute, context: string): PriceRoute {
+    return Object.freeze({
+        symbol: str(raw.symbol, `${context} symbol`),
+        journalId: str(raw.journalId, `${context} journalId`),
+        create: raw.create === true,
+    });
+}
+
+/** `GET /api/prices/status` → which symbols need a quote and where each one's prices go. */
 export function decodePricesStatus(raw: unknown): PricesStatus {
     const status = raw as RawPricesStatus;
-    if (typeof status !== "object" || status === null || !Array.isArray(status.symbols) || !Array.isArray(status.files)) {
-        throw new ApiShapeError("prices status: expected symbols and files arrays");
+    if (typeof status !== "object" || status === null || !Array.isArray(status.symbols) || !Array.isArray(status.routes) || !Array.isArray(status.files)) {
+        throw new ApiShapeError("prices status: expected symbols, routes and files arrays");
     }
     return Object.freeze({
         editable: status.editable === true,
@@ -5586,23 +5593,9 @@ export function decodePricesStatus(raw: unknown): PricesStatus {
                 })
             )
         ),
-        defaultTarget: optStr(status.defaultTarget, "prices status defaultTarget"),
-        canCreateFile: status.canCreateFile === true,
-        createFileName: optStr(status.createFileName, "prices status createFileName") ?? "prices.journal",
+        routes: frozen(status.routes.map((route, i) => decodePriceRoute(route, `prices status routes[${i}]`))),
         files: frozen(status.files.map((file, i) => decodePricesFile(file, `prices status files[${i}]`))),
         auto: decodeAutoPricesStatus(status.auto),
-    });
-}
-
-/** `POST /api/prices/file` → the file it created and the include it wrote. */
-export function decodeCreatedPricesFile(raw: unknown): CreatedPricesFile {
-    const created = raw as RawCreatedPricesFile;
-    if (typeof created !== "object" || created === null) throw new ApiShapeError("prices file: expected an object");
-    return Object.freeze({
-        journalId: str(created.journalId, "prices file journalId"),
-        label: str(created.label, "prices file label"),
-        includedAs: str(created.includedAs, "prices file includedAs"),
-        mainJournalId: str(created.mainJournalId, "prices file mainJournalId"),
     });
 }
 
@@ -5611,6 +5604,7 @@ function decodePriceResult(raw: RawPriceResult, context: string): PriceResult {
         symbol: str(raw.symbol, `${context} symbol`),
         yahooTicker: str(raw.yahooTicker, `${context} yahooTicker`),
         outcome: priceOutcome(raw.outcome, `${context} outcome`),
+        journalId: optStr(raw.journalId, `${context} journalId`),
         date: optStr(raw.date, `${context} date`),
         price: decodeOptDec(raw.price, `${context} price`),
         name: optStr(raw.name, `${context} name`),
@@ -5618,15 +5612,16 @@ function decodePriceResult(raw: RawPriceResult, context: string): PriceResult {
     });
 }
 
-/** `POST /api/prices/update` → the target file's new state and every symbol's outcome. */
+/** `POST /api/prices/update` → every file written to, every symbol's outcome, and any `include` it added. */
 export function decodePricesUpdateResponse(raw: unknown): PricesUpdateResponse {
     const response = raw as RawPricesUpdateResponse;
-    if (typeof response !== "object" || response === null || !Array.isArray(response.results)) {
-        throw new ApiShapeError("prices update: expected a results array");
+    if (typeof response !== "object" || response === null || !Array.isArray(response.results) || !Array.isArray(response.files)) {
+        throw new ApiShapeError("prices update: expected files and results arrays");
     }
     return Object.freeze({
-        file: decodePricesFile(response.file, "prices update file"),
+        files: frozen(response.files.map((file, i) => decodePricesFile(file, `prices update files[${i}]`))),
         results: frozen(response.results.map((result, i) => decodePriceResult(result, `prices update results[${i}]`))),
+        includedAs: optStr(response.includedAs, "prices update includedAs"),
     });
 }
 

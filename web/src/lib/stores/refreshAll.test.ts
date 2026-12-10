@@ -46,9 +46,7 @@ const PRICES_STATUS = {
     editable: true,
     quoteCommodity: "$",
     symbols: [{symbol: "AAPL", yahooTicker: "AAPL"}],
-    defaultTarget: "prices.journal",
-    canCreateFile: false,
-    createFileName: "prices.journal",
+    routes: [{symbol: "AAPL", journalId: "prices.journal", create: false}],
     files: [{journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 3}],
 };
 /** The id the index golden carries, which is the document the editor would have open. */
@@ -293,7 +291,7 @@ describe("UNIT refreshAll — a press, against an app that has already loaded", 
         expect(aliasListing.value?.files[0]?.aliases[0]?.pattern).toBe("CHASE CHECKING");
         expect(accountListing.value?.files[0]?.accounts[0]?.name).toBe("assets:bank:checking");
         expect(importStore.capabilities?.hledger.available).toBe(true);
-        expect(pricesStore.status.value?.defaultTarget).toBe("prices.journal");
+        expect(pricesStore.status.value?.routes[0]?.journalId).toBe("prices.journal");
     });
 
     it("does not re-read a document the editor has unsaved edits in", async () => {

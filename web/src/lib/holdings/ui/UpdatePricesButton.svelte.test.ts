@@ -16,45 +16,45 @@ const STATUS_ONE_SYMBOL = {
     editable: true,
     quoteCommodity: "$",
     symbols: [{symbol: "AAPL", yahooTicker: "AAPL"}],
-    defaultTarget: "prices.journal",
-    canCreateFile: false,
-    createFileName: "prices.journal",
+    routes: [{symbol: "AAPL", journalId: "prices.journal", create: false}],
     files: [{journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 3}],
 };
 
-const STATUS_NEEDS_FILE = {
+/** A journal with no prices anywhere: the first price gets a new file of its own. */
+const STATUS_FIRST_PRICE = {
     ...STATUS_ONE_SYMBOL,
-    defaultTarget: null,
-    canCreateFile: true,
-    files: [],
-};
-
-/**
- * The shape a fresh single-file journal answers with: nothing anywhere holds a
- * `P` directive (`canCreateFile`), and so the engine's `defaultTarget` is its
- * fallback guess — the MAIN journal, the file holding every transaction.
- */
-const STATUS_FALLS_BACK_TO_MAIN = {
-    ...STATUS_ONE_SYMBOL,
-    defaultTarget: "main.journal",
-    canCreateFile: true,
+    routes: [{symbol: "AAPL", journalId: "prices/AAPL.prices", create: true}],
     files: [{journalId: "main.journal", label: "main.journal", writable: true, priceCount: 0}],
 };
 
-/** Prices already on record, in a file this user did not call `prices.journal`. */
-const STATUS_EXISTING_PRICE_FILE = {
-    ...STATUS_ONE_SYMBOL,
-    defaultTarget: "history.journal",
-    canCreateFile: false,
-    files: [{journalId: "history.journal", label: "history.journal", writable: true, priceCount: 12}],
-};
+/** Held symbols, but nowhere an update could write. */
+const STATUS_NOWHERE = {...STATUS_ONE_SYMBOL, routes: [], files: []};
 
-const STATUS_NO_SYMBOLS = {...STATUS_ONE_SYMBOL, symbols: []};
+const STATUS_NO_SYMBOLS = {...STATUS_ONE_SYMBOL, symbols: [], routes: []};
 const STATUS_READ_ONLY = {...STATUS_ONE_SYMBOL, editable: false};
 
 const UPDATED_RESPONSE = {
-    file: {journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 4},
-    results: [{symbol: "AAPL", yahooTicker: "AAPL", outcome: "updated", date: "2026-06-30", price: {mantissa: "22800", places: 2}}],
+    files: [{journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 4}],
+    results: [
+        {
+            symbol: "AAPL",
+            yahooTicker: "AAPL",
+            outcome: "updated",
+            journalId: "prices.journal",
+            date: "2026-06-30",
+            price: {mantissa: "22800", places: 2},
+        },
+    ],
+};
+
+/** The first press on a journal with no prices: `prices/AAPL.prices` created and included. */
+const CREATED_RESPONSE = {
+    files: [
+        {journalId: "main.journal", label: "main.journal", writable: true, priceCount: 0},
+        {journalId: "prices/AAPL.prices", label: "AAPL.prices", writable: true, priceCount: 1},
+    ],
+    results: [{...UPDATED_RESPONSE.results[0], journalId: "prices/AAPL.prices"}],
+    includedAs: "include prices/*.prices",
 };
 
 let calls: string[] = [];
@@ -124,7 +124,16 @@ describe("COMPONENT UpdatePricesButton", () => {
         expect(screen.queryByTestId("update-prices")).toBeNull();
     });
 
-    it("renders when a target file already exists, and updates it on click", async () => {
+    it("is absent when no file could hold a price", async () => {
+        await stub({"/api/prices/status": STATUS_NOWHERE});
+        await pricesStore.reloadStatus(FAKE_ENGINE);
+        render(UpdatePricesButton, {format});
+        expect(screen.queryByTestId("update-prices")).toBeNull();
+    });
+
+    it("updates on click, leaving the choice of file to the engine, and names the file", async () => {
+        // Each symbol goes where its prices already are, whatever that file is
+        // called; the button names no file.
         await stub({"/api/prices/status": STATUS_ONE_SYMBOL, "/api/prices/update": UPDATED_RESPONSE});
         await pricesStore.reloadStatus(FAKE_ENGINE);
         render(UpdatePricesButton, {format});
@@ -132,63 +141,25 @@ describe("COMPONENT UpdatePricesButton", () => {
         await fireEvent.click(screen.getByTestId("update-prices"));
         await vi.waitFor(() => expect(screen.getByTestId("update-prices-results")).toBeTruthy());
 
-        expect(screen.getByTestId("update-prices-results").textContent).toContain("1 price updated");
-        // No file was created — the target already existed.
-        expect(calls).not.toContain("POST /api/prices/file");
+        const results = screen.getByTestId("update-prices-results").textContent ?? "";
+        expect(results).toContain("1 price updated");
+        expect(results).toContain("AAPL: $228.00 as of 2026-06-30 → prices.journal");
         expect(calls).toContain("POST /api/prices/update");
+        expect(payloads["/api/prices/update"]).toBe(JSON.stringify({}));
+        expect(screen.queryByTestId("update-prices-included")).toBeNull();
     });
 
-    it("creates prices.journal first when nothing can hold a price yet, then updates it", async () => {
-        await stub({
-            "/api/prices/status": STATUS_NEEDS_FILE,
-            "/api/prices/file": {journalId: "prices.journal", label: "prices.journal", includedAs: "include prices.journal", mainJournalId: "main.journal"},
-            "/api/prices/update": UPDATED_RESPONSE,
-        });
+    it("offers a journal with no prices its first update, and says what it added to the main journal", async () => {
+        await stub({"/api/prices/status": STATUS_FIRST_PRICE, "/api/prices/update": CREATED_RESPONSE});
         await pricesStore.reloadStatus(FAKE_ENGINE);
         render(UpdatePricesButton, {format});
 
         await fireEvent.click(screen.getByTestId("update-prices"));
         await vi.waitFor(() => expect(screen.getByTestId("update-prices-results")).toBeTruthy());
 
-        // Create-then-update, in that order.
-        expect(calls.indexOf("POST /api/prices/file")).toBeGreaterThanOrEqual(0);
-        expect(calls.indexOf("POST /api/prices/update")).toBeGreaterThan(calls.indexOf("POST /api/prices/file"));
-    });
-
-    it("creates prices.journal rather than writing into the main journal", async () => {
-        // The case a fresh single-file journal actually presents: nothing
-        // anywhere holds a `P` directive, so `defaultTarget` is the engine's
-        // fallback — the main journal, where every transaction lives. Taking it
-        // would append price lines into the user's own book. `canCreateFile` is
-        // the engine's "no file prices anything yet", and it wins.
-        await stub({
-            "/api/prices/status": STATUS_FALLS_BACK_TO_MAIN,
-            "/api/prices/file": {journalId: "prices.journal", label: "prices.journal", includedAs: "include prices.journal", mainJournalId: "main.journal"},
-            "/api/prices/update": UPDATED_RESPONSE,
-        });
-        await pricesStore.reloadStatus(FAKE_ENGINE);
-        render(UpdatePricesButton, {format});
-
-        await fireEvent.click(screen.getByTestId("update-prices"));
-        await vi.waitFor(() => expect(screen.getByTestId("update-prices-results")).toBeTruthy());
-
-        expect(calls).toContain("POST /api/prices/file");
-        expect(payloads["/api/prices/update"]).toBe(JSON.stringify({journalId: "prices.journal"}));
-    });
-
-    it("updates the file that already holds prices, whatever it is called", async () => {
-        // The other half of the same rule: `history.journal` (or `kurse.journal`,
-        // or anything else) already prices things, so no second prices file is
-        // invented and the update goes where the prices already are.
-        await stub({"/api/prices/status": STATUS_EXISTING_PRICE_FILE, "/api/prices/update": UPDATED_RESPONSE});
-        await pricesStore.reloadStatus(FAKE_ENGINE);
-        render(UpdatePricesButton, {format});
-
-        await fireEvent.click(screen.getByTestId("update-prices"));
-        await vi.waitFor(() => expect(screen.getByTestId("update-prices-results")).toBeTruthy());
-
-        expect(calls).not.toContain("POST /api/prices/file");
-        expect(payloads["/api/prices/update"]).toBe(JSON.stringify({journalId: "history.journal"}));
+        expect(calls.filter((call) => call.startsWith("POST"))).toEqual(["POST /api/prices/update"]);
+        expect(screen.getByTestId("update-prices-results").textContent).toContain("→ prices/AAPL.prices");
+        expect(screen.getByTestId("update-prices-included").textContent).toBe("Added include prices/*.prices to your main journal.");
     });
 
     it("re-reads the holdings report after a successful update", async () => {
@@ -208,9 +179,9 @@ describe("COMPONENT UpdatePricesButton", () => {
         expect(calls).toContain("GET /api/prices/status");
     });
 
-    it("names what a coin was priced as, and says why a refused one was not recorded (plan 48)", async () => {
+    it("names what a coin was priced as, and says why a refused one was not recorded", async () => {
         const response = {
-            file: UPDATED_RESPONSE.file,
+            files: UPDATED_RESPONSE.files,
             results: [
                 {
                     symbol: "ETH",

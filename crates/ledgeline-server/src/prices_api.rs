@@ -3,27 +3,42 @@
 //! `update-prices.sh`/`get-historical-prices.sh` scripts, generalized so it
 //! works with any hledger journal rather than one specific file layout.
 //!
-//! Three routes:
+//! Two routes:
 //!
 //! - `GET /api/prices/status` — which currently-held symbols need a quote,
-//!   which journal file(s) already hold `P` directives, whether a first
-//!   `prices.journal` can be created, and what the automatic updater
-//!   (`auto_prices`, plan 41) last did.
-//! - `POST /api/prices/file` — create a `prices.journal` and `include` it, for
-//!   a journal with nowhere yet to put a price.
+//!   which file each one's next price goes to, which journal file(s) already
+//!   hold `P` directives, and what the automatic updater (`auto_prices`) last
+//!   did.
 //! - `POST /api/prices/update` — fetch every currently-held symbol's latest
-//!   close from Yahoo Finance and append it to the named file.
+//!   close from Yahoo Finance and write it to that symbol's file.
+//!
+//! # Where each price goes
+//!
+//! Per commodity, not per update ([`route`]):
+//!
+//! 1. **The file it is already priced in.** Of the writable files holding `P`
+//!    directives for it, the one with the most recent such directive
+//!    ([`price_files::homes`] has the tie-breaks).
+//! 2. **Its own `prices/<SYM>.prices`**, when the journal already reads that
+//!    layout — an `include` whose glob picks up a new file there (hledger 2's
+//!    `get` keeps prices this way).
+//! 3. **Otherwise the default**: the file the caller named, else the file
+//!    holding the most `P` directives. A journal with no `P` directive at all
+//!    gets the `prices/` layout created for it: one file per symbol and a
+//!    single `include prices/*.prices` at the end of the main journal. The
+//!    automatic updater never makes that first decision (see `auto_prices`).
 //!
 //! # Why this is its own route family and not part of `reports_api`
 //!
 //! `/api/prices/status` is a read of a computed report, same as everything in
-//! `reports_api`. The other two are writes into the user's journal, carrying
-//! the same safety apparatus that implies: `journals::targets`-resolved
-//! handles, a `Fingerprint` and identity pin (a vault `Revision`) closing the
-//! write's TOCTOU window, one `Vault::replace` (on the desktop
-//! `pinned::replace`), a reparse-and-verify before it. The model is `budget_api`,
-//! which solves the identical problem for `~` budget rules, and the pipeline
-//! below is deliberately the same pipeline.
+//! `reports_api`. The update is a write into the user's journal, carrying the
+//! same safety apparatus that implies: `journals::targets`-resolved handles, a
+//! `Fingerprint` and identity pin (a vault `Revision`) per file closing the
+//! write's TOCTOU window, a reparse-and-verify of the combined result before
+//! anything is written, and every pin checked before any file is written
+//! ([`ledgeline_core::edit::write_files_pinned`], the accounts editor's bulk
+//! save). The model is `budget_api`, which solves the same problem for `~`
+//! budget rules.
 //!
 //! # What's new here versus every other write path in this crate
 //!
@@ -33,15 +48,15 @@
 //! call. `POST /api/prices/update` is therefore three phases, not one:
 //!
 //! 1. **Plan** (blocking pool, same as every other report/write handler here):
-//!    resolve the target file, read it, and work out which symbols are
-//!    currently held (via `ledgeline_core::holdings::compute_holdings`, the
-//!    same engine the Stocks tab itself renders from) and what Yahoo ticker
-//!    each one maps to (the journal's `; yahoo:TICKER` commodity tag, else the
-//!    hledger symbol itself).
+//!    work out which symbols are currently held (via
+//!    `ledgeline_core::holdings::compute_holdings`, the same engine the Stocks
+//!    tab itself renders from), what Yahoo ticker each one maps to (the
+//!    journal's `; yahoo:TICKER` commodity tag, else the hledger symbol
+//!    itself), route each to its file, and read every file it names.
 //! 2. **Fetch** (native async, NOT on the blocking pool — `compute`'s
 //!    `spawn_blocking` closure cannot `.await`): one bounded-concurrency fan-out
 //!    over [`crate::yahoo::PriceFeed`].
-//! 3. **Apply** (blocking pool again): fold the fetched quotes into the file's
+//! 3. **Apply** (blocking pool again): fold the fetched quotes into each file's
 //!    text, skipping any symbol that already has a `P` line for the fetched
 //!    date, reparse-and-verify, and write.
 //!
@@ -58,9 +73,9 @@
 //! # No absolute path is ever echoed
 //!
 //! Same rule as everywhere else in this crate. Errors quote the caller's own
-//! `journalId`; a whole-journal parse failure is reported without the
-//! diagnostic text, because `ParseError::Located` names the file it was
-//! reading and that name is not the caller's to have.
+//! `journalId` or a file's handle; a whole-journal parse failure is reported
+//! without the diagnostic text, because `ParseError::Located` names the file it
+//! was reading and that name is not the caller's to have.
 
 use axum::Json;
 use axum::extract::State;
@@ -68,14 +83,15 @@ use axum::extract::rejection::JsonRejection;
 use axum::response::Response;
 use futures::stream::{self, StreamExt};
 use ledgeline_core::decimal::MAX_PARSE_PLACES;
-use ledgeline_core::edit::{render_amount, render_commodity};
+use ledgeline_core::edit::{EditError, render_amount, render_commodity, write_files_pinned};
 use ledgeline_core::holdings::{HoldingsScope, ScopeMode, compute_holdings};
 use ledgeline_core::model::{Amount, Commodity, Journal};
-use ledgeline_core::vault::{Revision, VaultError, VaultPath};
+use ledgeline_core::time::book::{Coverage, coverage, relative_to};
+use ledgeline_core::vault::{Revision, VaultPath};
 use ledgeline_core::{Dec, journals};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
-use std::path::Path as FsPath;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use crate::AppState;
@@ -83,14 +99,11 @@ use crate::auto_prices::{WireAutoStatus, now_seconds};
 use crate::edit_api::{infer_style, json_body};
 use crate::error::{AppError, editing_disabled};
 use crate::location::JournalLocation;
+use crate::price_files::{self, PRICES_DIR, PRICES_EXT, PRICES_INCLUDE};
 use crate::reports_api::{WireDec, compute, today_utc};
 use crate::security::no_store_json as no_store;
 use crate::tickers::{Tickers, Verdict, judge};
 use crate::yahoo::{FetchedPrice, Instrument, YahooError};
-
-/// The file a first price update is offered a home in, and the `include` line
-/// written for it.
-const PRICES_FILE: &str = "prices.journal";
 
 /// How many symbols are fetched from Yahoo Finance at once. Bounded so a large
 /// portfolio does not open dozens of simultaneous connections; small enough
@@ -106,7 +119,15 @@ const MAX_ID_BYTES: usize = 1024;
 /// See [`MAX_ID_BYTES`].
 const MAX_ID_COMPONENTS: usize = 9;
 
-/// How many significant digits a fetched price keeps (plan 48 C8).
+/// How many `-N` suffixes [`route`] tries for a new prices file whose name is
+/// taken before giving up on it.
+const MAX_NAME_ATTEMPTS: usize = 100;
+
+/// How many entries of `prices/` are looked at to tell whether it already
+/// holds prices files ([`Layout::dir`]).
+const MAX_DIR_ENTRIES: usize = 10_000;
+
+/// How many significant digits a fetched price keeps.
 ///
 /// Yahoo's chart JSON encodes a close as an `f64`, and printing one back out
 /// (`FetchedPrice` is built from it in `yahoo.rs`) routinely yields something
@@ -140,21 +161,27 @@ pub(crate) struct WirePricesStatus {
     quote_commodity: String,
     /// Every currently-held symbol a quote will be fetched for.
     symbols: Vec<WirePriceSymbol>,
-    /// The `journalId` an update should target by default: the file already
-    /// holding the most `P` directives, or `None` when there are none anywhere.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    default_target: Option<String>,
-    /// Whether `POST /api/prices/file` would succeed — drives the "create
-    /// prices.journal" affordance, so the UI never offers a button that would
-    /// `409`.
-    can_create_file: bool,
-    /// The name that button would create, so the UI can say it out loud.
-    create_file_name: &'static str,
-    /// Every candidate file an update could target, best first.
+    /// Where each symbol's next price goes, for every symbol that has
+    /// somewhere to go ([`route`] with [`Fallback::Default`], what the button
+    /// sends). Empty means an update has nowhere to write.
+    routes: Vec<WirePriceRoute>,
+    /// Every file that already holds prices, most first; in a journal with
+    /// none, the files a first price could go to.
     files: Vec<WirePricesFile>,
     /// The automatic updater: whether it is on for this ledger, and what it
     /// last did — for the quiet "Prices auto-updated 2 h ago" line.
     auto: WireAutoStatus,
+}
+
+/// Where one symbol's next price goes.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WirePriceRoute {
+    symbol: String,
+    /// The file's handle (`prices/AAPL.prices`), whether or not it exists yet.
+    journal_id: String,
+    /// The file does not exist yet; the update creates it.
+    create: bool,
 }
 
 /// One symbol that will be priced, resolved by [`crate::tickers::Tickers`].
@@ -196,7 +223,7 @@ impl WirePriceSymbol {
     }
 }
 
-/// One candidate (or, in the update response, the actual) target file.
+/// One file that holds, or could hold, prices.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WirePricesFile {
@@ -212,36 +239,28 @@ pub(crate) struct WirePricesFile {
     price_count: usize,
 }
 
-/// `POST /api/prices/file` — what was created.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WireCreatedPricesFile {
-    /// The new file's handle, ready to be used as an update target.
-    journal_id: String,
-    /// The file's own name, for display.
-    label: String,
-    /// The `include` line that was appended to the main journal, verbatim, so
-    /// the UI can show exactly what changed.
-    included_as: String,
-    /// The main journal's own handle, named because that file changed too.
-    main_journal_id: String,
-}
-
 /// `POST /api/prices/update`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct WireUpdateRequest {
-    /// Which file to append fetched prices to, from [`WirePricesStatus`]'s
-    /// `defaultTarget`/`files`.
-    journal_id: String,
+    /// Where a symbol with no prices of its own goes when the journal does not
+    /// keep a `prices/` directory — one of [`WirePricesStatus`]'s `files`.
+    /// Omitted: the default ([`Fallback::Default`]).
+    #[serde(default)]
+    journal_id: Option<String>,
 }
 
-/// `POST /api/prices/update` — what happened, file and per-symbol.
+/// `POST /api/prices/update` — what happened, per file and per symbol.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireUpdateResponse {
-    file: WirePricesFile,
+    /// Every file a price went to (or was already in), as it is now.
+    files: Vec<WirePricesFile>,
     pub(crate) results: Vec<WirePriceResult>,
+    /// The `include` line appended to the main journal, verbatim, when this
+    /// update created the `prices/` layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    included_as: Option<String>,
 }
 
 /// One symbol's outcome — the structured equivalent of what the bash scripts
@@ -252,6 +271,10 @@ pub(crate) struct WirePriceResult {
     symbol: String,
     yahoo_ticker: String,
     pub(crate) outcome: Outcome,
+    /// The file the price was written to (`updated`) or already found in
+    /// (`duplicate`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    journal_id: Option<String>,
     /// The fetched date, present for `updated` and `duplicate`.
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
@@ -283,7 +306,7 @@ pub(crate) enum Outcome {
     FetchError,
     /// Yahoo answered with an instrument that is not what the commodity is
     /// tagged as — a coin-tagged commodity answered by an ETF — so nothing
-    /// was written (plan 48 C4). `warning` says what and how to fix it.
+    /// was written. `warning` says what and how to fix it.
     Refused,
 }
 
@@ -298,25 +321,16 @@ pub(crate) async fn status(State(state): State<AppState>) -> Result<Response, Ap
     Ok(no_store(body))
 }
 
-/// `POST /api/prices/file` — create `prices.journal` and `include` it.
-pub(crate) async fn create_file(State(state): State<AppState>) -> Result<Response, AppError> {
-    if !state.editing_enabled() {
-        return Err(editing_disabled());
-    }
-    let guard = state.clone();
-    let _write = guard.import_writes().lock().await;
-    let Json(body) = compute(move || create_prices_file(&state)).await?;
-    Ok(no_store(body))
-}
-
-/// `POST /api/prices/update` — fetch and append. See the module docs for why
+/// `POST /api/prices/update` — fetch and write. See the module docs for why
 /// this is three phases rather than one `compute()` call.
 pub(crate) async fn update(
     State(state): State<AppState>,
     payload: Result<Json<WireUpdateRequest>, JsonRejection>,
 ) -> Result<Response, AppError> {
     let request = json_body(payload)?;
-    validate_journal_id(&request.journal_id)?;
+    if let Some(id) = &request.journal_id {
+        validate_journal_id(id)?;
+    }
     if !state.editing_enabled() {
         return Err(editing_disabled());
     }
@@ -327,8 +341,20 @@ pub(crate) async fn update(
     let _write = guard.import_writes().lock().await;
 
     let plan_state = state.clone();
-    let id = request.journal_id.clone();
-    let Json(plan) = compute(move || plan_update(&plan_state, &id)).await?;
+    let Json(plan) = compute(move || {
+        let fallback = request
+            .journal_id
+            .as_deref()
+            .map_or(Fallback::Default, Fallback::Chosen);
+        let plan = plan_update(&plan_state, fallback)?;
+        if plan.routes.is_empty() {
+            return Err(AppError::BadRequest(
+                "no journal file can hold a price update".to_string(),
+            ));
+        }
+        Ok(plan)
+    })
+    .await?;
 
     let source = Arc::clone(state.price_source());
     let quotes = state.quotes_arc();
@@ -342,8 +368,8 @@ pub(crate) async fn update(
                     .await
                     .map(|reply| {
                         // The reply's market quote refreshes the intraday
-                        // cache for free (plan 47 D11), unless the guard
-                        // refuses what it priced. Memory only.
+                        // cache for free, unless the guard refuses what it
+                        // priced. Memory only.
                         quotes.record_reply(
                             &symbol,
                             reply.quote,
@@ -387,10 +413,27 @@ fn prices_status(state: &AppState, editable: bool) -> Result<WirePricesStatus, A
                 .collect()
         })
         .unwrap_or_default();
-    let default_target = files
-        .iter()
-        .find(|file| file.writable)
-        .map(|file| file.journal_id.clone());
+    let routing = location
+        .as_ref()
+        .map(|location| route(location, journal, &symbols, Fallback::Default))
+        .transpose()?;
+    let routes = routing
+        .map(|routing| {
+            symbols
+                .iter()
+                .filter_map(|symbol| {
+                    routing
+                        .routes
+                        .get(&symbol.symbol)
+                        .map(|destination| WirePriceRoute {
+                            symbol: symbol.symbol.clone(),
+                            journal_id: destination.id().to_string(),
+                            create: destination.is_new(),
+                        })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let auto = state
         .auto_prices()
         .wire_status(crate::ui_prefs::auto_price_prefs(state).enabled);
@@ -399,12 +442,7 @@ fn prices_status(state: &AppState, editable: bool) -> Result<WirePricesStatus, A
         editable,
         quote_commodity: quote.0,
         symbols,
-        default_target,
-        can_create_file: editable
-            && location
-                .as_ref()
-                .is_some_and(|location| can_create(location, journal).is_ok()),
-        create_file_name: PRICES_FILE,
+        routes,
         files,
         auto,
     })
@@ -475,7 +513,9 @@ fn wire_file(
     }
 }
 
-/// Every journal file an update could target, best first.
+/// Every journal file that could hold prices, best first — and, its first
+/// writable entry, the default home for a symbol with no prices of its own
+/// in a journal that keeps no `prices/` directory.
 ///
 /// **Every file that already holds a `P` directive**, ranked by how many —
 /// that is the whole answer for a journal that already prices things, and it
@@ -484,9 +524,9 @@ fn wire_file(
 ///
 /// **When none does**, the fallback is the same one `budget_api::budget_lines`
 /// uses for its first goal: every writable file the parse read that holds no
-/// transactions, else the root journal — a pure directive file is offered
-/// (a freshly-created `prices.journal` included it), and a genuinely-empty
-/// journal still has somewhere for its first price to go.
+/// transactions, else the root journal — a pure directive file is offered,
+/// and a genuinely-empty journal still has somewhere for its first price to
+/// go.
 ///
 /// [`PriceDirective::source_file`]: ledgeline_core::model::PriceDirective::source_file
 fn candidate_targets(
@@ -531,238 +571,461 @@ fn candidate_targets(
         .collect()
 }
 
-/// The file the automatic updater appends to: the same default the button
-/// offers (the writable file holding the most `P` directives), but ONLY when
-/// some file already holds prices.
-///
-/// `None` is the "no prices file yet" case, which the updater answers by doing
-/// nothing. Where a journal's first price goes is a decision about the user's
-/// files — the button asks before creating `prices.journal`, or appends to the
-/// root journal only when the user clicks — and a background task must never
-/// make it for them. Once a single `P` line exists anywhere, the user has
-/// already made it.
-pub(crate) fn auto_target(location: &JournalLocation, journal: &Journal) -> Option<String> {
-    if journal.prices.is_empty() {
-        return None;
-    }
-    candidate_targets(location, journal)
-        .into_iter()
-        .find(|target| target.writable)
-        .map(|target| target.id)
+// ===========================================================================
+// Routing: which file each symbol's prices go to
+// ===========================================================================
+
+/// Where a symbol with no prices of its own goes, when the journal does not
+/// already read a `prices/` directory that would pick up a file for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fallback<'a> {
+    /// The button, naming a file (`journalId`).
+    Chosen(&'a str),
+    /// The button, naming none: the file holding the most `P` directives; in
+    /// a journal with none at all, the `prices/` layout, created for it (the
+    /// click is the user's say-so). Where that cannot be created, the
+    /// [`candidate_targets`] fallback (a transaction-free file, else the main
+    /// journal).
+    Default,
+    /// The automatic updater: the file holding the most `P` directives, and
+    /// nothing at all in a journal with none — a background task never
+    /// decides where a journal's first price goes.
+    Auto,
 }
 
-// ===========================================================================
-// Creating a prices file
-// ===========================================================================
+/// Where one symbol's prices go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Destination {
+    /// A file the journal already reads.
+    Existing { id: String, path: VaultPath },
+    /// `prices/<name>`, created by the write.
+    New { id: String, path: VaultPath },
+}
 
-/// The contents a new `prices.journal` is created with. A comment and nothing
-/// else — the file's whole job is to be a place prices go, and writing a
-/// speculative example price would be writing a number the user did not ask
-/// for (same reasoning `budget_api::BUDGET_FILE_HEADER` gives).
-const PRICES_FILE_HEADER: &str = "\
-; Market prices.
-;
-; Each `P` line below records one commodity's price on a date. Ledgeline
-; writes to this file from the Holdings tab's \"Update prices\" button; hledger
-; reads it for valuation.
-";
+impl Destination {
+    fn id(&self) -> &str {
+        match self {
+            Self::Existing { id, .. } | Self::New { id, .. } => id,
+        }
+    }
 
-/// Whether a `prices.journal` may be created, and why not when it may not.
-/// Mirrors `budget_api::can_create` exactly, keyed on `journal.prices` instead
-/// of `journal.periodic_transactions`.
-fn can_create(
+    fn path(&self) -> &VaultPath {
+        match self {
+            Self::Existing { path, .. } | Self::New { path, .. } => path,
+        }
+    }
+
+    fn is_new(&self) -> bool {
+        matches!(self, Self::New { .. })
+    }
+}
+
+/// Every symbol's [`Destination`].
+#[derive(Debug)]
+pub(crate) struct Routing {
+    /// By symbol. A symbol with nowhere to go is absent.
+    pub(crate) routes: HashMap<String, Destination>,
+    /// Creating a new file also means appending [`PRICES_INCLUDE`] to the
+    /// main journal: the journal has no `include` that would read it.
+    pub(crate) include: bool,
+}
+
+/// What the `prices/` directory beside the main journal is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DirState {
+    /// Nothing there yet.
+    Missing,
+    /// A directory holding no `*.prices` file.
+    Empty,
+    /// A directory already holding `*.prices` files.
+    Holding,
+    /// Something that is not a directory (a file, a symlink): never written
+    /// into.
+    Blocked,
+}
+
+/// The `prices/` layout as the journal stands: what the directory is, and
+/// every `include` line that might read a file in it. Read once, and only
+/// when some symbol has no prices of its own.
+struct Layout {
+    dir: VaultPath,
+    state: DirState,
+    /// `(the including file, its include lines)` for every source file in the
+    /// folder, `comment` blocks left out.
+    includes: Vec<(VaultPath, String)>,
+}
+
+impl Layout {
+    fn read(location: &JournalLocation, journal: &Journal) -> Option<Self> {
+        let dir = location.root_dir().child(PRICES_DIR).ok()?;
+        let vault = location.vault();
+        let state = match vault.stat(&dir) {
+            Ok(None) => DirState::Missing,
+            Ok(Some(entry)) if entry.is_dir() => {
+                let holding = vault
+                    .list_dir(&dir, Some(MAX_DIR_ENTRIES))
+                    .map(|entries| {
+                        entries.iter().any(|entry| {
+                            entry
+                                .name()
+                                .strip_suffix(PRICES_EXT)
+                                .is_some_and(|stem| stem.ends_with('.'))
+                        })
+                    })
+                    .unwrap_or(true);
+                if holding {
+                    DirState::Holding
+                } else {
+                    DirState::Empty
+                }
+            }
+            _ => DirState::Blocked,
+        };
+        let includes = journal
+            .source_files
+            .iter()
+            .filter_map(|key| location.path_of(key))
+            .filter(|path| !path.is_outside())
+            .filter_map(|path| {
+                let text = vault.read_to_string(&path).ok()?;
+                let lines = include_lines(&text);
+                (!lines.is_empty()).then_some((path, lines))
+            })
+            .collect();
+        Some(Self {
+            dir,
+            state,
+            includes,
+        })
+    }
+
+    /// Whether some `include` already reads `path`, a file that may not exist
+    /// yet — a glob such as `include prices/*.prices`.
+    fn covers(&self, path: &VaultPath) -> bool {
+        self.includes.iter().any(|(includer, lines)| {
+            matches!(coverage(lines, includer, path, None), Coverage::Covered(_))
+        })
+    }
+}
+
+/// `text`'s live `include` lines (outside `comment` … `end comment`), one per
+/// line.
+fn include_lines(text: &str) -> String {
+    let mut in_comment = false;
+    text.lines()
+        .filter(|line| {
+            let trimmed = line.trim_end();
+            if in_comment {
+                in_comment = trimmed != "end comment";
+                return false;
+            }
+            if trimmed == "comment" {
+                in_comment = true;
+                return false;
+            }
+            line.strip_prefix("include")
+                .is_some_and(|rest| rest.starts_with([' ', '\t']))
+        })
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+/// Where each of `symbols` writes its prices: see the module docs for the
+/// three rules, and [`Fallback`] for the third.
+///
+/// A new file's name is [`price_files::file_stem`]'s. When that name is taken
+/// — by another symbol in this update (case-insensitively, for the file
+/// systems that fold case), or by a file already there that is not simply an
+/// empty home for this symbol — `-2`, `-3`, … is appended. Symbols are named
+/// in symbol order, so the same journal always gets the same names; once a
+/// file holds a symbol's prices, rule 1 keeps it there.
+pub(crate) fn route(
     location: &JournalLocation,
     journal: &Journal,
-) -> Result<(VaultPath, VaultPath), AppError> {
-    let main = journal
-        .source_files
-        .first()
-        .and_then(|key| location.path_of(key))
-        .ok_or_else(|| AppError::BadRequest("no journal is open".to_string()))?;
-    let root = main.parent().ok_or_else(|| {
-        AppError::Internal("the open journal has no containing directory".to_string())
-    })?;
-    if !journal.prices.is_empty() {
-        return Err(AppError::Conflict(
-            "this journal already has price directives, so a new prices file was not created; \
-             update the file that holds them"
-                .to_string(),
-        ));
-    }
-    let prices_file = root
-        .child(PRICES_FILE)
-        .map_err(|_| AppError::Internal(format!("{PRICES_FILE} is not a valid file name")))?;
-    // `stat` never follows a link: a dangling symlink at the name is taken.
-    if !matches!(location.vault().stat(&prices_file), Ok(None)) {
-        return Err(already_exists());
-    }
-    Ok((main.clone(), prices_file))
-}
-
-/// The `409` for a name that is already taken — by the early check above, or by
-/// the kernel's `O_EXCL` at the create itself.
-fn already_exists() -> AppError {
-    AppError::Conflict(format!(
-        "a file called {PRICES_FILE} already sits beside your journal, and Ledgeline will not \
-         write over it. Include it from your main journal yourself, or move it aside."
-    ))
-}
-
-/// Create `prices.journal` and `include` it from the main journal. Same
-/// write-then-include ordering and same before-either-write proof as
-/// `budget_api::create_budget_file` — see its doc comment for the safety
-/// argument, which applies here unchanged.
-fn create_prices_file(state: &AppState) -> Result<WireCreatedPricesFile, AppError> {
-    let snapshot = state.snapshot();
-    let journal = &snapshot.journal;
-    let location = snapshot
-        .storage()
-        .ok_or_else(|| AppError::BadRequest("no journal is open".to_string()))?;
-    let (main, prices_file) = can_create(&location, journal)?;
-
-    // Pinned, so the `include` below lands only on the main journal as read
-    // here — never through a link swapped in since, never over an edit made in
-    // between.
-    let (main_text, main_revision) = read_pinned_text(&location, &main).map_err(|error| {
-        AppError::unless_not_downloaded(
-            &error,
-            AppError::Internal(format!("your journal could not be read: {}", error.kind())),
-        )
-    })?;
-    let newline = if main_text.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let include_line = format!("include {PRICES_FILE}");
-    let lead = if main_text.is_empty() || main_text.ends_with('\n') {
-        String::new()
-    } else {
-        newline.to_string()
-    };
-    let new_main = format!("{main_text}{lead}{include_line}{newline}");
-
-    let overrides = HashMap::from([
-        (main.clone(), new_main.clone()),
-        (prices_file.clone(), PRICES_FILE_HEADER.to_string()),
-    ]);
-    if location.reparse(&overrides).is_err() {
-        return Err(AppError::BadRequest(
-            "including a prices file would make your journal unreadable, so nothing was written"
-                .to_string(),
-        ));
-    }
-
-    // `Vault::create_new` (on the desktop `O_CREAT | O_EXCL | O_NOFOLLOW`): the
-    // "never overwritten" promise `can_create` checked is decided at the create
-    // itself, so a file or a symlink planted since that check is refused rather
-    // than written through.
-    location
-        .vault()
-        .create_new(&prices_file, PRICES_FILE_HEADER.as_bytes())
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::AlreadyExists {
-                return already_exists();
-            }
-            AppError::Internal(format!(
-                "{PRICES_FILE} could not be created: {}. Nothing else was changed.",
-                error.kind()
-            ))
-        })?;
-    location
-        .vault()
-        .replace(&main, new_main.as_bytes(), &main_revision)
-        .map_err(|error| {
-            let reason = match error {
-                VaultError::Changed { .. } => {
-                    "it changed on disk while this was being done".to_string()
-                }
-                error => error.kind().to_string(),
-            };
-            AppError::Internal(format!(
-                "{PRICES_FILE} was created, but your main journal could not be updated to \
-                 include it: {}. Add `{include_line}` to it yourself, or delete {PRICES_FILE}.",
-                reason
-            ))
-        })?;
-
-    if let Some(Err(error)) = state.reopen_editor() {
-        eprintln!(
-            "ledgeline: the journal could not be re-read after creating a prices file: {error}"
-        );
-    }
-
-    let after = state.snapshot();
-    let targets = after
-        .storage()
-        .map(|location| location.targets(&after.journal))
-        .unwrap_or_default();
-    let main_journal_id = targets
-        .iter()
-        .find(|target| target.is_root)
-        .map_or_else(String::new, |target| target.id.clone());
-    Ok(WireCreatedPricesFile {
-        journal_id: PRICES_FILE.to_string(),
-        label: PRICES_FILE.to_string(),
-        included_as: include_line,
-        main_journal_id,
-    })
-}
-
-// ===========================================================================
-// Updating: plan (blocking) -> fetch (async) -> apply (blocking)
-// ===========================================================================
-
-/// Everything phase 2 (the async fetch) and phase 3 (the write) need, computed
-/// once against a single snapshot so a concurrent edit mid-fetch is caught by
-/// the fingerprint recheck in [`apply_update`] rather than silently mixed in.
-pub(crate) struct UpdatePlan {
-    id: String,
-    /// The vault `path` is in — the plan's own, so the write after the fetch
-    /// lands in the storage the read came from.
-    location: Arc<JournalLocation>,
-    path: VaultPath,
-    text: String,
-    /// The identity and bytes `text` was read as. The write, after the network
-    /// round trip, lands only if the file is still exactly that.
-    revision: Revision,
-    as_of: String,
-    quote: Commodity,
-    symbols: Vec<WirePriceSymbol>,
-}
-
-/// Phase 1: resolve the target file, read it, and work out what to fetch.
-pub(crate) fn plan_update(state: &AppState, id: &str) -> Result<UpdatePlan, AppError> {
-    let snapshot = state.snapshot();
-    let journal = &snapshot.journal;
-    let location = snapshot.storage().ok_or_else(|| unresolved(id))?;
-    let target = location
+    symbols: &[WirePriceSymbol],
+    fallback: Fallback<'_>,
+) -> Result<Routing, AppError> {
+    let writable: Vec<(journals::JournalTarget, VaultPath)> = location
         .targets(journal)
         .into_iter()
-        .find(|target| target.id == id)
-        .ok_or_else(|| unresolved(id))?;
-    if !target.writable {
+        .filter(|target| target.writable)
+        .filter_map(|target| {
+            let path = journal_path(location, journal, &target.id)?;
+            Some((target, path))
+        })
+        .collect();
+    let keys: Vec<PathBuf> = writable
+        .iter()
+        .map(|(_, path)| location.key(path))
+        .collect();
+    let key_refs: Vec<&FsPath> = keys.iter().map(PathBuf::as_path).collect();
+    let homes = price_files::homes(&journal.prices, &key_refs);
+    let existing = |at: usize| {
+        let (target, path) = &writable[at];
+        Destination::Existing {
+            id: target.id.clone(),
+            path: path.clone(),
+        }
+    };
+
+    // With prices on record, `candidate_targets` lists only the files holding
+    // them; with none, its transaction-free-file-else-main-journal guess,
+    // which only a click may act on.
+    let default_target = match fallback {
+        Fallback::Chosen(id) => Some(existing(chosen_target(location, journal, &writable, id)?)),
+        Fallback::Auto if journal.prices.is_empty() => None,
+        Fallback::Default | Fallback::Auto => candidate_targets(location, journal)
+            .into_iter()
+            .find_map(|target| {
+                writable
+                    .iter()
+                    .position(|(candidate, _)| candidate.id == target.id)
+            })
+            .map(existing),
+    };
+
+    let mut sorted: Vec<&WirePriceSymbol> = symbols.iter().collect();
+    sorted.sort_by(|a, b| a.symbol.cmp(&b.symbol));
+    sorted.dedup_by(|a, b| a.symbol == b.symbol);
+
+    let mut layout: Option<Option<Layout>> = None;
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut routes = HashMap::new();
+    let mut include = false;
+    // The commodities each writable file prices, for "is this file already
+    // somebody else's" below.
+    let priced_in: HashMap<&FsPath, HashSet<&str>> =
+        journal
+            .prices
+            .iter()
+            .fold(HashMap::new(), |mut found, price| {
+                found
+                    .entry(price.source_file.as_path())
+                    .or_insert_with(HashSet::new)
+                    .insert(price.commodity.0.as_str());
+                found
+            });
+
+    for symbol in sorted {
+        if let Some(&at) = homes.get(&symbol.symbol) {
+            routes.insert(symbol.symbol.clone(), existing(at));
+            continue;
+        }
+        let layout = layout
+            .get_or_insert_with(|| Layout::read(location, journal))
+            .as_ref();
+        let new_home = layout
+            .filter(|layout| layout.state != DirState::Blocked)
+            .and_then(|layout| {
+                let stem = price_files::file_stem(&symbol.symbol);
+                (1..=MAX_NAME_ATTEMPTS).find_map(|n| {
+                    let name = price_files::numbered(&stem, n);
+                    if taken.contains(&name.to_ascii_lowercase()) {
+                        return None;
+                    }
+                    let path = layout.dir.child(&name).ok()?;
+                    let id = relative_to(&location.root_dir(), &path);
+                    match location.vault().stat(&path) {
+                        Ok(None) => Some((
+                            name,
+                            Destination::New {
+                                id,
+                                path: path.clone(),
+                            },
+                            layout.covers(&path),
+                        )),
+                        // Already there: an empty home this journal reads
+                        // and Ledgeline may write is this symbol's; anything
+                        // else is somebody else's.
+                        Ok(Some(_)) => {
+                            let at = writable
+                                .iter()
+                                .position(|(_, candidate)| *candidate == path)?;
+                            let others = priced_in
+                                .get(key_refs[at])
+                                .is_some_and(|commodities| !commodities.is_empty());
+                            (!others).then(|| (name, existing(at), true))
+                        }
+                        Err(_) => None,
+                    }
+                })
+            });
+        let (name, destination, covered) = match new_home {
+            Some(home) => home,
+            None => {
+                if let Some(destination) = &default_target {
+                    routes.insert(symbol.symbol.clone(), destination.clone());
+                }
+                continue;
+            }
+        };
+        let creatable_layout = fallback == Fallback::Default
+            && journal.prices.is_empty()
+            && layout
+                .is_some_and(|layout| matches!(layout.state, DirState::Missing | DirState::Empty));
+        if covered || creatable_layout {
+            include |= !covered;
+            taken.insert(name.to_ascii_lowercase());
+            routes.insert(symbol.symbol.clone(), destination);
+        } else if let Some(destination) = &default_target {
+            routes.insert(symbol.symbol.clone(), destination.clone());
+        }
+    }
+    Ok(Routing { routes, include })
+}
+
+/// The writable target `id` names, as [`route`]'s index into `writable`.
+fn chosen_target(
+    location: &JournalLocation,
+    journal: &Journal,
+    writable: &[(journals::JournalTarget, VaultPath)],
+    id: &str,
+) -> Result<usize, AppError> {
+    if let Some(at) = writable.iter().position(|(target, _)| target.id == id) {
+        return Ok(at);
+    }
+    if location
+        .targets(journal)
+        .iter()
+        .any(|target| target.id == id)
+    {
         return Err(AppError::BadRequest(format!(
             "{} cannot be updated: prices can only be written to a regular file inside the \
              journal's own directory, not a symlink or a directory",
             quoted(id)
         )));
     }
-    let path = journal_path(&location, journal, id).ok_or_else(|| unresolved(id))?;
-    let (text, revision) = read_journal(&location, &path, id)?;
+    Err(unresolved(id))
+}
+
+// ===========================================================================
+// Updating: plan (blocking) -> fetch (async) -> apply (blocking)
+// ===========================================================================
+
+/// One file an update may write, read once at plan time.
+struct PlannedFile {
+    id: String,
+    path: VaultPath,
+    /// `Some` for a file that exists: its text and the [`Revision`] the write,
+    /// after the network round trip, must still find. `None` for a new
+    /// `prices/` file.
+    read: Option<(String, Revision)>,
+    /// For a new file, the symbol its header names.
+    symbol: Option<String>,
+}
+
+/// Everything phase 2 (the async fetch) and phase 3 (the write) need, computed
+/// once against a single snapshot so a concurrent edit mid-fetch is caught by
+/// the revision recheck in [`apply_update`] rather than silently mixed in.
+pub(crate) struct UpdatePlan {
+    /// The vault the files are in — the plan's own, so the write after the
+    /// fetch lands in the storage the read came from.
+    location: Arc<JournalLocation>,
+    files: Vec<PlannedFile>,
+    /// Symbol → index into `files`.
+    routes: HashMap<String, usize>,
+    /// Index into `files` of the main journal, when creating a new file also
+    /// means including it from there.
+    include_in: Option<usize>,
+    as_of: String,
+    quote: Commodity,
+    /// The symbols to fetch: every held symbol that has somewhere to go.
+    pub(crate) symbols: Vec<WirePriceSymbol>,
+}
+
+/// Phase 1: work out what to fetch, route every symbol to its file
+/// ([`route`]), and read each existing file it names.
+pub(crate) fn plan_update(
+    state: &AppState,
+    fallback: Fallback<'_>,
+) -> Result<UpdatePlan, AppError> {
+    plan_update_with(state, fallback, Vec::new())
+}
+
+/// [`plan_update`] for every currently-held symbol plus `also`: the automatic
+/// updater's backfill also prices a position sold since, which is no longer
+/// held but still needs a file to go to.
+pub(crate) fn plan_update_with(
+    state: &AppState,
+    fallback: Fallback<'_>,
+    also: Vec<WirePriceSymbol>,
+) -> Result<UpdatePlan, AppError> {
+    let snapshot = state.snapshot();
+    let journal = &snapshot.journal;
+    let location = snapshot.storage().ok_or_else(|| match fallback {
+        Fallback::Chosen(id) => unresolved(id),
+        Fallback::Default | Fallback::Auto => {
+            AppError::BadRequest("no journal is open".to_string())
+        }
+    })?;
     let as_of = today_utc();
-    let (symbols, quote) = symbols_to_price(journal, &as_of)?;
+    let (mut symbols, quote) = symbols_to_price(journal, &as_of)?;
+    for symbol in also {
+        if !symbols.iter().any(|held| held.symbol == symbol.symbol) {
+            symbols.push(symbol);
+        }
+    }
+    let routing = route(&location, journal, &symbols, fallback)?;
+
+    let mut files: Vec<PlannedFile> = Vec::new();
+    let mut index_of = |destination: &Destination, symbol: &str| -> Result<usize, AppError> {
+        if let Some(at) = files
+            .iter()
+            .position(|file| file.path == *destination.path())
+        {
+            return Ok(at);
+        }
+        let read = match destination {
+            Destination::Existing { id, path } => Some(read_journal(&location, path, id)?),
+            Destination::New { .. } => None,
+        };
+        files.push(PlannedFile {
+            id: destination.id().to_string(),
+            path: destination.path().clone(),
+            read,
+            symbol: destination.is_new().then(|| symbol.to_string()),
+        });
+        Ok(files.len() - 1)
+    };
+    let mut routed: Vec<(&String, &Destination)> = routing.routes.iter().collect();
+    routed.sort_by(|a, b| a.0.cmp(b.0));
+    let routes = routed
+        .into_iter()
+        .map(|(symbol, destination)| Ok((symbol.clone(), index_of(destination, symbol)?)))
+        .collect::<Result<HashMap<String, usize>, AppError>>()?;
+    let include_in = if routing.include {
+        let main = location.main().clone();
+        let id = relative_to(&location.root_dir(), &main);
+        Some(index_of(&Destination::Existing { id, path: main }, "")?)
+    } else {
+        None
+    };
+    let symbols = symbols
+        .into_iter()
+        .filter(|symbol| routes.contains_key(&symbol.symbol))
+        .collect();
 
     Ok(UpdatePlan {
-        id: id.to_string(),
         location,
-        path,
-        text,
-        revision,
+        files,
+        routes,
+        include_in,
         as_of,
         quote,
         symbols,
     })
+}
+
+/// The symbols [`Fallback::Auto`] would write somewhere — what decides whether
+/// the automatic updater has anywhere to put a price at all.
+pub(crate) fn auto_routes(
+    location: &JournalLocation,
+    journal: &Journal,
+    symbols: &[WirePriceSymbol],
+) -> HashSet<String> {
+    route(location, journal, symbols, Fallback::Auto)
+        .map(|routing| routing.routes.into_keys().collect())
+        .unwrap_or_default()
 }
 
 /// One symbol's fetch, still unresolved into wire outcomes: every close to
@@ -796,11 +1059,15 @@ impl FetchOutcome {
     }
 }
 
-/// Phase 3: fold the fetched quotes into `plan`'s file and write it (if
-/// anything actually changed). One [`WirePriceResult`] per close, or one per
-/// symbol that brought none back.
+/// A file's new `P` lines, keyed `(date, symbol)` for the insertion order.
+type NewLines = Vec<((String, String), String)>;
+
+/// Phase 3: fold the fetched quotes into each symbol's file and write them
+/// (if anything actually changed). One [`WirePriceResult`] per close, or one
+/// per symbol that brought none back. A symbol the plan has no file for is
+/// skipped.
 ///
-/// New lines go into the file in date order among its existing `P` lines
+/// New lines go into each file in date order among its existing `P` lines
 /// ([`insert_price_lines`]), so a backfill lands where a person reading the
 /// file would look for it rather than after this morning's close.
 pub(crate) fn apply_update(
@@ -812,8 +1079,7 @@ pub(crate) fn apply_update(
     let journal = &snapshot.journal;
 
     let mut results: Vec<WirePriceResult> = Vec::with_capacity(fetched.len());
-    // Keyed `(date, symbol)` for the append order.
-    let mut new_lines: Vec<((String, String), String)> = Vec::new();
+    let mut new_lines: Vec<NewLines> = plan.files.iter().map(|_| Vec::new()).collect();
 
     for FetchOutcome {
         symbol,
@@ -821,6 +1087,10 @@ pub(crate) fn apply_update(
         instrument,
     } in fetched
     {
+        let Some(&at) = plan.routes.get(&symbol.symbol) else {
+            continue;
+        };
+        let file = &plan.files[at];
         let prices = match result {
             Err(_error) => {
                 results.push(no_price(symbol, Outcome::FetchError));
@@ -832,9 +1102,9 @@ pub(crate) fn apply_update(
             }
             Ok(prices) => prices,
         };
-        // The guard (plan 48 C4): a coin-tagged commodity answered by
-        // something that is not a coin is never written; a well-known coin
-        // symbol priced as something else is written, and said so.
+        // The guard: a coin-tagged commodity answered by something that is
+        // not a coin is never written; a well-known coin symbol priced as
+        // something else is written, and said so.
         let name = instrument
             .as_ref()
             .and_then(|instrument| instrument.name.clone());
@@ -862,7 +1132,11 @@ pub(crate) fn apply_update(
             // would be two different answers to one question.
             let style = infer_style(journal, &plan.quote, DEFAULT_QUOTE_PLACES);
             let quantity = fetched_quantity(price.quantity, style.precision);
-            let outcome = if line_exists(&plan.text, &price.date, &symbol.symbol) {
+            let on_record = file
+                .read
+                .as_ref()
+                .is_some_and(|(text, _)| line_exists(text, &price.date, &symbol.symbol));
+            let outcome = if on_record {
                 Outcome::Duplicate
             } else {
                 let amount = Amount {
@@ -881,13 +1155,14 @@ pub(crate) fn apply_update(
                     render_commodity(&symbol.symbol),
                     render_amount(&amount)
                 );
-                new_lines.push(((price.date.clone(), symbol.symbol.clone()), line));
+                new_lines[at].push(((price.date.clone(), symbol.symbol.clone()), line));
                 Outcome::Updated
             };
             results.push(WirePriceResult {
                 symbol: symbol.symbol.clone(),
                 yahoo_ticker: symbol.yahoo_ticker.clone(),
                 outcome,
+                journal_id: Some(file.id.clone()),
                 date: Some(price.date),
                 price: Some(WireDec::from(quantity)),
                 name: name.clone(),
@@ -896,59 +1171,273 @@ pub(crate) fn apply_update(
         }
     }
 
-    new_lines.sort_by(|a, b| a.0.cmp(&b.0));
-    let new_text = if new_lines.is_empty() {
-        plan.text.clone()
-    } else {
-        insert_price_lines(
-            &plan.text,
-            new_lines
-                .iter()
-                .map(|((date, _), line)| (date.as_str(), line.as_str())),
-        )
-    };
-
-    if new_text != plan.text {
-        let overrides = HashMap::from([(plan.path.clone(), new_text.clone())]);
-        plan.location.reparse(&overrides).map_err(|_| {
-            AppError::BadRequest(format!(
-                "the fetched prices could not be added to {}: doing so would make it unreadable as \
-                 part of your journal, so nothing was written",
-                quoted(&plan.id)
-            ))
-        })?;
-
-        // Pinned to the identity and bytes read before the fetch:
-        // `Vault::replace` (on the desktop `pinned::replace`) re-checks both
-        // through the descriptor it replaces, right up to the rename, and never
-        // follows a link.
-        plan.location
-            .vault()
-            .replace(&plan.path, new_text.as_bytes(), &plan.revision)
-            .map_err(|error| match error {
-                VaultError::Changed { .. } => stale(&plan.id),
-                error => AppError::Internal(format!(
-                    "{} could not be written: {}. Nothing else was changed.",
-                    quoted(&plan.id),
-                    error.kind()
-                )),
-            })?;
-
-        if let Some(Err(error)) = state.reopen_editor() {
-            eprintln!("ledgeline: the journal could not be re-read after a price update: {error}");
-        }
-    }
+    let included_as = write_planned(state, &plan, new_lines)?;
 
     let after = state.snapshot();
     let tally = price_counts(&after.journal);
-    let location = after.storage().ok_or_else(|| unresolved(&plan.id))?;
-    let target = location
+    let location = after
+        .storage()
+        .ok_or_else(|| AppError::Internal("the journal is no longer open".to_string()))?;
+    let touched: BTreeSet<&str> = results
+        .iter()
+        .filter_map(|result| result.journal_id.as_deref())
+        .chain(
+            plan.include_in
+                .filter(|_| included_as.is_some())
+                .map(|at| plan.files[at].id.as_str()),
+        )
+        .collect();
+    let files = location
         .targets(&after.journal)
-        .into_iter()
-        .find(|target| target.id == plan.id)
-        .ok_or_else(|| unresolved(&plan.id))?;
-    let file = wire_file(&location, &after.journal, &target, &tally);
-    Ok(WireUpdateResponse { file, results })
+        .iter()
+        .filter(|target| touched.contains(target.id.as_str()))
+        .map(|target| wire_file(&location, &after.journal, target, &tally))
+        .collect();
+    Ok(WireUpdateResponse {
+        files,
+        results,
+        included_as,
+    })
+}
+
+/// One file's part of the write: what it holds now (`None` for a new file)
+/// and what it is to hold.
+struct FileWrite<'a> {
+    file: &'a PlannedFile,
+    text: String,
+}
+
+/// Write `new_lines` (per [`UpdatePlan::files`] index) into the plan's files,
+/// creating the new ones, and return the `include` line added to the main
+/// journal if one was.
+///
+/// As safe as a single-file write, across every file:
+///
+/// 1. **Reparse-and-verify the combined result** before anything is written:
+///    every changed file and every new one stand in, at once. A new file is
+///    not on disk yet, so a glob `include` cannot find it; the proof reads it
+///    through an explicit `include` added to the main journal's stand-in text
+///    only, which reads the same `P` lines the glob will.
+/// 2. **Check every pinned file** against the revision it was read at; one
+///    that changed is a `409` and nothing is written.
+/// 3. **Create the new files** (`Vault::create_new`: never over anything, the
+///    refusal decided at the create). A failure removes what this write
+///    created.
+/// 4. **Replace the changed files**, each re-checked right up to its rename
+///    ([`write_files_pinned`]), the main journal last, so its `include` never
+///    names files that are not there. A failure removes the new files again.
+fn write_planned(
+    state: &AppState,
+    plan: &UpdatePlan,
+    new_lines: Vec<NewLines>,
+) -> Result<Option<String>, AppError> {
+    let mut writes: Vec<FileWrite> = Vec::new();
+    let mut created: Vec<FileWrite> = Vec::new();
+    for (file, mut lines) in plan.files.iter().zip(new_lines) {
+        lines.sort_by(|a, b| a.0.cmp(&b.0));
+        let inserted = |text: &str| {
+            insert_price_lines(
+                text,
+                lines
+                    .iter()
+                    .map(|((date, _), line)| (date.as_str(), line.as_str())),
+            )
+        };
+        match &file.read {
+            Some((text, _)) => writes.push(FileWrite {
+                file,
+                text: inserted(text),
+            }),
+            None if lines.is_empty() => {}
+            None => created.push(FileWrite {
+                file,
+                text: inserted(&price_files::header(
+                    file.symbol.as_deref().unwrap_or_default(),
+                )),
+            }),
+        }
+    }
+
+    // The main journal's `include` only if a file it would read is created.
+    let include_at = plan.include_in.filter(|_| !created.is_empty());
+    let explicit: Vec<String> = created
+        .iter()
+        .map(|new| {
+            format!(
+                "include {}",
+                relative_to(&plan.location.root_dir(), &new.file.path)
+            )
+        })
+        .collect();
+    let main = plan.location.main();
+    let mut verify_main: Option<String> = None;
+    for write in &mut writes {
+        if write.file.path == *main && !created.is_empty() {
+            verify_main = Some(explicit.iter().fold(write.text.clone(), |text, line| {
+                with_line_appended(&text, line)
+            }));
+        }
+        if include_at.is_some_and(|at| plan.files[at].path == write.file.path) {
+            write.text = with_line_appended(&write.text, PRICES_INCLUDE);
+        }
+    }
+    writes.retain(|write| {
+        write
+            .file
+            .read
+            .as_ref()
+            .is_some_and(|(text, _)| *text != write.text)
+    });
+    if writes.is_empty() && created.is_empty() {
+        return Ok(None);
+    }
+
+    // 1. The proof.
+    let vault = plan.location.vault();
+    let mut overrides: HashMap<VaultPath, String> = writes
+        .iter()
+        .chain(&created)
+        .map(|write| (write.file.path.clone(), write.text.clone()))
+        .collect();
+    if !created.is_empty() {
+        let main_text = match verify_main {
+            Some(text) => text,
+            None => {
+                let text = vault.read_to_string(main).map_err(|error| {
+                    AppError::Internal(format!("your journal could not be read: {}", error.kind()))
+                })?;
+                explicit
+                    .iter()
+                    .fold(text, |text, line| with_line_appended(&text, line))
+            }
+        };
+        overrides.insert(main.clone(), main_text);
+    }
+    plan.location.reparse(&overrides).map_err(|_| {
+        AppError::BadRequest(format!(
+            "the fetched prices could not be added to {}: doing so would make your journal \
+             unreadable, so nothing was written",
+            writes
+                .iter()
+                .chain(&created)
+                .map(|write| quoted(&write.file.id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })?;
+
+    // 2. Every pin, before anything is written.
+    for write in &writes {
+        let Some((_, revision)) = &write.file.read else {
+            continue;
+        };
+        let current = match vault.read_pinned(&write.file.path, None) {
+            Ok((_, current)) => Some(current),
+            Err(error) if error.is_not_regular_file() || error.is_not_found() => None,
+            Err(error) => {
+                return Err(AppError::Internal(format!(
+                    "{} could not be read: {}. Nothing was changed.",
+                    quoted(&write.file.id),
+                    error.kind()
+                )));
+            }
+        };
+        if !current.is_some_and(|current| revision.matches(&current)) {
+            return Err(stale(&write.file.id));
+        }
+    }
+
+    // 3. The new files.
+    let dir_existed = created
+        .first()
+        .and_then(|new| new.file.path.parent())
+        .is_none_or(|dir| vault.is_dir(&dir));
+    let mut made: Vec<&VaultPath> = Vec::new();
+    let undo = |made: &[&VaultPath]| {
+        for path in made {
+            if let Err(error) = vault.remove_file(path) {
+                eprintln!(
+                    "ledgeline: a new prices file could not be removed after a failed update: {}",
+                    error.kind()
+                );
+            }
+        }
+        if !dir_existed && let Some(dir) = made.first().and_then(|path| path.parent()) {
+            // Best effort, and only ever an empty folder this write made.
+            let _ = vault.remove_dir(&dir);
+        }
+    };
+    for new in &created {
+        let result = new
+            .file
+            .path
+            .parent()
+            .map_or(Ok(()), |dir| vault.create_dir_all(&dir))
+            .and_then(|()| vault.create_new(&new.file.path, new.text.as_bytes()));
+        if let Err(error) = result {
+            undo(&made);
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                return Err(AppError::Conflict(format!(
+                    "a file called {} appeared beside your journal while prices were being \
+                     fetched, and Ledgeline will not write over it, so nothing was written. Try \
+                     again.",
+                    quoted(&new.file.id)
+                )));
+            }
+            return Err(AppError::Internal(format!(
+                "{} could not be created: {}. Nothing was changed.",
+                quoted(&new.file.id),
+                error.kind()
+            )));
+        }
+        made.push(&new.file.path);
+    }
+
+    // 4. The changed files, the main journal last.
+    writes.sort_by_key(|write| write.file.path == *main);
+    let pinned: Vec<(VaultPath, String, Revision)> = writes
+        .iter()
+        .filter_map(|write| {
+            let (_, revision) = write.file.read.as_ref()?;
+            Some((
+                write.file.path.clone(),
+                write.text.clone(),
+                revision.clone(),
+            ))
+        })
+        .collect();
+    if let Err(error) = write_files_pinned(&**vault, &pinned) {
+        undo(&made);
+        return Err(match error {
+            EditError::ExternalChange => AppError::Conflict(
+                "a prices file changed on disk while prices were being fetched, so nothing was \
+                 written. Try again."
+                    .to_string(),
+            ),
+            EditError::Io(error) => AppError::Internal(format!(
+                "the fetched prices could not be written: {}",
+                error.kind()
+            )),
+            _ => AppError::Internal("the fetched prices could not be written".to_string()),
+        });
+    }
+
+    if let Some(Err(error)) = state.reopen_editor() {
+        eprintln!("ledgeline: the journal could not be re-read after a price update: {error}");
+    }
+    Ok(include_at.map(|_| PRICES_INCLUDE.to_string()))
+}
+
+/// `text` with `line` added as its last line, in the file's own line ending,
+/// a missing final newline supplied first.
+fn with_line_appended(text: &str, line: &str) -> String {
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lead = if text.is_empty() || text.ends_with('\n') {
+        ""
+    } else {
+        newline
+    };
+    format!("{text}{lead}{line}{newline}")
 }
 
 /// A symbol's result when it brought back no close at all.
@@ -958,6 +1447,7 @@ fn no_price(symbol: WirePriceSymbol, outcome: Outcome) -> WirePriceResult {
         symbol: symbol.symbol,
         yahoo_ticker: symbol.yahoo_ticker,
         outcome,
+        journal_id: None,
         date: None,
         price: None,
         name: None,
@@ -1302,6 +1792,253 @@ mod tests {
         }
     }
 
+    // --- routing ----------------------------------------------------------
+
+    /// `main.journal` plus `files`, parsed through an in-memory vault.
+    fn books(main: &str, files: &[(&str, &str)]) -> (JournalLocation, Journal) {
+        let vault = files.iter().fold(
+            ledgeline_core::vault::MemVault::new().with_file("main.journal", main),
+            |vault, (name, text)| vault.with_file(name, text),
+        );
+        let main_path = VaultPath::new("main.journal").expect("a vault path");
+        let journal = ledgeline_core::parse::parse_journal_in(&vault, &main_path, &HashMap::new())
+            .expect("the books parse")
+            .journal;
+        (JournalLocation::new(Arc::new(vault), main_path), journal)
+    }
+
+    /// Each symbol's file id, `+` marking one to be created.
+    fn routed(
+        location: &JournalLocation,
+        journal: &Journal,
+        symbols: &[&str],
+        fallback: Fallback<'_>,
+    ) -> (Vec<(String, String)>, bool) {
+        let wanted: Vec<WirePriceSymbol> =
+            symbols.iter().map(|s| WirePriceSymbol::plain(s)).collect();
+        let routing = route(location, journal, &wanted, fallback).expect("routes");
+        let mut routes: Vec<(String, String)> = routing
+            .routes
+            .iter()
+            .map(|(symbol, destination)| {
+                let mark = if destination.is_new() { "+" } else { "" };
+                (symbol.clone(), format!("{mark}{}", destination.id()))
+            })
+            .collect();
+        routes.sort();
+        (routes, routing.include)
+    }
+
+    fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+        expected
+            .iter()
+            .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+            .collect()
+    }
+
+    const TWO_FILES: &str = "include a.journal\ninclude b.journal\n";
+
+    #[test]
+    fn route_sends_each_symbol_to_the_file_with_its_newest_price() {
+        let (location, journal) = books(
+            TWO_FILES,
+            &[
+                (
+                    "a.journal",
+                    "P 2026-01-01 AAPL $1\nP 2026-02-01 AAPL $1\nP 2026-06-01 MSFT $1\n",
+                ),
+                ("b.journal", "P 2026-03-01 AAPL $1\nP 2026-01-01 MSFT $1\n"),
+            ],
+        );
+        for fallback in [
+            Fallback::Default,
+            Fallback::Auto,
+            Fallback::Chosen("main.journal"),
+        ] {
+            assert_eq!(
+                routed(&location, &journal, &["AAPL", "MSFT"], fallback),
+                (
+                    pairs(&[("AAPL", "b.journal"), ("MSFT", "a.journal")]),
+                    false
+                ),
+                "{fallback:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn route_breaks_a_tie_by_line_count_then_file_order() {
+        let (location, journal) = books(
+            TWO_FILES,
+            &[
+                ("a.journal", "P 2026-06-01 AAPL $1\nP 2026-06-01 VTI $1\n"),
+                (
+                    "b.journal",
+                    "P 2026-05-01 AAPL $1\nP 2026-06-01 AAPL $1\nP 2026-06-01 VTI $1\n",
+                ),
+            ],
+        );
+        // Both files hold no transactions, so the target order is the parse
+        // order: a.journal first.
+        assert_eq!(
+            routed(&location, &journal, &["AAPL", "VTI"], Fallback::Default).0,
+            pairs(&[("AAPL", "b.journal"), ("VTI", "a.journal")])
+        );
+    }
+
+    #[test]
+    fn route_falls_back_to_the_named_or_most_priced_file_without_a_prices_directory() {
+        let (location, journal) = books(
+            "include a.journal\ninclude b.journal\ninclude c.journal\n",
+            &[
+                ("a.journal", "P 2026-06-01 AAPL $1\n"),
+                ("b.journal", "P 2026-06-01 VTI $1\nP 2026-06-01 BND $1\n"),
+                ("c.journal", "; nothing yet\n"),
+            ],
+        );
+        let symbols = ["AAPL", "NEW"];
+        assert_eq!(
+            routed(&location, &journal, &symbols, Fallback::Default),
+            (pairs(&[("AAPL", "a.journal"), ("NEW", "b.journal")]), false)
+        );
+        assert_eq!(
+            routed(&location, &journal, &symbols, Fallback::Auto).0,
+            pairs(&[("AAPL", "a.journal"), ("NEW", "b.journal")])
+        );
+        assert_eq!(
+            routed(&location, &journal, &symbols, Fallback::Chosen("c.journal")).0,
+            pairs(&[("AAPL", "a.journal"), ("NEW", "c.journal")])
+        );
+    }
+
+    #[test]
+    fn route_creates_a_file_in_an_included_prices_directory() {
+        let (location, journal) = books(
+            "include prices/*.prices\n",
+            &[("prices/AAPL.prices", "P 2026-06-01 AAPL $1\n")],
+        );
+        for fallback in [
+            Fallback::Default,
+            Fallback::Auto,
+            Fallback::Chosen("main.journal"),
+        ] {
+            assert_eq!(
+                routed(&location, &journal, &["AAPL", "MSFT"], fallback),
+                (
+                    pairs(&[
+                        ("AAPL", "prices/AAPL.prices"),
+                        ("MSFT", "+prices/MSFT.prices")
+                    ]),
+                    false
+                ),
+                "{fallback:?}: the layout the user chose wins over any fallback"
+            );
+        }
+    }
+
+    /// A commented-out include, or one in a `comment` block, reads nothing.
+    #[test]
+    fn route_ignores_an_include_that_is_commented_out() {
+        let (location, journal) = books(
+            "; include prices/*.prices\ncomment\ninclude prices/*.prices\nend comment\n\
+             include a.journal\n",
+            &[("a.journal", "P 2026-06-01 AAPL $1\n")],
+        );
+        assert_eq!(
+            routed(&location, &journal, &["MSFT"], Fallback::Auto).0,
+            pairs(&[("MSFT", "a.journal")])
+        );
+    }
+
+    #[test]
+    fn route_creates_the_prices_layout_only_for_a_click_on_a_journal_with_no_prices() {
+        let (location, journal) = books("2026-01-01 x\n    a  1 AAPL\n    b\n", &[]);
+        assert_eq!(
+            routed(&location, &journal, &["AAPL", "MSFT"], Fallback::Default),
+            (
+                pairs(&[
+                    ("AAPL", "+prices/AAPL.prices"),
+                    ("MSFT", "+prices/MSFT.prices")
+                ]),
+                true
+            )
+        );
+        assert_eq!(
+            routed(&location, &journal, &["AAPL"], Fallback::Auto),
+            (vec![], false),
+            "the updater never makes the first-file decision"
+        );
+        assert_eq!(
+            routed(
+                &location,
+                &journal,
+                &["AAPL"],
+                Fallback::Chosen("main.journal")
+            ),
+            (pairs(&[("AAPL", "main.journal")]), false),
+            "a named file is the user's decision"
+        );
+    }
+
+    /// `prices/` holding files the journal does not read, or `prices` being a
+    /// file: never written into, never included.
+    #[test]
+    fn route_never_adopts_a_prices_directory_the_journal_does_not_read() {
+        for (name, text) in [
+            ("prices/AAPL.prices", "; notes\n"),
+            ("prices", "; a file\n"),
+        ] {
+            let (location, journal) =
+                books("2026-01-01 x\n    a  1 AAPL\n    b\n", &[(name, text)]);
+            assert_eq!(
+                routed(&location, &journal, &["AAPL"], Fallback::Default),
+                (pairs(&[("AAPL", "main.journal")]), false),
+                "{name}"
+            );
+        }
+    }
+
+    /// Two symbols whose names map to one file name, or differ only in case,
+    /// get distinct files; an existing file of another commodity is skipped.
+    #[test]
+    fn route_numbers_a_new_file_whose_name_is_taken() {
+        let (location, journal) = books(
+            "include prices/*.prices\n",
+            &[("prices/VTI.prices", "P 2026-06-01 BND $1\n")],
+        );
+        assert_eq!(
+            routed(
+                &location,
+                &journal,
+                &["A B", "A_B", "aapl", "AAPL", "VTI", "BND"],
+                Fallback::Default
+            )
+            .0,
+            pairs(&[
+                ("A B", "+prices/A_B.prices"),
+                ("AAPL", "+prices/AAPL.prices"),
+                ("A_B", "+prices/A_B-2.prices"),
+                ("BND", "prices/VTI.prices"),
+                ("VTI", "+prices/VTI-2.prices"),
+                ("aapl", "+prices/aapl-2.prices"),
+            ])
+        );
+    }
+
+    /// An empty file already at the name, read by the journal, is the
+    /// symbol's home rather than a clash.
+    #[test]
+    fn route_adopts_an_empty_included_file_at_the_symbols_name() {
+        let (location, journal) = books(
+            "include prices/*.prices\n",
+            &[("prices/AAPL.prices", "; AAPL\n")],
+        );
+        assert_eq!(
+            routed(&location, &journal, &["AAPL"], Fallback::Auto),
+            (pairs(&[("AAPL", "prices/AAPL.prices")]), false)
+        );
+    }
+
     #[test]
     fn price_counts_tallies_per_source_file() {
         let prices = vec![
@@ -1357,8 +2094,8 @@ mod tests {
         )
     }
 
-    /// Plan 48 WP2's cases: a fetched price keeps six significant digits,
-    /// never fewer decimals than the base currency's own.
+    /// A fetched price keeps six significant digits, never fewer decimals
+    /// than the base currency's own.
     #[test]
     fn a_fetched_price_keeps_its_significant_digits() {
         assert_eq!(fetched("0.99874", 2), "$0.99874", "a stablecoin");

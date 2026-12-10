@@ -73,6 +73,7 @@ mod lots_api;
 mod match_api;
 mod new_ledger_api;
 mod prefs;
+mod price_files;
 mod prices_api;
 mod profiles_api;
 mod projection_cache;
@@ -2059,17 +2060,15 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/budget/file", post(budget_api::create_file))
         .route("/api/budget/reference", get(budget_api::reference))
         // Stock price updates (Holdings tab): which symbols need a quote and
-        // where prices already live, creating a first `prices.journal`, and
-        // fetching + appending quotes from Yahoo Finance.
+        // where each one's prices go, and fetching + writing quotes from
+        // Yahoo Finance.
         //
-        // THE SAME PLACEMENT TRAP as the routes above: `POST /api/prices/file`
-        // CREATES a file beside the journal and appends an `include`, and
-        // `POST /api/prices/update` rewrites a line of the user's JOURNAL.
-        // Below the `route_layer` both would happen unauthenticated.
-        // `prices_endpoints.rs::every_prices_route_requires_the_token` pins the
-        // 401 for all three.
+        // THE SAME PLACEMENT TRAP as the routes above: `POST /api/prices/update`
+        // rewrites the user's JOURNAL files, and may CREATE files beside it and
+        // append an `include`. Below the `route_layer` that would happen
+        // unauthenticated. `prices_endpoints.rs::every_prices_route_requires_the_token`
+        // pins the 401 for both.
         .route("/api/prices/status", get(prices_api::status))
-        .route("/api/prices/file", post(prices_api::create_file))
         .route("/api/prices/update", post(prices_api::update))
         // Refresh the in-memory intraday quotes. It writes no file,
         // but it makes outbound requests on the caller's behalf, so it sits
