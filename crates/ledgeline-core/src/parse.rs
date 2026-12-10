@@ -89,10 +89,12 @@ mod account_aliases;
 mod directives;
 pub(crate) use directives::{account_block_line, account_comment_line};
 mod expr;
+mod fast_trim;
 mod lots;
 mod semantics;
 
 use account_aliases::AliasRule;
+use fast_trim::FastTrim;
 
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{
@@ -1015,7 +1017,7 @@ fn parse_journal_source(
     while i < lines.len() {
         let line = lines[i];
         let line_no = to_u32(i + 1);
-        let trimmed = line.trim_start();
+        let trimmed = line.fast_trim_start();
 
         if trimmed.is_empty() {
             comment_run = None;
@@ -3029,7 +3031,10 @@ fn parse_price_directive(
     source_file: &Path,
 ) -> Result<PriceDirective, ParseError> {
     let malformed = || ParseError::MalformedDirective(line.to_string());
-    let rest = line.trim_start().strip_prefix('P').ok_or_else(malformed)?;
+    let rest = line
+        .fast_trim_start()
+        .strip_prefix('P')
+        .ok_or_else(malformed)?;
     let (date, rest) = next_token(rest).ok_or_else(malformed)?;
     // hledger allows an optional clock time after the date
     // (`P DATE [HH:MM[:SS]] COMMODITY PRICE`); only the day is retained, matching
@@ -3042,7 +3047,7 @@ fn parse_price_directive(
     // which split a quoted symbol (`"green apples"` became `"green`) and left
     // the rest of the name in front of the price.
     let (commodity, rest) = split_price_commodity(rest).ok_or_else(malformed)?;
-    let price_str = rest.trim();
+    let price_str = rest.fast_trim();
     if price_str.is_empty() {
         return Err(malformed());
     }
@@ -3057,7 +3062,7 @@ fn parse_price_directive(
 
 /// The next whitespace-delimited token in `text`, plus the remainder after it.
 fn next_token(text: &str) -> Option<(&str, &str)> {
-    let text = text.trim_start();
+    let text = text.fast_trim_start();
     if text.is_empty() {
         return None;
     }
@@ -3068,7 +3073,7 @@ fn next_token(text: &str) -> Option<(&str, &str)> {
 /// The commodity symbol at the start of a `P` directive's remainder: either a
 /// double-quoted name (which may contain spaces) or a plain token.
 fn split_price_commodity(text: &str) -> Option<(String, &str)> {
-    let text = text.trim_start();
+    let text = text.fast_trim_start();
     if text.starts_with('"') {
         return split_quoted_commodity(text);
     }
@@ -4082,7 +4087,7 @@ fn parse_transaction(
     let mut j = start + 1;
     while j < lines.len() {
         let line = lines[j];
-        if line.trim().is_empty() || !line.starts_with([' ', '\t']) {
+        if line.fast_trim().is_empty() || !line.starts_with([' ', '\t']) {
             break;
         }
         last_body_line = to_u32(j + 1);
@@ -4166,7 +4171,9 @@ fn parse_transaction(
 /// is not one. Comment text is stored trimmed, as [`build_comment`] stores an
 /// inline comment.
 fn comment_line_content(line: &str) -> Option<&str> {
-    line.trim_start().strip_prefix(';').map(str::trim)
+    line.fast_trim_start()
+        .strip_prefix(';')
+        .map(FastTrim::fast_trim)
 }
 
 /// Append a continuation comment line's `content` to an accumulating
@@ -4214,24 +4221,24 @@ fn parse_header(line: &str) -> Result<Header, ParseError> {
     let (main, comment) = split_comment(line);
     let (comment_text, tags) = build_comment(comment);
 
-    let rest = main.trim();
+    let rest = main.fast_trim();
     let (date_token, after_date) = match rest.find(char::is_whitespace) {
-        Some(pos) => (&rest[..pos], rest[pos..].trim_start()),
+        Some(pos) => (&rest[..pos], rest[pos..].fast_trim_start()),
         None => (rest, ""),
     };
     let (date, date2) = split_date(date_token);
 
     let (status, after_status) = if let Some(r) = after_date.strip_prefix('*') {
-        (Status::Cleared, r.trim_start())
+        (Status::Cleared, r.fast_trim_start())
     } else if let Some(r) = after_date.strip_prefix('!') {
-        (Status::Pending, r.trim_start())
+        (Status::Pending, r.fast_trim_start())
     } else {
         (Status::Unmarked, after_date)
     };
 
     let (code, after_code) = if let Some(r) = after_status.strip_prefix('(') {
         match r.find(')') {
-            Some(close) => (r[..close].to_string(), r[close + 1..].trim_start()),
+            Some(close) => (r[..close].to_string(), r[close + 1..].fast_trim_start()),
             None => (String::new(), after_status),
         }
     } else {
@@ -4243,7 +4250,7 @@ fn parse_header(line: &str) -> Result<Header, ParseError> {
         date2,
         status,
         code,
-        description: after_code.trim().to_string(),
+        description: after_code.fast_trim().to_string(),
         comment: comment_text,
         tags,
     })
@@ -4273,21 +4280,21 @@ fn parse_posting(
     let (main, comment) = split_comment(line);
     let (comment_text, tags) = build_comment(comment);
 
-    let trimmed = main.trim_start();
+    let trimmed = main.fast_trim_start();
     let (status, after_status) = if let Some(r) = trimmed.strip_prefix('*') {
-        (Status::Cleared, r.trim_start())
+        (Status::Cleared, r.fast_trim_start())
     } else if let Some(r) = trimmed.strip_prefix('!') {
-        (Status::Pending, r.trim_start())
+        (Status::Pending, r.fast_trim_start())
     } else {
         (Status::Unmarked, trimmed)
     };
 
     let (account_part, amount_part) = split_account_amount(after_status);
-    let (ptype, written_account) = posting_type_and_account(account_part.trim());
+    let (ptype, written_account) = posting_type_and_account(account_part.fast_trim());
     if let Some(problem) = empty_account_part(&written_account) {
         amt.note(problem);
     }
-    let amount_expr = amount_part.trim();
+    let amount_expr = amount_part.fast_trim();
 
     let (read, balance_assertion) = if amount_expr.is_empty() {
         (None, None)
@@ -4436,9 +4443,9 @@ fn merge_lot(annotation: Option<&mut Lot>, named: Lot) -> Result<(), String> {
 /// anything else (including parens/brackets in the middle) -> regular.
 fn posting_type_and_account(account: &str) -> (PostingType, String) {
     if let Some(inner) = account.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-        (PostingType::Virtual, inner.trim().to_string())
+        (PostingType::Virtual, inner.fast_trim().to_string())
     } else if let Some(inner) = account.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        (PostingType::BalancedVirtual, inner.trim().to_string())
+        (PostingType::BalancedVirtual, inner.fast_trim().to_string())
     } else {
         (PostingType::Regular, account.to_string())
     }
@@ -4466,7 +4473,7 @@ fn posting_date_tag(
     txn_year: Option<i32>,
 ) -> Result<Option<String>, ParseError> {
     match tags.iter().find(|(k, _)| k == key) {
-        Some((_, value)) => Ok(Some(normalize_date(value.trim(), txn_year)?)),
+        Some((_, value)) => Ok(Some(normalize_date(value.fast_trim(), txn_year)?)),
         None => Ok(None),
     }
 }
@@ -4535,12 +4542,12 @@ fn parse_amount_and_assertion(
     let Some(eq) = assertion_start(expr) else {
         return Ok((Some(read_amount(expr, amt)?), None));
     };
-    let amount_str = expr[..eq].trim();
+    let amount_str = expr[..eq].fast_trim();
     let after = &expr[eq..]; // starts with '='
     let total = after.starts_with("==");
     let after = after.trim_start_matches('=');
     let inclusive = after.starts_with('*');
-    let assertion_str = after.trim_start_matches('*').trim();
+    let assertion_str = after.trim_start_matches('*').fast_trim();
 
     // PARSE-9: an asserted amount may carry a cost (`= 10 AAA @ $5.00`),
     // which hledger accepts and records on `baamount.acost`. Routing the
@@ -4715,10 +4722,10 @@ fn read_amount(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
         }
         None => (rest.as_str(), None),
     };
-    let primary = read_value(primary_text.trim(), amt)?;
+    let primary = read_value(primary_text.fast_trim(), amt)?;
     let mut amount = primary.amount;
     if let Some((kind, cost_text)) = cost {
-        let mut cost_amount = read_cost_value(cost_text.trim(), amt)?;
+        let mut cost_amount = read_cost_value(cost_text.fast_trim(), amt)?;
         if kind == CostKind::Total {
             // hledger stores a total-cost (@@) amount at its natural scale
             // (trailing zeros stripped), while keeping the as-written display
@@ -4780,14 +4787,14 @@ fn read_cost_value(text: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
 fn paren_commodity(text: &str, amt: AmountCtx) -> Option<Amount> {
     let close = text.strip_prefix('(')?.find(')')? + 1;
     let (symbol, rest) = (&text[..=close], &text[close + 1..]);
-    if symbol.contains(char::is_whitespace) || rest.trim().is_empty() {
+    if symbol.contains(char::is_whitespace) || rest.fast_trim().is_empty() {
         return None;
     }
     let amount = parse_amount(&format!("\"{symbol}\"{rest}"), amt).ok()?;
     amt.note(format!(
         "hledger 2 reads `(` as the start of an amount expression, so it refuses `{}`; \
          quote the commodity: \"{symbol}\"{rest}",
-        text.trim()
+        text.fast_trim()
     ));
     Some(amount)
 }
@@ -5635,7 +5642,7 @@ fn build_comment(raw: Option<&str>) -> (String, Vec<(String, String)>) {
     match raw {
         None => (String::new(), Vec::new()),
         Some(text) => {
-            let content = text.trim();
+            let content = text.fast_trim();
             if content.is_empty() {
                 (String::new(), Vec::new())
             } else {
@@ -5662,7 +5669,7 @@ pub(crate) fn tag_in_segment(segment: &str) -> Option<(String, String)> {
     if name.is_empty() {
         return None;
     }
-    let value = segment[colon + 1..].trim().to_string();
+    let value = segment[colon + 1..].fast_trim().to_string();
     Some((name.to_string(), value))
 }
 
@@ -5884,7 +5891,7 @@ pub(crate) fn split_amount_token(token: &str) -> Result<(String, String), ParseE
 fn split_commodity_number(
     token: &str,
 ) -> Result<(String, String, CommoditySide, bool), ParseError> {
-    let token = token.trim();
+    let token = token.fast_trim();
     let first = token
         .chars()
         .next()
@@ -5897,7 +5904,7 @@ fn split_commodity_number(
         let (commodity, rest) = split_quoted_commodity(token)
             .ok_or_else(|| ParseError::MalformedAmount(token.to_string()))?;
         let spaced = rest.starts_with(char::is_whitespace);
-        let number = rest.trim().to_string();
+        let number = rest.fast_trim().to_string();
         if number.is_empty() {
             return Err(ParseError::MalformedAmount(token.to_string()));
         }
@@ -5912,7 +5919,7 @@ fn split_commodity_number(
         let commodity = token[..end].to_string();
         let rest = &token[end..];
         let spaced = rest.starts_with(char::is_whitespace);
-        let number = rest.trim().to_string();
+        let number = rest.fast_trim().to_string();
         if number.is_empty() {
             return Err(ParseError::MalformedAmount(token.to_string()));
         }
@@ -5935,8 +5942,8 @@ fn split_commodity_number(
             let commodity = after_sign[..end].to_string();
             let rest = &after_sign[end..];
             let spaced = rest.starts_with(char::is_whitespace);
-            let number = format!("{}{}", &token[..sign_len], rest.trim());
-            if rest.trim().is_empty() {
+            let number = format!("{}{}", &token[..sign_len], rest.fast_trim());
+            if rest.fast_trim().is_empty() {
                 return Err(ParseError::MalformedAmount(token.to_string()));
             }
             return Ok((commodity, number, CommoditySide::Left, spaced));
@@ -5945,7 +5952,7 @@ fn split_commodity_number(
         let end = numeric_prefix_len(token);
         let number = token[..end].to_string();
         let rest = &token[end..];
-        let trailing = rest.trim();
+        let trailing = rest.fast_trim();
         if number.is_empty() {
             return Err(ParseError::MalformedAmount(token.to_string()));
         }
@@ -5959,7 +5966,7 @@ fn split_commodity_number(
             // A quoted right-side commodity (`3 "green apples"`) may contain
             // spaces, but nothing may follow the closing quote.
             match split_quoted_commodity(trailing) {
-                Some((commodity, after)) if after.trim().is_empty() => commodity,
+                Some((commodity, after)) if after.fast_trim().is_empty() => commodity,
                 _ => return Err(ParseError::MalformedAmount(token.to_string())),
             }
         } else {
@@ -6003,7 +6010,7 @@ fn analyze_number(
     literal: &str,
     forced_mark: Option<char>,
 ) -> (Option<char>, Option<Arc<DigitGroups>>, u32) {
-    let body = literal.trim().trim_start_matches(['-', '+']);
+    let body = literal.fast_trim().trim_start_matches(['-', '+']);
     let last_dot = body.rfind('.');
     let last_comma = body.rfind(',');
     let dot_count = body.matches('.').count();
