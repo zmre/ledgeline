@@ -715,7 +715,7 @@ fn basis_name(basis: Basis) -> &'static str {
 
 /// `transaction` (one, as the books write it) with each posting's amount
 /// shown in its commodity's journal style, `$13,600.00` rather than the
-/// booking's plain `$13600.00`: how the books show money (P3). Unchanged
+/// booking's plain `$13600.00`: how the books show money. Unchanged
 /// when it doesn't read as one transaction.
 fn journal_styled(transaction: &str, money: &Money) -> String {
     let Ok(journal) = parse_journal(transaction, "") else {

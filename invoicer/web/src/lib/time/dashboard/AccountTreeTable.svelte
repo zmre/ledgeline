@@ -1,4 +1,4 @@
-<!-- The account tree (plan 46 T-dash; `hledger bal --tree`): every account
+<!-- The account tree (`hledger bal --tree`): every account
      with roll-ups at each level, only those with time this period (a
      footnote says how many were left out). Columns: hours, % of the period's total,
      billable hours and, with comparison on, the change against the

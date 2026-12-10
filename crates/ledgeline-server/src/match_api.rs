@@ -1,4 +1,4 @@
-//! The transfer-matching routes (plan 35 Phase 2): the proposed pairs, and
+//! The transfer-matching routes: the proposed pairs, and
 //! the writes that link, reject, unlink, forget a rejection or ignore a
 //! posting. The model lives in [`ledgeline_core::matching`]; this module is
 //! routing, fingerprints and transport, like [`crate::review_api`].
@@ -7,21 +7,21 @@
 //!
 //! - `GET /api/matches?today&window&lookback&since` —
 //!   `{generation, clearing, counts: {clear, check}, older, proposals}`; a
-//!   proposal with a non-empty `group` is a suggested combination (A4).
+//!   proposal with a non-empty `group` is a suggested combination.
 //! - `GET /api/matches/for/{index}?today&window` — the matcher for one
-//!   transaction (A2): `{generation, clearing, transaction, postings,
+//!   transaction: `{generation, clearing, transaction, postings,
 //!   links}`.
-//! - `POST /api/matches/link` — `{a, b}` or `{members: [half…]}` (2–16, A3)
+//! - `POST /api/matches/link` — `{a, b}` or `{members: [half…]}` (2–16)
 //!   → `match:ID` on every posting, and every rejection any carries cleaned
-//!   up (D12 rule 3).
-//! - `POST /api/matches/reject` — `{a, b}` → a shared `nomatch:ID` (D12).
+//!   up.
+//! - `POST /api/matches/reject` — `{a, b}` → a shared `nomatch:ID`.
 //! - `POST /api/matches/unlink` — `{matchId, halves}` → `match:ID` removed
-//!   wherever it is (D5).
+//!   wherever it is.
 //! - `POST /api/matches/forget` — `{value, halves}` → `nomatch:VALUE`
-//!   removed wherever it is (D12 Undo).
-//! - `POST /api/matches/ignore` — `{half}` → `match:ignore` (D1).
+//!   removed wherever it is.
+//! - `POST /api/matches/ignore` — `{half}` → `match:ignore`.
 //! - `POST /api/matches/link-all` — `{pairs: [{a, b}]}`: "Link all clear
-//!   matches" (D9), written in [`MAX_BATCH`]-sized batches.
+//!   matches", written in [`MAX_BATCH`]-sized batches.
 //!
 //! # Halves
 //!
@@ -29,13 +29,13 @@
 //! description?}`: the transaction's `tindex`, the posting's position among
 //! the postings the FILE writes (as `setPostingAccount` counts them), the
 //! fingerprint the transaction was served with, and optionally a new
-//! description for that transaction, written in the SAME batch (D9: "Link and
+//! description for that transaction, written in the SAME batch ("Link and
 //! Save"). A proposal's halves carry exactly these fields.
 //!
 //! # One write each
 //!
 //! The server builds every op itself, through [`matching`], so a client
-//! cannot skip the D12 cleanup or write a link that does not cancel. Each
+//! cannot skip the rejection cleanup or write a link that does not cancel. Each
 //! write is one lock, one [`JournalEditor::apply_batch`], one save — the
 //! batch endpoint's discipline. A named transaction whose text changed since
 //! it was served is a `409` and nothing is written. Transactions the server
@@ -75,9 +75,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-/// The match window's range in days (D8).
+/// The match window's range in days.
 const WINDOW_DAYS: std::ops::RangeInclusive<u32> = 1..=60;
-/// The longest lookback in days (D8); `0` means no limit.
+/// The longest lookback in days; `0` means no limit.
 const MAX_LOOKBACK_DAYS: u32 = 36_500;
 /// The most pairs one "Link all" may name. Far more than a first run on a
 /// decades-old journal proposes; it only bounds a hostile body.
@@ -107,13 +107,13 @@ struct WireHalf<'a> {
     txn: ReviewTxn<'a>,
     posting: usize,
     /// The name of the file the transaction is written in, without its
-    /// directory (the card's last line, D9); empty for a journal read from
+    /// directory (the card's last line); empty for a journal read from
     /// no file.
     file: &'a str,
 }
 
 /// Another legal pair sharing a half with a proposal (the card's radio
-/// choices, D9).
+/// choices).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireAlternative<'a> {
@@ -152,7 +152,7 @@ struct WireProposal<'a> {
     from: WireEnd<'a>,
     to: WireEnd<'a>,
     alternatives: Vec<WireAlternative<'a>>,
-    /// Empty for a pair. For a suggested combination (A4): the many side,
+    /// Empty for a pair. For a suggested combination: the many side,
     /// 2–4 halves summing to exactly `a`'s negation, nearest first; `a` is
     /// the single posting and `b` is `group[0]`. Never `clear`.
     group: Vec<WireHalf<'a>>,
@@ -168,18 +168,18 @@ struct WireCounts {
 #[derive(Serialize)]
 struct MatchesBody<'a> {
     generation: &'a str,
-    /// Whether any account directive declares `clearing:` (D2). With none,
+    /// Whether any account directive declares `clearing:`. With none,
     /// Find Matches is disabled and there are never any proposals.
     clearing: bool,
     counts: WireCounts,
-    /// How many more proposals there would be with no lookback (A1): the
+    /// How many more proposals there would be with no lookback: the
     /// matcher's count with `lookback=0` less the proposals here, never
     /// below 0; `0` when the lookback is already 0.
     older: usize,
     proposals: Vec<WireProposal<'a>>,
 }
 
-/// `?window` and `?lookback` checked against D8's ranges, with D8's defaults.
+/// `?window` and `?lookback` checked against their ranges, with their defaults.
 fn match_settings(window: Option<u32>, lookback: Option<u32>) -> Result<MatchSettings, AppError> {
     let defaults = MatchSettings::default();
     let window_days = window.unwrap_or(defaults.window_days);
@@ -203,7 +203,7 @@ fn match_settings(window: Option<u32>, lookback: Option<u32>) -> Result<MatchSet
     })
 }
 
-/// `?since=JOURNAL_ID:COUNT` — the import entry point's scope (D9): the last
+/// `?since=JOURNAL_ID:COUNT` — the import entry point's scope: the last
 /// `COUNT` transactions of the journal file `JOURNAL_ID`, which is exactly
 /// what an import commit appended (`journalWritten` and `imported` in its
 /// response). A journal id never contains `:`, so the last one splits it.
@@ -238,11 +238,11 @@ fn since_scope(snapshot: &Snapshot, since: &str) -> Result<HashSet<Tindex>, AppE
 }
 
 /// `GET /api/matches?today&window&lookback&since` — the proposed transfer
-/// pairs (D4, D6, D7), earliest first, each half a full review row with its
+/// pairs, earliest first, each half a full review row with its
 /// fingerprint and posting position, ready to link.
 ///
 /// `window` (default 10, 1–60) and `lookback` (default 365, `0` = no limit)
-/// are D8's settings; `since` scopes to pairs with at least one half among an
+/// are the match settings; `since` scopes to pairs with at least one half among an
 /// import's new transactions (see [`since_scope`]) — assignment still runs
 /// over every candidate first. `counts` are over the proposals returned.
 pub(crate) async fn proposals(
@@ -270,7 +270,7 @@ pub(crate) async fn proposals(
             // The raw journal: a proposal's posting positions must be the
             // ones the file writes, which the write routes address.
             let proposals = matching::propose(&snapshot.raw, &settings, today);
-            // A second run with no lookback, counted only (A1). Not a filter
+            // A second run with no lookback, counted only. Not a filter
             // of that run: the assignment is global, so a posting inside the
             // lookback may pair differently once older ones compete for it.
             let older = if settings.lookback_days == 0 {
@@ -440,7 +440,7 @@ struct WirePartner<'a> {
     gap_days: u32,
 }
 
-/// What the matcher offers one clearing posting of the transaction (A2).
+/// What the matcher offers one clearing posting of the transaction.
 #[derive(Serialize)]
 struct WirePostingPartners<'a> {
     /// The posting's position among the postings the file writes.
@@ -448,7 +448,7 @@ struct WirePostingPartners<'a> {
     /// Exact opposite amounts at any gap, not rejected with it, nearest
     /// first, at most 20.
     exact: Vec<WirePartner<'a>>,
-    /// The suggested combinations (A4) it is in, shaped as `/api/matches`
+    /// The suggested combinations it is in, shaped as `/api/matches`
     /// proposals (`group` non-empty).
     combinations: Vec<WireProposal<'a>>,
     /// Opposite-sign postings on its account within ± the window, nearest
@@ -461,7 +461,7 @@ struct WirePostingPartners<'a> {
 #[serde(rename_all = "camelCase")]
 struct WireLink<'a> {
     match_id: &'a str,
-    /// Not a valid link (D10, A3): Unlink is its fix.
+    /// Not a valid link: Unlink is its fix.
     broken: bool,
     /// Every posting carrying the id, in file order, this transaction's
     /// included.
@@ -504,7 +504,7 @@ fn links_touching(journal: &Journal, position: usize) -> TouchingLinks {
 }
 
 /// `GET /api/matches/for/{index}?today&window` — the matcher for one
-/// transaction (A2): for each of its unlinked, not `match:ignore` clearing
+/// transaction: for each of its unlinked, not `match:ignore` clearing
 /// postings, its exact partners (any gap, no lookback), the suggested
 /// combinations it is in, and the opposite postings within ± `window`
 /// (default 10, 1–60) — plus the links it already has, so an editor can
@@ -616,7 +616,7 @@ pub(crate) struct PairIn {
 }
 
 /// `POST /api/matches/link`: `{a, b}` (a pair), or `{members}` (a group of
-/// 2 to [`MAX_LINK_MEMBERS`] postings, A3) — one or the other.
+/// 2 to [`MAX_LINK_MEMBERS`] postings) — one or the other.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LinkIn {
@@ -853,7 +853,7 @@ impl Merged {
 }
 
 /// Whether `id` is now a valid link of exactly `members` — what a link
-/// write must leave behind (D5: a stale client can never write a broken one).
+/// write must leave behind (a stale client can never write a broken one).
 fn linked(journal: &Journal, id: &str, members: &[PostingRef]) -> bool {
     matching::links(journal).members(id).is_some_and(|found| {
         found.len() == members.len() && members.iter().all(|at| found.contains(at))
@@ -923,10 +923,10 @@ fn pair_halves(pair: &PairIn) -> [&HalfIn; 2] {
     [&pair.a, &pair.b]
 }
 
-/// `POST /api/matches/link` — link the pair `{a, b}` (D1), or the group
-/// `{members: [half…]}` (2 to 16 postings, A3): a fresh `match` id on every
+/// `POST /api/matches/link` — link the pair `{a, b}`, or the group
+/// `{members: [half…]}` (2 to 16 postings): a fresh `match` id on every
 /// clearing posting, every `nomatch` value any carries removed from both of
-/// its postings (D12 rule 3), and each half's `description` if given — one
+/// its postings, and each half's `description` if given — one
 /// write.
 ///
 /// `400` when the postings are not a legal link (not candidates, two in one
@@ -955,7 +955,7 @@ pub(crate) async fn link(
     Ok(ok(body))
 }
 
-/// `POST /api/matches/reject` — "Not a match" (D12): a fresh `nomatch` id on
+/// `POST /api/matches/reject` — "Not a match": a fresh `nomatch` id on
 /// both halves, plus each half's `description` if given — one write. Errors
 /// as [`link`].
 pub(crate) async fn reject(
@@ -1030,7 +1030,7 @@ fn removed(journal: &Journal, name: &str, value: &str) -> bool {
 }
 
 /// `POST /api/matches/unlink` — `{matchId, halves}`: remove `match:ID` from
-/// every posting carrying it (D5), a broken link's third posting included;
+/// every posting carrying it, a broken link's third posting included;
 /// the files then read as they did before the link. Each named half must
 /// carry it (`400` otherwise) and be fresh (`409`).
 pub(crate) async fn unlink(
@@ -1057,8 +1057,8 @@ pub(crate) async fn unlink(
     Ok(ok(body))
 }
 
-/// `POST /api/matches/forget` — `{value, halves}`: "Forget rejection" (D12
-/// Undo), removing `nomatch:VALUE` from every posting carrying it. Errors as
+/// `POST /api/matches/forget` — `{value, halves}`: "Forget rejection",
+/// removing `nomatch:VALUE` from every posting carrying it. Errors as
 /// [`unlink`].
 pub(crate) async fn forget(
     State(state): State<AppState>,
@@ -1079,7 +1079,7 @@ pub(crate) async fn forget(
     Ok(ok(body))
 }
 
-/// `POST /api/matches/ignore` — `{half}`: "Ignore this side" (D1, D9),
+/// `POST /api/matches/ignore` — `{half}`: "Ignore this side",
 /// writing `match:ignore` and cleaning up the posting's rejections as a link
 /// does. Errors as [`link`].
 pub(crate) async fn ignore(
@@ -1103,7 +1103,7 @@ pub(crate) async fn ignore(
 }
 
 /// `POST /api/matches/link-all` — `{pairs: [{a, b}]}`: "Link all clear
-/// matches" (D9).
+/// matches".
 ///
 /// Every half's fingerprint is checked first and every pair is validated
 /// against the journal as it stands, so a stale or illegal pair refuses the

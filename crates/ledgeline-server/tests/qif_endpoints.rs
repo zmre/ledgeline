@@ -1,5 +1,5 @@
 //! QIF uploads through `POST /api/import/stage` and the whole-book routes
-//! `/api/import/qb-journal/*` (plan 39 Phase 2): the same stage, preview,
+//! `/api/import/qb-journal/*`: the same stage, preview,
 //! mapping and commit the QuickBooks Journal import uses, with the source
 //! reported as QIF.
 //!

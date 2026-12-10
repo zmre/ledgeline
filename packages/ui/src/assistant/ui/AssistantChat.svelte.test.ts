@@ -1,4 +1,4 @@
-// The chat mounted (plan 49): disclosure lines for what was sent, the input's
+// The chat mounted: disclosure lines for what was sent, the input's
 // keys (Enter sends, Shift+Enter doesn't), Stop while busy, and the panel
 // closing on Escape.
 
@@ -177,7 +177,7 @@ describe("COMPONENT AssistantChat profile picker", () => {
     });
 });
 
-describe("COMPONENT AssistantChat results (WP5)", () => {
+describe("COMPONENT AssistantChat results", () => {
     it("Show on a dataset line opens it as a table and, from the panel, goes to the full view", async () => {
         const chat = new Chat(() => null);
         chat.items = [{key: "s1-4", kind: "dataset", sessionId: "s1", datasetId: "d3", title: "Spending", rows: 214}];

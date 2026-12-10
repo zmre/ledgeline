@@ -1,13 +1,13 @@
 <script lang="ts">
-    // Invoice ↔ payment matching (plan 45 D-settle): the proposals, Link and
+    // Invoice ↔ payment matching: the proposals, Link and
     // Link all clear, the fee edit for a short payment, and the invoices and
     // payments with no partner yet. Shown in the Recognition overlay's
-    // Invoices tab and on the Invoices page (Q9).
+    // Invoices tab and on the Invoices page.
     //
     // Writes are not optimistic: each waits for `accrual.link`, which re-reads
     // the journal and then this list, so a linked card simply goes away.
     //
-    // Phase 3b: a card's two sides expand together to their whole
+    // A card's two sides expand together to their whole
     // transactions — "Details" on either side, or `d` on the focused card —
     // and each open-list row on its own; "Show details" expands everything.
     // Fetched lazily per generation.
@@ -112,7 +112,7 @@
 
     const LOOKBACKS = [30, 90, 180, 365, 730, 0] as const;
 
-    // -- Details (Phase 3b) --------------------------------------------------
+    // -- Details --------------------------------------------------
 
     /**
      * Each disclosure's own choice, by key: `card:KEY` for a card (both its

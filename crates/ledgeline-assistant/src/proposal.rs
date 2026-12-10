@@ -1,4 +1,4 @@
-//! Proposals (plan 49 §7): the only way the assistant changes anything.
+//! Proposals: the only way the assistant changes anything.
 //!
 //! A proposal is a list of typed edits, each mapped onto the journal
 //! editor's own operations, plus invariants the model promises hold. It is
@@ -16,7 +16,7 @@
 //! 5. each declared invariant, by running hledger on the old and new trees
 //!    and comparing exact amounts.
 //!
-//! Any failed check means **no approval** (A10): only send back or discard.
+//! Any failed check means **no approval**: only send back or discard.
 //! Approval re-applies the same edits to the real editor under its lock,
 //! insists the result is byte-identical to what was staged, and saves through
 //! the normal conditional write.
@@ -40,7 +40,7 @@ pub(crate) mod input;
 mod native;
 pub(crate) use input::read_input;
 
-/// The most edits one proposal may carry. Larger changes are bulk edits (WP8).
+/// The most edits one proposal may carry. Larger changes are bulk edits.
 pub(crate) const MAX_EDITS: usize = 200;
 
 // ---------------------------------------------------------------------------
@@ -107,7 +107,7 @@ pub(crate) enum EditInput {
     },
     /// One operation on every transaction `query` (hledger query syntax)
     /// matches: one query and one operation for the model to get right, and
-    /// Rust does the rest (§7.5).
+    /// Rust does the rest.
     Bulk { query: String, op: BulkOp },
     /// Delete an account's `account` directive and the indented comment lines
     /// under it. Refused while any posting or rule still names the account
@@ -124,7 +124,7 @@ pub(crate) enum EditInput {
     },
     /// Set (`value`) or remove (no `value`) one tag on an account's
     /// `account` directive, declaring the account when nothing does. Offered
-    /// to a host that asks for it (Reporter's account setup, plan 57 §8);
+    /// to a host that asks for it (Reporter's account setup);
     /// absent from Ledgeline's schema.
     SetAccountTag {
         account: String,
@@ -200,7 +200,7 @@ pub(crate) enum OpInput {
     },
 }
 
-/// What must not change, evaluated by Ledgeline (§7.2).
+/// What must not change, evaluated by Ledgeline.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum InvariantInput {
@@ -1583,7 +1583,7 @@ pub(crate) struct Staged {
 }
 
 impl Staged {
-    /// No check failed (A10), and something changes.
+    /// No check failed, and something changes.
     pub(crate) fn approvable(&self) -> bool {
         !self.files.is_empty() && self.checks.iter().all(|check| check.ok != Some(false))
     }

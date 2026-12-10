@@ -1,4 +1,4 @@
-<!-- The report source (`E`; plan 57 §7) in CodeMirror: the whole file,
+<!-- The report source (`E`) in CodeMirror: the whole file,
      prose, frontmatter and blocks. mod+s saves over the revision opened
      (a file changed since is refused, never overwritten); Escape closes and
      asks first when there are changes. -->

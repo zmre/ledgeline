@@ -1,6 +1,6 @@
 //! Which guard refused an `include` (#157), as a kind and not only as text:
 //! [`ParseError::include_refusal`] survives locating and concealment, so a
-//! host (Ledgeline Reporter, plan 57) words its own message from it, and a
+//! host (Ledgeline Reporter) words its own message from it, and a
 //! refusal inside a file outside the folder still says which guard it was.
 //! Also [`admit_named_journal`] — a journal a host names, judged as an
 //! include — [`files_outside`] measured from any folder, and a main file

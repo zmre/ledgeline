@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Ledgeline Reporter's Windows installer (plan 57 phase 9). The same shape
+  Ledgeline Reporter's Windows installer. The same shape
   as ledgeline-invoicer.wxs (per-user, WiX 5; see ledgeline.wxs for why),
   without file associations (journals open in Ledgeline; reports are
   Markdown files that belong to the user's editor), but WITH the pinned

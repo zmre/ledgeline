@@ -1,4 +1,4 @@
-//! The block editor and report creation (plan 57 §7, phase 5): thin routes
+//! The block editor and report creation: thin routes
 //! over `reporter_core::edit`. Every write is Revision-checked: the client
 //! echoes the `revision` token it read, and a report changed since answers
 //! `409`. The watcher sees each write and sends `changed`, as for any edit.
@@ -81,12 +81,12 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
         .route("/api/editor/args/delete", post(delete_args))
-        // MERGE SEAM (B): plan 58's authoring routes.
+        // MERGE SEAM (authoring): the authoring routes.
         .merge(super::authoring::routes())
 }
 
 // ---- errors and shared steps ------------------------------------------------
-// MERGE SEAM (E): `pub(super)` so the layout editor's routes (layout.rs)
+// MERGE SEAM (layout): `pub(super)` so the layout editor's routes (layout.rs)
 // share these steps.
 
 pub(super) fn store_error(error: StoreError) -> ApiError {
@@ -188,7 +188,7 @@ pub(super) fn saved_json(path: &VaultPath, saved: &Saved, snapshot: Option<Strin
 }
 
 /// After a write the route made itself: MBR and every listener learn of it
-/// now, not when the watcher settles (plan 58 D1).
+/// now, not when the watcher settles.
 pub(super) async fn announce((folder, path): &(Arc<OpenFolder>, VaultPath), written: bool) {
     if written {
         folder.wrote(&[path]).await;
@@ -858,7 +858,7 @@ const PIVOT_FIELDS: &[&str] = &[
 ];
 
 /// [`books`], and the tag names the books use (most used first), for the
-/// builder's pivot field (plan 57 §7: "pivot from the tag index").
+/// builder's pivot field ("pivot from the tag index").
 pub(super) fn books_and_tags(
     folder: &OpenFolder,
     context: Option<&VaultPath>,
@@ -944,7 +944,7 @@ struct NewBody {
     title: Option<String>,
     folder: Option<String>,
     path: Option<String>,
-    /// MERGE SEAM (B): the journals the New report dialog ticked
+    /// MERGE SEAM (authoring): the journals the New report dialog ticked
     /// (root-relative); written relative to the report. `[]` writes none.
     journals: Option<Vec<String>>,
     /// The file name the dialog shows (from the title, editable).
@@ -1007,7 +1007,7 @@ async fn new_report(
     let written = Arc::clone(&folder);
     let answer = blocking(move || {
         let (found, journal) = match &picked {
-            // The books the author ticked (plan 58 B).
+            // The books the author ticked.
             Some(paths) => {
                 let found = folder
                     .inputs(paths)

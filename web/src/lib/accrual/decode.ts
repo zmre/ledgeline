@@ -1,9 +1,9 @@
-// Wire → domain decoders for the accrual routes (plan 45 Phase 2's table).
+// Wire → domain decoders for the accrual routes.
 //
 // The discipline of journalViewDecode.ts: every field is checked, a missing or
 // mistyped one throws `ApiShapeError`, decoded objects are frozen, and exact
 // decimals travel as `{m, p}`. Every GET answers `{enabled: false}` when the
-// helpers are off for the ledger (D-gate); those decoders return null then, so
+// helpers are off for the ledger; those decoders return null then, so
 // a caller cannot mistake "off" for an empty list.
 
 import {ApiShapeError} from "#lib/api/client.js";

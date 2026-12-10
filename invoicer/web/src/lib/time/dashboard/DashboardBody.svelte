@@ -1,4 +1,4 @@
-<!-- The time dashboard's figures (plan 46 T-dash, W2), top to bottom: the
+<!-- The time dashboard's figures, top to bottom: the
      stat tiles, hours over time, the account tree, then the top-ten lists
      (accounts at the chosen depth, customers, people, notes). Everything is
      computed here from the period's fact table (`model.ts`), so the split,

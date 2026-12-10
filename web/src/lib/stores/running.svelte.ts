@@ -1,4 +1,4 @@
-// The pinned account's running-balance facts (plan 36): `/api/journal/running`
+// The pinned account's running-balance facts: `/api/journal/running`
 // decoded into `RunningInfo` — the commodities the subtree holds (the pin
 // chip's picker) and its balance assertions in evaluation order ("first
 // failure", "narrow to gap"). Stale-response handling is `createResource`'s.

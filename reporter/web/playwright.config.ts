@@ -2,7 +2,7 @@ import {fileURLToPath} from "node:url";
 import {defineConfig} from "@playwright/test";
 
 /**
- * Reporter's e2e suite (plan 57 §15), on its own ports so it can run beside
+ * Reporter's e2e suite, on its own ports so it can run beside
  * Ledgeline's (5092–5099, 4173) and the invoicer's (5192–5199, 4273):
  *   - 5181: the main server, over a scratch copy of the CLI's `books` fixture;
  *   - 5182: a second copy, which live.e2e.ts appends to;
@@ -12,7 +12,7 @@ import {defineConfig} from "@playwright/test";
  *     accounts.e2e.ts write into (Track's entries, goals, a new tracker);
  *   - 5185: a copy of `books` whose assistant runs a scripted model
  *     (assistant.e2e.ts; needs a `--features test-fakes` build);
- *   - 5188: a copy of the `shell` fixture (plan 58 A, shell.e2e.ts): two
+ *   - 5188: a copy of the `shell` fixture (shell.e2e.ts): two
  *     standalone journals, a report with none, a deep folder; only read.
  * Every spec loads the SPA the server EMBEDS (`/app/`): report pages carry a
  * CSP naming the server's own origin, so a vite preview on another port could
@@ -30,11 +30,11 @@ export const COPY = "../../target/e2e-reporter-books";
 export const LIVE_SERVER_URL = "http://127.0.0.1:5182";
 export const LIVE_COPY = "../../target/e2e-reporter-live";
 
-// MERGE SEAM (editor): the block editor's server (phase 5).
+// MERGE SEAM (editor): the block editor's server.
 export const EDITOR_SERVER_URL = "http://127.0.0.1:5183";
 export const EDITOR_COPY = "../../target/e2e-reporter-editor";
 
-// MERGE SEAM (assistant): a third server for assistant.e2e.ts (plan 57 phase 8),
+// MERGE SEAM (assistant): a third server for assistant.e2e.ts,
 // over its own copy, whose model is a script (LEDGELINE_AI_FAKE; honoured only
 // by a build with `--features test-fakes`, which `just reporter-e2e` builds).
 export const AI_SERVER_URL = "http://127.0.0.1:5185";
@@ -50,7 +50,7 @@ export const TRACK_SERVER_URL = "http://127.0.0.1:5184";
 export const TRACK_COPY = "../../target/e2e-reporter-track";
 const TRACK_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/track";
 
-// MERGE SEAM (A): the shell's server (plan 58 A).
+// MERGE SEAM (shell): the shell's server.
 export const SHELL_SERVER_URL = "http://127.0.0.1:5188";
 export const SHELL_COPY = "../../target/e2e-reporter-shell";
 const SHELL_FIXTURE = "../crates/ledgeline-reporter/tests/fixtures/shell";
@@ -82,7 +82,7 @@ export default defineConfig({
         {command: stage(TRACK_COPY, 5184, TRACK_FIXTURE), env: SERVER_ENV, url: `${TRACK_SERVER_URL}/app/`, reuseExistingServer: false},
         // MERGE SEAM (assistant)
         {command: stage(AI_COPY, 5185), env: {...SERVER_ENV, LEDGELINE_AI_FAKE: AI_SCRIPT}, url: `${AI_SERVER_URL}/app/`, reuseExistingServer: false},
-        // MERGE SEAM (A)
+        // MERGE SEAM (shell)
         {command: stage(SHELL_COPY, 5188, SHELL_FIXTURE), env: SERVER_ENV, url: `${SHELL_SERVER_URL}/app/`, reuseExistingServer: false},
         // MERGE SEAM (samples)
         {

@@ -1,4 +1,4 @@
-<!-- The journals a report reads (plan 58 B): a filterable checklist of the
+<!-- The journals a report reads: a filterable checklist of the
      folder's standalone journals, the main one marked. Keys: type to filter;
      ↓ from the filter enters the list; in the list ↑/↓ (j/k) move, Space
      ticks, ↑ at the top goes back to the filter, Enter submits (`onsubmit`). -->

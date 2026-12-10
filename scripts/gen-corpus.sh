@@ -11,7 +11,7 @@
 # For each fixtures/corpus/errors/*.journal (a journal hledger REJECTS): confirm
 # `hledger print` exits non-zero and drop a .expect-error marker beside it.
 #
-# Plan 55 (hledger 2): Ledgeline reads every book the way hledger 2.0 does, so
+# hledger 2: Ledgeline reads every book the way hledger 2.0 does, so
 # hledger 2 is the oracle too. With `hledger2` (or $HLEDGER2) on PATH:
 #   - every fixtures/corpus/*.journal and fixtures/corpus/hledger2/*.journal
 #     gets a `.print-2.json` golden from hledger 2, with the absolute repo path

@@ -1,4 +1,4 @@
-// The review edits an import is carrying (plan 32 D23, D24): overrides to the
+// The review edits an import is carrying: overrides to the
 // transactions it would write, keyed by where they sit in the import, and
 // edits to similar transactions already in the journal, keyed by journal
 // index. Nothing here is written anywhere — the dry run applies the overrides
@@ -33,7 +33,7 @@ export interface StagedEdits {
     stage(save: StagedSave): EditResult;
     /** Let go of the override held for `ref` (the panel's "Discard" on a flagged edit). */
     discard(ref: StagedRef): void;
-    /** Re-key, prune or drop the held overrides against a freshly generated import (D25). */
+    /** Re-key, prune or drop the held overrides against a freshly generated import. */
     replay(fresh: readonly StagedTxn[]): ReplayReport;
     /** The CSV wire form (`ordinal`). QuickBooks overrides are left out. */
     csvOverrides(): WireStagedOverride[];

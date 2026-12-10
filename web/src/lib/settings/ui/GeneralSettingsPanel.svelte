@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Settings → General (plan 53 U14): app-wide options. For now the opt-in
+    // Settings → General: app-wide options. For now the opt-in
     // update check: the startup toggle, Check now and what the check sends.
     // App-wide and never pinnable (U1: a ledger's own file can't turn it on).
     // The tab is hidden where the engine can't check; a `?tab=general` left

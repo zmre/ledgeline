@@ -1,4 +1,4 @@
-//! Logging an entry (plan 57 §6): one writer per kind, in the file the
+//! Logging an entry: one writer per kind, in the file the
 //! tracker lives in, date-ordered, verified by re-parse and written only over
 //! the bytes that were read.
 //!
@@ -135,7 +135,7 @@ pub enum Why {
     Declaration,
     /// The main journal.
     Main,
-    /// The file of the template the entry was made from (plan 59 F3).
+    /// The file of the template the entry was made from.
     Template,
 }
 

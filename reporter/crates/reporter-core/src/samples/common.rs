@@ -141,7 +141,7 @@ pub(crate) fn postings(out: &mut String, rows: &[(String, String)]) {
 pub(crate) fn header(what: &str, today: &str) -> String {
     format!(
         "; {what}\n\
-         ; Invented sample data for Ledgeline Reporter (plan 57 §12): no real\n\
+         ; Invented sample data for Ledgeline Reporter: no real\n\
          ; people, accounts or numbers. Written by reporter_core::samples as of\n\
          ; {today}; `just reporter-samples` rewrites the checked-in copy.\n"
     )

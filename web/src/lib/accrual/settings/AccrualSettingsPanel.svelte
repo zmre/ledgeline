@@ -1,8 +1,8 @@
-<!-- Settings → Books (plan 45 Phase 3, D-settings): post due recognition
+<!-- Settings → Books: post due recognition
      entries in the background (`autoRecognize`), Close books through… (the
-     explicit action that writes `[books] closed-through`, Q1), and the invoice
-     matcher's lookback and fee tolerance (Q3). Shown only with the accrual
-     helpers on (D-gate); the tab itself is hidden otherwise. -->
+     explicit action that writes `[books] closed-through`), and the invoice
+     matcher's lookback and fee tolerance. Shown only with the accrual
+     helpers on; the tab itself is hidden otherwise. -->
 <script lang="ts">
     import DateInput from "#ui/components/DateInput.svelte";
     import PinToggle from "#ui/components/PinToggle.svelte";

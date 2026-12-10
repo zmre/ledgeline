@@ -1,4 +1,4 @@
-<!-- The books' changes made through the assistant (plan 49 §7.4, A3): the
+<!-- The books' changes made through the assistant: the
      last changesets, newest first, read from the engine (so they are there
      after a restart, unlike the chat), each with Undo. Undo restores the
      files only while they are unchanged since; otherwise the engine says

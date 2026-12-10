@@ -1,8 +1,8 @@
-<!-- Settings → Sync (plan 43 §4.4), modelled on PricesSettingsPanel: the
+<!-- Settings → Sync, modelled on PricesSettingsPanel: the
      auto-sync toggle and interval, where synced statements are saved and for
      how long, "Use for this ledger only", and the connections with Disconnect.
 
-     The direct-to-bank option is deliberately absent (plan 43 decision #3). -->
+     The direct-to-bank option is deliberately absent. -->
 <script lang="ts">
     import {onMount} from "svelte";
     import {resolve} from "$app/paths";

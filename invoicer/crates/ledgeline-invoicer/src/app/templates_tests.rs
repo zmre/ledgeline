@@ -1,4 +1,4 @@
-//! The template editor's routes (PLAN 4d) in-process, over a private
+//! The template editor's routes in-process, over a private
 //! fixture copy.
 
 use axum::body::Body;
@@ -406,7 +406,7 @@ async fn without_the_base_a_preview_folds_and_a_new_template_brings_it() {
     let root = books_root(&app);
     std::fs::remove_file(root.join(BASE_FILE)).unwrap();
     // MBR registers every sibling, and one extending a missing file fails
-    // the folder's inheritance check (PLAN Q1): the fixture's child goes too.
+    // the folder's inheritance check: the fixture's child goes too.
     std::fs::remove_file(root.join("invoices/tpl/myco-default.html")).unwrap();
     let answer = preview(
         &app,

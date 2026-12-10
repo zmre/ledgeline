@@ -1,4 +1,4 @@
-// Pure display helpers for the holdings UI (WP-10). No Svelte/DOM imports —
+// Pure display helpers for the holdings UI. No Svelte/DOM imports —
 // unit-tested under node; the .svelte components stay thin.
 import {add, cmp, dec, formatAmount, formatDec, MAX_QUANTITY_DECIMALS, toNumber, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
@@ -17,7 +17,7 @@ export const PIE_OTHER = OTHER_LABEL;
 // scope chooser's options. It is gone, and deliberately not deprecated.
 //
 // It was a re-derivation of engine logic that had drifted out of correctness the
-// moment plans/14 landed: a home booked as `1 HOME` (the only way P directives
+// moment the Other tab landed: a home booked as `1 HOME` (the only way P directives
 // can revalue it) holds a non-currency commodity, so it was offered as a STOCKS
 // filter — where the `holdings: other` tag guarantees selecting it produces an
 // empty report. The tag is invisible to the SPA, whose account declarations
@@ -211,7 +211,7 @@ export function sortHoldings(holdings: readonly Holding[], key: SortKey, dir: "a
     });
 }
 
-// --- Other holdings (plans/14) ---------------------------------------------
+// --- Other holdings --------------------------------------------------------
 
 /**
  * The "Holding" cell: the account's balance as the JOURNAL writes it ("1 HOUSE"),

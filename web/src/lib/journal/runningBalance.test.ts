@@ -1,4 +1,4 @@
-// Running balances (plan 36): which commodity the columns are in, where "first
+// Running balances: which commodity the columns are in, where "first
 // failure" goes, and the window "narrow to gap" sets. Pure, so every edge of
 // the date arithmetic is pinned here rather than through a mounted table.
 

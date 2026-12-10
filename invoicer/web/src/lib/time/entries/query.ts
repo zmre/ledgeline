@@ -1,4 +1,4 @@
-// Entries' URL state (plan 46 T-entries): the Time area's shared filters
+// Entries' URL state: the Time area's shared filters
 // (`../filters/query.ts`, the same on Overview) and Entries' own view
 // options after them: `group` (`day`, the default; `week`; `account`) and
 // `week` (the week grid's Monday; absent is this week). The server filters

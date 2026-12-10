@@ -1,4 +1,4 @@
-//! Apply payment's routes (cash books, I17): `GET` and `POST
+//! Apply payment's routes (cash books): `GET` and `POST
 //! /api/invoices/{num}/payments`, in-process over a private copy of the cash
 //! fixture with two imported deposits added, as Ledgeline's importer writes
 //! them. The CLI's `apply-payment` runs the same `InvoiceBooks` calls; its

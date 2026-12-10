@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The card's footer (plan 32 D7): four states, one row of fixed height so
+    // The card's footer: four states, one row of fixed height so
     // swapping between them never moves the card.
     //
     //   clean          ✓ Reviewed (success)             Skip →   (no key hint: it would read "→ →")

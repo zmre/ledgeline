@@ -1,19 +1,19 @@
-// The value-over-time chart's y-axis and colour (plan 47 D1–D4). Pure — no
+// The value-over-time chart's y-axis and colour. Pure — no
 // Svelte runtime — so the rules are node-tested rather than eyeballed.
 //
 // A chart that fits its y-axis to the shown window turns a 0.4 % week into a
 // cliff. So the axis is ANCHORED: the engine reports the min/max over a horizon
-// at least as long as the window (`anchor`, D1/D2, unpadded), the shown values
-// join it so nothing is clipped, and this module pads the result (D3) — padding
+// at least as long as the window (`anchor`, unpadded), the shown values
+// join it so nothing is clipped, and this module pads the result — padding
 // is presentation, which is why the engine leaves it to us.
 //
-// Amendment A1 adds the Performance chart's axis (`paddedReturnDomain`, the
+// It also covers the Performance chart's axis (`paddedReturnDomain`, the
 // same padding over return fractions) and the two colour rules that replaced
 // "value first vs last" where it misled: the Value chart follows the period's
 // gain (`gainTrend`), the Performance chart the sign of its last return
 // (`returnTrend`).
 
-/** The period's direction, first point against last (D4). Picks the hero line's colour. */
+/** The period's direction, first point against last. Picks the hero line's colour. */
 export type Trend = "up" | "down" | "flat";
 
 /** Share of the range (or, for a flat range, of the value) added above the max. */
@@ -22,7 +22,7 @@ const PAD_ABOVE = 0.1;
 const PAD_BELOW = 0.2;
 
 /**
- * The values from the first one above zero on (D2). An opening balance jumps
+ * The values from the first one above zero on. An opening balance jumps
  * from $0 the day the account was opened; counting that 0 would pin every
  * axis to the floor. Points ≤ 0 AFTER the first positive one are real (a sold-out
  * position) and stay. Gaps (`null`) are skipped.
@@ -42,7 +42,7 @@ function fromFirstPositive(values: readonly (number | null)[]): number[] {
  * overlay — whose points join the min/max with the same leading-zero skip, so
  * a benchmark that outran the portfolio is never cut off.
  *
- * Padding (D3) is a share of the RANGE: 10 % above, 20 % below, floored at 0
+ * Padding is a share of the RANGE: 10 % above, 20 % below, floored at 0
  * when nothing is negative. A flat range pads by a share of the VALUE instead,
  * since 10 % of nothing is nothing.
  */
@@ -55,9 +55,9 @@ export function paddedDomain(anchor: {min: number; max: number} | null, shown: r
 }
 
 /**
- * The Performance chart's padded y-domain (plan 47 A1c), in return fractions.
+ * The Performance chart's padded y-domain, in return fractions.
  *
- * The same D3 padding over `anchor` (the engine's `returnAnchor`, unpadded,
+ * The same padding over `anchor` (the engine's `returnAnchor`, unpadded,
  * rebased to the window's first point) and every shown line — the portfolio's
  * return and each benchmark's — but with none of the value axis's special
  * cases: a return of 0 is the first point, not an account opening, so nothing
@@ -87,7 +87,7 @@ function finite(values: readonly (number | null)[]): number[] {
 }
 
 /**
- * D3 over a non-empty list: 10 % of the range above, 20 % below, `floor`
+ * Padding over a non-empty list: 10 % of the range above, 20 % below, `floor`
  * applied to both ends. A flat range pads by a share of the value instead;
  * a flat range at exactly 0 has no share to take and answers null.
  */
@@ -101,7 +101,7 @@ function pad(values: readonly number[], floor: (n: number) => number): [number, 
     return [floor(max - size * PAD_BELOW), max + size * PAD_ABOVE];
 }
 
-/** First non-null value against the last (D4); fewer than two values is flat. */
+/** First non-null value against the last; fewer than two values is flat. */
 export function trendOf(values: readonly (number | null)[]): Trend {
     const present = values.filter((n): n is number => n !== null && Number.isFinite(n));
     if (present.length < 2) return "flat";
@@ -111,7 +111,7 @@ export function trendOf(values: readonly (number | null)[]): Trend {
 }
 
 /**
- * The Value chart's colour (plan 47 A1a): the period's GAIN, not its value.
+ * The Value chart's colour: the period's GAIN, not its value.
  * Selling $60k of a fund that rose 12 % leaves less VALUE at the end, and a
  * chart that compared first point with last painted that sale as a loss beside
  * a green Gain tile. `gain` is that tile's number (the stat tiles'
@@ -124,7 +124,7 @@ export function gainTrend(gain: number | null, values: readonly (number | null)[
 }
 
 /**
- * The Performance chart's colour (A1b): the sign of the LAST return. A return
+ * The Performance chart's colour: the sign of the LAST return. A return
  * line starts at 0 by construction, so "last against first" is just its sign.
  */
 export function returnTrend(values: readonly (number | null)[]): Trend {

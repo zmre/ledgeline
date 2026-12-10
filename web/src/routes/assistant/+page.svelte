@@ -1,10 +1,10 @@
 <script lang="ts">
-    // The assistant's full view (plan 49 A8, `g a`): the same conversation as
-    // the side panel, full width, with the results pane (tables and charts,
-    // WP5) on the right once there is something to put in it, under the saved
-    // reports (§6.3) when there are any.
+    // The assistant's full view (`g a`): the same conversation as
+    // the side panel, full width, with the results pane (tables and
+    // charts) on the right once there is something to put in it, under the saved
+    // reports when there are any.
     //
-    // Off means absent (A1): with the assistant off this route is not a page
+    // Off means absent: with the assistant off this route is not a page
     // at all, so a typed or remembered URL lands on the journal.
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
@@ -26,7 +26,7 @@
         if (assistantStatus.enabled) void assistantChat.reports.refresh();
     });
 
-    // The right-hand column, once there is something to show: results (WP5), saved reports (§6.3).
+    // The right-hand column, once there is something to show: results, saved reports.
     const hasResults = $derived(assistantChat.results.views.length > 0);
     const hasReports = $derived(assistantChat.reports.recipes.length > 0);
     const hasSide = $derived(hasResults || hasReports);
@@ -113,7 +113,7 @@
     }
 
     /* In the iOS app the native bar and the home indicator take the room the
-       HTML header would (app.css, plan 42). */
+       HTML header would (app.css). */
     :global(html.ll-native) .assistant-view {
         height: calc(100dvh - var(--ll-chrome-top) - 2rem - var(--ll-bottom-inset));
         min-height: 16rem;

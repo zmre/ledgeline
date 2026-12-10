@@ -1,5 +1,5 @@
 //! Sharing categorization between a manual rules file and a sync rules file
-//! (plan 43 §3.2, contract WP-R): `rules::share` and the feed template.
+//! `rules::share` and the feed template.
 //!
 //! The hermetic half checks which blocks move and why, the names the sync CSV
 //! borrows, and that the split is a pure partition of the original bytes. The

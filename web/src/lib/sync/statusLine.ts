@@ -1,5 +1,5 @@
-// The sentences the bank sync screens say about themselves (plan 43 §4.2,
-// §4.5): the Accounts tab's status line, each linked account's one-line
+// The sentences the bank sync screens say about themselves:
+// the Accounts tab's status line, each linked account's one-line
 // summary, the Sync now toast, and the quota warning under the button.
 //
 // Pure — the clock and the locale come in as arguments. Relative imports only.

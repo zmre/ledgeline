@@ -1,4 +1,4 @@
-// E2E for the Holdings → Other sub-tab (plans/14) against the REAL stack: the
+// E2E for the Holdings → Other sub-tab against the REAL stack: the
 // ledgeline binary serving fixtures/sample.journal on :5099
 // (playwright.config.ts webServer) with the built SPA in front. Same pinned
 // clock + localStorage seeding as holdings.e2e.ts, whose conventions this file

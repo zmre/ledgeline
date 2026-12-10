@@ -1,6 +1,6 @@
 // The confirmation before a step that writes the books: focus on the safe
 // choice, Tab kept inside (past the fields it holds), Escape from anywhere,
-// and focus handed back on close (TW-9: Tab used to reach the bill grid
+// and focus handed back on close (Tab used to reach the bill grid
 // under the backdrop, and closing left focus on <body>).
 import {render, screen} from "@testing-library/svelte";
 import {createRawSnippet} from "svelte";

@@ -1,4 +1,4 @@
-<!-- A list of words (Wording, SETTINGS-PLAN §1) as chips: the first is the
+<!-- A list of words (Wording) as chips: the first is the
      word the app writes, the rest are also recognized. Type a word and press
      Enter (or a comma) to add it; each chip's × removes it; Backspace in the
      empty field removes the last. -->

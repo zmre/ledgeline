@@ -123,7 +123,7 @@ describe("UNIT projections/export", () => {
     });
 });
 
-describe("UNIT projections/export — Compare vs actuals (plan 34)", () => {
+describe("UNIT projections/export — Compare vs actuals", () => {
     const COMPARE: ExportContext = {...CONTEXT, compare: compareFixture()};
 
     async function compared(tab: ProjectionTab) {

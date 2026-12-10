@@ -1,4 +1,4 @@
-// INTEGRATION: the transaction-review wire (plan 32) against a live engine
+// INTEGRATION: the transaction-review wire against a live engine
 // (`just test-integration`, which serves fixtures/sample.journal as of
 // 2026-07-08, the date every other live suite pins). This pins the CONTRACT —
 // the engine's real bytes decode through the SPA's decoders, and the routes
@@ -77,7 +77,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live review r
         expect(page.rows.every((row) => typeof row.unknown === "boolean" && typeof row.reviewed === "boolean")).toBe(true);
     });
 
-    it("marks elided legs on the rows; the form leaves them blank and writes them back blank (D35)", async () => {
+    it("marks elided legs on the rows; the form leaves them blank and writes them back blank", async () => {
         const page = decodeRowsPage(await api().journalRows(ALL, {offset: 0, limit: 200, today: TODAY}));
         const row = page.rows.find((candidate) => candidate.txn.postings.some((posting) => posting.elided === true));
         expect(row).toBeDefined();
@@ -92,7 +92,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live review r
         expect(formToOps(txn, reviewFormOf(txn))).toEqual([]);
     });
 
-    it("suggests for a description alone, in the queue items' shape (D36)", async () => {
+    it("suggests for a description alone, in the queue items' shape", async () => {
         const payees = decodePayees(await api().payees());
         const payee = payees.payees.find((use) => /[a-z]/i.test(use.payee));
         expect(payee).toBeDefined();

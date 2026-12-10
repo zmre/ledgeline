@@ -1,5 +1,5 @@
-// Bank sync (plan 43) wire shapes, mirroring `plans/43-bank-sync-contract.md`
-// "Wire shapes" field for field. camelCase JSON; times are epoch SECONDS; dates
+// Bank sync wire shapes, mirroring the engine's sync wire shapes
+// field for field. camelCase JSON; times are epoch SECONDS; dates
 // are ISO `YYYY-MM-DD`; money is decimal TEXT, never a JS number.
 //
 // Pure types, no imports: the store, the helpers, the fixtures and the

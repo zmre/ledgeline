@@ -3,12 +3,12 @@
 // deep inside the virtualized table can both drive the one editor the Journal
 // page mounts.
 //
-// The editor is the review card's single-transaction mode (plan 32 D31, D39):
+// The editor is the review card's single-transaction mode:
 // the page mounts `ReviewOverlay` with `kind` = this store's `mode` while
 // `open`. EDIT opens on a transaction INDEX; the review store fetches that one
 // transaction from the engine (`GET /api/review/item/{index}`) rather than
 // being handed a copy, because the client holds only the rows near the
-// viewport (plan 26 B5) and the editor must edit what the engine has now.
+// viewport and the editor must edit what the engine has now.
 
 export type TxnModalMode = "add" | "edit";
 

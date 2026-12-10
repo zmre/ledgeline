@@ -1,4 +1,4 @@
-// Attachments (plan 49 §8): uploaded on pick with their name in the query,
+// Attachments: uploaded on pick with their name in the query,
 // shown as chips, removable, sent by id; for a third-party model nothing goes
 // until each has been seen (or sending confirmed); an image for a model that
 // can't read images is refused before upload.

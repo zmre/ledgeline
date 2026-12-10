@@ -111,7 +111,7 @@ describe("COMPONENT HeaderForm", () => {
     });
 });
 
-describe("COMPONENT HeaderForm reference suggestions (PLAN 5b)", () => {
+describe("COMPONENT HeaderForm reference suggestions", () => {
     it("offers the customer's open POs, one expired by the invoice's date last", async () => {
         const withPos: EditorOptions = {
             ...OPTIONS,
@@ -140,7 +140,7 @@ describe("COMPONENT HeaderForm reference suggestions (PLAN 5b)", () => {
     });
 });
 
-describe("COMPONENT HeaderForm keys (PLAN 5k)", () => {
+describe("COMPONENT HeaderForm keys", () => {
     listenForKeys();
 
     it("goes to the customer with c and the template with t", async () => {

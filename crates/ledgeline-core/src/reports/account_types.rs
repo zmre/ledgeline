@@ -1,6 +1,6 @@
 //! Declared/inferred account types — the ONE resolver. The SPA reads its
 //! answers off `/api/journal` (`account_class.rs`) rather than re-deriving
-//! them (plan 26 B1).
+//! them.
 //!
 //! An account's EFFECTIVE type is its own declared `type:`, else the nearest
 //! declared ancestor's, else inferred from the name. `Cash` is the subtype
@@ -174,7 +174,7 @@ const TYPE_TAGS: &[(&str, AccountType)] = &[
     // Equity. Nothing reports them apart from Equity yet (hledger 2 itself
     // only declares `U`), so they resolve to Equity and the wire's type codes
     // are unchanged.
-    // WP6: give them their own codes if the UI ever distinguishes them.
+    // Give them their own codes if the UI ever distinguishes them.
     ("m", AccountType::Equity),
     ("u", AccountType::Equity),
     ("imbalance", AccountType::Equity),

@@ -1,4 +1,4 @@
-// Talking to the report frame (plan 57 §7.1): keys the widget forwards are
+// Talking to the report frame: keys the widget forwards are
 // replayed into the SPA's keymap, and the SPA's answers go back as messages.
 import {steps} from "#ui/keys/chord.js";
 import {ACTIONS, type ActionDef} from "./keys/actions.js";

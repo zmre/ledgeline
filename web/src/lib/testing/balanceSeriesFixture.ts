@@ -1,5 +1,5 @@
-// One `/api/journal/running/series` body, as the engine sends it (plan 36
-// amendment A1), shared by the decoder, BalanceTrend, BalancesView and
+// One `/api/journal/running/series` body, as the engine sends it,
+// shared by the decoder, BalanceTrend, BalancesView and
 // InsightsPanel tests so they all read the same bytes.
 //
 // `assets:bank`, weekly over Jan 2026: an opening of $6,000.00, a dip, and a

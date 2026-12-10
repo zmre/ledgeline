@@ -156,7 +156,7 @@
         "ptransaction_": "1"
       }
     ],
-    "tprecedingcomment": "; plan 55 §3.2: hledger 2's `_` and `'` digit group marks.\n",
+    "tprecedingcomment": "; hledger 2's `_` and `'` digit group marks.\n",
     "tsourcepos": [
       {
         "sourceColumn": 1,

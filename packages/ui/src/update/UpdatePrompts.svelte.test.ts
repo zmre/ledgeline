@@ -1,4 +1,4 @@
-// The update dialogs as each app mounts them (plan 53 WP4): consent → Yes →
+// The update dialogs as each app mounts them: consent → Yes →
 // the first check → the newer-version dialog → Skip; Escape on the consent
 // saves "off"; nothing at all when the engine can't check; a dialog waits for
 // another modal to close; Settings' Check now. The engine is a fake `UpdateApi`.

@@ -3,7 +3,7 @@
 
 use chrono::NaiveDate;
 
-/// One commodity per unit (plan 56 D5), so a depth-1 total never adds stars
+/// One commodity per unit, so a depth-1 total never adds stars
 /// to lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Unit {
@@ -182,7 +182,7 @@ pub struct Post {
     pub qty: i64,
     pub unit: Unit,
     /// A stock: write a `= BALANCE` assertion when the date rule allows
-    /// (plan 56 D6).
+    ///.
     pub assert: bool,
 }
 
@@ -222,7 +222,7 @@ pub struct Entry {
     /// Unix seconds of the underlying event; orders entries within a date.
     pub ts: i64,
     pub rank: Rank,
-    /// A GitHub login (plan 56 D7), or `git`/`github` for the tool's own
+    /// A GitHub login, or `git`/`github` for the tool's own
     /// bookkeeping rows.
     pub payee: String,
     pub note: String,
@@ -231,7 +231,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// The order the batch is written in (plan 56 "Order").
+    /// The order the batch is written in.
     pub fn sort_key(&self) -> (NaiveDate, i64, Rank) {
         (self.date, self.ts, self.rank)
     }

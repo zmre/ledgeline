@@ -1,6 +1,6 @@
 // A posting amount's value in debit/credit terms, shared by the xlsx journal
 // export (lib/export/journalXlsx.ts) and the journal list's Debit and Credit
-// columns (lib/journal/legs.ts, plan 52 D6), so the screen and the file carry
+// columns (lib/journal/legs.ts), so the screen and the file carry
 // a priced amount the same way.
 
 import {formatAmount, MAX_QUANTITY_DECIMALS, mul, neg, type Dec} from "#lib/domain/money.js";

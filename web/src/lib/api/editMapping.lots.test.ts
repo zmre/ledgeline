@@ -1,4 +1,4 @@
-// Plan 55 WP6: the editor's lots. A lot posting is edited as the FILE writes
+// The editor's lots. A lot posting is edited as the FILE writes
 // it (its `written` amounts), lot tracking's generated legs are never in the
 // form, and a form that holds lots says so (`lotsAsSent`) with each lot on
 // its amount.

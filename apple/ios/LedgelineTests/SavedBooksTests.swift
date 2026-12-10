@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-/// The shared saved-books list (plan 51, V2/V3): reading Ledgeline's
+/// The shared saved-books list: reading Ledgeline's
 /// pre-App-Group JSON, merging it into the group's list once, and the
 /// `ledgeline-app://open?books=<id>` link.
 final class SavedBooksTests: XCTestCase {
@@ -11,7 +11,7 @@ final class SavedBooksTests: XCTestCase {
     private let fileID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
     private let sampleID = UUID(uuidString: "33333333-3333-3333-3333-333333333333")!
 
-    /// What plan 42's `LedgerStore` saved: one `bookmark`, no `bookmarks`,
+    /// What the old `LedgerStore` saved: one `bookmark`, no `bookmarks`,
     /// `requireUnlock` sometimes absent, the sample with no bookmark.
     private var oldFormat: Data {
         let bookmark = Data("folder-bookmark".utf8).base64EncodedString()
@@ -41,7 +41,7 @@ final class SavedBooksTests: XCTestCase {
         XCTAssertEqual(list[1].legacyBookmark, Data("folder-bookmark".utf8))
         XCTAssertEqual(list[1].bookmarks, [:])
         XCTAssertFalse(list[1].requiresUnlock)
-        // Absent means on (plan 42).
+        // Absent means on.
         XCTAssertTrue(list[2].requiresUnlock)
         XCTAssertNil(list[0].legacyBookmark)
     }

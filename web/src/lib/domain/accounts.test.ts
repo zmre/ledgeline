@@ -298,7 +298,7 @@ describe("UNIT accounts", () => {
         });
     });
 
-    describe("uniformAccountDepth (plan 52 D4)", () => {
+    describe("uniformAccountDepth", () => {
         it("renders every depth by the same rule, never clipping the leaf", () => {
             const name = "expenses:household:repairs:plumbing";
             expect(abbreviateAtDepth(name, [0, 0])).toBe(name);

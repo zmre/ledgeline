@@ -1,4 +1,4 @@
-// The report page's theme (plan 57 N3). The server names the user's theme
+// The report page's theme. The server names the user's theme
 // pref in `<meta name="ledgeline-reporter-theme">`; the widget resolves it to
 // a variant (a family follows the OS) and sets `<html data-lr-theme>`, which
 // widget.css keys every token on. Not `data-theme`: Pico (MBR's CSS) owns that

@@ -1,7 +1,7 @@
 // Every decision the accounts editor makes, as pure functions: no Svelte, no
 // DOM, no fetch, so the node test project covers them (a decision inside a
 // component is untested by construction). Moved from Ledgeline's
-// `web/src/lib/accounts/model.ts` for plan 57 R5 and reshaped for the new
+// `web/src/lib/accounts/model.ts` to share it and reshaped for the new
 // design: an account's form is ONE ordered list of its own tags plus a note,
 // and every field (Type, Display name, Section, Clearing, Closed, the Track
 // tags) is a view over that list. The Advanced tag table edits the same list
@@ -100,7 +100,7 @@ export const KPI_BY_MAIN: Readonly<Record<MainType, readonly SpecialTagOption[]>
     E: [],
 };
 
-/** The tracker kinds (plan 57 §6), with what an entry looks like. */
+/** The tracker kinds, with what an entry looks like. */
 export const TRACK_KINDS: readonly {value: string; label: string; help: string; example: string}[] = [
     {value: "sum", label: "Sum", help: "Adds up per day, week or month.", example: "(fitness:run)  3.1 mi"},
     {value: "level", label: "Level", help: "A reading; the latest one is the value.", example: "(body:weight)  = 181.0 lb"},
@@ -110,16 +110,16 @@ export const TRACK_KINDS: readonly {value: string; label: string; help: string; 
     {value: "money", label: "Money", help: "Spending, as a normal two-leg transaction.", example: "expenses:coffee  $4.50"},
 ];
 
-/** The value-less tag that marks a clearing account (plan 35 D2). Exact name, like the engine's. */
+/** The value-less tag that marks a clearing account. Exact name, like the engine's. */
 export const CLEARING_TAG = "clearing";
 
-/** The tag that closes an account (plan 57 R5): hidden from pickers after the date, later postings warned about. */
+/** The tag that closes an account: hidden from pickers after the date, later postings warned about. */
 export const CLOSED_TAG = "closed";
 
 /**
  * Every tag the apps read, in the order a save writes them: what the account
  * IS, what reports call it, where it lands on each statement, its holdings and
- * roles, then the Track tags (plan 57 §6). Every other tag follows, in file
+ * roles, then the Track tags. Every other tag follows, in file
  * order.
  *
  * Sourced from `reports/account_types.rs::parse_account_type_tag`,
@@ -127,7 +127,7 @@ export const CLOSED_TAG = "closed";
  * `reports/account_groups.rs::parse_bs_term_tag`,
  * `reports/cash_flow_statement.rs::parse_cf_section_tag`,
  * `holdings/classify.rs::parse_holdings_tag` and `::parse_valuation_tag`,
- * `reports/kpi.rs::parse_kpi_tag`, and plan 57 §6 for the Track tags.
+ * `reports/kpi.rs::parse_kpi_tag`, and Reporter's Track tags.
  */
 export const SPECIAL_TAGS: readonly SpecialTagSpec[] = [
     {
@@ -326,7 +326,7 @@ export const WRITE_ORDER: readonly string[] = (() => {
     return keys;
 })();
 
-/** The Track tags (plan 57 §6). */
+/** The Track tags. */
 export const TRACK_KEYS: readonly string[] = SPECIAL_TAGS.filter((spec) => spec.section === "tracking").map((spec) => spec.key);
 
 /** The money tags a section summary and the Money tab read. */
@@ -428,7 +428,7 @@ export interface Inherited {
 /**
  * The value `name` inherits for tag `key` from its nearest declared ancestor
  * that carries it, as hledger inherits account tags. `name:` is not passed
- * down (plan 50), so it never inherits.
+ * down, so it never inherits.
  */
 export function inheritedTag(name: string, key: string, declared: ReadonlyMap<string, AccountEntry>): Inherited | null {
     if (key === "name") return null;
@@ -581,7 +581,7 @@ export interface TrackerKind {
 }
 
 /**
- * The kind plan 57 §6 infers from an account's postings when nothing tags
+ * The kind Reporter infers from an account's postings when nothing tags
  * it: assertions mean a level; a time file means duration (or check, when
  * every entry is 1); unbalanced virtual postings mean check (all 1) or sum.
  * A money account is a tracker only when tagged.

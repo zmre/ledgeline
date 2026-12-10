@@ -1,6 +1,6 @@
 //! A parsed QIF file ([`crate::qif`]) turned into the multi-posting
-//! [`QbJournal`] shape the QuickBooks import pipeline already writes (plan 39
-//! Phase 2). Everything downstream — alias mapping, `id:` dedupe,
+//! [`QbJournal`] shape the QuickBooks import pipeline already writes.
+//! Everything downstream — alias mapping, `id:` dedupe,
 //! `--update-changed`, review, the date-ambiguity warning — is that pipeline's,
 //! unchanged.
 //!
@@ -716,7 +716,7 @@ impl Trade<'_> {
     /// A record that moves shares (`Buy`, `Sell`, a reinvestment, `ShrsIn`,
     /// `ShrsOut`, and their `X` forms) as units of the security, so the
     /// holding carries shares and a cost the way a hand-written hledger
-    /// purchase does (plan 39):
+    /// purchase does:
     ///
     /// ```text
     /// Buy   Brokerage:ACME   40 ACME @ $50.00     Sell  Checking        $545.05

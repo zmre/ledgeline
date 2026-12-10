@@ -1,4 +1,4 @@
-// "Remember as a rule" on a journal card (plan 32 D27): the choice of rules
+// "Remember as a rule" on a journal card: the choice of rules
 // file, the builder's source for each candidate, and the engine I/O behind it
 // — the preview route, and the same rules-PUT append the import uses.
 

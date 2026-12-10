@@ -1,4 +1,4 @@
-<!-- Settings (`mod+,`; plan 58 U1, U2): a page, as Ledgeline's is, with its
+<!-- Settings (`mod+,`): a page, as Ledgeline's is, with its
      sections as tabs in the URL (`?section=`): General (theme and text size),
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
@@ -84,7 +84,7 @@
                 <p class="text-base-content/70">Open a folder with your journals to edit its accounts.</p>
             {/if}
         {:else}
-            <!-- MERGE SEAM (assistant): the assistant's profiles, shared with Ledgeline (plan 57 phase 8). -->
+            <!-- MERGE SEAM (assistant): the assistant's profiles, shared with Ledgeline. -->
             <AssistantSettingsPanel status={assistantStatus} />
         {/if}
     </div>

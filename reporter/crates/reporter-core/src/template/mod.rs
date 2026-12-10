@@ -1,4 +1,4 @@
-//! Template blocks (plan 57 §11): a `Template` display names a Tera
+//! Template blocks: a `Template` display names a Tera
 //! template (`file=blocks/kpi-cards.html`) that turns the block's
 //! [`DataTable`] into HTML. User-defined presentation with no code
 //! execution: the same output in the app, the CLI, snapshots and (later)

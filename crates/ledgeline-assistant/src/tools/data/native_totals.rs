@@ -1,4 +1,4 @@
-//! `totals` without hledger (plan 49 on iOS, where there is no hledger to
+//! `totals` without hledger (on iOS, where there is no hledger to
 //! run): the same sums from the books in memory, shaped as the dataset the
 //! hledger path builds from `hledger balance -O json`.
 //!

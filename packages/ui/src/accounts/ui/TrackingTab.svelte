@@ -1,4 +1,4 @@
-<!-- Tracking (plan 57 §6): the tracker kind, its unit and direction, its
+<!-- Tracking: the tracker kind, its unit and direction, its
      chips, the file entries go to, and the goal, read-only (goals are edited
      in Track, or Budget in Ledgeline). Ledgeline keeps these tags but does
      not use them; it shows this tab only when the account has them or looks

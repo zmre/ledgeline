@@ -18,7 +18,7 @@
 //!
 //! # The mirror
 //!
-//! [`BooksPaid`] is the `paid:` grammar (I7): `no`, `partial 2026-11-05
+//! [`BooksPaid`] is the `paid:` grammar: `no`, `partial 2026-11-05
 //! $1,000, 2026-11-20 $500` (payments on one day merged, amounts in the
 //! table's money style, whole amounts without cents), or the date the last
 //! payment completed it. A mirror that already says the same — the same

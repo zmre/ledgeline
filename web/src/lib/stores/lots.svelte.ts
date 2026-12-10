@@ -1,4 +1,4 @@
-// Lot tracking's app-wide state (plan 55 WP6): the status of the open book
+// Lot tracking's app-wide state: the status of the open book
 // (does it use lots, which commodities a `lots:` tag tracks, how the
 // configured hledger reads them), the holdings per-lot report, and the
 // "track lots" action. Stale responses and payload tagging are

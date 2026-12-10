@@ -1,4 +1,4 @@
-//! `fixtures/matching.journal` (plan 35 Phase 4) read through the matching
+//! `fixtures/matching.journal` read through the matching
 //! routes, so the fixture the docs screenshots use keeps saying what its
 //! header comment says: which pairs are proposed and how confidently, which
 //! links collapse into transfer rows, and which Problems findings it raises.
@@ -108,7 +108,7 @@ async fn the_fixture_proposes_six_clear_pairs_two_to_check_and_one_combination()
             expect(("2026-12-14", SAV), ("2026-12-16", CHK), true),
             // Across the year end.
             expect(("2026-12-31", CHK), ("2027-01-02", AMEX), true),
-            // The bill-pay debit and its two bills (A4): always "check",
+            // The bill-pay debit and its two bills: always "check",
             // never ambiguous. The $480 debit's bills sum to it two ways,
             // so it is not suggested.
             (
@@ -223,7 +223,7 @@ async fn problems_find_one_item_in_transit_and_the_broken_link() {
             .map(|finding| finding["message"].as_str().unwrap_or_default().to_string())
             .collect()
     };
-    // The bill-pay debit and its bills are in a suggested combination (A5);
+    // The bill-pay debit and its bills are in a suggested combination;
     // the ambiguous $480 is not yet ten days old.
     let in_transit = findings("in-transit");
     assert_eq!(in_transit.len(), 1, "{in_transit:?}");

@@ -1,4 +1,4 @@
-<!-- The report chooser (`/`, `mod+k`; plan 57 §7.1), on MBR's search with
+<!-- The report chooser (`/`, `mod+k`), on MBR's search with
      the `type:report` facet as a locked chip. Backspace in an empty query
      removes the chip (every note); Tab toggles this folder only; ↑/↓ or
      Ctrl+N/P move; Enter opens (Cmd/Ctrl+Enter too, until a second window

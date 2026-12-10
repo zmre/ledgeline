@@ -1,4 +1,4 @@
-// The invoicer end to end (invoicer PLAN 3b's gate): open the fixture, list
+// The invoicer end to end: open the fixture, list
 // its invoices, open one (MBR's page for it, and the Books panel), and preview
 // it through another template and from unsaved text, writing nothing.
 //
@@ -12,16 +12,16 @@
 //   - every invoice names /invoices/tpl/myco-default.html, the fixture's own
 //     template ("Bill to …"); the starters Classic and Modern are not copied in.
 //
-// 3c adds the PDF: exported through the API (the `--server` of a desktop
+// It also covers the PDF: exported through the API (the `--server` of a desktop
 // build prints on its own windowless event loop) and read back with
 // `pdftotext` (poppler-utils, in the dev shell), then from the Send panel.
 //
-// The second feedback pass (PLAN F9–F11) adds "Use this template", the
+// The second feedback pass adds "Use this template", the
 // recalculation of an edited draft, the totals notice and phone numbers.
 //
-// PLAN D18 adds drafts following the company note and Update from company.
+// It also covers drafts following the company note and Update from company.
 //
-// Written in 3b and 3c and NOT run by the agents that wrote it (agents never
+// NOT run by the agents that wrote it (agents never
 // run Playwright); the lead runs it.
 
 import {execFileSync} from "node:child_process";
@@ -357,7 +357,7 @@ test.describe("the invoicer over the accrual fixture (:5199)", () => {
     });
 
     test("a draft follows the company note; a sent invoice offers Update from company", async ({page}) => {
-        // PLAN D18: the company moves and gains nothing else; 108 was drafted
+        // The company moves and gains nothing else; 108 was drafted
         // before its logo. Put back after: the company note, 105 and 108.
         const company = read(COMPANY);
         const original105 = read(INVOICE_105);

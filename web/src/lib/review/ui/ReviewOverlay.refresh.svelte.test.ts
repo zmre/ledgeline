@@ -72,7 +72,7 @@ async function saveFirstCard(): Promise<void> {
     accountField().focus();
     await press("Enter", MOD);
     expect(review.current?.item.txn.index).toBe(2);
-    // Card 2's set was prefetched with card 1's (D12).
+    // Card 2's set was prefetched with card 1's.
     await vi.waitFor(() => expect(rowLabels()).toEqual(["12", "11"]));
 }
 

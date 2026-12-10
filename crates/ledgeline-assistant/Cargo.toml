@@ -1,5 +1,5 @@
 [package]
-# Plan 57 R2: the assistant (plan 49) as shared code. Ledgeline hosts it today
+# The assistant as shared code. Ledgeline hosts it today
 # and Reporter will. A host implements `AssistantHost` (its prompt text, its
 # docs, its books, its settings and keychain) and merges `routes()` into its
 # router. Published with `ledgeline`, which depends on it.
@@ -38,7 +38,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 getrandom = { version = "0.4", features = ["std"] }
 base64 = "0.23"
 toml_edit = "0.25"
-# The LLM wire protocols. An exact pin, upgraded deliberately (plan 49 §2.4).
+# The LLM wire protocols. An exact pin, upgraded deliberately.
 # Only `provider.rs` sees its types. It switches on
 # `serde_json/preserve_order` and tokio `test-util` for the whole build.
 genai = { version = "=0.7.7", default-features = false, features = ["rustls-tls"] }
@@ -47,11 +47,11 @@ tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 # The `grep` tool: linear-time matching.
 regex = { workspace = true }
-# Per-file unified diffs of a staged change (plan 49 §7.2).
+# Per-file unified diffs of a staged change.
 similar = "3"
 # A staged change is checked on a scratch copy of the include tree.
 tempfile = "3"
-# Attachments (plan 49 §8): PDF text, email, HTML to text.
+# Attachments: PDF text, email, HTML to text.
 pdf-extract = "0.12.1"
 mail-parser = "1.0.2"
 html2text = "0.17.4"

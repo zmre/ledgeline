@@ -4,63 +4,56 @@
 //! a wire-compatible view of the journal. This crate ports the contracts
 //! already proven in the TypeScript engine under `web/src/lib` (domain,
 //! reports, holdings) and is verified against the hledger snapshots in
-//! `fixtures/` (see the approved engine plan).
+//! `fixtures/`.
 //!
-//! Modules land per phase:
-//! - `decimal` — exact `Dec` money type (Phase 1)
-//! - `model`   — `Journal`/`Transaction`/`Posting`/`Amount` (Phase 1)
-//! - `parse`   — journal-file parser (Phase 1)
-//! - `wire`    — hledger 1.52 JSON serialization (Phase 1)
-//! - `reports` / `budget` — native reports (Phase 3)
-//! - `holdings` — average-cost stock-holdings engine (Phase 3d)
-//! - `edit`    — ropey-based write path (Phase 5)
+//! Modules:
+//! - `decimal` — exact `Dec` money type
+//! - `model`   — `Journal`/`Transaction`/`Posting`/`Amount`
+//! - `parse`   — journal-file parser
+//! - `wire`    — hledger 1.52 JSON serialization
+//! - `reports` / `budget` — native reports
+//! - `holdings` — average-cost stock-holdings engine
+//! - `edit`    — ropey-based write path
 //! - `rules`   — format-preserving CSV import-rules (`*.rules`) model (Imports)
 //! - `aliases` — `alias` directives: forwarding them to `hledger --alias`, and
 //!   the one-line-wide span editor over them (Enhanced imports)
 //! - `periodic` — `~` periodic transaction rules: the span editor that lets a
 //!   budget goal be rewritten in place (Budget editor)
 //! - `projections` — a what-if scenario read forward in time: the net income,
-//!   cash and net worth it implies, and the runway (see
-//!   `plans/22-projections.md`)
+//!   cash and net worth it implies, and the runway
 //! - `reimport` — matching a re-downloaded statement against the journal it was
 //!   already imported into, by the bank's own row id (Import & rules II)
 //! - `convert` — normalize OFX/QFX/spreadsheet/delimited statements to one
-//!   tabular extract (Enhanced imports; see `plans/11-enhanced-import.md`)
+//!   tabular extract (Enhanced imports)
 //! - `qb_journal` — QuickBooks Online's grouped "Journal" report, which no CSV
-//!   rules file can express (QuickBooks import; see
-//!   `plans/17-quickbooks-journal-import.md`)
+//!   rules file can express (QuickBooks import)
 //! - `grouped_csv` — posting-row CSV (hledger `print -O csv`, Xero journals,
-//!   GnuCash multi-line) grouped back into multi-posting transactions (plan 39
-//!   Phase 4; see `plans/39-onboarding-offboarding.md`)
+//!   GnuCash multi-line) grouped back into multi-posting transactions
 //! - `single_entry` — one-row-per-transaction app exports (YNAB, Monarch,
-//!   Copilot) as two-posting transactions with transfers paired (plan 39 Phase 5)
+//!   Copilot) as two-posting transactions with transfers paired
 //! - `qif` / `qif_import` — QIF and QMTF files read into the same multi-posting
-//!   shape, and `book_import`, which recognises every such export (plan 39)
+//!   shape, and `book_import`, which recognises every such export
 //! - `hledger_conf` — the `--alias` options an `hledger.conf` declares, and
 //!   writing one into it (Enhanced imports)
 //! - `hledger` — running the `hledger` binary (behind the `process` feature),
 //!   the checks on arguments taken from untrusted input, and typed decoding of
-//!   its JSON reports (plan 57 R1, shared by Ledgeline and Reporter)
+//!   its JSON reports (shared by Ledgeline and Reporter)
 //! - `date_shift` — moving a whole journal by whole months, so the sample
 //!   ledger always ends in the current month
 //! - `sample_books` — the sample books both apps open (the household and its
 //!   invoiced side business), embedded and moved to the current month
 //! - `title` — the derived "what am I looking at" title for the open journal
 //! - `accounts` — `account NAME  ; tags...` declarations: the format-preserving
-//!   span editor over them (Account list editor; see
-//!   `plans/18-account-list-editor.md`)
+//!   span editor over them (Account list editor)
 //! - `review` — the transaction-review model: `reviewed:` state, the
 //!   unknowns/recents queues, similar transactions and category suggestions
-//!   (see `plans/32-transaction-review.md`)
 //! - `matching` — transfer matching: pairing the two halves of a transfer on a
-//!   clearing account and linking them with `match:` posting tags (see
-//!   `plans/35-transfer-matching.md`)
+//!   clearing account and linking them with `match:` posting tags
 //! - `export` — QIF (one file per commodity, with a loss report) and
-//!   posting-row CSV matching hledger's `print -O csv` (see
-//!   `plans/39-onboarding-offboarding.md`)
+//!   posting-row CSV matching hledger's `print -O csv`
 //! - `feeds` — bank sync's pure half: SimpleFIN tokens and responses, the CSV a
 //!   sync rules file reads, possible-duplicate holding, and the `[sync]` tables
-//!   of `ledgeline.toml` (see `plans/43-bank-sync.md`)
+//!   of `ledgeline.toml`
 
 pub mod accounts;
 pub mod accrual;
@@ -78,7 +71,7 @@ pub mod date_shift;
 pub mod decimal;
 pub mod display;
 // The directory walk `rules::discovery` and `projections::discovery` share.
-// `pub` only for `list_books_files` (plan 49's assistant); the raw `scan`
+// `pub` only for `list_books_files` (the assistant); the raw `scan`
 // stays `pub(crate)` — the feature-specific path newtypes are the public
 // surface, and a caller that could run the raw scan could get a path out of it
 // without one.

@@ -1,5 +1,5 @@
 <!-- A kind badge on an entry's card header: small caps, tinted, and always
-     TEXT — the colour repeats the word, it never replaces it (plan 31 C12).
+     TEXT — the colour repeats the word, it never replaces it.
 
      Only the entry's KIND lives here (one-off, auto, off, estimated, and a
      comment's section/note). What an entry's money touches is badged per

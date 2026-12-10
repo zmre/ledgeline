@@ -1,4 +1,4 @@
-// packages/ui's theme files, rewritten for report pages (plan 57 N3, MD5).
+// packages/ui's theme files, rewritten for report pages.
 //
 // The SPA compiles `@plugin "daisyui/theme" { name: "x"; … }` blocks with
 // Tailwind; a report page has no Tailwind and must not get daisyUI's base

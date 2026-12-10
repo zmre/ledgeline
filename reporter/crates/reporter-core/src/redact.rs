@@ -1,9 +1,9 @@
 //! Rewriting the absolute paths we know about out of text a report shows:
 //! hledger's stderr and the journal parser's errors name files by absolute
 //! path, and a report's error callout can end up in a snapshot committed to a
-//! repository (plan 57 §3 "stderr is redacted", §5).
+//! repository.
 //!
-//! MERGE SEAM(R2): `ledgeline-server`'s `redact::Redactor` is the same idea,
+//! MERGE SEAM (redact): `ledgeline-server`'s `redact::Redactor` is the same idea,
 //! but it is `pub(crate)` and built from the server's `AppState`. This is its
 //! path-only core (longest first, whole path components only), with no
 //! filesystem access: the caller hands in the spellings it knows. When the
@@ -34,7 +34,7 @@ impl Redactor {
     }
 
     /// Replace one file's absolute path with `shown`: how a file read from
-    /// outside the root is named (its spelling from the root, plan 57 §3), so
+    /// outside the root is named (its spelling from the root), so
     /// hledger's stderr names it as the notice does.
     #[must_use]
     pub fn rename(mut self, path: &Path, shown: &str) -> Self {

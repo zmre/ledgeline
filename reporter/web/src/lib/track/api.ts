@@ -1,4 +1,4 @@
-// Track's client (`/api/track*`, plan 57 §6) and the accounts editor's
+// Track's client (`/api/track*`) and the accounts editor's
 // host routes (`/api/accounts*` with `?journal=`). Same-origin, the app's
 // token, the server's own sentence on a failure.
 

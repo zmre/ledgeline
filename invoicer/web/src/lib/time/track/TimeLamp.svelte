@@ -1,4 +1,4 @@
-<!-- The sidebar's lamp (plan 46 T-light, T17), above the section links on
+<!-- The sidebar's lamp, above the section links on
      every screen. Running: a green ▶, the account, the live elapsed time and
      its key. Stopped: a grey ■, the last account and the key that resumes
      it. No red anywhere, and colour is never the only signal: the shape, the

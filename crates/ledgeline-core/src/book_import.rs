@@ -1,5 +1,5 @@
 //! Whole-book imports: every source format that becomes the multi-posting
-//! [`QbJournal`] shape the QuickBooks pipeline writes (plan 39).
+//! [`QbJournal`] shape the QuickBooks pipeline writes.
 //!
 //! [`detect_and_parse`] is the one place an upload is asked "is this a book
 //! export, and which?". It tries each format in turn and answers `None` for

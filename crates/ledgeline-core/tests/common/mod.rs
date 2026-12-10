@@ -18,9 +18,9 @@ use std::path::PathBuf;
 /// still compare.
 ///
 /// Plus the two hledger 2 readings the wire carries that hledger 1.52's
-/// snapshots cannot (plan 55): `preal`, served beside `ptype` (D6), and
+/// snapshots cannot: `preal`, served beside `ptype`, and
 /// `tprecedingcomment`, which 1.52 always left empty and hledger 2 fills with
-/// the comment lines above a transaction (D7). The 2.0 corpus
+/// the comment lines above a transaction. The 2.0 corpus
 /// (`tests/corpus.rs`) compares both.
 pub const DEFAULT_IGNORED_KEYS: [&str; 4] =
     ["floatingPoint", "sourceName", "preal", "tprecedingcomment"];

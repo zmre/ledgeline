@@ -705,7 +705,7 @@ fn budget_assignments_start_at_the_journals_first_date() {
 // ---------------------------------------------------------------------------
 
 /// The transaction as the editor's client sends it back: every leg the file
-/// writes blank goes back blank (plan 32 D35), its assertion kept.
+/// writes blank goes back blank, its assertion kept.
 fn as_sent(txn: &Transaction) -> Transaction {
     let mut sent = txn.clone();
     for posting in &mut sent.postings {

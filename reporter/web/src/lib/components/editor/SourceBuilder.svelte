@@ -1,4 +1,4 @@
-<!-- The Source tab (plan 57 §7, plan 58 B): the guided builder, two-way
+<!-- The Source tab: the guided builder, two-way
      synced with the raw source. Five steps (What, Measure, When, Group by,
      Commodity; Display is the next tab), each changing the form; the server
      writes the source from it and judges it with the validator `check` uses,

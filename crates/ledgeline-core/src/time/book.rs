@@ -1,8 +1,7 @@
 //! The time book's files: the `[time]` settings, where the roll-up, accounts
-//! file and tracker files are, reading the book, and setting it up (plan 46
-//! T2, T3, T15, F-files, T-config).
+//! file and tracker files are, reading the book, and setting it up.
 //!
-//! The pattern is plan 45's recognition file ([`crate::accrual::book`]):
+//! The pattern is the recognition file's ([`crate::accrual::book`]):
 //!
 //! - **Discovery.** [`TimeConfig`] reads `[time]` from `ledgeline.toml`
 //!   (only when someone wrote it; this module never creates that file), and
@@ -19,7 +18,7 @@
 //! - **Coverage.** [`coverage`] says whether the roll-up's `include`s reach a
 //!   tracker file, and which `include` line would.
 //!
-//! One deviation from F-files, found while verifying it against hledger 1.52:
+//! One deviation from the file layout, found while verifying it against hledger 1.52:
 //! **an `include` glob that matches nothing is an error** ("No files were
 //! matched by: …"), in hledger and in Ledgeline. So setup writes the tracker
 //! format's glob only, and creates the first tracker file (header only) so the
@@ -56,12 +55,12 @@ pub const WORDS_TABLE: &str = "words";
 pub const DEFAULT_FILE: &str = "time.journal";
 /// The accounts file's default name.
 pub const DEFAULT_ACCOUNTS_FILE: &str = "time-accounts.journal";
-/// The tracker's default file pattern in timedot mode (T3).
+/// The tracker's default file pattern in timedot mode.
 pub const DEFAULT_TRACK_FILE: &str = "time/{person}/{yyyy}-{mm}.timedot";
 /// The tracker's default file pattern in timeclock mode.
 pub const DEFAULT_TRACK_FILE_TIMECLOCK: &str = "time/{person}/{yyyy}-{mm}.timeclock";
 
-/// What the tracker writes (T13).
+/// What the tracker writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RecordMode {
     /// Rounded minutes per day, with a running marker.
@@ -81,7 +80,7 @@ pub enum WeekdayStyle {
     None,
 }
 
-/// The words Ledgeline writes into files (`[time.words]`, T15).
+/// The words Ledgeline writes into files (`[time.words]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Words {
     /// Short weekday names, Monday first.
@@ -412,9 +411,9 @@ pub(crate) fn storage(path: &VaultPath, error: &VaultError) -> TimeError {
 }
 
 /// A tracker file pattern: a relative path whose segments may hold
-/// `{person}`, `{yyyy}`, `{mm}` and `{dd}` (T3, T15). With no person, a
+/// `{person}`, `{yyyy}`, `{mm}` and `{dd}`. With no person, a
 /// segment that is just `{person}` is dropped, so
-/// `time/{person}/{yyyy}-{mm}.timedot` becomes `time/2026-11.timedot` (T16).
+/// `time/{person}/{yyyy}-{mm}.timedot` becomes `time/2026-11.timedot`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackPattern {
     segments: Vec<String>,
@@ -480,8 +479,7 @@ impl TrackPattern {
     }
 
     /// The person a file at `relative` (to the journal's folder) belongs to,
-    /// when it matches the whole pattern and the pattern names one (P-person
-    /// step 3).
+    /// when it matches the whole pattern and the pattern names one.
     #[must_use]
     pub fn person_of(&self, relative: &str) -> Option<String> {
         if !self.has_person() {
@@ -813,7 +811,7 @@ pub fn with_include(rollup_text: &str, include_line: &str) -> String {
     }
 }
 
-/// One account setup seeds (T-accounts).
+/// One account setup seeds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeedAccount {
     /// The account.
@@ -868,7 +866,7 @@ pub fn slug(text: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// The person setup suggests (P-person): the first word of the OS account's
+/// The person setup suggests: the first word of the OS account's
 /// full name, else the login name, reduced to a tag-safe short form
 /// (`Patrick Walsh` → `patrick`). `None` is a valid answer.
 #[must_use]
@@ -889,7 +887,7 @@ pub struct SetupPlan {
     pub files: Vec<(VaultPath, String)>,
 }
 
-/// What [`create`] would write for the default layout (F-files), checked:
+/// What [`create`] would write for the default layout, checked:
 /// the roll-up must not exist yet. `person` and `today` name the first
 /// tracker file.
 ///
@@ -942,7 +940,7 @@ pub fn setup_plan(
     Ok(SetupPlan { paths, files })
 }
 
-/// The roll-up's text (F-files), declaring the commodity strict mode needs
+/// The roll-up's text, declaring the commodity strict mode needs
 /// for `format`'s files (fact 10).
 fn rollup_text(
     main_name: &str,

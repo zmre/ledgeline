@@ -1,10 +1,10 @@
-; The MAIN journal of the plan 28 Phase 6 hledger parity suite
+; The MAIN journal of the projections hledger parity suite
 ; (crates/ledgeline-core/tests/projection_files.rs, the `parity_*` tests).
 ;
 ; Every account and commodity is declared, so `hledger check --strict` can run
 ; over this file plus any scenario beside it. `equity:unrealized gains` is
 ; deliberately NOT declared: the growth scenario's writer must declare it in
-; the scenario file (plan 28 Decision 4).
+; the scenario file.
 ;
 ; The latest real transaction is 2026-10-05. With "today" 2026-10-20 the
 ; monthly cutoff is 2026-10-01, so the October transaction below is a real

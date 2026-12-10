@@ -117,7 +117,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
         expect(build(1)).toEqual(build(9));
     });
 
-    it("builds the is query from the P&L's OWN depth, never the shared one (plan 50 D8)", () => {
+    it("builds the is query from the P&L's OWN depth, never the shared one", () => {
         const params = {...defaultReportParams(), tab: "is" as const};
         // Unlimited by default, whatever the period reports' depth holds.
         expect(buildReportQuery({...params, depth: 1})).toEqual(buildReportQuery({...params, depth: 9}));
@@ -150,7 +150,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
     });
 
     it("builds the cash-flow query from ITS OWN range, with no end or count", () => {
-        // Cash flow moved to From/To (plans/24). Its range is its own pair, so the
+        // Cash flow moved to From/To. Its range is its own pair, so the
         // P&L's calendar year cannot leak into it, and End/Periods (net worth's)
         // must not travel either.
         const params = {...defaultReportParams("2026-07-08"), tab: "cf" as const, interval: "total" as const};

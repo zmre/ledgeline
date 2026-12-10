@@ -1,17 +1,17 @@
-<!-- The customer form (invoicer PLAN 4b): MBR's contact fields (name, person
+<!-- The customer form: MBR's contact fields (name, person
      or organization, a person's company, labelled emails, phones and
      addresses), then the invoicing keys the invoicer reads (terms, default
      template, revenue account, the name in the books, contracts, a vendor
      portal). It edits `form` in place; the page decides what to send
      (only the changed fields: `changedFields`).
 
-     Names, never syntax (Phase 4 feedback J6): the company is typed or
+     Names, never syntax: the company is typed or
      picked by name (the server writes the link); contracts are listed by
      name and added from the books folder (`ContractPicker`). Fields wrap
-     to one column on a narrow window (J2: help text wraps instead of
+     to one column on a narrow window (help text wraps instead of
      running under the next field).
 
-     Open POs (PLAN 5b, S5): a row each (reference, amount, expiry, and a
+     Open POs: a row each (reference, amount, expiry, and a
      file with its details, attached as a contract is); Close takes one off
      the list, Add PO adds a blank row. Saved with the form.
 

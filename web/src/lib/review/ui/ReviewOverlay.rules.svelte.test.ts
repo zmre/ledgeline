@@ -1,4 +1,4 @@
-// "Remember as a rule" on a JOURNAL card (plan 32 D27): the overlay asks for
+// "Remember as a rule" on a JOURNAL card: the overlay asks for
 // each card's rules files in the background as the card appears (aborting it if
 // the card leaves first), shows the toggle only when there are some, and puts
 // the file line above Match: the engine's recommendation preselected, or —
@@ -115,7 +115,7 @@ afterEach(() => {
     keymap.reset();
 });
 
-describe("COMPONENT ReviewOverlay — Remember as a rule on a journal card (D27)", () => {
+describe("COMPONENT ReviewOverlay — Remember as a rule on a journal card", () => {
     it("is offered once the card changed, when the engine found rules files for it", async () => {
         const {choiceFor} = serve();
         load.mockImplementation(async (index) => choiceFor(DECIDED(index)));
@@ -221,7 +221,7 @@ describe("COMPONENT ReviewOverlay — Remember as a rule on a journal card (D27)
     });
 });
 
-describe("COMPONENT ReviewOverlay — when the user must choose the rules file (D27)", () => {
+describe("COMPONENT ReviewOverlay — when the user must choose the rules file", () => {
     async function openTie(): Promise<Harness> {
         const harness = serve();
         load.mockImplementation(async (index) => harness.choiceFor(TIE(index)));
@@ -279,7 +279,7 @@ describe("COMPONENT ReviewOverlay — when the user must choose the rules file (
     });
 });
 
-describe("COMPONENT ReviewOverlay — loading a card's rules files (D27)", () => {
+describe("COMPONENT ReviewOverlay — loading a card's rules files", () => {
     it("aborts the load when the card leaves first, and asks again on coming back", async () => {
         const {choiceFor} = serve();
         const pending = deferred<RuleChoice | null>();

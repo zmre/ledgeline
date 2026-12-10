@@ -1,5 +1,5 @@
 <script lang="ts">
-    // "Review before writing" (plan 32 D26, D30): Review Unknowns and Review All
+    // "Review before writing": Review Unknowns and Review All
     // over the transactions an import would write, above its write button.
     //
     // Optional, never a gate: the strip says so, and the write button beside it
@@ -7,7 +7,7 @@
     // disabled at zero, and wear the Journal toolbar's review style
     // (`REVIEW_BUTTON`), so the two places a review starts look alike.
     //
-    // `u` and `r` (D17) are registered for exactly as long as this strip is
+    // `u` and `r` are registered for exactly as long as this strip is
     // mounted — the hosts mount it only once a dry run (or a QuickBooks preview
     // with every account mapped) is on screen — and each key is disabled exactly
     // when its button is.

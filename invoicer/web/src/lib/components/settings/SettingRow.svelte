@@ -1,4 +1,4 @@
-<!-- One setting on the Settings page (SETTINGS-PLAN §4): its label and one
+<!-- One setting on the Settings page: its label and one
      help sentence, the control, and what the value is: "Default" when the
      books don't set it, "Found for you: …" for an account the books found,
      "Use the default" when they set it. "Affects new bookings" (text, not

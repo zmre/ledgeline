@@ -46,9 +46,7 @@ const PRICES_STATUS = {
     editable: true,
     quoteCommodity: "$",
     symbols: [{symbol: "AAPL", yahooTicker: "AAPL"}],
-    defaultTarget: "prices.journal",
-    canCreateFile: false,
-    createFileName: "prices.journal",
+    routes: [{symbol: "AAPL", journalId: "prices.journal", create: false}],
     files: [{journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 3}],
 };
 /** The id the index golden carries, which is the document the editor would have open. */
@@ -135,7 +133,7 @@ function respond(url: string): Response {
     // The preview is decoration and `loadPreview` swallows its failure, so it is
     // deliberately left to 404 — a document that loaded must not be lost with it.
     if (url.includes("/api/rules/")) return json(RULES_DOC);
-    // The journal round: one metadata request (plan 26 B5).
+    // The journal round: one metadata request.
     if (url.endsWith("/api/journal")) return json(journalInfoBody());
     if (url.includes("/accounts")) return json([]);
     return new Response(`no route for ${url}`, {status: 404});
@@ -293,7 +291,7 @@ describe("UNIT refreshAll — a press, against an app that has already loaded", 
         expect(aliasListing.value?.files[0]?.aliases[0]?.pattern).toBe("CHASE CHECKING");
         expect(accountListing.value?.files[0]?.accounts[0]?.name).toBe("assets:bank:checking");
         expect(importStore.capabilities?.hledger.available).toBe(true);
-        expect(pricesStore.status.value?.defaultTarget).toBe("prices.journal");
+        expect(pricesStore.status.value?.routes[0]?.journalId).toBe("prices.journal");
     });
 
     it("does not re-read a document the editor has unsaved edits in", async () => {

@@ -1,4 +1,4 @@
-//! [`NativeEngine`]: Reporter's own report commands (plan 57 §3.1), computed
+//! [`NativeEngine`]: Reporter's own report commands, computed
 //! by core from the pre-flight's parse. No hledger, no process, no clock of
 //! its own: iOS-safe, and the desktop's [`crate::HledgerEngine`] hands these
 //! commands to it.

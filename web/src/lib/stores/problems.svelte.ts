@@ -1,8 +1,8 @@
-// Problems store (WP-08): the engine's problem list, plus the UI plumbing the
+// Problems store: the engine's problem list, plus the UI plumbing the
 // badge/drawer/table share (drawer visibility and "scroll to this txn" focus
 // requests).
 //
-// The checks run in the ENGINE (plan 26 B4): `/api/diagnostics?today=` answers
+// The checks run in the ENGINE: `/api/diagnostics?today=` answers
 // the engine diagnostics and the five local rules together, as of the
 // browser's local date. This used to be a `$derived` over the whole downloaded
 // journal (30–46 ms and 21k findings at 150k transactions).

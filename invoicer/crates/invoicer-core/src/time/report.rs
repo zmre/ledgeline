@@ -1,10 +1,10 @@
-//! Where the time went (plan 46 T-dash), what is unbilled (B-unbilled) and
-//! what is unpaid (B-ap).
+//! Where the time went, what is unbilled and
+//! what is unpaid.
 //!
 //! [`summary`] is deliberately general — any one or two groupings, account
 //! depth, top N with the rest as *other*, and a period series per row — so
-//! the dashboard (Phase 4) can ask for what it shows without new routes.
-//! Everything is exact; nothing is rounded here (B-round).
+//! the dashboard can ask for what it shows without new routes.
+//! Everything is exact; nothing is rounded here.
 
 use super::link::{CustomerTime, customer_named, customer_time, timekeeper_for};
 use super::{Qty, entry_id};
@@ -153,7 +153,7 @@ fn key_part(book: &TimeBook, entry: &TimeEntry, group: Group, depth: Option<usiz
     }
 }
 
-/// Time per group (T-dash), as `query` asks.
+/// Time per group, as `query` asks.
 #[must_use]
 pub fn summary(book: &TimeBook, query: &SummaryQuery<'_>) -> Summary {
     struct Acc {
@@ -244,7 +244,7 @@ pub fn summary(book: &TimeBook, query: &SummaryQuery<'_>) -> Summary {
     }
 }
 
-/// One period to bill (B-unbilled).
+/// One period to bill.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PeriodView {
     /// First date.
@@ -319,7 +319,7 @@ pub struct Orphan {
     pub quantity: Qty,
 }
 
-/// B-unbilled, as of `today`.
+/// Unbilled time, as of `today`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unbilled {
     /// The day it was computed for.
@@ -369,7 +369,7 @@ fn estimate(
     money.round(total).ok()
 }
 
-/// What is unbilled, per customer, with the periods to bill (B-unbilled).
+/// What is unbilled, per customer, with the periods to bill.
 #[must_use]
 pub fn unbilled(
     book: &TimeBook,
@@ -443,7 +443,7 @@ pub fn unbilled(
     }
 }
 
-/// One person's time with no `bill` tag (B-ap).
+/// One person's time with no `bill` tag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PersonUnpaid {
     /// The person (`""`: unattributed, which can't be paid until assigned).
@@ -465,7 +465,7 @@ pub struct PersonUnpaid {
     pub periods: Vec<PeriodView>,
 }
 
-/// Time to pay, per person (B-ap). Only people with a timekeeper note are
+/// Time to pay, per person. Only people with a timekeeper note are
 /// listed unless `everyone`: the owner's own time is not a payable.
 #[must_use]
 pub fn unpaid(

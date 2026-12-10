@@ -1,6 +1,6 @@
-// Wire builders and a fake engine for the accrual recognition UI's tests
-// (plan 45 Phase 3). Synthetic names only (Customer X, Northwind, Fabrikam);
-// the shapes are exactly Phase 2's routes, so a component test drives the
+// Wire builders and a fake engine for the accrual recognition UI's tests.
+// Synthetic names only (Customer X, Northwind, Fabrikam);
+// the shapes are exactly the engine's routes, so a component test drives the
 // REAL `accrual` store through stubbed `fetch`, as the match tests do.
 
 import {vi} from "vitest";

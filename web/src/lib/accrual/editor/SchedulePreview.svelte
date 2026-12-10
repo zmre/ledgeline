@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A new schedule's live preview (D-editor): the period table — dates and
+    // A new schedule's live preview: the period table — dates and
     // amounts, the opening stub and closing true-up labelled — its first and
     // last dates, and the rule text exactly as it will be written. The engine
     // built all of it (`POST /api/recognition/preview`); this only lays it out.

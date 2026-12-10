@@ -390,7 +390,7 @@ const DELIMITER_NAMES: Record<string, string> = {",": "comma", ";": "semicolon",
  *
  * These are judgement calls the conversion made — a sheet it picked, an encoding
  * it guessed, rows it threw away — and every one of them can be the reason an
- * import looks wrong later. The plan's own examples ("sheet 2 of 3 used", "4
+ * import looks wrong later. The examples ("sheet 2 of 3 used", "4
  * preamble rows skipped", "encoding guessed: windows-1252") are the register.
  */
 export function noteText(note: ConvertNote): string {

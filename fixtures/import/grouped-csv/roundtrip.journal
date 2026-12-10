@@ -1,4 +1,4 @@
-; Synthetic book for the posting-row CSV round trip (plan 39 Phase 4).
+; Synthetic book for the posting-row CSV round trip.
 ; `hledger print -O csv` of this file is hledger-print.csv, and
 ; `hledger bal --flat --no-total -O csv` is hledger-print.bal.csv.
 

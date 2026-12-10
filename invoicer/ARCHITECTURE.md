@@ -14,8 +14,7 @@ everything the GUI does, for scripts. Third parties can read and write the
 same files without asking us.
 
 This document describes what the app is and how it fits together.
-[PLAN.md](PLAN.md) breaks it into phases, and [MBR-CHANGES.md](MBR-CHANGES.md)
-lists what MBR has to grow.
+[MBR-CHANGES.md](MBR-CHANGES.md) lists what MBR has to grow.
 
 ## 1. Principles
 
@@ -35,12 +34,12 @@ lists what MBR has to grow.
 4. **Hand edits are first-class.** Every file may be edited by hand or by a
    script between runs. The app re-derives, validates, and offers to
    reconcile. It never silently overwrites.
-5. **One engine.** All booking goes through `ledgeline-core`: plan 45's
+5. **One engine.** All booking goes through `ledgeline-core`: its
    `accrual::ops`, the editor's `ExternalChange` guard, and the journal's
    amount styles. The invoicer writes no journal text of its own.
 6. **UI-agnostic core.** All logic lives in `invoicer-core`: parsing,
    arithmetic, numbering, booking, reconciliation. The GUI, CLI, and a future
-   iOS app are thin layers. That is the plan 26 rule, applied again.
+   iOS app are thin layers. That is Ledgeline's own rule, applied again.
 7. **Lock-step with Ledgeline.** Same repo, same version, same release,
    same GUI stack, same themes, same prefs.
 8. **Fast, and never wrong.** Everything is local, so every interaction
@@ -82,7 +81,7 @@ the existing Cargo workspace.
 
 ```text
 invoicer/
-  ARCHITECTURE.md  PLAN.md  MBR-CHANGES.md
+  ARCHITECTURE.md  MBR-CHANGES.md
   crates/
     invoicer-core/        lib: everything but UI and platform
     ledgeline-invoicer/   bin + lib: CLI, axum API, SPA embed, desktop shell, PDF
@@ -106,12 +105,12 @@ derivation.
 
 | Crate                | Kind        | Depends on                                            | Holds                                                                                                                                     |
 |----------------------|-------------|-------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| `invoicer-core`      | lib         | `ledgeline-core`; `mbr-core` (crates.io, Phase 3)     | The document model, table engine, customers, catalog, snippets, templates, numbering, booking bridge, reconciliation, receivables view.    |
+| `invoicer-core`      | lib         | `ledgeline-core`; `mbr-core` (crates.io)              | The document model, table engine, customers, catalog, snippets, templates, numbering, booking bridge, reconciliation, receivables view.    |
 | `ledgeline-invoicer` | bin + lib   | `invoicer-core`, `ledgeline-shell`, `mbr-server`, mbr (PDF) | The CLI, the axum `/api` routes, the SPA embed, the MBR router mount, the desktop window, and PDF export.                           |
 | `ledgeline-shell`    | lib         | axum, wry/tao/muda/rfd (behind `gui`)                 | Token and Host guard, rust-embed SPA serving with init script, the GUI boot sequence, `AppDirs`, recents, and UI-prefs merge, all extracted from `ledgeline-server`. |
 | `invoicer-ffi`       | staticlib   | `ledgeline-invoicer` (no gui), uniffi 0.31            | Later. Mirrors `ledgeline-ffi`: `handle(method, url, headers, body)` behind a `ledgeline-invoicer://` URL scheme.                          |
 
-`invoicer-core` follows the plan 26 rules:
+`invoicer-core` follows Ledgeline's core rules:
 
 - no globals;
 - `today` is always a parameter;
@@ -233,7 +232,7 @@ frontmatter.
 | `template`                       | yes      | MBR's per-file template path (`/`-rooted, `.html`). MBR itself renders the styled invoice.                                    |
 | `customer`                       | yes      | Wikilink to the customer note. This is the stable link. The `invoicee_*` fields are a snapshot of what was sent.              |
 | `invoicee_name`, `_email`, `_phone`, `_address` | yes  | A snapshot copied from the customer at creation. Edits to the customer later don't change sent invoices. Use `\|` (literal) for addresses, never `>`, which folds lines. `_phone` is optional (copied when the customer has `phones:`). |
-| `invoicer`, `invoicer_*`         | yes      | Your own company (`[invoicer] company`): `_name`, `_email`, `_phone`, `_address`, and `invoicer_logo` (optional), its note's `logo:`, `/`-rooted (PLAN D16). **Derived in a draft, a snapshot once sent** (PLAN I21, D18): a draft shows, previews and exports with the company note's current details whatever its file says, and Send writes them in. A hand-written value in a draft is overwritten at Send. A sent invoice keeps what was sent; Update from company (`update-company`) rewrites it on request. |
+| `invoicer`, `invoicer_*`         | yes      | Your own company (`[invoicer] company`): `_name`, `_email`, `_phone`, `_address`, and `invoicer_logo` (optional), its note's `logo:`, `/`-rooted. **Derived in a draft, a snapshot once sent**: a draft shows, previews and exports with the company note's current details whatever its file says, and Send writes them in. A hand-written value in a draft is overwritten at Send. A sent invoice keeps what was sent; Update from company (`update-company`) rewrites it on request. |
 | `terms`                          | no       | Net days (integer). The customer's default is copied in.                                                                      |
 | `due_date`                       | no       | Written for grep and templates: `date + terms` unless set by hand. Overdue is always derived from it, never stored.          |
 | `reference`                      | no       | Free text the customer quotes back: `PO #PY75334`. (This was `po_num` in the first sketch.)                                   |
@@ -336,7 +335,7 @@ edit, without changing anything. The app recalculates a draft after an
 outside edit settles (`[invoicer] recalc-on-save = "drafts"`, the default,
 or `"never"`), only if the file is still what it read; a sent invoice it
 never rewrites on its own: the invoice page shows the mismatch, and its
-Recalculate re-books a sent invoice after a confirmation (PLAN F10).
+Recalculate re-books a sent invoice after a confirmation.
 
 **The books column.** Its header is italic and it is the last column. The
 cell grammar is:
@@ -346,7 +345,7 @@ cell grammar is:
 <deferred-account> → <recognize-into>, <N> months [from <YYYY-MM-DD>] [calendar]
 ```
 
-`->` is accepted for `→`. A deferred cell maps one-to-one onto plan 45's
+`->` is accepted for `→`. A deferred cell maps one-to-one onto Ledgeline's
 `Deferral { target_account, term: Months(N), service_start, proration }`. A
 blank cell falls back through these defaults, in order:
 
@@ -508,8 +507,8 @@ Fred Smith is the champion.
   `postcode`, `country`), which is written as lines.
 - **Identity in the books.** The books identify a customer by
   `ledger_customer`, falling back to the title. That value is the
-  `customer:` tag, plan 37's attribution, so Ledgeline's SaaS metrics and
-  plan 45's settlement ranking already use it. Renaming a note doesn't rename
+  `customer:` tag, Ledgeline's attribution, so its SaaS metrics and
+  settlement ranking already use it. Renaming a note doesn't rename
   history unless the user asks; `ledgeline-invoicer customers rename` is
   later.
 - **Contracts.** Each entry is a wikilink to a note, a path to a file in
@@ -592,7 +591,7 @@ is the point, since a third party can render our invoices with plain `mbr`.
   for example `{# invoicer: name="MyCo default" kinds="invoice,estimate" #}`.
   Tera comments aren't HTML comments, and this is an HTML file anyway. With
   no such comment, the name is the file stem and the kind is `invoice`.
-- **The base** (PLAN Q1, option B). The invoicer ships one base,
+- **The base**. The invoicer ships one base,
   `_invoice_base.v1.html`, which holds the page around the sheet: MBR's
   chrome where it works (below), Pico's pinned variables, the print reset,
   the books-column CSS and MBR's export-ready script (MBR-CHANGES M5). A
@@ -608,7 +607,7 @@ is the point, since a third party can render our invoices with plain `mbr`.
   into `invoices/tpl/` the first time an invoice uses it, with the base
   beside it (create-new), and from then on it is the user's file. Each
   starter adds its own print CSS (`@page` size and margins) and look. The
-  "with logo" two are laid out around a large logo (PLAN D17).
+  "with logo" two are laid out around a large logo.
 - **Preview vs. real output.** The invoicer's preview (`/api/preview` and
   its page, so the picker and both editors) renders the note with
   `invoicer_preview: true` added to its frontmatter, never saved. A
@@ -626,10 +625,10 @@ is the point, since a third party can render our invoices with plain `mbr`.
   opened in MBR keeps its sidebar, search and navigation, and the sheet sits
   in `<main>`. The sheet alone shows: in a standalone render (`/api/preview`,
   QuickLook: `server_mode` is false); where scripts are off (the app's
-  frame, B2), by a `<noscript>` rule hiding every child of `<body>` but
+  frame), by a `<noscript>` rule hiding every child of `<body>` but
   `<main>`; and on paper, by MBR's own print rule doing the same. The
   sheet pins Pico's variables so MBR's stylesheet doesn't restyle it.
-- **Template editor** (PLAN 4d, D1–D12). This is the "customize templates"
+- **Template editor**. This is the "customize templates"
   path. The `{# invoicer: … #}` line is the editor's Name and Kinds fields;
   the rest of the file (the body) is the code. A new template is a child
   of the base (that line, then `extends` on line 2) or a copy of a starter
@@ -687,7 +686,7 @@ when a snippet does. A customer note can name default snippets, for example
 ### 3.8 Settings
 
 There are no new config files. This follows the rules in
-[Settings files are TOML] and plan 43's precedent for `[sync]`.
+[Settings files are TOML] and the precedent of Ledgeline's `[sync]`.
 
 | Setting                                                                                                                                   | Where                              | Written by                                                                                     |
 |-------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------|------------------------------------------------------------------------------------------------|
@@ -695,13 +694,13 @@ There are no new config files. This follows the rules in
 | `filename`, `number-start`                                                                                                                | `ledgeline.toml [invoicer]`        | Hand, or Save                                                                                  |
 | `default-terms` (net days, 0–3650), `default-template` (a `template:` value): a new invoice's, when neither it nor its customer names one | `ledgeline.toml [invoicer]`        | Hand, or Save                                                                                  |
 | `receivable-account`, `revenue-account`, `deposit-account`, `discount-account`                                                            | `ledgeline.toml [invoicer]`        | Hand, or Save (after a confirmation naming the effect)                                         |
-| `cash-deposits`, `payment-allocation` (accounting policy; PLAN "Configurable accounting flows")                                           | `ledgeline.toml [invoicer]`        | Hand, or Save (confirmed; `cash-deposits` refused while a deposit waits for its final invoice) |
-| `recalc-on-save` (`drafts` or `never`; PLAN F10)                                                                                          | `ledgeline.toml [invoicer]`        | Hand, or Save                                                                                  |
-| `aging-buckets` (`[30, 60, 90]`), `dso-days` (`90`), `paid-window-days` (`30`): the dashboard (PLAN R4, R6, R14)                          | `ledgeline.toml [invoicer]`        | Hand, or Save                                                                                  |
+| `cash-deposits`, `payment-allocation` (accounting policy)                                           | `ledgeline.toml [invoicer]`        | Hand, or Save (confirmed; `cash-deposits` refused while a deposit waits for its final invoice) |
+| `recalc-on-save` (`drafts` or `never`)                                                                                          | `ledgeline.toml [invoicer]`        | Hand, or Save                                                                                  |
+| `aging-buckets` (`[30, 60, 90]`), `dso-days` (`90`), `paid-window-days` (`30`): the dashboard                          | `ledgeline.toml [invoicer]`        | Hand, or Save                                                                                  |
 | Recognized words (below)                                                                                                                  | `ledgeline.toml [invoicer.words]`  | Hand, or Save                                                                                  |
-| `basis`, `closed-through`, `recognition-file`                                                                                             | `ledgeline.toml [books]` (plan 45) | Shared with Ledgeline (read-only on the page)                                                  |
+| `basis`, `closed-through`, `recognition-file`                                                                                             | `ledgeline.toml [books]` | Shared with Ledgeline (read-only on the page)                                                  |
 | theme, uiScale                                                                                                                            | `ui-prefs.toml` + `[ui]` pin       | Shared with Ledgeline; instant                                                                 |
-| `settlementLookbackDays`, `settlementToleranceBps`, `settlementLeadDays`: the payment matcher (RC-10)                                     | `ui-prefs.toml` + `[ui]` pin       | Shared with Ledgeline; `apply-payment` flags override                                          |
+| `settlementLookbackDays`, `settlementToleranceBps`, `settlementLeadDays`: the payment matcher                                     | `ui-prefs.toml` + `[ui]` pin       | Shared with Ledgeline; `apply-payment` flags override                                          |
 | invoicer-only UI prefs                                                                                                                    | `ui-prefs.toml [invoicer]`         | Reserved, empty                                                                                |
 
 The Settings page (`/api/settings`, `app/settings.rs`) writes only on an
@@ -712,7 +711,7 @@ default" removes a key with the comment lines above it. A missing file is
 created only after the user agrees, and an unusable file or an invalid
 `[invoicer]` is never written. Its revision hashes `[invoicer]` alone.
 
-Unset accounts are inferred the same way plan 45's gate does it: by declared
+Unset accounts are inferred the same way Ledgeline's accrual gate does it: by declared
 type or `kpi:` first, and by name only as a fallback. `deposit-account`
 defaults to `liabilities:deferred-revenue`, or to the account carrying
 `kpi: deferred-revenue` when there is one. `pdf-dir` defaults to
@@ -759,12 +758,12 @@ italic header.
 |-------------------------------|-----------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
 | Draft created or edited       | Nothing.                                                                                                        | Nothing.                                                                |
 | Marked **sent** (or "Export final PDF" → yes) | One transaction dated `date`: AR debit for the total; each row's credit to its books account; deferred rows also get their recognition schedule in `recognition.journal`. | Nothing in the books. The invoice is tracked from its markdown (`status: sent`, `paid: no`). |
-| Payment arrives               | Ledgeline imports or syncs it. Plan 45 settlement matching links it to the invoice (`match:`). The invoicer's reconciler mirrors `paid:`. | **Apply payment:** pick the deposit Ledgeline imported or synced, and its income side is re-split into the invoice's row accounts, tagged `invoice:`. The invoicer never creates a payment transaction, which would duplicate the bank import. |
+| Payment arrives               | Ledgeline imports or syncs it. Ledgeline's settlement matching links it to the invoice (`match:`). The invoicer's reconciler mirrors `paid:`. | **Apply payment:** pick the deposit Ledgeline imported or synced, and its income side is re-split into the invoice's row accounts, tagged `invoice:`. The invoicer never creates a payment transaction, which would duplicate the bank import. |
 | Edited after sent             | Re-book: the transaction is replaced and the schedules restated through `ops::save` (§4.5).                     | The markdown changes only (before payment).                              |
 | **Void**                      | A reversing transaction dated the void date, tagged `invoice:` and `void:`, linked to the original AR posting with `match:` so the AR nets to zero. | `status: void`.                                                         |
-| Recognition periods           | Plan 45's due entries, posted by Ledgeline (or `ledgeline-invoicer recognize`), never after today.              | n/a                                                                     |
+| Recognition periods           | Ledgeline's due entries, posted by Ledgeline (or `ledgeline-invoicer recognize`), never after today.              | n/a                                                                     |
 
-Details settled in Phase 2b (2026-11-21):
+Details settled on 2026-11-21:
 
 - Sending an invoice dated on or before `closed-through` is refused.
 - Send writes `status: sent`, `sent_date` (when absent), `sent_via` (when
@@ -799,7 +798,7 @@ For the invoice in §3.2, in accrual books:
   stays readable while each line still carries `customer:`.
 - **Tags.**
   - `invoice:` is the link to the invoice. It is the strongest match signal in
-    plan 45's D-settle, and it goes on the payment too when we write the
+    Ledgeline's settlement matching, and it goes on the payment too when we write the
     payment.
   - `document:` is the relative path to the markdown, so the books point at
     the file (and later at estimates or replaced drafts).
@@ -816,7 +815,7 @@ For the invoice in §3.2, in accrual books:
   Invoice <number>`. `customer:` is the customer note's `ledger_customer`
   (else its title); a person at a `company:` with no `ledger_customer` of
   their own books to the company's note (decided 2026-11-21).
-- **Plan 45 vocabulary.** Deferred rows add `recognition:`, `service-start:`,
+- **Accrual vocabulary.** Deferred rows add `recognition:`, `service-start:`,
   `term-months:`, `proration:` and `contract:` on their posting, plus the rule
   group in `recognition.journal`. They are built by
   `accrual::invoice::build_document` and written by
@@ -839,7 +838,7 @@ A final invoice its deposit fully covers has no receivable posting (§4.4),
 so Ledgeline never finds it; the invoicer finds it by `invoice:` plus
 `document:` on a transaction with no settlement leg.
 
-`check` reports these problems (`reconcile::audit`, Phase 2c), each with a
+`check` reports these problems (`reconcile::audit`), each with a
 fix-it, a command where one fixes it (`FixEdit::Command`):
 
 | Finding                                                                  | Severity | Fix                                                    |
@@ -920,8 +919,7 @@ Editing a sent invoice is allowed (decided 2026-11-19). On save, the invoicer
 rebuilds the `DocumentSpec` and does the following:
 
 1. **Unpaid, all dates after `closed-through`:** replace the transaction
-   (`SourceChange::Replace` with its fingerprint) and restate its schedules
-   (plan 45 D4).
+   (`SourceChange::Replace` with its fingerprint) and restate its schedules.
 2. **Paid or partially paid:** warn ("the payment link will be re-checked").
    Replace the transaction while keeping the `match:` tag on the AR posting.
    If the AR amount changed, settlement drops to "check", and the reconciler
@@ -943,7 +941,7 @@ markdown:
 - **Open invoices:** AR debits tagged `invoice:` whose settlement is
   incomplete.
 - **Partial payments:** an invoice settled by several payments (N:1). This
-  is a `ledgeline-core` extension of plan 45's 1:1 settlement (§8).
+  is a `ledgeline-core` extension of its 1:1 settlement (§8).
 - **Aging buckets:** Current, 1–30, 31–60, 61–90, 91+, by `due:` (or `date`
   plus terms).
 - **Days sales outstanding (DSO), oldest overdue, average days to pay:**
@@ -952,7 +950,7 @@ markdown:
   such.
 
 This lives in `ledgeline-core` as a new `receivables` module, so Ledgeline
-can show the same aging (plan 45 lists aging as "later") and the invoicer is
+can show the same aging and the invoicer is
 one more reader.
 
 ## 5. Core behaviours
@@ -969,8 +967,8 @@ increments. There is no counter file.
 "In the books" means every `invoice:` tag on a transaction or a posting
 (`numbering::booked_numbers`), so a number used by a void reversal or a
 cash Apply payment still counts. One exception: a vendor's bill carries the
-same tag in its own namespace (plan 45), so a transaction whose settlement
-posting is payable-side is left out. In the accrual fixture, plan 45's
+same tag in its own namespace, so a transaction whose settlement
+posting is payable-side is left out. In the accrual fixture, the books'
 invoices 2001–2004 have no files and the bill `PA-9` is skipped, so the next
 number is 2005.
 
@@ -1037,7 +1035,7 @@ For each sent invoice it:
 Ledgeline never writes markdown, so when a payment is matched in Ledgeline,
 the invoicer picks up the change through its watcher, or on the next run.
 
-**As built (Phase 2c).** `invoicer_core::reconcile`:
+**As built.** `invoicer_core::reconcile`:
 
 - **`BookStates`** reads the journal once: per invoice number, its
   bookings (a receivable document, or a zero-total booking or cash `$0`
@@ -1127,7 +1125,7 @@ produced by a deterministic generator that extends Ledgeline's
   files. A change to a customer touches only that customer. A journal change
   reloads through ledgeline-core, then re-runs the reconciler only for the
   invoices whose `invoice:` tags or settlement links changed. Ledgeline's
-  reload cost on large journals is measured in Phase 1; if it misses the
+  reload cost on large journals is measured first; if it misses the
   budget, making it incremental is a Ledgeline change (§8), which helps both
   apps.
 - **Frontmatter first, bodies lazily.** The open-time scan reads frontmatter
@@ -1155,7 +1153,7 @@ produced by a deterministic generator that extends Ledgeline's
   which fails on any bench more than 20% slower or not run;
   `just invoicer-bench-baseline` re-records it.
 
-**Measured (Phase 1b, 2026-11-20).** On the corpus (6,104 notes; a journal of
+**Measured (2026-11-20).** On the corpus (6,104 notes; a journal of
 59,250 transactions, 9.2 MB), Apple M5 Max, `cargo bench` medians:
 
 | Bench                              | Median   | Feeds the budget                                |
@@ -1173,7 +1171,7 @@ Every budget holds, but the journal reload alone uses most of the 100 ms
 for a journal change, which leaves the reconciler under 10–25 ms. That is
 L10 in §8.
 
-**Measured (Phase 2b, 2026-11-21).** Same corpus and machine:
+**Measured (2026-11-21).** Same corpus and machine:
 
 | Bench                                   | Median | Feeds the budget                          |
 |-----------------------------------------|--------|-------------------------------------------|
@@ -1187,7 +1185,7 @@ in-place re-parse in `ledgeline-core`. Both benches are gated in
 `baseline.json` (preview 91.6 ms, send 289.1 ms, recorded 2026-11-21 with
 other work running on the machine; only those two entries were added).
 
-**Measured (Phase 2c, 2026-11-22).** Same machine; the corpus is v2 (its
+**Measured (2026-11-22).** Same machine; the corpus is v2 (its
 bookings carry `item:`, as the bridge writes them, so every invoice is in
 step):
 
@@ -1216,7 +1214,7 @@ those two entries were added, recorded with other work on the machine).
 - the index can always be rebuilt, and a debug check (`check --full`) rebuilds
   it from scratch and diffs it against the live one;
 - booking results are cross-checked against real `hledger` output in the
-  fixtures (PLAN Phase 2);
+  fixtures;
 - proptests cover the table engine's round trip and arithmetic;
 - every write carries a content hash or books generation, so a stale view
   can never overwrite newer data.
@@ -1259,7 +1257,7 @@ A live preview of unsaved edits renders from a string (MBR-CHANGES M3). The
 theme reaches MBR's chrome through MBR-CHANGES M8. The SPA frames a preview
 by URL (`/.ledgeline-invoicer/preview`, behind MBR's gate and CSP), never
 as `srcdoc`: a srcdoc document inherits the SPA's CSP, whose
-`frame-ancestors 'none'` WebKit applies to it (PLAN, Phase 3 feedback).
+`frame-ancestors 'none'` WebKit applies to it.
 
 **The CSP on MBR's pages** (`app/mbr.rs`, security review SEC-1/3/6, MBR
 0.7.5's M17 hooks). Everything MBR serves or renders, and the preview,
@@ -1270,10 +1268,10 @@ files, the preview) is also in a CSP sandbox without scripts, so a
 included; MBR's own `/.mbr/` UI isn't sandboxed. The one exception is the
 page a PDF export prints, which needs MBR's export-ready script: its export
 link redirects with a one-time pass that lifts the sandbox for that one
-response, and MBR's export webview navigates only within this origin (M16),
+response, and MBR's export webview navigates only within this origin,
 so a script there can read but not send. Raw HTML in notes is sanitized
 (MBR's `raw_html`, never below `sanitize`), and MBR's Tera engines have
-`get_env` disabled (M14).
+`get_env` disabled.
 
 ### 6.2 HTTP API (sketch)
 
@@ -1287,7 +1285,7 @@ so a script there can read but not send. Raw HTML in notes is sanitized
 | `POST /api/preview`                           | Render an unsaved document to HTML.                                           |
 | `GET/PUT/POST /api/customers…`                | Customers (MBR contact schema + invoicing keys).                              |
 | `GET /api/catalog`, `/api/snippets`, `/api/templates` | The library.                                                          |
-| `GET/PUT/DELETE /api/templates/{path}`, `POST /api/templates`, `…/customize`, `…/preview` | The template editor (PLAN 4d): read, save over the hash, delete unless used, create, copy a starter in, render unsaved text. |
+| `GET/PUT/DELETE /api/templates/{path}`, `POST /api/templates`, `…/customize`, `…/preview` | The template editor: read, save over the hash, delete unless used, create, copy a starter in, render unsaved text. |
 | `GET /api/receivables`                        | Dashboard: outstanding bar, aging, overdue, DSO.                              |
 | `GET /api/fields/{key}/values`                | Autocomplete for custom frontmatter fields.                                   |
 | `GET /api/books`                              | Basis, accounts, gate, recognition file, closed-through.                       |
@@ -1309,8 +1307,8 @@ scale, container-query breakpoints) and the same native-mode contract.
     red, open in yellow. It has a grey scale on top, drawn to $10k even when
     empty, and the big outstanding total to its right.
   - Below it: aging buckets, the oldest overdue invoices, DSO, average days
-    to pay, drafts waiting to be sent, and recognition due (from plan 45,
-    linking to Ledgeline).
+    to pay, drafts waiting to be sent, and recognition due (from Ledgeline's
+    schedules, linking to Ledgeline).
   - Charts use LayerChart and the dataviz palette rules, the same as
     Ledgeline.
 - **Invoice list.** Filterable by status, customer and paid state, with
@@ -1331,14 +1329,14 @@ scale, container-query breakpoints) and the same native-mode contract.
   - **Books panel:** what will be booked, or what was booked. Postings,
     schedules, settlement and payments, re-using Ledgeline's transaction-card
     rendering.
-- **Customer view.** Read-only first (PLAN J1): the contact, invoicing
+- **Customer view.** Read-only first: the contact, invoicing
   fields, open POs, contracts by name, open and all invoices with paid
   state, AR balance, the last payment, and the notes linking it (each
-  opening in the app: PLAN J9). **Edit** swaps in the form.
-- **Templates** (PLAN 4d). A list (name, kinds, the base and its version,
+  opening in the app). **Edit** swaps in the form.
+- **Templates**. A list (name, kinds, the base and its version,
   the blocks changed, who uses it; starters marked), and an editor: Name
   and Kinds, the blocks overridden with "Override block", the code
-  (CodeMirror 6, HTML with a Tera overlay, loaded lazily: D2), and a live preview against a chosen invoice, the latest by default.
+  (CodeMirror 6, HTML with a Tera overlay, loaded lazily), and a live preview against a chosen invoice, the latest by default.
   Save and Discard top right, the Save / Discard / Cancel prompt on
   leaving, Cmd/Ctrl+S.
 
@@ -1366,16 +1364,16 @@ ledgeline-invoicer next-number
 ledgeline-invoicer config                            # effective settings, including [invoicer.words]
 ledgeline-invoicer customers list|show|new|import-csv FILE
 ledgeline-invoicer recur [--through DATE]            # later
-ledgeline-invoicer recognize [--through DATE]        # plan 45 post_due, never after today
+ledgeline-invoicer recognize [--through DATE]        # Ledgeline's post_due, never after today
 ```
 
 The CLI and the API share one library function per operation, as
 `run_cli_import` does in Ledgeline.
 
-**As built (Phase 1c, 2026-11-21).** The document commands are in:
+**As built (2026-11-21).** The document commands are in:
 `new`, `list`, `show`, `set`, `recalc`, `check`, `next-number`, `config`
-and `customers list|show`. The rest arrive with Phase 2 (books) and 3 (PDF,
-GUI). `main.rs` only parses, opens and prints; each command is one
+and `customers list|show`. The books, PDF and GUI
+commands came after. `main.rs` only parses, opens and prints; each command is one
 `invoicer_core` function:
 
 | Module                   | Holds                                                                                         |
@@ -1424,12 +1422,11 @@ shape.
 
 Rules the commands follow:
 
-- **Open and overdue read the books** (Phase 2c; until then, the `paid:`
-  mirror): open means sent and not paid in full by the books, or by the
+- **Open and overdue read the books**: open means sent and not paid in full by the books, or by the
   mirror when the books can't say. Overdue means open with `due_date`
   before today.
-- **`check`** covers the documents, the customers, the catalog and (Phase
-  2c) the books (§4.3). `list` and `customers` count the document checks
+- **`check`** covers the documents, the customers, the catalog and the
+  books (§4.3). `list` and `customers` count the document checks
   only; `show N` adds N's books checks. `check --full` is left out, because
   a CLI run builds its index fresh, so there is nothing to diff.
 - **`new --row 'DESC|QTY|RATE|ACCOUNT'`.** Trailing fields may be left off,
@@ -1445,16 +1442,16 @@ Rules the commands follow:
   `invoice_num=0042` stays text. `key:=JSON` writes any value.
 - **`set` refuses** three edits that would make a document disagree with
   its books. `status` is a lifecycle step, left to send and void. `paid` is
-  the reconciler's mirror (I7). `invoice_num` is how the books find a sent
+  the reconciler's mirror. `invoice_num` is how the books find a sent
   document (§4.3), so it can change only on a draft. A new number must be
   unused. A document whose bill table already fails verification can still
   have its frontmatter set, because `set` makes nothing worse.
 - **`recalc`** with no arguments rewrites drafts only. Sent and void
   documents with wrong amounts are reported as skipped, and are rewritten
-  only when named, since their books need re-booking after (Phase 2).
+  only when named, since their books need re-booking after.
   Rewriting re-aligns the whole table.
 
-**As built (Phase 2c, 2026-11-22).** The books commands are in: `send`,
+**As built (2026-11-22).** The books commands are in: `send`,
 `void`, `rebook`, `apply-payment`, `reconcile`, `receivables` and
 `recognize`; `check` gains the books checks (§4.3). Each is one
 `invoicer_core` call (`books`, `reconcile`, `receivables`).
@@ -1488,13 +1485,13 @@ Amounts in these shapes are plain decimals (`"8350.00"`) beside their
   and a `rebook` that changed the books refresh that invoice's `paid:` and
   report it as `mirror`.
 - **Undo records** for Apply payment are kept in
-  `.ledgeline-invoicer/undo/` in the books folder (PLAN 2c).
+  `.ledgeline-invoicer/undo/` in the books folder.
 - **`receivables`** reads the books in accrual books (every receivable still
   owed, numbered or not, with Ledgeline's aging, DSO and days to pay) and
   the files in cash books (sent invoices less what is applied, labelled
   `markdown`). `--aging` adds the buckets to the text; `--json` always has
   them.
-- **`recognize`** posts plan 45's due entries through `--through` (default
+- **`recognize`** posts Ledgeline's due recognition entries through `--through` (default
   today) and refuses a later date; entries due in a closed period are
   listed, and posted as one adjustment per schedule with
   `--include-closed`.
@@ -1533,7 +1530,7 @@ runs `list --json` in 0.24 s against a 300 ms budget, and `check` in
 | Estimates                | `type: estimate`, `status: estimate-open\|estimate-closed`, `expires:`. Never booked. **Convert to invoice** copies it and sets `estimate: "[[…]]"` on the invoice. Scripts can report open estimate totals with grep or MBR's index. |
 | Credit notes             | `type: credit-note`, `credit_for: 105`. Books the reverse lines and links to the invoice's AR with `match:`.                                                        |
 | Recurring invoices       | A `type: recurring-invoice` note: a period expression in Ledgeline's periodic grammar (`every month from 2027-01-01`), a body that serves as the template, and `next_date`. `ledgeline-invoicer recur --through today` writes drafts (or sends), and optionally PDFs. |
-| Time tracking            | Built by [plan 46](../plans/46-time-tracking.md), which superseded this sketch: timedot and timeclock files in a roll-up beside the books, account tags (`customer`, `billable`, `item`) linking time to customers and the catalog, `invoice:`/`bill:`/`nobill:` tags on entries, the Unbilled view billing time to drafts or contractor bills. Entry comments replaced the indented `#` detail (hledger drops indented lines). User docs: [docs/time/](../docs/time/index.md). |
+| Time tracking            | Built as Ledgeline's time tracking, which superseded this sketch: timedot and timeclock files in a roll-up beside the books, account tags (`customer`, `billable`, `item`) linking time to customers and the catalog, `invoice:`/`bill:`/`nobill:` tags on entries, the Unbilled view billing time to drafts or contractor bills. Entry comments replaced the indented `#` detail (hledger drops indented lines). User docs: [docs/time/](../docs/time/index.md). |
 | Stripe sync              | Read-only first, with a restricted key in the keychain (Ledgeline already has a `keychain` feature). Customers, invoices, credit notes and quotes become local files with `stripe_id`/`stripe_customer`/`stripe_url` fields and `metadata.ledgeline_invoice` written back. Stripe-finalized invoices are read-only locally; a revision is a new file. Positional rows convert losslessly to Stripe's per-line discounts. Amounts are integer minor units, converted by currency exponent. |
 | QuickBooks import        | Customers come from the Customer Contact List Excel/CSV export, through a column-mapping step reusing Ledgeline's import UI pieces (calamine is already a dependency). Invoices come from the Invoice List or Sales by Customer Detail reports, as best effort. The API/CDC importer is later still. |
 | Email and reminders      | Out of scope for now. `sent_date`, `due_date` and the receivables view are what a reminder script needs.                                                          |
@@ -1546,7 +1543,7 @@ runs `list --json` in 0.24 s against a 300 ms budget, and `check` in
 
 | #  | Change                                                                                                                                               | Why                                                    |
 |----|------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------|
-| L1 | `DocumentLine` gains `memo`/extra posting tags (`item:`); `DocumentSpec` gains extra header tags (`document:`, `due:`, `reference:`)                  | Plan 45's builder writes only plan-45 tags             |
+| L1 | `DocumentLine` gains `memo`/extra posting tags (`item:`); `DocumentSpec` gains extra header tags (`document:`, `due:`, `reference:`)                  | The accrual builder writes only accrual tags           |
 | L2 | `DocumentLine` allows **negative** lines (deposit application, discounts to a contra account)                                                          | Today it requires positive magnitudes                  |
 | L3 | `Loaded::write_document` takes an expected generation (it passes `expected: None` today); add `find_document(number)`, which finds by `invoice:` and returns `(Tindex, Fingerprint, Transaction)` | Safe re-book; no stable ids                     |
 | L4 | `receivables` module: open documents, N:1 partial settlement, aging buckets, DSO; void reversal recognized as settlement                                | The dashboard, the `paid:` mirror, Ledgeline aging     |
@@ -1580,7 +1577,7 @@ runs `list --json` in 0.24 s against a 300 ms budget, and `check` in
   and a refused write reloads and retries once, then asks the user.
 - **Death by re-parsing.** Fast enough at 50 invoices, slow at 5,000. The
   budgets in §5.6 are gated by benches on a 5,000-invoice corpus from
-  Phase 1 onward, before any UI exists to hide the cost.
+  the start, before any UI exists to hide the cost.
 - **Positional percentages surprise people.** The editor shows each
   adjustment's base ("10% of Senior architect hours") inline, and the books
   panel shows the resulting postings before send.

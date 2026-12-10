@@ -1,10 +1,10 @@
-//! A customer's account (invoicer PLAN 4b): what it owes, whether any of it
+//! A customer's account: what it owes, whether any of it
 //! is overdue, and its last payment, for the customer list and page.
 //!
 //! The balance is the dashboard's (`receivables`, ARCHITECTURE §4.6), so the
 //! two never disagree: in accrual books every receivable document still
 //! owed that is one of the customer's invoices or carries its `customer:`
-//! tag (an opening balance, plan 45's own); in cash books its sent invoices
+//! tag (an opening balance, Ledgeline's own); in cash books its sent invoices
 //! less the payments applied. The last payment is the latest payment (not a
 //! credit) the books link to one of its invoices; payments on the same day
 //! are added up.
@@ -179,8 +179,8 @@ pub fn customer_accounts(session: &Session, today: &str) -> Vec<CustomerAccountE
     all
 }
 
-/// `rows` ([`customer_accounts`]) narrowed and ordered by `query` (PLAN
-/// 5b, S2). Ties, and the default, are by name.
+/// `rows` ([`customer_accounts`]) narrowed and ordered by `query`.
+/// Ties, and the default, are by name.
 #[must_use]
 pub fn query_customers(
     rows: Vec<CustomerAccountEntry>,

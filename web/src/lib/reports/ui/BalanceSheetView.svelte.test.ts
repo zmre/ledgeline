@@ -201,10 +201,10 @@ describe("COMPONENT BalanceSheetView", () => {
             await tick();
 
             const accounts = [...container.querySelectorAll("[data-account]")].map((el) => el.getAttribute("data-account"));
-            // The engine's outline (plan 50): the shared `assets:bank` is the
+            // The engine's outline: the shared `assets:bank` is the
             // group line itself, and the lone `wise` → `eur` chain is one row.
             expect(accounts).toEqual(["assets:bank:checking", "assets:bank:savings", "assets:bank:wise:eur"]);
-            // D6: the label reads as written, the full path is its hover text.
+            // The label reads as written, the full path is its hover text.
             const eur = container.querySelector('[data-account="assets:bank:wise:eur"] th span');
             expect([eur?.textContent?.trim(), eur?.getAttribute("title")]).toEqual(["Eur", "assets:bank:wise:eur"]);
             expect(disclosure("Cash and cash equivalents").getAttribute("aria-expanded")).toBe("true");
@@ -584,7 +584,7 @@ describe("COMPONENT BalanceSheetView", () => {
     });
 });
 
-describe("COMPONENT BalanceSheetView — columns side by side (plan 28)", () => {
+describe("COMPONENT BalanceSheetView — columns side by side", () => {
     afterEach(() => keymap.reset());
 
     const COLUMNS: BalanceSheetColumns = widenSheet(asColumns(REPORT), PROJECTION_COLUMNS);
@@ -647,7 +647,7 @@ describe("COMPONENT BalanceSheetView — columns side by side (plan 28)", () => 
     });
 });
 
-// The Reports tab's multi-period mode (plan 28 follow-ups): the engine's own
+// The Reports tab's multi-period mode: the engine's own
 // pivoted sheet, from the golden `/api/reports/balancesheet/columns` answer.
 // Everything the single-date sheet does (disclosures, the cursor and Enter,
 // the bands, the verdict) has to work across the columns too.
@@ -685,7 +685,7 @@ describe("COMPONENT BalanceSheetView — the Reports tab's multi-period sheet", 
         expect(openJournal).toHaveBeenCalledWith({accounts: ["assets:bank:checking"], preset: "all", pin: {account: "assets:bank:checking"}});
     });
 
-    it("prints an outline heading with no figure and its path on hover (plan 50 D4, D6)", async () => {
+    it("prints an outline heading with no figure and its path on hover", async () => {
         mountSheet();
         await press("j");
         await press("Enter"); // expand the cash group

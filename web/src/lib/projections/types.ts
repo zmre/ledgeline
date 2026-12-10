@@ -9,8 +9,8 @@
 //  1. A LINE'S `amount` CARRIES THE JOURNAL'S OWN SIGN. A revenue line is
 //     NEGATIVE (`(income:salary) $-5188.33`) and an expense line is positive,
 //     exactly as the postings are written. The list shows that figure and
-//     the dialog takes it as is (plan 31 amendment C3-29): nothing re-signs it.
-//  2. The projection's STATEMENTS are the Reports tab's own (plan 28): the
+//     the dialog takes it as is: nothing re-signs it.
+//  2. The projection's STATEMENTS are the Reports tab's own: the
 //     balance sheet, income statement and cash flow statement over the real
 //     journal before the cutoff plus the scenario's generated transactions
 //     after it, in the Reports tab's signs. Nothing here re-signs them.
@@ -42,8 +42,7 @@ export const LINE_SOURCES: readonly LineSource[] = ["journal", "unbudgeted"];
  *
  * An `asset` row's `amount` is its per-period CONTRIBUTION (zero when the
  * balance only compounds), its `growth` is the rate the BALANCE compounds at,
- * and `opening` may override the journal's balance for that account. See
- * `plans/23-asset-growth.md`.
+ * and `opening` may override the journal's balance for that account.
  */
 export type LineRole = "flow" | "asset";
 export const LINE_ROLES: readonly LineRole[] = ["flow", "asset"];
@@ -136,13 +135,13 @@ export interface ScenarioLine {
     opening: ScenarioAmount | null;
     note: string;
     /**
-     * The account this line balances against (plan 28 Decision 1). `null` is a
-     * pre-plan-28 line: the engine books it to the default counter-account and
+     * The account this line balances against. `null` is a
+     * line from before counter-accounts: the engine books it to the default counter-account and
      * a save writes that default. The editor shows that default greyed
      * (`ForecastDefaults.lines`, keyed by `group`).
      *
      * ONE PER RULE: it is the block's amountless posting, so the editor sets it
-     * on every line of the `group` at once (plan 31 C2).
+     * on every line of the `group` at once.
      */
     counter: string | null;
     /** `asset` rows only: the gains account; `null` is `equity:unrealized gains`. */
@@ -152,12 +151,12 @@ export interface ScenarioLine {
      * The signed quantity the engine served, kept once the amount is edited
      * (`withQuantity`), so a seeded description can tell it is out of date
      * (`noteIsStale`). Client-only: never sent. The amount is always signed as
-     * the file writes it (plan 31 amendment C3-29).
+     * the file writes it.
      */
     served?: Dec;
     /**
      * The section the ENGINE placed this line in, and the role, account and
-     * period it placed it for (`projections::line_section`, plan 26 B6), valid
+     * period it placed it for (`projections::line_section`), valid
      * while those three are unchanged, so an edit clears it. Absent from a body
      * that predates it. Nothing reads it now (see `LineSection`); it stays so
      * the wire's `section` key is still checked.
@@ -165,7 +164,7 @@ export interface ScenarioLine {
     resolved?: Readonly<{role: LineRole; account: string; raw: string; section: LineSection}>;
     /**
      * The posting's own comment, Ledgeline's tags (`line`, `growth`, `opening`,
-     * `gains`) taken out, one line per `\n`; `""` for none (plan 31 C6). Sent
+     * `gains`) taken out, one line per `\n`; `""` for none. Sent
      * back as it came, so a save keeps it.
      */
     comment: string;
@@ -177,7 +176,7 @@ export interface ScenarioLine {
 export interface EventPosting {
     account: string;
     amount: ScenarioAmount;
-    /** The posting's own comment (plan 31 C6); `""` for none. */
+    /** The posting's own comment; `""` for none. */
     comment: string;
 }
 
@@ -187,18 +186,18 @@ export interface ScenarioEvent {
     date: ISODate;
     description: string;
     postings: EventPosting[];
-    /** The account the event balances against (plan 28), or `null`. */
+    /** The account the event balances against, or `null`. */
     counter: string | null;
-    /** The block's header comment (plan 31 C6); `""` for none. */
+    /** The block's header comment; `""` for none. */
     comment: string;
 }
 
-/** What one piece of a scenario file is (plan 31 C1). */
+/** What one piece of a scenario file is. */
 export type ItemKind = "rule" | "event" | "auto" | "comment" | "fixed";
 export const ITEM_KINDS: readonly ItemKind[] = ["rule", "event", "auto", "comment", "fixed"];
 
 /**
- * One piece of the scenario's file, in file order (plan 31 C8, C15).
+ * One piece of the scenario's file, in file order.
  *
  * `Scenario.layout` lists every entry exactly once: a rule by its lines'
  * `group`, a one-off by its `id`, an `=` rule, comment or piece of file text by
@@ -210,7 +209,7 @@ export interface LayoutItem {
     /** The piece of the file it was read from, or `null` for a new one. A hint for keeping its bytes. */
     origin: number | null;
     /**
-     * Commented out (plan 31 C7): only ever true for a rule, a one-off or an
+     * Commented out: only ever true for a rule, a one-off or an
      * `=` rule. A disabled entry is in `lines`/`events`/`autoRules` like any
      * other, and this flag is the ONE place that says it is off — the engine
      * never runs it, and `projectable` leaves it out of a run.
@@ -228,7 +227,7 @@ export interface LayoutItem {
     raw: string;
 }
 
-/** How a free-standing comment piece reads (plan 31 C4). */
+/** How a free-standing comment piece reads. */
 export type CommentStyle = "note" | "section" | "block";
 export const COMMENT_STYLES: readonly CommentStyle[] = ["note", "section", "block"];
 
@@ -254,7 +253,7 @@ export interface FixedPiece {
     raw: string;
 }
 
-/** A whole what-if. `name` is empty on a seed: naming it is Phase 3's Save As dialog's job. */
+/** A whole what-if. `name` is empty on a seed: naming it is the Save As dialog's job. */
 export interface Scenario {
     name: string;
     created: ISODate | null;
@@ -263,7 +262,7 @@ export interface Scenario {
     events: ScenarioEvent[];
     /** `; cash:` — the scenario's default counter-account, or `null`. */
     cash: string | null;
-    /** The scenario file's `= QUERY` auto-posting rules, applied to every projected transaction (plan 30). */
+    /** The scenario file's `= QUERY` auto-posting rules, applied to every projected transaction. */
     autoRules: AutoRule[];
     /**
      * The account types the scenario FILE itself declares (`account hmrc:paye  ; type: L`); empty for a seed.
@@ -273,7 +272,7 @@ export interface Scenario {
      */
     accountTypes?: Readonly<Record<string, AccountType>>;
     /**
-     * The file's pieces, top to bottom (plan 31 C8): the list editor's order.
+     * The file's pieces, top to bottom: the list editor's order.
      * The engine always sends a complete one (a seed's is derived), and every
      * save and run sends it back (`scenarioToWire`).
      */
@@ -290,7 +289,7 @@ export interface Scenario {
  * `raw` is the fact for a rule nobody has touched: it goes back as it came, so
  * the file keeps its bytes. Once `edited`, the FORM is what is sent, and the
  * engine renders it. `form` is `null` for a rule the editor cannot state —
- * shown raw and locked (plan 21's contract).
+ * shown raw and locked.
  */
 export interface AutoRule {
     /** The whole block as the file writes it, each line ending in a newline. Empty for a rule added here. */
@@ -303,7 +302,7 @@ export interface AutoRule {
     form: AutoRuleForm | null;
     /** Its position among the file's `=` blocks, or `null` for a rule the file does not hold yet. A save rewrites that block. */
     block: number | null;
-    /** Its layout key (plan 31 C8): `auto:B` as read, `auto:off:K` for a commented-out one; `""` for a rule added here. */
+    /** Its layout key: `auto:B` as read, `auto:off:K` for a commented-out one; `""` for a rule added here. */
     key: string;
     /** UI-only: the form was edited (or the rule added) here, so the form, not `raw`, is sent. Never on the wire. */
     edited?: boolean;
@@ -356,7 +355,7 @@ export interface AssetRow {
 
 /**
  * The accounts the engine books to where the scenario names none — what the
- * table shows GREYED until the user types over it (plan 28, Decisions 4 and 7).
+ * table shows GREYED until the user types over it.
  */
 export interface ForecastDefaults {
     /** What a scenario with no `cash:` header falls back to: the cash control's greyed value. */
@@ -401,12 +400,11 @@ export interface Projection {
     accounts: AccountReport | null;
     /** The generated transactions, when the run asked for them; null otherwise. */
     journal: ForecastJournal | null;
-    // MERGE SEAM: plan 34.
     /** Compare vs actuals, when the run asked for it; null otherwise. With it, `accounts` and `journal` above are null and this carries them. */
     compare: Comparison | null;
 }
 
-/** The runway's two series over the actual periods (plan 34). */
+/** The runway's two series over the actual periods. */
 export interface CompareCash {
     /** Real cash the day before the first actual day. */
     opening: MixedAmount;
@@ -417,7 +415,7 @@ export interface CompareCash {
 }
 
 /**
- * Compare vs actuals (plan 34): the N actual periods, then the same periods as
+ * Compare vs actuals: the N actual periods, then the same periods as
  * the scenario on screen would have projected them on their first day. Every
  * statement holds `2 × columns` columns, the actual block first; the
  * as-projected block's keys are prefixed `projected:` (labels and dates are
@@ -475,7 +473,7 @@ export interface ForecastJournal {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario FILES (plan 22, Phase 3)
+// Scenario FILES
 //
 // A scenario lives in an ordinary journal file that nothing includes, so it can
 // be edited, diffed, committed and read by hledger itself. These types are the
@@ -499,14 +497,14 @@ export interface ProjectionFile {
     /**
      * Whether saving over it could succeed.
      *
-     * False for a file the main journal includes: decision 5 forbids the
-     * Projections tab from writing to a plan of record, so the picker offers it
+     * False for a file the main journal includes: the
+     * Projections tab never writes to a plan of record, so the picker offers it
      * for LOADING and refuses to Save over it rather than letting the engine
      * refuse after the fact.
      */
     writable: boolean;
     /**
-     * `; default-scenario: true` in the header (plan 33 D19) — the raw marker.
+     * `; default-scenario: true` in the header — the raw marker.
      * Always false for a file whose header the engine does not read (any file
      * that is not a `projection-*.journal`), and for an engine that predates
      * the marker (`ProjectionIndex.defaultSupported` is then false).
@@ -527,7 +525,7 @@ export interface ProjectionIndex {
     directories: string[];
     warnings: string[];
     /**
-     * Whether this engine knows the default marker (plan 33 D19): false when
+     * Whether this engine knows the default marker: false when
      * the listing's files carry no `isDefault`, which is an older engine. The
      * star and the Settings control are hidden then, so a `PUT
      * /api/projections/default` is never sent to an engine that would read it
@@ -536,7 +534,7 @@ export interface ProjectionIndex {
     defaultSupported: boolean;
 }
 
-/** `POST /api/projections/render` — one entry's exact text, as a save would write it (plan 31 C15). */
+/** `POST /api/projections/render` — one entry's exact text, as a save would write it. */
 export interface RenderedEntry {
     /** The attached comment, then the block (commented out when disabled) or comment; `\n` line ends, no header. */
     text: string;
@@ -553,16 +551,15 @@ export interface ScenarioFile {
     revision: string;
     /** See `ProjectionFile.writable`. */
     writable: boolean;
-    /** Whether the file's header marks it as the default (plan 33). Output only: a save never sends it. */
+    /** Whether the file's header marks it as the default. Output only: a save never sends it. */
     isDefault: boolean;
     scenario: Scenario;
 }
 
-// MERGE SEAM: plan 33's default-scenario wire types end here; plan 34 adds its own below, independently.
-/** One file `PUT /api/projections/default` rewrote (plan 33 D16). */
+/** One file `PUT /api/projections/default` rewrote. */
 export interface DefaultChangedFile {
     id: string;
-    /** The file's revision before the write. A client holding exactly this one moves to `after` (D17). */
+    /** The file's revision before the write. A client holding exactly this one moves to `after`. */
     before: string;
     /** The revision of what is on disk now. */
     after: string;

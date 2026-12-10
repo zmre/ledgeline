@@ -41,7 +41,7 @@ spa_audit() {
   # Ledgeline Reporter ships the same way (reporter/web/build: the SPA and
   # its report-page widget) and also bundles exceljs. Every marker named
   # below was absent from `reporter/web/build` too, checked 2026-12-08 for
-  # its first release (plan 57 phase 9). Re-check all shipped bundles,
+  # its first release. Re-check all shipped bundles,
   # web/, invoicer/web/ and reporter/web/, when this list is touched.
   #
   #   glob  GHSA-c6wh-w8c3-cv3g (moderate, published 2026-12)

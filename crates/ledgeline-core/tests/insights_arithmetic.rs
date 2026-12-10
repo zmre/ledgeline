@@ -369,7 +369,7 @@ fn insights_movers_price_the_gld_lot() {
 fn insights_net_worth_matches_the_net_worth_report_at_the_period_end() {
     // Box 3 is unchanged by the price-set fix (net_worth already inferred), and
     // this pins the figure the holdings boxes reconcile against. It moved to
-    // $214,295.505 when `sample.journal` gained the WP-14 home and car:
+    // $214,295.505 when `sample.journal` gained the home and car:
     // +$468,000.00 home, +$20,500.00 car, −$336,000.00 mortgage = +$152,500.00
     // on the old $61,795.505. Then to $212,671.225 when it gained its
     // subscriptions: −$624.00 of gym from checking and $1,000.28 more owed on

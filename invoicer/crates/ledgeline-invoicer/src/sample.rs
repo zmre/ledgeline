@@ -1,4 +1,4 @@
-//! The generator of the **sample books** (plan 51, "Sample books"):
+//! The generator of the **sample books**:
 //! Ledgeline's sample household, the journal its "Try with sample data" and
 //! iOS sample have always opened, with a small side business beside it that
 //! bills through the invoicer. Both apps open what this writes: its output
@@ -25,7 +25,7 @@
 //! the receivable, `match:`-linked to the invoice (written with Ledgeline's
 //! journal editor).
 //!
-//! **Determinism** (plan 26): `today` is a parameter and nothing reads the
+//! **Determinism**: `today` is a parameter and nothing reads the
 //! clock, so one `today` always writes the same bytes. The only randomness
 //! in those code paths is a fresh id: the void's `match:` link and the
 //! recognition schedule's id. Each is renamed to a fixed one, as the
@@ -646,7 +646,7 @@ fn tell(session: &mut Session, clock: Clock, invoice: &SampleInvoice) -> Result<
     }
 }
 
-/// Time not billed yet (plan 46), for To bill and the Time pages: whose
+/// Time not billed yet, for To bill and the Time pages: whose
 /// (`None`: the owner's), on which day (`T + day`, every one this month or
 /// last), on what, how long. Riley's is a contractor's: the earlier two are
 /// on a bill already ([`CONTRACTOR_BILL`]), the last waits on To pay.

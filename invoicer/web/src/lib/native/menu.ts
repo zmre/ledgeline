@@ -1,4 +1,4 @@
-// The invoicer's half of the iOS app's native bar (plan 51, over plan 42's
+// The invoicer's half of the iOS app's native bar (over Ledgeline's
 // bridge in #ui/native/bridge.svelte.ts). In the app the sidebar (and the
 // narrow top bar it becomes) is collapsed, and its contents move to the
 // native bar's hamburger menu:

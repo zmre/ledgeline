@@ -1,4 +1,4 @@
-//! Each display type's options, typed (plan 57 §2, §11).
+//! Each display type's options, typed.
 //!
 //! The grammar has already warned about unknown options and values that
 //! don't fit their [`ValueKind`](crate::blocks::ValueKind); here a misfit
@@ -147,7 +147,7 @@ pub enum ColorChoice {
     Named(&'static str),
 }
 
-/// Options every type takes (plan 57 §2 "Common options").
+/// Options every type takes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Common {
     /// `title=`.

@@ -1,4 +1,4 @@
-// The tracker's API calls (plan 46 Phase 3): `GET /api/time/state` (this is
+// The tracker's API calls: `GET /api/time/state` (this is
 // its one reader: Track, the lamp, the dashboard and billing all come here),
 // the tracker's writes and setup. The reads Track needs from elsewhere (the
 // account names for Other…, today's lines for the day card) go through those

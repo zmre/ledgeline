@@ -1,6 +1,6 @@
 # Ledgeline web
 
-The SvelteKit SPA for Ledgeline. See `../plans/00-overview.md` for architecture and conventions.
+The SvelteKit SPA for Ledgeline. See `../docs/development/architecture.md` for architecture and conventions.
 
 All commands run through the Nix dev shell (`nix develop path:..` from this directory, or direnv at the repo root). Bun is the package manager — never npm.
 

@@ -1,5 +1,5 @@
 // The imperative half of "this posting came from a rule": navigate to
-// Settings › Automatic postings with that rule focused (plan 30 Decision 8).
+// Settings › Automatic postings with that rule focused.
 // Split from `nav.ts` so the URL arithmetic stays testable in the node
 // project without SvelteKit's router around it.
 

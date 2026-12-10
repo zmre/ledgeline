@@ -1,9 +1,8 @@
-//! Every problem the Problems badge counts and the drawer lists (plan 26 B4):
+//! Every problem the Problems badge counts and the drawer lists:
 //! the engine diagnostics (unbalanced, failed assertions, account tags, the
 //! three stock rules — [`wire::journal_to_all_diagnostics`]) followed by the
 //! LOCAL rules: five that used to run in the browser over the whole downloaded
-//! journal (`web/src/lib/checks/rules.ts`), then transfer matching's three
-//! (plan 35 D10):
+//! journal (`web/src/lib/checks/rules.ts`), then transfer matching's three:
 //!
 //! | rule                  | severity | anchor      |
 //! |-----------------------|----------|-------------|
@@ -17,7 +16,7 @@
 //! | `unusual-clearing`    | info     | transaction |
 //! | `posted-after-closed` | warning  | transaction |
 //!
-//! Plan 45's six recognition rules are [`recognition_findings`], a separate
+//! The six recognition rules are [`recognition_findings`], a separate
 //! pass because they read the recognition file and `closed-through` as well
 //! as the journal; the caller chains them after these.
 //!
@@ -286,8 +285,8 @@ fn future_date(position: usize, txn: &Transaction, today: &str) -> Option<Findin
     })
 }
 
-/// Plan 35 D10 "In transit": a clearing posting older than the flag age with
-/// no proposed partner. Uses the default window and flag age (D8): those are
+/// "In transit": a clearing posting older than the flag age with
+/// no proposed partner. Uses the default window and flag age: those are
 /// per-browser settings, and this list is computed per journal and `today`,
 /// not per client; the Find Matches overlay applies the client's own.
 fn in_transit(journal: &Journal, today: &str) -> Vec<Finding> {
@@ -310,7 +309,7 @@ fn in_transit(journal: &Journal, today: &str) -> Vec<Finding> {
         .collect()
 }
 
-/// Plan 35 D10 "Broken match": a `match` id that is not a valid link (A3: N ≥ 2
+/// "Broken match": a `match` id that is not a valid link (N ≥ 2
 /// clearing postings on one account, in N transactions, summing to zero). One finding per transaction carrying it.
 fn broken_match(journal: &Journal) -> Vec<Finding> {
     matching::links(journal)
@@ -338,7 +337,7 @@ fn broken_match(journal: &Journal) -> Vec<Finding> {
         .collect()
 }
 
-/// Plan 35 D10 "Unusual clearing posting": a cost or balance assertion on a
+/// "Unusual clearing posting": a cost or balance assertion on a
 /// clearing posting means it can never be matched.
 fn unusual_clearing(journal: &Journal) -> Vec<Finding> {
     matching::unusual_clearing_postings(journal)
@@ -360,7 +359,7 @@ fn unusual_clearing(journal: &Journal) -> Vec<Finding> {
         .collect()
 }
 
-/// Plan 57 R5: a posting dated after its account's `closed:` date (own or
+/// A posting dated after its account's `closed:` date (own or
 /// inherited, [`crate::accounts::closed`]). One finding per transaction, for
 /// its first such posting.
 fn posted_after_closed<'a>(
@@ -401,7 +400,7 @@ fn posted_after_closed<'a>(
 /// `generated-transaction`) is nobody's to fix — it is re-made from its rule
 /// on every read — so no transaction rule looks at it, whatever its postings
 /// (an `=` rule's output on it included). A posting an `=` rule generated on a
-/// REAL transaction is checked like any other (plan 32 amendment A).
+/// REAL transaction is checked like any other.
 #[must_use]
 pub fn local_findings(journal: &Journal, classes: &Classes, today: &str) -> Vec<Finding> {
     let txns = || {
@@ -566,10 +565,10 @@ pub fn diagnostics_body<'a>(
 }
 
 // ---------------------------------------------------------------------------
-// Recognition (plan 45)
+// Recognition
 // ---------------------------------------------------------------------------
 
-/// Plan 45's six recognition findings, in this order:
+/// The six recognition findings, in this order:
 ///
 /// | rule                        | severity | anchor |
 /// |-----------------------------|----------|--------|

@@ -14,10 +14,9 @@
 //!   `reports::{PriceDb, account_matches}` and the non-normalizing `mul_raw`.
 //! - [`series`] — `holdings_series`, reusing `reports::periods` bucket math.
 //! - [`classify`] — the `holdings:` account tag that splits the page's two tabs.
-//! - [`anchor`] — the value chart's y-axis range over a fixed horizon (plan 47).
-//! - [`performance`] — per-bucket flows and the time-weighted return chain
-//!   (plan 47 A1).
-//! - [`live`] — intraday quotes as same-day `P` directives (plan 47).
+//! - [`anchor`] — the value chart's y-axis range over a fixed horizon.
+//! - [`performance`] — per-bucket flows and the time-weighted return chain.
+//! - [`live`] — intraday quotes as same-day `P` directives.
 //! - [`other`] — the ACCOUNT-keyed report behind the Other tab: houses, cars,
 //!   partnership interests. A separate engine, not a filter over [`engine`];
 //!   see its header for why a currency-denominated asset is invisible here.

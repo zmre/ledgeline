@@ -1,5 +1,5 @@
 //! Criterion coverage of the bill-table engine's interactive paths
-//! (ARCHITECTURE §5.6; PLAN Phase 1a's budget is under 1 ms each).
+//! (ARCHITECTURE §5.6; the budget is under 1 ms each).
 //!
 //! | Bench | What it is | Budget |
 //! |---|---|---|

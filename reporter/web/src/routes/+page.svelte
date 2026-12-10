@@ -1,4 +1,4 @@
-<!-- The root route: the top bar's two tabs (plan 58 U1, `?tab=`). Metrics
+<!-- The root route: the top bar's two tabs (`?tab=`). Metrics
      is the Track area; Reports shows the report the URL names (`?report=`, so
      Back works) under its options bar. -->
 <script lang="ts">
@@ -60,7 +60,7 @@
         {:else}
             <p class="text-sm text-base-content/60">Start <code>ledgeline-reporter --server FOLDER</code> with a folder to open it here.</p>
         {/if}
-        <!-- MERGE SEAM (samples): try Reporter on invented books (plan 57 §12). -->
+        <!-- MERGE SEAM (samples): try Reporter on invented books. -->
         <ActionButton action="open-sample" class="btn btn-ghost btn-sm" />
     </div>
 {:else if tab === "metrics"}
@@ -75,7 +75,7 @@
             <div class="flex gap-2">
                 <ActionButton action="browse" class="btn" showKeys>Browse</ActionButton>
                 <ActionButton action="chooser" class="btn" showKeys />
-                <!-- MERGE SEAM (B): plan 58 B's New report beside Find. -->
+                <!-- MERGE SEAM (authoring): New report beside Find. -->
                 <ActionButton action="new-report" class="btn btn-primary" showKeys>New report</ActionButton>
             </div>
             <RememberLastReport class="mt-4 text-base-content/70" />

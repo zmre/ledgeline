@@ -1,4 +1,4 @@
-// The D-editor table (plan 45), read from a card: which accrual line each
+// The accrual line table, read from a card: which accrual line each
 // posting is, the tags a schedule writes onto its source posting, and what
 // holds a draft back.
 
@@ -40,7 +40,7 @@ function card(...postings: PostingForm[]): ReviewForm {
 const kinds = (form: ReviewForm, tags: [string, string][] = []): string[] =>
     classifyCard(form, roleOf, classes, tags).map((line) => `${line.posting}:${line.kind}`);
 
-describe("UNIT accrual editorModel classifyCard (the D-editor table)", () => {
+describe("UNIT accrual editorModel classifyCard (the accrual line table)", () => {
     it("reads a deferred-revenue credit with no recognition tag as a deferral to schedule", () => {
         expect(kinds(card(leg("assets:checking", "12000"), leg("liabilities:deferred-revenue", "-12000")))).toEqual(["1:unscheduled"]);
     });

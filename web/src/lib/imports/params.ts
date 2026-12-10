@@ -1,4 +1,4 @@
-// Imports tab ⇄ URL-query codec (WP-11). Pure module (no Svelte/DOM imports) so
+// Imports tab ⇄ URL-query codec. Pure module (no Svelte/DOM imports) so
 // the round-trip is unit-testable under node — the vitest project here is
 // `node`-only and excludes `*.svelte.test.ts`, so anything living in a component
 // is untested by construction. The imports route owns the replaceState glue,
@@ -17,7 +17,7 @@
 export type ImportTab = "accounts" | "new" | "rules";
 
 /**
- * "Accounts" (bank sync, plan 43) is the first tab in the strip — keys 1–3 —
+ * "Accounts" (bank sync) is the first tab in the strip — keys 1–3 —
  * but "New Transactions" stays the DEFAULT, the screen a bare `/imports`
  * opens on, so every existing link and bookmark lands where it always did.
  */

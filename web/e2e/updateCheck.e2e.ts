@@ -1,4 +1,4 @@
-// The opt-in update checker (plan 53 WP4) in the browser: consent → Yes →
+// The opt-in update checker in the browser: consent → Yes →
 // the newer-version dialog → Skip; Escape on the consent saves "off"; an
 // engine that can't check shows nothing; Settings → General's Check now.
 //

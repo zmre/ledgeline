@@ -1,4 +1,4 @@
-// Overview's URL state (plan 46 T-dash): the Time area's shared filters
+// Overview's URL state: the Time area's shared filters
 // (`../filters/query.ts`: the period, person, customer, billable, billing
 // state, account and search, the same on Entries) and Overview's own view
 // options after them: `depth`, `compare=off`, `split`, `grain` and

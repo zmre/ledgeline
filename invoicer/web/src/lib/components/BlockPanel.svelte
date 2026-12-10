@@ -1,5 +1,5 @@
 <!-- Which of the base's blocks a template overrides, and "Override block…"
-     (invoicer PLAN 4d, Q1's promise: change one block, or just `theme`).
+     (the promise: change one block, or just `theme`).
      The overridden ones are buttons that put the caret in that block; the
      rest are offered in a list with what each is for, and Override inserts
      `{% block name %}{{ super() }}{% endblock %}` (the base's own content

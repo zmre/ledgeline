@@ -1,5 +1,5 @@
-//! `/api/ai/*`: the assistant's status and its provider profiles (plan 49
-//! WP1). Token-gated like every other route.
+//! `/api/ai/*`: the assistant's status and its provider profiles.
+//! Token-gated like every other route.
 //!
 //! | Route                                   | Does                                         |
 //! | --------------------------------------- | -------------------------------------------- |
@@ -16,7 +16,7 @@
 //! | `GET /api/ai/sessions/{id}/events`      | Long-poll the session's events after `?after=N`. |
 //! | `POST /api/ai/sessions/{id}/cancel`     | Stop the running turn.                       |
 //! | `DELETE /api/ai/sessions/{id}`          | Close the conversation.                      |
-//! | `GET`/`POST /api/ai/recipes`            | Saved reports; save a result view as one (§6.3). |
+//! | `GET`/`POST /api/ai/recipes`            | Saved reports; save a result view as one. |
 //! | `PATCH`/`DELETE /api/ai/recipes/{id}`   | Rename or delete a saved report.             |
 //! | `POST /api/ai/recipes/{id}/run`         | Run it on today's books, without the model.  |
 
@@ -158,7 +158,7 @@ struct WireStatus {
     /// This build has the assistant at all.
     built: bool,
     /// A profile is configured and these books don't turn it off. The SPA
-    /// shows the assistant only when this is true (A1).
+    /// shows the assistant only when this is true.
     enabled: bool,
     /// Any usable profile exists (Settings says "off" vs "off for these books").
     configured: bool,
@@ -267,7 +267,7 @@ fn bad(error: config::ConfigError) -> AppError {
 struct PutProfile {
     profile: ProfileInput,
     /// Raising a hosted profile above `help` must repeat the tier here: the
-    /// SPA sends it only after the user has read the disclaimer (§4.2, A7).
+    /// SPA sends it only after the user has read the disclaimer.
     #[serde(default)]
     acknowledge_access: Option<Tier>,
 }
@@ -959,7 +959,7 @@ fn start_turn_with(
 }
 
 // ---------------------------------------------------------------------------
-// Proposals and changesets (WP6, WP7)
+// Proposals and changesets
 // ---------------------------------------------------------------------------
 
 /// One line per edit, for the proposal card.
@@ -1047,7 +1047,7 @@ fn proposal_body(proposal: &Proposal) -> serde_json::Value {
         // warns about each before it lets the user approve.
         "includeChanges": super::proposal::include_changes(&proposal.staged.files),
     });
-    // A host proposal that writes whole files (plan 57 §8) says what it is
+    // A host proposal that writes whole files says what it is
     // and which report it writes; a journal proposal's body is unchanged.
     if let (Some(files), Some(map)) = (&proposal.files, body.as_object_mut()) {
         map.insert("kind".to_string(), files.stager.kind().into());
@@ -1100,8 +1100,8 @@ async fn approve_route(
     }
     let worker = state.clone();
     let Json(outcome) = compute(state.blocking_slots(), move || {
-        // A different subset is staged and checked on its own (A10 applies to
-        // exactly what is written).
+        // A different subset is staged and checked on its own (a failed
+        // check blocks approval of exactly what is written).
         if let Some(files) = &found.files {
             let (staged, files) = match picked {
                 Some(picked) if picked != found.staged.selection => {
@@ -1254,7 +1254,7 @@ async fn send_back_route(
 }
 
 // ---------------------------------------------------------------------------
-// Saved reports (§6.3): available while the assistant is (A1); running one
+// Saved reports: available while the assistant is; running one
 // reaches no model.
 // ---------------------------------------------------------------------------
 
@@ -1390,7 +1390,7 @@ async fn undo_route(
 
 /// `POST /api/ai/sessions/{id}/attachments?name=invoice.pdf` with the file's
 /// bytes as the body. Extracted here, locally; answers with what the model
-/// would be sent, so the user can see it first (§8).
+/// would be sent, so the user can see it first.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AttachQuery {

@@ -59,8 +59,8 @@ use std::collections::HashMap;
 /// The comment tag a rules file writes to name a row's stable identity.
 ///
 /// `id` rather than `ledgeline-id` or `fitid`: it is what a rules-file author
-/// writes without being told (`comment id:%fitid`), it is the spelling the WP-16
-/// plan named, and it keeps the rules file readable by anyone who runs hledger
+/// writes without being told (`comment id:%fitid`), and it keeps
+/// the rules file readable by anyone who runs hledger
 /// from a terminal — nothing here is a Ledgeline-private convention.
 ///
 /// The cost of so plain a name is that a journal could already use `id:` for
@@ -122,7 +122,7 @@ impl<'a> IdIndex<'a> {
 /// once.
 ///
 /// A transaction may carry **several** ids. Bank sync's "It's a duplicate"
-/// (plan 43 §3.4) records a feed's id as a *second* `id:` tag on a transaction
+/// records a feed's id as a *second* `id:` tag on a transaction
 /// that was imported by hand under the statement's own `FITID`, so both the next
 /// manual download and the next sync recognise it. Empty values are skipped for
 /// the reason [`id_of`] gives, and a value repeated on one transaction counts
@@ -664,7 +664,7 @@ mod tests {
         assert_eq!(diffs[0].field, "id");
     }
 
-    /// Plan 43: "It's a duplicate" adds a feed id as a SECOND `id:` tag, and
+    /// Bank sync's "It's a duplicate" adds a feed id as a SECOND `id:` tag, and
     /// both ids must then find the transaction.
     #[test]
     fn every_id_on_a_transaction_is_indexed() {

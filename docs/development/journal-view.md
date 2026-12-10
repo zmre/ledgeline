@@ -7,7 +7,7 @@ tags: [development]
 
 # Journal view internals
 
-This page is for maintainers. Until plan 26, the SPA downloaded every transaction (`/transactions`, hundreds of megabytes at 200k transactions) and computed the table, search, totals, charts, cash balances and problem checks itself. Now the engine computes them and the SPA asks for exactly what it draws. The logic is in `crates/ledgeline-core/src/view/`, and the routes are in `crates/ledgeline-server/src/journal_api.rs`.
+This page is for maintainers. Originally, the SPA downloaded every transaction (`/transactions`, hundreds of megabytes at 200k transactions) and computed the table, search, totals, charts, cash balances and problem checks itself. Now the engine computes them and the SPA asks for exactly what it draws. The logic is in `crates/ledgeline-core/src/view/`, and the routes are in `crates/ledgeline-server/src/journal_api.rs`.
 
 ## The routes
 
@@ -16,7 +16,7 @@ Every route below is token-guarded and gzip'd like the rest of `/api`, carries t
 | Route | Answers |
 |---|---|
 | `GET /api/journal` | Which journal is open, its account names with their types and terms, styles, and the snapshot `generation`. The SPA polls it every 5 seconds from the root layout, on every screen; a new generation means every view below is stale. |
-| `GET /api/journal/rows?from&to&accounts&q&offset&limit&order&today&balance&balanceCommodity` | One window of the filtered journal, newest first (`order=asc` reverses it), at most 1,000 rows. Each row is the domain transaction the row components render, with its problem `flags`. Also returns `total`, the whole filtered count. With `balance=<account>` every row also carries `running` (see [Running balances](#running-balances)); without it the body is byte-for-byte what it was before plan 36. |
+| `GET /api/journal/rows?from&to&accounts&q&offset&limit&order&today&balance&balanceCommodity` | One window of the filtered journal, newest first (`order=asc` reverses it), at most 1,000 rows. Each row is the domain transaction the row components render, with its problem `flags`. Also returns `total`, the whole filtered count. With `balance=<account>` every row also carries `running` (see [Running balances](#running-balances)); without it the body is byte-for-byte what it was before running balances. |
 | `GET /api/journal/summary?<filter>` | The filtered count, the footer's visible net, each commodity's income/expenses/net with its style and categories, the commodities ranked by use, and the deepest account. |
 | `GET /api/journal/chart?<filter>&mode&depth&commodity&category&interval&max` | The insights pie or line for one commodity, plus `groups`, the order colours are assigned from. |
 | `GET /api/journal/running?account` | The pinned account's chip and commodity picker: every commodity its subtree posts with a posting count (most first; the first is the default), and per commodity the assertions in the subtree as `{tindex, date, ok}` in hledger's evaluation order. `400` when no posting is in the subtree. |
@@ -30,7 +30,7 @@ The filter works as it always did. The date range is inclusive on the transactio
 
 ### Running balances
 
-Running balances were added in plan 36. `rows?balance=<account>` pins an account, and every row then carries:
+`rows?balance=<account>` pins an account, and every row then carries:
 
 ```jsonc
 "running": {
@@ -50,7 +50,7 @@ An assertion mark's pass or fail comes from the checker's `AssertionFailure`s, n
 
 #### Balance over time
 
-This was added in plan 36 amendment A1. `running/series` answers from the same cached `RunningBalance` as the rows route, so pinning builds it once for both:
+`running/series` answers from the same cached `RunningBalance` as the rows route, so pinning builds it once for both:
 
 ```jsonc
 {

@@ -1,5 +1,5 @@
 <!-- A key hint beside a button: the platform's spelling of `keys`, shown
-     only where a keyboard is likely (`keyHintsShown`, plan 42). -->
+     only where a keyboard is likely (`keyHintsShown`). -->
 <script lang="ts">
     import {formatKeys} from "#ui/keys/chord.js";
     import {keyHintsShown} from "#ui/keys/hint.svelte.js";

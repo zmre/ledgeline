@@ -1,4 +1,4 @@
-// The Value chart's bought/sold markers (plan 47 A1e). Pure — no Svelte
+// The Value chart's bought/sold markers. Pure — no Svelte
 // runtime — so the threshold is node-tested.
 //
 // A value line jumps when money moves in or out, and without a mark a $48k

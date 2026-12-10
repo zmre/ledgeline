@@ -1,4 +1,4 @@
-// Display model for the grouped income statement (plans/13).
+// Display model for the grouped income statement.
 //
 // Presentation, not engine: it lives under `reports/ui/` because collapsing a
 // disclosure and turning two exact decimals into "12.3%" are decisions about a
@@ -28,8 +28,7 @@ export {amountCell, type AmountCell} from "./amountCell";
  * A group heading (always shown), or one of its outline rows (only when the
  * group is expanded): an outline `heading` (label only, no figure), an
  * `account` (an account, a depth-clipped ancestor, or a heading's `(other)`),
- * or a `total` ("Total <heading>", a budgeted heading's ruled subtotal, plan 50
- * D4 exception).
+ * or a `total` ("Total <heading>", a budgeted heading's ruled subtotal).
  */
 export type IsRowKind = "group" | "heading" | "account" | "total";
 
@@ -54,10 +53,10 @@ export interface IsDisplayRow {
     /**
      * The figure(s) on the right: current, plus the prior period's when
      * comparing, or one per bucket in interval mode. Null on an outline
-     * heading, which prints no amount (plan 50 D4): the group's Total says it.
+     * heading, which prints no amount: the group's Total says it.
      */
     amounts: Amounts | null;
-    /** The Budget column's figure (plan 50 D13), or null: no goal here, a heading, or no Budget column. */
+    /** The Budget column's figure, or null: no goal here, a heading, or no Budget column. */
     budget: MixedAmount | null;
     /** This line's % change against the prior period, or null when there is none (see `pctChange`). */
     pct: number | null;
@@ -87,7 +86,7 @@ export interface IsBox {
     totalPct: number | null;
     /** Ladder lines below this box. Usually empty. */
     trailing: IsSubtotalLine[];
-    /** The D14 footnotes under the box, one per goal shown only in its total (see `budgetFootnote`). */
+    /** The footnotes under the box, one per goal shown only in its total (see `budgetFootnote`). */
     footnotes: string[];
 }
 
@@ -127,14 +126,14 @@ export interface IsDisplayModel {
      */
     buckets: IsBucket[] | null;
     /**
-     * The Budget column is on (plan 50 D12): an italic Budget figure follows
+     * The Budget column is on: an italic Budget figure follows
      * the Total (Total mode: Amount) on every line. One whole-range goal, so it
      * sits after the Total in interval mode, never once per bucket.
      */
     budgeted: boolean;
 }
 
-/** The D14 footnote for a goal whose accounts span groups. Shared with the xlsx export. */
+/** The footnote for a goal whose accounts span groups. Shared with the xlsx export. */
 export function budgetFootnote(goal: UnplacedBudget): string {
     return `Budget for ${goal.label} spans groups: shown in section total only.`;
 }
@@ -151,7 +150,7 @@ export function isGroupKey(sectionKind: string, groupName: string): string {
     return `${sectionKind}/${groupName}`;
 }
 
-// `pctChange` moved to `./percent` (plan 34) so the comparison columns share
+// `pctChange` moved to `./percent` so the comparison columns share
 // it; re-exported so every caller here is unchanged.
 export {pctChange} from "./percent";
 
@@ -184,7 +183,7 @@ export function fmtPct(pct: number | null): string {
  * One section's visible rows, in visual order: every group heading, each
  * followed by its outline rows when it is expanded.
  *
- * The outline is the engine's (plan 50): it decides headings, labels and
+ * The outline is the engine's: it decides headings, labels and
  * levels, so a lone child already reads as one row and nothing here
  * compresses or relabels anything. This only indents and keys.
  */

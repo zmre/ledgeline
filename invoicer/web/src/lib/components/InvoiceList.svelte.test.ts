@@ -76,7 +76,7 @@ describe("COMPONENT InvoiceList", () => {
     });
 });
 
-describe("COMPONENT InvoiceList sorting and filters (PLAN 5b)", () => {
+describe("COMPONENT InvoiceList sorting and filters", () => {
     it("sorts from its headers: a button each, aria-sort on the column", async () => {
         const onSort = vi.fn();
         render(InvoiceList, {href, invoices: [entry({})], shown: {sort: "total", dir: "desc"}, onSort});
@@ -109,7 +109,7 @@ describe("COMPONENT InvoiceList sorting and filters (PLAN 5b)", () => {
     });
 });
 
-describe("COMPONENT InvoiceList keys (PLAN 5k)", () => {
+describe("COMPONENT InvoiceList keys", () => {
     listenForKeys();
 
     const three = () => [entry({}), entry({path: "b.md", number: "106"}), entry({path: "c.md", number: "108"})];
@@ -166,7 +166,7 @@ describe("COMPONENT InvoiceList keys (PLAN 5k)", () => {
     });
 });
 
-// Touch-only, below `md` (plan 51 phase 4): the page passes `cards`, and each
+// Touch-only, below `md`: the page passes `cards`, and each
 // card swipes for the steps #lib/rowSwipes.ts picks by status.
 describe("COMPONENT InvoiceList cards", () => {
     afterEach(() => swipeOpen.set(null));

@@ -18,7 +18,7 @@ describe("COMPONENT CustomerAccount", () => {
         render(CustomerAccount, {customer: customerX(), ...hrefs});
         // The money line is the header's.
         expect(screen.queryByTestId("account-balance")).toBeNull();
-        // Open first: 105 only; Other is everything else, never 105 again (H18).
+        // Open first: 105 only; Other is everything else, never 105 again.
         const open = screen.getAllByTestId("customer-open-invoice-row");
         expect(open.map((r) => r.dataset.number)).toEqual(["105"]);
         expect(within(open[0]).getByTestId("status-badge").textContent).toBe("Open");

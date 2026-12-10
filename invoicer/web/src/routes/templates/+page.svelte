@@ -1,12 +1,12 @@
-<!-- Templates (invoicer PLAN 4d): the books' templates and the starters not
+<!-- Templates: the books' templates and the starters not
      copied in, by name, with what each is for, what it builds on, the blocks
      it changes and who uses it. A name opens the editor.
 
      New template asks a name and what to start from (the invoice base as it
      comes, a starter, or a copy of one of the books' templates), writes the
      file at once and opens it. It is top right once the books have a
-     template of their own (H21), else the empty state's button; `?new=1`
-     (the sidebar's New menu, H20) opens the form on arrival and drops the
+     template of their own, else the empty state's button; `?new=1`
+     (the sidebar's New menu) opens the form on arrival and drops the
      parameter. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
@@ -82,7 +82,7 @@
 
     onFilesChanged(() => void load());
 
-    // The iOS app's menu (plan 51): New template in place (over the New menu's link here).
+    // The iOS app's menu: New template in place (over the New menu's link here).
     registerNativeActions(() => [{id: "new-template", label: "New template", icon: "doc.richtext", run: startCreate}], {order: PAGE_NEW_ORDER});
 </script>
 

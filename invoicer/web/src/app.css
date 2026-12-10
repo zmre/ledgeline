@@ -19,7 +19,7 @@ tr[data-drop="after"] > td {
  * sideways swipe to themselves: at their edge it does not carry on into the
  * page (or, in a desktop browser, into a back/forward swipe). Only the x
  * axis, so a vertical drag over a table still scrolls the page. The same rule
- * as web/src/app.css (plan 42); keep the two in step.
+ * as web/src/app.css; keep the two in step.
  */
 :where(.overflow-x-auto, .overflow-auto) {
     overscroll-behavior-x: contain;
@@ -61,7 +61,7 @@ tr[data-drop="after"] > td {
 }
 
 /*
- * Keyboard hints follow the pointer, not the platform (plan 42; the same rule
+ * Keyboard hints follow the pointer, not the platform (the same rule
  * as web/src/app.css: keep the two in step). With no fine pointer anywhere (a
  * phone; an iPad with no trackpad or mouse) the `<kbd>` beside a button and
  * any sentence that only explains a shortcut (`.key-hint`) go; titles drop
@@ -84,7 +84,7 @@ tr[data-drop="after"] > td {
 }
 
 /*
- * Native mode: inside the iOS/iPadOS app (plans 51 and 42). The app's
+ * Native mode: inside the iOS/iPadOS app. The app's
  * document-start script puts `ll-native` on <html>; nothing else ever does,
  * so none of this reaches the desktop app or a browser. The native bar
  * replaces the sidebar, which the root layout doesn't draw there.
@@ -123,7 +123,7 @@ html.ll-native .app-shell {
 
 html.ll-native .app-main {
     padding-bottom: calc(1.5rem + var(--ll-bottom-inset));
-    /* A safety net only (plan 51 phase 4): every page fits the width, and what
+    /* A safety net only: every page fits the width, and what
      * needs more scrolls in its own box, but a stray pixel of a future change
      * must not make <main> pan sideways under a finger. `clip` with a
      * scrolling y axis computes to `hidden`; narrow.e2e.ts still reads the

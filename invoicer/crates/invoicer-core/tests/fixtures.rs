@@ -1,4 +1,4 @@
-//! The invoicer fixtures (`invoicer/fixtures/{accrual,cash}`, PLAN 0d) read
+//! The invoicer fixtures (`invoicer/fixtures/{accrual,cash}`) read
 //! cleanly end to end through the public API: every document, customer,
 //! catalog row, snippet and template, with no problems, and every booked
 //! invoice's total equal to its receivable posting in the books.
@@ -87,8 +87,8 @@ fn the_accrual_fixture_is_clean_and_matches_its_books() {
     );
     let partial = index.by_number("107");
     assert!(matches!(partial[0].header.paid, Some(Paid::Partial { .. })));
-    // The files alone give 109; the books' plan-45 invoices (2001-2004) give
-    // 2005 once Phase 2 passes them in.
+    // The files alone give 109; the books' own invoices (2001-2004) give
+    // 2005 once they are passed in.
     assert_eq!(index.next_number([]).expect("next").as_str(), "109");
     assert_eq!(index.next_number(["2004"]).expect("next").as_str(), "2005");
 
@@ -117,7 +117,7 @@ fn the_accrual_fixture_is_clean_and_matches_its_books() {
             "invoice {number}'s document: tag"
         );
     }
-    // The draft is not booked (I2).
+    // The draft is not booked.
     assert!(loaded.find_document("108").is_none());
 
     assert_eq!(index.customers().len(), 6);

@@ -1,4 +1,4 @@
-//! Criterion coverage of plan 46's time engine against its Performance
+//! Criterion coverage of the time engine against its Performance
 //! budgets, on a generated book of 10 years × 5 people × 8 lines a day
 //! (~146k entry lines in 600 monthly timedot files, ~165k lines in all).
 //!

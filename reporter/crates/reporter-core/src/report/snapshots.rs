@@ -1,4 +1,4 @@
-//! Snapshot regions (plan 57 §5): the results Reporter embeds after a block
+//! Snapshot regions: the results Reporter embeds after a block
 //! so any markdown viewer shows them.
 //!
 //! ```text
@@ -233,7 +233,7 @@ impl Marker {
 }
 
 /// `text` without its snapshot regions: what MBR reads through Reporter's
-/// `StripVault` (spike S1). Borrowed when there is nothing to strip.
+/// `StripVault`. Borrowed when there is nothing to strip.
 /// Text outside well-formed marker pairs is never removed.
 #[must_use]
 pub fn strip_snapshots(text: &str) -> Cow<'_, str> {

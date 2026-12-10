@@ -1,4 +1,4 @@
-<!-- Insights panel (WP-05): collapsible box at the top of the journal view.
+<!-- Insights panel: collapsible box at the top of the journal view.
      Two views behind a tab strip, and the whole box still closes:
 
        Activity (default) — the period P&L for the FILTERED view, from the
@@ -7,7 +7,7 @@
        Balances — cash and short-term liabilities as of today, from the WHOLE
          journal and ignoring the filter bar entirely (see BalancesView for why).
          While an account is pinned, its balance line over the filter's DATE
-         range takes the pie's place (plan 36 amendment A1).
+         range takes the pie's place.
 
      Collapsed state persists in settings.insightsOpen and the active tab in
      settings.insightsTab; the header row stays visible with the active view's
@@ -110,7 +110,7 @@
     let depth = $state(2);
     const max = $derived(summary?.maxDepth ?? 1);
 
-    // The collapse toggle, as an iOS app menu action (plan 42).
+    // The collapse toggle, as an iOS app menu action.
     registerNativeActions(
         () => [
             {

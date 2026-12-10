@@ -1,4 +1,4 @@
-//! Startup metrics on Insights — `plans/37-startup-metrics.md`.
+//! Startup metrics on Insights.
 //!
 //! ARR, MRR growth, the MRR bridge, customers, NRR/GRR, burn multiple, runway,
 //! gross margin and the secondary metrics behind them, each reported only when
@@ -142,18 +142,18 @@ pub struct SaasAvailability {
     /// Some of the current half's last complete month's MRR is attributed
     /// through the payee fallback.
     pub inferred_customers: bool,
-    /// Plan 37 A1.2: the per-customer MRR metrics are hidden and the journal
+    /// The per-customer MRR metrics are hidden and the journal
     /// has billings, so customer counts come from billings instead
     /// ([`SaasPeriodMetrics::billing_customers`]).
     pub billing_customers: bool,
-    /// Plan 37 A2: the data horizon, the last month (`YYYY-MM`) holding any
+    /// The data horizon, the last month (`YYYY-MM`) holding any
     /// recurring posting. Months after it are open and never complete. Set
     /// whenever `recurring` is true.
     pub closed_through: Option<String>,
 }
 
-/// Which burn a figure is measured against: the runway (plan 37 A1.1) and
-/// the burn multiple (A3).
+/// Which burn a figure is measured against: the runway and
+/// the burn multiple.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunwayBasis {
     /// Net burn adjusted for prepayments and receivables.
@@ -173,7 +173,7 @@ impl RunwayBasis {
     }
 }
 
-/// Customer counts from billings (plan 37 A1.2), for books whose recurring
+/// Customer counts from billings, for books whose recurring
 /// revenue can't be attributed per customer. A billing is a customer-attributed
 /// credit to a recurring or deferred-revenue account in a transaction with a
 /// receivable or cash leg; a customer is active in month *m* when it has a
@@ -271,7 +271,7 @@ pub struct SaasMonth {
     /// Only partly inside the span, unfinished by `as_of`, or open: computed,
     /// never a "latest complete month".
     pub partial: bool,
-    /// After the data horizon (plan 37 A2): the books aren't closed for this
+    /// After the data horizon: the books aren't closed for this
     /// month yet (no recurring revenue recognised), though it has started by
     /// `as_of`. Always also `partial`.
     pub open: bool,
@@ -291,7 +291,7 @@ pub struct SaasMonth {
     pub cogs: Option<Dec>,
     /// −(operating + investing cash flow). Positive = burning.
     pub net_burn: Dec,
-    /// `net_burn + Δdeferred − ΔAR` (plan 37 A1.1): burn as if every customer
+    /// `net_burn + Δdeferred − ΔAR`: burn as if every customer
     /// paid when served. Present when a deferred-revenue or receivable account
     /// resolves.
     pub net_burn_adjusted: Option<Dec>,
@@ -311,7 +311,7 @@ pub struct SaasMonth {
     pub ap_end: Option<Dec>,
 }
 
-/// The period metrics for one half. See the plan's table for each formula.
+/// The period metrics for one half.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SaasPeriodMetrics {
     /// The half's last complete month *m* (`YYYY-MM`), `None` when it has none.
@@ -342,7 +342,7 @@ pub struct SaasPeriodMetrics {
     pub gross_margin_pct: Option<f64>,
     /// Σ net burn over the complete months.
     pub net_burn: Dec,
-    /// Σ adjusted net burn over the complete months (plan 37 A3), when
+    /// Σ adjusted net burn over the complete months, when
     /// [`SaasMonth::net_burn_adjusted`] exists.
     pub net_burn_adjusted: Option<Dec>,
     pub net_burn_avg3: Option<Dec>,
@@ -354,8 +354,8 @@ pub struct SaasPeriodMetrics {
     pub cash: Option<Dec>,
     pub runway_months: Option<f64>,
     pub cash_out_date: Option<String>,
-    /// Σ burn over the half ÷ net new ARR, on the adjusted burn when it exists
-    /// (plan 37 A3), else raw net burn. `None` when either is ≤ 0.
+    /// Σ burn over the half ÷ net new ARR, on the adjusted burn when it exists,
+    /// else raw net burn. `None` when either is ≤ 0.
     pub burn_multiple: Option<f64>,
     /// Which burn `burn_multiple` uses. Present whenever it is.
     pub burn_multiple_basis: Option<RunwayBasis>,
@@ -608,7 +608,7 @@ struct Accumulators {
     /// The attributed part that sits on clearing postings (see
     /// [`ClearingRule`]).
     attributed_clearing: Vec<MixedAmount>,
-    /// Billings per customer key (plan 37 A1.2).
+    /// Billings per customer key.
     billings: BTreeMap<String, BillingAcc>,
 }
 
@@ -895,7 +895,7 @@ fn is_billing_role(role: Option<KpiRole>) -> bool {
     matches!(role, Some(KpiRole::Recurring | KpiRole::DeferredRevenue))
 }
 
-/// Book one billing (plan 37 A1.2): a credit to a recurring or deferred
+/// Book one billing: a credit to a recurring or deferred
 /// revenue account in a transaction with a receivable or cash leg, attributed
 /// by `customer-id:`, `customer:` (posting, then transaction), or the payee
 /// when the transaction holds exactly one such credit.
@@ -925,7 +925,7 @@ fn billing(
 }
 
 /// The last month (index) holding a recurring posting dated on or before
-/// `end`, or `None` when there is none (plan 37 A2).
+/// `end`, or `None` when there is none.
 fn recurring_horizon(
     journal: &Journal,
     end: &str,
@@ -1364,9 +1364,9 @@ struct Derived {
     ar: Series,
     ap: Series,
     net_burn: Series,
-    /// Plan 37 A1.1: `None` without a deferred-revenue or receivable role.
+    /// `None` without a deferred-revenue or receivable role.
     net_burn_adjusted: Option<Series>,
-    /// Plan 37 A1.2: `Some` when counts come from billings.
+    /// `Some` when counts come from billings.
     billings: Option<Billings>,
     matrix: Matrix,
 }
@@ -1436,7 +1436,7 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
                 .collect(),
         }
     };
-    // Plan 37 A2: the data horizon. The last month holding any recurring
+    // The data horizon. The last month holding any recurring
     // posting is the last month the books are closed through; later months
     // (the recognition entry isn't in yet) are open and never "complete".
     // With no recurring revenue there is no horizon.
@@ -1522,7 +1522,7 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
     };
     let customers_available = recurring && hidden.is_none();
 
-    // Plan 37 A1.2: billings, when the MRR customer metrics are hidden.
+    // Billings, when the MRR customer metrics are hidden.
     let billings = Billings {
         lo,
         values: acc
@@ -1543,7 +1543,7 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
     };
     let billing_customers = recurring && !customers_available && !billings.is_empty();
 
-    // Plan 37 A1.1: burn adjusted for prepayments and receivables.
+    // Burn adjusted for prepayments and receivables.
     let deferred = valuer.balance(lo, &acc.deferred, true)?;
     let ar = valuer.balance(lo, &acc.ar, false)?;
     let net_burn_adjusted = (seen_roles.contains(&KpiRole::DeferredRevenue)
@@ -1895,7 +1895,7 @@ fn period_metrics(d: &Derived, from: &str, to: &str) -> Result<SaasPeriodMetrics
         .collect::<Vec<_>>()
         .iter())?;
     let net_burn_avg3 = mean(burn3, avg_count)?;
-    // Plan 37 A1.1: runway uses the adjusted burn whenever it exists.
+    // Runway uses the adjusted burn whenever it exists.
     let adjusted3 = d
         .net_burn_adjusted
         .as_ref()
@@ -1925,7 +1925,7 @@ fn period_metrics(d: &Derived, from: &str, to: &str) -> Result<SaasPeriodMetrics
         .map(|r| cash_out(m, r))
         .transpose()?;
 
-    // Plan 37 A3: burn multiple on the adjusted burn when it exists.
+    // Burn multiple on the adjusted burn when it exists.
     let net_burn_adjusted = d.net_burn_adjusted.as_ref().map(over).transpose()?;
     let (multiple_basis, multiple_burn) = match net_burn_adjusted {
         Some(total) => (RunwayBasis::Adjusted, total),

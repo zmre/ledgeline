@@ -1,8 +1,8 @@
-// Pure holdings-scope ⇄ URL-query codec (WP-10, extended by plans/14). No
+// Pure holdings-scope ⇄ URL-query codec. No
 // Svelte/DOM/$app imports so the round-trip is unit-testable under node; browser
 // glue lives in urlSync.ts.
 //
-// Scheme: `?asof=&acct=&mode=&gain=&hold=&tab=&view=` (plans/10, plans/14, plan 47).
+// Scheme: `?asof=&acct=&mode=&gain=&hold=&tab=&view=`.
 // Absent params ALWAYS mean the fresh-visit defaults — asOf today, no accounts,
 // include mode, the last 12 months, no holdings filter, Stocks tab, the Value
 // chart — never a
@@ -18,7 +18,7 @@
 // the tab travels with the scope through `stateToSearch`, while staying OUT of
 // `HoldingsScope` itself — scope is the report resource's refetch key, and a tab
 // in it would refetch the stock report on every tab click. The chart's
-// Value / Performance switch (`view`, plan 47 A1b) travels the same way.
+// Value / Performance switch (`view`) travels the same way.
 import type {ISODate} from "#lib/domain/types.js";
 import {DEFAULT_CHART_VIEW, isChartView, isTab, TAB_ORDER, type ChartView, type HoldingsTab} from "#lib/holdings/params.js";
 import type {GainPeriod, HoldingsScope} from "#lib/holdings/types.js";

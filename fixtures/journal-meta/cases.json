@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "GOLDEN, captured from the TypeScript implementation before it was deleted (plan 26 B1):",
+    "GOLDEN, captured from the TypeScript implementation before it was deleted:",
     "reportStyles = web/src/lib/reports/ui/styles.ts reportStyles(normalizeTransactions(/transactions, /api/journal commodityStyles));",
     "dominantCommodity = web/src/lib/api/editMapping.ts dominantCommodity (posting-count rule);",
     "accounts = domain/accountTypes.ts resolveAccountType + domain/accountTerms.ts resolveBsTerm/inferBsTerm over /accountnames.",

@@ -7,7 +7,7 @@
 //! default-terms` and `default-template` (else the first template for its
 //! type), copies the customer's default snippets, builds the
 //! bill table from rows or catalog items with every amount computed, and is
-//! named by `[invoicer] filename`. Drafts never touch the books (I2).
+//! named by `[invoicer] filename`. Drafts never touch the books.
 //!
 //! Writes go through ledgeline-core's [`Vault`]:
 //!
@@ -90,7 +90,7 @@ pub struct NewInvoice {
     pub template: Option<String>,
     /// The number; else the next one.
     pub number: Option<String>,
-    /// The issue date (`today` is always a parameter: plan 26).
+    /// The issue date (`today` is always a parameter).
     pub date: String,
     /// Net days; else the customer's; else `[invoicer] default-terms`.
     pub terms: Option<u32>,
@@ -102,7 +102,7 @@ pub struct NewInvoice {
     pub prose_before: Option<String>,
     /// Prose below the table; else the customer's default snippets.
     pub prose_after: Option<String>,
-    /// Supporting tables (a timesheet, plan 46 B-invoice) between the bill
+    /// Supporting tables (a timesheet) between the bill
     /// table and the prose below it: markdown, left as written (§3.3).
     pub supporting: Option<String>,
     /// Custom fields, written after the standard ones.
@@ -348,7 +348,7 @@ fn default_template(
 }
 
 /// Render a new draft against the index (and `books`, the `invoice:`
-/// numbers already booked, for Phase 2's numbering).
+/// numbers already booked, for numbering).
 ///
 /// # Errors
 /// [`DraftError`].

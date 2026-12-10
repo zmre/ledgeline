@@ -1,5 +1,5 @@
 // The bulk bar: the picked count and hours, each action's operation, and no
-// Bill button until Phase 5 hands one in.
+// Bill button until the page hands one in.
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
 import BulkBar from "./BulkBar.svelte";
@@ -47,7 +47,7 @@ describe("COMPONENT time BulkBar", () => {
         expect(screen.queryByTestId("bulk-form")).toBeNull();
     });
 
-    it("shows Bill when Phase 5 hands in its action", () => {
+    it("shows Bill when the page hands in its action", () => {
         mount(vi.fn());
         expect(screen.getByTestId("bulk-bill")).toBeDefined();
     });

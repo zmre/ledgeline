@@ -1,6 +1,6 @@
-//! Time tracking (`plans/46-time-tracking.md`): timedot and timeclock files,
-//! read and written the way hledger 2.0 reads them (plan 55 D11; the line
-//! syntax is unchanged from 1.52, which plan 46 verified).
+//! Time tracking: timedot and timeclock files,
+//! read and written the way hledger 2.0 reads them (the line
+//! syntax is unchanged from 1.52, where it was verified).
 //!
 //! Time lives in its own files, beside the books and never inside them unless
 //! the user includes it. A **roll-up** journal (default `time.journal`)
@@ -17,17 +17,17 @@
 //!   and billable; unbilled and unpaid time; suggested billing periods.
 //! - `crate::parse` reads `include`d time files into
 //!   [`crate::model::Journal::time_transactions`], never into
-//!   `transactions`, so no money report can see an hour (T12).
+//!   `transactions`, so no money report can see an hour.
 //!
 //! Durations are [`TimeQty`], an exact count of nanoseconds. Every quantity a
 //! timedot file can write (decimal hours or minutes with up to ten places,
 //! dots, letters) and every timeclock session (whole seconds) is an exact
-//! integer there, so Ledgeline never rounds stored time (T4). hledger 2 keeps
+//! integer there, so Ledgeline never rounds stored time. hledger 2 keeps
 //! durations exact too ([`TimeQty::hledger_hours`]); 1.52 rounded each unit
 //! amount and session to 0.01 h and read `mo`/`y` seven times too large.
 //!
 //! Tag names are **roles** ([`TagRole`]) looked up through [`TagNames`], which
-//! `[time.tags]` can override (T15). No call site spells a tag literally.
+//! `[time.tags]` can override. No call site spells a tag literally.
 
 pub mod accounts;
 pub mod book;
@@ -193,7 +193,7 @@ impl TimeQty {
         self.0 as f64 / NANOS_PER_HOUR as f64
     }
 
-    /// The whole number of minutes, rounded half up (T4: 30 s → 1 m, 1 m 20 s
+    /// The whole number of minutes, rounded half up (30 s → 1 m, 1 m 20 s
     /// → 1 m, 1 m 30 s → 2 m). Negative durations round half away from zero.
     #[must_use]
     pub fn round_minutes(self) -> i64 {
@@ -236,7 +236,7 @@ impl TimeQty {
     }
 
     /// The hours hledger 2 reads this quantity as, and the display precision
-    /// it gives them (plan 55 D11; verified on 2.0, 2026-12-04).
+    /// it gives them (verified on 2.0, 2026-12-04).
     ///
     /// hledger 2 keeps a duration exact. One that terminates within
     /// [`HLEDGER_HOURS_PLACES`] places is that decimal, shown with its own
@@ -276,7 +276,7 @@ impl TimeQty {
         Dec::new(rounded, 9).normalized()
     }
 
-    /// The amount as the writer spells it (T4): `Nh` when it is a whole number
+    /// The amount as the writer spells it: `Nh` when it is a whole number
     /// of hours, otherwise `Nm`; a non-whole number of minutes is written in
     /// minutes with its decimals (`24.8m`). Never `mo`/`y`, never a space.
     #[must_use]
@@ -306,7 +306,7 @@ impl fmt::Display for TimeQty {
     }
 }
 
-/// What a tag means to the engine (T-vocab). Each role has a default name,
+/// What a tag means to the engine. Each role has a default name,
 /// which `[time.tags]` may rename per books.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TagRole {
@@ -327,7 +327,7 @@ pub enum TagRole {
     Bill,
     /// `nobill:` on an entry: written off, never to be billed.
     Nobill,
-    /// `approved:` on a date line: reserved for Phase 6 (B-states).
+    /// `approved:` on a date line: reserved for approval states.
     Approved,
 }
 
@@ -368,7 +368,7 @@ impl TagRole {
     }
 }
 
-/// The tag name each role is written and read as (T15).
+/// The tag name each role is written and read as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TagNames(BTreeMap<TagRole, String>);
 
@@ -430,8 +430,8 @@ impl TagNames {
     }
 }
 
-/// Check an account name before it is written into a time file (F-files
-/// writing rules): not empty, no `;` (it would start a comment), no tab or
+/// Check an account name before it is written into a time file: not
+/// empty, no `;` (it would start a comment), no tab or
 /// double space (they end the name), no leading `*` (an org heading), no
 /// leading or trailing space, no control character, and not date-like (a
 /// timedot line starting with a date is a date line).
@@ -476,7 +476,7 @@ pub fn check_account(name: &str) -> Result<(), TimeError> {
 /// `comment` (a comment's text after `;`) with tag `name` set to `value`, or
 /// removed for `None`. An existing tag is changed in place by
 /// [`crate::edit::upsert_tag`] (its spacing kept); a new one is appended as
-/// `name: value`, the way time files are written (F-files). Trimmed.
+/// `name: value`, the way time files are written. Trimmed.
 #[must_use]
 pub fn with_tag(comment: &str, name: &str, value: Option<&str>) -> String {
     let comment = comment.trim();

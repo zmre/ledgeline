@@ -1,4 +1,4 @@
-<!-- Today's card (plan 46 T-slots `c`): the printed tag of the original
+<!-- Today's card: the printed tag of the original
      device. Each account's total today with its notes, compact, to copy as
      text, print or share. Printing shows the card alone (the page hides the
      rest under `print:`). -->

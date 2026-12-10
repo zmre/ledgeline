@@ -1,4 +1,4 @@
-// The review deck's motion (plan 32 D29), as numbers: every moment's duration,
+// The review deck's motion, as numbers: every moment's duration,
 // its frames at both ends and on the way, the peeks' slots, and the
 // reduced-motion swap to a cross-fade.
 
@@ -169,7 +169,7 @@ describe("UNIT review deck motion", () => {
     });
 });
 
-describe("UNIT review motion — single mode (D31)", () => {
+describe("UNIT review motion — single mode", () => {
     it("opens like a dialog: scale and fade over 140ms, with no travel", () => {
         const config = dialogIn(node, {reduced: false});
         expect(config.duration).toBe(DURATIONS.dialog);

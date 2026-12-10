@@ -1,4 +1,4 @@
-// The dialog's draft (plan 31 C3, C11): deep copies, one-mutation commits,
+// The dialog's draft: deep copies, one-mutation commits,
 // and the "Writes:" preview's debounce and stale-answer handling. Named
 // `.svelte.test.ts` because `EntryPreview` holds `$state`.
 
@@ -107,7 +107,7 @@ describe("UNIT entryDraft — a draft is a copy", () => {
     });
 });
 
-describe("UNIT entryDraft — new-entry drafts insert at their point (plan 31 C11)", () => {
+describe("UNIT entryDraft — new-entry drafts insert at their point", () => {
     it("Duplicate: the copy lands directly below the original", () => {
         const draft = duplicateDraft(file(), "rule:0", false);
         if (draft === null) throw new Error("no draft");

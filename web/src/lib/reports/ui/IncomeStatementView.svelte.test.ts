@@ -167,7 +167,7 @@ describe("COMPONENT IncomeStatementView", () => {
             expect(rows[3].querySelector("td")?.textContent).toContain("200.00");
         });
 
-        it("puts an italic Budget column after Amount, a Total row under a budgeted heading, and the D14 footnote", async () => {
+        it("puts an italic Budget column after Amount, a Total row under a budgeted heading, and the footnote", async () => {
             const {container} = mount(decodeIncomeStatementReport(BUDGETED_INCOME_STATEMENT));
             const opex = screen.getByTestId("is-section-opex");
             expect([...opex.querySelectorAll("thead tr:last-child th")].map((th) => th.textContent?.trim()).slice(1)).toEqual(["Amount", "Budget"]);
@@ -471,7 +471,7 @@ describe("COMPONENT IncomeStatementView", () => {
         });
     });
 
-    // plans/24: Interval ≠ Total is one column per bucket and a Total, with no
+    // Interval ≠ Total is one column per bucket and a Total, with no
     // prior and no percentage — over the engine's own monthly bytes.
     describe("interval mode", () => {
         const MONTHS = ["Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026"];

@@ -1,4 +1,4 @@
-//! Quicken Interchange Format (QIF) export (plan 39 Phase 1).
+//! Quicken Interchange Format (QIF) export.
 //!
 //! QIF is single-entry: every transaction lives in one account's register,
 //! and its other postings are categories or `[Account]` transfers. This
@@ -106,8 +106,8 @@ pub enum TransferPlacement {
     Mirrored,
 }
 
-/// The placement the export uses unless asked otherwise. Plan 39 Phase 3 (the
-/// Banktivity round trip) settles whether this should flip.
+/// The placement the export uses unless asked otherwise. The Banktivity round trip
+/// settles whether this should flip.
 pub const DEFAULT_TRANSFER_PLACEMENT: TransferPlacement = TransferPlacement::Once;
 
 /// Options for [`export_qif`].

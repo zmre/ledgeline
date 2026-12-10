@@ -1,4 +1,4 @@
-; Ledgeline plan 55 WP5: invented. A written gain that disagrees with the calculated one.
+; Invented by Ledgeline. A written gain that disagrees with the calculated one.
 commodity XYZ  ; lots:
 account revenues:gains  ; type: G
 

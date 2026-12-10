@@ -1,9 +1,9 @@
 <script lang="ts">
-    // "Remember as a rule" (plan 32 D25, D27): turn the change on a review card
+    // "Remember as a rule": turn the change on a review card
     // into an `if` rule at the end of a rules file, so the next statement
     // arrives already categorised.
     //
-    // Off by default (Q9): rules get written only when asked for. The overlay
+    // Off by default: rules get written only when asked for. The overlay
     // shows this on a card whose description or account changed (not a
     // split) — an import's CSV card, or a journal card the engine found a
     // rules file for — and binds `R` to the toggle.
@@ -52,7 +52,7 @@
         error?: string | null;
         /** The rule is being saved. */
         busy?: boolean;
-        /** Which rules file, above Match: a journal card's picker (D27). An import has one file and no line. */
+        /** Which rules file, above Match: a journal card's picker. An import has one file and no line. */
         file?: Snippet;
     } = $props();
 

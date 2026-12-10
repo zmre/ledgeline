@@ -1,4 +1,4 @@
-// The update checker's plain rules (plan 53): decoding the engine's status,
+// The update checker's plain rules: decoding the engine's status,
 // when each dialog shows, when to ask again, the requests, and the
 // "another modal is up" test.
 

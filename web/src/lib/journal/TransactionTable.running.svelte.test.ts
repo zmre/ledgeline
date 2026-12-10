@@ -1,4 +1,4 @@
-// The running-balance columns (plan 36), mounted: the real journal view store
+// The running-balance columns, mounted: the real journal view store
 // fed wire rows that carry `running` cells, exactly as the engine serves
 // `/api/journal/rows?balance=`. What only a mounted table can show is asked
 // here — that the two columns appear with a pin and only then, that a carried

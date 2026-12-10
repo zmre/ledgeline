@@ -1,4 +1,4 @@
-//! Properties of the table engine (ARCHITECTURE §5.6, PLAN Phase 1a).
+//! Properties of the table engine (ARCHITECTURE §5.6).
 
 mod common;
 

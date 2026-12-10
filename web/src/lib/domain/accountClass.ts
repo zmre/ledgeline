@@ -1,4 +1,4 @@
-// Account classification, as the ENGINE resolved it (plan 26 B1). Pure TS: no
+// Account classification, as the ENGINE resolved it. Pure TS: no
 // Svelte/DOM imports.
 //
 // `/api/journal` serves every account the journal knows — posted-to, declared,

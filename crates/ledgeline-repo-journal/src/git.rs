@@ -26,7 +26,7 @@ pub struct NumStat {
 pub struct Commit {
     pub hash: String,
     pub parents: usize,
-    /// Committer time, Unix seconds (plan 56 D8).
+    /// Committer time, Unix seconds.
     pub ct: i64,
     pub author_name: String,
     pub author_email: String,
@@ -272,7 +272,7 @@ pub fn parse_numstat_line(line: &str) -> Option<NumStat> {
     })
 }
 
-/// The account segment for a file (plan 56 "EXT"): the lowercased extension
+/// The account segment for a file: the lowercased extension
 /// of its final name; `noext` without one; a pure dot-file such as
 /// `.gitignore` uses its name. Characters an account can't hold are dropped.
 pub fn ext_of(path: &str) -> String {

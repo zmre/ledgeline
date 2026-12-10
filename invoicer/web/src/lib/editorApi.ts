@@ -1,4 +1,4 @@
-// The invoice editor's API calls (invoicer PLAN 4a). Same-origin and
+// The invoice editor's API calls. Same-origin and
 // token-gated like lib/api.ts. Writes the editor must tell apart ("the file
 // changed", "confirm the re-booking") carry a `code`, so they go through
 // `send`, which throws an EditorApiError with it instead of a bare sentence.
@@ -127,7 +127,7 @@ export function saveForm(number: string, form: EditorForm, revision: string, opt
     });
 }
 
-/** What a void or a draft's delete did to the invoice's time (plan 46 T10): lines released, or why not. */
+/** What a void or a draft's delete did to the invoice's time: lines released, or why not. */
 export interface TimeReleased {
     released: number;
     how?: "release" | "nobill";

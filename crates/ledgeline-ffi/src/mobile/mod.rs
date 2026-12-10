@@ -2,7 +2,7 @@
 //! view — and, with the `transport` feature alone, the app-agnostic half any
 //! in-process app shares.
 //!
-//! **The shared half** (`transport`, plan 51 V5): the background runtime
+//! **The shared half** (`transport`): the background runtime
 //! ([`runtime`]), custom-scheme requests in and streamed responses out
 //! ([`transport`]), the record of what the vault could not serve
 //! ([`tracking`]), and what crosses the FFI boundary the same way for every
@@ -517,7 +517,7 @@ impl LedgelineApp {
                 .map_err(|e| open_error(format!("open task: {e}")))?
         };
         let state = match opened {
-            // Nothing serves a model on the phone's own loopback (plan 49 on iOS).
+            // Nothing serves a model on the phone's own loopback.
             Ok(state) => state.with_app_dirs(app_dirs).without_loopback_ai(),
             Err(error) => {
                 return Err(open_failure(

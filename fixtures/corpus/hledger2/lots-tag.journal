@@ -1,4 +1,4 @@
-; plan 55 §3.2: a `lots:` tag on the commodity. hledger 2 then treats plain `@`
+; A `lots:` tag on the commodity. hledger 2 then treats plain `@`
 ; buys as lot acquisitions and sales as FIFO disposals with an inferred gain.
 commodity AAPL  ; lots: FIFO
 

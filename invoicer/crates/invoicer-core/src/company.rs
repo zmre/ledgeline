@@ -1,5 +1,5 @@
 //! Your company's details on a document: `invoicer` and the `invoicer_*`
-//! keys (ARCHITECTURE §3.2, PLAN D18).
+//! keys (ARCHITECTURE §3.2).
 //!
 //! **Drafts follow the company.** A draft's `invoicer_*` keys are derived:
 //! wherever a draft is shown (the app's page, MBR's page, `show`), previewed

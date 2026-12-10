@@ -1,7 +1,7 @@
-// Holdings scope + tab ⇄ URL sync (WP-10, extended by plans/14), the WP-04
+// Holdings scope + tab ⇄ URL sync, the
 // replaceState pattern: the store is the source of truth; the URL is a debounced
 // projection. Unlike the journal filters, the scope is ALWAYS reset from the URL
-// on mount — absent params mean today/empty/include/Stocks (plans/10), never a
+// on mount — absent params mean today/empty/include/Stocks, never a
 // scope remembered from a previous visit in the same session.
 //
 // One `startSearchSync` covers BOTH the scope and the tab. That is the point:
@@ -21,7 +21,7 @@ import {searchToState, stateToSearch} from "./urlCodec";
  * works as an onMount cleanup.
  *
  * The reset is UNCONDITIONAL, unlike the journal filters: absent params mean
- * today/empty/include/Stocks (plans/10), never a scope remembered from earlier
+ * today/empty/include/Stocks, never a scope remembered from earlier
  * in the same session.
  *
  * It runs now AND after every real navigation, because onMount alone was not

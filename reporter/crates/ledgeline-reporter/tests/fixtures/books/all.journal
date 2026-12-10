@@ -1,4 +1,4 @@
-; Invented books for ledgeline-reporter's CLI tests (plan 57). No real data.
+; Invented books for ledgeline-reporter's CLI tests. No real data.
 ; The one standalone journal: everything else here is included from it.
 
 commodity $1,000.00

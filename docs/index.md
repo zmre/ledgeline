@@ -32,8 +32,10 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 **Nix (macOS and Linux).** Run it straight from the flake:
 
 ```sh
-nix run --accept-flake-config github:zmre/ledgeline -- ~/finance/2026.journal
+nix run --accept-flake-config github:zmre/ledgeline/stable -- ~/finance/2026.journal
 ```
+
+`/stable` follows the newest release. Leave it off to run the latest `main`, or use a version tag such as `/v0.5.0` to pin one release.
 
 `--accept-flake-config` lets Nix download prebuilt binaries from the project's cache instead of compiling. On macOS, `nix build github:zmre/ledgeline` produces `result/Applications/Ledgeline.app`, which you can open or copy to Applications. The Nix package holds all three apps, so `nix build` also gives you `Ledgeline Invoicer.app` and `Ledgeline Reporter.app`, and `nix profile install` installs all three. See [Getting it](invoicer/index.md#getting-it) for running the invoicer and [Ledgeline Reporter](reporter/index.md) for Reporter.
 

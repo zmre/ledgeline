@@ -49,7 +49,7 @@ export function globalLayer(): Layer {
         priority: PRIORITY.page,
         bindings: [
             {keys: "?", label: "Show keyboard shortcuts", group: "Global", run: () => keymap.toggleHelp()},
-            // Interface scale (plan 39): Cmd/Ctrl + = - 0, shared with the
+            // Interface scale: Cmd/Ctrl + = - 0, shared with the
             // invoicer (`#ui/keys/zoomBindings.ts` says why they are `always`).
             ...zoomBindings("Global"),
             {keys: "g j", label: "Go to Journal", group: "Navigation", run: to("/")},
@@ -63,13 +63,13 @@ export function globalLayer(): Layer {
                 group: "Navigation",
                 run: to("/imports"),
                 // Mirrors the nav item, which is hidden on an engine with no
-                // `/api/rules` route, and in the iOS app, which has no Imports
-                // (plan 42). A hidden destination should not be reachable.
+                // `/api/rules` route, and in the iOS app, which has no Imports.
+                // A hidden destination should not be reachable.
                 enabled: () => rulesStore.available && !isNative(),
             },
             // `g ,` and Cmd/Ctrl+, (the desktop menu's Settings… key too).
             ...settingsBindings(goToSettings),
-            // The assistant (plan 49 A8): absent unless the engine says it is on.
+            // The assistant: absent unless the engine says it is on.
             ...assistantBindings({
                 enabled: () => assistantStatus.enabled,
                 onFullView: () => page.url.pathname === resolve("/assistant"),

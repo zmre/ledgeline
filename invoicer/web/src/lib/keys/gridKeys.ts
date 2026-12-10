@@ -1,4 +1,4 @@
-// A grid's row-moving keys (H16, folded into the keymap in PLAN 5k, Y7):
+// A grid's row-moving keys (folded into the keymap):
 // Alt+↑ / Alt+↓ move the row holding focus, from any cell (`fields`), and
 // only from inside the grid (`within`): Alt+↑ in a textarea elsewhere keeps
 // its own meaning. A dialog over the page blinds them (they are not

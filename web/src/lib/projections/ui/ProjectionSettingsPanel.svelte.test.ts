@@ -1,4 +1,4 @@
-// Settings → Projections (plan 33 D22), mounted over the REAL `fileStore`
+// Settings → Projections, mounted over the REAL `fileStore`
 // against a stubbed `fetch` (`#lib/testing/fakeEngine`): which files it
 // offers, what a choice sends, and what a refusal leaves on screen.
 

@@ -1,4 +1,4 @@
-//! The grouped, valued income statement (`plans/13-income-statement-redesign.md`)
+//! The grouped, valued income statement
 //! against real journals and hledger 1.52 ground truth.
 //!
 //! Every expected number below was read off the `hledger` binary in the dev
@@ -222,7 +222,7 @@ const BASES: [Valuation; 3] = [Valuation::Market, Valuation::Cost, Valuation::No
 /// member of each section shares one root segment and the shortest has two, so
 /// the group segment is the second.
 ///
-/// `expenses:depreciation` is the `plans/14-other-holdings.md` account, and the
+/// `expenses:depreciation` is the other holdings account, and the
 /// $3,500.00 is the 2026-06-30 vehicle write-down — the one way a dollar-booked
 /// asset can change value, and the only one of the two new asset accounts that
 /// touches this statement at all. The house is revalued by `P` directives, which
@@ -381,7 +381,7 @@ fn untagged_groups_are_the_humanized_second_segment() {
 ///  Revenues  $132,851.25   Expenses  $100,074.68   Net:  $32,776.57
 /// ```
 /// (`expenses:depreciation $7,500.00` — both write-downs — is the whole of the
-/// difference from the pre-`plans/14` Expenses figure.)
+/// difference from the Expenses figure before other holdings.)
 ///
 /// Note the valued net income is NOT the balance sheet's at-cost retained
 /// earnings (`$33,859.14`); the difference is exactly what the Valuation
@@ -463,7 +463,7 @@ fn the_prior_window_is_the_preceding_equal_length_range() {
 }
 
 /// A full calendar year yields the prior calendar year — with ONE documented
-/// exception the plan's example does not reach.
+/// exception the simple example does not reach.
 ///
 /// The rule is pure arithmetic, deliberately: `prior_to = from − 1 day`,
 /// `prior_from = prior_to − (to − from)`. When the preceding year has the same
@@ -472,7 +472,7 @@ fn the_prior_window_is_the_preceding_equal_length_range() {
 /// not: 2025 is 365 days and 2024 is 366, so `2025 → 2024-01-02..2024-12-31`,
 /// an equal-length window that is one day short of the calendar year.
 ///
-/// That is the honest trade the plan chose ("no calendar special-casing"): the
+/// That is the honest trade chosen ("no calendar special-casing"): the
 /// comparison is apples-to-apples in DURATION, its dates are reported in
 /// `prior` for the column header to show, and nothing silently pretends a
 /// 365-day window is a 366-day year. Pinned here so the behaviour is a decision
@@ -719,7 +719,7 @@ fn isgroup_merges_unrelated_accounts_onto_one_line() {
 
     // The `other` box holds `income:grants` and `expenses:lawsuit`, which share
     // no leading segment at all — so the fallback index is 0 and the groups are
-    // the ROOTS. Third row of the plan's table, and the reason for the cap.
+    // the ROOTS. Third case of the shared-prefix rule, and the reason for the cap.
     assert_eq!(
         report.group_names(IsSectionKind::Other),
         [
@@ -990,7 +990,7 @@ fn report_of(journal: &Journal, from: &str, to: &str) -> Report {
 // The shared-prefix rule, in isolation
 // ===========================================================================
 
-/// The four rows of the plan's table, each driven through a real journal.
+/// The four cases of the shared-prefix rule, each driven through a real journal.
 ///
 /// The rule: let `common` be the longest leading segment run every member of the
 /// section shares and `min_segs` the fewest segments any member has; the group
@@ -1701,7 +1701,7 @@ fn a_parent_row_reads_as_its_subtree_as_hledger_tree_prints_it() {
             .iter()
             .flat_map(|group| &group.rows)
     };
-    // The parent's own postings are its `(other)` row (plan 50 D5); every
+    // The parent's own postings are its `(other)` row; every
     // other row is keyed by its account.
     let rows: BTreeMap<&str, &Amounts> = opex_rows()
         .filter(|row| row.kind != OutlineKind::Other)
@@ -1819,7 +1819,7 @@ fn a_depth_folds_deeper_accounts_into_their_ancestor_as_hledger_does() {
     );
     assert_eq!(rows_at(Some(0)), owned(&[]));
     // No depth is every account with postings in the window — george and
-    // john included, under a `wages-salaries` heading (plan 50 D1) whose own
+    // john included, under a `wages-salaries` heading whose own
     // postings ran only in January, so it has no `(other)` row here.
     assert_eq!(
         rows_at(None),

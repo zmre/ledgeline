@@ -1,8 +1,8 @@
 <script lang="ts">
     // A transaction, read-only and whole: date, status and description, the
     // comment, the "Tags:" line, then every posting with its full account,
-    // amount and comment. The body of the journal card's detail sheet (plan
-    // 42), and of a settlement card's "Details" (plan 45 Phase 3b), where
+    // amount and comment. The body of the journal card's detail sheet,
+    // and of a settlement card's "Details", where
     // `highlight` marks the posting the card matched so it stands out among
     // the transaction's others. Comments show their free text only: the tags
     // they carry are already on the "Tags:" line.

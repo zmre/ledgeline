@@ -136,7 +136,7 @@ fn ledgeline_own_journal_export_reads_back_as_a_quickbooks_journal() {
     );
 }
 
-/// Plan 37: the `Name` cell is read on EVERY row, not just the group's head,
+/// The `Name` cell is read on EVERY row, not just the group's head,
 /// because a multi-customer Journal Entry names a different customer per line
 /// (with the Customer column empty). The transaction's own `name` stays the
 /// head row's, as the payee.

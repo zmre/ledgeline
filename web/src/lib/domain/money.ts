@@ -1,4 +1,4 @@
-// Exact decimal money math (WP-02). Non-negotiable: money is NEVER accumulated
+// Exact decimal money math. Non-negotiable: money is NEVER accumulated
 // as floats. `Dec` is a scaled bigint built from hledger's decimalMantissa /
 // decimalPlaces; rounding happens only in formatDec at display time.
 // Pure TS: no Svelte/DOM imports.
@@ -9,7 +9,7 @@ import type {Amount} from "./types";
 // names this module always had.
 export {add, cmp, dec, isZero, mul, neg, sub, toNumber, type Dec} from "#ui/money/dec.js";
 import {add, isZero, neg, type Dec} from "#ui/money/dec.js";
-// Rounding and formatting are shared too (`#ui/money/format`, plan 57 R6: the
+// Rounding and formatting are shared too (`#ui/money/format`: the
 // shared xlsx export rounds with them).
 export {displayPlaces, formatDec, MAX_DISPLAY_DECIMALS, MAX_QUANTITY_DECIMALS, roundTo} from "#ui/money/format.js";
 import {formatDec, MAX_DISPLAY_DECIMALS} from "#ui/money/format.js";

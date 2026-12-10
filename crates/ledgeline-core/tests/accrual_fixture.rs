@@ -1,4 +1,4 @@
-//! Plan 45 on `fixtures/accrual` (synthetic; clock 2026-11-17): due set,
+//! Accrual recognition on `fixtures/accrual` (synthetic; clock 2026-11-17): due set,
 //! ties, gate, findings, settlement proposals, renewal prefill, credit-back
 //! restatement, guards, and parity with hledger's own output captured in
 //! `fixtures/accrual/expected/` by `capture.sh`.

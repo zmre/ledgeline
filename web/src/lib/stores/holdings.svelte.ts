@@ -1,4 +1,4 @@
-// Holdings scope + data store (WP-10, now native). The scope (accounts/mode/
+// Holdings scope + data store (now native). The scope (accounts/mode/
 // asOf) is Svelte 5 runes state driving the scope bar + URL sync; the report
 // and trend are fetched from the native /api/holdings[/series] endpoints for
 // the current scope and decoded into the existing domain types, so the holdings
@@ -47,7 +47,7 @@ export function defaultScope(): HoldingsScope {
 let value = $state<HoldingsScope>(defaultScope());
 
 /**
- * Which sub-tab is open (plans/14). Separate state, NOT a field of
+ * Which sub-tab is open. Separate state, NOT a field of
  * `HoldingsScope`: the scope is the report resources' refetch key below, so a
  * tab living in it would refetch the stock report on every tab click.
  *
@@ -67,7 +67,7 @@ export const holdingsTab = {
         return tab;
     },
     /**
-     * Switching tab clears the holdings filter (plan 47): it names SYMBOLS on
+     * Switching tab clears the holdings filter: it names SYMBOLS on
      * Stocks and ACCOUNTS on Other, so carried across it would filter the new
      * tab's chart to rows that cannot exist there.
      */
@@ -79,7 +79,7 @@ export const holdingsTab = {
 };
 
 /**
- * What the Stocks chart plots (plan 47 A1b). Module state beside the tab, and
+ * What the Stocks chart plots. Module state beside the tab, and
  * for the same reasons: the URL sync observes it, and it is not part of the
  * scope (both lines come in one series response, so switching fetches
  * nothing). Switching tab keeps it — the Other chart has no Performance view
@@ -136,7 +136,7 @@ export const holdingsScope = {
     toggleAccount(name: string): void {
         value = {...value, accounts: toggleSubtreeRoot(value.accounts, name)};
     },
-    /** Switch include/exclude; the selection is kept (plans/10 UI behavior). */
+    /** Switch include/exclude; the selection is kept. */
     setMode(mode: HoldingsScope["mode"]): void {
         value = {...value, mode};
     },
@@ -162,8 +162,8 @@ export const holdingsScope = {
         value = {...value, holdings: next};
     },
     /**
-     * Filter to exactly `keys` — a click on a table row, a wedge or a gainer
-     * (D7). Clicking what is ALREADY exactly the filter clears it, so the same
+     * Filter to exactly `keys` — a click on a table row, a wedge or a gainer.
+     * Clicking what is ALREADY exactly the filter clears it, so the same
      * click undoes itself and the chart goes back to every row.
      */
     selectHoldings(keys: readonly string[]): void {
@@ -198,7 +198,7 @@ export const holdingsScope = {
  * assignment or neither does.
  */
 interface HoldingsPayload {
-    /** EVERY row in scope — the table, pie and gainers/losers, whatever the holdings filter says (D6). */
+    /** EVERY row in scope — the table, pie and gainers/losers, whatever the holdings filter says. */
     report: HoldingsReport;
     /**
      * The same report narrowed to the holdings filter, for the stat tiles; null
@@ -213,7 +213,7 @@ interface HoldingsPayload {
 
 /**
  * Whether `scope` reads intraday quotes (`live=1`): a 1wk/1mo window ending
- * today (D10). Always sent when it does — the GET never reaches the network,
+ * today. Always sent when it does — the GET never reaches the network,
  * and with no cached quote the engine answers exactly as without it.
  */
 export function liveFor(scope: HoldingsScope): boolean {
@@ -290,7 +290,7 @@ interface OtherHoldingsPayload {
  *
  * Its own resource rather than a third field on `HoldingsPayload`, because the
  * two are not fetched together: this one is loaded LAZILY, the first time the
- * Other tab is opened (plans/14), so a user who never clicks it pays nothing.
+ * Other tab is opened, so a user who never clicks it pays nothing.
  * Folding it into the stock payload would make that impossible — `createResource`
  * lands a payload in one assignment or not at all, which is exactly the property
  * we want WITHIN a tab and exactly the wrong one across two.
@@ -303,7 +303,7 @@ const otherResource = createResource<HoldingsScope, OtherHoldingsPayload>(async 
     const accounts = [...scope.accounts].join(",");
     // The gain period narrows the change column AND sets the chart's window — the same control, meaning the same thing, on both tabs.
     const gainSince = gainSinceFor(scope.gainPeriod, scope.asOf);
-    // The holdings filter narrows the chart only (D9): the table keeps every row.
+    // The holdings filter narrows the chart only: the table keeps every row.
     const [rawReport, rawSeries] = await Promise.all([
         api.otherHoldings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live: liveFor(scope)}),
         api.otherHoldingsSeries(seriesQuery(scope)),

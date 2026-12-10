@@ -1,27 +1,27 @@
 <script lang="ts">
-    // Virtualized transaction list (WP-03): windowing over a scroll container
-    // by prefix sums (lineGeometry.ts, plan 52) — the rendered-row count is
+    // Virtualized transaction list: windowing over a scroll container
+    // by prefix sums (lineGeometry.ts) — the rendered-row count is
     // bounded by viewport/pitch + overscan, independent of the row
     // count, which keeps 200k rows smooth. Desktop renders a daisyUI table with a
     // sticky header + spacer rows; narrow widths (<640px) render card-per-txn.
     //
-    // The rows themselves are WINDOWED too (plan 26 B5): the journal view store
+    // The rows themselves are WINDOWED too: the journal view store
     // fetches 200-row blocks from the engine as the window reaches them, and a
     // row whose block has not arrived renders as a skeleton of the same height,
     // so the scroll geometry never moves under the user.
     //
-    // Transfers (plan 35 D11): the engine serves a linked pair as ONE row. It
+    // Transfers: the engine serves a linked pair as ONE row. It
     // expands in place (▸, `l`) into its two halves, two more slots of the same
     // pitch (a layout override): `positionAt` maps a display slot to the
     // engine row (or half) it shows, and the cursor walks slots.
     //
-    // The calendar (plan 40) takes the list's place when the filter says so:
+    // The calendar takes the list's place when the filter says so:
     // the toolbar stays, the table's own keys stand down, and the toggle next
     // to the column menu switches between the two. Below the `md` breakpoint
-    // there is no calendar (plan 42): no toggle, no `v`, and a `cal=1` filter
+    // there is no calendar: no toggle, no `v`, and a `cal=1` filter
     // (a link, a restored URL) shows its month as the list.
     //
-    // Below `md` the list has no scroller of its own (plan 42): the page
+    // Below `md` the list has no scroller of its own: the page
     // scrolls, and the window is worked out from where the list sits in the
     // viewport, so a phone has ONE scroll, not a list nested inside a page.
     // From `md` up the list scrolls inside its own box under a fixed page.
@@ -80,7 +80,7 @@
     import type {JournalAmounts} from "#lib/settings/uiPrefs.js";
     import {belowLg} from "#ui/ui/appWidth.svelte.js";
 
-    /** Where the Find Matches docs live (plan 35 Phase 4), for the disabled button's "how". */
+    /** Where the Find Matches docs live, for the disabled button's "how". */
     const MATCHING_DOCS = "https://zmre.github.io/ledgeline/journal/transfer-matching/";
 
     const OVERSCAN = 12;
@@ -93,9 +93,9 @@
      * of the two is showing.
      */
     let sectionWidth = $state<number | null>(null);
-    /** Whether a month grid fits (plan 42): at or above `md`, in rem at the live scale. */
+    /** Whether a month grid fits: at or above `md`, in rem at the live scale. */
     const calendarAllowed = $derived(sectionWidth === null || calendarFits(sectionWidth, rootPx()));
-    /** The month calendar is showing instead of the list (plan 40). */
+    /** The month calendar is showing instead of the list. */
     const calendar = $derived(filters.value.calendar === true && calendarAllowed);
 
     /** Below `md`: the page scrolls and the list scrolls with it (no inner scroller). */
@@ -119,18 +119,18 @@
     const headroom = $derived(mode === "card" ? 0 : headHeight);
     /** Rows the filter keeps; 0 until the engine has said. */
     const total = $derived(journalView.total ?? 0);
-    // A pinned running balance (plan 36): the account the rows were fetched
+    // A pinned running balance: the account the rows were fetched
     // for — the view's, not the filter bar's, so the columns appear and go
     // with the rows that fill them.
     const pinned = $derived(journalView.query?.pin?.account ?? null);
 
-    // Posting lines (plan 52). The settings ask for a rows mode: compact (one
+    // Posting lines. The settings ask for a rows mode: compact (one
     // line each, today's list), auto (a header plus a line per posting for
     // anything that is not a simple flow) or detail (every transaction, `d`,
-    // and always with Debit and Credit). Cards never change (D18).
+    // and always with Debit and Credit). Cards never change.
     const requestedRows: RowsMode = $derived(requestedRowsMode(settings));
-    // Auto and detail need the engine's line counts for rows not loaded yet
-    // (D9): ask for them only then, and stop (dropping them) otherwise.
+    // Auto and detail need the engine's line counts for rows not loaded yet:
+    // ask for them only then, and stop (dropping them) otherwise.
     $effect(() => {
         const want = mode === "table" && requestedRows !== "compact";
         untrack(() => journalView.setWantLayout(want));
@@ -150,8 +150,8 @@
     /** The rows mode the table DRAWS: the requested one once its layout is in. */
     const rowsMode: RowsMode = $derived(viewLayout === null ? "compact" : requestedRows);
     /**
-     * Debit and Credit (D6), unless a running balance is pinned below `lg`,
-     * where four amount columns do not fit: then signed (D7), and the
+     * Debit and Credit, unless a running balance is pinned below `lg`,
+     * where four amount columns do not fit: then signed, and the
      * Amount header says why.
      */
     const amountsFallback = $derived(settings.journalAmounts === "debitCredit" && pinned !== null && belowLg());
@@ -159,7 +159,7 @@
     const debitCredit = $derived(amountsStyle === "debitCredit");
 
     /**
-     * `l` and `L` on ordinary transactions (D14, D16), by engine position:
+     * `l` and `L` on ordinary transactions, by engine position:
      * shown or not, and grouped by account or not. Page state, cleared by a
      * new filter. An entry whose position no longer holds that transaction
      * (a write moved rows) quietly stops applying.
@@ -182,7 +182,7 @@
     }
     /** Rows `txn`'s posting lines take, as this client draws them. */
     const clientLines = (txn: Transaction, grouped: boolean): number => legRowCount(transactionLegs(txn, {amounts: amountsStyle, grouped}).lines);
-    /** An expanded transfer's half is drawn by the current mode (D13). */
+    /** An expanded transfer's half is drawn by the current mode. */
     const halfLines = (half: JournalRow): number =>
         rowsMode === "detail" || (rowsMode === "auto" && half.compact !== true) ? clientLines(half.txn, false) : 0;
 
@@ -208,9 +208,9 @@
      * Where every display slot sits: every row, plus two for each expanded
      * transfer. Rebuilt only when the rows or the expansions change; a zoom
      * just re-measures it. Cards and compact rows pass no layout runs, so
-     * every slot is one pitch (plan 52 D10).
+     * every slot is one pitch.
      */
-    // Overrides apply to loaded rows only (D10): an expanded transfer's halves
+    // Overrides apply to loaded rows only: an expanded transfer's halves
     // (each its own slot, drawn by the mode) and the `l`/`L` toggles.
     const overrides = $derived.by((): ReadonlyMap<number, PositionOverride> => {
         // An expanded transfer is one line over its halves, in every mode.
@@ -259,7 +259,7 @@
         return slots;
     });
     /** Svelte `{#each}` key: the transaction once loaded (a half by its row's), else its slot (a skeleton never collides with a tindex). */
-    // A recognition group row (plan 45 D8) carries its month's latest entry as
+    // A recognition group row carries its month's latest entry as
     // its `txn`, and that entry follows it as a row of its own when the month
     // is expanded: the group keys on its month.
     const slotKey = (slot: Slot): string =>
@@ -280,10 +280,10 @@
         const {start, end} = win;
         untrack(() => journalView.ensure(start, end));
     });
-    /** D17: auto and detail keep Accounts and Amount on (the View menu disables them); cards keep the user's columns. */
+    /** Auto and detail keep Accounts and Amount on (the View menu disables them); cards keep the user's columns. */
     const columns = $derived(mode === "table" ? effectiveColumns(settings.columns, requestedRows) : settings.columns);
 
-    // Review (plan 32 D18–D20): the badges' counts come with the view's summary
+    // Review: the badges' counts come with the view's summary
     // (they ignore the filter); the stripes' window test runs here, against
     // each row's date, so changing the setting needs no refetch.
     const reviewCounts = $derived(journalView.summary?.review ?? null);
@@ -292,10 +292,10 @@
     const today = localToday();
     const markerOf = (row: JournalRow): RowMarker => rowMarker(row, today, settings.reviewMaxDays, settings.reviewMarkers);
     let reviewMenuOpen = $state(false);
-    /** The narrow toolbar's Review menu badge (plan 42): everything its three items would open. */
+    /** The narrow toolbar's Review menu badge: everything its three items would open. */
     const reviewTotal = $derived(unknownCount + recentCount + matches.count);
 
-    /** Open a review run — the D17 keys are disabled exactly when the button is. */
+    /** Open a review run — the review keys are disabled exactly when the button is. */
     function launchReview(kind: "unknowns" | "recents"): void {
         if (!editing.canEdit || (kind === "unknowns" ? unknownCount : recentCount) === 0) return;
         reviewMenuOpen = false;
@@ -303,7 +303,7 @@
     }
     // Its two columns count toward `colCount`, so skeleton and spacer rows
     // span them and the layout does not jump; so do Debit and Credit (two
-    // amount columns, plan 52 D6).
+    // amount columns).
     const colCount = $derived(Object.values(columns).filter(Boolean).length + (debitCredit && columns.amount ? 1 : 0) + (pinned === null ? 0 : 2));
 
     // The keyboard cursor.
@@ -428,7 +428,7 @@
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
     }
 
-    // Touch (plan 42 phase 3): the narrow cards' swipes, the detail sheet a
+    // Touch: the narrow cards' swipes, the detail sheet a
     // tap opens (the whole transaction, then Edit and Mark reviewed), and a
     // long press straight to Edit. Each action is something the toolbar or the
     // keys already do; Delete arms the same confirm `x` does and never deletes
@@ -518,7 +518,7 @@
     /**
      * `l` on a transfer row (or one of its halves): expand or collapse it. On a
      * recognition group row (or one of its shown entries), the month. On any
-     * other transaction (table only), show or hide its posting lines (D14).
+     * other transaction (table only), show or hide its posting lines.
      */
     function toggleCursorTransfer(): void {
         if (cursor.index === -1) return;
@@ -555,7 +555,7 @@
         notice = open ? `Showing the postings of ${row.txn.description || "the transaction"}` : `One line for ${row.txn.description || "the transaction"}`;
     }
 
-    /** `L` (D16): one line per account, or every posting again. Grouping a one-line row shows it. */
+    /** `L`: one line per account, or every posting again. Grouping a one-line row shows it. */
     function toggleGrouped(position: number, row: JournalRow): void {
         if (!canGroup(row.txn)) return;
         const grouped = !(toggleAt(position, row)?.grouped ?? false);
@@ -563,7 +563,7 @@
         notice = grouped ? "Grouped by account" : "Showing every posting";
     }
 
-    /** `d` (D14): every transaction's postings, or back to the Rows setting. */
+    /** `d`: every transaction's postings, or back to the Rows setting. */
     function toggleDetail(): void {
         const on = !settings.journalDetail;
         settings.journalDetail = on;
@@ -577,7 +577,7 @@
                     : "Showing one line per transaction";
     }
 
-    // Recognition groups (plan 45 D8): a month of posted recognition entries
+    // Recognition groups: a month of posted recognition entries
     // is one row, served by the engine; expanding it asks for the month again
     // (`expand=`) and the engine serves its entries right under it. The
     // expanded months are page state (`recognitionExpand`), cleared by a new
@@ -616,10 +616,10 @@
         recognitionExpand.toggle(month);
     }
 
-    // Find Matches (plan 35 D9): the badge counts the proposals, read in step
+    // Find Matches: the badge counts the proposals, read in step
     // with the journal and the match settings.
     const matchCount = $derived(matches.count);
-    /** Pairs past the lookback (A1): the button stays usable for its Show all. */
+    /** Pairs past the lookback: the button stays usable for its Show all. */
     const olderCount = $derived(matches.older);
     const canOpenMatches = $derived(matchCount > 0 || olderCount > 0);
     const noClearing = $derived(matches.clearing === false);
@@ -640,7 +640,7 @@
         if (serverUrl === null || generation === null || !editing.canEdit) return;
         untrack(() => void matches.sync(serverUrl, generation));
     });
-    /** The Recognition overlay (plan 45 D6, Q8): Due, Needs a schedule, Invoices. */
+    /** The Recognition overlay: Due, Needs a schedule, Invoices. */
     function launchRecognition(): void {
         if (!editing.canEdit || !accrual.enabled) return;
         reviewMenuOpen = false;
@@ -654,7 +654,7 @@
         matches.openRun();
     }
 
-    // The toolbar's buttons, as the iOS app's menu (plan 42): offered exactly
+    // The toolbar's buttons, as the iOS app's menu: offered exactly
     // when the buttons are usable, with the badge counts in the labels.
     registerNativeActions(() => {
         if (!editing.canEdit) return [];
@@ -670,7 +670,7 @@
             actions.push({id: "review-recents", label: `Review recents (${recentCount})`, icon: "checkmark.circle", run: () => launchReview("recents")});
         if (canOpenMatches)
             actions.push({id: "find-matches", label: matchCount > 0 ? `Find matches (${matchCount})` : "Find matches", icon: "link", run: launchMatches});
-        // Plan 45: the Recognition overlay, only with the accrual helpers on (D-gate).
+        // The Recognition overlay, only with the accrual helpers on.
         if (accrual.enabled)
             actions.push({
                 id: "recognition",
@@ -681,7 +681,7 @@
         return actions;
     });
 
-    /** Find match for one transaction (A2): the cursored row, when it has an unlinked clearing posting. */
+    /** Find match for one transaction: the cursored row, when it has an unlinked clearing posting. */
     const cursorFindable = (): boolean => {
         const txn = cursor.index === -1 ? null : slotFor(cursor.index).shows;
         return txn !== null && txn.transfer === undefined && findableClearing(txn.txn).length > 0;
@@ -692,7 +692,7 @@
         matches.openFor(txn.index);
     }
 
-    // Unlink (D5) and Forget rejection (D12) are confirmed in the TOOLBAR, as
+    // Unlink and Forget rejection are confirmed in the TOOLBAR, as
     // a delete is: it cannot unmount mid-confirm, and it can say what goes.
     type ArmedMatch = {kind: "unlink"; row: JournalRow} | {kind: "forget"; txn: Transaction; value: string};
     let armedMatch = $state.raw<ArmedMatch | null>(null);
@@ -771,7 +771,7 @@
                         else txnModal.openEdit(cursor.item.index);
                     },
                 },
-                // D15: a transaction showing its postings has no one description
+                // A transaction showing its postings has no one description
                 // field to edit in place worth the trade, and no one category:
                 // `e` opens the editor and `c` stands down.
                 {
@@ -794,7 +794,7 @@
                 {keys: "u", label: "Review unknowns", group: "Journal", enabled: () => canEdit() && unknownCount > 0, run: () => launchReview("unknowns")},
                 {keys: "r", label: "Review recents", group: "Journal", enabled: () => canEdit() && recentCount > 0, run: () => launchReview("recents")},
                 {keys: "m", label: "Find matches", group: "Journal", enabled: () => canEdit() && canOpenMatches, run: launchMatches},
-                // Plan 45 Q8: `a` for accruals — only with the helpers on.
+                // `a` for accruals — only with the helpers on.
                 {keys: "a", label: "Recognition", group: "Journal", enabled: () => canEdit() && accrual.enabled, run: launchRecognition},
                 {keys: "M", label: "Find a match for this transaction", group: "Journal", enabled: () => canEdit() && cursorFindable(), run: findMatchAtCursor},
                 {
@@ -870,7 +870,7 @@
         txnToggles = new Map();
     });
 
-    // WP-08: problems-drawer navigation. Scroll a txn's row into (centered)
+    // Problems-drawer navigation. Scroll a txn's row into (centered)
     // view and pulse it briefly so the eye lands on the right record.
     let pulseIndex = $state<number | null>(null);
     let pulseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -964,7 +964,7 @@
     });
 
     // EFFECT 4 — a review run closed: the cursor lands on the last transaction
-    // it saved (plan 32 Phase 3 "Focus"), so `j` carries on from there.
+    // it saved, so `j` carries on from there.
     $effect(() => {
         const request = reviewLaunch.returnTo;
         if (request === null) return;
@@ -1086,7 +1086,7 @@
      its content (the page scrolls) rather than a share of the window. -->
 <section class={["flex grow flex-col", calendar ? "shrink-0" : "min-h-40"]} bind:clientWidth={null, (width) => (sectionWidth = width ?? null)}>
     {#if pageScroll}
-        <!-- Below `md` (plan 42): Add, one Review menu and the column menu on
+        <!-- Below `md`: Add, one Review menu and the column menu on
              one line (wrapping at a big interface scale). The menu holds the
              three review launchers with their counts and both groups'
              settings: three buttons in a row left room for two letters of
@@ -1221,7 +1221,7 @@
                     <button type="button" class="btn gap-1 btn-primary btn-sm" onclick={() => txnModal.openAdd()}>
                         <span class="text-base leading-none">+</span> Add transaction
                     </button>
-                    <!-- Review (plan 32 D18): a count badge on each, disabled at zero. -->
+                    <!-- Review: a count badge on each, disabled at zero. -->
                     <span
                         class="tooltip tooltip-bottom"
                         data-tip={unknownCount === 0 ? "No uncategorised transactions in the review window" : hint("Review Unknowns", "u")}
@@ -1276,9 +1276,9 @@
                             </div>
                         </details>
                     </div>
-                    <!-- Find Matches (plan 35 D9): disabled with nothing to propose, and,
-                         with no clearing account declared (D2), says how to declare one.
-                         Its ▾ (Amendment A1) holds the window and the lookback, as
+                    <!-- Find Matches: disabled with nothing to propose, and,
+                         with no clearing account declared, says how to declare one.
+                         Its ▾ holds the window and the lookback, as
                          Review Recents' holds the review settings. -->
                     <div class="flex">
                         <span class="tooltip tooltip-bottom before:max-w-72 before:whitespace-normal" data-tip={matchTip}>
@@ -1329,7 +1329,7 @@
                             How?
                         </a>
                     {/if}
-                    <!-- Plan 45 D6: Recognition, beside Find Matches. Renders nothing with the helpers off. -->
+                    <!-- Recognition, beside Find Matches. Renders nothing with the helpers off. -->
                     <RecognitionButton onOpen={launchRecognition} />
                 </div>
             {:else}
@@ -1386,7 +1386,7 @@
     <!-- There is no DOM focus on the cursored row (see the cursor's comment), so
          nothing would otherwise be announced as it moves. -->
     <div class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
-    <!-- Plan 52: what `d`, `l` and `L` just changed. -->
+    <!-- What `d`, `l` and `L` just changed. -->
     <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="journal-notice">{notice}</div>
     {#if calendar}
         <CalendarView pulse={pulseIndex} />
@@ -1438,7 +1438,7 @@
                             {#if columns.accounts}<th class="text-left" use:measureAccountColumn>Accounts</th>{/if}
                             {#if columns.amount}
                                 {#if debitCredit}
-                                    <!-- D6: "Dr"/"Cr" below `lg`, where the columns are narrower. -->
+                                    <!-- "Dr"/"Cr" below `lg`, where the columns are narrower. -->
                                     <th class="text-right" aria-label="Debit" title="Debit: positive amounts" data-testid="debit-header">
                                         <span class="lg:hidden" aria-hidden="true">Dr</span><span class="hidden lg:inline" aria-hidden="true">Debit</span>
                                     </th>
@@ -1502,7 +1502,7 @@
         </div>
     {/if}
     {#if rowMenu !== null}
-        <!-- A card's detail sheet (plan 42): the whole transaction, read-only,
+        <!-- A card's detail sheet: the whole transaction, read-only,
              then everything the row offers a mouse and a keyboard. -->
         <TxnDetailSheet txn={rowMenu.txn} note={transferNote(rowMenu)} actions={detailActions(rowMenu)} onClose={closeRowMenu} />
     {/if}

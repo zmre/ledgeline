@@ -286,7 +286,7 @@ fn wire_profile(plan: Planned, cache: &ProfileCache, quotes: &QuoteCache) -> Wir
 }
 
 /// `profile` with its security type filled from the chart endpoint's
-/// `instrumentType` (plan 48 C7) when quoteSummary gave none — or when
+/// `instrumentType` when quoteSummary gave none — or when
 /// there is no quoteSummary answer at all, because its crumb handshake is
 /// rate-limited far more often than the chart endpoint every price fetch
 /// already reads. `remembered` is what this process's last chart reply for

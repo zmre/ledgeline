@@ -1,4 +1,4 @@
-// Display helpers for the accrual UI's components (plan 45 Phase 3), kept in
+// Display helpers for the accrual UI's components, kept in
 // TS so tests and other modules can import them.
 
 import type {AccrualStatus, SettleProposal} from "../types";
@@ -10,7 +10,7 @@ const ROLE_NOUN: Record<string, string> = {
     payable: "payable",
 };
 
-/** Why the helpers are on (D-gate, Risks "basis inference false positives"). */
+/** Why the helpers are on (basis inference can give false positives). */
 export function reasonText(status: AccrualStatus): string {
     const {reason} = status;
     const noun = reason.role === null ? "accrual account" : (ROLE_NOUN[reason.role] ?? reason.role);

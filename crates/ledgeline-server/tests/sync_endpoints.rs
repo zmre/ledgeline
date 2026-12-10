@@ -1,4 +1,4 @@
-//! Bank sync's HTTP surface and engine (plan 43, contract WP-S), end to end
+//! Bank sync's HTTP surface and engine, end to end
 //! over a scratch copy of `fixtures/sample.journal`.
 //!
 //! Hermetic: `FakeFeed` stands in for SimpleFIN (injected through

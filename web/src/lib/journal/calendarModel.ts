@@ -1,4 +1,4 @@
-// The journal's calendar view (plan 40): the month math and the one-line
+// The journal's calendar view: the month math and the one-line
 // rendering of a transaction in a day cell. Pure TS — no Svelte, no DOM — so
 // it is a node test.
 //
@@ -19,7 +19,7 @@ import {txnFlowAmounts, writtenPostings} from "./rowModel";
 /**
  * The narrowest the calendar is offered at, in rem: the `md` breakpoint
  * (app.css). Below it a day cell holds a few characters, and a one-day view
- * would only repeat the list, so the journal shows the list (plan 42).
+ * would only repeat the list, so the journal shows the list.
  */
 export const CALENDAR_MIN_REM = 48;
 

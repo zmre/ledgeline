@@ -1,6 +1,6 @@
-// Bank sync fixtures (plan 43, contract WP-W): typed wire values the
+// Bank sync fixtures: typed wire values the
 // component tests render, and the dev-only mock (`devMock.ts`) serves while the
-// server (WP-S) is not there yet. Everything is invented — no real bank, no
+// server is not there yet. Everything is invented — no real bank, no
 // real person — and dated around one fixed moment, `FIXTURE_NOW`.
 //
 // Each export is a FUNCTION returning a fresh copy, so a test that changes

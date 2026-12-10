@@ -1,5 +1,5 @@
-//! [`InvoicerHost`]: what the Swift app does natively for the invoicer (plan
-//! 51 V9), and [`HostNative`], which adapts it to the desktop's `Native`
+//! [`InvoicerHost`]: what the Swift app does natively for the invoicer,
+//! and [`HostNative`], which adapts it to the desktop's `Native`
 //! trait (`ledgeline_invoicer::mobile::Native`) so the API's routes are the
 //! desktop's, unchanged.
 //!
@@ -11,7 +11,7 @@
 //! | `open_url`               | [`InvoicerHost::open_url`]: Safari                             |
 //! | `open_file`, `reveal_file` | [`InvoicerHost::open_file`]: Quick Look (iOS has no Finder to reveal in, and Quick Look runs nothing) |
 //! | `pick_file`              | [`InvoicerHost::pick_file`]: the document picker               |
-//! | `open_in_ledgeline`      | [`InvoicerHost::open_in_ledgeline`]: `ledgeline-app://open?books=…` (V10) |
+//! | `open_in_ledgeline`      | [`InvoicerHost::open_in_ledgeline`]: `ledgeline-app://open?books=…` |
 //!
 //! **Threads.** Every call comes from one of the invoicer's background
 //! threads, never the main thread. The `async` methods are UniFFI foreign

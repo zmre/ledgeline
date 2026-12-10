@@ -54,22 +54,22 @@ const ASYNC_SECTION = "../../packages/ui/src/components/AsyncSection.svelte";
 const SURFACES = [
     {name: "reports route", file: "routes/reports/+page.svelte", testid: "reports-error"},
     {name: "holdings route", file: "routes/holdings/+page.svelte", testid: "holdings-error"},
-    // The Other tab (plans/14) is a SECOND async surface in the same file, on its
+    // The Other tab is a SECOND async surface in the same file, on its
     // own resource: the stock report can be loaded and current while the other
     // one has just 500'd, so it needs its own reachable error branch — and
     // registering it here is what stops the split from quietly halving the
     // guarantee the holdings route already had.
     {name: "holdings other tab", file: "routes/holdings/+page.svelte", testid: "other-holdings-error"},
     {name: "insights dashboard", file: "lib/reports/ui/insights/InsightsDashboard.svelte", testid: "insights-error"},
-    // plans/37: the startup metrics are a second resource on the same
+    // The startup metrics are a second resource on the same
     // dashboard, with their own error branch (quiet while loading).
     {name: "insights startup metrics", file: "lib/reports/ui/insights/InsightsDashboard.svelte", testid: "startup-error"},
     {name: "subscriptions panel", file: "lib/reports/ui/subscriptions/SubscriptionsPanel.svelte", testid: "subscriptions-error"},
     // The rules editor moved out of `routes/imports/+page.svelte` when that
-    // became a tab host (WP-11); it is registered HERE, at the file that now
+    // became a tab host; it is registered HERE, at the file that now
     // owns the async surface, so the move cannot quietly lose the guarantee.
     {name: "edit rules panel", file: "lib/imports/ui/EditRulesPanel.svelte", testid: "imports-error"},
-    // The New Transactions flow (WP-11 lane E) is four async surfaces, not one,
+    // The New Transactions flow is four async surfaces, not one,
     // and every one of them can hold a payload that a later request supersedes —
     // which is exactly the FE-1/FE-5 pair this file exists for. The dry run and
     // the commit are the dangerous ones: neither payload carries any field
@@ -84,7 +84,7 @@ const SURFACES = [
     // alias list when the request failed tells the user their journal declares
     // none, which is a different fact entirely.
     {name: "alias panel", file: "lib/imports/ui/AliasPanel.svelte", testid: "imports-aliases-error"},
-    // The Budget tab's "not budgeted" section (plans/20). Registered for the
+    // The Budget tab's "not budgeted" section. Registered for the
     // reason the Other tab is: it is a SECOND async surface on the budget page,
     // on its own resource and its own request, so a failure there has to be
     // reachable while the bars above it are perfectly fine. Its shell is also

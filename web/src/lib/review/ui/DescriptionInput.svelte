@@ -1,6 +1,6 @@
 <script lang="ts">
-    // The review card's description field: a combobox over the journal's payees
-    // (plan 32 D15), the same pattern as AccountInput — opens on typing (never
+    // The review card's description field: a combobox over the journal's payees,
+    // the same pattern as AccountInput — opens on typing (never
     // on focus), ↑/↓ move, Enter or Tab accepts, and Escape closes the popup
     // FIRST and only then reaches the overlay (which leaves the field).
     //
@@ -27,7 +27,7 @@
         today: string;
         disabled?: boolean;
         placeholder?: string;
-        /** A payee was picked from the list (the add card asks for its suggestions, D36). */
+        /** A payee was picked from the list (the add card asks for its suggestions). */
         onPick?: (payee: string) => void;
     } = $props();
 

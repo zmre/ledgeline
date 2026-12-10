@@ -1,4 +1,4 @@
-// Saved reports (plan 49 §6.3): decoding the engine's list, saving a view's
+// Saved reports: decoding the engine's list, saving a view's
 // recipe as it is showing, running one into an ordinary results tab, and the
 // list's run/rename/delete with the engine's refusals shown beside the report.
 

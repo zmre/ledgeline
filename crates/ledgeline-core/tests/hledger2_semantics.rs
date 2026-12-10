@@ -1,4 +1,4 @@
-//! hledger 2.0 semantics that `print -O json` cannot show (plan 55 WP4): the
+//! hledger 2.0 semantics that `print -O json` cannot show: the
 //! corpus fixtures under `fixtures/corpus/hledger2/` hold what it can, against
 //! hledger 2's own goldens. Each expectation here was checked against hledger
 //! 2.0 on the same text (`accounts --declared`, `print --forecast`,

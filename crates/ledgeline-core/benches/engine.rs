@@ -32,7 +32,7 @@
 //! | `reports/net_worth/count_{12,24,60}` | PERF-5 | **must go flat in bucket count** |
 //! | `holdings/holdings_series_12` | PERF-5b | 1,567 → ~150 ms at 200k |
 //! | `reports/insights` | PERF-5c | 1,197 → ~250 ms at 200k |
-//! | `reports/income_statement_flows` on `v2dfx` | plan 38 WP-2 | a price-graph miss per transaction; must not rebuild the graph per call |
+//! | `reports/income_statement_flows` on `v2dfx` | — | a price-graph miss per transaction; must not rebuild the graph per call |
 //! | `prices/lookup_{early,late}_date` | PERF-5d | **the pair must converge** |
 //! | `accounts/resolve_account_type_sweep` | PERF-5e | memoization should make it ~free |
 //! | `aggregate/roll_up` | PERF-5f | in-place accumulate instead of clone-per-add — but see `docs/development/perf-baseline.md`: this one is FLAT in journal size, so the win is ~0.15 ms per call, not the 3–10× the framing implies |
@@ -425,7 +425,7 @@ fn bench_reports(c: &mut Criterion, fixtures: &[Fixture]) {
             },
         );
 
-        // Plan 28 Phase 3: a periodic grouped balance sheet. `n_calls` is the
+        // A periodic grouped balance sheet. `n_calls` is the
         // fallback (one `balance_sheet_grouped` per column, O(columns × txns));
         // `one_pass` is `balance_sheet_columns`. Same 30 month ends, same output.
         let ends: Vec<String> = range_buckets(BS_COLUMNS_FROM, AS_OF, Some(Interval::Monthly))
@@ -503,8 +503,7 @@ fn bench_reports(c: &mut Criterion, fixtures: &[Fixture]) {
 
         // The income-statement flow diagram values every transaction's
         // statement legs at the window end — one `value_at` per (transaction ×
-        // account), so a price-graph miss there is paid per transaction
-        // (plan 38 WP-2).
+        // account), so a price-graph miss there is paid per transaction.
         let flow_sections = account_sections(&fixture.journal);
         let flow_groups = declared_groups(&fixture.journal, IS_GROUP_TAG);
         group.bench_with_input(
@@ -558,7 +557,7 @@ fn bench_reports(c: &mut Criterion, fixtures: &[Fixture]) {
             b.iter(|| insights(black_box(&fixture.journal), &opts).unwrap());
         });
 
-        // Plan 37: the startup metrics over the same span, one posting pass
+        // The startup metrics over the same span, one posting pass
         // plus the monthly cash-flow statement. Target < 20 ms at 200k.
         group.bench_with_input(BenchmarkId::new("saas", &id), fixture, |b, fixture| {
             let dims: Vec<String> = DIMENSION_KEYS_DEFAULT
@@ -799,16 +798,16 @@ const PROJECTION_TODAY: &str = "2026-01-10";
 /// - `project_24m`: the whole `project()` call (forecast expansion, openings,
 ///   lookback, series, runway) — not the three statements the server then
 ///   builds over the merged list.
-/// - `run_reference` / `run_cold` / `run_warm`: the SERVER-EQUIVALENT run
-///   (plan 29): the projection plus the balance sheet columns, the income
+/// - `run_reference` / `run_cold` / `run_warm`: the SERVER-EQUIVALENT run:
+///   the projection plus the balance sheet columns, the income
 ///   statement columns, the cash flow statement and the Accounts reading
-///   (Change). `run_reference` is the full scan the handler made before plan
-///   29 (`project` and every reading over `merged_transactions`); `run_cold`
+///   (Change). `run_reference` is the full scan the handler made before the
+///   real-side cache (`project` and every reading over `merged_transactions`); `run_cold`
 ///   is a first request (`JournalFacts::new`, `RealSide::build`, then the
 ///   run); `run_warm` is every edit after it (the run against a built
 ///   `RealSide`). The `before` baseline recorded both cold and warm as the
 ///   full scan, which is what they were then.
-/// - `run_cold_compare_nN` / `run_warm_compare_nN` (plan 34): the same run
+/// - `run_cold_compare_nN` / `run_warm_compare_nN`: the same run
 ///   with Compare vs actuals ticked at lookback N: the forward run, then the
 ///   backtest side, `project_backtest`, the joined statements and the joined
 ///   Accounts reading. Cold builds both sides; warm reuses them.
@@ -913,7 +912,7 @@ fn bench_projections(c: &mut Criterion, fixtures: &[Fixture]) {
     group.finish();
 }
 
-/// The run handler with `compare` (plan 34): the forward run, then the
+/// The run handler with `compare`: the forward run, then the
 /// comparison against the backtest side.
 fn compare_run(
     facts: &JournalFacts,
@@ -960,7 +959,7 @@ fn run_key(facts: &JournalFacts) -> RealKey {
         .expect("key")
 }
 
-/// The run handler after plan 29: the forecast against a cached real side.
+/// The run handler with a cached real side: the forecast against a cached real side.
 fn cached_run(facts: &JournalFacts, real: &RealSide, scenario: &Scenario) -> usize {
     let projection = project_cached(scenario, real, 24, DEPTH).expect("run");
     let statements = projected_statements(
@@ -995,7 +994,7 @@ fn cached_run(facts: &JournalFacts, real: &RealSide, scenario: &Scenario) -> usi
             .sum::<usize>()
 }
 
-/// The run handler before plan 29: `project`, the merged lists, and every
+/// The run handler without the cached real side: `project`, the merged lists, and every
 /// reading over them, each a full scan.
 fn full_scan_run(fx: &Fixture, scenario: &Scenario) -> usize {
     let journal = &fx.journal;
@@ -1086,7 +1085,7 @@ fn full_scan_run(fx: &Fixture, scenario: &Scenario) -> usize {
 }
 
 // ---------------------------------------------------------------------------
-// running balance — plan 36
+// running balance
 // ---------------------------------------------------------------------------
 
 /// The journal view's pinned-account column: the shared evaluation order

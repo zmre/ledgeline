@@ -1,7 +1,7 @@
 <script lang="ts">
-    // Account-tree multi-select (WP-04): dropdown with search, tri-state
+    // Account-tree multi-select: dropdown with search, tri-state
     // checkboxes over a subtree-root selection set. Selection state and its
-    // mutators are props so any store can drive it (journal filters, WP-10
+    // mutators are props so any store can drive it (journal filters, the
     // holdings scope); `accountNames` is a prop for the same reason.
     import {untrack} from "svelte";
     import {buildAccountTree, type AccountNode} from "#lib/domain/accounts.js";

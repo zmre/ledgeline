@@ -1,4 +1,4 @@
-//! **Intraday quotes** (plan 47 D10/D11): one delayed market quote per
+//! **Intraday quotes**: one delayed market quote per
 //! symbol, held in this process's memory, so the Holdings page can answer
 //! "the market is having a bad day — what does that do to me?" on its short
 //! periods.

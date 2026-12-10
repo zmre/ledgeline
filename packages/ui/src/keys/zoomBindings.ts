@@ -1,4 +1,4 @@
-// The interface-scale keys (plan 39), shared by Ledgeline and the invoicer:
+// The interface-scale keys, shared by Ledgeline and the invoicer:
 // Cmd/Ctrl `+` `=` `-` `0`. Each app puts them in its global layer under its
 // own help section ("Global" in both today).
 //

@@ -1,5 +1,5 @@
-// Page → app messages that are not page state: the share sheet and haptics
-// (plan 42). Both are no-ops outside the app and say so by returning false, so
+// Page → app messages that are not page state: the share sheet and haptics.
+// Both are no-ops outside the app and say so by returning false, so
 // a caller can fall back to the browser's own path.
 
 import {postNative} from "./detect";

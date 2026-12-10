@@ -1,4 +1,4 @@
-// The bank sync routes as one typed interface (plan 43, contract "Routes"):
+// The bank sync routes as one typed interface:
 // what the store calls, decoded. The live implementation wraps
 // `LedgelineApi`; the dev-only mock (`devMock.ts`) and component tests hand
 // in their own, so nothing above this line knows which it is talking to.

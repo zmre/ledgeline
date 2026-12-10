@@ -125,7 +125,7 @@ describe("COMPONENT TransactionTable", () => {
     });
 
     it("keeps the column menu mounted and operable alongside the table", () => {
-        // Compact rows: the only mode where Amount can be switched off (plan 52 D17).
+        // Compact rows: the only mode where Amount can be switched off.
         settings.journalRows = "compact";
         const {container} = render(TransactionTable);
 

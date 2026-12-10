@@ -1,4 +1,4 @@
-//! Rounding for billing (plan 46 B-round, T11): never stored, applied when
+//! Rounding for billing: never stored, applied when
 //! an invoice row is made, with the actual and the rounded hours both shown.
 //!
 //! A customer note sets `time_increment` (minutes; none by default),

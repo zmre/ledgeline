@@ -615,7 +615,7 @@ fn assert_no_absolute_path(tree: &Tree, body: &Value, what: &str) {
 }
 
 // ===========================================================================
-// Plan 57 R5: the overview, bulk saves and rename
+// The overview, bulk saves and rename
 // ===========================================================================
 
 /// `GET /api/accounts` also lists every account the journal knows, with its

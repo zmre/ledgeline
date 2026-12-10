@@ -1,4 +1,4 @@
-// Going to a tracker's detail from anywhere (`⌘P`, plan 58 C).
+// Going to a tracker's detail from anywhere (`⌘P`).
 import {goTab} from "#lib/nav.js";
 
 /** Show `account`'s detail (of `journal`) on the Metrics tab. */

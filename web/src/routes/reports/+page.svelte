@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Reports route (WP-07, now native): tabbed bs/is/cf/nw tables fetched from
+    // Reports route (now native): tabbed bs/is/cf/nw tables fetched from
     // the ledgeline-engine /api/reports/{tab} endpoints and decoded into the
     // existing domain types, rendered by the unchanged ReportTable. Every
     // control change refetches (keyed on the active tab's params); the last good
@@ -92,7 +92,7 @@
         }
         if (search !== "") Object.assign(params, searchToParams(search, defaultReportParams()));
         urlDepth = searchNamesDepth(search);
-        urlIsDepth = params.tab === "is" && urlDepth; // Plan 50
+        urlIsDepth = params.tab === "is" && urlDepth;
         activeTab = params.tab; // the restored/initial tab keeps its (URL or default) interval/count
         // A URL end wins (and is remembered); otherwise the session's end applies.
         Object.assign(params, endSync.restore(params, search));
@@ -111,7 +111,7 @@
         params.count = d.count;
     });
 
-    // hledger.conf's `--depth` (plan 30, Decision 10): read once per server and
+    // hledger.conf's `--depth`: read once per server and
     // journal generation — a config write republishes, so `changes` moves.
     const confKey = $derived(`${settings.serverNonce}|${journal.changes}`);
     $effect(() => {
@@ -126,8 +126,8 @@
     // A URL `depth=` wins for the tab it was opened on. Plain `let`s, not
     // `$state`: the effect must not depend on its own latch.
     let urlDepth = false;
-    // Plan 50: every tab|revision already seeded, not just the
-    // last one — a single latch re-seeded on each return to the tab (D9).
+    // Every tab|revision already seeded, not just the
+    // last one — a single latch re-seeded on each return to the tab.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a latch: the effect must not depend on it
     const confApplied = new Set<string>();
     $effect(() => {
@@ -144,7 +144,7 @@
         if (depth !== null) params.depth = depth;
     });
 
-    // Plan 50: `[incomestatement] --depth` seeds the P&L's own
+    // `[incomestatement] --depth` seeds the P&L's own
     // depth once per config revision — not per tab activation, so switching
     // away and back never undoes a depth the user picked. A P&L link's
     // `depth=` wins over the first seed.
@@ -208,7 +208,7 @@
     // commodity. The engine computes them (`/api/journal` reportStyles).
     const styles = $derived(journal.reportStyles);
     const journalMaxDepth = $derived(journal.accountNames.reduce((max, name) => Math.max(max, name.split(":").length), 1));
-    // Plan 50 D8/D9: the P&L and Cash Flow sliders top out at the deepest
+    // The P&L and Cash Flow sliders top out at the deepest
     // account in the report itself (the engine's `maxDepth`), not the journal's
     // deepest, which the statement may never list. Read off the last report
     // the store holds, so a refetch mid-drag does not resize (remount) it.
@@ -329,7 +329,7 @@
                       }
                     : {title: "Balance Sheet", params: `as of ${params.asOf}`, filename: `balance-sheet-${params.asOf}.xlsx`};
             case "is":
-                // The depth only when one is set (plan 50 D10): the workbook
+                // The depth only when one is set: the workbook
                 // follows the screen, and unlimited is the P&L's plain reading.
                 return {
                     title: "Income Statement",
@@ -354,7 +354,7 @@
     });
 
     /**
-     * Insights exports only its startup metrics (plans/37), and only when the
+     * Insights exports only its startup metrics, and only when the
      * journal has recurring revenue. The export refetches the span on screen
      * with the per-customer matrix, which the dashboard never asks for.
      */

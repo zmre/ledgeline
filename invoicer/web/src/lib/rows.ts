@@ -1,4 +1,4 @@
-// Clickable list rows (Phase 3 feedback F4; the invoice, customer and
+// Clickable list rows (the invoice, customer and
 // template lists). A row isn't made a link: it can't wrap its one real link
 // without nesting interactive elements. The row's link (`a[data-row-link]`)
 // is what the keyboard reaches with Tab and opens with Enter, and what a

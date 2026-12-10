@@ -4,8 +4,8 @@
 ; updated: 2026-10-20
 ; cash: assets:checking
 
-; WITH growth: the two accepted deviations from hledger (plan 28 Decisions 2
-; and 3). hledger shows the rent at its base amount, never moves the house
+; WITH growth: the two accepted deviations from hledger (growth on rules
+; and on assets). hledger shows the rent at its base amount, never moves the house
 ; (no gains postings) and values the brokerage's AAPL at its last real price.
 
 ~ monthly  rent

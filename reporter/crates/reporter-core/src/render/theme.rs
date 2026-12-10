@@ -1,4 +1,4 @@
-//! Colours, as CSS classes (plan 57 §4.2, Q4).
+//! Colours, as CSS classes.
 //!
 //! Marks never carry a colour: they carry a class (`c3` = categorical slot 3
 //! as a fill, `l3` as a stroke, `tx` = text, …), and the chart's own

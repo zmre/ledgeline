@@ -1,4 +1,4 @@
-// The journal's recognition group rows (plan 45 D8): a month of posted
+// The journal's recognition group rows: a month of posted
 // recognition entries is ONE row ("Recognition · Nov 2026 · 2 entries ·
 // $1,833.33"); ▸, `l` and Enter expand it, which asks the engine for the month
 // again (`expand=`) and shows its entries under it, indented; `l` on one of
@@ -128,7 +128,7 @@ afterEach(() => {
     txnModal.close();
 });
 
-describe("COMPONENT TransactionTable recognition groups (plan 45 D8)", () => {
+describe("COMPONENT TransactionTable recognition groups", () => {
     it("shows a month of entries as one row with its count and total", async () => {
         await show();
         render(TransactionTable);

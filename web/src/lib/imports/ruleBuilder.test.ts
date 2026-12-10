@@ -1,4 +1,4 @@
-// "Remember as a rule" (plan 32 D25): the pattern a rule is prefilled with,
+// "Remember as a rule": the pattern a rule is prefilled with,
 // the field it matches, what it sets, and how its live check's rows read.
 
 import {describe, expect, it} from "vitest";
@@ -49,7 +49,7 @@ describe("UNIT ruleBuilder — rulesFileLabel", () => {
 });
 
 describe("UNIT ruleBuilder — keyTokens", () => {
-    it("keeps what the engine's similarity key keeps (D10)", () => {
+    it("keeps what the engine's similarity key keeps", () => {
         expect(keyTokens("SQ *BLUE BOTTLE 4412 OAKLAND")).toEqual(["sq", "blue", "bottle", "oakland"]);
         expect(keyTokens("Peet's Coffee | latte")).toEqual(["peet", "s", "coffee"]);
         expect(keyTokens("POS0923 10/12 X1234")).toEqual([]);
@@ -121,7 +121,7 @@ describe("UNIT ruleBuilder — what the rule sets", () => {
         expect(ruleTargets(unknownSecond, change)).toEqual([{field: `account${at + 1}`, value: "expenses:home:supplies", defaultOn: true}]);
     });
 
-    it("on a journal card, counts slots from the posting booked to the rules file's account1 (D27)", () => {
+    it("on a journal card, counts slots from the posting booked to the rules file's account1", () => {
         // Written by hand with the expense first: the rules file still generates its account1 first.
         const form = reviewFormOf(original);
         (form.postings[0] as {account: string}).account = "expenses:home:supplies";
@@ -213,7 +213,7 @@ describe("UNIT ruleBuilder — the live check's rows", () => {
     });
 });
 
-describe("UNIT ruleBuilder — prefills (D25 import, D27 journal)", () => {
+describe("UNIT ruleBuilder — prefills (import, journal)", () => {
     const records = {
         aligned: true,
         header: ["Date", "Description", "Amount"],

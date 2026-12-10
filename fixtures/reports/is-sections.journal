@@ -33,8 +33,8 @@
 ;   - shared-prefix, no root . `other` holds `income:grants` and
 ;                              `expenses:lawsuit`, which share NOTHING, so the
 ;                              index is min(0, 1) = 0 → "Income", "Expenses".
-;                              Ugly on purpose: it is the third row of the plan's
-;                              table, and the rule has to be total.
+;                              Ugly on purpose: it is a case the naming rule
+;                              must still cover, and the rule has to be total.
 ;
 ; Ground truth — every figure below was read off hledger 1.52, never off our own
 ; output, and the commands are quoted in tests/income_statement_grouped.rs:

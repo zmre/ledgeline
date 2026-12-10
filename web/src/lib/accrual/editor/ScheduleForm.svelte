@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The "Recognize over time" form (D-editor): customer/vendor, service
+    // The "Recognize over time" form: customer/vendor, service
     // start, term (chips or an end date), the account to recognize into,
     // timing, and contract. Every change goes out through `onChange` at once;
     // the section writes the source tags onto the card and re-asks the engine

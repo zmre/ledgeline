@@ -1,4 +1,4 @@
-// Wire → domain decoders for the engine's journal-view routes (plan 26 B3–B5).
+// Wire → domain decoders for the engine's journal-view routes.
 //
 // Same discipline as nativeDecode.ts: every field is checked, a missing or
 // mistyped one throws `ApiShapeError` rather than rendering as a quiet zero,
@@ -128,7 +128,7 @@ const SEVERITIES: ReadonlySet<string> = new Set<Severity>(["error", "warning", "
  * demoted to an account anchor.
  *
  * There is no RULE allow-list any more: the engine is the only producer of
- * every rule (plan 26 B4), and the drawer labels an unknown one by its id.
+ * every rule, and the drawer labels an unknown one by its id.
  */
 function decodeProblem(raw: unknown): Problem | null {
     if (typeof raw !== "object" || raw === null) return null;
@@ -322,19 +322,19 @@ export function decodeRow(raw: unknown, context = "row"): JournalRow {
         reviewed: value.reviewed === undefined ? false : bool(value.reviewed, `${context}.reviewed`),
         // Present only when the request pinned an account (`balance=`).
         running: value.running === undefined ? null : decodeRunningCell(value.running, `${context}.running`),
-        // Plan 52 D8, additive: absent (an older engine, a route that does
+        // Additive: absent (an older engine, a route that does
         // not send it) reads as false — the row expands.
         compact: value.compact === undefined ? false : bool(value.compact, `${context}.compact`),
     };
-    // Plan 35 D11, additive: only `/api/journal/rows` sends them, and only on a linked row.
+    // Additive: only `/api/journal/rows` sends them, and only on a linked row.
     if (value.linked !== undefined && bool(value.linked, `${context}.linked`)) row.linked = true;
     if (value.transfer !== undefined) row.transfer = decodeTransfer(value.transfer, `${context}.transfer`, index);
-    // Plan 45 D8, additive: only on a recognition group row.
+    // Additive: only on a recognition group row.
     if (value.recognitionGroup !== undefined) row.recognitionGroup = decodeRecognitionGroup(value.recognitionGroup, `${context}.recognitionGroup`);
     return Object.freeze(row);
 }
 
-/** `{month, count, totals, expanded}`: a month of posted recognition entries as one row (plan 45 D8). */
+/** `{month, count, totals, expanded}`: a month of posted recognition entries as one row. */
 function decodeRecognitionGroup(raw: unknown, context: string): RecognitionGroup {
     const value = obj(raw, context);
     const month = str(value.month, `${context}.month`);
@@ -357,7 +357,7 @@ function decodeRecognitionGroup(raw: unknown, context: string): RecognitionGroup
     });
 }
 
-/** `{index, account, label}`: one end of a transfer (plan 35). Shared with `matchDecode.ts`. */
+/** `{index, account, label}`: one end of a transfer. Shared with `matchDecode.ts`. */
 export function decodeTransferEnd(raw: unknown, context: string): TransferEnd {
     const value = obj(raw, context);
     const index = num(value.index, `${context}.index`);
@@ -386,7 +386,7 @@ function decodeTransfer(raw: unknown, context: string, anchor: number): Transfer
 }
 
 // ---------------------------------------------------------------------------
-// Running balances (plan 36): `running` on a row, and `/api/journal/running`
+// Running balances: `running` on a row, and `/api/journal/running`
 // ---------------------------------------------------------------------------
 
 const ASSERTION_OPS: ReadonlySet<string> = new Set<AssertionOp>(["=", "==", "=*", "==*"]);
@@ -521,7 +521,7 @@ export function decodeBalanceSeries(raw: unknown): BalanceSeries {
     });
 }
 
-/** `GET /api/journal/layout` → every row's posting lines and D8 flag, run-length encoded (plan 52 D9). */
+/** `GET /api/journal/layout` → every row's posting lines and compact flag, run-length encoded. */
 export function decodeJournalLayout(raw: unknown): JournalLayout {
     const body = obj(raw, "journal layout");
     const total = num(body.total, "journal layout total");
@@ -567,7 +567,7 @@ function category(raw: unknown, context: string): RootCategory {
     return value as RootCategory;
 }
 
-/** Plan 45 Q11's hidden count: absent (an engine or mode that hides nothing) is 0. */
+/** The hidden count: absent (an engine or mode that hides nothing) is 0. */
 function hiddenCount(raw: unknown, context: string): number {
     if (raw === undefined) return 0;
     const value = num(raw, context);

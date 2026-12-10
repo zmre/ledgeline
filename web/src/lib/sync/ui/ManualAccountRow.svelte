@@ -1,4 +1,4 @@
-<!-- One manually imported account (plan 43 §4.2, "Manual downloads"): when it
+<!-- One manually imported account: when it
      was last imported, a link to the bank's download page if one was saved,
      and a jump to New Transactions. Amber after 35 days with nothing new,
      unless that nudge is off for it. -->

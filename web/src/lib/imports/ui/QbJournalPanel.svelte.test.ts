@@ -1,6 +1,5 @@
 // Mounting the QuickBooks Journal import panel directly — the unmapped-account
-// resolution flow and the commit flow, WP-17 Phase C's own component-test
-// requirements.
+// resolution flow and the commit flow.
 //
 // The store is real (`qbJournalStore`, driven through a stubbed `fetch`), for
 // the reason `AliasPanel.svelte.test.ts` gives for the same choice: a mocked
@@ -254,7 +253,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
 
 // Last in the file: the store is shared, and a test after this one would
 // briefly see the QIF preview before its own arrives.
-describe("COMPONENT QbJournalPanel — a QIF export (plan 39)", () => {
+describe("COMPONENT QbJournalPanel — a QIF export", () => {
     it("speaks of QIF, not QuickBooks, in its heading, help and mapping table", async () => {
         await connectFakeEngine({
             "/api/import/qb-journal/qif-1": {...previewUnmapped("qif-1"), source: "qif", sourceLabel: "QIF", unmappedAccounts: ["Food:Groceries"]},

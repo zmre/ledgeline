@@ -23,7 +23,7 @@ use ledgeline_core::vault::VaultPath;
 use serde::Serialize;
 use serde_json::Value;
 
-/// How the books recognize revenue: plan 45's gate under `[books] basis`.
+/// How the books recognize revenue: Ledgeline's accrual gate under `[books] basis`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Basis {
@@ -384,7 +384,7 @@ pub(super) fn applied_payments<'j>(loaded: &'j Loaded, number: &str) -> Vec<&'j 
 /// not on a cash account. A bank leg an importer also tagged `customer:` is
 /// the money arriving, not where it went, so it never counts. The one rule
 /// for "what this invoice received" that Apply payment, open deposits and
-/// the reconciler's paid mirror share (RC-12).
+/// the reconciler's paid mirror share.
 pub(crate) fn receipt_postings<'t>(
     txn: &'t Transaction,
     types: &'t AccountTypes,
@@ -766,7 +766,7 @@ impl InvoiceBooks {
     }
 
     /// [`preview`](Self::preview) of `document` as given: the editor's
-    /// unsaved text (invoicer PLAN 4a), read nowhere, so the Books panel
+    /// unsaved text, read nowhere, so the Books panel
     /// shows what saving and sending would book. Writes nothing.
     ///
     /// # Errors
@@ -979,7 +979,7 @@ impl InvoiceBooks {
     /// Whether [`InvoiceBooks::rebook`] would refuse `number` once its file
     /// says `text`, checked without writing anything: so a caller about to
     /// rewrite a sent invoice's markdown (the app's editor and Recalculate)
-    /// can refuse before the file changes, not after (RC-7).
+    /// can refuse before the file changes, not after.
     ///
     /// `text` is evaluated as the file it will become: the same booking,
     /// plan and Ledgeline save rebook would make, run in memory. So a
@@ -987,7 +987,7 @@ impl InvoiceBooks {
     /// account, or a restatement Ledgeline can't make refuses here too.
     /// Beyond rebook, the invoice must be sent now (on disk), and neither
     /// its booked date nor the date `text` gives it may be on or before
-    /// `closed-through` even when the books would not change (I8: void and
+    /// `closed-through` even when the books would not change (void and
     /// reissue instead).
     ///
     /// What it can't foresee is the journal or the file changing between

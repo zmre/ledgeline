@@ -1,6 +1,5 @@
 //! Income statement / P&L — port of `web/src/lib/reports/incomeStatement.ts`,
-//! plus the grouped/valued adaptive-GAAP report of
-//! `plans/13-income-statement-redesign.md`.
+//! plus the grouped/valued adaptive-GAAP report.
 
 use super::ReportError;
 use super::account_groups::{GroupSource, humanized_segment, nearest_declared};
@@ -69,7 +68,7 @@ pub fn income_statement(
 }
 
 // ===========================================================================
-// Grouped, valued income statement — plans/13-income-statement-redesign.md
+// Grouped, valued income statement
 // ===========================================================================
 
 /// The `account` tag that picks an income-statement box.
@@ -134,16 +133,16 @@ pub struct IsOpts<'a> {
     /// Clip each group's rows to this many account segments, as
     /// `hledger is --depth N` does: a deeper account folds into its ancestor
     /// rather than disappearing. `None` lists every account (the P&L's
-    /// default, plan 50 D8); `Some(0)` lists none. Totals never change.
+    /// default); `Some(0)` lists none. Totals never change.
     pub depth: Option<usize>,
     /// Each account's OWN declared `name:` tag (not inherited), the row labels
-    /// of the outline (plan 50 D2). Empty: every label is a humanized segment.
+    /// of the outline. Empty: every label is a humanized segment.
     pub names: &'a BTreeMap<String, String>,
-    /// The Budget column (plan 50 D12–D15): each goal account's OWN goal over
+    /// The Budget column: each goal account's OWN goal over
     /// `[from, to]`, as written in its `~` rules ([`super::budget::range_goals`]).
     /// `None` leaves every `budget` figure `None` and
     /// [`IncomeStatementReport::budgeted`] false; `Some` places each goal on
-    /// the outline (plan 50 D13). Goals on accounts this statement
+    /// the outline. Goals on accounts this statement
     /// doesn't show (an asset savings goal) are ignored.
     pub budget: Option<&'a BTreeMap<String, MixedAmount>>,
 }
@@ -267,7 +266,7 @@ impl Figures {
 /// mode — here and on every statement type below.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IsRow<A = Amounts> {
-    /// What the row is in the group's outline (plan 50 D1): a heading prints
+    /// What the row is in the group's outline: a heading prints
     /// its label only; an account or `(other)` row prints its figure.
     pub kind: OutlineKind,
     /// What to print: the account's own `name:` tag, else its humanized last
@@ -285,7 +284,7 @@ pub struct IsRow<A = Amounts> {
     /// never sum these rows; they sum the members directly, so nothing here is
     /// counted twice.
     pub amounts: A,
-    /// The goals placed on this row or beneath it (plan 50 D13), displayed
+    /// The goals placed on this row or beneath it, displayed
     /// with the section's sign, over the report's whole `[from, to]`. `None`
     /// when no goal sits here or the Budget column is off.
     pub budget: Option<MixedAmount>,
@@ -300,14 +299,14 @@ pub struct IsGroup<A = Amounts> {
     /// Which resolution step named it ([`GroupSource::Tag`] or
     /// [`GroupSource::Segment`]; this statement has no built-in groups).
     pub source: GroupSource,
-    /// The group's outline rows in display order (plan 50): its members,
+    /// The group's outline rows in display order: its members,
     /// clipped to the report's depth, with headings where two or more share
     /// an ancestor.
     pub rows: Vec<IsRow<A>>,
     /// Summed over the group's MEMBERS, not over `rows` (RPT-1/RPT-4) — the two
     /// coincide here, and the test that says so is what keeps them coinciding.
     pub total: A,
-    /// Every goal placed in this group, summed (plan 50 D13). `None` when there
+    /// Every goal placed in this group, summed. `None` when there
     /// is none or the Budget column is off.
     pub budget: Option<MixedAmount>,
 }
@@ -345,18 +344,18 @@ pub struct IsSection<A = Amounts> {
     /// Every goal in this box, placed in a group or not. `None` when there is
     /// none or the Budget column is off.
     pub budget: Option<MixedAmount>,
-    /// Goals whose accounts are spread over several groups (plan 50 D14): no
+    /// Goals whose accounts are spread over several groups: no
     /// single row's actual matches them, so they count only in
     /// [`budget`](Self::budget), and the view footnotes them.
     pub budget_unplaced: Vec<UnplacedBudget>,
 }
 
-/// A goal shown only in its section's total (plan 50 D14).
+/// A goal shown only in its section's total.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnplacedBudget {
     /// The goal account's full path.
     pub account: String,
-    /// Its D2 label, for the footnote.
+    /// Its outline label, for the footnote.
     pub label: String,
 }
 
@@ -732,8 +731,7 @@ fn window_totals(
 
 /// One window's DIRECT per-account totals: every posting dated inside it,
 /// summed as written, or at cost when `at_cost`. What [`window_totals`] narrows
-/// and values; a projection's real side keeps them for its lookback windows
-/// (plan 29).
+/// and values; a projection's real side keeps them for its lookback windows.
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow.
@@ -883,7 +881,7 @@ fn build_groups<'g, A>(
             .1
             .insert(account);
     }
-    // D14: a goal lands in a group only when every member it covers is in
+    // A goal lands in a group only when every member it covers is in
     // that one group (and in this one box); otherwise only the box total has it.
     let touches = |goal: &Goal, accounts: &BTreeSet<String>| !goal.members.is_disjoint(accounts);
     let (placed, unplaced): (Vec<&Goal>, Vec<&Goal>) = goals.iter().partition(|goal| {
@@ -922,7 +920,7 @@ fn build_groups<'g, A>(
     Ok((groups, unplaced))
 }
 
-/// One goal on this statement (plan 50 D13–D15): its account, its OWN goal
+/// One goal on this statement: its account, its OWN goal
 /// over `[from, to]` on the display basis but in hledger's sign, and the
 /// statement members it covers (the account itself and every member beneath
 /// it, the accounts whose actuals `remap_account` would gather onto it).
@@ -1011,10 +1009,10 @@ fn displayed(goal: Option<MixedAmount>, flip: bool) -> Result<Option<MixedAmount
     goal.map(|ma| signed(&ma, flip)).transpose()
 }
 
-/// Where one goal reads in a group's outline (plan 50 D13): the row whose
+/// Where one goal reads in a group's outline: the row whose
 /// members are exactly the goal's, else, when the goal covers the whole
 /// group, the group Total (`None`), else the smallest row containing it (the
-/// goal's account was folded by depth or collapsed by D1), else the group
+/// goal's account was folded by depth or collapsed as a lone child), else the group
 /// Total. `(other)` rows stand for a heading's own postings and are never a
 /// goal's row.
 fn place_goal(
@@ -1052,8 +1050,8 @@ fn subtree_end(nodes: &[OutlineNode], index: usize) -> usize {
         .map_or(nodes.len(), |offset| index + 1 + offset)
 }
 
-/// One group's rows: the readable outline of its members (plan 50 D1–D5,
-/// [`outline`]), CLIPPED to `opts.depth` segments first, as
+/// One group's rows: the readable outline of its members
+/// ([`outline`]), CLIPPED to `opts.depth` segments first, as
 /// `hledger is --depth N` does: `expenses:people-costs:wages-salaries:george`
 /// is not dropped but folded into `expenses:people-costs:wages-salaries`,
 /// which may not be a member itself. `Some(0)` is hledger's totals-only: no
@@ -1067,7 +1065,7 @@ fn subtree_end(nodes: &[OutlineNode], index: usize) -> usize {
 /// `goals` are the goals that read in this group. Each is placed by
 /// [`place_goal`]; a row's `budget` is every goal placed on it or beneath it.
 /// A goal placed on a heading adds a `Total <label>` row right after the
-/// heading's children (the D4 exception), carrying the heading's figure.
+/// heading's children (the exception), carrying the heading's figure.
 fn group_rows<A>(
     accounts: &BTreeSet<String>,
     windows: &Windows,
@@ -1170,7 +1168,7 @@ fn group_rows<A>(
 /// a section with prior activity and none this period would be omitted outright,
 /// and the prior column's boxes would no longer sum to the prior net income.
 ///
-/// Doing this join in the client was rejected in the plan for the same reason it
+/// Doing this join in the client was rejected for the same reason it
 /// is done over a union here — it is exactly the kind of key matching that
 /// silently drops rows.
 ///
@@ -1257,7 +1255,7 @@ pub fn income_statement_columns(
 /// ([`window_direct`], at cost exactly when `opts.value` is
 /// [`Valuation::Cost`]), one per [`range_buckets`] span of `[opts.from,
 /// opts.to]`, and an already-built price table. Everything after the posting
-/// pass is the same code, so the two cannot disagree (plan 29).
+/// pass is the same code, so the two cannot disagree.
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow or bad bucket math.
@@ -1279,7 +1277,7 @@ pub(crate) fn income_statement_columns_from(
 /// [`income_statement_columns_from`] over explicit columns, each valued
 /// through ITS OWN price table: `direct[i]` is [`window_direct`] over
 /// `buckets[i]`, valued at its end through `prices[i]`. A projection backtest
-/// (plan 34) sets an actual block and an as-projected block side by side this
+/// sets an actual block and an as-projected block side by side this
 /// way, so the sections, `multi_step` and the subtotal ladder are resolved
 /// over both blocks at once. Every bucket key is kept as given. The target is
 /// `opts.value_in`, else the first table's base.
@@ -1471,8 +1469,8 @@ fn statement_from<A>(
             );
         }
     }
-    // Taken from the boxes that RENDER, not from raw membership. The plan words
-    // it as "any member resolves to a section other than revenue or opex", which
+    // Taken from the boxes that RENDER, not from raw membership. The rule is
+    // "any member resolves to a section other than revenue or opex", which
     // is the same thing except for a tagged account whose balance is zero across
     // both windows: that section is omitted entirely, and letting it retitle
     // every box and print an Operating income line beneath a box that is not
@@ -1812,7 +1810,7 @@ mod tests {
         assert_eq!(report.grand_total, usd_ma(895_001));
     }
 
-    // --- plan 50 WP2: group rows are the readable outline -------------------
+    // --- group rows are the readable outline ---------------------------------
 
     /// Each `(account, cents)` as one expense posting in January 2026, the
     /// opex box's groups under `groups` (`isgroup:`) and `names` (own `name:`).
@@ -1929,7 +1927,7 @@ mod tests {
         )
     }
 
-    /// D1 across subtrees: payroll processing has no sibling in the group so
+    /// Lone children across subtrees: payroll processing has no sibling in the group so
     /// prints as one leaf; accounting and legal roll up under a heading whose
     /// figure is their subtree. The group total is still the members' sum.
     #[test]
@@ -1998,7 +1996,7 @@ mod tests {
         );
     }
 
-    /// D5: a group's top account with its own postings shows them as a first
+    /// A group's top account with its own postings shows them as a first
     /// `(other)` row, so the rows add up to the group total.
     #[test]
     fn group_rows_list_a_parents_own_postings_as_other() {
@@ -2029,7 +2027,7 @@ mod tests {
         );
     }
 
-    /// D8: depth clips members first, so a lower depth folds leaves into
+    /// Depth clips members first, so a lower depth folds leaves into
     /// their ancestor row, whose figure is the whole subtree. Totals never move.
     #[test]
     fn group_rows_fold_under_depth() {
@@ -2090,7 +2088,7 @@ mod tests {
         }
     }
 
-    /// D2: an account's own `name:` is its label; a child never borrows it.
+    /// An account's own `name:` is its label; a child never borrows it.
     #[test]
     fn group_rows_label_from_own_name_tag() {
         let report = opex_groups(
@@ -2114,7 +2112,7 @@ mod tests {
         assert_eq!(labels, ["Flights", "Accommodation", "Hotels", "Rentals"]);
     }
 
-    // --- plan 50 WP5: the Budget column --------------------------------------
+    // --- the Budget column ---------------------------------------------------
 
     /// `(kind, label, level, actual cents, budget cents)` of one group's rows.
     fn budget_rows(
@@ -2295,7 +2293,7 @@ mod tests {
     #[test]
     fn budget_goal_collapsed_by_a_lone_chain_reads_on_its_leaf() {
         use OutlineKind::Account;
-        // `lodging` holds one member, so D1 collapses it into Hotels.
+        // `lodging` holds one member, so it collapses into Hotels.
         let report = budgeted(
             &[
                 ("expenses:travel:airfare", 10_000),

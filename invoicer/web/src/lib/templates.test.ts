@@ -1,4 +1,4 @@
-// The template editor's pure helpers (invoicer PLAN 4d).
+// The template editor's pure helpers.
 import {describe, expect, it} from "vitest";
 import type {InvoiceEntry} from "./invoices.js";
 import {

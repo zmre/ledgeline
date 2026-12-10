@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The Imports route (WP-11): an outer subnav and nothing else.
+    // The Imports route: an outer subnav and nothing else.
     //
     // Two screens live under it — "New Transactions" (drop a statement, import
     // it) and "Edit Rules" (the structured `*.rules` editor, which WAS this

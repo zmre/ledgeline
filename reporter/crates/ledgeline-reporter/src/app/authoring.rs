@@ -1,4 +1,4 @@
-//! Report authoring (plan 58 B): the journals a report reads, written
+//! Report authoring: the journals a report reads, written
 //! relative to it; rename/move; the guided builder's view of the books; the
 //! entries behind a block. Thin routes over `reporter_core::edit`, merged into
 //! the editor's (token) routes. Writes are Revision-checked like the editor's

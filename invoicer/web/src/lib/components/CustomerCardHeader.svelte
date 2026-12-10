@@ -1,4 +1,4 @@
-<!-- The customer card's header (contact design §3.3): who it is (a monogram,
+<!-- The customer card's header: who it is (a monogram,
      a circle for a person and a rounded square for an organization; the
      name; "Organization · Billed via Coupa · Net 30"), what can be done now
      (Email, Call, Open the portal, New invoice: each a real link or button

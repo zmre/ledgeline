@@ -1,5 +1,5 @@
 <!-- The Settings → Accounts tab: Ledgeline's host for the shared accounts
-     editor (`#ui/accounts`, plan 57 R5). Everything the editor does is in
+     editor (`#ui/accounts`). Everything the editor does is in
      packages/ui; this file supplies what is Ledgeline's own: the engine
      client, the bank-sync line, Budget as the place goals are edited, the
      dismissed suggestions kept in ui-prefs.toml per ledger, and the unsaved-

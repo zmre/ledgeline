@@ -1,4 +1,4 @@
-//! Export → import equivalence (plan 39, Verification): what Ledgeline exports
+//! Export → import equivalence: what Ledgeline exports
 //! as QIF or posting-row CSV, Ledgeline's own importers read back with the same
 //! per-account totals.
 //!

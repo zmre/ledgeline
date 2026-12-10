@@ -1,5 +1,5 @@
 // Bank sync's problems in the header badge and the Problems drawer, as their
-// own "Bank sync" group (plan 43 §4.1).
+// own "Bank sync" group.
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";

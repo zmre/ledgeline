@@ -1,4 +1,4 @@
-//! Plan 29: the projection run's cached real side never outlives its journal.
+//! The projection run's cached real side never outlives its journal.
 //!
 //! The cache lives in the snapshot, so anything that changes the journal —
 //! an edit, an external change picked up by `refresh()`, a `reload()` —

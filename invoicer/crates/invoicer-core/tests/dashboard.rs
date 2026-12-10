@@ -1,4 +1,4 @@
-//! The receivables dashboard (PLAN 5a) on the fixtures, read in place
+//! The receivables dashboard on the fixtures, read in place
 //! through the public API (nothing is written), on the e2e suite's date.
 
 use invoicer_core::books::Basis;

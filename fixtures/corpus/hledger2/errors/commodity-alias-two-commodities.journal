@@ -1,4 +1,4 @@
-; plan 55 WP4: hledger 2 refuses an alias declared on two commodities.
+; hledger 2 refuses an alias declared on two commodities.
 commodity USD  ; alias: $
 commodity CAD  ; alias: $
 

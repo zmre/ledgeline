@@ -1,4 +1,4 @@
-//! **Bank sync** (plan 43, contract WP-S): SimpleFIN accounts linked to
+//! **Bank sync**: SimpleFIN accounts linked to
 //! journal accounts, fetched on click or — when the user opts in — in the
 //! background, and imported through the existing import pipeline.
 //!
@@ -12,7 +12,7 @@
 //!   commit, plus the held-row actions;
 //! - [`link`] — the wizard: remote accounts with suggestions, previews, the
 //!   link itself and rules sharing;
-//! - [`wire`] — the wire shapes and the plan's §6 problems;
+//! - [`wire`] — the wire shapes and the problem table;
 //! - [`cli`] — `ledgeline sync …`, the same engine without a window.
 //!
 //! # Trust
@@ -356,8 +356,8 @@ pub(crate) fn read_config(state: &AppState) -> Result<(SyncConfig, Vec<String>),
         .unwrap_or_default())
 }
 
-/// The download pages saved on the open ledger's `[[sync.manual]]` accounts
-/// (plan 43 §4.2), as written. The desktop window hands one of these, and no
+/// The download pages saved on the open ledger's `[[sync.manual]]` accounts,
+/// as written. The desktop window hands one of these, and no
 /// other bank page, to the system browser. An unreadable `ledgeline.toml` has
 /// none.
 #[must_use]
@@ -640,7 +640,7 @@ pub(crate) async fn accounts_route(
 }
 
 /// `DELETE /api/sync/connections/{id}`: remove this computer's keychain item
-/// (plan §4.4: "Removes the access key from this Mac"). `ledgeline.toml` is
+/// ("Removes the access key from this Mac"). `ledgeline.toml` is
 /// shared by every computer that opens the ledger, so the
 /// `[[sync.connection]]` entry stays while any account still links to it;
 /// those accounts read as not connected until **Connect on this computer…**
@@ -685,7 +685,7 @@ pub(crate) struct RenameBody {
     name: String,
 }
 
-/// `PATCH /api/sync/connections/{id}` `{name}`: rename (WP-W).
+/// `PATCH /api/sync/connections/{id}` `{name}`: rename.
 pub(crate) async fn rename_route(
     State(state): State<AppState>,
     Path(id): Path<String>,

@@ -1,4 +1,4 @@
-// The dashboard layout editor's model (plan 58 E), on the client: the
+// The dashboard layout editor's model, on the client: the
 // canvas's tracks and areas, drawing and keyboard moves, area names, and
 // sections assigned to areas. Pure: the component holds the state, the
 // server (reporter-core `layout`) checks it, compacts it and writes it.

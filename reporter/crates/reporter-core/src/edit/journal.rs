@@ -1,4 +1,4 @@
-//! A report's `journal:` key (plan 58 B, "Journal paths").
+//! A report's `journal:` key.
 //!
 //! Reporter's writers only ever write paths **relative to the report**
 //! (`../all.journal`), so a report keeps working whichever folder it is

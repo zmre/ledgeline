@@ -1,4 +1,4 @@
-//! CLI integration tests (invoicer PLAN 1c): the built binary, run on a copy
+//! CLI integration tests: the built binary, run on a copy
 //! of `invoicer/fixtures/{accrual,cash}` under `target/`, never on the
 //! fixtures themselves. JSON output is snapshotted in `tests/snapshots/`.
 //!
@@ -263,7 +263,7 @@ fn list_filters() {
 }
 
 /// `--today` alone (no filter) still decides each row's `overdue`, in both
-/// argument orders (P4).
+/// argument orders.
 #[test]
 fn list_json_honours_today_without_other_flags() {
     let overdue = |books: &Books, args: &[&str]| -> Vec<String> {
@@ -318,7 +318,7 @@ fn human_output_is_aligned() {
     snapshot("accrual-show-105.txt", &books.text(&["show", "105"]));
     snapshot("accrual-customers.txt", &books.text(&["customers", "list"]));
     assert_eq!(books.text(&["next-number"]), "2005\n");
-    // Plan 45's invoices 2001–2004 are booked without files: warnings.
+    // The accrual books' invoices 2001–2004 are booked without files: warnings.
     let check = books.text(&["check"]);
     assert_eq!(
         check.lines().filter(|l| l.contains("has no file")).count(),
@@ -336,11 +336,11 @@ fn human_output_is_aligned() {
 
 #[test]
 fn next_number_counts_the_books() {
-    // Plan 45's invoices 2001–2004 are booked without files; a vendor's
+    // The accrual books' invoices 2001–2004 are booked without files; a vendor's
     // bill numbered PA-9 is in its own namespace.
     let accrual = Books::of("accrual").json(&["next-number"], 0);
     assert_eq!(accrual["next"], "2005");
-    // What it follows: 2004, booked in the journal with no file (H19).
+    // What it follows: 2004, booked in the journal with no file.
     assert_eq!(accrual["after"], "2004");
     assert_eq!(accrual["source"], "books");
     assert_eq!(Books::of("cash").json(&["next-number"], 0)["next"], "208");
@@ -351,7 +351,7 @@ fn check_exits_1_on_errors_and_reports_them() {
     let books = Books::of("accrual");
     let clean = books.json(&["check"], 0);
     assert_eq!(clean["errors"], 0);
-    assert_eq!(clean["warnings"], 4, "plan 45's orphans: {clean}");
+    assert_eq!(clean["warnings"], 4, "the accrual books' orphans: {clean}");
     assert_eq!(clean["documents"], 8);
 
     let wingtip = "invoices/2026-08-01 Wingtip Invoice 106.md";
@@ -441,7 +441,7 @@ fn new_copies_a_starter_template_on_first_use_and_never_overwrites() {
         books.read("invoices/tpl/classic.html"),
         starter("classic.html")
     );
-    // With the base it extends (PLAN Q1).
+    // With the base it extends.
     assert_eq!(
         books.read("invoices/tpl/_invoice_base.v1.html"),
         starter("_invoice_base.v1.html")
@@ -506,7 +506,7 @@ fn new_copies_a_starter_template_on_first_use_and_never_overwrites() {
 }
 
 /// `set template=` naming a starter copies it in on first use, as `new`
-/// does (PLAN F9): the CLI side of the app's "Use this template".
+/// does: the CLI side of the app's "Use this template".
 #[test]
 fn set_template_copies_a_starter_in() {
     let books = Books::of("accrual");
@@ -646,7 +646,7 @@ fn set_edits_one_key_and_guards_the_lifecycle() {
     let before = books.read(path);
     let done = books.json(&["set", "108", "reference=PO #PY99999", "terms=45"], 0);
     assert_eq!(done["written"], true);
-    // New terms move the due date (P2): 2026-11-17 + 45.
+    // New terms move the due date: 2026-11-17 + 45.
     assert_eq!(
         done["changed"],
         serde_json::json!(["reference", "terms", "due_date"])
@@ -702,7 +702,7 @@ fn set_edits_one_key_and_guards_the_lifecycle() {
 
 /// A sent invoice keeps the company's details it was sent with; `show`
 /// says when the company has changed since, and `update-company` writes
-/// them (only those keys), re-booking it (PLAN D18).
+/// them (only those keys), re-booking it.
 #[test]
 fn update_company_rewrites_a_sent_invoices_company_keys() {
     let books = Books::of("accrual");
@@ -974,7 +974,7 @@ fn accrual_books_end_to_end() {
     assert_eq!(preview["status"], "draft");
     assert_eq!(preview["basis"], "accrual");
     assert!(preview["booked"].is_null());
-    // The text shows money as the books do: `commodity $1,000.00` (P3).
+    // The text shows money as the books do: `commodity $1,000.00`.
     let text = books.text(&["send", "108", "--dry-run"]);
     for amount in [
         "receivable    $13,600.00  ;",
@@ -1617,7 +1617,7 @@ fn customers_import_csv_help_lists_the_columns() {
 }
 
 // ---------------------------------------------------------------------------
-// `pdf` (PLAN 3c). Printing needs a real webview and the main thread, so the
+// `pdf`. Printing needs a real webview and the main thread, so the
 // export itself is `#[ignore]`d: the lead runs it on a desktop session with
 //   nix develop -c cargo test -p ledgeline-invoicer --test cli -- --ignored pdf_
 // ---------------------------------------------------------------------------
@@ -1697,7 +1697,7 @@ fn pdf_keeps_a_sent_invoice_and_its_earlier_export() {
     assert!(fs::read(&copy).unwrap().starts_with(b"%PDF-"));
 }
 
-/// `config` shows the settings plan's new keys, and the payment matching
+/// `config` shows the Settings page's new keys, and the payment matching
 /// shared with Ledgeline (`ui-prefs.toml`, else these books' `[ui]`).
 #[test]
 fn config_shows_the_new_settings_and_the_shared_matching() {
@@ -1743,7 +1743,7 @@ fn config_shows_the_new_settings_and_the_shared_matching() {
     assert!(!text.contains("settlementToleranceBps"), "{text}");
 }
 
-/// RC-10: `apply-payment`'s matching flags, defaulting to the shared
+/// `apply-payment`'s matching flags, defaulting to the shared
 /// settings the app uses. 203 ($1,200, Wingtip) is paid by an ACH of
 /// 2026-11-16; on 2027-06-04 that is 200 days back.
 #[test]
@@ -1845,7 +1845,7 @@ fn pdf_prints_a_starter_on_its_ready_signal() {
     }
 }
 
-/// `time …` (plan 46 T14) on a copy of `invoicer/fixtures/time`, whose
+/// `time …` on a copy of `invoicer/fixtures/time`, whose
 /// clock is 2026-11-26: the tracker, the log, unbilled, a bill and a
 /// contractor's pay, with `--json` and its error codes.
 #[test]

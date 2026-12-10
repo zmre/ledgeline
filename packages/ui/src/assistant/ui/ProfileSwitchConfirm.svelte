@@ -1,4 +1,4 @@
-<!-- Confirm starting over on another profile (plan 49 §13): the chat has
+<!-- Confirm starting over on another profile: the chat has
      messages, and switching never carries them to the other model. A modal on
      the app's dismissible rule: focus starts on the confirm button, so Enter
      switches and Escape keeps the chat; focus goes back to the picker after. -->

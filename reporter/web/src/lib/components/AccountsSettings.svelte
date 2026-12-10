@@ -1,9 +1,9 @@
-<!-- Settings → Accounts (`g a`; plan 57 §6.1, plan 58 U2): the editor
+<!-- Settings → Accounts (`g a`): the editor
      Ledgeline shows in Settings → Accounts (`#ui/accounts`), with Tracking
      always open, the tracker suggestions on, and Metrics as where goals are
      edited. A journal chooser sits on top; it starts on the folder's own
      journal (`[reporter] journal`, else the only standalone journal, else the
-     first: the server's order), never on the last report's (D5). -->
+     first: the server's order), never on the last report's. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {SvelteSet} from "svelte/reactivity";

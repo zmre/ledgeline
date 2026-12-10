@@ -51,11 +51,11 @@ pub(crate) async fn patch(
         state.auto_prices().wake();
     }
     if wake_sync {
-        // Likewise for bank sync's schedule (plan 43).
+        // Likewise for bank sync's schedule.
         state.sync().auto().wake();
     }
     if wake_recognize {
-        // And for posting due recognition entries (plan 45).
+        // And for posting due recognition entries.
         state.recognize().wake();
     }
     Ok(no_store_json(body))

@@ -1,4 +1,4 @@
-//! Posting-row CSV export (plan 39 Phase 4) against hledger 2.0's own
+//! Posting-row CSV export against hledger 2.0's own
 //! `print --auto -O csv`.
 //!
 //! Byte compatibility with hledger is the contract: the grouped-CSV importer
@@ -87,13 +87,13 @@ const KNOWN_DIVERGENCES: [(&str, &str); 9] = [
          fractional digits and the style precision follows them, while hledger keeps \
          all 18 (verified on 1.52 and 2.0 for posting amounts)",
     ),
-    // Plan 55: the hledger 2 corpus fixtures that `tests/corpus.rs` lists in
+    // The hledger 2 corpus fixtures that `tests/corpus.rs` lists in
     // `DIVERGENCES_2`, for the same reasons.
     (
         "corpus/hledger2/include-csv.journal",
         "decision: Ledgeline does not convert an included CSV",
     ),
-    // Plan 55 WP5: lot fixtures `tests/lots_corpus.rs` lists in `DIVERGENCES`,
+    // Lot fixtures `tests/lots_corpus.rs` lists in `DIVERGENCES`,
     // for the same reasons.
     (
         "corpus/hledger2/lots/lots-acquire-09.journal",
@@ -125,9 +125,9 @@ const KNOWN_DIVERGENCES: [(&str, &str); 9] = [
     ),
 ];
 
-/// `corpus/hledger2/` holds syntax and meanings that only hledger 2 has (plan
-/// 55): hledger 1.x rejects some and reads the rest differently, and
-/// Ledgeline reads them as hledger 2 does (D1). They are compared only against
+/// `corpus/hledger2/` holds syntax and meanings that only hledger 2 has:
+/// hledger 1.x rejects some and reads the rest differently, and
+/// Ledgeline reads them as hledger 2 does. They are compared only against
 /// hledger 2.
 const HLEDGER2_ONLY: &str = "corpus/hledger2/";
 
@@ -141,7 +141,7 @@ fn hledger_is_1x() -> bool {
 
 /// `print -O csv` as hledger 2.0 lays it out. hledger 1.52 wrote
 /// `"credit","debit"` (the values move with their names, so a debit is still
-/// the positive side); Ledgeline's export follows 2.0 (plan 55 WP4), and its
+/// the positive side); Ledgeline's export follows 2.0, and its
 /// importer reads both because it finds columns by name.
 fn in_hledger_2_column_order(csv_text: &str) -> String {
     let mut reader = csv::ReaderBuilder::new()
@@ -212,7 +212,7 @@ fn every_fixture_matches_hledger_print_csv() {
             || (skip_hledger2_only
                 && (relative.starts_with(HLEDGER2_ONLY)
                     // A lot book anywhere (fixtures/lots-e2e/): hledger 1.x
-                    // tracks no lots, so infers no gain legs (D1).
+                    // tracks no lots, so infers no gain legs.
                     || ledgeline_core::lots::uses_lots(&parsed)))
         {
             continue;

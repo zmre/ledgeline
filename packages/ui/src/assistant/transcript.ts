@@ -1,5 +1,5 @@
-// The chat transcript as the screen shows it, built from session events
-// (plan 49). Pure: `applyEvents(items, events)` → new items, so the store
+// The chat transcript as the screen shows it, built from session events.
+// Pure: `applyEvents(items, events)` → new items, so the store
 // stays a thin loop around it and every rule here is unit-tested.
 //
 // - `text` and `reasoning` arrive a few words at a time (merged per poll):
@@ -15,14 +15,14 @@ import type {AiEvent, ProposalState, TurnEndReason, ViewSpec, WireProposal} from
 export type ChatItem =
     /** `attachments`: the files sent with it, by name (their text is never shown here). */
     | {key: string; kind: "user"; text: string; turn: number | null; attachments?: AttachedFile[]}
-    /** `unverified`: numbers in it no tool result contained (§6.4), set when the turn's answer is final. */
+    /** `unverified`: numbers in it no tool result contained, set when the turn's answer is final. */
     | {key: string; kind: "assistant"; text: string; unverified?: string[]}
     | {key: string; kind: "reasoning"; text: string}
     | {key: string; kind: "toolCall"; id: string; name: string; arguments: string}
     | {key: string; kind: "toolResult"; id: string; name: string; ok: boolean; summary: string; sent: string}
     | {key: string; kind: "notice"; text: string}
     /**
-     * A staged proposal's card (WP6). One per proposal: a re-staged proposal
+     * A staged proposal's card. One per proposal: a re-staged proposal
      * (same id) updates this card, and `revision` moves so the card re-reads
      * its details.
      */
@@ -38,7 +38,7 @@ export type ChatItem =
           state: ProposalState;
           revision: number;
       }
-    /** A tool result kept as a dataset (WP5): a line with Show. */
+    /** A tool result kept as a dataset: a line with Show. */
     | {key: string; kind: "dataset"; sessionId: string; datasetId: string; title: string; rows: number}
     /** The model put a dataset in the results pane; `key` is also the results tab's key. */
     | {key: string; kind: "view"; sessionId: string; datasetId: string; title: string; spec: ViewSpec}
@@ -194,7 +194,7 @@ const startsBlock = (text: string, at: number): boolean => text.startsWith(BLOCK
 
 /**
  * A user message as the engine echoes it, split into the user's own words and
- * the files attached (plan 49 §8). The engine appends, after the words and a
+ * the files attached. The engine appends, after the words and a
  * blank line each, `<untrusted source="attachment" name="X">\n…\n</untrusted>`
  * for a document (a `"` in the name becomes `'`) and `[Attached image: X]`
  * for an image.

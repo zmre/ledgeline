@@ -1,4 +1,4 @@
-<!-- A new customer (invoicer PLAN 4b): the form, then `POST /api/customers`,
+<!-- A new customer: the form, then `POST /api/customers`,
      which writes a person or organization note in `customers-dir`, tagged
      `customer`; then its page. -->
 <script lang="ts">

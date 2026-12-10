@@ -210,7 +210,7 @@ pub struct Amount {
     ///
     /// Spelling only: nothing values, sums or compares amounts by it, and the
     /// wire never carries it. The editor writes it back for an amount an edit
-    /// leaves as it was (plan 55, the WP3/WP4 merge seam).
+    /// leaves as it was.
     pub commodity_as_written: Option<Box<WrittenCommodity>>,
 }
 
@@ -413,8 +413,7 @@ pub struct Posting {
     /// Spelling only, never a second identity: reports, queries and the wire
     /// all use [`Self::account`]. The editor writes it back for a posting an
     /// edit leaves on the same account, so `checking` stays `checking` under
-    /// `alias checking = assets:bank:checking` (plan 55, the WP3/WP4 merge
-    /// seam).
+    /// `alias checking = assets:bank:checking`.
     pub account_as_written: Option<String>,
     /// The posting's amounts (a mixed amount; length 1 for explicit postings).
     pub amounts: Vec<Amount>,
@@ -433,14 +432,14 @@ pub struct Posting {
     /// `Some` when an `= QUERY` auto-posting rule generated this posting
     /// ([`crate::auto::apply`]); `None` for every posting written in a file.
     ///
-    /// The ONE marker the edit path keys off (plan 30 Decision 5): a generated
+    /// The ONE marker the edit path keys off: a generated
     /// posting is never written back, never counted in a position the editor
     /// maps to a line, and never read for display-style inference. hledger's
     /// `generated-posting` tag rides along in [`Self::tags`] for parity, but
     /// tag text is a user-writable comment and is never trusted for this.
     /// Behind an [`Arc`] so a cloned posting costs one pointer, not a copy.
     pub generated: Option<Arc<Generated>>,
-    /// The file writes this posting WITHOUT an amount (plan 32 D35): what
+    /// The file writes this posting WITHOUT an amount: what
     /// [`Self::amounts`] holds was inferred by the parser's balancer (or, for a
     /// `(virtual)` leg, is empty). A posting whose only content after the
     /// account is a balance assertion (`assets:cash  = $99.00`) counts too —
@@ -609,7 +608,7 @@ pub struct Transaction {
     /// Raw transaction comment (trailing newline) or empty.
     pub comment: String,
     /// The comment lines directly above the transaction, with no blank line
-    /// between (hledger 2's `tprecedingcomment`, plan 55 D7): each line exactly
+    /// between (hledger 2's `tprecedingcomment`): each line exactly
     /// as written — indentation, `;`/`#`/`*` marker and trailing spaces
     /// included — and each ending in `\n`. Empty when there are none.
     // The editor's delete, date-ordered insert and the date sort carry these
@@ -730,7 +729,7 @@ pub struct AssertRule {
 }
 
 /// Something the parser read but hledger 2 would treat differently: a
-/// diagnostic, never a refusal to open the journal (plan 55 D1).
+/// diagnostic, never a refusal to open the journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseFinding {
     /// What kind of problem.
@@ -768,7 +767,7 @@ pub enum FindingKind {
 /// An `alias OLD = NEW` / `alias /REGEX/ = REPLACEMENT` directive.
 ///
 /// Recorded like [`AccountDeclaration`], and applied to the account names read
-/// while it is in force, as hledger 2 applies it (plan 55 WP4; see
+/// while it is in force, as hledger 2 applies it (see
 /// `crate::parse`). See [`crate::aliases`] for the format-preserving editor
 /// over these lines.
 ///
@@ -892,8 +891,8 @@ pub enum PeriodKind {
     /// engine can enumerate — `every weekday`, `every weekendday`, anything the
     /// grammar below does not recognise. Kept whole, via [`PeriodSpec::raw`].
     ///
-    /// This is the variant that replaces a failed parse. Decision 2 of
-    /// `plans/21-periodic-rule-parser.md`: a period expression is one line of one
+    /// This is the variant that replaces a failed parse: a period
+    /// expression is one line of one
     /// rule, and refusing to open a 40,000-line ledger over it is not a
     /// proportionate response.
     Unsupported,
@@ -1064,7 +1063,7 @@ pub struct PeriodicTransaction {
     ///
     /// Inference erases the difference between a stated and an inferred
     /// amount, and a projection needs it: the elided posting IS the rule's
-    /// counter-account (plan 28 Decision 1), not a line of its own.
+    /// counter-account, not a line of its own.
     pub elided: Option<usize>,
     /// `[first line, line after last posting]`, both at column 1, exactly as
     /// [`Transaction::source_span`] is defined — and relative to
@@ -1154,8 +1153,8 @@ pub struct AutoPosting {
 /// An `= QUERY` auto-posting rule (hledger's "Auto postings"): wherever
 /// `query` matches a posting, `postings` are added to that transaction right
 /// below it. hledger applies rules only under `--auto`; Ledgeline applies a
-/// projection scenario's rules to its forecast transactions always (plan 30
-/// Decision 6), and the main journal's not yet (plan 30 Phase 5).
+/// projection scenario's rules to its forecast transactions always, and the
+/// main journal's not yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutoPostingRule {
     /// The query, as written and as understood. An unsupported one keeps the
@@ -1191,8 +1190,8 @@ pub struct Journal {
     pub source_files: Vec<PathBuf>,
     /// Transactions in file order.
     pub transactions: Vec<Transaction>,
-    /// Transactions read from `include`d timedot and timeclock files (plan 46
-    /// T12), as hledger makes them: one per timedot date line, one per day of
+    /// Transactions read from `include`d timedot and timeclock files, as
+    /// hledger makes them: one per timedot date line, one per day of
     /// a timeclock session, each cleared, with unbalanced virtual postings in
     /// no commodity (`h` for timeclock). Indexed from 1 in their own sequence.
     ///

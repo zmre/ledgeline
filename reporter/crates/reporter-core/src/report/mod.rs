@@ -1,4 +1,4 @@
-//! A report file (plan 57 §1, §2, §5): frontmatter, `---` sections,
+//! A report file: frontmatter, `---` sections,
 //! `ledgeline-report` blocks and snapshot regions, all as byte spans into the
 //! original text so later phases can rewrite one block or one region and
 //! leave every other byte alone.

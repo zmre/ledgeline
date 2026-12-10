@@ -4,7 +4,7 @@
 // a request for that benchmark's line over this chart's window, then a second,
 // dashed line in the benchmark's own colour, named in the legend.
 //
-// Plan 47 A1: benchmarks are returns, drawn on the Performance chart only. The
+// Benchmarks are returns, drawn on the Performance chart only. The
 // overlay suite therefore runs in Performance; the Value / Performance switch
 // and Compare's gating have a suite of their own.
 
@@ -145,7 +145,7 @@ describe("COMPONENT StocksTrend benchmark overlay", () => {
         expect(params.get("holdings")).toBeNull(); // no holdings filter → every holding seeds the line
 
         const [portfolio, spy] = lines();
-        // The portfolio rose over the window, so it is drawn up-green (plan 47 D4)…
+        // The portfolio rose over the window, so it is drawn up-green…
         expect(portfolio.getAttribute("stroke")).toBe(chartColors.flowIn);
         expect(spy.getAttribute("stroke")).toBe(chartColors.colorAt(0));
         expect(spy.getAttribute("class")).toContain("[stroke-dasharray:4_3]");
@@ -158,7 +158,7 @@ describe("COMPONENT StocksTrend benchmark overlay", () => {
         expect(settings.benchmarks).toEqual(["SPY"]);
     });
 
-    it("seeds the line from the filtered holdings' own flows under a holdings filter (plan 47 D8)", async () => {
+    it("seeds the line from the filtered holdings' own flows under a holdings filter", async () => {
         mount({...SCOPE, holdings: new Set(["VTI", "AAPL"])});
         await fireEvent.click(await screen.findByTestId("benchmark-SPY"));
 
@@ -168,7 +168,7 @@ describe("COMPONENT StocksTrend benchmark overlay", () => {
         expect(params.get("holdings")).toBe("AAPL,VTI");
     });
 
-    it("reads as a button: Compare is a primary button (plan 47 D5)", async () => {
+    it("reads as a button: Compare is a primary button", async () => {
         mount();
         const compare = await screen.findByTestId("benchmark-compare");
 
@@ -224,7 +224,7 @@ describe("COMPONENT StocksTrend benchmark overlay", () => {
     });
 });
 
-describe("COMPONENT StocksTrend Value / Performance (plan 47 A1)", () => {
+describe("COMPONENT StocksTrend Value / Performance", () => {
     beforeEach(() => {
         holdingsChartView.value = "value";
     });
@@ -269,7 +269,7 @@ describe("COMPONENT StocksTrend Value / Performance (plan 47 A1)", () => {
         expect(holdingsChartView.value).toBe("value");
     });
 
-    it("colours the Value line by the gain it is handed (A1a)", async () => {
+    it("colours the Value line by the gain it is handed", async () => {
         render(StocksTrend, {trend: TREND, scope: SCOPE, serverUrl: FAKE_ENGINE, formatValue: (n: number) => `$${n}`, gain: -10});
         await screen.findByTestId("chart-view-value");
 
@@ -277,7 +277,7 @@ describe("COMPONENT StocksTrend Value / Performance (plan 47 A1)", () => {
         expect(lines()[0].getAttribute("stroke")).toBe(chartColors.flowOut);
     });
 
-    it("draws no benchmark in Value mode and asks for none, even with boxes ticked (A1d)", async () => {
+    it("draws no benchmark in Value mode and asks for none, even with boxes ticked", async () => {
         settings.toggleBenchmark("SPY", true);
         mount();
         await screen.findByTestId("benchmark-SPY");

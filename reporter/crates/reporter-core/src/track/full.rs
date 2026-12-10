@@ -1,4 +1,4 @@
-//! Full entry (plan 59 F1–F3): one transaction of several rows, for what a
+//! Full entry: one transaction of several rows, for what a
 //! single quick-log posting can't say (a book's `1 book` and `540 min`, a
 //! lifting session's reps, volume and working weight).
 //!
@@ -20,7 +20,7 @@
 //!   note's free text then the tags (`; felt strong, session:A`). A note
 //!   can't hold `:` (hledger would read a tag there).
 //! - **Which file** ([`full_target`]): the template's own file when the entry
-//!   was made from one (F3), else the first row's account by the tracker file
+//!   was made from one, else the first row's account by the tracker file
 //!   rules ([`entry::target`](super::entry::target)), else, for an account
 //!   that isn't a tracker, its latest posting's file, its declaration's, the
 //!   main journal. Only journal files hold a full entry.
@@ -85,7 +85,7 @@ pub struct FullEntry {
     pub note: String,
     /// The postings, in order.
     pub rows: Vec<Row>,
-    /// Save it as a template by this name (`template:NAME`, F5).
+    /// Save it as a template by this name (`template:NAME`).
     pub save_as: Option<String>,
 }
 
@@ -509,7 +509,7 @@ pub struct EntryAccount {
 pub const MAX_ACCOUNTS: usize = 5000;
 
 /// Every account `journal` declares or posts to (journal files; generated
-/// postings left out), sorted, with its starting commodity (F2).
+/// postings left out), sorted, with its starting commodity.
 #[must_use]
 pub fn entry_accounts(journal: &Journal) -> Vec<EntryAccount> {
     let mut latest: BTreeMap<&str, Option<(&str, &str)>> = BTreeMap::new();

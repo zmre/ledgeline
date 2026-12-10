@@ -265,7 +265,7 @@ export function householdReport(): SaasReport {
 
 /**
  * Books that tag customers on invoices only (fixtures/saas/clearing.journal's
- * shape, Amendment A1.2): per-customer MRR is hidden as billing-clearing, and
+ * shape): per-customer MRR is hidden as billing-clearing, and
  * the customer count comes from billings instead.
  */
 export function billingReport(over: Partial<BillingCustomers> = {}): SaasReport {

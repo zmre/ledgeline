@@ -1,4 +1,4 @@
-// Swipe cards on a touch-only phone (plan 51 phase 4): below `md`, with no
+// Swipe cards on a touch-only phone: below `md`, with no
 // fine pointer, the invoice and customer lists are cards that swipe
 // (packages/ui's SwipeCard, the map in #lib/rowSwipes.ts), and a step that
 // needs a page's dialog opens it there through `?do=`. Every dialog is

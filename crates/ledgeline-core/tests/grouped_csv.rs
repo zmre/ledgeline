@@ -1,4 +1,4 @@
-//! Posting-row CSV presets (plan 39 Phase 4) over `fixtures/import/grouped-csv/`.
+//! Posting-row CSV presets over `fixtures/import/grouped-csv/`.
 //!
 //! `hledger-print.csv` and `hledger-print.bal.csv` were captured from
 //! `hledger 1.52 --no-conf` over `roundtrip.journal` (2026-11-12), so they

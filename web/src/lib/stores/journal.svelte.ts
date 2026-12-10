@@ -1,4 +1,4 @@
-// Journal METADATA store (WP-03, reshaped by plan 26 B5): which journal is
+// Journal METADATA store: which journal is
 // open, its account names and classes, its styles, and the snapshot
 // GENERATION everything else keys on.
 //
@@ -28,7 +28,7 @@ type JournalStatus = "idle" | "loading" | "ready" | "error";
 let accountNames = $state.raw<string[]>([]);
 let reportStyles = $state.raw<CommodityStyles>(new Map());
 let accountClasses = $state.raw<AccountClasses>(NO_ACCOUNT_CLASSES);
-/** Plan 57 R5: account → its effective `closed:` date. */
+/** Account → its effective `closed:` date. */
 let closedAccounts = $state.raw<ReadonlyMap<string, string>>(new Map());
 /** Every known account the entry pickers offer: none closed before today. */
 const openAccountNames = $derived.by(() => {
@@ -82,7 +82,7 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
     }
     if (token === roundToken) status = "loading";
     try {
-        // The SPA requires the Ledgeline engine (plan 26): there is no
+        // The SPA requires the Ledgeline engine: there is no
         // plain-hledger-web fallback to keep alive.
         const info = decodeJournalInfo(await new LedgelineApi(baseUrl, {signal}).journalInfo());
         if (token !== roundToken) return;
@@ -149,7 +149,7 @@ export const journal = {
     },
     /**
      * {@link accountNames} without the accounts closed before today (a
-     * `closed:` tag, plan 57 R5): what a picker that WRITES an account offers.
+     * `closed:` tag): what a picker that WRITES an account offers.
      * Filters and reports keep the full list, so a closed account's history
      * stays reachable.
      */
@@ -243,7 +243,7 @@ export const journal = {
 };
 
 /**
- * Live-update polling loop (WP-08). Refreshes every `intervalMs` (default 5s)
+ * Live-update polling loop. Refreshes every `intervalMs` (default 5s)
  * via `journal.refresh()`, which dedups concurrent calls; a changed generation
  * is what makes the views refetch. Pauses while the document is hidden; on
  * becoming visible or regaining focus it refreshes immediately (see

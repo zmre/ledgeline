@@ -14,7 +14,7 @@
     // `.staged.` sibling mount this file for that, in the `components` vitest
     // project.
     //
-    // Review before writing (plan 32 D23–D26, D30) starts here too: the dry run
+    // Review before writing starts here too: the dry run
     // and the QuickBooks panel ask for a staged run, and the overlay is mounted
     // HERE, outside both, because a rule saved from inside it re-runs the dry
     // run — which unmounts the dry-run panel while it loads.
@@ -56,7 +56,7 @@
     );
 
     /**
-     * The ONE branch WP-17 Phase C's contract allows: `POST /api/import/stage`
+     * The ONE branch the contract allows: `POST /api/import/stage`
      * already decided, server-side, whether this upload is a QuickBooks
      * Journal export — `staged.format` is `"quickbooks-journal"` XOR an
      * ordinary CSV/spreadsheet format. True only once a successful stage has
@@ -89,7 +89,7 @@
     }
 
     /**
-     * Open a staged run over the dry run's transactions (D23). Closing it after
+     * Open a staged run over the dry run's transactions. Closing it after
      * any save re-runs the dry run, so the preview shows the bytes the edits
      * will write.
      */
@@ -119,7 +119,7 @@
 
     // Leaving the tab mid-run closes the run: the overlay is unmounted with this
     // panel, and a launch left behind would reopen it on the way back.
-    // The same for Find Matches opened from an import's result (plan 35 D9).
+    // The same for Find Matches opened from an import's result.
     onDestroy(() => {
         if (reviewLaunch.staged !== null) reviewLaunch.close(null);
         if (matches.open) matches.close();
@@ -182,7 +182,7 @@
             {/if}
 
             {#if qbJournal && importStore.staged !== null}
-                <!-- WP-17 Phase C: a different panel entirely — no CSV, no
+                <!-- A different panel entirely — no CSV, no
                      rules file, no dry run. `DryRunPanel`/`ResultPanel` below
                      stay dark for this stage because `dryRunRequested`/
                      `writeRequested` are only ever set by the ordinary CSV
@@ -274,10 +274,10 @@
     {/snippet}
 </AsyncSection>
 
-<!-- The review overlay over an import (plan 32 Phase 4), CSV or QuickBooks: mounted while a staged run is open. -->
+<!-- The review overlay over an import, CSV or QuickBooks: mounted while a staged run is open. -->
 {#if reviewLaunch.staged !== null}
     <ReviewOverlay kind={reviewLaunch.staged.kind} staged={reviewLaunch.staged} />
 {:else if matches.open}
-    <!-- Find Matches over an import's new transactions (plan 35 D9 "Import"), offered by the result screen. -->
+    <!-- Find Matches over an import's new transactions, offered by the result screen. -->
     <MatchOverlay />
 {/if}

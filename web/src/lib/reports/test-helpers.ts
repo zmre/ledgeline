@@ -28,8 +28,7 @@ export function txn(date: string, postings: [string, ...Amount[]][], description
 }
 
 /**
- * The `periods` the engine serves beside a period report's `buckets` (plan 26
- * B1), for hand-built report literals: each key's label and natural bounds, as
+ * The `periods` the engine serves beside a period report's `buckets`, for hand-built report literals: each key's label and natural bounds, as
  * `period_info` computes them. Unparseable keys label and bound themselves.
  */
 export function periodsOf(buckets: readonly string[]): PeriodInfo[] {

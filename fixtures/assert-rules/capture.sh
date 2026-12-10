@@ -5,7 +5,7 @@
 # not a finding).
 #
 # These are the parity oracle for crates/ledgeline-core/tests/assert_rules.rs
-# (plan 55 WP4). They come from hledger 2 (`$HLEDGER2`, else `hledger2`),
+# They come from hledger 2 (`$HLEDGER2`, else `hledger2`),
 # never from Ledgeline. No rule may use a relative date: the goldens would
 # change with the day they were captured.
 set -euo pipefail

@@ -1,4 +1,4 @@
-//! An invoice document to what the books get (PLAN 2b, ARCHITECTURE §4.2):
+//! An invoice document to what the books get (ARCHITECTURE §4.2):
 //! the [`booking`](crate::booking) split of its bill table, labelled with the
 //! rows it came from, plus the header the journal transaction carries.
 //! Pure: the caller reads the files and the journal.
@@ -55,7 +55,7 @@ pub const ITEM_TAG: &str = "item";
 /// The `kpi:` value that marks the revenue account (ARCHITECTURE §3.3,
 /// step 5).
 const KPI_REVENUE: &str = "revenue";
-/// Where deposits book when nothing says otherwise (I11).
+/// Where deposits book when nothing says otherwise.
 pub const DEFAULT_DEPOSIT_ACCOUNT: &str = "liabilities:deferred-revenue";
 
 /// One line of an invoice's booking.
@@ -396,7 +396,7 @@ pub fn receivable_account_in(
     }
 }
 
-/// The deposit account (I11): `[invoicer] deposit-account`, else the one
+/// The deposit account: `[invoicer] deposit-account`, else the one
 /// account declared `kpi: deferred-revenue`, else
 /// [`DEFAULT_DEPOSIT_ACCOUNT`].
 #[must_use]

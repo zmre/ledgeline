@@ -1,4 +1,4 @@
-//! The files a brand-new ledger starts with (plan 39 Phase 6, File → New).
+//! The files a brand-new ledger starts with (File → New).
 //!
 //! Pure: answers in, file contents out. Writing them is [`write_ledger`], which
 //! goes through a [`Vault`] so a test can use [`crate::vault::MemVault`] and the
@@ -16,7 +16,7 @@
 //! - **`accounts.journal`** — the chart of accounts: one `account` line per
 //!   account, each with its `type:` and any report tags. The same file, with
 //!   the same header, that Settings → Accounts creates for a journal that has
-//!   none (`plans/18-account-list-editor.md`), and it is rendered by the same
+//!   none, and it is rendered by the same
 //!   [`AccountDoc`] editor that tab saves through, so a name or tag the editor
 //!   would refuse is refused here too.
 //!
@@ -28,7 +28,7 @@
 //!
 //! The individual and business charts are a small common core of the GnuCash,
 //! QuickBooks and Xero default charts and of the 108 public plain-text
-//! accounting repositories surveyed for `plans/19-account-balances.md`, spelled
+//! accounting repositories surveyed for account balances, spelled
 //! in the lowercase, colon-separated style those repositories overwhelmingly
 //! use. Every root carries an explicit `type:` so nothing depends on English
 //! name inference, and a few tags are seeded where a report reads them:

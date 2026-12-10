@@ -1,4 +1,4 @@
-<!-- Step 2, Measure (plan 58 B): change, balance (-H), count (--count) or
+<!-- Step 2, Measure: change, balance (-H), count (--count) or
      against goals (--budget); one at a time, only those the command takes.
      A radio group: ↑/↓ move and pick. -->
 <script lang="ts">

@@ -1,4 +1,4 @@
-// The assistant's decoders (plan 49): strict on every field the engine always
+// The assistant's decoders: strict on every field the engine always
 // sends, lenient only on an event type a later work package adds.
 
 import {describe, expect, it} from "vitest";
@@ -122,7 +122,7 @@ describe("UNIT assistant decode", () => {
         expect(() => decodeTurn({})).toThrow(ApiShapeError);
     });
 
-    describe("results (WP5)", () => {
+    describe("results", () => {
         it("decodes dataset, view and unverified events", () => {
             expect(decodeEvent({seq: 1, type: "dataset", id: "d3", title: "Spending", rows: 214})).toEqual({
                 seq: 1,
@@ -181,7 +181,7 @@ describe("UNIT assistant decode", () => {
         });
     });
 
-    describe("proposals and changesets (WP6–7)", () => {
+    describe("proposals and changesets", () => {
         it("decodes proposal and proposalState events", () => {
             expect(decodeEvent({seq: 1, type: "proposal", id: "p1", title: "T", approvable: false, files: 2, failed: ["hledger check"]})).toEqual({
                 seq: 1,
@@ -233,7 +233,7 @@ describe("UNIT assistant decode", () => {
             ).toEqual([removed]);
         });
 
-        it("reads a host file proposal's kind and report, and leaves both out of an ordinary one (plan 57 phase 8)", () => {
+        it("reads a host file proposal's kind and report, and leaves both out of an ordinary one", () => {
             const plain = decodeProposal(proposalBody());
             expect("kind" in plain).toBe(false);
             expect("report" in plain).toBe(false);

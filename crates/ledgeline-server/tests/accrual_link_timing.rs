@@ -1,4 +1,4 @@
-//! Plan 45: how long one **Link** takes, end to end, on the 200k bench corpus —
+//! How long one **Link** takes, end to end, on the 200k bench corpus —
 //! the write, then what the client reads right after it (`/api/journal`, the
 //! status for the badge, and the settlements list).
 //!

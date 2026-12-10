@@ -747,7 +747,7 @@ open class InvoicerApp: InvoicerAppProtocol, @unchecked Sendable {
      * - `cache_dir`: the app's `Caches/` folder for these books (scratch
      * space, the temporary PDFs); `None` uses the process temp directory.
      * - `config_dir`: the app-wide stores (`ui-prefs.toml`: theme, scale),
-     * shared with Ledgeline's app through the App Group (V2); `None` keeps
+     * shared with Ledgeline's app through the App Group; `None` keeps
      * them in memory only.
      * - `coordinator`: performs writes and downloads; `None` writes with
      * plain `std::fs` (only right for the app's own container).

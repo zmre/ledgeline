@@ -4,7 +4,7 @@ import {decodeRow} from "./journalViewDecode";
 const style = {side: "L", spaced: false, precision: 0, decimalPoint: ".", digitGroups: null};
 const amount = (commodity: string, m: string, extra: Record<string, unknown> = {}) => ({commodity, qty: {m, p: 0}, style, ...extra});
 
-describe("UNIT journalViewDecode — lots (plan 55 WP6)", () => {
+describe("UNIT journalViewDecode — lots", () => {
     it("decodes an amount's lot, a posting's lot role and its written amounts", () => {
         const {txn} = decodeRow({
             index: 2,

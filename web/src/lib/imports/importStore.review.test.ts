@@ -1,4 +1,4 @@
-// The New Transactions store carrying review edits (plan 32 D23–D25): the
+// The New Transactions store carrying review edits: the
 // overrides ride on every dry run and the commit, a stale one is replayed, and
 // the edits belong to one staging and one commit. A separate file from
 // `importStore.test.ts` so this module instance starts with no edits held.
@@ -125,7 +125,7 @@ describe("UNIT importStore — review edits ride on the run", () => {
     });
 });
 
-describe("UNIT importStore — a stale override is replayed (D25)", () => {
+describe("UNIT importStore — a stale override is replayed", () => {
     it("never shows the expected 409 while it replays: the panel goes from loading straight to the replayed run", async () => {
         let ruleSaved = false;
         // What the panel could see at the moment each request went out. The

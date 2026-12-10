@@ -159,7 +159,7 @@ pub(crate) struct WireBudgetLines {
     /// joins: the first writable, unlocked rule stating it, in file order
     /// across `files`. A period with no such rule is absent, and a goal of it
     /// opens a new rule (`addRule`). Decided here so both of the tab's Add
-    /// paths — and any other client — name the same rule (plan 26 B6).
+    /// paths — and any other client — name the same rule.
     joinable: BTreeMap<&'static str, WireJoinTarget>,
 }
 

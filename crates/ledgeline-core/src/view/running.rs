@@ -1,4 +1,4 @@
-//! Running balances in the journal view (plan 36): pin an account and every
+//! Running balances in the journal view: pin an account and every
 //! row gains what it did to that account's subtree (**change**) and the
 //! subtree's balance after it (**balance**) — `hledger reg -H <account>`
 //! inside the journal table, whatever the filter shows.
@@ -39,7 +39,7 @@
 //! comparison with the column: a plain `=` on a child asserts the child's own
 //! balance while the column sums the whole subtree.
 //!
-//! # Balance over time ([`RunningBalance::series`], plan 36 amendment A1)
+//! # Balance over time ([`RunningBalance::series`])
 //!
 //! The same stream as a chart: one point per period of a [`BalanceWindow`],
 //! each the total after the last posting whose effective date is on or before

@@ -1,7 +1,7 @@
 <!-- One report: its notices and the MBR page in a frame, where the widget
      renders the blocks. Provides the report-scope actions while it is
-     mounted; its buttons are in the Reports bar (plan 58 U3), its problems
-     in the Problems drawer (U14). -->
+     mounted; its buttons are in the Reports bar, its problems
+     in the Problems drawer. -->
 <script lang="ts">
     import ActionButton from "./ActionButton.svelte";
     import {app} from "#lib/app.svelte.js";
@@ -53,7 +53,7 @@
         },
         "export-pdf": {run: () => void app.exportPdf(), enabled: () => shown() && app.capabilities.pdf},
         "export-xlsx": {run: () => void app.exportXlsx(), enabled: shown},
-        // MERGE SEAM (A): plan 58 U8. Back to the report's own view, or the document.
+        // MERGE SEAM (shell): Back to the report's own view, or the document.
         "leave-slides": {
             run: () => {
                 const own = app.detail?.defaultView ?? "document";
@@ -80,7 +80,7 @@
             Reads {app.detail.outside.length === 1 ? "a file" : `${app.detail.outside.length} files`} from outside the folder: {app.detail.outside.join(", ")}
         </p>
     {/if}
-    <!-- D8: one line, not a wall listing every journal; the rest is in Problems. -->
+    <!-- one line, not a wall listing every journal; the rest is in Problems. -->
     {#if hasNoJournal(app.detail)}
         <p class="flex flex-wrap items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-1 text-sm" role="note" data-testid="no-journal">
             <span>This report has no journal —</span>

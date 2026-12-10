@@ -1,4 +1,4 @@
-//! What a configured server says about itself (plan 49 §2.4 item 6): which
+//! What a configured server says about itself: which
 //! models it serves and what the chosen one can do, so Settings never has to
 //! ask the user whether their model "supports vision".
 //!

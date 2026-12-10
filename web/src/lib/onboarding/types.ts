@@ -1,4 +1,4 @@
-// File → New wizard (plan 39 Phase 6): the shapes the wizard works in. The
+// File → New wizard: the shapes the wizard works in. The
 // wire shapes are the engine's `/api/new-ledger*` bodies, decoded in
 // `decode.ts`; everything here is immutable.
 

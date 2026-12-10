@@ -1,4 +1,4 @@
-<!-- Settings › Automatic postings (plan 30 Phase 5): every `= QUERY` rule in
+<!-- Settings › Automatic postings: every `= QUERY` rule in
      the main journal and the files it includes, with where it lives, what it
      says, whether this engine can read it, how many postings it generated, and
      anything hledger would object to. Plus whether `--auto` is in force at all
@@ -8,7 +8,7 @@
      A generated posting anywhere in the app links here with `?rule=N`, and
      that rule is scrolled to and outlined.
 
-     Editable (plan 30 amendment 22) when the server writes and the rule's file
+     Editable when the server writes and the rule's file
      can be written: Edit opens the shared rule editor on the rule's form, or
      a text box on its block when a form cannot state it (or the user asks
      for the text); Delete asks once more; "+ Add a rule" appends to the main

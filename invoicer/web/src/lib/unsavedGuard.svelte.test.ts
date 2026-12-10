@@ -1,4 +1,4 @@
-// The one unsaved-changes guard every editing page uses (TW-8), and the one
+// The one unsaved-changes guard every editing page uses, and the one
 // live-reload hook: what is asked about, what goes on after Save or
 // Discard, what a failed save says, and which change events reload.
 import {flushSync} from "svelte";

@@ -1,7 +1,7 @@
 <script lang="ts">
-    // The Invoices page (plan 45 Q9): invoice ↔ payment matching on a page of
+    // The Invoices page: invoice ↔ payment matching on a page of
     // its own, the same panel the Recognition overlay's Invoices tab shows.
-    // Shown in the nav only when the ledger has accrual accounts (D-gate);
+    // Shown in the nav only when the ledger has accrual accounts;
     // reached directly without them, it says when it would appear. Both say
     // what the page does next to Ledgeline Invoicer, and offer to open it.
     import {onMount} from "svelte";
@@ -36,7 +36,7 @@
         if (accrual.enabled && accrual.settlements === null) void accrual.reload();
     });
 
-    /** A details body's Open in editor (Phase 3b): the editor lives on the journal page, so go there with it open. */
+    /** A details body's Open in editor: the editor lives on the journal page, so go there with it open. */
     function openInEditor(index: number): void {
         txnModal.openEdit(index);
         void goto(resolve("/"));

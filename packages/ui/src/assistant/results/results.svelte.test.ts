@@ -1,4 +1,4 @@
-// The results pane (plan 49 §6.2): tabs from the model's views, datasets
+// The results pane: tabs from the model's views, datasets
 // fetched a page at a time, a gone dataset said plainly, and the table and
 // chart views over them.
 

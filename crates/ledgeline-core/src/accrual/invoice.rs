@@ -1,5 +1,5 @@
 //! Building an invoice, bill or prepayment transaction from a typed spec, in
-//! plan 45's tag vocabulary, together with the [`ScheduleSpec`]s of its
+//! the recognition tag vocabulary, together with the [`ScheduleSpec`]s of its
 //! deferred lines — so a program (Ledgeline's editor, or an invoicing app)
 //! writes the document and its schedules in one [`super::ops`] call.
 //!
@@ -11,7 +11,7 @@
 //!
 //! A line with [`Deferral`] terms is a deferred-revenue (or prepaid) line: its
 //! posting carries `recognition:` and the terms. Lines with the same start,
-//! term and proration share one schedule (D-sched), each recognizing into its
+//! term and proration share one schedule, each recognizing into its
 //! own target; lines with different terms get their own.
 //!
 //! A line may run against the direction (a **negative** amount, invoicer L2):
@@ -87,7 +87,7 @@ pub struct DocumentLine {
     pub deferral: Option<Deferral>,
     /// Extra tags on the line's posting, after the ones the builder writes
     /// (the party, the recognition terms) — `item:` (L1). A name the builder
-    /// writes, or one of plan 45's or plan 35's, is refused.
+    /// writes, or one of recognition's or matching's, is refused.
     pub tags: Vec<(String, String)>,
 }
 
@@ -124,7 +124,7 @@ pub struct DocumentSpec {
     pub lines: Vec<DocumentLine>,
     /// Extra header tags, after `invoice:` — `document:`, `due:`,
     /// `reference:` (L1). `invoice` (use [`number`](Self::number)), `void`
-    /// and plan 45's and plan 35's names are refused.
+    /// and recognition's and matching's names are refused.
     pub tags: Vec<(String, String)>,
 }
 
@@ -179,7 +179,7 @@ fn invalid<T>(why: impl Into<String>) -> Result<T, DocumentError> {
     Err(DocumentError::Invalid(why.into()))
 }
 
-/// Tag names with a meaning to plan 45 (recognition) or plan 35 (links): an
+/// Tag names with a meaning to recognition or to transfer links: an
 /// extra tag may never set one, on a posting or a header.
 const RESERVED_TAGS: [&str; 12] = [
     RECOGNITION_TAG,
@@ -399,7 +399,7 @@ pub(crate) fn build_document_with(
 
 /// [`build_document`] for a document that may already be **settled when
 /// written**: its lines may net to zero — a final invoice whose deposit
-/// covers all of it (invoicer, PLAN 2b), where the revenue lines are booked
+/// covers all of it, where the revenue lines are booked
 /// straight against the deposit liability. Such a document is written with
 /// **no** settlement posting (there is nothing to receive or pay, and a
 /// zero receivable would be noise), so [`super::documents`] — and with it

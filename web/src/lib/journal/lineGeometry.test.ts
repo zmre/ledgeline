@@ -4,7 +4,7 @@ import {listGeometry, TRANSFER_HALVES, transferOverrides} from "./rowModel";
 
 // ---------------------------------------------------------------------------
 // The oracle: rowModel.ts's fixed-pitch functions exactly as they were before
-// plan 52, copied verbatim. Compact mode must reproduce every number.
+// posting lines, copied verbatim. Compact mode must reproduce every number.
 // ---------------------------------------------------------------------------
 const old = {
     computeWindow(scrollTop: number, viewportHeight: number, rowPitch: number, total: number, overscan = 10) {

@@ -1,22 +1,21 @@
 # Ledgeline Rust workspace — the journal engine (crates/) that parses hledger
 # journals directly and serves a wire-compatible + native local API.
-# See plans/00-overview.md and the approved engine plan.
 [workspace]
 members = [
     "crates/ledgeline-core",
     "crates/ledgeline-shell",
     "crates/ledgeline-server",
     "crates/ledgeline-ffi",
-    # Plan 57 R2: the assistant, shared by Ledgeline and Reporter.
+    # The assistant, shared by Ledgeline and Reporter.
     "crates/ledgeline-assistant",
-    # Plan 56: a git + GitHub activity journal of this repo. Never published.
+    # A git + GitHub activity journal of this repo. Never published.
     "crates/ledgeline-repo-journal",
     "invoicer/crates/invoicer-core",
     "invoicer/crates/ledgeline-invoicer",
     "invoicer/crates/invoicer-ffi",
-    # Plan 57: Ledgeline Reporter's core (report model, block grammar,
+    # Ledgeline Reporter's core (report model, block grammar,
     # DataSpec, DataTable, engines) and its app and CLI. Published from
-    # the first Reporter release (phase 9), as `ledgeline-reporter-core`
+    # the first Reporter release, as `ledgeline-reporter-core`
     # and `ledgeline-reporter`.
     "reporter/crates/reporter-core",
     "reporter/crates/ledgeline-reporter",
@@ -50,14 +49,13 @@ itertools = "0.15"
 ledgeline-core = { path = "crates/ledgeline-core", version = "0.5.0" }
 # The same arrangement for the shell `ledgeline` (and the invoicer) build on.
 ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.0" }
-# And for `ledgeline-invoicer` on invoicer-core (invoicer PLAN L7), published
-# as `ledgeline-invoicer-core`. Both are on crates.io since 0.4.0 (invoicer
-# PLAN I19, lifted).
+# And for `ledgeline-invoicer` on invoicer-core, published
+# as `ledgeline-invoicer-core`. Both are on crates.io since 0.4.0.
 ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.0" }
-# Plan 57 R2: the assistant, which `ledgeline` (and later Reporter) hosts.
+# The assistant, which `ledgeline` (and later Reporter) hosts.
 ledgeline-assistant = { path = "crates/ledgeline-assistant", version = "0.5.0" }
-# MERGE SEAM (packaging): and for `ledgeline-reporter` on reporter-core
-# (plan 57 phase 9), published as `ledgeline-reporter-core`.
+# MERGE SEAM (packaging): and for `ledgeline-reporter` on reporter-core,
+# published as `ledgeline-reporter-core`.
 ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.0" }
 
 # Windows display/hand-off paths: `fs::canonicalize` answers `\\?\C:\…`
@@ -67,21 +65,21 @@ ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0
 # (through wry and aws-lc-sys), no dependencies of its own.
 dunce = "1.0.5"
 
-# Plan 30: hledger queries (`= QUERY` auto-posting rules) are case-insensitive
+# hledger queries (`= QUERY` auto-posting rules) are case-insensitive
 # infix regular expressions. `regex` is BurntSushi's, pure Rust (so it builds
 # for the FFI/iOS target), linear-time by construction — no catastrophic
 # backtracking on a hostile pattern — and already in the lockfile through
 # criterion. Default features off: no Unicode tables beyond case folding.
 regex = { version = "1.13", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 
-# Plan 32 (amendment B): the review similarity key folds a payee through
+# The review similarity key folds a payee through
 # Unicode NFKC, so `ﬁ`, fullwidth `ＳＱ` and other compatibility forms a bank
 # export emits key the same as their plain spellings. `unicode-normalization`
 # is the unicode-rs crate (pure Rust, no unsafe in its tables, `no_std`
 # capable, so it builds for the FFI/iOS target).
 unicode-normalization = "0.1"
 
-# Phase 5 write path: `ropey` is the text-rope over the journal file. Pinned to
+# The write path: `ropey` is the text-rope over the journal file. Pinned to
 # the stable 1.6 line — 1.6.1 (2023-10-18) is the latest stable release and the
 # project's recommended LTS; 2.0 is still alpha/beta (2.0.0-beta.1, 2025-08-02)
 # so we deliberately stay on 1.6.x.
@@ -96,10 +94,10 @@ ropey = "1.6"
 # parsing path, and is the de-facto standard.
 csv = "1"
 
-# Enhanced imports (WP-11): the statement preprocessors that normalize a dropped
-# file to one tabular extract. See `plans/11-enhanced-import.md` for how each of
-# these was chosen — every one was compiled and run against real bank files
-# before it was picked, and the OFX crates were all rejected that way.
+# Enhanced imports: the statement preprocessors that normalize a dropped
+# file to one tabular extract. Every one of these was compiled and run against
+# real bank files before it was picked, and the OFX crates were all rejected
+# that way.
 #
 # `calamine` reads xls (BIFF2-8), xlsx, xlsm, xlsb and ods and is still
 # uncontested for this. PINNED to an exact version on purpose: 0.36.0 silently

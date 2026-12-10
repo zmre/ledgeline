@@ -133,7 +133,8 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   biweekly flow, shows `every 2 week` as the editable base and writes it back verbatim on a From/To
   edit; `hledger -f scenario print` exits 1 ('unexpected "week" expecting "days", "months", …'), so
   the documented `hledger -f main -f scenario --forecast` cannot read the file.
-  *Evidence:* parse.rs:2095, 2109, 2166-2168, 2208-2216, 1803-1806; plans/21:76; plans/30:87-92;
+  *Evidence:* parse.rs:2095, 2109, 2166-2168, 2208-2216, 1803-1806; the design rejects exactly what hledger
+  rejects (an `every N week` singular is among them);
   hledger 1.52 scratch runs for 12 spellings; area-core.diff:1008-1083 provenance; tests at
   parse.rs:4160, 4264, 4486 and the parity fixtures never use a singular; projections_api.rs:1166 no
   validity check; serialize.rs:857, 1103 write raw verbatim.
@@ -153,7 +154,8 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   *Evidence:* projections.rs:437-456 Scenario has no declared-accounts field, 486-505
   named_accounts, 519-521; serialize.rs:186 .map(|read| read.scenario), 190-196, 238-242,
   own_accounts read only at 835; projections_api.rs:1851, 1327-1330; real_side.rs:100-110;
-  auto_form.rs:719-726; plan 30 amendment 15; docs/projections/file-format.md:286-289;
+  auto_form.rs:719-726; the run's `known` set is meant to include every account the scenario names;
+  docs/projections/file-format.md:286-289;
   docs/journal/automatic-postings.md:101.
 
 - **A1-3** `crates/ledgeline-core/src/projections/forecast.rs:1042` (CONFIRMED)
@@ -172,7 +174,8 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   *Evidence:* forecast.rs:1042 apply_counted; auto.rs:61-66 passes &|_| Vec::new() vs 143-145/171
   (apply_journal) and 197-200 (apply_in) passing inherited_account_tags; query.rs:165-173 three tag
   sources; Scenario has no account-declaration field; serialize.rs:235-241 drops directive tags;
-  plans/30 amendment 19 records the gap but docs/journal/automatic-postings.md:43 and
+  the gap was recorded when rule tags were built (the projection path passes no account tags) but
+  docs/journal/automatic-postings.md:43 and
   docs/projections/file-format.md:200-235 do not. Ran hledger 1.52 on four scratch configurations
   and a cargo probe against ledgeline-core; outputs as described. Parity harness
   projection_files.rs:1456-1475 runs the shape where hledger honours the scenario's own account
@@ -199,7 +202,8 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   main.journal -f projection-x.journal`, hledger applies a scenario's `=` rules only to that file's
   own `~` forecasts and never to main's recorded transactions, tag or no tag — exactly what
   Ledgeline does — so the warning describes a divergence that does not exist and the tag it
-  recommends changes nothing (plan 30 lines 143-147 say so; Decision 6 contradicts it). In the one
+  recommends changes nothing (the verified sibling `-f` semantics say so; the untagged-rule
+  warning contradicts them). In the one
   configuration where hledger would reach recorded transactions (main `include`s the scenario), the
   server has already applied the rule to recorded transactions under --auto, so 'applies only to
   projected transactions here' is false there instead.
@@ -214,7 +218,7 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   projection_endpoints.rs:3055 asserts the wrong text.
 
 - **L6** `crates/ledgeline-core/src/projections/real_side.rs:101` (CONFIRMED)
-  Decision 11's 'known account' set is computed by two drifted definitions — auto::known_accounts
+  The unknown-account warning's 'known account' set is computed by two drifted definitions — auto::known_accounts
   (main journal: excludes generated postings, includes `~` periodic postings) vs JournalFacts.known
   (projections: every posting including generated, no periodic) — and because JournalFacts::new is
   built from the APPLIED snapshot journal under --auto, a scenario rule posting to a typo'd account
@@ -291,7 +295,7 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   ways: a `{` not followed by a digit is a literal in hledger (`= expenses:{misc}` parses and fires)
   but a parse error here, which locks the rule (loud, covered by the lock contract); `\d` is a
   literal `d` in hledger but a digit class here (Cargo.toml enables unicode-perl), so `= acct:\d`
-  silently fires on different postings in the two tools with no warning. Plan 30 asserts the
+  silently fires on different postings in the two tools with no warning. The design asserts the
   dialects 'differ only at the edges', which is false for \d/\w/\s and a bare `{`.
   *Scenario:* --auto with `= expenses:{misc} / (budget:brace) 1` and `= acct:\d / (budget:digit) 1`
   over postings to expenses:{misc}, assets:401k, expenses:food: hledger adds brace+digit to the
@@ -300,7 +304,7 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   *Evidence:* query.rs:294, 327, 353-358; Cargo.toml:39 unicode-perl; hledger 1.52 scratch run as
   quoted; scratch crate pinned to regex 1.13.1: `expenses:{misc}` → parse error, `\d` matches 401k
   only; auto.rs:84; auto_form.rs:514; AutoRulesPanel.svelte:270; docs/journal/automatic-
-  postings.md:64 covers the lock half only; plans/30:205-207; no test exercises \d or {.
+  postings.md:64 covers the lock half only; no test exercises \d or {.
 
 - **A7-1** `crates/ledgeline-core/src/reports/account_report.rs:242` (CONFIRMED)
   In a balance section (Assets/Liabilities), an account that moved inside the window but whose
@@ -871,7 +875,7 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   verified), but occurrences() reports it as Found::Depth(Bad('')), so Ledgeline shows the depth
   unset, seeds no report from it, emits a misleading badDepth warning ('…every hledger command will
   fail until it is fixed') and a raw-API clear-depth PUT removes nothing yet passes the read-back
-  with 200 — a documented, deliberate narrowing (plan 30 l.910-912, code doc l.1632-1634), so what
+  with 200 — a documented, deliberate narrowing (code doc l.1632-1634), so what
   remains is the wrong warning text and the UI/terminal disagreement; the UI 'set N' path is benign
   (appends, last wins).
   *Scenario:* Hand-written `--depth\n2`: terminal rolls up to depth 2; GET shows depth null and the
@@ -1181,7 +1185,7 @@ fixes did not widen. Unverified beyond what the agent saw.
   its own accounts writes the new file without those declarations, so the new file's forms are
   re-served under the main journal's types (the text is right; only the displayed sign changes).
 - **F-3** `crates/ledgeline-server/src/projections_api.rs` — the run's unknown-account warning
-  (Decision 11) checks the main journal's accounts only, so it still fires for an account declared
+  checks the main journal's accounts only, so it still fires for an account declared
   only in the scenario.
 - **F-4** `crates/ledgeline-server/src/projections_api.rs` — the scenario write path does not
   apply `auto_balance::unbalanced_group` (A2-8 added it to the main-journal PUT only); clearing the

@@ -1,4 +1,4 @@
-//! The GitHub half, through `gh api` (plan 56 D1): `gh` owns auth, hosts and
+//! The GitHub half, through `gh api`: `gh` owns auth, hosts and
 //! rate-limit errors, so this module only builds queries, pages them by hand
 //! (so a run can stop early) and turns the JSON into data. The JSON parsers
 //! are pure and tested below with captured shapes.
@@ -498,7 +498,7 @@ pub fn parse_history(conn: &Value) -> Vec<(String, CommitAuthor)> {
 }
 
 /// `/traffic/views` or `/traffic/clones`: the days are under the endpoint's
-/// own key, each a UTC-midnight timestamp (plan 56 D8: written as given).
+/// own key, each a UTC-midnight timestamp (written as given).
 pub fn parse_traffic(json: &Value, endpoint: &str) -> Result<Vec<TrafficDay>> {
     json[endpoint]
         .as_array()

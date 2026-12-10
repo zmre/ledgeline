@@ -1,4 +1,4 @@
-// The invoicer's app-wide keys (PLAN 5k), mounted: the go-to chords and `n`,
+// The invoicer's app-wide keys, mounted: the go-to chords and `n`,
 // the help sheet in the invoicer's section order, `/` to the page's search
 // and Escape in it, Shift+N for the New menu, and a dialog blinding the page.
 import {render, screen, within} from "@testing-library/svelte";

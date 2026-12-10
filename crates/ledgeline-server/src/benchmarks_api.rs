@@ -74,7 +74,7 @@ pub(crate) struct Benchmark {
 
 /// Every benchmark the overlay can draw, in display order: total-return ETF
 /// proxies for standard measures. The ONE copy of the catalog: the SPA reads it
-/// from `GET /api/holdings/benchmarks/catalog` (plan 26 B1). Its order is the
+/// from `GET /api/holdings/benchmarks/catalog`. Its order is the
 /// colour contract — benchmark k always draws in palette slot k, which each
 /// line carries as `slot` — and a symbol outside it is a `400`, which also
 /// keeps the server from being asked to fetch arbitrary tickers.
@@ -154,7 +154,7 @@ const CACHE_HEADER: &str = "\
 #[derive(Deserialize)]
 pub(crate) struct BenchmarksQuery {
     symbols: Option<String>,
-    /// Plan 47 D8: the holdings filter, seeding the benchmark from only the
+    /// The holdings filter, seeding the benchmark from only the
     /// selected holdings' flows. `/api/holdings/series` calls it `symbols`,
     /// which here already names the benchmarks, so it is `holdings` here.
     holdings: Option<String>,
@@ -197,7 +197,7 @@ pub(crate) struct WireBenchmarkPoint {
     /// Display-boundary number, rounded to cents: a hypothetical line, never a
     /// figure anyone reconciles.
     value: Option<f64>,
-    /// Plan 47 A1d: the benchmark's cumulative total return (dividend-adjusted
+    /// The benchmark's cumulative total return (dividend-adjusted
     /// closes, so dividends reinvested) since the line's first point, as a
     /// fraction; `null` where `value` is.
     return_pct: Option<f64>,

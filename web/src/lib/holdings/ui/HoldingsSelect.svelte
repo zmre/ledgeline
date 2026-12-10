@@ -1,4 +1,4 @@
-<!-- The scope bar's "Holdings" multi-select (plan 47 D6): which rows the
+<!-- The scope bar's "Holdings" multi-select: which rows the
      value-over-time chart and the stat tiles are narrowed to. Symbols on
      Stocks, accounts on Other — the options are the tab's own report rows, and
      the tab owns the selection (switching tab clears it).

@@ -1,4 +1,4 @@
-<!-- Imports → Accounts (plan 43 §4.2): every account the journal gets
+<!-- Imports → Accounts: every account the journal gets
      transactions for, and how — SimpleFIN connections with their linked
      accounts, then the accounts imported by hand — with Sync now, the status
      line, and + Connect a bank.

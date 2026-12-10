@@ -1,4 +1,4 @@
-; Ledgeline plan 55 WP5: invented. AVERAGE re-averages on each buy and on a transfer in;
+; Invented by Ledgeline. AVERAGE re-averages on each buy and on a transfer in;
 ; AVERAGEALL keeps one pool over both accounts.
 commodity FUND  ; lots: AVERAGE
 commodity IDX   ; lots: AVERAGEALL

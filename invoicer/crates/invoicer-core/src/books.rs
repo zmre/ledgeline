@@ -1,4 +1,4 @@
-//! The books bridge (PLAN Phase 2b, ARCHITECTURE §4): what an invoice books,
+//! The books bridge (ARCHITECTURE §4): what an invoice books,
 //! and every operation that writes the journal.
 //!
 //! - [`spec`]: an invoice document to its booking lines and header — pure.
@@ -10,12 +10,12 @@
 //!   deposits (§4.4).
 //! - [`InvoiceBooks::payment_candidates`], [`InvoiceBooks::apply_payment`],
 //!   [`InvoiceBooks::preview_payment`], [`InvoiceBooks::undo_payment`]: Apply
-//!   payment in cash books (I17).
+//!   payment in cash books.
 //!
 //! # The basis decides what is booked
 //!
-//! Accrual books (`[books] basis = "accrual"`, or inferred by plan 45's
-//! gate) get one transaction per sent invoice: the receivable debited with
+//! Accrual books (`[books] basis = "accrual"`, or inferred by Ledgeline's
+//! accrual gate) get one transaction per sent invoice: the receivable debited with
 //! the total, each line credited. Cash books get nothing at send: the
 //! invoice is tracked by its markdown, and its payment — a deposit Ledgeline
 //! imported — is re-split into its rows by Apply payment.
@@ -24,7 +24,7 @@
 //!
 //! Every operation that writes both sides writes the **journal first**, then
 //! the markdown, each conditional on the revision it was read at (the
-//! journal through plan 45's `ExternalChange` guard and an optional
+//! journal through Ledgeline's `ExternalChange` guard and an optional
 //! [`Generation`]; the markdown through its [`Revision`]). If the markdown
 //! write fails, [`BooksError::MarkdownNotWritten`] says the books were
 //! written; repeating the same operation finishes it (a booked invoice
@@ -32,7 +32,7 @@
 //! written), and `check` reports the mismatch meanwhile.
 //!
 //! Results are plain data with `serde::Serialize`, for the CLI's `--json`.
-//! `today` is always a parameter. Plan 26 rules apply: no globals, all IO
+//! `today` is always a parameter. These rules apply: no globals, all IO
 //! through a [`Vault`].
 
 pub mod deposits;

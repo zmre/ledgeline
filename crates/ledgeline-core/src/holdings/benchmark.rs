@@ -97,7 +97,7 @@ pub fn simulate_benchmark(
     values
 }
 
-/// The benchmark's own cumulative TOTAL return at each point (plan 47 A1d), as
+/// The benchmark's own cumulative TOTAL return at each point, as
 /// a fraction, since the first point it can price: `close(point) /
 /// close(first) − 1`. The closes are dividend-adjusted, so this is the return
 /// with dividends reinvested — directly comparable to the portfolio's

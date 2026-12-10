@@ -1,4 +1,4 @@
-<!-- One bank sync problem (plan 43 §6): who has to act, the plain sentence,
+<!-- One bank sync problem: who has to act, the plain sentence,
      since when, one primary action, and a details disclosure with the raw code
      and a link to its docs section.
 

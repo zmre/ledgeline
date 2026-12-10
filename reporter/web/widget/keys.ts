@@ -1,4 +1,4 @@
-// Which keydowns in a report frame go to the SPA (plan 57 §7.1: in a report
+// Which keydowns in a report frame go to the SPA (in a report
 // frame Reporter owns every key). Typing in a field, MBR's open panels and
 // Reveal's slide keys stay on the page; chart arrow keys are the widget's.
 
@@ -40,7 +40,7 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead"
  * Whether a keydown goes to the SPA. `inChart`: focus is on a chart, whose
  * arrow keys, Home/End, Enter and Escape the widget handles. `revealActive`:
  * slides are playing, and Reveal keeps its keys, but Escape: the app takes
- * it to leave the slides (plan 58 U8, `leave-slides`).
+ * it to leave the slides (`leave-slides`).
  */
 export function forwards(event: KeyEventLike, target: KeyTarget | null, opts: {inChart: boolean; revealActive: boolean}): boolean {
     if (event.isComposing === true || MODIFIERS.has(event.key)) return false;

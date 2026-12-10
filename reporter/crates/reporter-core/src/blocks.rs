@@ -1,7 +1,7 @@
-//! The display types a `ledgeline-report` block can ask for (plan 57 §2) and
+//! The display types a `ledgeline-report` block can ask for and
 //! the options each one takes.
 //!
-//! Plan 57 §11 makes every built-in type a [`BlockKind`] in one registry that
+//! Every built-in type is a [`BlockKind`] in one registry that
 //! the grammar, the editor's forms, the renderer and the CLI all read. A kind
 //! holds its schema (names, options and value kinds), which is what the
 //! grammar needs to warn about unknown types and options, and its [`KindId`],
@@ -111,10 +111,10 @@ const fn opt(name: &'static str, kind: ValueKind) -> OptionDef {
 pub const FILL_OPTION: &str = "fill";
 
 /// The option every display block takes that isn't about display: `id=`
-/// pins the block id (plan 57 §2). Validated by the grammar, not here.
+/// pins the block id. Validated by the grammar, not here.
 pub const ID_OPTION: &str = "id";
 
-/// Options every type takes (plan 57 §2 "Common options"), plus [`ID_OPTION`].
+/// Options every type takes, plus [`ID_OPTION`].
 pub const COMMON_OPTIONS: &[OptionDef] = &[
     opt(ID_OPTION, ValueKind::Text),
     opt("title", ValueKind::Text),
@@ -202,11 +202,11 @@ pub enum KindId {
     Streak,
     /// A day heatmap.
     Calendar,
-    /// A user template (§11); a stub until template blocks land.
+    /// A user template; a stub until template blocks land.
     Template,
 }
 
-/// A display type: its name and its own options (plan 57 §2 table).
+/// A display type: its name and its own options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockKind {
     /// Which built-in it is.
@@ -254,7 +254,7 @@ const fn kind(id: KindId, name: &'static str, options: &'static [OptionDef]) -> 
 /// The table a block shows when it has no display block.
 pub const TABLE: &BlockKind = &KINDS[0];
 
-/// Every v1 display type (plan 57 §2).
+/// Every v1 display type.
 pub const KINDS: &[BlockKind] = &[
     BlockKind {
         id: KindId::Table,

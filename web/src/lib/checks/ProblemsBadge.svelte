@@ -1,14 +1,14 @@
 <script lang="ts">
-    // Navbar problems indicator (WP-08): count badge colored by the worst
+    // Navbar problems indicator: count badge colored by the worst
     // severity present; clicking toggles the problems drawer (the layout's
     // daisyUI drawer checkbox is bound to problems.drawerOpen). Hidden entirely
     // when there is nothing to report: a clean journal shouldn't wear a warning sign.
     //
-    // Bank sync's problems (plan 43) count here too, and the drawer lists them
+    // Bank sync's problems count here too, and the drawer lists them
     // as their own "Bank sync" group: they come from the sync status, not from
     // `/api/diagnostics`.
     //
-    // So does the hledger 1.x warning on a book with lots (plan 55 D10), from
+    // So does the hledger 1.x warning on a book with lots, from
     // `/api/lots/status`.
     import {hledger1Warning} from "#lib/holdings/lots.js";
     import {lotsStatus} from "#lib/stores/lots.svelte.js";

@@ -1,4 +1,4 @@
-<!-- "Totals don't match the rows" (invoicer PLAN, Phase 3 feedback F10): the
+<!-- "Totals don't match the rows": the
      amounts written in the bill table that the arithmetic disagrees with,
      stored next to computed, and Recalculate. A draft is recalculated at
      once. A sent invoice's amount is booked, so it asks first: recalculating
@@ -21,7 +21,7 @@
     let {number, status, items, busy = false, error = null, onRecalculate}: Props = $props();
 
     let confirming = $state(false);
-    // The app's back button answers the re-book question with Cancel (plan 51).
+    // The app's back button answers the re-book question with Cancel.
     registerNativeOverlay(
         () => confirming,
         () => (confirming = false)

@@ -1,4 +1,4 @@
-// The D-editor's pure half (plan 45): what the Accrual section shows for a
+// The Accrual section's pure half: what the Accrual section shows for a
 // card, read from the card's postings and the accounts' roles (`/api/accrual`
 // serves them once) and types. Recomputed on every edit, client-side; the
 // engine computes the schedules themselves.
@@ -25,7 +25,7 @@ import {
 } from "../model";
 import type {AccrualRole, Party, Term} from "../types";
 
-/** One row of the D-editor table. */
+/** One row of the accrual line table. */
 export type AccrualLineKind =
     /** A deferred-revenue credit or prepaid debit with no `recognition:`: the "Recognize over time" form. */
     | "unscheduled"
@@ -93,7 +93,7 @@ export function isRecognitionEntry(form: ReviewForm, txnTags: readonly (readonly
 const CASHLIKE: ReadonlySet<AccountType> = new Set(["cash"]);
 
 /**
- * The card's accrual lines, in posting order (the D-editor table). `roleOf`
+ * The card's accrual lines, in posting order (the accrual line table). `roleOf`
  * is the accrual role from `/api/accrual`; `classes` gives the account types.
  */
 export function classifyCard(form: ReviewForm, roleOf: RoleOf, classes: AccountClasses, txnTags: readonly (readonly [string, string])[] = []): AccrualLine[] {
@@ -148,7 +148,7 @@ export function accountsWithRole(roles: ReadonlyMap<string, {role: AccrualRole}>
         .sort();
 }
 
-/** The declaration the section shows when no account has the role yet (D-editor "Suggesting a deferred account"). */
+/** The declaration the section shows when no account has the role yet. */
 export function declarationHint(role: "deferred-revenue" | "prepaid"): string {
     return role === "deferred-revenue"
         ? "account liabilities:deferred-revenue  ; type: L, kpi: deferred-revenue"
@@ -215,7 +215,7 @@ export function draftProblem(draft: ScheduleDraft): string | null {
 }
 
 /**
- * `form` with each draft's source tags on its lines' postings (D-vocab), the
+ * `form` with each draft's source tags on its lines' postings, the
  * draft's lines found by source account. Every other byte of every comment is
  * kept. Pure: a new form.
  */

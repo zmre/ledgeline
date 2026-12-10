@@ -36,7 +36,7 @@ test("other holdings", async ({page}) => {
 test.describe("crypto", () => {
     test.use({journal: "crypto"});
 
-    // Plan 48: coins on the Stocks tab, every one tagged `type: crypto`, the
+    // Coins on the Stocks tab, every one tagged `type: crypto`, the
     // pie divided by asset class.
     test("crypto holdings", async ({page}) => {
         await page.goto("/holdings");

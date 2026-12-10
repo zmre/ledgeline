@@ -1,5 +1,5 @@
-//! The folder a user opens (plan 57 §1): finding its reports, deciding which
-//! journals a report reads, and the pre-flight gate (§3) that must pass
+//! The folder a user opens: finding its reports, deciding which
+//! journals a report reads, and the pre-flight gate that must pass
 //! before hledger may read them.
 //!
 //! Everything goes through a [`Vault`], so this module is iOS-safe; the
@@ -9,7 +9,7 @@
 //! # Files outside the folder: as Ledgeline reads them
 //!
 //! Reporter reads files outside the opened folder exactly as Ledgeline's
-//! desktop does (#157, PR #164; plan 57 §1, Patrick 2026-12-07): a symlink
+//! desktop does (#157, PR #164; Patrick 2026-12-07): a symlink
 //! that leads out, and every `include` form hledger accepts out of the folder
 //! (`../x`, an absolute path, `~/x`), are followed — by the same vault
 //! ([`LocalVault::following_links_out`]) and the same parser guards, never a
@@ -25,7 +25,7 @@
 //!
 //! Reading out is not writing out: Reporter never writes outside the folder
 //! automatically, nor through a link out of it ([`ReportRoot::may_write`],
-//! for the snapshot writer of Phase 2). And it is never silent: [`Inputs`]
+//! for the snapshot writer). And it is never silent: [`Inputs`]
 //! lists every file read from outside the folder
 //! ([`Inputs::outside_files`]), for a visible notice.
 //!
@@ -111,7 +111,7 @@ use crate::report::{Frontmatter, Report, SnapshotImages};
 use crate::template::{MAX_TEMPLATE_BYTES, TemplateError, TemplatePath};
 use crate::text::has_control;
 
-/// The file extensions hledger reads as journals (plan 57 §1).
+/// The file extensions hledger reads as journals.
 pub const JOURNAL_EXTENSIONS: [&str; 6] =
     ["journal", "j", "hledger", "ledger", "timedot", "timeclock"];
 
@@ -337,7 +337,7 @@ impl Inputs {
     }
 
     /// The pre-flight's own parse of each journal, in order: what
-    /// Reporter's report commands (§3.1) compute from.
+    /// Reporter's report commands compute from.
     #[must_use]
     pub fn parsed(&self) -> &[ParsedJournal] {
         &self.parsed
@@ -362,7 +362,7 @@ impl Inputs {
     }
 }
 
-/// `[reporter] aging-match`'s values (plan 57 §3.1).
+/// `[reporter] aging-match`'s values.
 pub const AGING_MATCH_VALUES: [(&str, Matching); 2] =
     [("invoice-tag", Matching::Tagged), ("fifo", Matching::Fifo)];
 
@@ -483,7 +483,7 @@ impl ReportRoot {
         })
     }
 
-    /// The folder's main journals (plan 58 B), the ones a new report reads
+    /// The folder's main journals, the ones a new report reads
     /// unless the author picks others: `[reporter] journal` from a hand-made
     /// `ledgeline.toml` (each entry that resolves), else the shallowest
     /// standalone journal named `all` or `main` (`all` first), else the only
@@ -688,10 +688,10 @@ impl ReportRoot {
 
     /// Whether Reporter may write `path` (a snapshot, later an entry): only
     /// inside the root, and never through a link that leads out of it — the
-    /// path itself or any folder on its way (plan 57 §1: files outside the
+    /// path itself or any folder on its way (files outside the
     /// folder are read as Ledgeline reads them, but never written
     /// automatically). A path that does not exist yet is judged by the
-    /// folders above it. Phase 2's snapshot writer asks this before every
+    /// folders above it. The snapshot writer asks this before every
     /// write.
     ///
     /// # Errors
@@ -722,7 +722,7 @@ impl ReportRoot {
     }
 
     /// The text of the template a `Template` display in the report at
-    /// `report` names with `file=` (plan 57 §11): resolved as `@x.args` is
+    /// `report` names with `file=`: resolved as `@x.args` is
     /// ([`TemplatePath::resolve`]), read through the vault (never through a
     /// symlink), UTF-8, at most [`MAX_TEMPLATE_BYTES`].
     ///
@@ -766,7 +766,7 @@ impl ReportRoot {
     }
 
     /// `[reporter] snapshot-images` from a hand-made `ledgeline.toml` at the
-    /// root (plan 57 §5, N7): only read, never written. `None` when there is
+    /// root: only read, never written. `None` when there is
     /// no file, no key, or a value other than `inline` or `files` (the
     /// caller falls back to `inline`).
     #[must_use]
@@ -785,7 +785,7 @@ impl ReportRoot {
     }
 
     /// `[reporter] journals` from a hand-made `ledgeline.toml` at the root
-    /// (plan 57 §1: "a hand-set `[reporter] journals` can narrow" what the
+    /// (a hand-set `[reporter] journals` can narrow what the
     /// Track and Metrics area reads). Only read, never written.
     ///
     /// `None` when there is no file or no such key. Otherwise the entries

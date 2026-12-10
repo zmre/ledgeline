@@ -1,8 +1,8 @@
-//! Invoices, bills and their payments (plan 45 D-settle, D5): 1:1 matching
+//! Invoices, bills and their payments: 1:1 matching
 //! through a receivable or payable account, with a short payment's
 //! difference offered as a fee.
 //!
-//! Only the tag, the ids and the link machinery are plan 35's
+//! Only the tag, the ids and the link machinery are transfer matching's
 //! ([`crate::matching`]); the candidates and the ranking are this module's:
 //!
 //! - **Invoice side:** a receivable debit (or payable credit) with no `match`.
@@ -31,7 +31,7 @@ use thiserror::Error;
 
 /// Default lookback, in days.
 pub const DEFAULT_LOOKBACK_DAYS: u32 = 180;
-/// Default fee tolerance: 3% of the invoice, no cap (Q3), in basis points.
+/// Default fee tolerance: 3% of the invoice, no cap, in basis points.
 pub const DEFAULT_TOLERANCE_BPS: u32 = 300;
 /// Default lead: a payment may come up to this many days BEFORE its invoice
 /// (Patrick, 2026-11-18: a payroll provider debits the bank, then sends the
@@ -169,7 +169,7 @@ pub(crate) fn party_of(txn: &Transaction, posting: &Posting) -> Option<Party> {
     party_tag(&posting.tags).or_else(|| party_tag(&txn.tags))
 }
 
-/// Every candidate (D-settle), in file order.
+/// Every candidate, in file order.
 #[must_use]
 pub fn candidates<'j>(
     journal: &'j Journal,
@@ -308,7 +308,7 @@ fn fit(invoice: &Amount, payment: &Amount, tolerance_bps: u32) -> Option<Fit> {
     (limit.sub(diff).ok()?.mantissa >= 0).then_some(Fit::Short { fee: diff })
 }
 
-/// Propose 1:1 pairs among the candidates (D-settle), in invoice date order.
+/// Propose 1:1 pairs among the candidates, in invoice date order.
 #[must_use]
 pub fn propose(
     journal: &Journal,
@@ -532,7 +532,7 @@ fn posting_at(journal: &Journal, at: PostingRef) -> Result<(&Transaction, &Posti
         .ok_or_else(|| SettleError::NotAPair("a posting is no longer where it was".into()))
 }
 
-/// The fee edit (D-settle "Fees"): the payment's settlement posting set to
+/// The fee edit: the payment's settlement posting set to
 /// exactly the invoice's negation (made explicit if it was elided), and a
 /// `fee_account` posting for the difference. Every other leg is kept as
 /// written — an elided one stays elided. One [`EditOp::Replace`].

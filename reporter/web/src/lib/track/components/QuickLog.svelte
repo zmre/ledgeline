@@ -1,4 +1,4 @@
-<!-- Quick log (`q`, `mod+l`, the + button; plan 57 §6, plan 58 U9–U11).
+<!-- Quick log (`q`, `mod+l`, the + button).
      One line, read back by the server as you type: a tracker's entry
      (`3.1 run type:trail yesterday ; hill loop`) or a money entry (`cash $5
      coffee`, always shown as the transaction it writes). `Enter` writes only
@@ -13,7 +13,7 @@
      `mon`, `12-03`, ISO) moves it; the chip can be changed itself. A money
      word naming several accounts lists them: `↑`/`↓` and `Enter` pick.
 
-     Full entry (plan 59): `Tab` from the line (when there's no name to
+     Full entry: `Tab` from the line (when there's no name to
      complete), the toggle, or `Q` from anywhere turns the line into a form
      of several rows (FullEntry), starting from what the line read. Templates
      (transactions tagged `template:NAME`) are found by name as you type:
@@ -35,7 +35,7 @@
     import type {EntryAnswer, Favourite, QuickAsk, QuickPreview, Slot, Template} from "../types.js";
     import FullEntry from "./FullEntry.svelte";
 
-    /** Full entry's row keys (plan 59 F2), live while the form is shown; they show in `?` help. */
+    /** Full entry's row keys, live while the form is shown; they show in `?` help. */
     const inForm = (): boolean => form !== null;
     registerKeys({
         id: "quick-log",
@@ -65,7 +65,7 @@
     let input = $state<HTMLInputElement | null>(null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let asked = 0;
-    /** The full entry form, when shown (plan 59). */
+    /** The full entry form, when shown. */
     let full = $state<EntryDraft | null>(null);
     let form = $state<ReturnType<typeof FullEntry> | null>(null);
     let fullDate = $state<string | null>(null);
@@ -127,7 +127,7 @@
         void tick().then(() => form?.focusFirst());
     }
 
-    /** Full entry, prefilled from `template` (F6). */
+    /** Full entry, prefilled from `template`. */
     function useTemplate(template: Template): void {
         pick = null;
         line = "";
@@ -304,7 +304,7 @@
             event.preventDefault();
             line = complete(line, suggestions[0]);
         } else if (event.key === "Tab" && !event.shiftKey && pick === null) {
-            // No name to complete: a template the line names, else full entry (plan 59 F1).
+            // No name to complete: a template the line names, else full entry.
             event.preventDefault();
             const template = found[0];
             if (template !== undefined) useTemplate(template);

@@ -1,4 +1,4 @@
-//! The windowed journal view reproduces the TypeScript it replaced (plan 26 B5).
+//! The windowed journal view reproduces the TypeScript it replaced.
 //!
 //! Two goldens, both CAPTURED from the SPA over each fixture journal's wire
 //! before the code was deleted:
@@ -297,7 +297,7 @@ fn rows_and_haystacks_match_the_captured_typescript() {
             let mut ours = serde_json::to_value(context.row(txn, Vec::new())).expect("serializes");
             assert_eq!(ours["flags"], json!([]), "{label}");
             ours.as_object_mut().expect("object").remove("flags");
-            // The capture predates plan 32 D35's `elided` marker, which the
+            // The capture predates the `elided` marker, which the
             // TypeScript never had: take it off before comparing, and hold it
             // to the model it comes from instead.
             for (posting, wire) in txn.postings.iter().zip(

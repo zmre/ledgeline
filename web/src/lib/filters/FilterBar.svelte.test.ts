@@ -120,7 +120,7 @@ describe("COMPONENT FilterBar date fields are debounced", () => {
 // against the real default rather than a hard-coded date that ages.
 const defaultFrom = filters.value.from;
 
-describe("COMPONENT FilterBar running-balance pin (plan 36)", () => {
+describe("COMPONENT FilterBar running-balance pin", () => {
     const ACCOUNT = "assets:bank:checking";
 
     /** Serve `/api/journal/running` with `body` (or a refusal) and load the store, as the journal page does. */

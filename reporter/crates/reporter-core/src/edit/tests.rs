@@ -682,7 +682,7 @@ mod files {
     }
 }
 
-// Plan 58 B: rename/move a report, all or nothing.
+// Rename/move a report, all or nothing.
 mod rename {
     use std::fs;
 
@@ -832,7 +832,7 @@ mod rename {
     }
 }
 
-// Plan 58 B: what the guided builder offers.
+// What the guided builder offers.
 #[test]
 fn the_builder_reads_accounts_with_parents_and_commodities_by_use() {
     let text = "account expenses  ; type: X\n\n2026-01-01 a\n    expenses:food  $5\n    assets:cash\n\n2026-01-02 b\n    expenses:food  $3\n    expenses:fuel  2 EUR\n    assets:cash\n";

@@ -1,5 +1,4 @@
-//! Scenario ⇄ journal text (plan 22, Phase 3, §"The file format"; the piece
-//! model is plan 31, Part C).
+//! Scenario ⇄ journal text.
 //!
 //! A scenario file is an ordinary hledger journal. Reading one is
 //! [`crate::parse::parse_journal`] over that file alone, a header scan, and a
@@ -49,7 +48,7 @@
 //! and requires it to read back as the layout it asked for, in order
 //! ([`write_scenario`]).
 //!
-//! A scenario with NO layout — a client from before plan 31, a seed, the FFI —
+//! A scenario with NO layout — a client from before the piece model, a seed, the FFI —
 //! is written through [`legacy_layout`], which derives one with the old
 //! per-kind slot filling (`~` rules and events fill the claimed `~` slots,
 //! `=` rules the claimed `=` slots), every comment, disabled and fixed piece
@@ -58,14 +57,14 @@
 //!
 //! ## Why not `PeriodicDoc::plan`/`apply`/`verify`
 //!
-//! Plan 22 Phase 3 says to reuse them. Their **edit vocabulary** cannot be —
+//! They look reusable. Their **edit vocabulary** cannot be —
 //! it is `SetAmount` / `Delete` / `AppendLine` / `AppendBlock`, one written
 //! amount at a time, built for a budget editor that changes a number inside a
 //! rule somebody else authored. A scenario save rewrites a rule's period, its
 //! description, its accounts and its `growth:`/`line:` tags, and `AppendBlock`
 //! can only write a *bare* [`crate::model::PeriodExpr`] header — so
 //! `~ monthly from 2027-04-01`, which is half the format, is not expressible
-//! in it at all. See amendment 28. Where a block begins and ends is still the
+//! in it at all. Where a block begins and ends is still the
 //! parser's: [`super::layout`]'s extents are asserted equal to
 //! [`crate::periodic::PeriodicDoc`]'s and [`crate::auto_edit::block_spans`]'.
 //!
@@ -76,7 +75,7 @@
 //! | `~ monthly  projection` with N postings | N [`ScenarioLine`]s sharing `group: "rule:K"` |
 //! | `~ 2027-03-01  Series A` | one [`ScenarioEvent`] with `id: "rule:K"` |
 //! | `= QUERY` block | one [`ScenarioAutoRule`], `key: "auto:B"`, `block: Some(B)` |
-//! | a commented-out `~` block (plan 31 C7) | its lines under `group: "off:K"` (or an event `off:K`), its layout item `disabled` |
+//! | a commented-out `~` block | its lines under `group: "off:K"` (or an event `off:K`), its layout item `disabled` |
 //! | a commented-out `=` block | a [`ScenarioAutoRule`] `key: "auto:off:K"`, its layout item `disabled` |
 //! | a free comment run / `comment` block | a [`ScenarioComment`] `comment:N` |
 //! | anything else | a [`FixedPiece`] `fixed:N` |
@@ -84,7 +83,7 @@
 //! | a posting's `; growth: 3%/yr` | that line's [`Growth`] |
 //! | a `; growth:` on an ASSET-typed account | [`LineRole::Asset`]: the amount is the CONTRIBUTION |
 //! | an asset row's `; opening: 200000` | that row's balance override |
-//! | a posting's other comment text | [`ScenarioLine::comment`] (plan 31 C6) |
+//! | a posting's other comment text | [`ScenarioLine::comment`] |
 //! | a rule header's comment | [`ScenarioLine::rule_comment`] / [`ScenarioEvent::comment`] |
 //!
 //! K is the block's index among the file's active `~` blocks (or its disabled
@@ -103,7 +102,7 @@
 //! says it is.
 //!
 //! A single-date rule becomes an EVENT rather than a one-off line, which is the
-//! one place this module normalizes rather than preserves — see amendment 29.
+//! one place this module normalizes rather than preserves.
 //! The engine treats the two identically, and the tab shows both in the same
 //! section, so nothing a user can see moves.
 
@@ -141,7 +140,7 @@ const INDENT: &str = "    ";
 const BANNER: &str = "; Ledgeline projection";
 
 /// The divider a NEW section heading is written under: Patrick's own hand
-/// style, 22 semicolons, then `;; Title` (plan 31 C4). Existing headings keep
+/// style, 22 semicolons, then `;; Title`. Existing headings keep
 /// whatever framing they have.
 const SECTION_DIVIDER: &str = ";;;;;;;;;;;;;;;;;;;;;;";
 
@@ -270,7 +269,7 @@ pub struct ScenarioRead {
     /// The account types the file itself declares.
     pub own_types: BTreeMap<String, AccountType>,
     /// Each piece's exact text, attached comment included, `\n` line ends:
-    /// what an unchanged piece is written as (plan 31 C15's `raw`). Index for
+    /// what an unchanged piece is written as (`raw`). Index for
     /// index with [`LayoutItem::origin`].
     pub piece_texts: Vec<String>,
 }
@@ -329,7 +328,7 @@ struct Read {
     pieces: Vec<Piece>,
 }
 
-/// A commented-out candidate the parser confirmed (plan 31 C7).
+/// A commented-out candidate the parser confirmed.
 enum Disabled {
     Tilde(PeriodicTransaction),
     Auto(AutoPostingRule),
@@ -381,7 +380,7 @@ impl Piece {
 }
 
 /// [`scenario_from_text`], plus every account the text itself declares — what
-/// the writer needs to know before it declares a gains account (Decision 4) —
+/// the writer needs to know before it declares a gains account —
 /// and the file's pieces.
 fn read_scenario(
     text: &str,
@@ -448,7 +447,7 @@ fn read_scenario(
 
     // The pieces. A commented-out candidate is a disabled entry only when its
     // stripped text, parsed ALONE under the same styles, is exactly one `~` or
-    // exactly one `=` rule (C7); anything else is prose.
+    // exactly one `=` rule; anything else is prose.
     let mut disabled: VecDeque<Disabled> = VecDeque::new();
     let scan = layout::scan(text, header_span(text).end, &mut |stripped| {
         let parsed = parse::parse_journal_with_styles(stripped, source_name, inherited).ok()?;
@@ -770,7 +769,7 @@ fn parse_message(error: &ParseError) -> String {
 }
 
 // ===========================================================================
-// Comments as text (plan 31 C4)
+// Comments as text
 // ===========================================================================
 
 /// A comment piece's DISPLAY text: its prefixes stripped (the leading run of
@@ -802,7 +801,7 @@ fn strip_comment_prefix(line: &str) -> &str {
 /// - A **section** edited from `previous` keeps that heading's divider lines
 ///   and framing, and rewrites only its other lines, in the prefix its first
 ///   one had. A NEW section is Patrick's hand style: 22 semicolons, then
-///   `;; Title` (plan 31 C4).
+///   `;; Title`.
 /// - A **block** is `comment`, the text, `end comment`.
 ///
 /// # Errors
@@ -1004,7 +1003,7 @@ pub struct ProjectionDoc {
     /// header comment lines, [`header_span`]) and the first piece. A save
     /// re-renders the header and keeps these.
     lead: Range<usize>,
-    /// Every piece, in file order (plan 31 C5).
+    /// Every piece, in file order.
     pieces: Vec<Piece>,
     /// The scenario as this file states it, keys as read: what
     /// [`legacy_layout`] restores the pieces a layout-less client never sent
@@ -1104,7 +1103,7 @@ impl ProjectionDoc {
 
     /// The exact text of piece `origin` (a [`LayoutItem::origin`]), attached
     /// comment included, `\n` line ends — what an unchanged piece is written
-    /// as (plan 31 C15's `raw`). `None` for a piece the file does not have.
+    /// as (`raw`). `None` for a piece the file does not have.
     #[must_use]
     pub fn piece_text(&self, origin: usize) -> Option<String> {
         self.pieces
@@ -1135,7 +1134,7 @@ impl ProjectionDoc {
             .collect()
     }
 
-    /// Render `scenario` into this document (plan 31 C5): the header, the
+    /// Render `scenario` into this document: the header, the
     /// lead, then each layout item's body and separator. A scenario with no
     /// layout is written through [`legacy_layout`].
     ///
@@ -1268,7 +1267,7 @@ impl ProjectionDoc {
         }
     }
 
-    /// Which piece each layout item CLAIMS (plan 31 C9), most certain first:
+    /// Which piece each layout item CLAIMS, most certain first:
     ///
     /// 1. its origin, holding the same content;
     /// 2. any unclaimed piece of its kind holding the same content — an
@@ -1333,7 +1332,7 @@ impl ProjectionDoc {
         claims
     }
 
-    /// Fixed text stays put (plan 31 C5): every fixed item is a piece of
+    /// Fixed text stays put: every fixed item is a piece of
     /// this file, and they keep their order among themselves.
     fn check_fixed(&self, plan: &[Planned<'_>]) -> Result<(), SerializeError> {
         let mut last: Option<usize> = None;
@@ -1359,7 +1358,7 @@ impl ProjectionDoc {
         Ok(())
     }
 
-    /// One layout item's text, per plan 31 C5's body rule.
+    /// One layout item's text, per the body rule.
     fn body(
         &self,
         item: &LayoutItem,
@@ -1425,7 +1424,7 @@ impl ProjectionDoc {
     }
 
     /// An unchanged piece's content bytes, commented out or uncommented line
-    /// by line when only its disabled flag changed (plan 31 C7). `None` when
+    /// by line when only its disabled flag changed. `None` when
     /// they cannot be (a line without the piece's prefix), and it is rendered.
     fn toggled(&self, piece: &Piece, disabled: bool) -> Option<String> {
         let bytes = &self.text[piece.content()];
@@ -1442,7 +1441,7 @@ impl ProjectionDoc {
         }
     }
 
-    /// What follows layout item `at` (plan 31 C5's separator rule).
+    /// What follows layout item `at` (the separator rule).
     fn separator(&self, at: usize, kinds: &[ItemKind], claims: &[Option<usize>]) -> &str {
         let nl = self.newline.as_str();
         let last = at + 1 == claims.len();
@@ -1507,7 +1506,7 @@ impl ProjectionDoc {
             out.push_str(&header_line("cash", &cash.0)?);
             out.push_str(nl);
         }
-        // LAST, always (plan 33 D4): an older Ledgeline, which does not know
+        // LAST, always: an older Ledgeline, which does not know
         // the key, sees its header end just before this line and keeps it as
         // an ordinary comment rather than cutting its header short.
         if scenario.is_default {
@@ -1515,7 +1514,7 @@ impl ProjectionDoc {
             out.push_str(nl);
         }
         // Gains accounts the main journal does not declare, declared HERE
-        // (Decision 4), so hledger and Ledgeline classify them alike without
+        // so hledger and Ledgeline classify them alike without
         // the main journal being touched. Set off by a blank line so the next
         // read's header span ends before them and a re-save is byte-identical.
         let mut declarations = self.commodity_declarations(scenario);
@@ -1733,7 +1732,7 @@ impl ProjectionDoc {
 }
 
 /// Recurring and single-date `~` rules are one kind for a claim; disabled and
-/// active of one kind too (plan 31 C9).
+/// active of one kind too.
 const fn kind_class(kind: ItemKind) -> u8 {
     match kind {
         ItemKind::Rule | ItemKind::Event => 0,
@@ -1751,7 +1750,7 @@ fn push_terminated(out: &mut String, text: &str, nl: &str) {
     }
 }
 
-/// `; ` before every line (plan 31 C7). Each line keeps its own terminator.
+/// `; ` before every line. Each line keeps its own terminator.
 fn comment_out(text: &str) -> String {
     text.split_inclusive('\n')
         .map(|line| format!("; {line}"))
@@ -2006,11 +2005,11 @@ fn layout_prints(scenario: &Scenario, tags: &Tags<'_>) -> Result<Vec<String>, Se
 }
 
 // ===========================================================================
-// The legacy layout (plan 31 C8)
+// The legacy layout
 // ===========================================================================
 
 /// The layout a scenario with NONE is written in: today's semantics before
-/// plan 31, exactly.
+/// the piece model, exactly.
 ///
 /// - `~` rules and events claim the file's active `~` blocks by their
 ///   `rule:K` keys ([`assign_to`]), and fill the claimed blocks, each kind
@@ -2025,7 +2024,7 @@ fn layout_prints(scenario: &Scenario, tags: &Tags<'_>) -> Result<Vec<String>, Se
 ///   comments between blocks always did.
 /// - A `~` rule whose lines state no comment at all inherits its file
 ///   block's comments, line by line by id: a client that cannot edit
-///   comments (one from before plan 31) cannot have meant to delete them.
+///   comments (one from before the piece model) cannot have meant to delete them.
 ///
 /// It keeps the FFI, seeds and older clients correct, and is the only home
 /// of the old algorithm.
@@ -2206,7 +2205,7 @@ impl Scenario {
 }
 
 /// Give every event and `=` rule a key a layout can name exactly once: a
-/// client from before plan 31 sends `=` rules with none, and nothing stops
+/// client from before the piece model sends `=` rules with none, and nothing stops
 /// one sending two events with one id.
 fn unique_keys(scenario: &mut Scenario) {
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -2270,7 +2269,7 @@ fn inherit_comments(doc: &ProjectionDoc, scenario: &mut Scenario) {
 }
 
 /// Which of the file's active `=` blocks each rule fills, and the rules left
-/// over to append (plan 30 amendment 12, unchanged).
+/// over to append.
 ///
 /// A rule CLAIMS a block: first one whose text it still is — its own
 /// ([`ScenarioAutoRule::block`]), else any other holding exactly its text, so
@@ -2448,7 +2447,7 @@ fn assign_to<'a>(scenario: &'a Scenario, blocks: usize) -> Assignment<'a> {
 /// order `hledger print --forecast` lists two same-day generated transactions
 /// in.
 ///
-/// With a layout, it is the layout's order (plan 31 C5: the file's order).
+/// With a layout, it is the layout's order (the file's order).
 /// Without one it is [`assign_to`]'s, with every `rule:K` key taken as a block
 /// the file has: true of any scenario read from its file, whose keys ARE the
 /// block indices. Keys with no slot follow, rules first, as a save appends
@@ -2511,7 +2510,7 @@ fn normal_comment(text: &str) -> String {
 /// the block's own position and renumbers whenever a block is added or removed,
 /// and not a row's id unless a `line:` tag is actually written for it. Two
 /// prints being equal means writing one over the other would change nothing.
-/// Comments are fields the file states (plan 31 C6), so changing only one is
+/// Comments are fields the file states, so changing only one is
 /// a change.
 ///
 /// Used for two different jobs, which is why it is one function: deciding
@@ -2704,9 +2703,9 @@ struct Row<'a> {
     /// `None` for the block's amountless counter posting.
     amount: Option<&'a Amount>,
     tags: String,
-    /// Written `(account)`: a pre-plan-28 line with no counter-account.
+    /// Written `(account)`: a legacy line with no counter-account.
     virtual_: bool,
-    /// The user's own comment, one string per line (plan 31 C6).
+    /// The user's own comment, one string per line.
     comment: Vec<&'a str>,
 }
 
@@ -2733,7 +2732,7 @@ impl<'a> Row<'a> {
     }
 }
 
-/// `(account)` — the pre-plan-28 form: an unbalanced virtual posting, as budget
+/// `(account)` — the legacy form: an unbalanced virtual posting, as budget
 /// goals are, whose cash effect the engine's legacy residual rule derives. A
 /// line WITH a counter-account is written plain, and the block ends with the
 /// amountless counter posting, so the rule is ordinary balanced hledger.
@@ -2782,7 +2781,7 @@ const fn type_letter(ty: AccountType) -> &'static str {
 /// `    (account)   $1,200.00  ; growth: 3%/yr`, then any continuation
 /// comment lines.
 ///
-/// # Where the user's comment goes (plan 31 C6)
+/// # Where the user's comment goes
 ///
 /// Ledgeline's tags first, then the user's text: after `, ` on the same line
 /// when its first line has no tag of its own, else on continuation lines. So
@@ -2827,7 +2826,7 @@ fn has_tag(line: &str) -> bool {
         .any(|segment| parse::tag_in_segment(segment).is_some())
 }
 
-/// A user's comment (plan 31 C6) as the lines a save writes: trimmed, empty
+/// A user's comment as the lines a save writes: trimmed, empty
 /// ones dropped.
 ///
 /// # Errors
@@ -3189,18 +3188,18 @@ fn is_default_comment(comment: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// The default marker (plan 33)
+// The default marker
 // ---------------------------------------------------------------------------
 
 /// Whether `text`'s header marks it as the default scenario
-/// (`; default-scenario: true`, plan 33 D4) — the same read the listing makes.
+/// (`; default-scenario: true`) — the same read the listing makes.
 #[must_use]
 pub fn is_default_marked(text: &str) -> bool {
     parse_header(text).default
 }
 
 /// `text` with the default marker turned `on` or off, or `None` when it
-/// already reads that way and nothing needs writing (plan 33 D11).
+/// already reads that way and nothing needs writing.
 ///
 /// A surgical header edit, not a save: every other byte is unchanged — line
 /// endings, `#` versus `;`, the header's own order — and `updated:` is NOT
@@ -3268,7 +3267,7 @@ pub fn set_default_marker(text: &str, on: bool) -> Option<String> {
 /// is careful, and "careful" is not a property a user's money is entitled to
 /// rely on. The new text is re-parsed as a journal from scratch, and what each
 /// of its pieces says is compared, in LAYOUT ORDER, with what the scenario
-/// asked for (plan 31 C5 guarantee 3): kinds, order, disabled flags, attached
+/// asked for: kinds, order, disabled flags, attached
 /// comments, comment texts, and each entry's print — so a growth rate that
 /// rendered into an unreadable tag, an amount whose precision moved, an
 /// account name that split at a double space, a note that glued itself onto
@@ -3353,7 +3352,7 @@ pub fn new_file(
 ///
 /// A new file holds the scenario and nothing else: its FIXED pieces (another
 /// file's `account` directives, transactions, `include`s) are left out, as
-/// Save As has always left them (plan 31, Scope).
+/// Save As has always left them.
 ///
 /// # Errors
 /// As [`new_file`].
@@ -3380,7 +3379,7 @@ pub fn new_file_with_styles(
     )
 }
 
-/// Check a scenario's layout without writing anything (plan 31 C8): every
+/// Check a scenario's layout without writing anything: every
 /// key names an entry the scenario has, exactly once, every line group, event,
 /// `=` rule and comment is named, and only rules, one-offs and `=` rules are
 /// turned off or carry an attached comment. A scenario with no layout passes:
@@ -3403,7 +3402,7 @@ pub fn check_layout(scenario: &Scenario) -> Result<(), SerializeError> {
 }
 
 /// What `raw`, alone, reads as as a free-standing comment piece, or `None`
-/// when it is not exactly one (plan 31 C4).
+/// when it is not exactly one.
 #[must_use]
 pub fn comment_style(raw: &str) -> Option<CommentStyle> {
     comment_style_of(&canonical(raw))
@@ -3414,7 +3413,7 @@ pub fn comment_style(raw: &str) -> Option<CommentStyle> {
 const RENDER_SOURCE: &str = "entry.journal";
 
 /// One entry's exact text, as a save writes it when the entry is new or
-/// edited (plan 31 C15): the attached comment, the rendered block (commented
+/// edited: the attached comment, the rendered block (commented
 /// out when disabled) or comment, `\n` line ends, no header.
 ///
 /// `key` names the entry. `scenario` holds it and at most one layout item,
@@ -3494,7 +3493,7 @@ mod tests {
     // nowhere, which is the whole point of the test at the bottom of this file.
     use crate::projections::LineSource;
 
-    /// The plan's own worked example, verbatim from §"The file format".
+    /// A worked example of the file format.
     const EXAMPLE: &str = "\
 ; Ledgeline projection
 ; projection: Series A with a hiring ramp
@@ -3537,7 +3536,7 @@ mod tests {
         scenario_from_text(text, "p.journal", "fallback", &declared()).expect("the example parses")
     }
 
-    /// What a client from before plan 31 holds after loading a file: the
+    /// What a client from before the piece model holds after loading a file: the
     /// scenario as today's wire carries it (its active entries, no layout,
     /// no comments, no keys on `=` rules), so its save takes
     /// [`legacy_layout`].
@@ -3577,7 +3576,7 @@ mod tests {
         }
     }
 
-    /// [`read_full`] through [`wire`]: what every test from before plan 31
+    /// [`read_full`] through [`wire`]: what every test from before the piece model
     /// means by "the scenario the file reads as".
     fn read(text: &str) -> Scenario {
         wire(read_full(text))
@@ -3729,7 +3728,7 @@ mod tests {
 
     #[test]
     fn a_scenario_survives_text_and_back_unchanged() {
-        // The round trip the plan's Testing table asks for: scenario → text →
+        // The round trip: scenario → text →
         // parse → scenario, identical. Started from the file rather than from a
         // hand-built model, because a file is the canonical form and a
         // hand-built amount can carry a precision no file could state.
@@ -3839,7 +3838,7 @@ mod tests {
     // Asset rows
     // -----------------------------------------------------------------------
 
-    /// The format `plans/23-asset-growth.md` verified against hledger 1.52,
+    /// The asset-growth format, verified against hledger 1.52,
     /// read as the model it describes: a `$0` posting with a `growth:` tag on
     /// an asset account is an ASSET ROW whose contribution is zero.
     const ASSETS: &str = "\
@@ -3895,10 +3894,10 @@ mod tests {
             "p.journal",
         )
         .expect("it writes");
-        // The one byte change an unchanged pre-plan-28 file gets on save: its
+        // The one byte change an unchanged legacy file gets on save: its
         // growing asset rows book appreciation to `equity:unrealized gains`,
         // which the main journal does not declare, so the FILE declares it
-        // (plan 28 Decision 4) — under the header, set off by a blank line.
+        // — under the header, set off by a blank line.
         let upgraded = ASSETS.replacen(
             "\n\n~ monthly",
             "\n\naccount equity:unrealized gains  ; type: E\n\n~ monthly",
@@ -3918,8 +3917,8 @@ mod tests {
 
     /// **The compatibility pin.** A posting with no `growth:` stays a flow line
     /// WHATEVER its account, so every scenario file written before asset rows
-    /// existed keeps its exact current meaning — including the plan's own `$2M`
-    /// raise into `assets:cash`.
+    /// existed keeps its exact current meaning — including the worked example's
+    /// `$2M` raise into `assets:cash`.
     #[test]
     fn a_posting_with_no_growth_tag_is_still_a_flow_line() {
         let text = "\
@@ -3941,7 +3940,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(scenario.lines.iter().all(|line| line.opening.is_none()));
-        // …and the plan's own example, which posts a one-off to `assets:cash`,
+        // …and the worked example, which posts a one-off to `assets:cash`,
         // still reads as the event it is.
         let plan = read(EXAMPLE);
         assert!(plan.lines.iter().all(|line| line.role == LineRole::Flow));
@@ -3957,7 +3956,7 @@ mod tests {
     }
 
     /// A growing FLOW keeps its role: `growth:` alone does not make an asset
-    /// row, or the plan's own `(expenses:rent) $4200 ; growth: 2%/yr` would
+    /// row, or the worked example's `(expenses:rent) $4200 ; growth: 2%/yr` would
     /// silently become a stock.
     #[test]
     fn a_growth_tag_on_a_non_asset_account_stays_a_flow() {
@@ -4803,10 +4802,10 @@ account expenses:rent    ; type: X
     }
 
     // -----------------------------------------------------------------------
-    // Plan 28: counter-accounts, gains accounts and the `; cash:` header
+    // Counter-accounts, gains accounts and the `; cash:` header
     // -----------------------------------------------------------------------
 
-    /// The plan-28 format: a rule whose lines name a counter-account is plain
+    /// The counter-account format: a rule whose lines name a counter-account is plain
     /// balanced hledger — regular postings and ONE amountless counter posting —
     /// an asset row's gains account rides in a `gains:` tag, an event balances
     /// against its own amountless posting, and the header names the scenario's
@@ -4886,7 +4885,7 @@ account equity:unrealized gains  ; type: E
 
     /// Written fresh, the counter is the block's last, amountless posting, the
     /// header carries `; cash:`, and a gains account nobody declares is
-    /// declared in the scenario file (Decision 4) — the main journal untouched.
+    /// declared in the scenario file — the main journal untouched.
     #[test]
     fn a_new_file_writes_counters_gains_declarations_and_cash() {
         let mut scenario = read(BALANCED);
@@ -4923,7 +4922,7 @@ account equity:unrealized gains  ; type: E
         );
     }
 
-    /// A pre-plan-28 file keeps its virtual form until a counter is set; then
+    /// A legacy file keeps its virtual form until a counter is set; then
     /// its lines become plain postings with the counter beneath them. A line
     /// with no counter in a rule that has one stays virtual, outside balancing,
     /// exactly as hledger treats it.
@@ -4994,7 +4993,7 @@ account equity:unrealized gains  ; type: E
     }
 
     // -----------------------------------------------------------------------
-    // `=` auto-posting rules: identity by block (plan 30 amendment 12)
+    // `=` auto-posting rules: identity by block
     // -----------------------------------------------------------------------
 
     const RULES: &str = "; Ledgeline projection\n\
@@ -5235,7 +5234,7 @@ account equity:unrealized gains  ; type: E
     }
 
     // -----------------------------------------------------------------------
-    // Plan 31: the piece model
+    // The piece model
     // -----------------------------------------------------------------------
 
     /// A file with one of everything: a section, a note, attached comments,
@@ -5348,7 +5347,7 @@ end comment
         );
         // The commented-out `~` inside `comment` is not a disabled entry.
         assert_eq!(scenario.lines.len(), 2, "rent, and acme's one stated line");
-        // C6: the comments inside a block are the rule's.
+        // The comments inside a block are the rule's.
         let rent = &scenario.lines[0];
         assert_eq!(rent.rule_comment, "landlord: acme\nthe lease runs to 2028");
         assert_eq!(rent.comment, "paid on the 1st");
@@ -5719,7 +5718,7 @@ end comment
     }
 
     // -----------------------------------------------------------------------
-    // Plan 31 C15: one entry's text
+    // One entry's text
     // -----------------------------------------------------------------------
 
     /// `scenario` holding only the entry `item` names, laid out alone as a
@@ -6008,7 +6007,7 @@ end comment
     }
 
     // -----------------------------------------------------------------------
-    // The default marker (plan 33 D4, D11)
+    // The default marker
     // -----------------------------------------------------------------------
 
     const MARKER: &str = "; default-scenario: true";
@@ -6222,8 +6221,8 @@ end comment
 
     #[test]
     fn an_older_build_keeps_the_marker_as_a_comment_and_this_one_takes_it_back() {
-        // `is_header_comment` as it was before plan 33.
-        fn before_plan_33(comment: &str) -> bool {
+        // `is_header_comment` as it was before the default-scenario marker.
+        fn before_default_marker(comment: &str) -> bool {
             is_header_comment(comment) && !is_default_comment(comment)
         }
         let marked = set_default_marker(FULL_HEADER, true).expect("adds");
@@ -6232,7 +6231,7 @@ end comment
         //    is the first PIECE of the body — an ordinary comment it copies
         //    through — rather than a header line it would drop or a key that
         //    cut its header short.
-        let old_end = header_span_by(&marked, before_plan_33).end;
+        let old_end = header_span_by(&marked, before_default_marker).end;
         assert_eq!(&marked[old_end..old_end + MARKER.len()], MARKER);
         let pieces = layout::scan(&marked, old_end, &mut |_| None).pieces;
         let first = pieces.first().expect("a piece");

@@ -1,4 +1,4 @@
-<!-- Time → Accounts (plan 46 T-accounts): the time accounts as a tree, each
+<!-- Time → Accounts: the time accounts as a tree, each
      with the customer it bills, whether it is billable, the item it bills as,
      and its hours this month and unbilled. Edit an account's settings, add
      one under it, rename it (with a preview of every line it changes), and

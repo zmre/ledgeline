@@ -1,4 +1,4 @@
-; Transaction-review fixture (plan 32). Read as of TODAY = 2026-10-30, so the
+; Transaction-review fixture. Read as of TODAY = 2026-10-30, so the
 ; default 365-day window starts 2025-10-30 (inclusive).
 ;
 ; What is here, and which test leans on it (crates/ledgeline-core/tests/review.rs):
@@ -17,7 +17,7 @@
 ;   batch can span two files and a read-only include can be counted. It also
 ;   holds an `=` rule posting to the unknown account (fires only under
 ;   `--auto`); with the `~` rule below: generated postings count, forecasts
-;   don't (plan 32 amendment A).
+;   don't.
 ;
 ; Not loaded by sample.journal's e2e: its totals must not move.
 

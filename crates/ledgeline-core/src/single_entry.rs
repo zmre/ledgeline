@@ -1,5 +1,5 @@
 //! Single-entry app exports: one row per transaction, an account column and a
-//! category column (plan 39 Phase 5).
+//! category column.
 //!
 //! Each row becomes a two-posting [`QbTransaction`]: the row's **account** (the
 //! register it sits in) and its **category** as the counter account. Both are
@@ -8,7 +8,7 @@
 //! like `Food & Dining: Groceries` becomes `expenses:food:groceries` exactly the
 //! way a QuickBooks account name does.
 //!
-//! The plan suggested generating CSV rules files for these apps. We use the
+//! The obvious design is generating CSV rules files for these apps. We use the
 //! multi-posting pipeline instead, because it does the category→account mapping
 //! and the transfer pairing in one reviewed step, works across every account in
 //! the export at once (a rules file serves one bank account), and gives the same

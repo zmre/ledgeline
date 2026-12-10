@@ -3,10 +3,10 @@
 //! - A time account's `customer:` (nearest ancestor) is a customer's
 //!   `ledger_customer`, the books' `customer:` tag value (ARCHITECTURE §3.4),
 //!   falling back to the note's title.
-//! - A customer note's time keys (plan 46 B-unbilled, B-invoice, B-round,
-//!   B-rates): `cadence`, `time_detail`, `time_increment`, `time_rounding`,
+//! - A customer note's time keys:
+//!   `cadence`, `time_detail`, `time_increment`, `time_rounding`,
 //!   `time_round_scope`, `time_items`.
-//! - A **timekeeper** (T18) is a `type: person` or `type: organization` note
+//! - A **timekeeper** is a `type: person` or `type: organization` note
 //!   tagged `timekeeper`: whose time a card is (`time_person`, else the
 //!   title's short form) and who is paid for it (`pay_rate`, `vendor`,
 //!   `expense_account`, `payable_account`, `pay_terms`, `pay_to`).
@@ -27,7 +27,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 /// How much of the time an invoice shows beside its bill table
-/// (`time_detail`, B-invoice step 4).
+/// (`time_detail`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Detail {
@@ -54,7 +54,7 @@ impl Detail {
     }
 }
 
-/// One `time_items` rule (B-rates): time on `account` (or below it), by
+/// One `time_items` rule: time on `account` (or below it), by
 /// `person` when given, bills as `item`. The longest account wins, and a
 /// rule naming the person beats one that doesn't.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -96,7 +96,7 @@ impl CustomerTime {
         Cadence::parse(self.cadence.as_deref())
     }
 
-    /// The `time_items` rule for `account` and `person` (B-rates), if any.
+    /// The `time_items` rule for `account` and `person`, if any.
     #[must_use]
     pub fn item_rule(&self, account: &str, person: Option<&str>) -> Option<&ItemRule> {
         self.items
@@ -192,7 +192,7 @@ pub fn customer_named(index: &DocumentIndex, name: &str) -> Option<Customer> {
         })
 }
 
-/// A timekeeper note (T18).
+/// A timekeeper note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Timekeeper {
     /// The note.
@@ -202,7 +202,7 @@ pub struct Timekeeper {
     /// Person or organization.
     pub kind: ContactKind,
     /// The `person:` value its time cards carry: `time_person`, else the
-    /// title's short form as P-person makes it (`Riley Chen` → `riley`).
+    /// title's short form as the person picker makes it (`Riley Chen` → `riley`).
     pub person: String,
     /// `pay_rate` (money, as written).
     pub pay_rate: Option<String>,

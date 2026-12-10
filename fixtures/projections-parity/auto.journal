@@ -3,7 +3,7 @@
 ; created: 2026-10-28
 ; updated: 2026-10-28
 
-; Plan 30: `= QUERY` auto-posting rules on the forecast. The two rules are the
+; `= QUERY` auto-posting rules on the forecast. The two rules are the
 ; user's own, verbatim; `tag:_generated-transaction` keeps them off recorded
 ; transactions in hledger too.
 

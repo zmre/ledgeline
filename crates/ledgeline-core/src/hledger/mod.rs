@@ -1,5 +1,5 @@
-//! Everything both apps need to run `hledger` and read what it says (plan 57
-//! R1): one runner, one argument validator, one JSON decoder.
+//! Everything both apps need to run `hledger` and read what it says: one
+//! runner, one argument validator, one JSON decoder.
 //!
 //! - The runner — [`Hledger`], [`Invocation`], [`Output`], [`HledgerError`] —
 //!   is the only code that spawns hledger. Its invariants (argv only, a

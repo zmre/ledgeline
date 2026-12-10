@@ -1,4 +1,4 @@
-//! A tracker's unit as a declared commodity (plan 57 §6).
+//! A tracker's unit as a declared commodity.
 //!
 //! hledger takes `12 mi` without a `commodity mi` directive; only `hledger
 //! check commodities` (and `-s`) complains, and an undeclared unit shows

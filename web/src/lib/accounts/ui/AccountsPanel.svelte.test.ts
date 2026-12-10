@@ -1,5 +1,5 @@
 // Settings → Accounts, mounted the way Ledgeline hosts it: the shared editor
-// (`#ui/accounts`, plan 57 R5) over a fake engine. The editor's own behaviour
+// (`#ui/accounts`) over a fake engine. The editor's own behaviour
 // is covered in packages/ui; this covers the host: the listing loads through
 // the store, writes go to the right routes with the right bodies, the seeding
 // effect doesn't feed itself (the shape that once froze the app, see

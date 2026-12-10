@@ -1,4 +1,4 @@
-<!-- The dashboard layout editor ("Layout…"; plan 58 E): the report's
+<!-- The dashboard layout editor ("Layout…"): the report's
      `grid-template` as a canvas to draw on, the sections to put in its
      areas, and a live preview. mod+s saves the most compact equivalent
      template (Revision-checked; only the frontmatter keys and the `area=`

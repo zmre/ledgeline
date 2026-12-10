@@ -1,4 +1,4 @@
-<!-- The startup-metrics section of Insights (plans/37), under the six headline
+<!-- The startup-metrics section of Insights, under the six headline
      boxes when the journal has recurring revenue or declares any `kpi:`.
 
      Every box, list line and note shows only when the engine sent its value: a
@@ -29,7 +29,7 @@
     const more = $derived(moreMetrics(current, base, styles));
     const hasSegments = $derived(report.segments.length > 0);
     const unvalued = $derived([...report.unvalued.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-    // Customer counts from billings (Amendment A1.2), when per-customer MRR is hidden.
+    // Customer counts from billings, when per-customer MRR is hidden.
     const billed = $derived(current.customers === null ? current.billingCustomers : null);
     const inferredMark = $derived(available.inferredCustomers || (billed?.inferred ?? false) ? "*" : "");
 
@@ -68,7 +68,7 @@
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {#if current.arr !== null}
-            <!-- Run-rate ARR, labelled with the month it annualises (decision 5). -->
+            <!-- Run-rate ARR, labelled with the month it annualises. -->
             {@const parts = [
                 current.mrr === null ? null : `MRR ${fmt(base, current.mrr, styles)}`,
                 current.usage === null || current.usage.m === 0n ? null : `usage ${fmt(base, current.usage, styles)}`,

@@ -219,7 +219,7 @@ fn untouched_transactions_stay_byte_identical_through_a_delete() {
 // Elided amounts
 // ---------------------------------------------------------------------------
 
-/// A leg the user wrote blank must come back blank (plan 32 D35).
+/// A leg the user wrote blank must come back blank.
 ///
 /// The parser marks the inferred leg `elided`, the wire carries the mark, and
 /// the SPA sends that leg back with no amount — so a full replace writes it
@@ -355,7 +355,7 @@ fn an_elided_leg_keeps_its_balance_assertion() {
         .expect("replace");
 
     let after = editor.text();
-    // The leg did not change, so its line is kept byte for byte (plan 55 WP3),
+    // The leg did not change, so its line is kept byte for byte,
     // original spacing and all.
     assert!(
         after.contains("    assets:bank:checking    = $99.00\n"),

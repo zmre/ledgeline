@@ -1,4 +1,4 @@
-// The open report's problems for the problems drawer (plan 58 U14, B):
+// The open report's problems for the problems drawer:
 // published with `problems.set("reports", …)`, never drawn as a wall over
 // the report. A report without a journal is one entry with a chooser; a
 // `/x` journal is one entry with "Make relative"; anything else the server

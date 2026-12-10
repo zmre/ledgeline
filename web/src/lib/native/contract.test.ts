@@ -1,4 +1,4 @@
-// The JS ↔ Swift contract (plans/42-mobile-app.md), checked from the JS side.
+// The JS ↔ Swift contract, checked from the JS side.
 //
 // The iOS app names every piece of the bridge in Swift STRING LITERALS: the
 // message handler, the `window.ledgelineNative` calls, the injected global and

@@ -7,15 +7,14 @@ tags: [development]
 
 # The iOS app
 
-`apple/ios/` is a SwiftUI shell around the same SPA the desktop app embeds
-(plan 42). The Rust core (`crates/ledgeline-ffi`, `mobile` feature) runs
+`apple/ios/` is a SwiftUI shell around the same SPA the desktop app embeds.
+The Rust core (`crates/ledgeline-ffi`, `mobile` feature) runs
 in-process, linked as a static library. The app's web view loads
 `ledgeline://localhost/`, and a URL scheme handler passes every request to the
 core's router. There's no socket and no port. The contract between Swift and
-Rust is in `crates/ledgeline-ffi/README.md`, and the bridge between the page
-and Swift is in plan 42.
+Rust is in `crates/ledgeline-ffi/README.md`.
 
-The Swift is split so the invoicer's app (plan 51) can share it:
+The Swift is split so the invoicer's app can share it:
 
 - `apple/ios/Shared/` is the shell: the scheme handler, the native bridge,
   the saved-books list and its App Group storage, the session, the list and

@@ -48,7 +48,7 @@ pub struct HoldingsScope {
     /// caller knows better: the `/api/holdings` `valueIn` query param, or the
     /// journal's own `D` default-commodity directive.
     pub value_in: Option<Commodity>,
-    /// The holdings filter (plan 47 D6): which ROWS the report counts, empty =
+    /// The holdings filter: which ROWS the report counts, empty =
     /// every row. Keyed by the row identity of the engine reading the scope —
     /// commodity symbols for the Stocks engine ([`super::compute_holdings`],
     /// the series and the benchmark flows), row accounts for the Other engine
@@ -60,7 +60,7 @@ pub struct HoldingsScope {
     /// always a part of the unfiltered one, in the same commodity.
     pub selection: BTreeSet<String>,
     /// Which income accounts' credits are RETURN rather than new money when
-    /// they fund an acquisition (plan 48 C6): a reinvested dividend, a
+    /// they fund an acquisition: a reinvested dividend, a
     /// staking reward. Income on any other account — an RSU vest to
     /// `income:rsu`, salary paid in shares — is money arriving from outside,
     /// a flow like a deposit. See [`ReturnIncome`].
@@ -68,7 +68,7 @@ pub struct HoldingsScope {
 }
 
 /// The account-name filters that mark an income account's credits as RETURN
-/// on the holdings they buy (plan 48 C6, refined 2026-11-27): an account is
+/// on the holdings they buy: an account is
 /// one when it is income-typed AND its full name contains any filter,
 /// case-insensitively. Default [`DEFAULT_RETURN_INCOME`].
 ///

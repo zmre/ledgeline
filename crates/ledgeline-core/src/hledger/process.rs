@@ -1,5 +1,5 @@
-//! Version-gating and running the `hledger` binary (WP-11, moved into core by
-//! plan 57 R1 so Ledgeline and Reporter share one runner).
+//! Version-gating and running the `hledger` binary (moved into core so
+//! Ledgeline and Reporter share one runner).
 //!
 //! # This module is the ONLY place `Command::new` may run hledger
 //!
@@ -84,7 +84,7 @@
 //! [`crate::hledger_conf`] parses one *itself* for the `--alias` options it
 //! declares. We never delegate to a config by passing `--conf`.
 //!
-//! # Why the environment is cleared (plan 57 R1)
+//! # Why the environment is cleared
 //!
 //! The same argument, one input over. hledger reads environment variables a
 //! user may have exported for their own terminal use: `LEDGER_FILE` names the
@@ -370,7 +370,7 @@ pub struct Hledger {
 
 /// Why we have no usable `hledger`, or why a run of it produced nothing.
 ///
-/// The three variants named in the WP-11 contract, plus [`TimedOut`](Self::TimedOut)
+/// The three variants of the runner's contract, plus [`TimedOut`](Self::TimedOut)
 /// — a hung child is a distinct condition from a missing one and the banner has
 /// to say so, where "could not run hledger" would send the user looking for a
 /// binary that is right there — and [`OutputTooLarge`](Self::OutputTooLarge),
@@ -528,7 +528,7 @@ impl Hledger {
     }
 
     /// Whether this is hledger 2 or later, whose defaults differ from 1.x in
-    /// ways our calls notice (plan 55). Every version-dependent flag is decided
+    /// ways our calls notice. Every version-dependent flag is decided
     /// by one of the methods below, never by a caller comparing versions.
     fn is_hledger2(&self) -> bool {
         self.version.major >= 2
@@ -544,7 +544,7 @@ impl Hledger {
 
     /// The general option that makes hledger 2 print entries as the rules
     /// wrote them: no lot subaccounts, no inferred cost basis annotations, no
-    /// generated gain postings (plan 55 WP5). hledger 2 runs lot tracking on
+    /// generated gain postings. hledger 2 runs lot tracking on
     /// what it imports, and an import appends what it prints: without this,
     /// a statement's sale would land in the user's file with hledger's
     /// inferred gain leg and its lot selection written out, which Ledgeline
@@ -609,7 +609,7 @@ impl Hledger {
     }
 
     /// The user manual built into this hledger (`hledger help`), as plain
-    /// text, for the assistant's offline docs search (plan 49 §9).
+    /// text, for the assistant's offline docs search.
     ///
     /// **The second exception to [`NO_CONF`]**, after [`probe_version`]'s:
     /// `help` rejects the flag outright ("Unknown flag: --no-conf"). It is
@@ -779,7 +779,7 @@ impl Invocation {
         self
     }
 
-    /// Run the child in `dir` (Reporter: the report root, plan 57 §3). Not
+    /// Run the child in `dir` (Reporter: the report root). Not
     /// a config-file concern — [`NO_CONF`] still stops hledger reading one
     /// from `dir` or above — but it keeps anything hledger resolves against
     /// its working directory inside the books, not wherever the app started.
@@ -1360,7 +1360,7 @@ mod hledger2_tests {
     }
 
     /// hledger 2 reads `-I` as `--ignore-assertions --ignore-lots`, which
-    /// silently changes what a lot-tracking journal adds up to (plan 55 §3.5).
+    /// silently changes what a lot-tracking journal adds up to.
     /// The long form means the same in both versions, so production code never
     /// spells it short. The argv builders take arbitrary strings, so this
     /// scans the non-test source of every crate in the workspace that can build

@@ -1,5 +1,5 @@
 //! Balance sheet — port of `web/src/lib/reports/balanceSheet.ts`, plus the
-//! grouped/valued three-box report of `plans/12-balance-sheet-redesign.md`.
+//! grouped/valued three-box report.
 
 use super::ReportError;
 use super::account_groups::{
@@ -67,7 +67,7 @@ pub fn balance_sheet(
 }
 
 // ===========================================================================
-// Grouped, valued balance sheet — plans/12-balance-sheet-redesign.md
+// Grouped, valued balance sheet
 // ===========================================================================
 
 /// The basis a grouped balance sheet reports its numbers on.
@@ -149,7 +149,7 @@ pub struct BsGroup {
     /// the display basis, signed as displayed. Empty for the synthetic
     /// (`Computed`) lines, which stand for no accounts, and at `Some(0)`.
     ///
-    /// Data, not layout: [`Self::rows`] lays the plan 50 outline over it, and
+    /// Data, not layout: [`Self::rows`] lays the readable outline over it, and
     /// [`pivot_balance_sheets`] lays one outline over every column's members.
     pub members: BTreeMap<String, MixedAmount>,
     /// Summed over the group's unclipped MEMBERS, so it is depth-independent
@@ -158,7 +158,7 @@ pub struct BsGroup {
 }
 
 impl BsGroup {
-    /// The group's outline rows (plan 50 D1–D6): headings only where two or
+    /// The group's outline rows: headings only where two or
     /// more members share an ancestor inside this group, labels from the
     /// accounts' own `name:` tags (`names`) else a humanized last segment.
     ///
@@ -176,7 +176,7 @@ impl BsGroup {
     }
 }
 
-/// One outline row of a group (plan 50 D7): what the screen and the workbook
+/// One outline row of a group: what the screen and the workbook
 /// print, already structured and labelled. `A` is one figure on a single-date
 /// sheet, one per column on a pivoted one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,7 +190,7 @@ pub struct BsRow<A> {
     /// Indent below the group line, 0 = directly under it.
     pub level: usize,
     /// The row's members summed. On a HEADING this is its subtree's sum, which
-    /// D4 says is never printed (the group total covers it); it is carried so
+    /// is never printed (the group total covers it); it is carried so
     /// no consumer has to re-add rounded rows to get it.
     pub amount: A,
 }
@@ -459,7 +459,7 @@ pub fn balance_sheet_columns(
     )
 }
 
-/// [`balance_sheet_columns`] continued from a seed (plan 29): the sheet state
+/// [`balance_sheet_columns`] continued from a seed: the sheet state
 /// at some column ends already known (`seeded`, ascending), the cumulative
 /// totals of every posting before `tail`'s (`running`), and only the remaining
 /// postings (`tail`) to place.
@@ -605,7 +605,7 @@ impl RunningTotals {
 /// What one balance-sheet column is built from: the cumulative totals through
 /// its end, as written and at cost, zero commodities dropped, and the written
 /// precision its verdict reads. A projection's real side keeps one per
-/// lookback column (plan 29).
+/// lookback column.
 #[derive(Debug, Clone)]
 pub(crate) struct SheetState {
     written: BTreeMap<String, MixedAmount>,
@@ -1166,7 +1166,7 @@ fn group_order(term: Option<BsTerm>, name: &str, source: GroupSource) -> (usize,
 }
 
 // ===========================================================================
-// Pivoted columns — plans/28-projected-statements.md, Phase 4
+// Pivoted columns
 // ===========================================================================
 
 /// One outline row across every column: its amount per column, empty where
@@ -1248,7 +1248,7 @@ pub struct BalanceSheetColumns {
 /// Join `reports` into one [`BalanceSheetColumns`]: the union of their groups
 /// (keyed by section, term and name) and bands (by term), each carrying one
 /// figure per report and an empty amount where a report had no such node.
-/// Each group's rows are the plan 50 outline over the union of its members
+/// Each group's rows are the readable outline over the union of its members
 /// across the columns (`names`: the accounts' own `name:` tags), so a member
 /// that exists in only some columns cannot give the columns different
 /// headings.
@@ -2350,7 +2350,7 @@ mod tests {
         assert!(under_one_unit(Dec::new(i128::MIN, 60), 2));
     }
 
-    // ---- plan 50 outline rows -------------------------------------------
+    // ---- outline rows ---------------------------------------------------
 
     /// Two banks with checking and savings each; bank A also takes postings
     /// of its own; a `Reserves` group that spans two subtrees.
@@ -2477,7 +2477,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("A", "assets:bank:a"), ("B", "assets:bank:b")]
         );
-        // A heading carries its subtree's sum (never printed, D4); the group
+        // A heading carries its subtree's sum (never printed); the group
         // total is unchanged and equals the non-heading rows.
         assert_eq!(cents(&unnamed[0].amount), "3050.00");
         assert_eq!(cents(&cash.total), "10050.00");

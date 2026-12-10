@@ -1,5 +1,5 @@
-// Whole transactions behind a settlement card's one-line sides (plan 45 Phase
-// 3b): fetched lazily, on first expand, from the existing
+// Whole transactions behind a settlement card's one-line sides:
+// fetched lazily, on first expand, from the existing
 // `GET /api/transactions/{index}`, so the list payload never grows.
 //
 // Cached by (index, generation): a new generation — any write, an outside

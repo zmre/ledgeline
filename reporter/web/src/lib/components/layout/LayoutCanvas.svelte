@@ -1,4 +1,4 @@
-<!-- The layout canvas (plan 58 E): an ARIA grid of the template's cells with
+<!-- The layout canvas: an ARIA grid of the template's cells with
      the areas drawn over them. Keyboard: arrows move the cursor,
      shift+arrows mark out a rectangle, Enter makes it an area (one cell is
      fine; on an area, Enter edits it), alt+arrows move the area under the

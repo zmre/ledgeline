@@ -1,6 +1,6 @@
-<!-- A newer release is out (plan 53 U8). Focus starts on Open download page,
+<!-- A newer release is out. Focus starts on Open download page,
      so Enter opens it; Escape and the backdrop are Not now. The link is the
-     engine's validated release page, opened as given (U9) through the app's
+     engine's validated release page, opened as given through the app's
      usual external-link path: a `target="_blank"` link, which the desktop
      window hands to the browser. -->
 <script lang="ts">
@@ -24,7 +24,7 @@
         current: string;
         latest: string;
         url: string;
-        /** Installed with `cargo install` (U10): say how to update that way too. */
+        /** Installed with `cargo install`: say how to update that way too. */
         cargo: boolean;
         crate: string;
         onOpen: () => void;

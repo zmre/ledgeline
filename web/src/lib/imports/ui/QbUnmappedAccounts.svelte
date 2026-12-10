@@ -30,7 +30,7 @@
     }: {
         /** Distinct QuickBooks account names in first-seen order — `WireQbPreview.unmappedAccounts`. */
         accounts: readonly string[];
-        /** Whose names these are: `QuickBooks`, `QIF` (plan 39). */
+        /** Whose names these are: `QuickBooks`, `QIF`. */
         sourceLabel?: string;
         accountNames: string[];
         draftFor: (account: string) => string;

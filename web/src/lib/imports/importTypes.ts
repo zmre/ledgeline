@@ -1,7 +1,7 @@
-// Domain types for the New Transactions flow (WP-11 lane E), decoded from the
+// Domain types for the New Transactions flow, decoded from the
 // engine's `/api/import/*` and `/api/prefs` wire by nativeDecode.ts.
 //
-// They mirror "The lane E wire contract" in plans/11-enhanced-import.md field by
+// They mirror the engine's import wire contract field by
 // field, with the same two departures `imports/types.ts` already makes from the
 // rules wire:
 //
@@ -17,7 +17,7 @@
 
 import type {StagedRecords, StagedTxn} from "./reviewTypes";
 
-/** Why hledger cannot be used. `timedOut` is the amendment `HledgerError` gained during lane A. */
+/** Why hledger cannot be used. `timedOut` is the variant `HledgerError` gained for timeouts. */
 export type HledgerUnavailableReason = "notFound" | "tooOld" | "unrunnable" | "timedOut";
 
 /**
@@ -377,16 +377,16 @@ export interface DryRunOk {
     /** What matching this statement against the journal by id found. See {@link IdMatches}. */
     readonly idMatches: IdMatches | null;
     /**
-     * Every transaction in `entries`, in order, as a review card (plan 32 D23):
+     * Every transaction in `entries`, in order, as a review card:
      * the row as it now reads (overrides applied), keyed by its generated
      * text's fingerprint. Empty from an engine that predates review.
      */
     readonly txns: readonly StagedTxn[];
-    /** The raw CSV record behind each of `txns`, for the rule builder (D25). */
+    /** The raw CSV record behind each of `txns`, for the rule builder. */
     readonly records: StagedRecords;
     /** How many review overrides the engine applied to produce `entries`. */
     readonly overrides: number;
-    /** "plus 2 reviewed edits" beside the equivalent command line (Q8), or null when there are none. */
+    /** "plus 2 reviewed edits" beside the equivalent command line, or null when there are none. */
     readonly cliNote: string | null;
 }
 
@@ -514,7 +514,7 @@ export interface CommitResult {
     readonly idMatches: IdMatches | null;
     /** Review overrides applied to the appended entries (0 on the Save-CSV path). */
     readonly overrides: number;
-    /** Existing journal transactions edited in the same write (D24). */
+    /** Existing journal transactions edited in the same write. */
     readonly journalEdited: number;
 }
 
@@ -529,11 +529,11 @@ export interface Prefs {
 }
 
 // ---------------------------------------------------------------------------
-// QuickBooks Online Journal import (WP-17 Phase C)
+// QuickBooks Online Journal import
 //
 // `StagedFile.format === "quickbooks-journal"` is the ONLY branch point this
-// screen is allowed to make (see plans/17-quickbooks-journal-import.md's
-// Phase C contract) — everything below is what the two dedicated routes,
+// screen is allowed to make;
+// everything below is what the two dedicated routes,
 // `GET`/`POST /api/import/qb-journal/*`, say once that branch is taken.
 // `crates/ledgeline-server/src/qb_journal_api.rs`'s `Wire*` structs are the
 // ground truth these mirror field by field.
@@ -587,12 +587,12 @@ export interface QbPreview {
     readonly dateFormat: QbDateFormat;
     /** Distinct source account names (QuickBooks accounts, QIF accounts and categories) no plain alias in the journal maps yet. Non-empty blocks a commit. */
     readonly unmappedAccounts: readonly string[];
-    /** A suggested journal account per unmapped source account, derived from the export (plan 39); the mapping step pre-fills these for review. */
+    /** A suggested journal account per unmapped source account, derived from the export; the mapping step pre-fills these for review. */
     readonly suggestedAccounts: Readonly<Record<string, string>>;
     readonly sample: readonly QbSample[];
     /** Null while any account is unmapped — nothing can be built (and so nothing classified) without one. */
     readonly idMatches: QbIdMatches | null;
-    /** Every built transaction as a review card, keyed by Trans # (D30). Empty while any account is unmapped. */
+    /** Every built transaction as a review card, keyed by Trans #. Empty while any account is unmapped. */
     readonly txns: readonly StagedTxn[];
 }
 
@@ -621,6 +621,6 @@ export interface QbCommitResult {
     readonly ordering: QbOrdering;
     /** Review overrides applied to the written transactions. */
     readonly overrides: number;
-    /** Existing journal transactions edited in the same write (D24). */
+    /** Existing journal transactions edited in the same write. */
     readonly journalEdited: number;
 }

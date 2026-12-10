@@ -1,5 +1,5 @@
 <script lang="ts" module>
-    /** The review overlay's glyphs (plan 32 Phase 3): inline 16×16 SVGs, as everywhere in this app — there is no icon library. */
+    /** The review overlay's glyphs: inline 16×16 SVGs, as everywhere in this app — there is no icon library. */
     export type ReviewIconName =
         | "check"
         | "arrow-right"
@@ -74,7 +74,7 @@
         <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
         <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
     {:else if name === "link"}
-        <!-- ⇄: a linked transfer pair (plan 35). -->
+        <!-- ⇄: a linked transfer pair. -->
         <path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13" />
     {:else if name === "unlink"}
         <path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13M2.5 2.5l11 11" />

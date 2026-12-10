@@ -3,7 +3,7 @@
 ; created: 2026-01-01
 ; updated: 2026-09-20
 
-; The pinned ASSET-ROW fixture (plans/23-asset-growth.md, Phase 2).
+; The pinned ASSET-ROW fixture.
 ;
 ; It is read by `GET /api/projections/asset-growth-scenario.journal`, whose
 ; response is committed as `fixtures/native/v1/projections-asset.json` — so the

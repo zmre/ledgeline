@@ -1,4 +1,4 @@
-; Lots e2e book (plan 55 WP6). Invented data: a brokerage account holding
+; Lots e2e book. Invented data: a brokerage account holding
 ; AAPL tracked by lot (FIFO) and VTI not yet tracked. Served from a scratch
 ; copy by web/playwright.config.ts (port 5089); e2e/lots.e2e.ts writes to it.
 

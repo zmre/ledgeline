@@ -1,4 +1,4 @@
-//! Goals are hledger budgets (plan 57 §6): a tracker's goal is a `~` rule's
+//! Goals are hledger budgets: a tracker's goal is a `~` rule's
 //! posting to its account, `~ weekly  (fitness:run)  20 mi`, so `hledger bal
 //! --budget` reads the same goal Reporter shows. `~ every weekday` makes
 //! weekends rest days.

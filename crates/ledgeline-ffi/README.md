@@ -3,9 +3,9 @@
 The UniFFI library an iOS app links to run Ledgeline. It runs the desktop
 server's router in-process behind a custom URL scheme, over a folder (or one file)
 the user granted from Files or iCloud Drive. Not published; internal to this
-workspace. Plan: `plans/26-platform-readiness.md` (A3).
+workspace.
 
-The Swift shell is `apple/ios/` (plan 42), modelled on mbr's iOS shell
+The Swift shell is `apple/ios/`, modelled on mbr's iOS shell
 (`mbr-markdown-browser/apple/ios/`, with `design/ios-architecture-research.md`
 for the reasoning). This crate is modelled closely on mbr's `crates/mbr-ffi`
 (`src/mobile/`).

@@ -1,4 +1,4 @@
-<!-- Step 3, When (plan 58 B): a preset (since N ago, or a named period),
+<!-- Step 3, When: a preset (since N ago, or a named period),
      else from/to dates or a period expression; and the interval. -->
 <script lang="ts">
     import {whenPresetOf, whenPresets, withWhen} from "#lib/editor/builder.js";

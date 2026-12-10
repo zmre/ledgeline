@@ -1,4 +1,4 @@
-//! Saved reports (plan 49 §6.3, A5): a result view kept as its *recipe* —
+//! Saved reports: a result view kept as its *recipe* —
 //! the read tool call that made its source table, the transforms applied
 //! since and the view — never its numbers, so it runs again against today's
 //! books without the model.
@@ -361,7 +361,7 @@ fn appended(text: &str, recipe: &Recipe) -> Result<String, AppError> {
     let mut document = parse(text)?;
     if document.as_table().is_empty() && text.trim().is_empty() {
         document.decor_mut().set_prefix(
-            "# Saved assistant reports (Ledgeline, plan 49 §6.3): what to run, never the numbers.\n\
+            "# Saved assistant reports (Ledgeline): what to run, never the numbers.\n\
              # Each runs read-only tools again on today's books. Edit names freely.\n\n",
         );
     }
@@ -470,7 +470,7 @@ fn edit_text(
 // ---------------------------------------------------------------------------
 
 /// The profile the open books use: recipes are there only when the
-/// assistant is (A1). No key is read; no model is reached. Blocking.
+/// assistant is. No key is read; no model is reached. Blocking.
 pub(crate) fn require_assistant(state: &Host) -> Result<Profile, AppError> {
     let config = super::load_config(state)?;
     let ledger = super::load_ledger(state);

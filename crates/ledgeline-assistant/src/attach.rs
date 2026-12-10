@@ -1,14 +1,14 @@
-//! Attachments (plan 49 §8): PDFs, emails, images and text the user adds to
+//! Attachments: PDFs, emails, images and text the user adds to
 //! a message. Extraction is always local; only the extracted text (or the
 //! image, for a model that reads images) goes to the model, wrapped as
 //! untrusted data.
 //!
-//! Tables must stay tables (A9, §2.4): a flattened invoice lets a model pair
+//! Tables must stay tables: a flattened invoice lets a model pair
 //! the wrong price with the wrong item, and the totals still add up.
 //!
 //! - **PDF**: `pdf-extract`'s text, which follows the content stream line by
-//!   line and keeps each row's cells together on the invoice fixtures (WP9
-//!   spike). It panics on some malformed files, so it runs under
+//!   line and keeps each row's cells together on the invoice fixtures. It
+//!   panics on some malformed files, so it runs under
 //!   `catch_unwind`, size-capped. No text layer → refused with a hint to
 //!   attach a picture instead (page rendering is not in this build).
 //! - **Email** (`.eml`): `mail-parser`. The HTML part wins, rendered by
@@ -280,7 +280,7 @@ mod tests {
         .expect("fixture")
     }
 
-    /// The A9 property: each item's price is on the same line as the item.
+    /// Tables stay tables: each item's price is on the same line as the item.
     fn rows_intact(text: &str, rows: &[(&str, &str)]) {
         for (item, price) in rows {
             assert!(

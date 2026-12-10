@@ -11,7 +11,7 @@
 //!    exports run on it ([`super::desktop`]). Menu items for app actions
 //!    (Export, Settings) are dispatched into the SPA as
 //!    a `ledgeline-reporter:action` event, so the keymap's one registration
-//!    of each action is what runs (plan 57 §7.1).
+//!    of each action is what runs.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -151,12 +151,12 @@ fn show_open_error(path: &Path, error: &str) {
 }
 
 /// The app's own menu items: each dispatches one SPA action. (Open in
-/// Ledgeline is gone for now, plan 58 U12.)
+/// Ledgeline is gone for now.)
 const ACTIONS: [(&str, &str, &str); 4] = [
     ("settings", "&Settings…", "settings"),
     ("export-pdf", "Export as &PDF…", "export-pdf"),
     ("export-xlsx", "Export as &Excel…", "export-xlsx"),
-    // MERGE SEAM (samples): File → Open Sample… (plan 57 §12).
+    // MERGE SEAM (samples): File → Open Sample…
     ("open-sample", "Open &Sample…", "open-sample"),
 ];
 

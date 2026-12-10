@@ -1,10 +1,10 @@
-<!-- The app's sidebar (ARCHITECTURE §6.3): the New split button (H20), the
+<!-- The app's sidebar (ARCHITECTURE §6.3): the New split button, the
      sections built so far, each with its counts, and the open books at the
      foot: their name (as Ledgeline shows it), the journal and the basis.
      Links arrive resolved, so this never needs SvelteKit's router (and
      mounts as is in a component test).
 
-     Counts (H17) say what they count, in a tooltip and to screen readers.
+     Counts say what they count, in a tooltip and to screen readers.
      Invoices shows two exclusive ones: overdue in red, then open and not yet
      due; drafts are in neither (the link's tooltip says so).
 
@@ -15,7 +15,7 @@
      (`open`, `onToggle`); it opens by itself while one of its pages is the
      current one, unless closed there (until another of its pages is
      opened). The `lamp` is pinned above every link (time tracking's running
-     light, T-light).
+     light).
 
      Settings sits last, at the foot above the books (one link, pushed down;
      so it is also the last stop on Tab).
@@ -47,7 +47,7 @@
         newChoices?: NewChoice[];
         settings?: SidebarLink | null;
         groups?: SidebarGroup[];
-        /** Pinned above the links on every screen: time tracking's lamp (plan 46 T-light). */
+        /** Pinned above the links on every screen: time tracking's lamp. */
         lamp?: Snippet;
     } = $props();
 

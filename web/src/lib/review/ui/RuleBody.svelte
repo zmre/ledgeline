@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The rule itself (plan 32 D25, D27): MATCH, THEN SET and the live check,
+    // The rule itself: MATCH, THEN SET and the live check,
     // for ONE rules file. `RuleBuilder.svelte` is the toggle around it and
     // keys this on its source, so a journal card that switches rules file
     // starts the rule again from that file's fields (and its own check).
@@ -131,7 +131,7 @@
     }
 
     const answer = $derived(check.kind === "done" && check.preview.ok ? check.preview : null);
-    /** A journal card's fallback count (D27): no statement to run the rule on. */
+    /** A journal card's fallback count: no statement to run the rule on. */
     const counted = $derived(answer !== null && answer.basis === "journal" ? answer : null);
     /** A run over CSV rows: the import's, or a journal card's against the file's newest statement. */
     const ok = $derived(answer !== null && answer.basis !== "journal" ? answer : null);

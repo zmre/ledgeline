@@ -1,4 +1,4 @@
-// xlsx export, the half every SPA shares (plan 57 R6; it was Ledgeline's
+// xlsx export, the half every SPA shares (it was Ledgeline's
 // `web/src/lib/export/xlsx.ts`, which keeps its report-specific builders and
 // re-exports these): number formats, exact amounts, title and header rows,
 // sheet names, the assistant's dataset workbook, Reporter's tables workbook,
@@ -97,7 +97,7 @@ export function writeDec(cell: Cell, commodity: string, qty: Dec, maxDecimals: n
  * Commodity-labelled text for a list of exact quantities, e.g. `5 GLD, -2 TSLA`.
  *
  * Formatted from the exact Dec, never `toNumber(...).toFixed(...)` — that rounds
- * the binary double and drifts a cent off the screen's string (FE-6).
+ * the binary double and drifts a cent off the screen's string.
  */
 export function amountsText(entries: readonly [string, Dec][]): string {
     return entries.map(([commodity, qty]) => `${formatDec(qty, {...TEXT_STYLE, precision: qty.p})} ${commodity}`).join(", ");
@@ -152,7 +152,7 @@ export function labelCell(ws: Worksheet, rowIx: number, label: string, indent: n
     if (bold) cell.font = {bold: true};
 }
 
-// --- Assistant results (plan 49 §6.3) --------------------------------------
+// --- Assistant results --------------------------------------
 
 /** Characters Excel refuses in a sheet name. */
 const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/g;
@@ -222,7 +222,7 @@ export async function buildDatasetWorkbook(dataset: DatasetForExport, meta: {exp
 
 /**
  * A dataset as .xlsx, downloaded as `file`: the assistant results pane's
- * Export (`ResultsPane`'s default, plan 57 R6), stamped with the local time.
+ * Export (`ResultsPane`'s default), stamped with the local time.
  */
 export async function exportDatasetXlsx(dataset: DatasetForExport, file: string): Promise<void> {
     await downloadWorkbook(await buildDatasetWorkbook(dataset, {exported: new Date().toLocaleString()}), file);
@@ -240,7 +240,7 @@ export interface DatasetForExport {
 
 /**
  * Serialize the workbook and trigger a browser download (Blob + anchor). In
- * the iOS app (plan 42) a web view cannot complete an `<a download>`, so the
+ * the iOS app a web view cannot complete an `<a download>`, so the
  * bytes go to the native share sheet instead.
  */
 export async function downloadWorkbook(workbook: Workbook, filename: string): Promise<void> {
@@ -263,7 +263,7 @@ export async function downloadWorkbook(workbook: Workbook, filename: string): Pr
     }
 }
 
-// --- Report tables (Ledgeline Reporter, plan 57 §4.2) ------------------------
+// --- Report tables (Ledgeline Reporter) ------------------------
 
 /**
  * One cell of a table sheet: text, a plain number, a number with its Excel

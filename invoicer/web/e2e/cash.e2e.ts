@@ -1,4 +1,4 @@
-// Cash books end to end (invoicer I17, ARCHITECTURE §6.3): Apply payment on
+// Cash books end to end (ARCHITECTURE §6.3): Apply payment on
 // the invoice page, by keyboard (`a`, the deposit, Tab to Apply payment), its
 // preview matching what it writes; never offered once paid, nor in accrual
 // books. Then New deposit invoice, by `d` and from the New menu: the draft

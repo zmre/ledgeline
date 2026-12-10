@@ -1,4 +1,4 @@
-//! Review before an import writes (plan 32 Phase 4: D23–D26, D30).
+//! Review before an import writes.
 //!
 //! An import's proposal is not in the journal yet, so nothing about it can be
 //! edited through the journal editor. This module is how a review card edits
@@ -16,9 +16,9 @@
 //! - **Staged rows** ([`wire_txns`]): every proposed transaction in the review
 //!   queue's row shape, with the fingerprint of its GENERATED text (the
 //!   override key), its similarity key, and suggestions — the journal's own
-//!   precedent plus D13a source 2, the import's rules file.
+//!   precedent plus the import's rules file.
 //! - **Raw records** ([`align_records`]): the CSV record behind each staged
-//!   transaction, for the rule builder's match pattern (D25), or an honest
+//!   transaction, for the rule builder's match pattern, or an honest
 //!   `aligned: false` when they cannot be lined up.
 //! - **The rule preview's rules** ([`preview_rules`]): a candidate `if` block
 //!   appended through the rules model, never by hand.
@@ -47,7 +47,7 @@ pub(crate) const MAX_OVERRIDES: usize = 10_000;
 /// path on disk, so an edit error naming it discloses nothing.
 const STAGED_FILE: &str = "proposed.journal";
 
-/// The most `changed` rows a rule preview lists (D25: enough to see that a
+/// The most `changed` rows a rule preview lists (enough to see that a
 /// pattern is too broad).
 pub(crate) const MAX_PREVIEW_CHANGES: usize = 50;
 
@@ -76,7 +76,7 @@ pub(crate) struct WireOverride {
     pub(crate) ops: Vec<EditOpIn>,
 }
 
-/// One QuickBooks override (D30): keyed by the export's Trans # rather than
+/// One QuickBooks override: keyed by the export's Trans # rather than
 /// by position — it is stable, and already the dedupe key.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -92,7 +92,7 @@ pub(crate) struct WireQbOverride {
 ///
 /// The row is the CURRENT transaction — overrides applied — while
 /// `fingerprint` and `key` describe the GENERATED one: the fingerprint is what
-/// an override must echo, and the key (D11) is computed from the original
+/// an override must echo, and the key is computed from the original
 /// description.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,7 +115,7 @@ pub(crate) struct WireStagedTxn {
     overridden: bool,
 }
 
-/// The raw CSV record behind each staged transaction (D25).
+/// The raw CSV record behind each staged transaction.
 ///
 /// `rows[i]` belongs to `txns[i]` when `aligned`; when the two cannot be lined
 /// up (a `skip`/`end` rule, a header line the rules file reads as data, a
@@ -162,7 +162,7 @@ pub(crate) struct WireRule {
 
 impl WireRule {
     /// Every matcher's pattern, in order — what the Journal view's fallback
-    /// check (plan 32 D27) tests descriptions against.
+    /// check tests descriptions against.
     pub(crate) fn patterns(&self) -> Vec<&str> {
         self.matchers
             .iter()
@@ -434,7 +434,7 @@ pub(crate) enum StagedPlace {
 ///
 /// Rows are judged against the OPEN journal (`snapshot`): its account
 /// classes decide "unknown", its declared styles render the amounts, and its
-/// review index gives the precedent. `rules` adds D13a source 2.
+/// review index gives the precedent. `rules` adds the rules file's suggestions.
 pub(crate) fn wire_txns(
     snapshot: &crate::Snapshot,
     staged: &StagedText,
@@ -484,7 +484,7 @@ pub(crate) fn wire_txns(
 }
 
 // ===========================================================================
-// Raw records (D25)
+// Raw records
 // ===========================================================================
 
 /// What lines a proposed transaction up with a printed one: its date,
@@ -526,7 +526,7 @@ impl<'a> TxnKey<'a> {
     }
 }
 
-/// The CSV record behind each transaction of `proposal` (D25).
+/// The CSV record behind each transaction of `proposal`.
 ///
 /// `printed` is `hledger print -O json` over the same CSV with the same rules
 /// file and aliases — the WHOLE file, deduped by nothing. Each printed
@@ -535,7 +535,7 @@ impl<'a> TxnKey<'a> {
 /// position among the transactions the file produced, hledger 2 the record's
 /// physical line in the CSV (so the header is line 1, and a quoted multi-line
 /// field shifts later records), so the line's RANK among all the printed ones
-/// is what names the record (plan 55, WP1). That is record N exactly when no
+/// is what names the record. That is record N exactly when no
 /// record was dropped on the way — no `if … skip`, no `end`, no header line a
 /// rules file without `skip` reads as data — which is what the count check
 /// says: as many printed transactions as data records, or no alignment at
@@ -675,7 +675,7 @@ fn csv_records(text: &str) -> Vec<Vec<String>> {
 }
 
 // ===========================================================================
-// The rule preview's rules (D25)
+// The rule preview's rules
 // ===========================================================================
 
 /// The two rules texts a preview runs: the file with the candidate rule

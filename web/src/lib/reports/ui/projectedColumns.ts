@@ -1,5 +1,4 @@
-// Where a statement's actual columns end and its projected ones begin
-// (plans/28-projected-statements.md, Phase 5).
+// Where a statement's actual columns end and its projected ones begin.
 //
 // The Projections tab renders the Reports tab's own statement views over real
 // periods followed by forecast ones, and marks the boundary: a divider down the

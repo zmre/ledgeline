@@ -1,4 +1,4 @@
-// The transaction editor's transfer line (plan 35 Amendment A2): ⇄ Find match
+// The transaction editor's transfer line: ⇄ Find match
 // on a transaction with an unlinked clearing posting (opens Find Matches
 // focused on it; waits for a clean card), its links with Unlink (asks first,
 // names every member of the link, then re-opens the editor), and nothing at
@@ -84,7 +84,7 @@ afterEach(() => {
     resetMatches();
 });
 
-describe("COMPONENT ReviewOverlay editor: Find match (A2)", () => {
+describe("COMPONENT ReviewOverlay editor: Find match", () => {
     it("offers Find match on an unlinked clearing posting without asking the engine, and opens it focused", async () => {
         await openEdit(OPEN);
         expect(screen.getByTestId("review-match-strip")).toBeDefined();

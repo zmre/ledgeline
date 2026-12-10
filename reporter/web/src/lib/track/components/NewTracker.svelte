@@ -1,4 +1,4 @@
-<!-- New tracker (`N`, plan 57 §6): an account, what it counts, its unit and
+<!-- New tracker (`N`): an account, what it counts, its unit and
      an optional goal. Writes the `account` directive (`track:`, `unit:`) and
      the `~` goal; then, if no `commodity` directive declares the unit, asks
      whether to add one. Money trackers need `from:`, set in Accounts. -->

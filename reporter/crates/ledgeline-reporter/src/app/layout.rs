@@ -1,4 +1,4 @@
-//! The dashboard layout editor's routes (plan 58 E): thin over
+//! The dashboard layout editor's routes: thin over
 //! `reporter_core::layout`. Writes are Revision-checked like every editor
 //! write: the client echoes the `revision` it read, and a report changed
 //! since answers `409`.
@@ -140,7 +140,7 @@ async fn save(
         Ok(no_store_json(saved_json(&path, &saved, None)))
     })
     .await;
-    // Plan 58 D1: the page learns of the write now, not when the watcher settles.
+    // The page learns of the write now, not when the watcher settles.
     announce(&written, answer.is_ok()).await;
     answer
 }

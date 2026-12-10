@@ -23,7 +23,7 @@ const requestFocus = vi.fn();
 
 // The drawer reads two stores and SvelteKit's navigation. Only `problems`
 // carries anything this file asserts on — every finding brings its own date and
-// description now (plan 26 B4), so the journal is not consulted at all — and
+// description now, so the journal is not consulted at all — and
 // the rest are stubbed to keep the component mountable.
 //
 // `drawerOpen` is part of that state now, because the drawer only renders its

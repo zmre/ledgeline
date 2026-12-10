@@ -1,4 +1,4 @@
-// Time billing end to end (plan 46 Phase 5): Acme Corp's October time billed
+// Time billing end to end: Acme Corp's October time billed
 // from To bill into a draft with its rows and timesheet table, the time
 // then billed in Entries and the files, the draft deleted and the time back
 // on To bill; then Riley's contractor time paid (To bill's To pay tab) through accounts payable,

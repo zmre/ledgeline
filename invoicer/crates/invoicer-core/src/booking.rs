@@ -1,6 +1,6 @@
 //! The booking split: a computed bill table to one line per resolved account
 //! (and deferral), as ARCHITECTURE §4.2 describes. Pure data; the books
-//! bridge (Phase 2b) turns it into a `DocumentSpec`.
+//! bridge turns it into a `DocumentSpec`.
 //!
 //! - Each item books to its own account: the books cell, else the default
 //!   chain ([`resolve`]).
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn booking_spreads_and_cash_re_splits_put_the_odd_cents_on_the_same_line() {
-        // RC-11: one rule, so a $100 discount over these lines and a cash
+        // One rule, so a $100 discount over these lines and a cash
         // re-split of the same rows agree to the cent.
         let weights = [
             Dec::new(30_000, 2),

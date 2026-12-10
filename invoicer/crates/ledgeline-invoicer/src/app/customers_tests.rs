@@ -1,4 +1,4 @@
-//! The customer routes (PLAN 4b) in-process, over a private fixture copy.
+//! The customer routes in-process, over a private fixture copy.
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -90,7 +90,7 @@ async fn a_customer_shows_its_invoices_account_form_and_backlinks() {
     assert_eq!(x["form"]["emails"][0]["label"], "billing");
     assert_eq!(x["form"]["billing_portal"]["requires_reference"], true);
     assert_eq!(x["form"]["company"], "");
-    // MBR's backlinks (M1): its invoices link it from `customer:`.
+    // MBR's backlinks: its invoices link it from `customer:`.
     let backlinks = x["backlinks"].as_array().expect("backlinks");
     let from_105 = backlinks
         .iter()
@@ -101,7 +101,7 @@ async fn a_customer_shows_its_invoices_account_form_and_backlinks() {
         })
         .unwrap_or_else(|| panic!("105 links Customer X: {backlinks:?}"));
     assert_eq!(from_105["key"], "customer");
-    // What each linking note is (J9), and where the app shows it.
+    // What each linking note is, and where the app shows it.
     assert_eq!(from_105["kind"], "invoice");
     assert_eq!(from_105["number"], "105");
     assert_eq!(from_105["customer"], false);
@@ -113,7 +113,7 @@ async fn a_customer_shows_its_invoices_account_form_and_backlinks() {
     assert_eq!(fred["kind"], "person");
     assert_eq!(fred["customer"], true);
     assert_eq!(fred["number"], Value::Null);
-    // Contracts by name, never the raw link or path (J6).
+    // Contracts by name, never the raw link or path.
     let names: Vec<&str> = x["contracts"]
         .as_array()
         .expect("contracts")
@@ -461,7 +461,7 @@ async fn open_pos_are_edited_by_key_and_show_their_use() {
     );
 
     // Close both: the key goes, and each is noted at the end of the body,
-    // in the same write (S5).
+    // in the same write.
     let (status, saved) = json_of(
         &app,
         put_json(

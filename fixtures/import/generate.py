@@ -532,7 +532,7 @@ def qb_simple_xlsx() -> None:
 
 
 def qb_uncategorized_xlsx() -> None:
-    """Plan 32 D30: a charge QuickBooks itself left uncategorised.
+    """A charge QuickBooks itself left uncategorised.
 
     QuickBooks Online books a bank-feed transaction nobody categorised to its
     built-in "Uncategorized Expense" account, and a journal that aliases that
@@ -730,8 +730,8 @@ def qb_orphan_total_xlsx() -> None:
 def qb_overlap_xlsx() -> None:
     """A WIDER re-download: one group already imported from `simple.xlsx`, one new.
 
-    Built for Phase B's server-side write pipeline, not Phase A's parser: the
-    "re-downloading is safe" property the plan documents rests on a single
+    Built for the server-side write pipeline, not the parser: the
+    "re-downloading is safe" property that pipeline rests on a single
     export mixing ids the journal already holds with ids it does not, in ONE
     commit. Group `441` is `QB_DEPOSIT` byte-for-byte — the same transaction
     `simple.xlsx` also carries under that id, so importing `simple.xlsx` and

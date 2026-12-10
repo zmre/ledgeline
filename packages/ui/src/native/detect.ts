@@ -1,4 +1,4 @@
-// Native mode: the SPA running inside the iOS/iPadOS app (plan 42).
+// Native mode: the SPA running inside the iOS/iPadOS app.
 //
 // The app's document-start user script sets BOTH markers before any page
 // script runs:

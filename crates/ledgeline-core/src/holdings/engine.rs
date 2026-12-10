@@ -297,9 +297,9 @@ struct LotEntry {
 
 /// The cost basis of the lots a posting sends away, `Σ quantity × basis`
 /// over its lot fragments (negative), when lot tracking selected them and
-/// every basis is in `base` (plan 55 WP5). The per-lot basis replaces the
+/// every basis is in `base`. The per-lot basis replaces the
 /// average cost a sale would otherwise take with it, so the basis left
-/// behind — and the Gain % built on it (plan 48) — is the lots still held.
+/// behind — and the Gain % built on it — is the lots still held.
 fn lot_basis_leaving(posting: &crate::model::Posting, base: &Commodity) -> Option<Dec> {
     use crate::model::LotRole;
     let lot = posting.lot.as_deref()?;
@@ -564,7 +564,7 @@ impl IncomeFunding {
 /// leg (`None` = a leg that could not be valued) plus, when part of the
 /// movement is RETURN or LOSS rather than money, one negating adjustment.
 ///
-/// Plan 48 C6: money a holding EARNS is return, not new money in, and a
+/// Money a holding EARNS is return, not new money in, and a
 /// quantity a holding PAYS AWAY to an expense is a loss, not money taken out.
 /// Classified by account TYPE ([`resolve_account_type`]: the declared type, the
 /// name only as its inference fallback), and, for income, by NAME too: only an
@@ -1049,7 +1049,7 @@ pub(crate) struct HoldingsInputs<'a> {
     accounts: Vec<String>,
     /// Which commodities this journal uses as money ([`Currencies`]).
     currencies: Currencies,
-    /// The lot configuration of a lot book (plan 55): `Some` when lot tracking
+    /// The lot configuration of a lot book: `Some` when lot tracking
     /// found lots in these transactions, so a holding's basis can be read off
     /// the lots it holds ([`lot_bases`]). `None` for a book without lots.
     lot_config: Option<std::sync::Arc<crate::lots::config::Config>>,
@@ -1497,7 +1497,7 @@ fn replay_pools(
                     let basis_before = pool.basis;
                     let basis_known = pool.taint.is_none();
                     pool.basis = match entry.lot_basis {
-                        // The lots that left, at their own cost (plan 55 WP5).
+                        // The lots that left, at their own cost.
                         Some(leaving) if leg_after.mantissa > 0 => pool.basis.add(leaving)?,
                         _ if leg_after.mantissa >= 0 => {
                             reduce_basis(pool.basis, leg_after, leg_before)?
@@ -2679,7 +2679,7 @@ pub fn first_holding_date(
 /// while the position is still open, else the date of the transaction that
 /// closed it out.
 ///
-/// The automatic price updater's question (plan 41): "does anyone need a price
+/// The automatic price updater's question: "does anyone need a price
 /// for this symbol on date D?" is "was it held at some point in `[D, today]`",
 /// which is exactly `D <= last held`. A position bought on 1 September still
 /// wants prices for the weeks BEFORE then — its history before purchase is
@@ -2986,7 +2986,7 @@ fn assemble_report(
         }
 
         // On a lot book the basis is the lots' own, when the lots in scope are
-        // every share held (plan 55, "Basis parity"): what hledger 2 and the lots
+        // every share held (basis parity): what hledger 2 and the lots
         // view show, AVERAGEALL pools re-averaged across accounts included. A
         // holding partly outside lot tracking (`lots: NONE`) keeps the replay's.
         let basis = if pool.taint.is_none() {
@@ -4582,7 +4582,7 @@ mod tests {
         assert_eq!(report.totals.realised, Some(Dec::new(50000, 2)));
     }
 
-    // ---- realised gains (basis parity, plan 55) ----
+    // ---- realised gains (basis parity) ----
 
     /// 10 VTI @ $100, then 10 @ $200 (average $150); sell 5 @ $250 on
     /// 2026-03-01; sell the other 15 @ $300 on 2026-05-01.
@@ -6523,7 +6523,7 @@ mod flows_tests {
         assert_eq!(first_holding_date(&txns, &[], &too_early), None);
     }
 
-    /// Plan 41's three cases: an open position is held "today" (`as_of`)
+    /// The three cases: an open position is held "today" (`as_of`)
     /// however recently it was bought; a sold-out one was last held on the
     /// day of the sale; and a position re-opened after a sale is open again.
     /// Equity/income legs and currencies never count, as in the report.
@@ -6602,7 +6602,7 @@ mod flows_tests {
     }
 }
 
-/// Plan 48 WP4 (C6): the edges of "income-funded buys and in-kind fees are not
+/// The edges of "income-funded buys and in-kind fees are not
 /// flows" — see [`symbol_flows`]. The headline cases (dividend, staking, coin
 /// and share fees, benchmarks, Other tab) live in `tests/holdings_performance.rs`.
 #[cfg(test)]

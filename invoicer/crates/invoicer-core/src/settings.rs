@@ -40,7 +40,7 @@ pub struct Settings {
     /// The default revenue account (inferred when unset).
     pub revenue_account: Option<String>,
     /// Where deposit invoices book (`liabilities:deferred-revenue` when
-    /// unset; Phase 2 infers `kpi: deferred-revenue`).
+    /// unset; the books bridge infers `kpi: deferred-revenue`).
     pub deposit_account: Option<String>,
     /// Where negative adjustments book instead of pro rata.
     pub discount_account: Option<String>,
@@ -76,7 +76,7 @@ pub struct Settings {
     /// --dso-days` overrides it on the command line).
     pub dso_days: u32,
     /// The dashboard's "paid in the last N days" window, in days (30): the
-    /// period selector's default (PLAN R13).
+    /// period selector's default.
     pub paid_window_days: u32,
     /// `[invoicer.words]`.
     pub words: Words,

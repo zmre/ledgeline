@@ -104,7 +104,7 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
     sample: {
         files: [
             ["sample.journal", "sample.journal"],
-            // The scenario list's demo file (plan 31 C4), written as a person writes one: section
+            // The scenario list's demo file, written as a person writes one: section
             // headings, a note, a turned-off alternative, a step change, an asset rule, a one-off,
             // an `=` rule, a balanced transfer and a deferred-revenue pair. It carries no comment
             // about itself, because every comment in it is an entry on screen. Named
@@ -120,7 +120,7 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
     },
     budget: {files: [["budget/basic.journal", "basic.journal"]]},
     subscriptions: {files: [["subscriptions/basic.journal", "basic.journal"]]},
-    // Transaction review (plan 32), read as of the fixture's TODAY, 2026-10-30.
+    // Transaction review, read as of the fixture's TODAY, 2026-10-30.
     // `review-2025.journal` is the main file's include.
     review: {
         files: [
@@ -128,9 +128,9 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
             ["review/review-2025.journal", "review-2025.journal"],
         ],
     },
-    // Transfer matching (plan 35), read as of 2027-01-31: one file per bank
+    // Transfer matching, read as of 2027-01-31: one file per bank
     // feed, included by the main file.
-    // Bank sync (plan 43): sample.journal plus a manual rules file for the
+    // Bank sync: sample.journal plus a manual rules file for the
     // checking account, so linking Lakeside offers to share its categories.
     // The engine's LEDGELINE_FEED_FAKE serves fixtures/feeds/fake-bridge/.
     sync: {
@@ -148,16 +148,16 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
         ],
         append: {"ledgeline.toml": SYNC_BROKEN_TOML},
     },
-    // Revenue and expense recognition (plan 45), read as of 2026-11-17: the
+    // Revenue and expense recognition, read as of 2026-11-17: the
     // books, their per-year include, the recognition file and `[books]`.
-    // Plan 48: coins tagged `type: crypto`, prices on weekends.
+    // Coins tagged `type: crypto`, prices on weekends.
     crypto: {
         files: [
             ["crypto/crypto.journal", "crypto.journal"],
             ["crypto/prices.journal", "prices.journal"],
         ],
     },
-    // Plan 55: hledger 2 lot tracking. AAPL tracked FIFO with a sale whose
+    // hledger 2 lot tracking. AAPL tracked FIFO with a sale whose
     // gain is inferred, VTI untracked (the e2e lots book).
     lots: {files: [["lots-e2e/books.journal", "books.journal"]]},
     accrual: {

@@ -137,5 +137,3 @@ ledgeline import -i Banktivity.qif -j main.journal
 ```
 
 The file is recognised as QIF from its name or contents. As with QuickBooks, `-o`, `-r` and the balance options are refused, every name has to be mapped first, and `--dry-run` and `--update-changed` work.
-
-The design notes are in [plan 39](https://github.com/zmre/ledgeline/blob/main/plans/39-onboarding-offboarding.md).

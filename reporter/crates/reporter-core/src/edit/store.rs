@@ -538,7 +538,7 @@ fn rename_case_only(
 }
 
 /// Rename or move the report at `from` (read as `opened`) to `to`, all or
-/// nothing (plan 58 B):
+/// nothing:
 ///
 /// - `to` must be a plain `.md` name in a folder inside the root (not hidden,
 ///   never through a link), and free: nothing is overwritten.

@@ -1,4 +1,4 @@
-// The startup-metrics section, mounted (plans/37). The figures come from the
+// The startup-metrics section, mounted. The figures come from the
 // engine and `startup.ts` (node-tested); what only a mount can answer is which
 // boxes, notes and disclosures reach the screen for a given report, and that
 // the bridge's customer links point at the journal.
@@ -220,7 +220,7 @@ describe("COMPONENT StartupMetrics — (i) help everywhere", () => {
     });
 });
 
-describe("COMPONENT StartupMetrics — customers from billings (Amendment A1.2)", () => {
+describe("COMPONENT StartupMetrics — customers from billings", () => {
     it("shows the billing count in the Customers box, with its own help", () => {
         mount(billingReport());
         const box = screen.getByTestId("insights-box-customers");
@@ -262,7 +262,7 @@ describe("COMPONENT StartupMetrics — customers from billings (Amendment A1.2)"
     });
 });
 
-describe("COMPONENT StartupMetrics — closed through (A2)", () => {
+describe("COMPONENT StartupMetrics — closed through", () => {
     it("says where the metrics stop when the books aren't closed to the span's end, with help", () => {
         mount(startupReport({period: {...startupReport().period, end: "2026-10-31", currEnd: "2026-10-31"}}));
         const tag = screen.getByTestId("startup-closed-through");

@@ -1,5 +1,5 @@
 ; Habits, one line per check (timedot: a number is hours, a dot a quarter hour).
-; Invented sample data for Ledgeline Reporter (plan 57 §12): no real
+; Invented sample data for Ledgeline Reporter: no real
 ; people, accounts or numbers. Written by reporter_core::samples as of
 ; 2026-12-08; `just reporter-samples` rewrites the checked-in copy.
 

@@ -1,5 +1,5 @@
 id = "propose-home-commodity"
-title = "Track the home as a commodity with prices (plan 49 §7.5)"
+title = "Track the home as a commodity with prices"
 tier = "propose"
 books = "home.journal"
 messages = ["Track my home as a commodity called HOUSE (one unit) with P prices for its market value, instead of the assets:home:unrealized revaluation entries. Net worth at market value must not change."]

@@ -1,4 +1,4 @@
-// The problems drawer's data (plan 58 U14): every area reports its own
+// The problems drawer's data: every area reports its own
 // problems under a source key and replaces them wholesale on each load; the
 // drawer (top bar icon with a count) lists them grouped by source. Nothing
 // here renders: areas never show a warning wall of their own.

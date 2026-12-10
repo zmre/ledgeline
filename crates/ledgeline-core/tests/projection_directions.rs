@@ -22,7 +22,7 @@
 //! The 2026-09 report ("adding growth to payroll… shows a huge build up of cash
 //! into infinity") was a browser-side sign flip; the engine was correct
 //! throughout, and `fixtures/account-types/classification-cases.json` (plus, since
-//! plan 26 B1, the browser reading the engine's resolved classes) guards that half.
+//! the browser reading the engine's resolved classes) guards that half.
 //! What was missing HERE is that not one exact-figure test in the projection
 //! suite states which way anything is supposed to move, so none of them could
 //! have noticed. [`a_negative_expense_is_an_inflow_which_is_why_the_sign_matters`]
@@ -44,8 +44,7 @@
 //! names its accounts in a language other than English, must project the same
 //! numbers as the English one. The failure mode is not always a zero — on this
 //! tab it has been a SIGN FLIP, which is worse, because a projection that reads
-//! zero looks broken and one with the sign backwards looks like good news
-//! (plan 22, amendment 42).
+//! zero looks broken and one with the sign backwards looks like good news.
 
 use ledgeline_core::model::Commodity;
 use ledgeline_core::parse_journal;
@@ -82,7 +81,7 @@ account patrimonio:inicio  ; type: E
     patrimonio:inicio     $-3000000.00
 ";
 
-/// Today. The journals above end on 2026-09-30, so by plan 28 Decision 5 the
+/// Today. The journals above end on 2026-09-30, so by the cutoff rule the
 /// cutoff is 2026-10-01 and the openings are every real figure.
 const AS_OF: &str = "2026-10-01";
 
@@ -403,7 +402,7 @@ fn growth_on_an_expense_shortens_the_runway() {
 /// an accelerating one. That is not a defect here; it is the correct reading of
 /// what it was sent. The defect was upstream, in the browser's `signedQuantity`
 /// negating a cost because it resolved `income:contractors ; type: expenses` as
-/// revenue while the engine resolved it as an expense (plan 22, amendment 42).
+/// revenue while the engine resolved it as an expense.
 ///
 /// Pinning it makes the contract explicit in both directions: whoever builds a
 /// `ScenarioLine` owns the sign, and getting it wrong does not produce a small

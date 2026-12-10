@@ -1,12 +1,12 @@
 //! **Which Yahoo ticker a journal commodity is looked up as**, and whether
-//! what Yahoo answered is what the journal meant (plan 48 C2–C4).
+//! what Yahoo answered is what the journal meant.
 //!
 //! One mapping for every caller that asks Yahoo about a commodity — Update
 //! prices, the automatic updater, the intraday refresh and the category
 //! profiles — so a commodity is never priced as one instrument and
 //! classified as another.
 //!
-//! # Resolution (C2, C3)
+//! # Resolution
 //!
 //! 1. `yahoo: X` → `X`. Always wins.
 //! 2. A commodity tagged `type: crypto` or `assetclass: crypto` → Yahoo's own
@@ -17,7 +17,7 @@
 //! 3. Anything else → the symbol itself. An untagged symbol never gets a
 //!    suffix: `BTC` may be a deliberate holding of the Grayscale ETF.
 //!
-//! # The guard (C4)
+//! # The guard
 //!
 //! Every chart reply says what the instrument is
 //! ([`crate::yahoo::Instrument`]). [`judge`] reads it:
@@ -185,7 +185,7 @@ pub(crate) enum Verdict {
     Refuse(String),
 }
 
-/// The guard (C4): is `instrument` — what Yahoo answered `symbol`'s ticker
+/// The guard: is `instrument` — what Yahoo answered `symbol`'s ticker
 /// with — what the journal meant? A reply that does not say what it is
 /// (`None`, or no `instrumentType`) is accepted: there is nothing to judge.
 #[must_use]
@@ -219,8 +219,7 @@ pub(crate) fn judge(symbol: &WirePriceSymbol, instrument: Option<&Instrument>) -
 }
 
 /// Whether `symbol` is a coin: tagged as one, or Yahoo said so the last time
-/// its ticker was fetched (`remembered`). What gives it weekend closes
-/// (plan 48 C9).
+/// its ticker was fetched (`remembered`). What gives it weekend closes.
 #[must_use]
 pub(crate) fn is_coin(symbol: &WirePriceSymbol, remembered: Option<&Instrument>) -> bool {
     symbol.crypto || remembered.is_some_and(Instrument::is_crypto)

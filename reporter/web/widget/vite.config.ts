@@ -1,4 +1,4 @@
-// The widget's own build (plan 57 §4.2): one IIFE script and one stylesheet,
+// The widget's own build: one IIFE script and one stylesheet,
 // written into the SPA's build folder, where the server embeds them and serves
 // them as /.ledgeline-reporter/widget.{js,css}. Runs after the SvelteKit build,
 // which empties build/ first.

@@ -12,7 +12,7 @@
 //! 4. The event loop: File → Open / Open Recent / Open Sample Books swap the
 //!    books (MBR server and watcher included) without restarting the
 //!    server; PDF exports, Share… and Copy file run on it
-//!    ([`super::desktop`], PLAN 3c).
+//!    ([`super::desktop`]).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -111,7 +111,7 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
-    // Plan 53: one check for a newer release, only when the user said yes
+    // One check for a newer release, only when the user said yes
     // (`checkForUpdates = "on"`) and this isn't a nix install.
     let _update_check = runtime.spawn(super::api::run_update_check(state.clone()));
 
@@ -493,7 +493,7 @@ fn run_event_loop(
 
         let perform = |shortcut: Shortcut| -> bool {
             match shortcut {
-                // The invoice editor's page (Phase 4a); the SPA routes it.
+                // The invoice editor's page; the SPA routes it.
                 Shortcut::New => {
                     let _ = webview.load_url(&format!("{home}new"));
                 }

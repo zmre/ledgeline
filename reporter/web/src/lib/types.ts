@@ -1,4 +1,4 @@
-// The server's shapes (ledgeline-reporter's API, plan 57 §4.2). Kept in one
+// The server's shapes (ledgeline-reporter's API). Kept in one
 // place so the SPA and the widget read the same contract.
 
 export type View = "document" | "dashboard" | "slides";
@@ -56,7 +56,7 @@ export interface ReportDetail {
     blocks: BlockInfo[];
     warnings: string[];
     problems: string[];
-    /** MERGE SEAM (B): no journal named or found (plan 58 B). */
+    /** MERGE SEAM (authoring): no journal named or found. */
     noJournal?: boolean;
     /** `journal:` entries starting with `/` (they depend on the folder opened). */
     rootJournals?: string[];
@@ -102,7 +102,7 @@ export interface BlockResult {
     command: string | null;
     native: boolean;
     error: string | null;
-    /** What it waits for instead of failing: `"journal"` (plan 58 D8). */
+    /** What it waits for instead of failing: `"journal"`. */
     needs?: string | null;
 }
 

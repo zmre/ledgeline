@@ -26,7 +26,7 @@
     } = $props();
 
     let open = $state(false);
-    // The app's back button closes it, as Escape does (plan 51).
+    // The app's back button closes it, as Escape does.
     registerNativeOverlay(
         () => open,
         () => (open = false)

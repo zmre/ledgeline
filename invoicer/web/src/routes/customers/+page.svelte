@@ -1,9 +1,9 @@
-<!-- The customer list (invoicer PLAN 4b, 5b): `GET /api/customers` filtered
-     and sorted by the server from the page's URL query (S2: `owes`,
+<!-- The customer list: `GET /api/customers` filtered
+     and sorted by the server from the page's URL query (`owes`,
      `overdue`, `kind`, `q`, `sort`, `dir`), so a filtered list can be linked
      and survives a reload. Again whenever a file changes on disk.
 
-     On a touch-only phone the rows are swipe cards (plan 51 phase 4): New
+     On a touch-only phone the rows are swipe cards: New
      invoice goes to New with the customer chosen (as the customer page's
      button), Edit and Email to the customer's page with `?do=`, which does
      what its own button does. -->
@@ -108,7 +108,7 @@
     onFilesChanged(() => load(queryString));
 
     const shown = $derived(shownCustomerSort(query));
-    // The New button shows with any customers, or while filters may be hiding them (H21).
+    // The New button shows with any customers, or while filters may be hiding them.
     const showNew = $derived((customers?.length ?? 0) > 0 || filtered);
     const countLine = $derived(
         customers === null

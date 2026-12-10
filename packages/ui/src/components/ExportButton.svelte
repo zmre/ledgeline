@@ -1,9 +1,9 @@
-<!-- xlsx export trigger (WP-07). The caller's `run` does the actual export
+<!-- xlsx export trigger. The caller's `run` does the actual export
      (the export helpers lazy-load exceljs on first click), so the button
      shows a spinner while the chunk loads + the file builds; failures land
      in a dismissible error toast.
 
-     In the iOS app (plan 42) it is also the page's "Export to Excel" menu
+     In the iOS app it is also the page's "Export to Excel" menu
      action, so every screen with an export offers it in the native menu with
      no code of its own; the file goes to the share sheet (lib/export/xlsx.ts). -->
 <script lang="ts">

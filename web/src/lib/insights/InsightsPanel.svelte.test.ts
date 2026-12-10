@@ -173,7 +173,7 @@ describe("COMPONENT InsightsPanel tabs", () => {
         expect(title.querySelector("[role='tab']")).toBeNull();
     });
 
-    describe("the pinned account's balance line (amendment A1)", () => {
+    describe("the pinned account's balance line", () => {
         /** Every `/api/journal/running/series` URL fetched since the last reset. */
         let seriesCalls: string[] = [];
         beforeEach(() => {

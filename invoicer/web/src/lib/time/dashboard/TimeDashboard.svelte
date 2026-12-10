@@ -1,4 +1,4 @@
-<!-- Time → Overview (plan 46 T-dash): where the time went, for anyone
+<!-- Time → Overview: where the time went, for anyone
      tracking time, invoicing or not. The first of the Time area's two tabs
      (`TimeTabs`), with Entries; both share one filter bar (`TimeFilterBar`,
      `../filters/query.ts`), so a tab switch keeps the filters. The bar's

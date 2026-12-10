@@ -1,9 +1,9 @@
 <script lang="ts">
-    // The Journal toolbar's Recognition button (plan 45 D6, Q8): beside Find
+    // The Journal toolbar's Recognition button: beside Find
     // Matches, a badge with everything waiting (due + needs a schedule + clear
     // invoice matches, broken down in the tooltip), and a ▾ holding the lookback for
     // "Needs a schedule" and why the helpers are on. Nothing renders while the
-    // helpers are off for the ledger (`{enabled: false}`, D-gate).
+    // helpers are off for the ledger (`{enabled: false}`).
     import {hint} from "#ui/keys/hint.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
     import {REVIEW_BUTTON} from "#lib/review/ui/buttons.js";

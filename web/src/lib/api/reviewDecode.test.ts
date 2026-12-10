@@ -81,7 +81,7 @@ describe("UNIT review decoders", () => {
     });
 });
 
-describe("UNIT review decoders — plan 32 Phase 7a", () => {
+describe("UNIT review decoders — fill, similar key and queue items", () => {
     const FILL = {amount: {commodity: "$", quantity: {mantissa: "1549", places: 2}}, account: "liabilities:visa"};
 
     it("decodes a description's suggestions, with a recurring fill only where one is sent", () => {
@@ -132,7 +132,7 @@ describe("UNIT review decoders — plan 32 Phase 7a", () => {
     });
 });
 
-describe("UNIT review decoders — rules for a journal transaction (D27)", () => {
+describe("UNIT review decoders — rules for a journal transaction", () => {
     const candidate = (rulesId: string, recommended: boolean, extra: Record<string, unknown> = {}) => ({
         rulesId,
         label: rulesId.replace(/^.*\//, "").replace(/\.csv\.rules$/, ""),

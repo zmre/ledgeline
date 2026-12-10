@@ -1,12 +1,12 @@
 <!-- The band above a statement's column headings that says which columns are
-     actuals and which are projected (plans/28, Phase 5). Rendered only when the
+     actuals and which are projected. Rendered only when the
      statement has forecast columns, so a Reports-tab table is unchanged.
 
      `leading` and `trailing` are the cells either side of the figure columns
      (the line-name column, and a Total), so the band lines up with the
      headings under it.
 
-     `compareLabel` (plan 34): the statement is a comparison, so the band reads
+     `compareLabel`: the statement is a comparison, so the band reads
      Actual | As projected from … | Difference, and `trailing` is the Δ and
      Δ% columns the third span covers.
 

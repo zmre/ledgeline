@@ -1,13 +1,13 @@
-//! Plan 29: a projection run from a cached real side is IDENTICAL to the full
+//! A projection run from a cached real side is IDENTICAL to the full
 //! scan it replaces.
 //!
 //! The reference is the full-scan path: `project()` (every real read a scan),
 //! and the statements and Accounts reading over `merged_transactions` /
 //! `merged_prices` (`reference_statements`, `reference_accounts` — the run
-//! endpoint's code before plan 29). The candidate is `RealSide::build` once,
+//! endpoint's code before the cache). The candidate is `RealSide::build` once,
 //! then `project_cached`, `projected_statements` and `projected_accounts`.
 //!
-//! Plan 34 adds the comparison: `compared_statements` and `compared_accounts`
+//! The backtest adds the comparison: `compared_statements` and `compared_accounts`
 //! (the actual block from the main side's seeds beside a backtest side's
 //! projection) against `reference_compared_*` (both blocks by the full scan).
 //!
@@ -93,7 +93,7 @@ impl Run<'_> {
     /// Every reading, cached vs reference, at every depth and basis.
     fn assert_identical(&self) {
         let label = &self.label;
-        // Plan 34: the backtest side, built once per run as the server does.
+        // The backtest side, built once per run as the server does.
         let backtest = self
             .real
             .key()
@@ -258,7 +258,7 @@ fn the_parity_fixtures_are_identical_cached() {
         "step.journal",
         "commodities.journal",
         "growth.journal",
-        // Plan 31: notes, sections and disabled entries, which no reading
+        // Notes, sections and disabled entries, which no reading
         // may count.
         "comments.journal",
     ]

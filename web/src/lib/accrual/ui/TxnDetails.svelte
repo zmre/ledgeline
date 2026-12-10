@@ -1,5 +1,5 @@
 <script lang="ts">
-    // One side's whole transaction, expanded in place (plan 45 Phase 3b):
+    // One side's whole transaction, expanded in place:
     // fetched on first show and cached per generation (`txnDetails`), a
     // one-line skeleton while it loads, Retry if it failed, then the journal's
     // own read-only body with the matched posting highlighted, and Open in

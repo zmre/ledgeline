@@ -1,4 +1,4 @@
-// Keyboard and pointer reading of a chart's marks (plan 57 §4.2, §7.1): the
+// Keyboard and pointer reading of a chart's marks: the
 // renderer gives every mark `role="img" tabindex="-1" aria-label` and
 // `data-series/x/value/label`. Arrow keys move a roving focus across them;
 // the focused or hovered mark shows a tooltip and a crosshair.

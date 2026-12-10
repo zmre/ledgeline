@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Settings → Prices (plan 41): automatic stock price updates.
+    // Settings → Prices: automatic stock price updates.
     //
     // The engine does the work (`auto_prices.rs`); this panel only edits its
     // two settings. Both are pinnable, like the theme: "Use for this ledger
@@ -28,7 +28,7 @@
 
     const pinned = $derived(settings.isPinned("autoPrices"));
 
-    // Plan 48 C6: which income accounts count as investment return.
+    // Which income accounts count as investment return.
     const filters = $derived(settings.returnIncomeAccounts);
     const split = $derived(splitIncomeAccounts(journal.accountClasses, filters));
     const isDefault = $derived(filters.length === RETURN_INCOME_DEFAULT.length && filters.every((f, i) => f === RETURN_INCOME_DEFAULT[i]));
@@ -114,7 +114,8 @@
         </p>
         <p>
             Nothing happens until your journal has a file holding prices. Click <span class="font-medium">Update prices</span> once on Holdings → Stocks to
-            create <code>prices.journal</code>; after that, new prices are added to whichever file holds the most of them, in date order.
+            create a <code>prices/</code> folder with one file per stock. After that, each stock's new prices go to the file that already holds its latest ones,
+            in date order, and a stock bought later gets its own new file in <code>prices/</code>.
         </p>
         {#if pinned}
             <p>This ledger has its own setting, kept in its <code>ledgeline.toml</code>.</p>

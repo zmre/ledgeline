@@ -1,4 +1,4 @@
-// The import-review wire (plan 32 Phase 4): staged transactions, the raw
+// The import-review wire: staged transactions, the raw
 // records behind them, the QuickBooks preview's staged transactions and the
 // rule builder's live check — decoded from literal engine JSON.
 
@@ -130,7 +130,7 @@ describe("UNIT importReviewDecode — the rule builder's live check", () => {
     });
 });
 
-describe("UNIT importReviewDecode — a journal card's live check (D27)", () => {
+describe("UNIT importReviewDecode — a journal card's live check", () => {
     const rows = {ok: true, matched: 2, total: 3, alreadyCategorised: 0, changed: [{ordinal: 0, before: "a", after: "b"}], changedTotal: 2};
 
     it("decodes the CSV basis with its file, and flags a pattern that met no row", () => {

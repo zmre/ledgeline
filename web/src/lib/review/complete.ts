@@ -1,5 +1,5 @@
-// Completion ranking for the review card's description and tag fields (plan
-// 32 D15). Pure and linear, like `accountMatch.ts`: a journal has hundreds of
+// Completion ranking for the review card's description and tag fields.
+// Pure and linear, like `accountMatch.ts`: a journal has hundreds of
 // payees and a few dozen tags, which is free to scan per keystroke.
 
 import type {ISODate} from "#lib/domain/types.js";
@@ -53,7 +53,7 @@ export function rankPayees(query: string, payees: readonly PayeeUse[], today: IS
 }
 
 /**
- * The commodities a posting's commodity field offers (plan 32 D33), for what
+ * The commodities a posting's commodity field offers, for what
  * is typed: those it prefixes, then those it appears in, each in the order
  * given (the caller lists the journal's, most used first). Case-insensitive,
  * because `eur` should find `EUR`. An empty query lists them all; the query
@@ -110,7 +110,7 @@ export function tagCompletions(text: string, tags: readonly TagUse[], taken: Rea
 /**
  * The chip input's text as a tag, or null when it is not one the engine can
  * write: a name with no whitespace, `:`, `,` or `;`, and a value with no
- * comma or newline (p1 amendment 11). Surrounding spaces are trimmed.
+ * comma or newline. Surrounding spaces are trimmed.
  */
 export function parseTag(text: string): [string, string] | null {
     const colon = text.indexOf(":");

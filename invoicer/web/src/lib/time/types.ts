@@ -1,4 +1,4 @@
-// Time tracking's wire types (plan 46), shared by Track, the lamp, Entries
+// Time tracking's wire types, shared by Track, the lamp, Entries
 // and Accounts. They mirror invoicer-core's `time::track` structs as
 // `GET /api/time/state` serialises them. Pure types: no runes, no DOM.
 
@@ -9,7 +9,7 @@ export interface Qty {
     text: string;
 }
 
-/** Why a slot holds its account (T8). */
+/** Why a slot holds its account. */
 export type SlotKind = "pinned" | "recent" | "other";
 
 /** One of the ten slots: 1–9, then 0. */
@@ -41,7 +41,7 @@ export interface RunningView {
     format: "timedot" | "timeclock";
 }
 
-/** The long-running guard (T-running). */
+/** The long-running guard. */
 export interface Guard {
     age: Qty;
     previous_day: boolean;

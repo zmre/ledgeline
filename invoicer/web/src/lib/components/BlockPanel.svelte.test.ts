@@ -1,4 +1,4 @@
-// "Override block" (invoicer PLAN 4d), mounted: what a template changes,
+// "Override block", mounted: what a template changes,
 // what it can still override, and a block the base doesn't have.
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";

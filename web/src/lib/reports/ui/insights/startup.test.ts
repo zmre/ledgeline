@@ -34,7 +34,7 @@ function insights(netWorthCents: number, over: Partial<InsightsReport> = {}): In
     } as InsightsReport;
 }
 
-describe("UNIT startup boxVisibility (plans/37 decision 4)", () => {
+describe("UNIT startup boxVisibility", () => {
     it("a household keeps every box, with no Runway", () => {
         expect(boxVisibility(insights(100), householdReport())).toEqual({netWorth: true, runway: false, investment: true, movers: true});
     });
@@ -67,7 +67,7 @@ describe("UNIT startup boxVisibility (plans/37 decision 4)", () => {
 });
 
 describe("UNIT startup runwayText", () => {
-    it("on adjusted burn: months, cash-out month, and both burns (Amendment A1.1)", () => {
+    it("on adjusted burn: months, cash-out month, and both burns", () => {
         expect(runwayText(STARTUP_CURRENT, "$", styles)).toEqual({
             big: "117 months",
             small: "cash-out ~2036-03 · burn $3,693.33/mo adjusted for prepayments · $6,543.33/mo cash (3-mo avg)",
@@ -219,7 +219,7 @@ describe("UNIT startup sameSpan / exportsStartup — never act on another span's
     });
 });
 
-describe("UNIT startup — customers from billings (Amendment A1.2)", () => {
+describe("UNIT startup — customers from billings", () => {
     it("rewords the billing-clearing note: what is hidden, and where the count comes from", () => {
         const note = hiddenNote(billingReport().available);
         expect(note?.before).toBe("Per-customer MRR figures hidden: your ");
@@ -244,7 +244,7 @@ describe("UNIT startup — customers from billings (Amendment A1.2)", () => {
     });
 });
 
-describe("UNIT startup — data horizon (A2) and burn multiple basis (A3)", () => {
+describe("UNIT startup — data horizon and burn multiple basis", () => {
     it("names the closed-through month only when it is before the span's last month", () => {
         expect(closedThroughMonth(startupReport())).toBeNull();
         const later = startupReport({period: {...startupReport().period, end: "2026-10-31", currEnd: "2026-10-31"}});

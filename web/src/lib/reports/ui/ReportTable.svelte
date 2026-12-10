@@ -1,4 +1,4 @@
-<!-- Spreadsheet-style report table (WP-07): sticky header row + sticky account
+<!-- Spreadsheet-style report table: sticky header row + sticky account
      column (daisyUI table-pin-rows/pin-cols), zebra rows, depth-indented
      accounts with single-child chain compression, right-aligned exact amounts
      (negatives in text-error-text), emphasized subtotal/total rows. Handles both

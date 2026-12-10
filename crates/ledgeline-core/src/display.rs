@@ -1,6 +1,6 @@
 //! Display formatting for amounts — the engine's copy of the SPA's
 //! `web/src/lib/domain/money.ts` `displayPlaces` / `formatDec` /
-//! `formatAmount` (plan 26 B2).
+//! `formatAmount`.
 //!
 //! Search text, check messages and any future non-web UI need to render an
 //! amount EXACTLY as the web UI does, so this is a port, not a redesign:
@@ -213,7 +213,7 @@ pub fn format_amount(commodity: &str, qty: Dec, style: &AmountStyle, max_decimal
 /// `commodity $1,000.00`: a thousand in that style, so the side, spacing,
 /// marks, grouping and precision are all stated. What a file read beside the
 /// main journal writes, since hledger lends no directive across sibling `-f`
-/// files (projection scenarios, plan 45's recognition file).
+/// files (projection scenarios, the recognition file).
 #[must_use]
 pub(crate) fn commodity_directive(commodity: &str, style: &AmountStyle) -> String {
     let thousand = Dec::new(1000 * 10_i128.pow(style.precision), style.precision);

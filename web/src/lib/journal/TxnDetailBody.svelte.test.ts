@@ -1,4 +1,4 @@
-// The read-only transaction body (plan 45 Phase 3b), shared by the journal's
+// The read-only transaction body, shared by the journal's
 // detail sheet and a settlement card's Details: every posting with its account,
 // amount and comment; the transaction comment and Tags: line; the matched
 // posting marked.

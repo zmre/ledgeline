@@ -1,4 +1,4 @@
-// Startup-metrics data store (plans/37): fetches /api/saas for the Insights
+// Startup-metrics data store: fetches /api/saas for the Insights
 // comparison window and decodes it into the SaasReport domain type. Keyed on
 // the same `{start, end}` as the insights store; the dashboard fires both loads
 // together and renders each part as its data lands. Stale-response handling is

@@ -1,7 +1,6 @@
 <!-- A one-off (`~ YYYY-MM-DD` block), read like its text: the date and what
      it is, then each posting with its account's type badge and its SIGNED
-     amount (an event's direction is the user's to state, plan 22 amendment
-     19), then the counter-account — greyed when it is the default, and absent
+     amount (an event's direction is the user's to state), then the counter-account — greyed when it is the default, and absent
      when the postings balance on their own. -->
 <script lang="ts">
     import type {AccountClasses} from "#lib/domain/accountClass.js";

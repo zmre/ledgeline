@@ -1,4 +1,4 @@
-; Ledgeline plan 55 WP5: invented. Three accounts, one per method, each selling 15 of 30 units
+; Invented by Ledgeline. Three accounts, one per method, each selling 15 of 30 units
 ; bought at three costs.
 commodity XYZ  ; lots:
 account assets:fifo  ; lots: FIFO

@@ -1,4 +1,4 @@
-// The block editor's state (plan 57 §7): the Edit drawer's draft, the
+// The block editor's state: the Edit drawer's draft, the
 // report source view, the add-block and new-report dialogs, and the block
 // actions (move, delete, duplicate, refresh snapshots). Every write goes
 // through the server's Revision check; the watcher's `changed` event then
@@ -241,7 +241,7 @@ export class EditorStore {
     sourceView = $state<SourceDraft | null>(null);
     addOpen = $state(false);
     newOpen = $state(false);
-    /** Plan 58 B: the rename/move dialog and the journal chooser. */
+    /** The rename/move dialog and the journal chooser. */
     renameOpen = $state(false);
     journalsOpen = $state(false);
     /** The block a delete waits on confirmation for. */

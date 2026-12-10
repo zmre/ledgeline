@@ -1,5 +1,5 @@
 //! A tracker whose entries live in a file outside the folder, reached
-//! through a link (plan 57 §6): a user's own entry writes through to it, an
+//! through a link: a user's own entry writes through to it, an
 //! automatic one is refused and writes nothing.
 
 #![cfg(unix)]

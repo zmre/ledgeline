@@ -1,4 +1,4 @@
-// The journal VIEW store (plan 26 B5): the filtered journal, fetched a window
+// The journal VIEW store: the filtered journal, fetched a window
 // at a time from the engine instead of downloaded whole.
 //
 // One view at a time, keyed on (server, generation, filter, pin):
@@ -8,15 +8,15 @@
 //   - ROWS — `/api/journal/rows`, in BLOCKS of 200 in display order, fetched as
 //     the table scrolls (`ensure`), with the neighbouring block prefetched. A
 //     row not loaded yet reads as null and the table draws a skeleton for it.
-//   - LAYOUT — `/api/journal/layout` (plan 52 D9): every row's posting lines
+//   - LAYOUT — `/api/journal/layout`: every row's posting lines
 //     and auto-rule flag, run-length encoded, so the table can size rows it
 //     has not loaded. Fetched only while a caller wants it (`setWantLayout`:
 //     auto or detail rows); held like the summary.
 //
 // A FILTER change is a different list: everything is dropped. So is a PIN
-// change (plan 36) — pinning, unpinning or switching the pinned commodity —
+// change — pinning, unpinning or switching the pinned commodity —
 // because every held row's `running` cell describes the old pin, and so is a
-// change of the recognition MODE (plan 45 D8: grouped, hidden, shown). A
+// change of the recognition MODE (grouped, hidden, shown). A
 // GENERATION change (an edit, a file change) is the same list, re-read: the
 // held blocks stay on screen, marked stale, until their fresh copies arrive —
 // so an inline edit does not flash the table to skeletons. Expanding or
@@ -53,7 +53,7 @@ export interface ViewQuery {
     filter: JournalQueryFilter;
     /** The pinned running balance every row carries, or null. */
     pin: RunningPinQuery | null;
-    /** Plan 45 D8: the recognition mode and expanded months, or null (the helpers are off: send nothing). */
+    /** The recognition mode and expanded months, or null (the helpers are off: send nothing). */
     recognition: RecognitionRowsQuery | null;
 }
 
@@ -92,7 +92,7 @@ let key: string | null = null;
 let summary = $state.raw<{key: string; value: JournalSummary} | null>(null);
 /** The layout for a view key; its own `generation` says which snapshot it describes. */
 let layout = $state.raw<{key: string; value: JournalLayout} | null>(null);
-/** Whether the layout is fetched at all (plan 52: only in auto or detail rows). */
+/** Whether the layout is fetched at all (only in auto or detail rows). */
 let wantLayout = $state(false);
 /** The filtered count, from whichever answered first for this filter: the summary or a block. */
 let total = $state<number | null>(null);
@@ -116,7 +116,7 @@ function failed(cause: unknown): void {
     error = cause instanceof Error ? cause.message : String(cause);
 }
 
-/** The review badges' window (plan 32 D18/D19): as of the browser's today, with the user's limit and lookback. */
+/** The review badges' window: as of the browser's today, with the user's limit and lookback. */
 function reviewWindow(): {today: string; limit: number; maxDays: number} {
     return {today: localToday(), limit: settings.reviewRecentLimit, maxDays: settings.reviewMaxDays};
 }
@@ -306,7 +306,7 @@ export const journalView = {
      * at the engine's per-request cap rather than through the block cache, so
      * exporting does not evict what the table is showing. Uncollapsed: an
      * export writes transactions, so both halves of a linked transfer pair
-     * (plan 35 D11) come back as rows of their own.
+     * come back as rows of their own.
      */
     async allRows(): Promise<Transaction[]> {
         return (await this.allViewRows()).map((row) => row.txn);

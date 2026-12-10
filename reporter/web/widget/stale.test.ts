@@ -1,4 +1,4 @@
-// The stale-page reload's guard (plan 58 D1): once per text, also when
+// The stale-page reload's guard: once per text, also when
 // sessionStorage is unavailable (code review 2026-12-08, finding 27).
 import {describe, expect, it} from "vitest";
 import type {RenderAll} from "../src/lib/types";

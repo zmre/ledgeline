@@ -1,4 +1,4 @@
-// Variable-height geometry for the virtualized journal list (plan 52 D9–D14).
+// Variable-height geometry for the virtualized journal list.
 //
 // Two layers, so a zoom never rebuilds anything:
 //
@@ -9,21 +9,21 @@
 //   O(1) or a binary search, and none allocates.
 //
 // A SLOT is a cursor stop: one per engine position, plus any extra slots an
-// expanded position shows under itself (a transfer's two halves, plan 35
-// D11). Posting lines are never slots (D14): they only make a slot taller.
+// expanded position shows under itself (a transfer's two halves).
+// Posting lines are never slots: they only make a slot taller.
 // A slot's height is `header + lines × line`, and its offset is
 // `slot × header + linesBefore(slot) × line`. With no posting lines anywhere
 // that is `slot × header`, the old fixed-pitch arithmetic to the last bit, so
-// compact mode reproduces today's numbers exactly (D10).
+// compact mode reproduces today's numbers exactly.
 
-/** One run of the engine's `/api/journal/layout`: `count` consecutive positions with `lines` posting lines and the D8 `compact` flag. */
+/** One run of the engine's `/api/journal/layout`: `count` consecutive positions with `lines` posting lines and the `compact` flag. */
 export type LayoutRun = readonly [lines: number, compact: boolean, count: number];
 
 /** What the list draws: `compact` is today's one line per row; `auto` expands non-compact rows; `detail` expands every row. */
 export type RowsMode = "compact" | "auto" | "detail";
 
 /**
- * A loaded position's local change (D10): `lines` replaces the posting lines the
+ * A loaded position's local change: `lines` replaces the posting lines the
  * mode gave it (`l` expand or collapse, `L` grouping); `extraSlots` adds a
  * slot under it per entry, each with that many posting lines (a transfer's
  * two halves are `[0, 0]` in compact mode).

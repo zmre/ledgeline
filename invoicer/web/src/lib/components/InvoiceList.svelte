@@ -1,5 +1,5 @@
-<!-- The invoice list, read-only (invoicer PLAN 3b): `GET /api/invoices` as
-     the server filters and sorts it (PLAN 5b). With `onSort`, the headers sort
+<!-- The invoice list, read-only: `GET /api/invoices` as
+     the server filters and sorts it. With `onSort`, the headers sort
      (SortHeader: a button each, `aria-sort` on the `<th>`); overdue rows are
      tinted, not only their badge. With `filtered`, an empty list says nothing
      matches and offers Clear filters, instead of the first-invoice card.
@@ -11,12 +11,12 @@
      reaches each invoice with Tab and opens it with Enter, and a screen reader
      reads one link per row. The row click is the pointer's shortcut to it.
 
-     Keyboard (PLAN 5k): `j`/`k` move a row cursor (a ring, the row's link
+     Keyboard: `j`/`k` move a row cursor (a ring, the row's link
      focused), Enter or `o` opens it, `g g`/`G` jump to the ends, Escape drops
      it; with `onSort`, `s` sorts by the next column and `S` flips the order.
 
-     `cards` (the page's call: a touch-only device below `md`, plan 51 phase
-     4) shows two-line cards instead of the table, which would otherwise
+     `cards` (the page's call: a touch-only device below `md`)
+     shows two-line cards instead of the table, which would otherwise
      scroll sideways on a phone and so couldn't be swiped. With `onStep` each
      card swipes (#lib/rowSwipes.ts picks the actions by status): right for
      its next step, left for Edit and the rest, a long press to edit. The

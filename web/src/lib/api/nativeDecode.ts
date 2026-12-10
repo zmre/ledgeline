@@ -47,9 +47,9 @@ import {
     AUTO_PRICES_OUTCOMES,
     type AutoPricesOutcome,
     type AutoPricesStatus,
-    type CreatedPricesFile,
     type PriceOutcome,
     type PriceResult,
+    type PriceRoute,
     type PricesFile,
     type PricesStatus,
     type PricesUpdateResponse,
@@ -303,7 +303,7 @@ interface RawSectionedReport {
     grandTotal?: RawMixed;
 }
 
-/** A plan 50 outline row of a balance sheet group; `A` is one figure or one per column. */
+/** An outline row of a balance sheet group; `A` is one figure or one per column. */
 interface RawBsRow<A> {
     kind?: string;
     label?: string;
@@ -546,7 +546,7 @@ interface RawBudgetReport {
     summary?: RawBudgetSummary;
 }
 
-// Projections (plans/22). EVERY optional field on these is `null` on the wire
+// Projections. EVERY optional field on these is `null` on the wire
 // and never absent — `projections_api.rs` says so at the top of the file and
 // means it, because a scenario is a round-trip shape and "the key is missing"
 // versus "the key is null" is the distinction a hand-written decoder gets
@@ -976,7 +976,7 @@ interface RawInsightsReport {
     hasHoldings?: boolean;
 }
 
-// --- Startup metrics (/api/saas, plans/37) ----------------------------------
+// --- Startup metrics (/api/saas) --------------------------------------------
 // Every `Option` is OMITTED when `None` (serde `skip_serializing_if`), so an
 // absent optional key is the fact "no such figure" and decodes to null. The
 // unconditional keys (the months' money, each half's revenue/netBurn, every
@@ -1204,7 +1204,7 @@ interface RawRulesDraft {
 }
 
 // --- New Transactions import flow (import_api.rs) ---------------------------
-// "The lane E wire contract" in plans/11-enhanced-import.md. Same posture as the
+// Same posture as the
 // rules wire above: an OMITTED optional key is the fact "there is none", so it
 // decodes to null; the unconditional keys (a stage id, a dry run's `ok`, a
 // commit's `csvWritten`) are demanded.
@@ -1421,17 +1421,17 @@ interface RawDryRun {
     skipped?: RawSkippedRows | null;
     balance?: RawBalanceCheck | null;
     aliases?: RawAliasEffect | null;
-    // Contract amendment (WP-16 Phase 3) — see WireProposal's doc comment in
+    // See WireProposal's doc comment in
     // import_api.rs: additive, and always present on a SUCCESSFUL preview, so it
     // is required rather than optional here. Not `cliParity`, which is a
     // different "cli" entirely and lives under `aliases`.
     cliCommand?: string;
-    // Contract amendment (WP-16 Phase 4) — see WireIdMatches's doc comment:
+    // See WireIdMatches's doc comment:
     // additive, opt-in, and nullable like `balance`/`skipped` above rather than
     // required like `cliCommand` — every rules file written before this feature
     // existed has nothing to say here, and null is that fact, not an absence.
     idMatches?: RawIdMatches | null;
-    // Plan 32 Phase 4 (D23/D25): the staged transactions as review cards, the
+    // The staged transactions as review cards, the
     // raw records behind them, and the overrides applied. Decoded by
     // `importReviewDecode.ts`; absent from an engine that predates review.
     txns?: unknown;
@@ -1459,11 +1459,11 @@ interface RawCommitResult {
     journalWritten?: string | null;
     imported?: number;
     ordering?: RawOrdering;
-    // Contract amendment (WP-16 Phase 4) — same nullable convention as the dry
+    // Same nullable convention as the dry
     // run's copy; `statusChanged[].applied` here reports what was actually
     // written rather than what a commit would write.
     idMatches?: RawIdMatches | null;
-    // Plan 32 Phase 4: review overrides applied, existing transactions edited.
+    // Review overrides applied, existing transactions edited.
     overrides?: number;
     journalEdited?: number;
 }
@@ -1472,7 +1472,7 @@ interface RawSortResult {
     moved?: number;
 }
 
-// --- QuickBooks Online Journal import (qb_journal_api.rs, WP-17 Phase C) ---
+// --- QuickBooks Online Journal import (qb_journal_api.rs) ---
 // `WireQbIdMatches` reuses the CSV path's `conflicting`/`diffs` shape
 // byte-for-byte (`RawConflict`/`RawFieldDiff` above), so only the outer
 // object — which drops `statusChanged`/`statusChangedTotal` — is new here.
@@ -1498,7 +1498,7 @@ interface RawQbSample {
 
 interface RawQbPreview {
     stageId?: string;
-    // Plan 39: the whole-book source. Absent from an engine older than QIF
+    // The whole-book source. Absent from an engine older than QIF
     // import, which only ever staged QuickBooks.
     source?: string;
     sourceLabel?: string;
@@ -1506,11 +1506,11 @@ interface RawQbPreview {
     postingCount?: number;
     dateFormat?: RawQbDateFormat;
     unmappedAccounts?: unknown[];
-    // Plan 39: absent from an engine that predates suggestions.
+    // Absent from an engine that predates suggestions.
     suggestedAccounts?: unknown;
     sample?: RawQbSample[];
     idMatches?: RawQbIdMatches | null;
-    // Plan 32 D30: every built transaction as a review card, keyed by Trans #.
+    // Every built transaction as a review card, keyed by Trans #.
     txns?: unknown;
 }
 
@@ -1560,7 +1560,7 @@ interface RawJournalInfo {
     file?: string | null;
     // Symbol → hledger `astyle`.
     commodityStyles?: unknown;
-    // Plan 26 B1: the whole-journal display metadata.
+    // The whole-journal display metadata.
     reportStyles?: unknown;
     dominantCommodity?: unknown;
     txnCount?: unknown;
@@ -1570,7 +1570,7 @@ interface RawJournalInfo {
     generation?: unknown;
     // Issue #157: files read from outside the main folder; absent from older engines.
     outsideFiles?: unknown;
-    // Plan 57 R5: account → closed date; absent from older engines.
+    // Account → closed date; absent from older engines.
     closedAccounts?: unknown;
 }
 
@@ -1585,8 +1585,8 @@ function frozen<T>(items: T[]): T[] {
 
 /**
  * {mantissa, places} → frozen Dec, guarding the JS safe-integer range like
- * normalize.ts. Exported for the review decoders, whose recurring fill (plan 32
- * D36) carries an edit-wire amount.
+ * normalize.ts. Exported for the review decoders, whose recurring fill
+ * carries an edit-wire amount.
  */
 export function decodeDec(raw: RawDec | undefined, context: string): Dec {
     if (raw === undefined || raw === null || typeof raw.mantissa !== "string" || typeof raw.places !== "number") {
@@ -1716,7 +1716,7 @@ export function decodeSectionedReport(raw: unknown): SectionedReport {
 }
 
 // ---------------------------------------------------------------------------
-// BalanceSheetReport (grouped, market-valued — plans/12)
+// BalanceSheetReport (grouped, market-valued)
 // ---------------------------------------------------------------------------
 
 const BS_SECTION_KINDS: readonly BsSectionKind[] = ["assets", "liabilities", "equity"];
@@ -1883,7 +1883,7 @@ export function decodeBalanceSheetReport(raw: unknown): BalanceSheetReport {
 }
 
 // ---------------------------------------------------------------------------
-// BalanceSheetColumns (the multi-column balance sheet — plans/28)
+// BalanceSheetColumns (the multi-column balance sheet)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1970,7 +1970,7 @@ export function decodeBalanceSheetColumns(raw: unknown): BalanceSheetColumns {
 }
 
 // ---------------------------------------------------------------------------
-// IncomeStatementReport (grouped, adaptive GAAP — plans/13)
+// IncomeStatementReport (grouped, adaptive GAAP)
 // ---------------------------------------------------------------------------
 
 const IS_SECTION_KINDS: readonly IsSectionKind[] = ["revenue", "cogs", "opex", "depreciation", "interest", "tax", "other"];
@@ -1996,7 +1996,7 @@ interface AmountsMode {
 }
 
 /**
- * A Budget-column figure (plan 50 D13), checked against the report's mode the
+ * A Budget-column figure, checked against the report's mode the
  * way `prior` is: with the column on the key MUST be present (`null` = no goal
  * here); without it, it must be absent, since there would be no column.
  */
@@ -2009,7 +2009,7 @@ function decodeBudget(raw: RawMixed | null | undefined, context: string, mode: A
     return raw === null ? null : decodeMixed(raw, context);
 }
 
-/** A section's D14 footnote list: required with the Budget column, absent without. */
+/** A section's footnote list: required with the Budget column, absent without. */
 function decodeBudgetUnplaced(raw: RawIsSection["budgetUnplaced"], context: string, mode: AmountsMode): UnplacedBudget[] {
     if (!mode.budgeted) {
         if (raw !== undefined) throw new ApiShapeError(`${context}: sent on a report with no Budget column`);
@@ -2172,7 +2172,7 @@ export function decodeIncomeStatementReport(raw: unknown): IncomeStatementReport
         throw new ApiShapeError("income statement: an interval statement cannot also carry a prior window");
     }
     // The third switch: `netIncomeBudget` is present (a figure or null) exactly
-    // when the Budget column was asked for (plan 50 D12).
+    // when the Budget column was asked for.
     const mode: AmountsMode = {comparing: prior !== null, columns: buckets?.length ?? null, budgeted: report.netIncomeBudget !== undefined};
     const out: IncomeStatementReport = {
         kind: "incomeStatement",
@@ -2200,7 +2200,7 @@ export function decodeIncomeStatementReport(raw: unknown): IncomeStatementReport
 }
 
 // ---------------------------------------------------------------------------
-// Statement of cash flows (plans/27-cash-flow-statement.md)
+// Statement of cash flows
 // ---------------------------------------------------------------------------
 
 interface RawCfColumns {
@@ -2208,7 +2208,7 @@ interface RawCfColumns {
     total?: RawMixed;
 }
 
-/** Plan 50 outline fields on a statement row. */
+/** Outline fields on a statement row. */
 interface RawOutlineFields {
     kind?: string;
     label?: string;
@@ -2256,7 +2256,7 @@ interface RawCashFlowStatement {
     maxDepth?: number;
 }
 
-// Plan 50 outline fields, shared by the P&L, Cash Flow and Balance Sheet rows.
+// Outline fields, shared by the P&L, Cash Flow and Balance Sheet rows.
 const OUTLINE_KINDS: readonly OutlineKind[] = ["heading", "account", "other", "total"];
 
 /** `{kind, label, level}` of an outline row, every one demanded. */
@@ -2721,7 +2721,7 @@ function decodeScenarioAmount(raw: RawScenarioAmount | undefined, context: strin
         // Demanded, not defaulted to the quantity's own places: the engine
         // rounds a growing amount back to THIS at every step, so a client that
         // guessed it would send back a different growth curve than the one it
-        // was shown (plan 22, amendment 14).
+        // was shown.
         precision: decodeCount(raw.precision, `${context} precision`),
     });
 }
@@ -2765,11 +2765,11 @@ function decodeScenarioLine(raw: RawScenarioLine | undefined, context: string): 
         // Nullable but never ABSENT, like every other optional on this wire.
         opening: decodeNullable(raw.opening, `${context} opening`, decodeScenarioAmount),
         note: str(raw.note, `${context} note`),
-        // Plan 28: nullable, never absent, like every optional on this wire.
+        // Nullable, never absent, like every optional on this wire.
         counter: decodeNullableStr(raw.counter, `${context} counter`),
         gains: decodeNullableStr(raw.gains, `${context} gains`),
         source: decodeEnum(LINE_SOURCES, raw.source, `${context} source`),
-        // Plan 31 C6: required, `""` for none, so a rename cannot silently
+        // Required, `""` for none, so a rename cannot silently
         // turn into a save that strips every comment.
         comment: str(raw.comment, `${context} comment`),
         ruleComment: str(raw.ruleComment, `${context} ruleComment`),
@@ -2813,7 +2813,7 @@ function decodeScenarioEvent(raw: RawScenarioEvent | undefined, context: string)
 }
 
 /**
- * `GET /api/projections/seed`, and in Phase 3 a loaded scenario file.
+ * `GET /api/projections/seed`, and a loaded scenario file.
  *
  * `name` is `""` on a seed — naming it is the Save As dialog's job — which is a
  * real answer and not a missing one, so it is still a REQUIRED string.
@@ -2839,11 +2839,11 @@ export function decodeScenario(raw: unknown): Scenario {
 }
 
 /**
- * The file's pieces in order (plan 31 C8) — always an array on the wire, so an
+ * The file's pieces in order — always an array on the wire, so an
  * absent one is a broken contract.
  *
  * Decoded faithfully, disabled items and all: a disabled entry stays in
- * `lines`/`events`/`autoRules` with its flag here. What the pre-plan-31 table
+ * `lines`/`events`/`autoRules` with its flag here. What the table
  * holds is `scenarioModel.activeScenario` of this, applied where the store
  * adopts a scenario, so the table can never show one as live or save it
  * uncommented.
@@ -2898,7 +2898,7 @@ function decodeFixedPieces(raw: RawScenario["fixed"]): FixedPiece[] {
 
 /**
  * `POST /api/projections/render` — one entry's exact text, as a save would
- * write it (plan 31 C15). A refusal arrives as a 400 with the writer's own
+ * write it. A refusal arrives as a 400 with the writer's own
  * sentence, through the client's error path, never here.
  */
 export function decodeRenderedEntry(raw: unknown): RenderedEntry {
@@ -3058,7 +3058,7 @@ function decodeForecastJournal(raw: RawForecastJournal, context: string): Foreca
 }
 
 /**
- * `POST /api/projections/run` (plan 28).
+ * `POST /api/projections/run`.
  *
  * The three statements go through the Reports tab's OWN decoders — the same
  * engine functions produced them — so a projected statement is checked exactly
@@ -3100,13 +3100,13 @@ export function decodeProjection(raw: unknown): Projection {
         // Null unless the run asked; ABSENT is still a broken contract.
         accounts: decodeNullable(projection.accounts, "projection accounts", (value) => decodeAccountReport(value)),
         journal: decodeNullable(projection.journal, "projection journal", decodeForecastJournal),
-        // MERGE SEAM: plan 34. Null unless asked; absent is a broken contract.
+        // Null unless asked; absent is a broken contract.
         compare: decodeNullable(projection.compare, "projection compare", decodeComparison),
     });
 }
 
 /**
- * Plan 34's `compare` block. Every statement must hold exactly `2 × columns`
+ * The `compare` block. Every statement must hold exactly `2 × columns`
  * columns and each cash series `columns` figures: a block that came back
  * short would put actual figures under the "as projected" heading.
  */
@@ -3154,10 +3154,10 @@ function decodeComparison(raw: RawComparison): Comparison {
 }
 
 /**
- * `GET /api/projections` — the scenario picker's file list (plan 22, Phase 3).
+ * `GET /api/projections` — the scenario picker's file list.
  *
  * `writable` is demanded rather than defaulted, and that is deliberate: it
- * carries decision 5 ("a projection is never saved over a plan of record"), and
+ * carries the rule ("a projection is never saved over a plan of record"), and
  * a decoder that read an absent key as `true` would offer Save over the user's
  * main journal and let the engine be the one to say no.
  */
@@ -3166,7 +3166,7 @@ export function decodeProjectionIndex(raw: unknown): ProjectionIndex {
     if (typeof index !== "object" || index === null || !Array.isArray(index.files)) {
         throw new ApiShapeError("projection index: expected a files array");
     }
-    // Feature detection (plan 33 D19): an engine that knows the marker sends
+    // Feature detection: an engine that knows the marker sends
     // `isDefault` on every file, so one file without it is an older engine.
     // Once any file has it, every file must — a half-present key is a broken
     // contract, not an old engine.
@@ -3213,7 +3213,7 @@ export function decodeScenarioFile(raw: unknown): ScenarioFile {
         label: str(file.label, "scenario file label"),
         revision: str(file.revision, "scenario file revision"),
         writable: flag(file.writable, "scenario file writable"),
-        // Absent from an engine that predates the marker (plan 33), which has
+        // Absent from an engine that predates the marker, which has
         // no default to report.
         isDefault: file.isDefault === undefined ? false : flag(file.isDefault, "scenario file isDefault"),
         scenario: decodeScenario(file.scenario),
@@ -3221,10 +3221,10 @@ export function decodeScenarioFile(raw: unknown): ScenarioFile {
 }
 
 /**
- * `PUT /api/projections/default` — every file the star rewrote (plan 33 D16).
+ * `PUT /api/projections/default` — every file the star rewrote.
  *
  * `before` is required: it is what lets a client holding that file's revision
- * move it forward without touching its unsaved edits (D17), and a defaulted
+ * move it forward without touching its unsaved edits, and a defaulted
  * `""` would never match and so silently turn every star into "changed on disk".
  */
 export function decodeDefaultChange(raw: unknown): DefaultChange {
@@ -3281,7 +3281,7 @@ function decodeHolding(raw: RawHolding | undefined, context: string): Holding {
         marketValue: decodeOptDec(raw.marketValue, `${context} marketValue`),
         gain: decodeOptDec(raw.gain, `${context} gain`),
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
-        // Absent on an engine from before basis parity (plan 55): unknown.
+        // Absent on an engine from before basis parity: unknown.
         realised: decodeOptDec(raw.realised, `${context} realised`),
     });
 }
@@ -3310,7 +3310,7 @@ function decodeHoldingsTotals(raw: RawHoldingsTotals | undefined, context: strin
         basis: decodeOptDec(raw.basis, `${context} basis`),
         gain: decodeOptDec(raw.gain, `${context} gain`),
         gainPct: typeof raw.gainPct === "number" ? raw.gainPct : null,
-        // Absent on an engine from before basis parity (plan 55): unknown.
+        // Absent on an engine from before basis parity: unknown.
         realised: decodeOptDec(raw.realised, `${context} realised`),
     });
 }
@@ -3345,7 +3345,7 @@ export function decodeHoldingsReport(raw: unknown): HoldingsReport {
 }
 
 // ---------------------------------------------------------------------------
-// OtherHoldingsReport (plans/14) — the non-stock, non-cash assets.
+// OtherHoldingsReport — the non-stock, non-cash assets.
 //
 // A separate decoder rather than a variant of `decodeHolding`: the two reports
 // share not one field name. This one is account-keyed and carries the balance
@@ -3449,7 +3449,7 @@ function decodeHoldingsPoint(raw: RawHoldingsPoint | undefined, context: string)
     });
 }
 
-// Plan 47's additions to the holdings wire. Both keys are ALWAYS present —
+// Additions to the holdings wire. Both keys are ALWAYS present —
 // the engine sends `null` when there is nothing to report — and a missing key
 // is a shape error, not a quiet null: the golden sweep can only notice a
 // renamed key that decodes differently, and these are `null` in every golden.
@@ -3479,7 +3479,7 @@ function decodeAnchor(raw: unknown, context: string): HoldingsSeries["anchor"] {
     return Object.freeze({min: toNumber(decodeDec(min, `${context} min`)), max: toNumber(decodeDec(max, `${context} max`))});
 }
 
-// Plan 47 A1's additions: the same always-present rule. A return is a plain
+// The return additions: the same always-present rule. A return is a plain
 // JSON number (a fraction, 0.123 = +12.3 %), never a Dec — it only ever places
 // a line on a percent axis, like `gainPct` only ever labels one.
 
@@ -3694,7 +3694,7 @@ function decodePayeeRow(raw: RawPayeeRow | undefined, context: string): PayeeRow
     });
 }
 
-/** Plan 45 Q7, additive: `{month: "YYYY-MM", count}` on a line standing for a month of recognition entries. */
+/** Additive: `{month: "YYYY-MM", count}` on a line standing for a month of recognition entries. */
 function decodeTopRecognition(raw: RawTopTxn["recognition"], context: string): {month: string; count: number} | null {
     if (raw === undefined) return null;
     if (typeof raw !== "object" || raw === null) throw new ApiShapeError(`${context}: expected an object`);
@@ -3783,7 +3783,7 @@ export function decodeInsightsReport(raw: unknown): InsightsReport {
 }
 
 // ---------------------------------------------------------------------------
-// SaasReport (startup metrics, plans/37)
+// SaasReport (startup metrics)
 // ---------------------------------------------------------------------------
 
 /** An omitted-when-None Dec: absent is "no such figure". */
@@ -4481,7 +4481,7 @@ export function decodeAliasFileResponse(raw: unknown): AliasFile {
     return decodeAliasFile(raw as RawAliasFile, "alias save");
 }
 
-// The account editor's decoders are shared with Ledgeline Reporter (plan 57 R5).
+// The account editor's decoders are shared with Ledgeline Reporter.
 export {
     decodeAccountFileResponse,
     decodeAccountFilesResponse,
@@ -4769,7 +4769,7 @@ function decodeConflict(raw: RawConflict | undefined, context: string): Conflict
 
 /**
  * Nullable like `balance`/`skipped`, not required like `cliCommand`: every
- * rules file written before WP-16 Phase 4 existed has nothing to say here, and
+ * rules file written before this field existed has nothing to say here, and
  * null is that fact rather than a decode failure.
  */
 function decodeIdMatches(raw: RawIdMatches | null | undefined, context: string): IdMatches | null {
@@ -4880,7 +4880,7 @@ export function decodeSortResult(raw: unknown): SortResult {
 }
 
 // ---------------------------------------------------------------------------
-// QuickBooks Online Journal import (qb_journal_api.rs, WP-17 Phase C)
+// QuickBooks Online Journal import (qb_journal_api.rs)
 // ---------------------------------------------------------------------------
 
 /**
@@ -4977,7 +4977,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
 /**
  * Which journal the engine has open, as the app bar labels it, plus the
  * whole-journal display metadata every screen needs without walking the
- * transactions (plan 26 B1). The engine computes all of it; see
+ * transactions. The engine computes all of it; see
  * `wire::journal_to_info` and `ledgeline_core::journal_meta`.
  */
 export interface JournalInfo {
@@ -5011,7 +5011,7 @@ export interface JournalInfo {
      */
     outsideFiles: readonly string[];
     /**
-     * Plan 57 R5: every account with an effective `closed:` date (its own or a
+     * Every account with an effective `closed:` date (its own or a
      * parent's), as account → YYYY-MM-DD. After the date the entry pickers
      * leave it out. Empty from an older engine.
      */
@@ -5113,7 +5113,7 @@ function whole(value: unknown, context: string): number {
 }
 
 /**
- * `GET`/`PATCH /api/ui-prefs` → the effective UI preferences (plan 38 WP-5).
+ * `GET`/`PATCH /api/ui-prefs` → the effective UI preferences.
  *
  * Strict, like every decoder here: the engine always answers EVERY key, so an
  * absent or mistyped one is a broken contract rather than a default — a
@@ -5157,7 +5157,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         uiScale: whole(prefs.uiScale, "ui-prefs uiScale"),
         autoPrices: bool("autoPrices"),
         autoPricesWeeks: whole(prefs.autoPricesWeeks, "ui-prefs autoPricesWeeks"),
-        // Bank sync (plan 43). Defaulted when ABSENT — an engine from before
+        // Bank sync. Defaulted when ABSENT — an engine from before
         // the sync keys must still load everyone's other settings — and strict
         // when present, like every key above.
         autoSync: prefs.autoSync === undefined ? false : bool("autoSync"),
@@ -5165,7 +5165,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         syncSourceDir: prefs.syncSourceDir === undefined ? SYNC_SOURCE_DIR_DEFAULT : str(prefs.syncSourceDir, "ui-prefs syncSourceDir"),
         syncKeepSourceDays: prefs.syncKeepSourceDays === undefined ? SYNC_KEEP_DAYS_DEFAULT : whole(prefs.syncKeepSourceDays, "ui-prefs syncKeepSourceDays"),
         manualRemindDays: prefs.manualRemindDays === undefined ? MANUAL_REMIND_DAYS_DEFAULT : whole(prefs.manualRemindDays, "ui-prefs manualRemindDays"),
-        // Accrual recognition (plan 45), defaulted when absent like the sync keys.
+        // Accrual recognition, defaulted when absent like the sync keys.
         autoRecognize: prefs.autoRecognize === undefined ? false : bool("autoRecognize"),
         recognitionRows:
             prefs.recognitionRows === undefined
@@ -5176,7 +5176,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         settlementToleranceBps:
             prefs.settlementToleranceBps === undefined ? SETTLEMENT_TOLERANCE_DEFAULT : whole(prefs.settlementToleranceBps, "ui-prefs settlementToleranceBps"),
         settlementLeadDays: prefs.settlementLeadDays === undefined ? SETTLEMENT_LEAD_DEFAULT : whole(prefs.settlementLeadDays, "ui-prefs settlementLeadDays"),
-        // Plan 48 C6. Defaulted when ABSENT, like the keys above: an older
+        // Defaulted when ABSENT, like the keys above: an older
         // engine must still load everyone's other settings.
         returnIncomeAccounts:
             prefs.returnIncomeAccounts === undefined
@@ -5187,7 +5187,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                   })(),
         // Defaulted when absent, like the keys above.
         autoSortJournal: prefs.autoSortJournal === undefined ? false : bool("autoSortJournal"),
-        // Plan 53, defaulted when absent like the keys above. No skipped
+        // Defaulted when absent like the keys above. No skipped
         // version may come as null or "" (the engine's empty string).
         checkForUpdates:
             prefs.checkForUpdates === undefined
@@ -5197,7 +5197,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
             prefs.skippedUpdateVersion === undefined || prefs.skippedUpdateVersion === null || prefs.skippedUpdateVersion === ""
                 ? null
                 : str(prefs.skippedUpdateVersion, "ui-prefs skippedUpdateVersion"),
-        // Plan 52, defaulted when absent like the keys above.
+        // Defaulted when absent like the keys above.
         journalRows:
             prefs.journalRows === undefined ? JOURNAL_ROWS_DEFAULT : decodeEnum(JOURNAL_ROWS, prefs.journalRows as string | undefined, "ui-prefs journalRows"),
         journalDetail: prefs.journalDetail === undefined ? false : bool("journalDetail"),
@@ -5205,9 +5205,9 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
             prefs.journalAmounts === undefined
                 ? JOURNAL_AMOUNTS_DEFAULT
                 : decodeEnum(JOURNAL_AMOUNTS, prefs.journalAmounts as string | undefined, "ui-prefs journalAmounts"),
-        // Plan 55, defaulted when absent like the keys above.
+        // Defaulted when absent like the keys above.
         lotsNoticeSeen: prefs.lotsNoticeSeen === undefined ? false : bool("lotsNoticeSeen"),
-        // Plan 57 R5, defaulted when absent like the keys above.
+        // Defaulted when absent like the keys above.
         dismissedSuggestions:
             prefs.dismissedSuggestions === undefined
                 ? []
@@ -5492,13 +5492,17 @@ interface RawPricesFile {
     priceCount?: number;
 }
 
+interface RawPriceRoute {
+    symbol?: string;
+    journalId?: string;
+    create?: boolean;
+}
+
 interface RawPricesStatus {
     editable?: boolean;
     quoteCommodity?: string;
     symbols?: RawPriceSymbol[];
-    defaultTarget?: string;
-    canCreateFile?: boolean;
-    createFileName?: string;
+    routes?: RawPriceRoute[];
     files?: RawPricesFile[];
     auto?: RawAutoPricesStatus;
 }
@@ -5511,17 +5515,11 @@ interface RawAutoPricesStatus {
     backoffUntil?: number | null;
 }
 
-interface RawCreatedPricesFile {
-    journalId?: string;
-    label?: string;
-    includedAs?: string;
-    mainJournalId?: string;
-}
-
 interface RawPriceResult {
     symbol?: string;
     yahooTicker?: string;
     outcome?: string;
+    journalId?: string;
     date?: string;
     price?: RawDec;
     name?: string;
@@ -5529,8 +5527,9 @@ interface RawPriceResult {
 }
 
 interface RawPricesUpdateResponse {
-    file?: RawPricesFile;
+    files?: RawPricesFile[];
     results?: RawPriceResult[];
+    includedAs?: string;
 }
 
 const PRICE_OUTCOMES: PriceOutcome[] = ["updated", "duplicate", "not-found", "fetch-error", "refused"];
@@ -5569,11 +5568,19 @@ function decodePricesFile(raw: RawPricesFile | undefined, context: string): Pric
     });
 }
 
-/** `GET /api/prices/status` → which symbols need a quote and where prices can go. */
+function decodePriceRoute(raw: RawPriceRoute, context: string): PriceRoute {
+    return Object.freeze({
+        symbol: str(raw.symbol, `${context} symbol`),
+        journalId: str(raw.journalId, `${context} journalId`),
+        create: raw.create === true,
+    });
+}
+
+/** `GET /api/prices/status` → which symbols need a quote and where each one's prices go. */
 export function decodePricesStatus(raw: unknown): PricesStatus {
     const status = raw as RawPricesStatus;
-    if (typeof status !== "object" || status === null || !Array.isArray(status.symbols) || !Array.isArray(status.files)) {
-        throw new ApiShapeError("prices status: expected symbols and files arrays");
+    if (typeof status !== "object" || status === null || !Array.isArray(status.symbols) || !Array.isArray(status.routes) || !Array.isArray(status.files)) {
+        throw new ApiShapeError("prices status: expected symbols, routes and files arrays");
     }
     return Object.freeze({
         editable: status.editable === true,
@@ -5586,23 +5593,9 @@ export function decodePricesStatus(raw: unknown): PricesStatus {
                 })
             )
         ),
-        defaultTarget: optStr(status.defaultTarget, "prices status defaultTarget"),
-        canCreateFile: status.canCreateFile === true,
-        createFileName: optStr(status.createFileName, "prices status createFileName") ?? "prices.journal",
+        routes: frozen(status.routes.map((route, i) => decodePriceRoute(route, `prices status routes[${i}]`))),
         files: frozen(status.files.map((file, i) => decodePricesFile(file, `prices status files[${i}]`))),
         auto: decodeAutoPricesStatus(status.auto),
-    });
-}
-
-/** `POST /api/prices/file` → the file it created and the include it wrote. */
-export function decodeCreatedPricesFile(raw: unknown): CreatedPricesFile {
-    const created = raw as RawCreatedPricesFile;
-    if (typeof created !== "object" || created === null) throw new ApiShapeError("prices file: expected an object");
-    return Object.freeze({
-        journalId: str(created.journalId, "prices file journalId"),
-        label: str(created.label, "prices file label"),
-        includedAs: str(created.includedAs, "prices file includedAs"),
-        mainJournalId: str(created.mainJournalId, "prices file mainJournalId"),
     });
 }
 
@@ -5611,6 +5604,7 @@ function decodePriceResult(raw: RawPriceResult, context: string): PriceResult {
         symbol: str(raw.symbol, `${context} symbol`),
         yahooTicker: str(raw.yahooTicker, `${context} yahooTicker`),
         outcome: priceOutcome(raw.outcome, `${context} outcome`),
+        journalId: optStr(raw.journalId, `${context} journalId`),
         date: optStr(raw.date, `${context} date`),
         price: decodeOptDec(raw.price, `${context} price`),
         name: optStr(raw.name, `${context} name`),
@@ -5618,15 +5612,16 @@ function decodePriceResult(raw: RawPriceResult, context: string): PriceResult {
     });
 }
 
-/** `POST /api/prices/update` → the target file's new state and every symbol's outcome. */
+/** `POST /api/prices/update` → every file written to, every symbol's outcome, and any `include` it added. */
 export function decodePricesUpdateResponse(raw: unknown): PricesUpdateResponse {
     const response = raw as RawPricesUpdateResponse;
-    if (typeof response !== "object" || response === null || !Array.isArray(response.results)) {
-        throw new ApiShapeError("prices update: expected a results array");
+    if (typeof response !== "object" || response === null || !Array.isArray(response.results) || !Array.isArray(response.files)) {
+        throw new ApiShapeError("prices update: expected files and results arrays");
     }
     return Object.freeze({
-        file: decodePricesFile(response.file, "prices update file"),
+        files: frozen(response.files.map((file, i) => decodePricesFile(file, `prices update files[${i}]`))),
         results: frozen(response.results.map((result, i) => decodePriceResult(result, `prices update results[${i}]`))),
+        includedAs: optStr(response.includedAs, "prices update includedAs"),
     });
 }
 
@@ -5643,7 +5638,7 @@ export function decodeIntradayResponse(raw: unknown): IntradayResponse {
             symbol: str(quote?.symbol, `intraday quotes[${i}] symbol`),
             price: toNumber(decodeDec(quote?.price as RawDec | undefined, `intraday quotes[${i}] price`)),
             time: num(quote?.time, `intraday quotes[${i}] time`),
-            // Yahoo does not always name one; the engine then trusts the quote (D11).
+            // Yahoo does not always name one; the engine then trusts the quote.
             currency: quote?.currency === null ? null : str(quote?.currency, `intraday quotes[${i}] currency`),
         })
     );

@@ -1,10 +1,10 @@
-// The "These books" form's state and Save (SETTINGS-PLAN §3, §4, D1, D5).
+// The "These books" form's state and Save.
 //
 // Save is the explicit action, and asks first when it must:
 // 1. Problems the page can see itself keep Save off. The server's check
 //    (`POST /api/settings/check`, live while editing and again on Save) marks
 //    the rest by setting.
-// 2. A change refused outright (D5: deposit payments in cash books while a
+// 2. A change refused outright (deposit payments in cash books while a
 //    deposit waits for its final invoice) opens the refusal, listing them.
 // 3. A change that affects new bookings opens a confirmation with each
 //    effect's sentence; Save goes on with them confirmed.

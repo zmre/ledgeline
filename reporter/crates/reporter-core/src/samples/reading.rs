@@ -1,4 +1,4 @@
-//! The reading sample: one entry per finished book, per plan 59's model:
+//! The reading sample: one entry per finished book:
 //! `(reading:books) 1 book` plus its length in pages or minutes, tagged with
 //! `author:` and `format:`. Fourteen months back from today; the latest
 //! print book and the latest audiobook are entry templates.
@@ -50,10 +50,7 @@ pub(crate) fn reading_journal(today: &str) -> String {
     let end = Day::of(today);
     let start = end.minus(DAYS - 1);
     let year_start = format!("{}-01-01", &today[..4]);
-    let mut out = header(
-        "Reading: one entry per finished book (plan 59's model).",
-        today,
-    );
+    let mut out = header("Reading: one entry per finished book.", today);
     let _ = write!(
         out,
         "\ncommodity 1. book\ncommodity 1. page\ncommodity 1. min\n\n\

@@ -1,4 +1,4 @@
-<!-- "Who sees your bank data" (plan 43 §2): an expandable table, in the wizard
+<!-- "Who sees your bank data": an expandable table, in the wizard
      and behind each connection card's ⓘ. A native <details>, so it opens from
      the keyboard and needs no state. -->
 <script lang="ts">

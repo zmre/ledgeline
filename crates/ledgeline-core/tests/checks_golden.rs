@@ -1,5 +1,5 @@
 //! The engine's problem list reproduces what the SPA's checks pipeline
-//! produced before the five local rules moved here (plan 26 B4).
+//! produced before the five local rules moved here.
 //!
 //! `fixtures/journal-view/checks.json` was CAPTURED from
 //! `web/src/lib/checks/engine.ts` `runChecks(ALL_RULES)` — the engine
@@ -130,7 +130,7 @@ fn today_moves_only_the_calendar_rules() {
     );
 }
 
-/// Plan 57 R5: a posting dated after its account's `closed:` date (own or a
+/// A posting dated after its account's `closed:` date (own or a
 /// parent's) is one warning per transaction; on or before the date is fine,
 /// and a forecast transaction is nobody's to fix.
 #[test]

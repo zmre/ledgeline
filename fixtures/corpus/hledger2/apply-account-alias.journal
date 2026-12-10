@@ -1,5 +1,5 @@
-; plan 55: hledger 2 applies `alias` BEFORE the `apply account` parent (hledger 1
-; applied it after). Ledgeline applies no aliases at all (WP4).
+; hledger 2 applies `alias` BEFORE the `apply account` parent (hledger 1
+; applied it after). Ledgeline applies no aliases at all.
 alias food = groceries
 apply account home
 

@@ -1,9 +1,8 @@
 //! Accrual recognition: deferred revenue and prepaid expenses recognized over
-//! a term, and invoices and bills matched to their payments
-//! (`plans/45-accrual-recognition.md`).
+//! a term, and invoices and bills matched to their payments.
 //!
 //! A cash-basis or household ledger never sees any of this: [`accrual_gate`]
-//! decides whether the helpers apply at all (D7).
+//! decides whether the helpers apply at all.
 //!
 //! # How a schedule is kept
 //!
@@ -12,8 +11,8 @@
 //!   ([`SERVICE_START_TAG`], [`TERM_MONTHS_TAG`] or [`SERVICE_END_TAG`],
 //!   [`PRORATION_TAG`]).
 //! - The **rules** are plain hledger `~` rules in a recognition file the main
-//!   journal does **not** include ([`book`]; D1), so they are never budget
-//!   goals and never reach a projection (D2).
+//!   journal does **not** include ([`book`]), so they are never budget
+//!   goals and never reach a projection.
 //! - Each period is **materialized** as a real transaction in the main
 //!   journal ([`due`]), tagged with the schedule id and the period it fills
 //!   ([`RECOGNIZED_TAG`]). Nothing is ever posted for a date after `today`.
@@ -92,7 +91,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 // ---------------------------------------------------------------------------
-// Tag vocabulary (D-vocab)
+// Tag vocabulary
 // ---------------------------------------------------------------------------
 
 /// The schedule link: on a source posting, on every rule header, and on every
@@ -110,13 +109,13 @@ pub const TERM_MONTHS_TAG: &str = "term-months";
 /// [`TERM_MONTHS_TAG`] for a term that isn't whole months (or ends early).
 pub const SERVICE_END_TAG: &str = "service-end";
 /// `calendar` on a source posting: calendar-month periods with day-prorated
-/// stubs (D-anchor). Absent means anniversary periods.
+/// stubs. Absent means anniversary periods.
 pub const PRORATION_TAG: &str = "proration";
 /// The [`PRORATION_TAG`] value for calendar months.
 pub const CALENDAR_VALUE: &str = "calendar";
-/// `new`, `renewal`, `expansion` or `reactivation`, on a source posting (Q5).
+/// `new`, `renewal`, `expansion` or `reactivation`, on a source posting.
 pub const CONTRACT_TAG: &str = "contract";
-/// The customer a revenue line belongs to (plan 37's attribution).
+/// The customer a revenue line belongs to (the startup metrics' attribution).
 pub const CUSTOMER_TAG: &str = "customer";
 /// The vendor an expense line belongs to.
 pub const VENDOR_TAG: &str = "vendor";
@@ -144,11 +143,11 @@ pub const RECOGNIZED_TAG: &str = "recognized";
 pub const RESTATED_TAG: &str = "restated";
 /// On a restatement's catch-up adjustment: the `closed-through` date in force
 /// when it was written. Every occurrence of the schedule on or before it is
-/// accounted for by the adjustment, so none of them is ever due again (D4's
+/// accounted for by the adjustment, so none of them is ever due again (the
 /// "restated cut").
 pub const RESTATED_THROUGH_TAG: &str = "restated-through";
 
-/// The `contract:` vocabulary (Q5).
+/// The `contract:` vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Contract {
     /// A first contract.
@@ -200,7 +199,7 @@ pub fn tag_value<'t>(tags: &'t [(String, String)], name: &str) -> Option<&'t str
 }
 
 // ---------------------------------------------------------------------------
-// Accrual roles (D-gate)
+// Accrual roles
 // ---------------------------------------------------------------------------
 
 /// What an account does in accrual books.
@@ -240,7 +239,7 @@ impl AccrualRole {
         matches!(self, Self::DeferredRevenue | Self::Prepaid)
     }
 
-    /// Whether invoices or bills settle through this account (D-settle).
+    /// Whether invoices or bills settle through this account.
     #[must_use]
     pub fn is_settlement(self) -> bool {
         matches!(self, Self::Receivable | Self::Payable)
@@ -266,7 +265,7 @@ pub enum RoleSource {
     Inferred,
 }
 
-/// The name inference of D-gate step 2, for an account with no `kpi:` on it,
+/// The gate's name inference, for an account with no `kpi:` on it,
 /// its ancestors or its descendants.
 fn inferred_accrual_role(root: AccountType, account: &str) -> Option<AccrualRole> {
     match root {
@@ -291,14 +290,14 @@ fn inferred_accrual_role(root: AccountType, account: &str) -> Option<AccrualRole
     }
 }
 
-/// The accrual role resolver (D-gate): the nearest declared `kpi:` on the
+/// The accrual role resolver: the nearest declared `kpi:` on the
 /// account or an ancestor (a declared role that isn't an accrual one answers
 /// `None`, never a name guess); else, with no `kpi:` in the subtree, the name
-/// inference — receivable and payable as plan 37 infers them, plus `prepaid`
+/// inference — receivable and payable as Insights infers them, plus `prepaid`
 /// on an asset and `unearned` (or `deferred` with `revenue`/`income` in the
 /// same segment) on a liability.
 ///
-/// Insights keeps plan 37's narrower inference ([`crate::reports::kpi_resolver`]).
+/// Insights keeps its narrower inference ([`crate::reports::kpi_resolver`]).
 pub fn accrual_resolver<'a>(
     declared: &'a BTreeMap<String, KpiRole>,
     types: &'a AccountTypes,
@@ -366,7 +365,7 @@ impl AccrualRoles {
             .map(|(name, (role, source))| (name.as_str(), *role, *source))
     }
 
-    /// The receivable and payable accounts: where invoices settle (D-settle).
+    /// The receivable and payable accounts: where invoices settle.
     #[must_use]
     pub fn settlement_accounts(&self) -> BTreeSet<String> {
         self.iter()
@@ -553,7 +552,7 @@ pub enum GateReason {
     NoAccrualAccounts,
 }
 
-/// The gate's verdict (D-gate).
+/// The gate's verdict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccrualGate {
     /// Whether the helpers apply to this ledger.
@@ -562,7 +561,7 @@ pub struct AccrualGate {
     pub reason: GateReason,
 }
 
-/// D-gate: the ledger is accrual when any account resolves to an
+/// The ledger is accrual when any account resolves to an
 /// [`AccrualRole`] (a declared one is preferred as the reason), unless
 /// `basis` overrides it either way.
 #[must_use]
@@ -593,7 +592,7 @@ pub fn accrual_gate(roles: &AccrualRoles, basis: Option<Basis>) -> AccrualGate {
     }
 }
 
-/// Whether the accrual helpers apply to `journal` under `basis` (D-gate).
+/// Whether the accrual helpers apply to `journal` under `basis`.
 #[must_use]
 pub fn is_accrual_ledger(journal: &Journal, basis: Option<Basis>) -> bool {
     accrual_gate(&AccrualRoles::of(journal), basis).enabled
@@ -622,14 +621,14 @@ pub fn is_adjustment(txn: &Transaction) -> bool {
 }
 
 /// Anything Ledgeline wrote for a schedule: a posted entry or an adjustment.
-/// Review queues and subscription detection skip these (Q6; "Other readers").
+/// Review queues and subscription detection skip these ("Other readers").
 #[must_use]
 pub fn is_recognition_entry(txn: &Transaction) -> bool {
     is_posted_entry(txn) || is_adjustment(txn)
 }
 
 /// A `~` rule whose header carries [`RECOGNITION_TAG`]: a schedule, never a
-/// budget goal (D-guards).
+/// budget goal.
 #[must_use]
 pub fn is_recognition_rule(rule: &PeriodicTransaction) -> bool {
     tag_value(&rule.tags, RECOGNITION_TAG).is_some()
@@ -637,7 +636,7 @@ pub fn is_recognition_rule(rule: &PeriodicTransaction) -> bool {
 
 /// `rules` without the recognition rules — borrowed, with no copy, in the
 /// usual case of there being none. The defensive filter every budget-goal
-/// reader applies (D-guards).
+/// reader applies.
 #[must_use]
 pub fn without_recognition_rules(rules: &[PeriodicTransaction]) -> Cow<'_, [PeriodicTransaction]> {
     if rules.iter().any(is_recognition_rule) {
@@ -737,7 +736,7 @@ mod tests {
         );
     }
 
-    /// Plan 57 R5, suggestion S4: `kpi: receivable` written on the PARENT
+    /// `kpi: receivable` written on the PARENT
     /// (`assets:receivable`) covers a customer subaccount whose own name says
     /// nothing, in the accrual roles (and so in receivables and aging) and in
     /// Insights' resolver alike.

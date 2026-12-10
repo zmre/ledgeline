@@ -1,4 +1,4 @@
-// The Settings page, mounted (SETTINGS-PLAN §4, §6): Save and Discard only
+// The Settings page, mounted: Save and Discard only
 // while something is unsaved, once each; ⌘/Ctrl+S; the confirmation listing
 // each effect; the conflict notice after an outside edit; the read-only
 // states; the accrual fold; the disabled "coming later" choices; the tabs and

@@ -46,7 +46,7 @@ export interface Viewport {
     height: number;
     /**
      * How much of the viewport's top is covered (px): the iOS app's native
-     * bar, which the page runs under (plan 42). A popup never opens into it.
+     * bar, which the page runs under. A popup never opens into it.
      * Absent = 0.
      */
     top?: number;

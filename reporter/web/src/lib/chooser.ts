@@ -1,4 +1,4 @@
-// The report chooser's logic (plan 57 §7.1), pure: the locked `type:report`
+// The report chooser's logic, pure: the locked `type:report`
 // chip, the query MBR's search gets, and the list shown for an empty query.
 import type {SearchHit} from "./api.js";
 import type {ReportSummary} from "./types.js";

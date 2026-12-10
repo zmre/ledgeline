@@ -1,4 +1,4 @@
-// Bank sync store (plan 43): the engine's sync status, polled, and every
+// Bank sync store: the engine's sync status, polled, and every
 // action the screens take — Sync now, connect, link, the drawer's edits.
 //
 // # Polling (contract WP-W)
@@ -56,7 +56,7 @@ export interface SyncFailure {
 
 export type SyncOutcome<T> = {ok: true; value: T} | {ok: false; failure: SyncFailure};
 
-/** The header dot's state (plan 43 §4.1). */
+/** The header dot's state. */
 export type DotState = "hidden" | "idle" | "syncing" | "attention" | "broken";
 
 /** Something a screen asked the Accounts tab to do once it is showing (the Problems drawer, the header dot). */
@@ -165,7 +165,7 @@ export const syncStore = {
     get status(): WireSyncStatus | null {
         return status;
     },
-    /** The engine has no sync routes (it predates plan 43). */
+    /** The engine has no sync routes (it predates bank sync). */
     get unsupported(): boolean {
         return unsupported;
     },
@@ -243,7 +243,7 @@ export const syncStore = {
     /** Re-read the status now (after a write elsewhere, or a Retry). */
     refresh,
 
-    /** Sync now: everything, one connection, or one account. Writes on click (plan 43 decision #1). */
+    /** Sync now: everything, one connection, or one account. Writes on click. */
     async syncNow(target: {connectionId?: string; accountKey?: string} = {}): Promise<SyncOutcome<WireSyncRun>> {
         if (syncing) return {ok: false, failure: {message: "A sync is already running.", problem: null}};
         syncing = true;

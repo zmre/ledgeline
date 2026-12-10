@@ -1,4 +1,4 @@
-// The statement of cash flows' display model (plans/27): what folds, what
+// The statement of cash flows' display model: what folds, what
 // starts open, and that the chart draws exactly the statement's section totals.
 
 import {describe, expect, it} from "vitest";
@@ -169,7 +169,7 @@ describe("UNIT cfDisplayModel — a rolled-up line that is one account", () => {
     });
 });
 
-describe("UNIT cfDisplayModel — outline rows (plan 50)", () => {
+describe("UNIT cfDisplayModel — outline rows", () => {
     // Depth 2 over `assets:receivable`: the engine's outline under the line is
     // a "Clients" heading over two clients, plus the receivable's own postings.
     const receivable: CfLine = {

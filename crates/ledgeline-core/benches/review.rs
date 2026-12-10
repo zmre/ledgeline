@@ -1,5 +1,5 @@
-//! Criterion coverage of the transaction-review engine (plan 32 D14) on the
-//! plan-26 corpus, against its budget:
+//! Criterion coverage of the transaction-review engine on the
+//! corpus, against its budget:
 //!
 //! | Bench | Budget at 200k |
 //! |---|---|

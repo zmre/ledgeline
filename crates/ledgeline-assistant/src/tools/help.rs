@@ -1,4 +1,4 @@
-//! The help tier's tools (plan 49 §5.1): search and read the manuals, and
+//! The help tier's tools: search and read the manuals, and
 //! `hledger CMD --help`. Nothing here reads the books.
 
 use std::sync::Arc;

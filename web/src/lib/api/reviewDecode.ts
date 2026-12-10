@@ -1,5 +1,5 @@
-// Wire → domain decoders for the transaction-review routes (plan 32;
-// `crates/ledgeline-server/src/review_api.rs`).
+// Wire → domain decoders for the transaction-review routes
+// (`crates/ledgeline-server/src/review_api.rs`).
 //
 // Same discipline as journalViewDecode.ts, whose row decoder every review
 // transaction goes through: every field is checked, a missing or mistyped one
@@ -64,7 +64,7 @@ export function decodeReviewTxn(raw: unknown, context = "review txn"): ReviewTxn
     return Object.freeze({...decodeRow(value, context), fingerprint: nullableStr(value.fingerprint, `${context}.fingerprint`)});
 }
 
-/** `{amount: {commodity, quantity: {mantissa, places}}, account}` (D36). */
+/** `{amount: {commodity, quantity: {mantissa, places}}, account}`. */
 function decodeRecurringFill(raw: unknown, context: string): RecurringFill {
     const value = obj(raw, context);
     const amount = obj(value.amount, `${context}.amount`);
@@ -89,12 +89,12 @@ function decodeSuggestion(raw: unknown, context: string): Suggestion {
         strong: bool(value.strong, `${context}.strong`),
         count: count(value.count, `${context}.count`),
     };
-    // Additive (D36): only the description route sends it.
+    // Additive: only the description route sends it.
     if (value.recurring !== undefined) suggestion.recurring = decodeRecurringFill(value.recurring, `${context}.recurring`);
     return Object.freeze(suggestion);
 }
 
-/** `GET /api/review/suggest` → a description's suggestions (D36), in the queue item's shape. */
+/** `GET /api/review/suggest` → a description's suggestions, in the queue item's shape. */
 export function decodeDescriptionSuggestions(raw: unknown): DescriptionSuggestions {
     const body = obj(raw, "suggest");
     const suggestions = arr(body.suggestions, "suggest suggestions").map((s, i) => decodeSuggestion(s, `suggest suggestions[${i}]`));
@@ -116,7 +116,7 @@ export function decodeQueueItem(raw: unknown, context: string): QueueItem {
     });
 }
 
-/** `GET /api/review/item/{index}` → one transaction as a queue item (D31). */
+/** `GET /api/review/item/{index}` → one transaction as a queue item. */
 export function decodeReviewItem(raw: unknown): ReviewItem {
     const body = obj(raw, "review item");
     return Object.freeze({generation: str(body.generation, "review item generation"), item: decodeQueueItem(body.item, "review item")});
@@ -146,7 +146,7 @@ export function decodeSimilarSet(raw: unknown): SimilarSet {
 
 /**
  * `GET /api/review/similar-key` → the same body for a similarity key rather
- * than a journal transaction (a staged import card, plan 32 D24). Its `index`
+ * than a journal transaction (a staged import card). Its `index`
  * is 0: there is no journal transaction it is similar TO.
  */
 export function decodeKeySimilarSet(raw: unknown): SimilarSet {
@@ -234,7 +234,7 @@ function decodeRulesCandidate(raw: unknown, context: string): RulesCandidate {
 }
 
 /**
- * `GET /api/review/rules-for/{index}` (D27) → the rules files that could have
+ * `GET /api/review/rules-for/{index}` → the rules files that could have
  * produced the transaction, best first. At most one may be `recommended`, and
  * `needsChoice` must agree with there being none: a body that says otherwise
  * is refused rather than preselecting the wrong file.

@@ -3,7 +3,7 @@
 //! /api/accounts` (several files, all or nothing), `POST
 //! /api/accounts/rename` and `POST /api/accounts/file`, and the work behind
 //! each. Ledgeline's server and Ledgeline Reporter's both answer these
-//! routes (plan 57 R5: one shared editor, `packages/ui/src/accounts`), each
+//! routes (one shared editor, `packages/ui/src/accounts`), each
 //! with its own state, locks and error type around the same functions.
 //!
 //! An `account` declaration is the chart-of-accounts entry this module
@@ -192,7 +192,7 @@ pub struct WireAccounts {
     /// declaration goes.
     pub files: Vec<WireAccountFile>,
     /// Every account the journal knows — posted to, declared, or an implied
-    /// parent — with what the editor shows before it is opened (plan 57 R5).
+    /// parent — with what the editor shows before it is opened.
     pub accounts: Vec<WireAccountInfo>,
 }
 

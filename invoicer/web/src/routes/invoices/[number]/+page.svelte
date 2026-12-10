@@ -1,23 +1,22 @@
-<!-- One invoice (invoicer PLAN 3b, 3c): the Send panel (its PDF, the Send flow)
+<!-- One invoice: the Send panel (its PDF, the Send flow)
      above the page its template renders, and the Books panel under it. The saved invoice is MBR's own page in a frame; another
      template (a starter not copied in yet, say) is the preview page
      (`/.ledgeline-invoicer/preview`), which writes nothing, until "Use this
      template" makes it the invoice's own. When the bill table's written
-     amounts disagree with its rows, a notice says so, with Recalculate
-     (Phase 3 feedback F9, F10).
+     amounts disagree with its rows, a notice says so, with Recalculate.
 
      Cash books: Apply payment… (`a`) in the Books panel re-splits an imported
-     deposit onto the invoice (I17; ApplyPaymentDialog), then says what it did.
+     deposit onto the invoice (ApplyPaymentDialog), then says what it did.
 
      A sent invoice whose copy of your company differs from the company note
-     now offers Update from company (CompanyNotice, PLAN D18); a draft uses the
+     now offers Update from company (CompanyNotice); a draft uses the
      company's current details anyway.
 
-     Keyboard (PLAN 5k): `e` edits it; Shift+P exports its PDF (SendPanel); `a`
+     Keyboard: `e` edits it; Shift+P exports its PDF (SendPanel); `a`
      applies a payment (cash books, a sent invoice not paid in full); `u`
      updates a sent invoice from your company when its details have changed.
 
-     `?do=share` (the invoice list card's Share…, plan 51 phase 4) shares its
+     `?do=share` (the invoice list card's Share…) shares its
      PDF from the Send panel once that is in, then leaves the URL. -->
 <script lang="ts">
     import {onMount} from "svelte";
@@ -87,7 +86,7 @@
     let sessionReady = $state(false);
     let sessionError = $state<Error | null>(null);
 
-    // Apply payment (cash books, I17): the dialog, and what the last apply did.
+    // Apply payment (cash books): the dialog, and what the last apply did.
     let applying = $state(false);
     let applied = $state<PaymentResult | null>(null);
 
@@ -143,7 +142,7 @@
             });
     }
 
-    // The Send panel (PLAN 3c), with its own wiring (SendSection), re-read on every refresh.
+    // The Send panel, with its own wiring (SendSection), re-read on every refresh.
     let sendReload = $state(0);
     /** Bumped after a write, so MBR's page in the frame shows the file again. */
     let frameKey = $state(0);
@@ -163,7 +162,7 @@
         loadTemplates();
     });
 
-    // The invoice's own writes: its template, its amounts (F9, F10), its copy of your company (D18).
+    // The invoice's own writes: its template, its amounts, its copy of your company.
     let editing = $state<"template" | "recalc" | "company" | null>(null);
     let templateError = $state<string | null>(null);
     let recalcError = $state<string | null>(null);
@@ -241,7 +240,7 @@
             .catch((e: unknown) => (sessionError = asError(e)));
     });
 
-    // The iOS app's menu (plan 51): what the keys above do, while they would;
+    // The iOS app's menu: what the keys above do, while they would;
     // the Send panel adds Export PDF and Share….
     registerNativeActions(() => [
         ...(detail !== null ? [{id: "edit", label: "Edit", icon: "pencil", run: () => void goto(resolve("/invoices/[number]/edit", {number}))}] : []),

@@ -1,4 +1,4 @@
-// A block body from its parts (plan 57 §2): the source lines, a blank line,
+// A block body from its parts: the source lines, a blank line,
 // then each display block, `Type` and its indented `key=value` options. The
 // server parses and checks what this writes (inspect, preview); this only
 // spells it.

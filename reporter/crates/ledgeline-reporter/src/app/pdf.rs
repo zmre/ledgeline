@@ -1,4 +1,4 @@
-//! `export FILE.md --pdf OUT.pdf` (plan 57 §4.3): the report printed as the
+//! `export FILE.md --pdf OUT.pdf`: the report printed as the
 //! app prints it, in the document view, through MBR's webview export. Desktop
 //! builds only. A private server on an ephemeral loopback port serves the
 //! page to a hidden webview on this process's tao loop, then everything

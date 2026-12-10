@@ -1,4 +1,4 @@
-// A sortable list's sort keys (PLAN 5k, Y6): `s` sorts by the next column
+// A sortable list's sort keys: `s` sorts by the next column
 // (each starting its own way round, as a header click does) and `S` flips
 // the order of the one shown. The list's `onSort` is the header click's, so
 // the URL, history and server sort are unchanged; without it, no keys.

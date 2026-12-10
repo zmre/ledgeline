@@ -1,5 +1,5 @@
-; plan 55 §3.2: an account alias tag and Ledger's alias subdirective. hledger 2
-; rewrites `checking` and `ck` to the declared account (WP4).
+; An account alias tag and Ledger's alias subdirective. hledger 2
+; rewrites `checking` and `ck` to the declared account.
 account assets:bank:checking    ; alias: checking
   alias ck
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Type-check (or build) the iOS staticlibs for aarch64-apple-ios and
 # aarch64-apple-ios-sim: Ledgeline's (`ledgeline-ffi --features mobile`) and
-# the invoicer's (`invoicer-ffi`, plan 51).
+# the invoicer's (`invoicer-ffi`).
 #
 # Usage:
 #   scripts/ios-check.sh [check|build] [ledgeline|invoicer|all]

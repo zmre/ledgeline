@@ -1,4 +1,4 @@
-<!-- The chart above the statement of cash flows (plans/27): per period, one
+<!-- The chart above the statement of cash flows: per period, one
      stacked bar per activity (operating, investing, financing, and the effect
      of exchange rates when there is one), cash in above zero and out below,
      with the net change in cash as the line.

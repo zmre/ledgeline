@@ -150,7 +150,7 @@ jobs:
             echo "No CACHIX_AUTH_TOKEN (fork or unset) — skipping cache push."
             exit 0
           fi
-          # `hledger2`: the hledger `.#tests` runs (plan 55 WP7), a Haskell
+          # `hledger2`: the hledger `.#tests` runs, a Haskell
           # compile on a cache miss; pushed with the deps layer for the same reason.
           for attr in cargoArtifactsCi hledger2; do
             deps=$(nix eval --raw ".#$attr.outPath")
@@ -237,7 +237,7 @@ jobs:
             echo "No CACHIX_AUTH_TOKEN (fork or unset) — skipping cache push."
             exit 0
           fi
-          # `hledger2` (plan 55 WP7) rides with the deps layers: our hledger 2
+          # `hledger2` rides with the deps layers: our hledger 2
           # build, a Haskell compile that `tests` and the apps all need, so a
           # PR that misses the cache pays for it once rather than per job.
           for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer cargoArtifactsReporter hledger2; do
@@ -271,7 +271,7 @@ jobs:
           # because linuxDist WRAPS that binary (makeBinaryWrapper references it
           # by store path, so it IS in the closure — but naming it explicitly
           # keeps the pin below honest and costs nothing). `hledger2` is our
-          # hledger 2 build (plan 55 WP7): in ledgelineWithSpa's closure via the
+          # hledger 2 build: in ledgelineWithSpa's closure via the
           # baked path, but also the dev shell's and the nix tests' hledger.
           attrs=(.#linuxDist .#ledgelineWithSpa .#hledger2)
           nix build --json "${attrs[@]}" | jq -r '.[].outputs | to_entries[].value' | cachix push zmre
@@ -429,7 +429,7 @@ jobs:
       #     `nix build github:zmre/ledgeline` / `nix profile install` on a Mac
       #     recompiles all of it even with our cache configured.
       #   * `.#invoicerMacApp` — Ledgeline Invoicer.app, what the release's
-      #     invoicer leg signs (invoicer PLAN 6a): the invoicer SPA, the
+      #     invoicer leg signs: the invoicer SPA, the
       #     `invoicerWithSpa` binary on `.#cargoArtifactsInvoicer` (chained on
       #     the release layer, so only the invoicer's extra crates compile),
       #     the icns and the de-nixing checks. Without it the first build of
@@ -478,7 +478,7 @@ jobs:
           # Every layer, like `build`. Pushing only the release one left the
           # darwin ci layer (what tests/clippy reuse) off Cachix, so every
           # macOS run rebuilt it.
-          # `hledger2` (plan 55 WP7) rides with the deps layers: our hledger 2
+          # `hledger2` rides with the deps layers: our hledger 2
           # build, a Haskell compile that `tests` and the apps all need, so a
           # PR that misses the cache pays for it once rather than per job.
           for attr in cargoArtifacts cargoArtifactsCi cargoArtifactsInvoicer cargoArtifactsReporter hledger2; do
@@ -508,7 +508,7 @@ jobs:
           # bundle rather than symlinking them, so neither store path is in
           # macDist's closure and neither would ride along. `ledgelineWithSpa`
           # is additionally what `nix run` resolves to on darwin;
-          # `bundledHledger` is our de-nixed hledger 2 build (plan 55 WP7);
+          # `bundledHledger` is our de-nixed hledger 2 build;
           # `hledger2` is the same build before de-nixing, which the nix tests,
           # the baked path and the dev shell use. Both cost a Haskell compile
           # (minutes on a runner) wherever they can't be substituted.
@@ -660,7 +660,7 @@ jobs:
         run: bun run check
 
       # prettier --check + eslint. Gated here, not only by pre-push: quality
-      # is a release criterion (invoicer/PLAN.md I20).
+      # is a release criterion.
       - name: Lint (prettier + eslint)
         run: bun run lint
 
@@ -700,7 +700,7 @@ jobs:
         run: bun run lint
 
       # MERGE SEAM (packaging): Ledgeline Reporter's SPA and report-page
-      # widget (reporter/web; plan 57 phase 9), in the same bun workspace and
+      # widget (reporter/web), in the same bun workspace and
       # gated the same way. Its Playwright suite (reporter/web/e2e, `just
       # reporter-e2e`) is not in CI yet: it needs a `--features test-fakes`
       # build for the assistant spec, which no flake output provides.
@@ -821,7 +821,7 @@ jobs:
           # sees fixtures/sample.journal on loopback inside the runner.
           LEDGELINE_TOKEN: ledgeline-ci-contract-token
           # The contract suite PATCHes /api/ui-prefs, which otherwise saves to
-          # the global ui-prefs.toml in the config dir (plan 38 WP-5); browser
+          # the global ui-prefs.toml in the config dir; browser
           # mode reads and writes no settings file.
           LEDGELINE_UI_PREFS_IN_BROWSER: "1"
         run: |

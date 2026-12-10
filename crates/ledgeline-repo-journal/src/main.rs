@@ -1,6 +1,5 @@
 //! `ledgeline-repo-journal`: an hledger journal of a repository's git and GitHub
-//! activity, appending only what's new on each run. The design and every
-//! rule it follows are in `plans/56-repo-journal.md`.
+//! activity, appending only what's new on each run.
 
 mod error;
 mod git;

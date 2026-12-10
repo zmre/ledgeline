@@ -1,6 +1,6 @@
 import Foundation
 
-// The saved-books list both apps share (plans/51-invoicer-ios.md, V2/V3),
+// The saved-books list both apps share,
 // and the pure parts of moving Ledgeline's pre-App-Group list into it.
 // Foundation only: LedgelineTests compiles this file directly.
 
@@ -29,7 +29,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     /// name.
     var mainFile: String
     /// Plain `bookmarkData()` of the granted URL, per app (bundle id → data):
-    /// a bookmark one app made may not resolve in the other (V3, spike S3).
+    /// a bookmark one app made may not resolve in the other.
     /// (On iOS a plain bookmark of a security-scoped URL carries the grant.)
     /// Empty for a sample.
     var bookmarks: [String: Data] = [:]
@@ -37,8 +37,8 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     /// list's second line and as the folder picker's starting point when an
     /// app needs its own access (`savedFolder`).
     var location: String
-    /// Face ID / Touch ID / passcode before opening (plan 42). Shared by both
-    /// apps (V13). `nil` (an entry saved before the setting existed) means on.
+    /// Face ID / Touch ID / passcode before opening. Shared by both
+    /// apps. `nil` (an entry saved before the setting existed) means on.
     var requireUnlock: Bool? = nil
     /// The bundle id of the app whose sample this is; `nil` otherwise.
     var owner: String? = nil
@@ -47,12 +47,12 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     /// user with the picker: in-folder name (the include's path relative to
     /// the folder, `shared.journal`, `archive`) → per-app bookmark of the
     /// pick (bundle id → data, as `bookmarks`: one app's bookmark may not
-    /// resolve in the other, V3). Passed to the engine on open, which reads
+    /// resolve in the other). Passed to the engine on open, which reads
     /// and writes those includes where the picks are. Folder entries only.
     /// Absent in entries saved before it existed (decoded as empty).
     var located: [String: [String: Data]] = [:]
-    /// The single `bookmark` of the pre-App-Group format (Ledgeline only,
-    /// plan 42), whose app is not recorded in the entry: `adopted(by:)`
+    /// The single `bookmark` of the pre-App-Group format (Ledgeline only),
+    /// whose app is not recorded in the entry: `adopted(by:)`
     /// files it under the app that read it. Decoded, never encoded.
     var legacyBookmark: Data? = nil
 
@@ -123,7 +123,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     }
 
     /// The other apps' bookmarks, in a stable order: what `bundleID`'s app
-    /// tries when it has none of its own (V3).
+    /// tries when it has none of its own.
     func otherBookmarks(than bundleID: String) -> [(app: String, data: Data)] {
         self.bookmarks.filter { $0.key != bundleID }.sorted { $0.key < $1.key }.map { (app: $0.key, data: $0.value) }
     }
@@ -134,7 +134,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     }
 
     /// The bookmarks to try for the pick at `path`, `bundleID`'s own first,
-    /// then the other apps' in a stable order (V3: they may not resolve).
+    /// then the other apps' in a stable order (they may not resolve).
     func locatedBookmarks(_ path: String, for bundleID: String) -> [(app: String, data: Data)] {
         guard let picks = self.located[path] else { return [] }
         let own = picks[bundleID].map { [(app: bundleID, data: $0)] } ?? []
@@ -196,7 +196,7 @@ struct SavedBooks: Identifiable, Codable, Hashable {
     }
 }
 
-/// Moving an app's pre-App-Group list into the shared one (plan 51 phase 2).
+/// Moving an app's pre-App-Group list into the shared one.
 enum BooksMigration {
     /// `legacy` (this app's old list) merged into `shared` (the group's).
     /// Never overwrites the group's data: an entry already there (same id)
@@ -247,7 +247,7 @@ enum BooksMigration {
     }
 }
 
-/// Links other apps open this one with (V10): `<scheme>://open?books=<id>`.
+/// Links other apps open this one with: `<scheme>://open?books=<id>`.
 enum AppLink {
     /// The books id `url` asks to open; `nil` when `url` is not such a link
     /// (another scheme, another action, no or a malformed id).

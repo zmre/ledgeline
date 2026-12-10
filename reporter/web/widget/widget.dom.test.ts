@@ -101,7 +101,7 @@ describe("blocks", () => {
     });
 });
 
-// Plan 58 D8: a report without a journal shows a quiet placeholder per
+// A report without a journal shows a quiet placeholder per
 // block, not the same red error over and over.
 describe("a block that needs a journal", () => {
     it("is a quiet placeholder, not an alert", () => {
@@ -199,7 +199,7 @@ describe("export mode", () => {
     });
 });
 
-// Plan 58 D1: a block added (or a source edit) while the page was open. The
+// A block added (or a source edit) while the page was open. The
 // server renders the report on disk; when its blocks no longer match the
 // page's fences the page is out of date and reloads, once per text.
 describe("an out-of-date page", () => {
@@ -242,7 +242,7 @@ describe("an out-of-date page", () => {
     });
 });
 
-// Plan 58 D2: the focus ring is for keyboard navigation only, the same for
+// The focus ring is for keyboard navigation only, the same for
 // every block: a block focused after a mouse-driven save shows none.
 describe("the focus ring", () => {
     afterEach(() => {

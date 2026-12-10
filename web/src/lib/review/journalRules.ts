@@ -1,4 +1,4 @@
-// "Remember as a rule" on a JOURNAL card (plan 32 D27): the rules files the
+// "Remember as a rule" on a JOURNAL card: the rules files the
 // transaction could have come from, and the rule builder's source for the one
 // picked. The engine infers the candidates (`GET /api/review/rules-for`); the
 // live check is `POST /api/review/rule-preview`; saving is the same rules-PUT
@@ -77,7 +77,7 @@ export function ruleChoice(found: RulesFor, io: JournalRuleIo): RuleChoice | nul
 }
 
 /**
- * The short reason beside "Saving to citi-2026.csv.rules" (D27): "newest of 2
+ * The short reason beside "Saving to citi-2026.csv.rules": "newest of 2
  * for citi" when `candidate` is the newest of a family of several (the
  * highest year among the candidates of its family, or a family with no years,
  * whose pick is already its newest). An older member of a family gets its

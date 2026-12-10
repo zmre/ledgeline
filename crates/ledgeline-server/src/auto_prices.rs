@@ -1,4 +1,4 @@
-//! **Automatic price updates** (plan 41): the Holdings tab's "Update prices"
+//! **Automatic price updates**: the Holdings tab's "Update prices"
 //! button, run by the engine in the background when the user turns on the
 //! `autoPrices` setting.
 //!
@@ -22,9 +22,10 @@
 //! Only a symbol with a "no" anywhere is fetched, with ONE Yahoo chart request
 //! covering all N weeks plus a week of slack. The latest close is recorded,
 //! and so is each missing week's last trading day (its Friday close, or
-//! Thursday's when Friday was a holiday). Lines are appended through the same
+//! Thursday's when Friday was a holiday). Lines are written through the same
 //! pipeline the button writes through ([`prices_api::plan_update`] /
-//! [`prices_api::apply_update`]): the journal write mutex, a pinned read, a
+//! [`prices_api::apply_update`]): each symbol to the file its prices already
+//! live in, the journal write mutex, a pinned read per file, a
 //! reparse-and-verify, and `line_exists` dedupe.
 //!
 //! # Why in the engine and not the SPA
@@ -54,10 +55,12 @@
 //!
 //! # What it never does
 //!
-//! - Create `prices.journal`, or choose a file for a journal's FIRST price
-//!   ([`prices_api::auto_target`]). Until some file holds a `P` line, the
-//!   updater does nothing and says so; the setting's help text says to click
-//!   Update prices once.
+//! - Choose a file for a journal's FIRST price, or create the `prices/`
+//!   layout ([`prices_api::Fallback::Auto`]). Until some file holds a `P`
+//!   line, or the journal already includes `prices/*.prices`, the updater
+//!   does nothing and says so; the setting's help text says to click Update
+//!   prices once. Inside a `prices/` layout the user already has, a newly
+//!   held symbol gets its own `prices/<SYM>.prices`, as the button would.
 //! - Write to a read-only journal.
 //! - Hold the journal write mutex across the network: unlike the button, it
 //!   fetches FIRST and only then takes the lock, reads, merges and writes. A
@@ -78,7 +81,7 @@
 //! a session that has not closed is dropped by `yahoo::parse_chart_closes`, so
 //! an intraday price is never recorded as a close.
 //!
-//! A coin (plan 48 C9: tagged `type: crypto`, or reported `CRYPTOCURRENCY`
+//! A coin (tagged `type: crypto`, or reported `CRYPTOCURRENCY`
 //! by its last fetch) trades every day, and Yahoo closes its candles at
 //! midnight UTC, so its target is yesterday UTC on any day of the week
 //! ([`latest_coin_close`]) and each backfilled week is priced at its Sunday.
@@ -159,7 +162,7 @@ pub(crate) struct HeldSymbol {
     /// day it was sold out of. It needs a price dated D only when D is on or
     /// before this — see the module docs.
     pub(crate) last_held: String,
-    /// A coin, which trades every day (plan 48 C9): tagged as one, or Yahoo
+    /// A coin, which trades every day: tagged as one, or Yahoo
     /// said so last time ([`tickers::is_coin`]). Its latest close is
     /// [`latest_coin_close`], not the stock-market one.
     pub(crate) coin: bool,
@@ -170,9 +173,10 @@ pub(crate) struct HeldSymbol {
 pub(crate) struct JournalFacts {
     /// Whether this server may write at all.
     pub(crate) editable: bool,
-    /// Where prices go ([`prices_api::auto_target`]); `None` when no file
-    /// holds a `P` line yet.
-    pub(crate) target: Option<String>,
+    /// Some held symbol has a file to go to ([`prices_api::auto_routes`]):
+    /// `false` until some file holds a `P` line or the journal includes
+    /// `prices/*.prices`.
+    pub(crate) has_home: bool,
     pub(crate) symbols: Vec<HeldSymbol>,
 }
 
@@ -246,8 +250,6 @@ pub(crate) enum AutoPlan {
 /// The fetches one tick makes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FetchPlan {
-    /// The file new lines go into, in date order.
-    pub(crate) target: String,
     /// The latest completed stock-market close, by [`latest_completed_close`].
     /// A coin's is its [`Want::close`].
     pub(crate) close: String,
@@ -276,9 +278,9 @@ pub(crate) fn plan_auto(
     if !facts.editable {
         return AutoPlan::ReadOnly;
     }
-    let Some(target) = facts.target.clone() else {
+    if !facts.has_home {
         return AutoPlan::NoPricesFile;
-    };
+    }
     let close = latest_completed_close(now);
     let coin_close = latest_coin_close(now);
     let weeks = backfill_weeks(&close, prefs.weeks);
@@ -310,7 +312,6 @@ pub(crate) fn plan_auto(
         .min()
         .unwrap_or_else(|| fetch_from(&close, prefs.weeks));
     AutoPlan::Fetch(FetchPlan {
-        target,
         from,
         close,
         weeks: prefs.weeks,
@@ -333,7 +334,7 @@ pub(crate) fn latest_completed_close(now: i64) -> String {
 }
 
 /// A coin's latest completed close at `now`: yesterday, UTC, on any day of the
-/// week (plan 48 C9). Yahoo's crypto feed closes each candle at midnight UTC,
+/// week. Yahoo's crypto feed closes each candle at midnight UTC,
 /// so today's is still forming until then — and, like a stock's, it is
 /// dropped by `yahoo::parse_chart_closes` until its session ends.
 pub(crate) fn latest_coin_close(now: i64) -> String {
@@ -613,7 +614,7 @@ pub(crate) async fn run_once(state: &AppState, now: i64) {
     let written = if fetched.outcomes.is_empty() {
         Ok(0)
     } else {
-        write(state, fetch.target.clone(), fetched.outcomes).await
+        write(state, fetched.outcomes).await
     };
     let (outcome, added) = match written {
         Ok(added) => {
@@ -644,9 +645,6 @@ fn journal_facts(state: &AppState, now: i64) -> Result<(String, JournalFacts), A
     let snapshot = state.snapshot();
     let journal = &snapshot.journal;
     let today = iso_from_days(now.div_euclid(SECONDS_PER_DAY));
-    let target = snapshot
-        .storage()
-        .and_then(|location| prices_api::auto_target(&location, journal));
     // Unscoped, like the button: a price is a journal-wide fact.
     let scope = HoldingsScope {
         accounts: BTreeSet::new(),
@@ -659,12 +657,17 @@ fn journal_facts(state: &AppState, now: i64) -> Result<(String, JournalFacts), A
     };
     let last_held = last_held_dates(&journal.transactions, &journal.accounts, &scope)?;
     let today = scope.as_of.clone();
+    let symbols = held_symbols(journal, &today, last_held, state.quotes());
+    let wanted: Vec<WirePriceSymbol> = symbols.iter().map(|held| held.symbol.clone()).collect();
+    let has_home = snapshot
+        .storage()
+        .is_some_and(|location| !prices_api::auto_routes(&location, journal, &wanted).is_empty());
     Ok((
         journal.source_name.clone(),
         JournalFacts {
             editable: state.editing_enabled(),
-            target,
-            symbols: held_symbols(journal, &today, last_held, state.quotes()),
+            has_home,
+            symbols,
         },
     ))
 }
@@ -850,17 +853,17 @@ async fn fetch_all(state: &AppState, plan: &FetchPlan, now: i64) -> Fetched {
     fetched
 }
 
-/// Append `outcomes` to `target` through the button's own pipeline, under the
-/// journal write mutex, and count the lines written.
-async fn write(
-    state: &AppState,
-    target: String,
-    outcomes: Vec<FetchOutcome>,
-) -> Result<usize, AppError> {
+/// Write `outcomes` through the button's own pipeline, each symbol to its own
+/// file, under the journal write mutex, and count the lines written.
+async fn write(state: &AppState, outcomes: Vec<FetchOutcome>) -> Result<usize, AppError> {
     let _write = state.import_writes().lock().await;
     let writer = state.clone();
     let Json(added) = compute(move || {
-        let plan = prices_api::plan_update(&writer, &target)?;
+        let symbols = outcomes
+            .iter()
+            .map(|outcome| outcome.symbol.clone())
+            .collect();
+        let plan = prices_api::plan_update_with(&writer, prices_api::Fallback::Auto, symbols)?;
         let response = prices_api::apply_update(&writer, plan, outcomes)?;
         Ok(response
             .results
@@ -946,7 +949,7 @@ mod tests {
     fn facts(symbols: Vec<HeldSymbol>) -> JournalFacts {
         JournalFacts {
             editable: true,
-            target: Some("prices.journal".to_string()),
+            has_home: true,
             symbols,
         }
     }
@@ -1007,7 +1010,7 @@ mod tests {
         );
     }
 
-    /// A coin's latest close is yesterday UTC, weekend or not (plan 48 C9).
+    /// A coin's latest close is yesterday UTC, weekend or not.
     #[test]
     fn a_coins_latest_close_is_yesterday_every_day() {
         assert_eq!(latest_coin_close(at("2026-11-14", 12, 0)), "2026-11-13");
@@ -1154,7 +1157,7 @@ mod tests {
             AutoPlan::ReadOnly
         );
         let no_file = JournalFacts {
-            target: None,
+            has_home: false,
             ..facts(symbols)
         };
         assert_eq!(

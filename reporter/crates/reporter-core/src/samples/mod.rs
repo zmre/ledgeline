@@ -1,4 +1,4 @@
-//! The sample folders and the gallery (plan 57 §12).
+//! The sample folders and the gallery.
 //!
 //! **What they are.** `reporter/crates/reporter-core/samples/` holds one folder per kind of
 //! books: journals and `type: report` reports. "Open sample…" writes a
@@ -72,7 +72,7 @@ pub struct Sample {
     pub id: &'static str,
     /// The sample folder it comes from.
     pub folder: &'static str,
-    /// Its group (plan 57 §12).
+    /// Its group.
     pub group: &'static str,
     /// Its title.
     pub title: &'static str,
@@ -193,7 +193,7 @@ macro_rules! sample {
     };
 }
 
-/// The gallery: every sample report, in plan 57 §12's group order.
+/// The gallery: every sample report, in group order.
 pub static GALLERY: &[Sample] = &[
     sample!(
         "money",

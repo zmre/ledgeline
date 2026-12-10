@@ -1,5 +1,5 @@
 //! The journal **write path** — safe, format-preserving edits of the plain-text
-//! hledger journal (Phase 5.1).
+//! hledger journal.
 //!
 //! [`JournalEditor`] holds one text buffer ([`ropey::Rope`] + load-time
 //! fingerprint) **per source file** — the main journal plus every `include`d
@@ -283,7 +283,7 @@ impl Mismatch {
 
 /// Test-only instrumentation: incremented once per whole-journal reparse
 /// [`JournalEditor::add_transactions`] (the bulk path) performs, via
-/// [`JournalEditor::validate_bulk_with`]. WP-17's root cause was exactly this
+/// [`JournalEditor::validate_bulk_with`]. The QuickBooks import's slowness was exactly this
 /// count scaling with the batch size (one reparse PER transaction, O(N) of
 /// them for a batch of N); the fix's whole point is that this count is 1
 /// regardless of N. A wall-clock timing test can be fooled by a fast machine
@@ -344,7 +344,7 @@ pub enum EditOp {
     /// which lines are rewritten, added and removed.
     SetTxnComment(String),
     /// Add `name:value` as one more transaction tag, beside any values the
-    /// tag already has (plan 43: "It's a duplicate" records a bank's second
+    /// tag already has (bank sync's "It's a duplicate" records a bank's second
     /// `id:` on the transaction it duplicates). Appended to the header's
     /// same-line comment, or starting one written `"  ; "`. A no-op when that
     /// exact value is already there.
@@ -354,7 +354,7 @@ pub enum EditOp {
         /// The value to add.
         value: String,
     },
-    /// The primary date, ISO `YYYY-MM-DD` (plan 32 D34). Only the date token
+    /// The primary date, ISO `YYYY-MM-DD`. Only the date token
     /// changes, written in the separator the header already uses (`/`, `.`
     /// or `-`); the secondary date, the rest of the header and every posting
     /// are kept.
@@ -399,7 +399,7 @@ pub enum EditOp {
         value: Option<String>,
     },
     /// Add `name:value` to the `posting`-th WRITTEN posting's same-line
-    /// comment, beside any other values of the same tag (plan 35 D12's
+    /// comment, beside any other values of the same tag (the
     /// repeated `nomatch:` tags). A no-op when that exact value is already
     /// there.
     AddPostingTagValue {
@@ -424,10 +424,10 @@ pub enum EditOp {
     /// A full re-render from this transaction. Must be the entry's FIRST op:
     /// anything before it would be overwritten. Each posting is written as
     /// given: one with no amount is written blank (elided), one with an
-    /// amount carries it, whatever the file said before (plan 32 D35).
+    /// amount carries it, whatever the file said before.
     Replace(Box<Transaction>),
     /// A [`Self::Replace`] from a client that states every lot (the SPA's lot
-    /// editor, plan 55 WP6): each lot is settled for writing
+    /// editor): each lot is settled for writing
     /// ([`crate::lot_writer::settle_lots`]: kept as parsed when unchanged,
     /// else written in the least syntax), and none is put back from the old
     /// text, so a lot the client removed stays removed.
@@ -437,7 +437,7 @@ pub enum EditOp {
     /// least one), rendered as [`format_transaction`] renders postings and
     /// placed where the first of them was. Every other line of the
     /// transaction stays byte for byte, so re-splitting a deposit's income
-    /// side never touches its bank leg (invoicer I17). Postings after the
+    /// side never touches its bank leg. Postings after the
     /// replaced ones shift, so it may not follow a posting op in its entry,
     /// and at most one may appear in an entry.
     ReplacePostings {
@@ -652,7 +652,7 @@ fn refused(line: usize, reason: &str) -> EditError {
 ///
 /// `Clone` is cheap — the ropes and the parsed journal are shared until one
 /// side edits — so a caller can run a multi-step operation on a copy and keep
-/// the original untouched unless the copy's save lands (plan 45's `ops` on a
+/// the original untouched unless the copy's save lands (accrual `ops` on a
 /// server's bound editor).
 #[derive(Clone)]
 pub struct JournalEditor {
@@ -905,7 +905,7 @@ impl JournalEditor {
     /// Every file the journal is built from, with the content fingerprint of
     /// the bytes this editor last read or wrote (`None` for a source it never
     /// read): what a caller hashes into a "has anything changed since I
-    /// looked" token (plan 45's generation).
+    /// looked" token (accrual recognition's generation).
     pub fn source_fingerprints(&self) -> impl Iterator<Item = (&VaultPath, Option<&Fingerprint>)> {
         self.sources
             .iter()
@@ -966,7 +966,7 @@ impl JournalEditor {
     /// [`dirty_files`](Self::dirty_files) as their places in
     /// [`vault`](Self::vault) — what a caller that must put a file back after
     /// a later step fails (an import that edits the journal and appends to it
-    /// as ONE commit, plan 32 D24) reads the pre-edit bytes of, before
+    /// as ONE commit) reads the pre-edit bytes of, before
     /// [`save`](Self::save).
     #[must_use]
     pub fn dirty_sources(&self) -> Vec<VaultPath> {
@@ -1076,8 +1076,8 @@ impl JournalEditor {
 
     /// The current in-memory text of the source file at `path`, edits
     /// included, or `None` when the editor holds no buffer for it (a file
-    /// that contributes only directives is read, never buffered). For plan
-    /// 49's proposals, which diff a staged copy against the books.
+    /// that contributes only directives is read, never buffered). For the
+    /// assistant's proposals, which diff a staged copy against the books.
     pub fn file_text(&self, path: &VaultPath) -> Option<String> {
         self.files
             .values()
@@ -1087,7 +1087,7 @@ impl JournalEditor {
 
     /// The revision of the source file at `path` as last read or written, or
     /// `None` when the editor holds no buffer for it. After a [`save`]
-    /// (Self::save), the revision of the bytes just written: what plan 49's
+    /// (Self::save), the revision of the bytes just written: what the assistant's
     /// undo checks a file against before restoring it.
     pub fn file_revision(&self, path: &VaultPath) -> Option<&Revision> {
         self.files
@@ -1317,7 +1317,7 @@ impl JournalEditor {
     /// gets: the result must re-parse, every transaction must stay byte for
     /// byte as it was, and no new imbalance may appear. `text` itself must
     /// parse on its own with no transactions, periodic or auto-posting rules,
-    /// and may not `include` anything. For plan 49's proposals (declarations
+    /// and may not `include` anything. For the assistant's proposals (declarations
     /// and prices); in memory like every edit, written by [`save`](Self::save).
     ///
     /// # Errors
@@ -1369,7 +1369,7 @@ impl JournalEditor {
 
     /// Track `commodity`'s lots by `method` (`FIFO`, …), or stop tracking them
     /// (`None`): the `lots:` tag on its `commodity` directive, which is how
-    /// hledger 2 turns lot tracking on (plan 55 WP6, [`crate::lots::track`]).
+    /// hledger 2 turns lot tracking on ([`crate::lots::track`]).
     /// A tag already written is changed in place; else the first directive
     /// for the commodity gets one; else a directive is appended to the main
     /// file. In memory like every edit; every transaction stays byte for
@@ -1661,7 +1661,7 @@ impl JournalEditor {
     }
 
     /// Rewrite or delete whole lines of one source file, outside every
-    /// transaction, periodic transaction and auto-posting rule, for plan 49's
+    /// transaction, periodic transaction and auto-posting rule, for the assistant's
     /// account clean-up (a renamed or retired `account` directive, a comment
     /// that no longer says what's true).
     ///
@@ -1837,7 +1837,7 @@ impl JournalEditor {
     /// Delete the transaction with `index`.
     ///
     /// The comment block written directly above it goes too: hledger 2 reads
-    /// it as part of the transaction (plan 55 D7), and left behind it would
+    /// it as part of the transaction, and left behind it would
     /// describe whichever transaction came next. See [`carried_comment_start`]
     /// for the lines that stay: an org heading, and a file's own preamble.
     ///
@@ -1932,7 +1932,7 @@ impl JournalEditor {
     }
 
     /// [`add_transaction`](Self::add_transaction) into the source file
-    /// `file`, which the caller chose (plan 57 §6: a tracker entry goes to the
+    /// `file`, which the caller chose (a tracker entry goes to the
     /// file its `file:` tag names, or the one holding its latest posting).
     /// Date-ordered within that file: after its latest transaction dated `<=`
     /// the new one, before its earliest when the new one precedes them all,
@@ -2000,7 +2000,7 @@ impl JournalEditor {
         self.commit(&file_key, candidate, reparsed)
     }
 
-    /// Add several transactions to the journal in ONE edit (WP-17).
+    /// Add several transactions to the journal in ONE edit.
     ///
     /// [`add_transaction`](Self::add_transaction) (singular), called once per
     /// transaction, re-parses and re-verifies the WHOLE journal on every call
@@ -2114,7 +2114,7 @@ impl JournalEditor {
         // batch: looking both up per transaction scanned every transaction
         // and every char of the destination file per insert, which made
         // posting 5,000 recognition entries into a 200k journal take minutes
-        // (plan 45's `accrual/post_5k` bench).
+        // (the `accrual/post_5k` bench).
         let mut placements: Vec<Placement> = Vec::with_capacity(transactions.len());
         let order = DateOrder::of(&self.journal.transactions);
         let mut lines: HashMap<PathBuf, Lines<'_>> = HashMap::new();
@@ -2197,8 +2197,7 @@ impl JournalEditor {
     /// carries the correct trailing shape (nothing extra for
     /// insert_after/append-like, one extra terminator for insert_before) for
     /// whatever sits immediately after the group. This was verified by hand
-    /// against sequential single-inserts for both shapes (see
-    /// `plans/17-quickbooks-journal-import.md`'s dated note on this fix) and
+    /// against sequential single-inserts for both shapes and
     /// is proven by `bulk_add_matches_sequential_add_in_the_same_gap_regardless_of_input_order`
     /// and `bulk_add_handles_insert_before_and_append_style_groups_in_the_same_call`
     /// in `tests/edit.rs`.
@@ -2703,7 +2702,7 @@ impl JournalEditor {
 
     /// Replace the whole transaction with `index` **in place** with `txn`.
     ///
-    /// Every posting is written as `txn` gives it (plan 32 D35): one with no
+    /// Every posting is written as `txn` gives it: one with no
     /// amount is written blank, so the parser infers it again, and one with an
     /// amount is written with it — even on a leg the file used to leave blank,
     /// because a caller that sends an amount there is saying the user typed
@@ -2888,7 +2887,7 @@ impl JournalEditor {
     }
 
     /// Set (`Some`) or remove (`None`) the tag `name` on the transaction with
-    /// `index`, rewriting only the comment it lives in (plan 32 D2).
+    /// `index`, rewriting only the comment it lives in.
     ///
     /// - An existing tag is rewritten where it sits — on the header's same-line
     ///   comment or on an indented `;` line above the first posting — with its
@@ -2945,7 +2944,7 @@ impl JournalEditor {
     }
 
     /// Replace the FREE TEXT of the whole transaction comment with `text`,
-    /// keeping every tag on the line it is on (plan 32 D9, D33).
+    /// keeping every tag on the line it is on.
     ///
     /// The transaction comment is the header's same-line comment plus the
     /// indented `;` lines above the first posting. Its free text is, per line,
@@ -2975,7 +2974,7 @@ impl JournalEditor {
     }
 
     /// Set (`Some`) or remove (`None`) the tag `name` on the `posting`-th
-    /// WRITTEN posting of the transaction with `index` (plan 35 D1), rewriting
+    /// WRITTEN posting of the transaction with `index`, rewriting
     /// only that posting's comment — its same-line comment and the `;` lines
     /// under it.
     ///
@@ -3067,7 +3066,7 @@ impl JournalEditor {
             })
     }
 
-    /// Apply many transactions' edits as ONE edit (plan 32 D14): one reparse,
+    /// Apply many transactions' edits as ONE edit: one reparse,
     /// one validation, all or nothing.
     ///
     /// Each entry names a transaction, the [`Fingerprint`] of the source text
@@ -3591,7 +3590,7 @@ pub(crate) struct PinnedWrite {
 }
 
 /// [`write_pinned`] for a caller that planned its own texts outside an editor
-/// (the accounts editor's bulk save, plan 57 R5): every `(path, text,
+/// (the accounts editor's bulk save): every `(path, text,
 /// revision)` is checked against its revision before any is written, then each
 /// is replaced over it.
 ///
@@ -4007,7 +4006,7 @@ fn shared_date_prefix(a: &str, b: &str) -> usize {
 ///
 /// The block is the transaction's [`Transaction::preceding_comment`]: the
 /// comment lines directly above the header with no blank line between, which
-/// hledger 2 reads as part of the transaction (plan 55 D7). Two parts of it
+/// hledger 2 reads as part of the transaction. Two parts of it
 /// stay where they are, deliberately:
 ///
 /// - **An org heading** (`* Section`) and everything above it. A heading
@@ -4318,7 +4317,7 @@ fn format_transaction_keeping(txn: &Transaction, kept: &[Option<Vec<String>>]) -
 /// (`($92.00 + $15.00) / 3`) would be frozen into its result, digit groups
 /// (`1_000.00 EUR`) dropped, a Ledger lot reordered, a hand-aligned column
 /// re-aligned. Keeping the line keeps all of it. A posting that did change is
-/// rendered — writing its new value is the edit (plan 55 WP3).
+/// rendered — writing its new value is the edit.
 ///
 /// Postings pair up by position, so nothing is kept when the count changed.
 ///
@@ -4365,8 +4364,7 @@ fn render_replacement(
     Ok(format_transaction_keeping(&spelled, &kept))
 }
 
-/// How the lines of one transaction spell what the model names (plan 55, the
-/// WP3/WP4 merge seam).
+/// How the lines of one transaction spell what the model names.
 ///
 /// The model keeps the names hledger reports: an account after the account
 /// aliases in force and the `apply account` parent, an amount in its
@@ -4769,7 +4767,7 @@ fn push_continuation_lines(out: &mut String, comment: &str) {
 }
 
 // ---------------------------------------------------------------------------
-// Surgical batch edits (plan 32)
+// Surgical batch edits
 // ---------------------------------------------------------------------------
 
 /// One entry of a batch: the transaction, the fingerprint to check (none for
@@ -5415,7 +5413,7 @@ fn rewrite_postings(
 /// A transaction the editor is about to CREATE, with the amountless leg
 /// beside any lot written out ([`crate::lot_writer::with_explicit_balancing_leg`]):
 /// hledger 2 gives an amountless equity leg the lot's units where Ledgeline
-/// infers its cost, so a new entry never leaves that to inference (plan 55 D9).
+/// infers its cost, so a new entry never leaves that to inference.
 fn balancing_leg_written(txn: &Transaction) -> Result<Cow<'_, Transaction>, EditError> {
     crate::lot_writer::with_explicit_balancing_leg(txn)
         .map_err(|error| EditError::Unsupported(error.to_string()))
@@ -6297,7 +6295,7 @@ pub fn upsert_tag(comment: &str, name: &str, value: Option<&str>) -> String {
 }
 
 /// Render one amount exactly as a journal line writes it, with its lot
-/// annotation (plan 55 WP3) in the notation it was read in, then its `@`/`@@`.
+/// annotation in the notation it was read in, then its `@`/`@@`.
 ///
 /// `pub` for [`crate::periodic`] and `ledgeline-server`'s `prices_api`, both of
 /// which splice amounts into hand-assembled lines (a `~` rule, a `P` directive)
@@ -6806,7 +6804,7 @@ fn imbalance(postings: &[Posting]) -> Result<Option<Imbalance>, DecError> {
         // hledger 2 also accepts a sale written with its basis and its price
         // whose gain is written out: it balances at the basis (as the parser
         // checks it).
-        // WP5: real disposal classification replaces this.
+        // Real disposal classification replaces this.
         let sells_at_basis = group.iter().flat_map(|p| &p.amounts).any(|amount| {
             amount.cost.is_some() && amount.lot.is_some() && amount.quantity.mantissa < 0
         });
@@ -7068,7 +7066,7 @@ fn lots_equivalent(input: Option<&Lot>, parsed: Option<&Lot>) -> bool {
 /// the caller rebuilt the posting without one: the same position, the same
 /// commodity, and no lot of its own. `None` when there is nothing to restore.
 ///
-/// The edit wire carries no lot yet (WP6 adds lot editing), so a client that
+/// The edit wire carries no lot yet, so a client that
 /// re-saves a lot posting sends it back plain, with the per-unit cost hledger
 /// 2 derives from the lot (`acost`) as if it were an `@`. Written as sent,
 /// `10 AAPL {$50}` would become `10 AAPL @ $50` — a plain conversion, which
@@ -7782,7 +7780,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // Bulk add (WP-17 perf fix): exactly ONE whole-journal reparse per batch,
+    // Bulk add (perf fix): exactly ONE whole-journal reparse per batch,
     // regardless of the batch size.
     //
     // This is the strong, deterministic proof the root cause is actually
@@ -7873,7 +7871,7 @@ mod tests {
         assert_eq!(editor.text(), before);
     }
 
-    /// The batch's whole point (plan 32 D14): ONE whole-journal reparse for
+    /// The batch's whole point: ONE whole-journal reparse for
     /// the batch, however many transactions it edits — and none at all for a
     /// batch refused before anything is rewritten. Counted through the
     /// per-thread [`REPARSES`] hook, which parallel tests cannot disturb.

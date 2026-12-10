@@ -1,4 +1,4 @@
-//! Sharing one account's categorization between two rules files (plan 43 §3.2).
+//! Sharing one account's categorization between two rules files.
 //!
 //! An account that is synced *and* sometimes imported by hand needs two rules
 //! files, one per CSV shape, but its `if` blocks must not be written twice. So

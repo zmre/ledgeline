@@ -1,20 +1,20 @@
-// Posting lines for one transaction (plan 52 D3–D6, D16): what an expanded
+// Posting lines for one transaction: what an expanded
 // journal row draws under its header line. Pure, no Svelte, so vitest runs it
 // in node and the renderer (PostingLine.svelte) only lays the cells out.
 //
-// - The header carries the code, `=date2` and the transaction's tags (D2).
-// - Each line carries one posting's own status and date, its note (D3), its
-//   account and virtual kind (D4), and its amounts (D5/D6).
+// - The header carries the code, `=date2` and the transaction's tags.
+// - Each line carries one posting's own status and date, its note, its
+//   account and virtual kind, and its amounts.
 // - Signed amounts are the posting's amounts as written, one row each.
 //   Debit/Credit carries a priced amount at its cost through `rowValue`, the
 //   same rule as the xlsx export, with the as-written quantity in the note.
-// - Grouped (D16, the `L` key) is one line per distinct account in first-seen
+// - Grouped (the `L` key) is one line per distinct account in first-seen
 //   order, with the net per commodity (signed) or gross debits and credits.
 //
-// The engine counts a line as max(1, amounts) rows (D9); `legRowCount` is the
+// The engine counts a line as max(1, amounts) rows; `legRowCount` is the
 // same count over these lines so a renderer can clip to the engine's number.
 //
-// Account abbreviation (D4) is not done here: it depends on the measured
+// Account abbreviation is not done here: it depends on the measured
 // column width. `uniformAccountDepth` in lib/domain/accounts.ts picks the one
 // depth for a transaction's `lines.map((line) => line.account)`.
 
@@ -29,9 +29,9 @@ import type {JournalAmounts} from "#lib/settings/uiPrefs.js";
 export type StyleOf = (commodity: string) => AmountStyle;
 
 export interface LegOptions {
-    /** Signed amounts, or Debit and Credit (plan 52 D6). */
+    /** Signed amounts, or Debit and Credit. */
     amounts: JournalAmounts;
-    /** One line per distinct account (D16). Ignored, in effect, when no account repeats. */
+    /** One line per distinct account. Ignored, in effect, when no account repeats. */
     grouped?: boolean;
     /**
      * Styles for a cost's commodity, which carries none of its own. Defaults
@@ -40,7 +40,7 @@ export interface LegOptions {
     styleOf?: StyleOf;
 }
 
-/** The header line's facts (D2): drawn muted in the Accounts cell. */
+/** The header line's facts: drawn muted in the Accounts cell. */
 export interface LegHeader {
     /** The transaction code, `""` when it has none. Drawn before the description as `(1042)`. */
     code: string;
@@ -59,11 +59,11 @@ export interface AmountCell {
      */
     amount: Amount;
     text: string;
-    /** Only ever true for a signed amount; a posting line does not colour it (D5). */
+    /** Only ever true for a signed amount; a posting line does not colour it. */
     negative: boolean;
-    /** Not written in the file: the balancer inferred it (plan 32 D35). Drawn italic. */
+    /** Not written in the file: the balancer inferred it. Drawn italic. */
     elided: boolean;
-    /** An unbalanced `(virtual)` amount in a Debit/Credit column: outside the balance, drawn muted (D6). */
+    /** An unbalanced `(virtual)` amount in a Debit/Credit column: outside the balance, drawn muted. */
     muted: boolean;
 }
 
@@ -73,22 +73,22 @@ export type AmountRow = {kind: "signed"; cell: AmountCell} | {kind: "debitCredit
 export interface PostingLine {
     /** The postings this line stands for, as indexes into `txn.postings`: one, or a group's members. */
     postingIndexes: readonly number[];
-    /** The posting's OWN status mark, null when it has none (D1). */
+    /** The posting's OWN status mark, null when it has none. */
     status: Exclude<TxnStatus, "unmarked"> | null;
-    /** The posting's OWN date (a `date:` tag), null when it has none (D1). */
+    /** The posting's OWN date (a `date:` tag), null when it has none. */
     date: ISODate | null;
-    /** The Description cell (D3), one line; `""` when the posting has nothing to say. */
+    /** The Description cell, one line; `""` when the posting has nothing to say. */
     note: string;
     /** Everything the note abbreviates, one part per line: the cell's tooltip. */
     noteTitle: string;
     /** The full account name, without brackets. */
     account: string;
-    /** `(a)` or `[a]`: the renderer draws the brackets, muted (D4). */
+    /** `(a)` or `[a]`: the renderer draws the brackets, muted. */
     virtual: PostingType;
     /** The `=` rule that generated it, null for a written posting. Drawn italic with the `auto` badge. */
     generated: GeneratedBy | null;
     /**
-     * hledger 2's lot tracking generated it (plan 55): an inferred realised
+     * hledger 2's lot tracking generated it: an inferred realised
      * gain, or a transfer fee's split. Not in the file, never edited; drawn
      * italic, like an inferred amount, with an `inferred` badge.
      */
@@ -110,7 +110,7 @@ const NOTE_SEPARATOR = " · ";
 /**
  * Posting tags a note leaves out: what `isCardTag` leaves out, `--auto`'s
  * `generated-posting` (the `auto` badge says it), and `date` (the Date cell
- * shows it, D1).
+ * shows it).
  */
 const UNSHOWN_POSTING_TAGS: ReadonlySet<string> = new Set(["generated-posting", "date"]);
 
@@ -127,7 +127,7 @@ function assertionText(assertion: BalanceAssertion): string {
 }
 
 /**
- * A priced amount's note part (D3). Signed shows the price and what it comes
+ * A priced amount's note part. Signed shows the price and what it comes
  * to (`@ $265.40 = $-2,123.20`; a `@@` total is its own value). Debit/Credit
  * carries the value in its column, so the note keeps the as-written quantity
  * (`-8 VTI @ $265.40`), as the export's Quantity column does.
@@ -155,7 +155,7 @@ export function lotText(lot: AmountLot, styleOf: StyleOf): string {
 }
 
 /**
- * The lot part of a posting's note (plan 55 WP6): what lot tracking made of
+ * The lot part of a posting's note: what lot tracking made of
  * it. A generated leg says what it is; a posting that moved several lots
  * names each (`2 lots: {2026-01-15, $50} 10, {2026-02-01, $60} 5`); one lot
  * is its annotation.
@@ -175,7 +175,7 @@ export function lotNote(posting: Posting, styleOf: StyleOf): string {
     return annotated === undefined ? "" : lotText(annotated, styleOf);
 }
 
-/** D3's order: assertion, lot, cost conversion, the comment's free text, then the posting's tags. */
+/** The note's order: assertion, lot, cost conversion, the comment's free text, then the posting's tags. */
 function postingNote(posting: Posting, style: JournalAmounts, styleOf: StyleOf): Note {
     const free = commentFreeText(posting.comment);
     // Only tags written on the posting itself: `posting.tags` also carries the
@@ -201,7 +201,7 @@ function unsigned(commodity: string, qty: Dec, style: AmountStyle): Amount {
     return {commodity, qty: qty.m < 0n ? neg(qty) : qty, style};
 }
 
-/** Drawn as inferred: the balancer's amount (D35), or a posting lot tracking generated. */
+/** Drawn as inferred: the balancer's amount, or a posting lot tracking generated. */
 function inferred(posting: Posting): boolean {
     return posting.elided === true || posting.lot?.generated === true;
 }
@@ -211,7 +211,7 @@ function signedRows(posting: Posting): AmountRow[] {
     return posting.amounts.map((amount) => ({kind: "signed", cell: cell(amount, amount.qty.m < 0n, elided, false)}));
 }
 
-/** D6: positive is Debit, negative is Credit shown unsigned; a priced amount at its cost. */
+/** Positive is Debit, negative is Credit shown unsigned; a priced amount at its cost. */
 function debitCreditRows(posting: Posting, styleOf: StyleOf): AmountRow[] {
     const elided = inferred(posting);
     const muted = posting.type === "virtual";
@@ -268,7 +268,7 @@ function groupsOf(txn: Transaction): number[][] {
     return [...groups.values()];
 }
 
-/** True when some account appears on more than one posting: the only time `L` is offered (D16). */
+/** True when some account appears on more than one posting: the only time `L` is offered. */
 export function canGroup(txn: Transaction): boolean {
     return groupsOf(txn).some((members) => members.length > 1);
 }
@@ -349,7 +349,7 @@ function ownStyles(txn: Transaction): StyleOf {
     return (commodity) => styles.get(commodity) ?? DEFAULT_AMOUNT_STYLE;
 }
 
-/** The header line's facts (D2): code, `=date2`, and the written transaction tags. */
+/** The header line's facts: code, `=date2`, and the written transaction tags. */
 export function legHeader(txn: Transaction): LegHeader {
     const date2 = txn.date2 ?? null;
     const tags = tagsText(txn.tags, isCardTag);
@@ -371,12 +371,12 @@ export function transactionLegs(txn: Transaction, options: LegOptions): Transact
     return {header: legHeader(txn), lines};
 }
 
-/** Visual rows the lines take: each line max(1, its amount rows), the engine's count (D9) for ungrouped lines. */
+/** Visual rows the lines take: each line max(1, its amount rows), the engine's count for ungrouped lines. */
 export function legRowCount(lines: readonly PostingLine[]): number {
     return lines.reduce((total, line) => total + Math.max(1, line.amounts.length), 0);
 }
 
-/** One drawn posting-line row: a posting line's first amount row (or its only row), or a further amount of the same line (D5). */
+/** One drawn posting-line row: a posting line's first amount row (or its only row), or a further amount of the same line. */
 export interface LegRow {
     line: PostingLine;
     /** This row's amounts, or null for a posting with none. */
@@ -385,7 +385,7 @@ export interface LegRow {
     first: boolean;
 }
 
-/** What a band draws under its header when the engine gave it `budget` rows (D9). */
+/** What a band draws under its header when the engine gave it `budget` rows. */
 export interface ClippedLegRows {
     rows: LegRow[];
     /** Rows left out to stay inside the budget; when > 0 a `+N more` row takes the last slot. */
@@ -402,7 +402,7 @@ export function legRows(lines: readonly PostingLine[]): LegRow[] {
 }
 
 /**
- * Fit the lines to the engine's row count (D9): the SPA trusts the engine's
+ * Fit the lines to the engine's row count: the SPA trusts the engine's
  * number, so more rows than it allowed end in a `+N more` row (taking the last
  * slot), and fewer are padded with empty rows. The band is then exactly the
  * height the window was laid out for.
@@ -424,7 +424,7 @@ interface TransferLegEnd {
 }
 
 /**
- * A collapsed transfer row's two real legs (D13), source first: each end's
+ * A collapsed transfer row's two real legs, source first: each end's
  * own posting on its real account, read from the half that holds it. An end
  * whose half or account cannot be found is left out.
  */

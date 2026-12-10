@@ -1,4 +1,4 @@
-// The QuickBooks Online Journal import panel's data layer (WP-17 Phase C).
+// The QuickBooks Online Journal import panel's data layer.
 //
 // Shaped like `importStore.svelte.ts`: `createResource` for what the screen
 // WAITS on (the preview, the commit), a plain dispatcher for what it PRESSES
@@ -36,7 +36,7 @@ import {settings} from "#lib/stores/settings.svelte.js";
  * its own docs — not as a performance budget, and a bulk write of several
  * thousand transactions in one request is a different shape of operation
  * than anything else in this app makes: a real 10,500-transaction import (the
- * one that motivated WP-17's bulk-insert rewrite) still takes single-digit
+ * one that motivated the bulk-insert rewrite) still takes single-digit
  * seconds end to end against a release build, but a slower machine, a
  * several-times-larger export, or a debug build (measurably an order of
  * magnitude slower for this CPU-bound path — confirmed directly against this
@@ -81,7 +81,7 @@ let sortMoved = $state<Record<string, number>>({});
 let sortErrors = $state<Record<string, string>>({});
 
 /**
- * The review overlay's edits (plan 32 D30): overrides to the built
+ * The review overlay's edits: overrides to the built
  * transactions, keyed by Trans #, and queued edits to similar journal
  * transactions. Both ride on the commit; the preview takes none, so it always
  * shows what the export alone would write.
@@ -137,7 +137,7 @@ export const qbJournalStore = {
         if (fresh !== null && preview.query === stageId && edits.overrideCount > 0) lastReplay = edits.replay(fresh.txns);
     },
 
-    // --- review edits (plan 32 D30) -------------------------------------------
+    // --- review edits -------------------------------------------
     /** The built transactions of the current preview, as review cards. Empty while any account is unmapped. */
     get stagedTxns(): readonly StagedTxn[] {
         return preview.value?.txns ?? [];
@@ -165,7 +165,7 @@ export const qbJournalStore = {
     },
 
     // --- resolving unmapped accounts -----------------------------------------
-    /** What the user typed for `account`, else the engine's suggestion (plan 39), else blank. Clearing a field to blank sticks. */
+    /** What the user typed for `account`, else the engine's suggestion, else blank. Clearing a field to blank sticks. */
     draftFor(account: string): string {
         return drafts[account] ?? preview.value?.suggestedAccounts[account] ?? "";
     },
@@ -184,7 +184,7 @@ export const qbJournalStore = {
      * Submit every valid, non-blank typed mapping as one batch of `append`
      * edits through the existing alias wire, then re-fetch the preview so the
      * accounts that resolved drop off `unmappedAccounts` — the same proof
-     * Phase B's own test uses (`preview_reports_id_matches_once_every_
+     * the engine's own test uses (`preview_reports_id_matches_once_every_
      * account_is_mapped`).
      *
      * The target file is the first WRITABLE one `GET /api/aliases` lists

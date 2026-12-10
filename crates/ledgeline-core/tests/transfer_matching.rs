@@ -1,6 +1,6 @@
-//! Plan 35 Phase 1: transfer matching ([`ledgeline_core::matching`]) — the
-//! candidates (D3), pairing (D4), assignment (D6), score (D7), links and
-//! broken links (D5), rejections and their cleanup (D12), and the D10
+//! Transfer matching ([`ledgeline_core::matching`]) — the
+//! candidates, pairing, assignment, score, links and
+//! broken links, rejections and their cleanup, and the
 //! findings. (`tests/matching.rs` is the unrelated rules-file matcher.)
 
 use ledgeline_core::edit::{EditOp, JournalEditor};
@@ -76,7 +76,7 @@ fn apply(text: &str, ops: &TxnOps) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Clearing accounts and candidates (D2, D3)
+// Clearing accounts and candidates
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -209,7 +209,7 @@ fn lookback_limits_what_is_proposed() {
 }
 
 // ---------------------------------------------------------------------------
-// Pairing and assignment (D4, D6, D7)
+// Pairing and assignment
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -471,7 +471,7 @@ fn involving_scopes_after_global_assignment() {
 }
 
 // ---------------------------------------------------------------------------
-// Links (D1, D5)
+// Links
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -619,7 +619,7 @@ fn a_transaction_in_two_links_reports_both() {
 }
 
 // ---------------------------------------------------------------------------
-// Rejections (D12)
+// Rejections
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -747,7 +747,7 @@ fn new_ids_do_not_collide_with_existing_values() {
 }
 
 // ---------------------------------------------------------------------------
-// Findings (D10)
+// Findings
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -865,8 +865,8 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// Amendment A: group links (A3), suggested combinations (A4), in transit
-// (A5), the `older` count (A1) and one transaction's partners (A2)
+// Group links, suggested combinations, in transit,
+// the `older` count and one transaction's partners
 // ---------------------------------------------------------------------------
 
 /// A Bill.com-like debit: #1 pays $2,247.50 into `transfers:bills`, and #2,
@@ -1135,7 +1135,7 @@ fn the_older_count_runs_the_matcher_again_with_no_lookback() {
     );
 }
 
-// --- A3: group links ------------------------------------------------------
+// --- group links ------------------------------------------------------
 
 #[test]
 fn a_group_link_writes_one_id_on_every_member_and_unlink_restores_the_bytes() {
@@ -1340,7 +1340,7 @@ fn group_links_are_valid_or_broken_by_the_a3_rule() {
     );
 }
 
-// --- A2: one transaction's partners ---------------------------------------
+// --- one transaction's partners ---------------------------------------
 
 #[test]
 fn partners_for_lists_exact_partners_at_any_gap_combinations_and_nearby() {

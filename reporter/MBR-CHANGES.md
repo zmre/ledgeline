@@ -2,8 +2,7 @@
 
 Hand-off for the MBR repo. These ship in **one MBR release**, and then Reporter
 bumps its pins. MBR never runs hledger or Ledgeline: every item is generic
-markdown or hosting behaviour. Spike evidence is in [PLAN.md](PLAN.md)
-(S1, S2). Numbering follows plan 57 §10; MD4 was dropped after S1.
+markdown or hosting behaviour. MD4 was dropped.
 
 Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 
@@ -18,7 +17,7 @@ Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 | MD8  | defence in depth | Turn off per-note `template:` by note type |
 | MD9  | yes     | Host switch to turn off MBR's page-level shortcuts |
 | MD6  | nice    | Default page template by `type` (old M12) |
-| MD4  | **dropped** | Snapshot stripping is done by a host vault wrapper (S1) |
+| MD4  | **dropped** | Snapshot stripping is done by a host vault wrapper |
 
 ## MD1 — grid layout
 
@@ -95,7 +94,7 @@ Baseline: MBR 0.8.1. Ledgeline pins `=0.8.0`; bump together with wry and tao.
 
 ## MD9 — host turns off page-level shortcuts
 
-- Reporter wants every key in a report frame (plan 57 §7.1). MBR binds
+- Reporter wants every key in a report frame. MBR binds
   single keys on the page (`/`, `e`, `f`, `r`, `t`, `c`, `-`, `=`, `d`,
   `j`/`k`, `g g`, `H`/`L`, `[`/`]`).
 - Add `ServerConfig.page_shortcuts: bool` (default `true`). When `false`,

@@ -172,7 +172,7 @@ describe("InvoiceEditor", () => {
         editor.dispose();
     });
 
-    // TW-4: the server wrote the file, then re-booking it failed.
+    // The server wrote the file, then re-booking it failed.
     const writeThen = (reply: Reply) => (body: Record<string, unknown>) => {
         onDisk = {...onDisk, revision: `${onDisk.revision}+`, form: body.form as EditorState["form"]};
         return reply;

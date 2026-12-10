@@ -1,8 +1,8 @@
-//! `check_invoice` (plan 49 §8.1): check an extraction before proposing from
+//! `check_invoice`: check an extraction before proposing from
 //! it. Rust does the arithmetic exactly — the lines sum to the subtotal, and
 //! subtotal plus tax, fees and tip is the total — and every number must
 //! appear in an attachment of this conversation, so an invented or misread
-//! line is caught. It can't catch two prices swapped between items (§2.4);
+//! line is caught. It can't catch two prices swapped between items;
 //! keeping rows intact at extraction is what guards against that.
 
 use async_trait::async_trait;

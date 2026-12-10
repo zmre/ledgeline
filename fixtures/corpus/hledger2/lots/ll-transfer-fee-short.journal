@@ -1,4 +1,4 @@
-; Ledgeline plan 55 WP5: invented. A wallet transfer paying its fee in the coin (auto-split,
+; Invented by Ledgeline. A wallet transfer paying its fee in the coin (auto-split,
 ; priced, so its gain is inferred), and a short sale covered later.
 commodity BTC  ; lots:
 commodity XYZ  ; lots:

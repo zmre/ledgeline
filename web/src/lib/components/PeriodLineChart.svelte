@@ -47,8 +47,8 @@
        in the tooltip; `onPeriodClick` makes a bucket clickable (the tooltip's
        hovered bucket, so the whole column is the target, not a 6px dot).
 
-     - A HERO MAY CARRY ITS TREND, AND THE AXIS MAY BE THE CALLER'S. Both opt-in
-       (plan 47). `trend` ("up" | "down" | "flat") paints the `hero` series in
+     - A HERO MAY CARRY ITS TREND, AND THE AXIS MAY BE THE CALLER'S. Both opt-in.
+      `trend` ("up" | "down" | "flat") paints the `hero` series in
        the theme's in/out/net ink — `chartColors.flowIn` green for up,
        `flowOut` red for down, `flowNet` foreground for flat, so every theme,
        light and dark, gets its own — and fills the area under that one line

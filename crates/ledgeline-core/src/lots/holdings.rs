@@ -1,4 +1,4 @@
-//! Per-lot holdings from a lot-processed journal (plan 55 WP5): every lot
+//! Per-lot holdings from a lot-processed journal: every lot
 //! still held on a date, with its cost basis, and the gains realised by
 //! disposals — what hledger 2's `holdings --lots` reports (its units, unit
 //! cost, total cost and RGain columns), read off [`Posting::lot`]'s fragments

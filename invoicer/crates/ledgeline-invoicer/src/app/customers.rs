@@ -1,13 +1,13 @@
-//! Customers (invoicer PLAN 4b): the list, one customer's page, creating
+//! Customers: the list, one customer's page, creating
 //! one and editing one. The writes are the core's
 //! ([`invoicer_core::customer_edit`]), so the CLI can share them.
 //!
 //! | Route                          | Does                                                        |
 //! |--------------------------------|-------------------------------------------------------------|
-//! | `GET /api/customers`           | `customers list --json`, each row with its `account` (`today`); `owes`, `overdue`, `kind`, `q`, `sort`, `dir` (PLAN 5b S2). |
+//! | `GET /api/customers`           | `customers list --json`, each row with its `account` (`today`); `owes`, `overdue`, `kind`, `q`, `sort`, `dir`. |
 //! | `POST /api/customers`          | Create one: `CustomerFields` → `201` [`CustomerSaved`].     |
 //! | `GET /api/customers/{*key}`    | `customers show --json` plus `account`, `hash`, `form`, `backlinks` (`today`). |
-//! | `PUT /api/customers/{*key}`    | `{hash, fields, today?}`: edit by key → [`CustomerSaved`]; a closed PO is noted in the body (5b S5). |
+//! | `PUT /api/customers/{*key}`    | `{hash, fields, today?}`: edit by key → [`CustomerSaved`]; a closed PO is noted in the body. |
 //!
 //! `key` is the note's path in the books folder (`customers/Fabrikam.md`,
 //! the `.md` optional) or a name `customers show` takes (title, alias, file
@@ -114,8 +114,8 @@ fn customer_error(error: &CustomerError) -> ApiError {
     ApiError::status(status, error.to_string())
 }
 
-/// `GET /api/customers`' query: the customer list's URL contract (PLAN
-/// 5b, S2), plus `today`. A blank value is no filter.
+/// `GET /api/customers`' query: the customer list's URL contract,
+/// plus `today`. A blank value is no filter.
 #[derive(Debug, Default, Deserialize)]
 struct ListParams {
     /// Only customers that owe something.
@@ -242,7 +242,7 @@ struct Backlink {
     key: Option<String>,
     /// What the note is: its `type:` (`person`, `organization`, `invoice`,
     /// `contract`, …), from the invoicer's own index; `None` when it has
-    /// none (Phase 4 feedback J9).
+    /// none.
     kind: Option<String>,
     /// A document's number: the app has a page for it.
     number: Option<String>,
@@ -388,7 +388,7 @@ struct UpdateBody {
     /// The fields to write; absent ones are left as they are.
     fields: CustomerFields,
     /// The date a closed PO is noted with (YYYY-MM-DD); the local date by
-    /// default (PLAN 5b, S5).
+    /// default.
     #[serde(default)]
     today: Option<String>,
 }

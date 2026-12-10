@@ -1,5 +1,5 @@
 //! `/api/journal`'s whole-journal metadata reproduces the TypeScript it
-//! replaced (plan 26 B1).
+//! replaced.
 //!
 //! `fixtures/journal-meta/cases.json` was CAPTURED from the SPA's own
 //! implementations — `reportStyles`, `dominantCommodity`, `resolveAccountType`

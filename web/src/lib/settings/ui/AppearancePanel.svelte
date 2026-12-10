@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Settings → Appearance (plan 39): the theme and the interface scale. The
+    // Settings → Appearance: the theme and the interface scale. The
     // panel itself is shared with the invoicer (`#ui/theme/AppearancePanel`);
     // this binds it to Ledgeline's settings store.
     //

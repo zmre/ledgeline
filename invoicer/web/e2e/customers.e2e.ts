@@ -1,4 +1,4 @@
-// Customers end to end (invoicer PLAN 4b, Phase 4 feedback J1–J12): the
+// Customers end to end: the
 // list with what each owes and the sidebar's counts, a customer's read-only
 // page (its open and other invoices, contracts by name, the notes linking it,
 // each opening inside the app), creating a customer, editing it (only what
@@ -19,7 +19,7 @@
 // balances are the fixture's: invoices.e2e.ts sends 108 and editor.e2e.ts
 // sends 2005, both Customer X's.
 //
-// Written in 4b and NOT run by the agent that wrote it (agents never run
+// NOT run by the agent that wrote it (agents never run
 // Playwright); the lead runs it.
 
 import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -88,10 +88,10 @@ test.describe("customers over the accrual fixture (:5199)", () => {
         await expect(contoso).toContainText("$1,000.00 on 2026-11-05");
         await expect(row(page, "customers/Fabrikam.md").getByTestId("overdue-badge")).toHaveCount(0);
         await expect(row(page, "customers/Fred Smith.md")).toContainText("bills Customer X");
-        // The sidebar counts (J11): six customers; Contoso's 107 overdue.
+        // The sidebar counts: six customers; Contoso's 107 overdue.
         await expect(page.getByTestId("sidebar-customers-count")).toHaveText("6 customers");
         await expect(page.getByTestId("sidebar-invoices-overdue")).toBeVisible();
-        // Exclusive invoice counts (H17): 106 and 107 overdue; 105 open, not yet due.
+        // Exclusive invoice counts: 106 and 107 overdue; 105 open, not yet due.
         await expect(page.getByTestId("sidebar-invoices-overdue")).toHaveText("2 overdue");
         await expect(page.getByTestId("sidebar-invoices-count")).toHaveText("1 open, not yet due");
         await expect(page.getByTestId("sidebar-invoices")).toHaveAttribute("title", /1 draft, not counted/);
@@ -100,13 +100,13 @@ test.describe("customers over the accrual fixture (:5199)", () => {
 
     test("opens a customer read-only: its invoices, account, contracts and links", async ({page}) => {
         await openCustomers(page);
-        // A click anywhere on the row opens it (F4).
+        // A click anywhere on the row opens it.
         await row(page, "customers/Customer X.md").locator("td").nth(2).click();
         await expect(page).toHaveURL(/\/app\/customers\/customers\/Customer%20X$/);
         await expect(page.getByTestId("customer-heading")).toHaveText("Customer X");
         await expect(page.getByTestId("customer-page")).toHaveAttribute("data-mode", "view");
         await expect(page.getByTestId("account-balance")).toHaveText("$8,350.00");
-        // Open and Other, never overlapping (H18): 105 open; 108 (draft) and 104 (paid) other.
+        // Open and Other, never overlapping: 105 open; 108 (draft) and 104 (paid) other.
         const open = page.getByTestId("customer-open-invoice-row");
         await expect(open).toHaveCount(1);
         await expect(open.nth(0)).toHaveAttribute("data-number", "105");
@@ -123,12 +123,12 @@ test.describe("customers over the accrual fixture (:5199)", () => {
         await expect(page.getByTestId("note-frame")).toHaveCount(0);
         // The note's body, as its notes.
         await expect(page.getByTestId("view-notes")).toContainText("Fred Smith is the champion.");
-        // Contracts by name, never [[…]] (J6).
+        // Contracts by name, never [[…]].
         const contracts = page.getByTestId("view-contracts");
         await expect(contracts).toContainText("Customer X MSA 2026");
         await expect(contracts).toContainText("Customer X SOW 3 renewal (signed).pdf");
         await expect(contracts).not.toContainText("[[");
-        // What each linking note is (J9): Fred Smith is a person.
+        // What each linking note is: Fred Smith is a person.
         const fred = page.getByTestId("customer-backlink").filter({hasText: "Fred Smith"});
         await expect(fred.getByTestId("backlink-kind")).toHaveText("Person");
         await expect(page.getByTestId("customer-backlinks")).not.toContainText("company");
@@ -292,7 +292,7 @@ test.describe("customers over the accrual fixture (:5199)", () => {
         await phones.getByLabel("Phones 1", {exact: true}).fill("+1 206 555 0100");
         await expect(page.getByTestId("unsaved")).toBeVisible();
         await page.getByTestId("save-customer").click();
-        // Field names, not keys (J10); back to the view.
+        // Field names, not keys; back to the view.
         await expect(page.getByTestId("customer-saved")).toHaveText("Saved: Phones, Terms.");
         await expect(page.getByTestId("customer-page")).toHaveAttribute("data-mode", "view");
 

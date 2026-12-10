@@ -1,4 +1,4 @@
-; plan 55 §3.2: a lot in the 1.x form. hledger 2 keeps `{$50.00}` as the lot's cost
+; A lot in the 1.x form. hledger 2 keeps `{$50.00}` as the lot's cost
 ; basis (acostbasis) and derives a per-unit acost from it; the amountless cash
 ; leg balances at that cost. hledger 1.52 turned it into `@@ $500`.
 ; (declared so the decimal mark is not the separate `precision` gap)

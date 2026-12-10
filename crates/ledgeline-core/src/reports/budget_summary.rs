@@ -1,4 +1,4 @@
-//! Budget summary — the period-total view the Budget tab draws (plan 26 B6).
+//! Budget summary — the period-total view the Budget tab draws.
 //!
 //! [`budget_report`](super::budget_report) answers per bucket. The tab reads ONE
 //! `{actual, goal}` pair per account over the whole span — a $200/mo goal across
@@ -411,7 +411,7 @@ pub fn budget_health(
     })
 }
 
-/// What the words under a bar say, in plans/20's vocabulary. The client
+/// What the words under a bar say. The client
 /// formats `amount` and supplies the wording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

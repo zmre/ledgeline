@@ -1,6 +1,6 @@
-// The review overlay AFTER ACTIONS (plan 32 Phase 3): what a save sends, the
-// one-keystroke suggestion path, the stack changing as you work (D5a), the
-// run's summary, failures, and motion (D29). At-rest behaviour is
+// The review overlay AFTER ACTIONS: what a save sends, the
+// one-keystroke suggestion path, the stack changing as you work, the
+// run's summary, failures, and motion. At-rest behaviour is
 // `ReviewOverlay.svelte.test.ts`.
 
 import {fireEvent, screen} from "@testing-library/svelte";
@@ -215,7 +215,7 @@ describe("COMPONENT ReviewOverlay saving", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay dynamic stack (D5a)", () => {
+describe("COMPONENT ReviewOverlay dynamic stack", () => {
     it("Unknowns: applying to 9 queued siblings ends the run on '1 reviewed · 9 fixed via similar'; ↵ closes onto the last reviewed", async () => {
         const siblings = [2, 3, 4, 5, 6, 7, 8, 9, 10];
         serve("unknowns", [1, ...siblings], {similar: siblings, inQueue: siblings});
@@ -274,7 +274,7 @@ describe("COMPONENT ReviewOverlay dynamic stack (D5a)", () => {
     });
 });
 
-describe("COMPONENT ReviewOverlay motion (D29)", () => {
+describe("COMPONENT ReviewOverlay motion", () => {
     it("marks each moment's exit: skip, back, and a stamped Reviewed", async () => {
         serveReview({
             queue: () =>

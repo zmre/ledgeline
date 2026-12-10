@@ -1,4 +1,4 @@
-//! The dashboard layout editor's model (plan 58 E): a report's
+//! The dashboard layout editor's model: a report's
 //! `grid-template` (and `grid-gap`) as a drawable grid, and back.
 //!
 //! - [`GridLayout`]: columns and rows (1–12 each) with their sizes (`fr`,

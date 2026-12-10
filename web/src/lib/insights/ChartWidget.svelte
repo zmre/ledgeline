@@ -1,4 +1,4 @@
-<!-- Chart widget (WP-05): LayerChart pie/line for the filtered period.
+<!-- Chart widget: LayerChart pie/line for the filtered period.
      - mode toggle (pie | line), interval select (line only), commodity select when >1 in use
      - one commodity at a time; never sums across commodities
      - colors: the theme's categorical chart tokens (`chartColors`) + muted gray for

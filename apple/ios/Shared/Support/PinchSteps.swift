@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Turns a pinch's running scale into UI-scale steps (plan 42): one step each
+/// Turns a pinch's running scale into UI-scale steps: one step each
 /// time the fingers spread (or close) by `ratio` since the last step. Pure, so
 /// the thresholds are unit-tested without a finger.
 struct PinchSteps {

@@ -34,8 +34,8 @@ pub struct HoldingsPoint {
     /// known basis (same rule as `HoldingsReport.totals.basis`); `None` only when
     /// none qualify.
     pub basis: Option<Dec>,
-    /// Net money INTO the scoped holdings during the bucket ending here (plan
-    /// 47 A1): buys positive at cost, sells negative at proceeds, see
+    /// Net money INTO the scoped holdings during the bucket ending here:
+    /// buys positive at cost, sells negative at proceeds, see
     /// [`super::performance`]. Zero on the first point.
     pub flow: Dec,
     /// Cumulative time-weighted return since the first point, as a fraction
@@ -113,7 +113,7 @@ fn series_and_flows(
     // (or empty) bucket could legitimately land on a different commodity than
     // the last one — and a trend line whose units change partway along is worse
     // than no trend.
-    // Flows are always recorded (plan 47 A1: every point carries its bucket's
+    // Flows are always recorded (every point carries its bucket's
     // net flow and the return chained from them); `with_flows` only decides
     // whether the caller also gets them back.
     let flows_after = dates.first().cloned();

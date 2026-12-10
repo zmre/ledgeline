@@ -1,4 +1,4 @@
-//! Plan 47 over HTTP: the holdings filter (`symbols=`, `rows=`), the series
+//! Holdings charts over HTTP: the holdings filter (`symbols=`, `rows=`), the series
 //! `anchor`, and intraday quotes (`POST /api/prices/intraday`, `live=1`).
 //!
 //! Hermetic like `prices_endpoints.rs`: a fake [`PriceFeed`] stands in for
@@ -357,7 +357,7 @@ async fn nothing_held_has_no_anchor_and_a_bad_anchor_is_refused() {
 }
 
 // ---------------------------------------------------------------------------
-// Flows and returns (amendment A1)
+// Flows and returns
 // ---------------------------------------------------------------------------
 
 fn column<T>(series: &Value, read: impl Fn(&Value) -> T) -> Vec<T> {

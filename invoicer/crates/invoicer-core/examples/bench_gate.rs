@@ -1,4 +1,4 @@
-//! The invoicer-core bench gate (ARCHITECTURE §5.6, PLAN I14): every bench in
+//! The invoicer-core bench gate (ARCHITECTURE §5.6): every bench in
 //! `benches/baseline.json` must have run, and none may be more than the
 //! baseline's `threshold` (20%) slower than its stored median.
 //!

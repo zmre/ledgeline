@@ -1,4 +1,4 @@
-// The profile editor's predictions (plan 49 §4.1, §4.2, A7): where a server
+// The profile editor's predictions: where a server
 // is, what id a name makes, and when the third-party warnings are due.
 
 import {describe, expect, it} from "vitest";

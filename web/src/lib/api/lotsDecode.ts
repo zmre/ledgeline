@@ -1,4 +1,4 @@
-// Decoders for lot tracking's routes (plan 55 WP6): `GET /api/holdings/lots`
+// Decoders for lot tracking's routes: `GET /api/holdings/lots`
 // and `GET /api/lots/status`. Strict, like every decoder here: a renamed
 // field throws rather than rendering an empty view.
 

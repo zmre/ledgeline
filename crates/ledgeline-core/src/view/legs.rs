@@ -1,14 +1,14 @@
 //! How tall each journal row is in posting lines, and whether it stays one
-//! line (plan 52 D8, D9). The SPA windows the filtered list before its rows
+//! line. The SPA windows the filtered list before its rows
 //! load, so the engine answers both for every position up front
 //! (`GET /api/journal/layout`) and again on each served row (`compact`).
 //!
-//! - [`compact`] is D8's auto rule: a transaction stays one line when its
+//! - [`compact`] is the auto rule: a transaction stays one line when its
 //!   WRITTEN postings form a simple flow (the SPA's
 //!   `rowModel.ts::accountFlow` gives `flow`), none of them is virtual and
 //!   none carries more than one amount. Postings an `=` rule generated do not
 //!   count, so a sale under a tax rule keeps its one line and `+N auto` badge.
-//! - [`leg_lines`] is D9's height: the sum over the postings a row shows of
+//! - [`leg_lines`] is the row height: the sum over the postings a row shows of
 //!   `max(1, amounts)`. Generated postings count — they are on the row when
 //!   `--auto` is in force and absent otherwise. A collapsed transfer row shows
 //!   its two real legs; a recognition group row shows none.
@@ -21,9 +21,9 @@ use serde::Serialize;
 pub enum LegRow<'a> {
     /// An ordinary transaction row.
     Txn(&'a Transaction),
-    /// A collapsed linked transfer pair (plan 35 D11).
+    /// A collapsed linked transfer pair.
     Transfer,
-    /// A month of posted recognition entries (plan 45 D8).
+    /// A month of posted recognition entries.
     RecognitionGroup,
 }
 
@@ -32,7 +32,7 @@ pub enum LegRow<'a> {
 pub struct Shape {
     /// Posting lines under the header line ([`leg_lines`]).
     pub lines: u16,
-    /// The D8 auto rule ([`row_compact`]).
+    /// The auto rule ([`row_compact`]).
     pub compact: bool,
 }
 
@@ -108,7 +108,7 @@ fn written(txn: &Transaction) -> impl Iterator<Item = &crate::model::Posting> {
         .filter(|posting| posting.generated.is_none())
 }
 
-/// D8: whether `txn` stays one line in auto mode — a simple flow over its
+/// Whether `txn` stays one line in auto mode — a simple flow over its
 /// written postings, none of them virtual and none with more than one amount.
 /// Assertions, comments and costs do not force expansion.
 #[must_use]
@@ -117,7 +117,7 @@ pub fn compact(txn: &Transaction) -> bool {
         && is_flow(txn)
 }
 
-/// D8 for a row: a transaction by [`compact`]; a collapsed transfer is drawn
+/// The auto rule for a row: a transaction by [`compact`]; a collapsed transfer is drawn
 /// as its `from → to` flow and a recognition group as one line in every mode,
 /// so both are compact.
 #[must_use]
@@ -128,7 +128,7 @@ pub fn row_compact(row: LegRow<'_>) -> bool {
     }
 }
 
-/// D9: the posting lines `row` takes when expanded — per shown posting
+/// The posting lines `row` takes when expanded — per shown posting
 /// `max(1, amounts)`, generated postings included. Saturates at `u16::MAX`.
 #[must_use]
 pub fn leg_lines(row: LegRow<'_>) -> u16 {
@@ -186,7 +186,7 @@ mod tests {
         leg_lines(LegRow::Txn(txn))
     }
 
-    // -- D8: every branch of the auto rule ---------------------------------
+    // -- every branch of the auto rule -------------------------------------
 
     #[test]
     fn a_simple_flow_is_compact() {
@@ -297,7 +297,7 @@ mod tests {
         assert!(!compact(&txn));
     }
 
-    // -- D9: transfer and recognition rows -----------------------------------
+    // -- transfer and recognition rows ---------------------------------------
 
     #[test]
     fn a_transfer_row_is_two_compact_lines_and_a_group_row_none() {
@@ -343,7 +343,7 @@ mod tests {
         );
     }
 
-    // -- The plan 52 long entries (fixtures/journal-view/long-entries.journal)
+    // -- The long entries (fixtures/journal-view/long-entries.journal)
 
     #[test]
     fn the_long_business_entries_expand_to_one_line_per_posting() {

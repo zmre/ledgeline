@@ -1,4 +1,4 @@
-# Accrual fixture (plan 45)
+# Accrual fixture
 
 Synthetic books for revenue and expense recognition. Every name, number and
 amount is invented. The clock is **2026-11-17**.

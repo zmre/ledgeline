@@ -9,7 +9,7 @@ function scope(overrides: Partial<HoldingsScope> = {}): HoldingsScope {
     return {accounts: new Set<string>(), mode: "include", asOf: TODAY, gainPeriod: "12mo", holdings: new Set<string>(), ...overrides};
 }
 
-describe("UNIT holdings urlCodec — the holdings filter (plan 47)", () => {
+describe("UNIT holdings urlCodec — the holdings filter", () => {
     it("writes hold= sorted and percent-encoded per item, and omits it when empty", () => {
         expect(scopeToSearch(scope(), TODAY)).toBe("");
         expect(scopeToSearch(scope({holdings: new Set(["VTI", "AAPL"])}), TODAY)).toBe("hold=AAPL%2CVTI");
@@ -39,7 +39,7 @@ describe("UNIT holdings urlCodec — the holdings filter (plan 47)", () => {
     });
 });
 
-describe("UNIT holdings urlCodec — the chart view (plan 47 A1b)", () => {
+describe("UNIT holdings urlCodec — the chart view", () => {
     const state = (view: "value" | "perf", tab: "stocks" | "other" = "stocks") => ({scope: scope(), tab, view});
 
     it("writes view=perf, and nothing for the Value default", () => {
@@ -158,7 +158,7 @@ describe("UNIT holdings urlCodec", () => {
         });
     });
 
-    // plans/14: the tab travels in the SAME query string, through the same codec,
+    // The tab travels in the SAME query string, through the same codec,
     // because this screen must have exactly one writer to it.
     describe("stateToSearch", () => {
         it("omits the default tab, so a fresh-visit URL stays bare", () => {

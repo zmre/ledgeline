@@ -1,8 +1,7 @@
 //! Projections — a what-if scenario read forward in time.
 //!
-//! A [`Scenario`] is the model of a projection file (`plans/22-projections.md`,
-//! §"The file format", as amended by `plans/28-projected-statements.md`): a set
-//! of recurring [`ScenarioLine`]s and dated [`ScenarioEvent`]s, each balanced
+//! A [`Scenario`] is the model of a projection file: a set of recurring
+//! [`ScenarioLine`]s and dated [`ScenarioEvent`]s, each balanced
 //! against a counter-account. [`project`] reads one forward over a run of buckets and
 //! answers the three questions the tab asks — what net income does this imply,
 //! what does cash do, and what does net worth do — plus the one that actually
@@ -19,15 +18,15 @@
 //! cash and net worth and leaves net income alone, because that is what those
 //! accounts ARE — not because the file said so.
 //!
-//! # A scenario is expanded into balanced transactions (plan 28)
+//! # A scenario is expanded into balanced transactions
 //!
 //! There is one source of truth. [`forecast_transactions`] expands every line
 //! and event into dated, BALANCED transactions after the cutoff, the way
 //! `hledger --forecast` does, and [`project`] reads its series off them beside
 //! the real journal before the cutoff. Each line is balanced against its
-//! [`ScenarioLine::counter`]; a pre-plan-28 line with none has its group's
+//! [`ScenarioLine::counter`]; a legacy line with none has its group's
 //! unbalanced sum posted to the default counter-account ([`CounterDefaults`]),
-//! which reproduces the old residual rule's numbers exactly — so plan 22's table
+//! which reproduces the old residual rule's numbers exactly — so the residual table
 //! still holds, now as postings:
 //!
 //! | group | posted | net cash |
@@ -51,8 +50,8 @@
 //!
 //! # An ASSET row is a balance, and it contributes GROWTH — never its opening
 //!
-//! [`LineRole::Asset`] states a stock rather than a flow
-//! (`plans/23-asset-growth.md`): an account, a rate its balance compounds at,
+//! [`LineRole::Asset`] states a stock rather than a flow: an account, a rate
+//! its balance compounds at,
 //! and an optional per-period contribution. Three rules, and the first is the
 //! trap:
 //!
@@ -70,7 +69,7 @@
 //!    it moves net worth and neither net income nor cash — unless the row's own
 //!    account IS cash, where the interest really is money in the account. On an
 //!    account holding PRICED commodities it grows their prices in memory
-//!    ([`Forecast::prices`]) and the holding is revalued (plan 28 Decision 3).
+//!    ([`Forecast::prices`]) and the holding is revalued.
 //! 3. **A contribution is an ordinary line.** It is balanced against its
 //!    counter-account like any flow: cash −2000, asset +2000, net worth
 //!    unchanged.
@@ -242,7 +241,7 @@ impl LineSource {
 
 /// What a recurring row IS: a per-period flow, or a balance that compounds.
 ///
-/// Every row in the table was a flow until `plans/23-asset-growth.md`: a
+/// Every row in the table was a flow until asset growth: a
 /// per-period amount, summed over the occurrences that land in a bucket. An
 /// ASSET row states a *stock* instead — what you hold, what rate it compounds
 /// at, and what you add to it — so the engine carries a running balance for it
@@ -250,8 +249,8 @@ impl LineSource {
 ///
 /// **The discriminator is this field, never the account's type.** A reader that
 /// guessed "an `assets:` account means an asset row" would reclassify a
-/// legitimate one-off posting to `assets:cash` — which is half of the plan's own
-/// `$2M` raise. The FILE marks an asset row with a `growth:` tag (see
+/// legitimate one-off posting to `assets:cash` — which is half of the worked
+/// example's `$2M` raise. The FILE marks an asset row with a `growth:` tag (see
 /// [`serialize`]); the wire and this model mark it here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineRole {
@@ -301,8 +300,8 @@ pub enum LineSection {
     Oneoff,
 }
 
-/// The section a line's ROLE, PERIOD and ACCOUNT TYPE put it in (plan 26 B6;
-/// the rule the SPA's `scenarioModel.resolvedSection` carried).
+/// The section a line's ROLE, PERIOD and ACCOUNT TYPE put it in (the
+/// rule the SPA's `scenarioModel.resolvedSection` carried).
 ///
 /// The order of the three tests is the contract:
 ///
@@ -359,7 +358,7 @@ fn is_single_date(raw: &str) -> bool {
 ///   up — is two bounded segments of one row, sharing an `id`, which is what
 ///   lets the editor show them as a single line with a "from" on it.
 /// - `group` is the SOURCE RULE: every posting of one `~` block shares it. It is
-///   what a pre-plan-28 group's unbalanced sum is taken over (see the module
+///   what a legacy group's unbalanced sum is taken over (see the module
 ///   docs) and what one generated transaction per date is built from; a model
 ///   with only `id` has nothing to group on — a rule that states its own cash
 ///   leg would have its spending counted twice.
@@ -394,16 +393,16 @@ pub struct ScenarioLine {
     /// DIFFERENCE is applied, once, in the first bucket, and it is warned about.
     pub opening: Option<Amount>,
     /// The account this line is balanced against — where its money lands or
-    /// comes from (plan 28 Decision 1). `None` is a pre-plan-28 line: its
+    /// comes from. `None` is a legacy line: its
     /// group's unbalanced sum goes to the DEFAULT counter-account
-    /// ([`CounterDefaults`], Decision 7) when the scenario is expanded, and is
+    /// ([`CounterDefaults`]) when the scenario is expanded, and is
     /// written explicitly on the next save ([`upgrade_legacy_counters`]).
     ///
     /// In the file it is the block's AMOUNTLESS posting, so every line of one
     /// `~` rule that has a counter shares it.
     pub counter: Option<AccountName>,
-    /// [`LineRole::Asset`] only: the account appreciation is booked against
-    /// (Decision 4). `None` is [`DEFAULT_GAINS_ACCOUNT`]. In the file it is the
+    /// [`LineRole::Asset`] only: the account appreciation is booked against.
+    /// `None` is [`DEFAULT_GAINS_ACCOUNT`]. In the file it is the
     /// posting's `; gains: <account>` tag.
     pub gains: Option<AccountName>,
     /// Free text for the row — the rule's description, or where a seeded row
@@ -412,7 +411,7 @@ pub struct ScenarioLine {
     /// Authored, or estimated from history.
     pub source: LineSource,
     /// The posting's own comment, with Ledgeline's tags (`line`, `growth`,
-    /// `opening`, `gains`) taken out (plan 31 C6). One string per comment
+    /// `opening`, `gains`) taken out. One string per comment
     /// line, joined by `\n`; continuation lines are kept, since the parser
     /// folds them into the posting's comment. Empty for none.
     pub comment: String,
@@ -432,8 +431,8 @@ pub struct ScenarioLine {
 /// default counter-account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioEvent {
-    /// A stable handle for the row. Not in `plans/22-projections.md`'s sketch;
-    /// added because the editor needs a key for a row it can delete, and the
+    /// A stable handle for the row, added because the editor needs a key for a
+    /// row it can delete, and the
     /// engine needs a group key that cannot collide with a line's.
     pub id: String,
     /// The date it lands on, ISO `YYYY-MM-DD`.
@@ -444,7 +443,7 @@ pub struct ScenarioEvent {
     pub postings: Vec<Posting>,
     /// The account the event balances against: the block's amountless posting
     /// in the file. `None` with postings that do not balance is a
-    /// pre-plan-28 event, and its sum goes to the default counter-account.
+    /// legacy event, and its sum goes to the default counter-account.
     pub counter: Option<AccountName>,
     /// The block's header comment, as [`ScenarioLine::rule_comment`].
     pub comment: String,
@@ -454,7 +453,7 @@ pub struct ScenarioEvent {
     pub posting_comments: Vec<String>,
 }
 
-/// What one [`LayoutItem`] is (plan 31 C8).
+/// What one [`LayoutItem`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ItemKind {
     /// A recurring `~` rule: a group of [`Scenario::lines`].
@@ -496,7 +495,7 @@ impl ItemKind {
     }
 }
 
-/// One piece of a scenario file, in file order (plan 31 C1, C8).
+/// One piece of a scenario file, in file order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutItem {
     /// What the piece is.
@@ -507,7 +506,7 @@ pub struct LayoutItem {
     /// The piece of the file this item was read from (its index in the
     /// [`serialize::ProjectionDoc`]'s pieces), or `None` for a new one.
     pub origin: Option<usize>,
-    /// Commented out (plan 31 C7). Rule, Event and Auto only. A disabled
+    /// Commented out. Rule, Event and Auto only. A disabled
     /// entry is kept in the model and dropped by [`Scenario::active`].
     pub disabled: bool,
     /// The comment attached above the entry, as the file states it
@@ -515,7 +514,7 @@ pub struct LayoutItem {
     pub attached: String,
 }
 
-/// How a free-standing comment piece reads (plan 31 C4).
+/// How a free-standing comment piece reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommentStyle {
     /// A run of comment lines with no divider.
@@ -587,30 +586,30 @@ pub struct Scenario {
     /// The dated one-offs.
     pub events: Vec<ScenarioEvent>,
     /// `; cash: <account>` from the header: the default counter-account when
-    /// history names none (Decision 7, step 2).
+    /// history names none.
     pub cash: Option<AccountName>,
     /// The scenario file's `= QUERY` auto-posting rules, in file order. Applied
     /// to every rule- and event-generated forecast transaction, ALWAYS —
-    /// whatever `--auto` says for the main journal (plan 30 Decision 6).
+    /// whatever `--auto` says for the main journal.
     pub auto_rules: Vec<ScenarioAutoRule>,
-    /// The file's free-standing comment pieces (plan 31 C4).
+    /// The file's free-standing comment pieces.
     pub comments: Vec<ScenarioComment>,
-    /// The file's journal text that is none of the above (plan 31 C1).
+    /// The file's journal text that is none of the above.
     pub fixed: Vec<FixedPiece>,
-    /// The file's pieces in order (plan 31 C8). Empty means "derive it": a
-    /// client from before plan 31, a seed or the FFI, whose save takes
+    /// The file's pieces in order. Empty means "derive it": a
+    /// client from before the piece model, a seed or the FFI, whose save takes
     /// [`serialize::legacy_layout`].
     pub layout: Vec<LayoutItem>,
     /// `; default-scenario: true` in the header: the Projections tab opens
-    /// this file first (plan 33 D4). Server-owned header metadata: a save
-    /// carries it from the file on disk and never from a client (D12), and a
-    /// new file never has it (D8).
+    /// this file first. Server-owned header metadata: a save
+    /// carries it from the file on disk and never from a client, and a
+    /// new file never has it.
     pub is_default: bool,
 }
 
 /// One of a scenario's `=` rules, and which of its file's `=` blocks it is.
 ///
-/// The block is the rule's IDENTITY for a save (plan 30 amendment 12): an
+/// The block is the rule's IDENTITY for a save: an
 /// edited rule rewrites only its own block's bytes, a rule that is gone
 /// removes its block, a rule with no block is appended, and every block whose
 /// text is unchanged keeps its bytes.
@@ -620,7 +619,7 @@ pub struct ScenarioAutoRule {
     /// when it was read, or `None` for a rule the file does not hold yet (or
     /// holds commented out).
     pub block: Option<usize>,
-    /// Its handle in the layout (plan 31 C8): `auto:B` on read, `auto:off:K`
+    /// Its handle in the layout: `auto:B` on read, `auto:off:K`
     /// for the file's Kth commented-out one. Empty from a client that sends
     /// none, which only a layout-less save may do.
     pub key: String,
@@ -630,7 +629,7 @@ pub struct ScenarioAutoRule {
 
 impl Scenario {
     /// The scenario as the engine reads it: every disabled group, event and
-    /// `=` rule dropped (plan 31 C7), and the `=` rules in layout order, which
+    /// `=` rule dropped, and the `=` rules in layout order, which
     /// is the order the file states them in and so the order hledger applies
     /// them in.
     ///
@@ -738,7 +737,7 @@ impl Scenario {
     }
 }
 
-/// Decision 11 for a projection run: a warning for each scenario rule posting
+/// Unknown accounts for a projection run: a warning for each scenario rule posting
 /// to an account that neither the journal (`journal_known`: every declared
 /// account and every account a transaction uses) nor the scenario itself
 /// names — almost always a typo ([`crate::auto_form::unknown_account_warnings`]).
@@ -762,8 +761,8 @@ pub fn auto_rule_account_warnings(
 /// Inputs to [`project`].
 #[derive(Debug, Clone)]
 pub struct ProjectionOpts<'a> {
-    /// The caller's today. The projection starts at the CUTOFF (plan 28
-    /// Decision 5): the start of the period containing the earlier of this and
+    /// The caller's today. The projection starts at the CUTOFF:
+    /// the start of the period containing the earlier of this and
     /// the day after the latest real transaction ([`forecast_cutoff`]). Opening
     /// balances are the real ones the day before it, so no column is a partial
     /// period.
@@ -773,7 +772,7 @@ pub struct ProjectionOpts<'a> {
     /// How many buckets to project, starting at the cutoff.
     pub count: usize,
     /// How many FULL periods before the cutoff to report as actuals
-    /// ([`BalanceSeries::history`], [`Projection::lookback`]); Decision 6's
+    /// ([`BalanceSeries::history`], [`Projection::lookback`]); the
     /// default is [`DEFAULT_LOOKBACK`].
     pub lookback: usize,
     /// Account-depth clamp for the net-income rows. The totals are summed over
@@ -815,7 +814,7 @@ pub struct Runway {
 /// What one [`LineRole::Asset`] row did, attributed back to the row.
 ///
 /// Two questions the series alone cannot answer, and both of them are a table's
-/// rather than a chart's (`plans/23-asset-growth.md`, Phase 3):
+/// rather than a chart's:
 ///
 ///  - **What does the ledger say this account holds?** The scenario does not
 ///    carry it — an opening balance is not part of a what-if — but the walk
@@ -862,7 +861,7 @@ pub struct AssetRow {
 pub struct Projection {
     /// Bucket keys, oldest → newest.
     pub buckets: Vec<String>,
-    /// The first day of the first bucket: the CUTOFF (plan 28 Decision 5).
+    /// The first day of the first bucket: the CUTOFF.
     /// Everything strictly before it is actuals.
     pub start: String,
     /// The full actual periods before the cutoff, oldest → newest
@@ -890,7 +889,7 @@ pub struct Projection {
     /// Everything the projection could not do. A projection that quietly drops a
     /// line is worse than one that says so.
     pub warnings: Vec<String>,
-    /// The expansion every series above was read from (plan 28): the generated
+    /// The expansion every series above was read from: the generated
     /// transactions and in-memory prices the projected statements are built
     /// over ([`merged_transactions`], [`merged_prices`]), and the defaults it
     /// picked. Kept so one expansion serves every reading.
@@ -909,14 +908,14 @@ const MAX_GROWTH_STEPS: i64 = 100_000;
 
 /// Project `scenario` forward over `opts.count` buckets from the cutoff.
 ///
-/// ONE source of truth (plan 28): the scenario is expanded into balanced
+/// ONE source of truth: the scenario is expanded into balanced
 /// transactions ([`forecast_transactions`]) and every series here is read off
 /// them, beside the real journal before the cutoff:
 ///
 /// - **cash** is the real cash balance the day before the cutoff plus the
 ///   generated postings to cash-typed accounts ([`AccountTypes::is_cash`]),
 ///   carried raw per commodity across every cash account and valued at each
-///   period's end, keeping what no price converts (plan 28 amendment 22). The
+///   period's end, keeping what no price converts. The
 ///   runway reads this TOTAL, never one account;
 /// - **net worth** opens at `net_worth` the day before the cutoff and moves by
 ///   the generated postings to asset and liability accounts, plus the
@@ -978,13 +977,13 @@ pub fn project(
 }
 
 /// The real figures a projection opens on, all strictly before the cutoff:
-/// what [`project`] scans the journal for and a [`RealSide`] keeps (plan 29).
+/// what [`project`] scans the journal for and a [`RealSide`] keeps.
 #[derive(Debug, Clone)]
 pub(crate) struct Openings {
     /// Cash RAW, per commodity, summed over every cash account. Valued only
     /// when a figure is read off it ([`cash_total`]). Valuing the opening but
     /// not the generated postings is how a EUR scenario line used to read as
-    /// negative EUR against a dollar-valued opening (amendment 22).
+    /// negative EUR against a dollar-valued opening.
     raw_cash: MixedAmount,
     /// `raw_cash`, valued the day before the cutoff.
     cash: MixedAmount,
@@ -1295,7 +1294,7 @@ fn line_label(line: &ScenarioLine) -> String {
 /// One growth step: scale by `factor`, then round every commodity back to the
 /// amount's own display precision.
 ///
-/// Rounding HERE rather than at the end is decision 4 of the plan: stepwise
+/// Rounding HERE rather than at the end is deliberate: stepwise
 /// growth means each step's figure is a number the user could have typed, so
 /// rounding to it loses nothing — and a caller that compounded the raw products
 /// would drift away from the amount the file would state if it were expanded.
@@ -1411,7 +1410,7 @@ type AccountBalances = BTreeMap<String, MixedAmount>;
 /// Returns [`ReportError`] on decimal overflow.
 fn account_balances_at(txns: &[Transaction], as_of: &str) -> Result<AccountBalances, ReportError> {
     // Keyed by borrowed names while summing (no allocation per posting), owned
-    // once at the end so the map can outlive the journal (plan 29's cache).
+    // once at the end so the map can outlive the journal (the real-side cache).
     let mut balances: BTreeMap<&str, MixedAmount> = BTreeMap::new();
     for txn in txns {
         for posting in &txn.postings {
@@ -1584,7 +1583,7 @@ fn show(ma: &MixedAmount) -> String {
 /// one the opening balances are valued in.
 ///
 /// A commodity a price DOES reach is converted wherever a figure is read: the
-/// cash series values its total at each period end (amendment 22), and the
+/// cash series values its total at each period end, and the
 /// statements value per column. One no price reaches stays as itself beside
 /// the valued total — arithmetically right, but not one number — and saying so
 /// is the whole of what this engine can honestly do about it.
@@ -1657,7 +1656,7 @@ pub fn seed_scenario(
     rules: &[PeriodicTransaction],
     opts: &SeedOpts,
 ) -> Result<Scenario, ReportError> {
-    // A `recognition:` rule is a schedule, never a goal (plan 45 D-guards),
+    // A `recognition:` rule is a schedule, never a goal,
     // even in a recognition file included by mistake.
     let rules = &*crate::accrual::without_recognition_rules(rules);
     // --- What the journal already says. ---
@@ -1706,7 +1705,7 @@ pub fn seed_scenario(
                 growth: None,
                 opening: None,
                 // History decides it when the scenario is expanded, and the
-                // save writes it (Decision 7).
+                // save writes it.
                 counter: None,
                 gains: None,
                 note: format!("unbudgeted — average over {} to {}", gaps.from, gaps.to),
@@ -1751,7 +1750,7 @@ pub fn seed_scenario(
 /// OWN and its account resolves to an asset type. Both halves matter:
 ///
 /// - **`growth:` on its own is not enough**, because `(expenses:rent) $4200 ;
-///   growth: 2%/yr` is a growing FLOW, and it is in the plan's own worked
+///   growth: 2%/yr` is a growing FLOW, and it is in the worked
 ///   example.
 /// - **An asset account on its own is not enough**, because a posting with no
 ///   `growth:` stays a flow line whatever its account. That is what makes every
@@ -1778,7 +1777,7 @@ pub(crate) fn lines_from_rule(
             // A REGULAR posting is balanced by the block's amountless one, as
             // hledger balances it; a virtual `(account)` posting is outside
             // balancing, so it keeps no counter and its sum is the legacy
-            // residual (plan 28).
+            // residual.
             let counter = match posting.ptype {
                 PostingType::Regular => counter.clone(),
                 _ => None,
@@ -1824,7 +1823,7 @@ pub(crate) fn lines_from_rule(
 }
 
 /// The tags Ledgeline itself writes on a scenario posting. A user's comment is
-/// read with them taken out, and may not state them (plan 31 C6).
+/// read with them taken out, and may not state them.
 pub(crate) const LEDGELINE_TAGS: [&str; 4] = ["line", "growth", "opening", "gains"];
 
 /// Whether one comma-separated segment of a comment is one of
@@ -1834,7 +1833,7 @@ pub(crate) fn is_ledgeline_tag(segment: &str) -> bool {
         .is_some_and(|(name, _)| LEDGELINE_TAGS.contains(&name.as_str()))
 }
 
-/// A comment as the model carries it (plan 31 C6): the parser's raw comment
+/// A comment as the model carries it: the parser's raw comment
 /// (`"first\ncontinuation\n"`), with every segment that is one of Ledgeline's
 /// own tags taken out, each line trimmed, empty lines dropped, joined by `\n`.
 ///
@@ -1862,8 +1861,8 @@ pub(crate) fn user_comment(raw: &str) -> String {
 }
 
 /// A block's counter-account: its REGULAR posting whose amount was elided,
-/// which is the posting hledger infers to balance the rest (plan 28 Decision
-/// 1). [`PeriodicTransaction::elided`] says which, because by the time a rule
+/// which is the posting hledger infers to balance the rest.
+/// [`PeriodicTransaction::elided`] says which, because by the time a rule
 /// is parsed the inferred amount looks like any other.
 pub(crate) fn rule_counter(rule: &PeriodicTransaction) -> Option<AccountName> {
     rule.elided
@@ -2154,12 +2153,12 @@ mod tests {
     // The span
     // -----------------------------------------------------------------------
 
-    /// Plan 28 Decision 5: the projection starts at the first period that is
+    /// The projection starts at the first period that is
     /// not complete — the start of the period containing the EARLIER of today
     /// and the day after the latest real transaction. There is no mixed period,
     /// and the opening balances are the real ones the day before.
     ///
-    /// This REPLACES plan 22 Decision 9's "next whole bucket after as-of":
+    /// This REPLACES the old "next whole bucket after as-of":
     /// today 2026-10-23 now projects October (its real transactions so far are
     /// left out) where it used to start in November.
     #[test]
@@ -2179,7 +2178,7 @@ mod tests {
             )]
         };
 
-        // The plan's three worked examples. Today 2026-10-23, monthly, with
+        // Three worked examples. Today 2026-10-23, monthly, with
         // activity this month: August and September are actuals, October on is
         // projected, and October's real transactions are left out.
         let mid_month = run_over(&flat, &on("2026-10-20"), "2026-10-23", Interval::Monthly, 3);
@@ -2208,7 +2207,7 @@ mod tests {
         assert_eq!(yearly.start, "2026-01-01");
     }
 
-    /// Decision 6: the lookback is a count of FULL periods before the cutoff,
+    /// The lookback is a count of FULL periods before the cutoff,
     /// reported as actuals beside the forecast — never generated into.
     #[test]
     fn the_lookback_is_full_periods_before_the_cutoff() {
@@ -2362,7 +2361,7 @@ mod tests {
     // Growth
     // -----------------------------------------------------------------------
 
-    /// Decision 4: growth is STEPWISE. A line marked `+10%/yr` holds flat for
+    /// Growth is STEPWISE. A line marked `+10%/yr` holds flat for
     /// twelve months and then bumps — on the anniversary, and not one month
     /// before it.
     #[test]
@@ -2627,7 +2626,7 @@ mod tests {
     }
 
     /// A balance-sheet one-off — a $2M raise posting to cash and equity — moves
-    /// cash and net worth and leaves net income ALONE. Decision 2: what an
+    /// cash and net worth and leaves net income ALONE. What an
     /// event hits is decided by the accounts it posts to, never by a tag.
     #[test]
     fn a_balance_sheet_one_off_moves_cash_and_net_worth_but_not_net_income() {
@@ -2919,7 +2918,7 @@ mod tests {
     }
 
     /// `txns` with every transaction moved to 2026-12-31, for a YEARLY
-    /// projection run on 2027-01-01: Decision 5 projects an incomplete year,
+    /// projection run on 2027-01-01: the cutoff rule projects an incomplete year,
     /// so a journal whose last transaction is mid-2026 would put the cutoff at
     /// 2026-01-01 and leave that transaction out of the openings.
     fn at_year_end(txns: Vec<Transaction>) -> Vec<Transaction> {
@@ -3094,7 +3093,7 @@ mod tests {
     /// leg produces none.
     #[test]
     fn a_contributions_cash_leg_is_the_same_residual_every_row_gets() {
-        // The plan's own worked example: one rule, one asset row, one expense.
+        // The worked example: one rule, one asset row, one expense.
         let shared = scenario(
             vec![
                 growing(
@@ -3127,7 +3126,7 @@ mod tests {
         assert_eq!(series_units(&projection.net_worth), [0, 0, 0]);
     }
 
-    /// Decision 7: growth applies to the balance at the START of each growth
+    /// Growth applies to the balance at the START of each growth
     /// period, BEFORE that period's contributions — so a contribution dated on
     /// a step boundary does not earn that step.
     ///
@@ -3168,7 +3167,7 @@ mod tests {
     }
 
     /// The contribution earns the step that follows it, which is the other half
-    /// of decision 7: a contribution made DURING a growth period is in the
+    /// of the growth rule: a contribution made DURING a growth period is in the
     /// balance the NEXT boundary compounds.
     #[test]
     fn a_contribution_earns_the_next_step_and_not_the_one_it_landed_on() {
@@ -3233,7 +3232,7 @@ mod tests {
         }
     }
 
-    /// **Decision 3: a growing asset must not mask a burn.** The cash series is
+    /// **A growing asset must not mask a burn.** The cash series is
     /// unmoved by appreciation, so the runway is the same one the burn alone
     /// implies — and `the_residual_rule_reads_a_rules_postings_the_same_way`'s
     /// `[-4200, -8400, -12600]` still reads exactly that, with a $200,000
@@ -3361,7 +3360,7 @@ mod tests {
     }
 
     /// **The per-row attribution** the Balance column and the net-worth
-    /// breakdown read (`plans/23-asset-growth.md`, Phase 3).
+    /// breakdown read.
     ///
     /// Both of those have to agree with the curve beside them, so both figures
     /// come from the walk that drew it rather than from a second report read
@@ -3930,7 +3929,7 @@ mod tests {
     }
 
     /// ONE cash account going negative is not runway exhaustion while total
-    /// cash is positive (amendment 22): the runway reads every cash account
+    /// cash is positive: the runway reads every cash account
     /// summed, never one of them.
     #[test]
     fn one_overdrawn_cash_account_is_not_a_runway_while_total_cash_is_positive() {

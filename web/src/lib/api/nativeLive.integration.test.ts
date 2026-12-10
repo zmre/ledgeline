@@ -53,11 +53,11 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
 
     // The UNVALUED report (`hledger bs -e 2026-07-09 --depth 2`), so the dollar
     // line is only the dollar-denominated balances: the stocks, EUR and the
-    // WP-14 home stay as raw commodity balances on their own lines. Assets
+    // home stay as raw commodity balances on their own lines. Assets
     // include the car at $20,500.00 (its $28,000.00 cost net of accumulated
     // depreciation); Net is negative because the $336,000.00 mortgage lands in
     // dollars while the home it bought does not. Figures $20,500.00 lighter are
-    // the stale pre-WP-14 ones — do not "correct" the assertions back to them.
+    // the stale earlier ones — do not "correct" the assertions back to them.
     it("balance sheet renders Total Assets $68,278.56 and Net $-269,268.36", async () => {
         const styles = decodeJournalInfo(await new LedgelineApi(url).journalInfo()).reportStyles;
         const report = decodeSectionedReport(await new LedgelineApi(url).balanceSheet({asOf: AS_OF, depth: 2}));
@@ -113,7 +113,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(report.sections.flatMap((s) => s.trailing)).toEqual([]);
 
         // hledger 1.52: `is -V -b 2026-01-01 -e 2026-07-09 --depth 2`. Expenses
-        // INCLUDE the WP-14 write-downs — `expenses:depreciation` is a declared
+        // INCLUDE the vehicle write-downs — `expenses:depreciation` is a declared
         // expense account, so the 2026-06-30 $3,500.00 vehicle depreciation is
         // in the current column and the 2025-06-30 $4,000.00 one is in prior.
         const [revenue, expenses] = report.sections;
@@ -248,10 +248,10 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
     // against each other. `fixtures/sample.journal` opens with an eight-word
     // sentence about the file, which is a description and not a name, so the
     // folder answers instead: both halves of the fallback in one assertion.
-    // The projection run (plan 28): the body the tab builds, through the real
+    // The projection run: the body the tab builds, through the real
     // engine and the real decoder, with the three statements on it. `asOf` is
     // pinned here — the tab sends none, so the engine's clock would decide.
-    // Plan 34: Compare vs actuals through the real engine and the real
+    // Compare vs actuals through the real engine and the real
     // decoder. Its projected block is a run made on the first actual day, and
     // its actual block is the forward run's lookback columns.
     it("a compare run decodes, and each block is the run it stands for", async () => {
@@ -341,7 +341,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(full.journal?.entries.map((entry) => entry.txn.date)).toEqual(["2026-07-01", "2026-08-01", "2026-09-01"]);
         expect(full.journal?.entries[0]?.origin).toEqual({kind: "rule", key: "rule:0"});
 
-        // Plan 30: a scenario's `= QUERY` rule rides on the body and the real
+        // A scenario's `= QUERY` rule rides on the body and the real
         // engine applies it to every projected transaction — 10% of each
         // $4,200 rent, right below the rent posting, tagged as generated.
         const taxed = {
@@ -381,7 +381,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         }
         expect(withTax.journal?.entries).toHaveLength(3);
         expect(withTax.warnings.some((warning) => warning.includes("would also apply"))).toBe(false);
-        // `expenses:rent-tax` is new to the journal: Decision 11 names it.
+        // `expenses:rent-tax` is new to the journal: a warning names it.
         expect(withTax.warnings.some((warning) => warning.includes("`expenses:rent-tax`"))).toBe(true);
 
         // The same rule EDITED in the table travels as its form; the engine
@@ -431,7 +431,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(viaForm.warnings.some((warning) => warning.includes("would also apply"))).toBe(false);
     });
 
-    // Plan 31 C8/C15: a file's pieces come through the real decoder, and one
+    // A file's pieces come through the real decoder, and one
     // entry renders through the writer's own body path — the "Writes:"
     // preview. The asset fixture is the one projection file sample.journal's
     // directory serves.
@@ -450,7 +450,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
 
         // Re-rendered, it states the same rule: header, every account, the
         // asset tags. The rule does not balance, so — exactly as a save would —
-        // it is written with the default counter-account (plan 28), its
+        // it is written with the default counter-account, its
         // postings plain rather than `(virtual)`.
         const text = decodeRenderedEntry(await api.renderProjectionEntry(renderBody(cloneScenario(activeScenario(file.scenario)), "rule:0"))).text;
         expect(text.split("\n")[0]).toBe("~ monthly  brokerage and savings plan");
@@ -459,8 +459,8 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         }
         expect(text).toContain("; growth: 3%/yr, opening: 640000.00");
 
-        // A typed amount is written exactly as typed, minus and all (plan 31
-        // amendment C3-29): nothing re-signs it by the account's type.
+        // A typed amount is written exactly as typed, minus and all:
+        // nothing re-signs it by the account's type.
         const salary = {
             ...withQuantity({...blankLine("salary", "$"), account: "income:salary", counter: "assets:bank:checking"}, dec(-500000, 2)),
             group: "rule:0",
@@ -475,7 +475,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         );
     });
 
-    // Plan 31 C3: every run and save now carries the list's layout, and the
+    // Every run and save now carries the list's layout, and the
     // list writes NEW comment pieces as text for the engine to render.
     it("a run carries the served layout back, and a new section heading renders in the house style", async () => {
         const api = new LedgelineApi(url);
@@ -493,7 +493,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(text).toBe(`${";".repeat(22)}\n;; Capital\n`);
     });
 
-    // Plan 33: the listing carries the marker, and the default route refuses
+    // The listing carries the marker, and the default route refuses
     // what it must BEFORE writing anything. This engine serves the committed
     // fixtures, so nothing here may succeed at a write.
     it("the listing knows the default marker, and the default route refuses a bad target unwritten", async () => {
@@ -507,7 +507,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         await expect(api.setProjectionDefault("sample.journal")).rejects.toBeInstanceOf(ValidationError);
     });
 
-    // plans/37: Insights' first live coverage, and the startup metrics beside
+    // Insights' first live coverage, and the startup metrics beside
     // it. The default Year-over-year span at the pinned clock is
     // 2024-07-01 … 2026-06-30 (e2e/insights.e2e.ts states the same figures).
     it("insights: the YoY span's headline figures, and sample.journal has holdings", async () => {
@@ -552,7 +552,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(info.commodityStyles.get("$")).toEqual({side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]});
     });
 
-    // Plan 26 B1: the whole-journal metadata, against the real engine and the
+    // The whole-journal metadata, against the real engine and the
     // real decoder. sample.journal has 280 transactions (the e2e footer count).
     it("journal info carries the engine's display metadata and account classes", async () => {
         const info = decodeJournalInfo(await new LedgelineApi(url).journalInfo());
@@ -564,7 +564,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(info.generation.length).toBeGreaterThan(0);
     });
 
-    // Plan 38 WP-5. The harness starts the engine with
+    // The harness starts the engine with
     // $LEDGELINE_UI_PREFS_IN_BROWSER (justfile, ci.yml), so no settings file is
     // read or written: GET is the defaults, and a PATCH is checked and echoed
     // but kept nowhere. Against an engine started WITHOUT it, the PATCH half is
@@ -582,7 +582,7 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         expect(patched.prefs.columns).toEqual({...defaultUiPrefs().columns, status: false});
         expect(decodeUiPrefsState(await api.getUiPrefs()).prefs.matchWindow).toBe(10);
         await expect(api.patchUiPrefs({matchWindow: 0})).rejects.toThrow(ValidationError);
-        // Plan 39: nothing can be kept per ledger while the browser keeps it all.
+        // Nothing can be kept per ledger while the browser keeps it all.
         await expect(api.pinUiPref("theme", true)).rejects.toThrow(ConflictError);
         await expect(api.pinUiPref("matchWindow" as never, true)).rejects.toThrow(ValidationError);
     });

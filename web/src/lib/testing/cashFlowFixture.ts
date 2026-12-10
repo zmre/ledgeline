@@ -21,7 +21,7 @@ export function balance(values: number[], edge: "first" | "last"): CfColumns {
     return {values: values.map(usd), total: usd(edge === "first" ? values[0] : values[values.length - 1])};
 }
 
-/** An outline row as the engine sends it (plan 50): a leaf, at level 0 unless said. */
+/** An outline row as the engine sends it: a leaf, at level 0 unless said. */
 export function cfRow(account: string, label: string, amounts: CfColumns, level = 0): CfRow {
     return {account, kind: "account", label, level, amounts};
 }

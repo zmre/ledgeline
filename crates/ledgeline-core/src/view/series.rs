@@ -1,5 +1,5 @@
 //! The journal view's insights: the footer total, the big numbers, and the
-//! pie/line charts over the FILTERED transactions (plan 26 B5; a port of the
+//! pie/line charts over the FILTERED transactions (a port of the
 //! SPA's `web/src/lib/insights/series.ts`).
 //!
 //! Every function takes the filtered POSITIONS in display order (date desc,
@@ -317,7 +317,7 @@ fn category_bit(category: RootCategory) -> u8 {
 impl Summary {
     /// This summary counting `rows` rather than the transactions it was
     /// computed over: the journal's row count once linked transfer pairs
-    /// collapse (plan 35 D11), while every figure still comes from the
+    /// collapse, while every figure still comes from the
     /// postings of every transaction.
     #[must_use]
     pub fn with_total(self, rows: usize) -> Self {

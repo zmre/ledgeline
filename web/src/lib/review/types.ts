@@ -1,4 +1,4 @@
-// Domain types for transaction review (plan 32). Pure TS: no Svelte/DOM
+// Domain types for transaction review. Pure TS: no Svelte/DOM
 // imports. Decoded from the wire by `api/reviewDecode.ts`; the model behind
 // them lives in `crates/ledgeline-core/src/review.rs` and the routes in
 // `crates/ledgeline-server/src/review_api.rs`.
@@ -10,7 +10,7 @@ import type {PostingForm} from "#lib/api/editMapping.js";
 
 export type {WireEditOp as EditOp, WireBatchEdit as BatchEdit} from "#lib/api/native.js";
 
-/** Which queue (D4): every unknown in the window, or every untagged transaction in it. */
+/** Which queue: every unknown in the window, or every untagged transaction in it. */
 export type QueueKind = "unknowns" | "recents";
 
 /**
@@ -23,7 +23,7 @@ export interface ReviewTxn extends JournalRow {
     fingerprint: string | null;
 }
 
-/** Where a suggestion came from (D13a), best first. */
+/** Where a suggestion came from, best first. */
 export type SuggestionSource = "exactKey" | "ruleFile" | "payeePrefix" | "recurring";
 
 /** One suggested category for a card. */
@@ -40,13 +40,13 @@ export interface Suggestion {
     count: number;
     /**
      * A recurring charge's usual amount and funding account, for a
-     * transaction that does not exist yet (D36: "Netflix · $15.49 from
+     * transaction that does not exist yet ("Netflix · $15.49 from
      * Visa"). Only `GET /api/review/suggest` sends it; absent otherwise.
      */
     recurring?: RecurringFill;
 }
 
-/** What an add form fills in from a recurring charge (D36). */
+/** What an add form fills in from a recurring charge. */
 export interface RecurringFill {
     /** The typical charge, positive, as the category leg carries it. */
     amount: {commodity: string; qty: Dec};
@@ -54,7 +54,7 @@ export interface RecurringFill {
     account: string;
 }
 
-/** `GET /api/review/suggest` — a queue item's suggestions for a description alone (D36). */
+/** `GET /api/review/suggest` — a queue item's suggestions for a description alone. */
 export interface DescriptionSuggestions {
     generation: string;
     /** The description's similarity key, or null (then there are no suggestions). */
@@ -64,13 +64,13 @@ export interface DescriptionSuggestions {
 
 /** One queued card. */
 export interface QueueItem extends ReviewTxn {
-    /** The normalised payee similar transactions share (D10), or null when the description has none. */
+    /** The normalised payee similar transactions share, or null when the description has none. */
     key: string | null;
     /** Best first, at most 3: the chip and its runners-up. */
     suggestions: Suggestion[];
 }
 
-/** `GET /api/review/item/{index}` — one transaction as a queue item, for the card's single mode (D31). */
+/** `GET /api/review/item/{index}` — one transaction as a queue item, for the card's single mode. */
 export interface ReviewItem {
     generation: string;
     item: QueueItem;
@@ -96,7 +96,7 @@ export interface Precedent {
     of: number;
 }
 
-/** `GET /api/review/similar/{index}` — what a card's change may be applied to (D11). */
+/** `GET /api/review/similar/{index}` — what a card's change may be applied to. */
 export interface SimilarSet {
     generation: string;
     index: number;
@@ -117,7 +117,7 @@ export interface BatchResult {
     edited: ReviewTxn[];
 }
 
-/** One payee the journal uses (description completion, D15). */
+/** One payee the journal uses (description completion). */
 export interface PayeeUse {
     payee: string;
     count: number;
@@ -131,7 +131,7 @@ export interface PayeeList {
     payees: PayeeUse[];
 }
 
-/** One transaction tag name and its commonest values (tag completion, D15). */
+/** One transaction tag name and its commonest values (tag completion). */
 export interface TagUse {
     name: string;
     count: number;
@@ -144,7 +144,7 @@ export interface TagList {
     tags: TagUse[];
 }
 
-/** `review` in `GET /api/journal/summary`: the toolbar badges (D18). They ignore the filter. */
+/** `review` in `GET /api/journal/summary`: the toolbar badges. They ignore the filter. */
 export interface ReviewCounts {
     /** How many Review Unknowns would queue. */
     unknown: number;
@@ -157,9 +157,9 @@ export interface ReviewCounts {
 }
 
 /**
- * The review card's editable fields (D8). Unlike the popup's `TxnForm`, the
+ * The review card's editable fields. Unlike the popup's `TxnForm`, the
  * header's tags are chips (`tags`) and `comment` is only its FREE TEXT, which
- * is what lets a save write them surgically (D9).
+ * is what lets a save write them surgically.
  */
 export interface ReviewForm {
     date: ISODate;

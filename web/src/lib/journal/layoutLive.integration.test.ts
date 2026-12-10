@@ -1,4 +1,4 @@
-// INTEGRATION: the journal detail layout wire (plan 52 D9) against a live
+// INTEGRATION: the journal detail layout wire against a live
 // engine (`just test-integration`, serving fixtures/sample.journal; every live
 // suite pins today to 2026-07-08). Skipped unless LEDGELINE_API_URL is set.
 //

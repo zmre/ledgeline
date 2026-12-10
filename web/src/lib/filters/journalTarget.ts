@@ -23,7 +23,7 @@ export interface JournalTarget {
     /** A live preset (`"all"`, `"ytd"`, …) instead of frozen dates. */
     preset?: DatePreset | null;
     /**
-     * Arrive with this account's running balance pinned (plan 36): what a
+     * Arrive with this account's running balance pinned: what a
      * report or holdings drill-down into ONE account adds, so the Balance
      * column comes with the rows. `commodity` omitted: the engine's default.
      */

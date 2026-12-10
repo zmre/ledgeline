@@ -70,7 +70,7 @@ describe("UNIT projections params — the URL codec", () => {
         });
     });
 
-    it("reads compare=0|1 (plan 34), a junk value is the default, and it compares only with an actual period", () => {
+    it("reads compare=0|1, a junk value is the default, and it compares only with an actual period", () => {
         expect(searchToProjectionParams("compare=1", dflt).compare).toBe(true);
         expect(searchToProjectionParams("compare=0", dflt).compare).toBe(false);
         expect(searchToProjectionParams("compare=yes", dflt).compare).toBe(false);
@@ -87,7 +87,7 @@ describe("UNIT projections params — the URL codec", () => {
         expect(searchToProjectionParams("tab=runway", dflt).tab).toBe("cash");
     });
 
-    it("the readings plan 28 replaced fall back to the runway, so an old link still opens", () => {
+    it("the readings the statements replaced fall back to the runway, so an old link still opens", () => {
         expect(searchToProjectionParams("tab=net", dflt).tab).toBe("cash");
         expect(searchToProjectionParams("tab=worth", dflt).tab).toBe("cash");
     });

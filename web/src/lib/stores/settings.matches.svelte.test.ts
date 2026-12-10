@@ -1,4 +1,4 @@
-// The Find Matches settings (plan 35 D8): a blob saved before they existed
+// The Find Matches settings: a blob saved before they existed
 // loads with their defaults, a stale or hand-edited number is clamped to its
 // range, and every setter clamps and persists.
 

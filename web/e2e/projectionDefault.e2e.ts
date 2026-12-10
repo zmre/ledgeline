@@ -1,4 +1,4 @@
-// E2E for the default projection (plans/33-default-projection.md): the star in
+// E2E for the default projection: the star in
 // the scenario file bar, what opens on a page load versus a tab switch, and
 // the bytes the star leaves on disk.
 //
@@ -106,7 +106,7 @@ test("projections: the default scenario — star, open, survive a tab switch, re
         await expect.poll(() => onDisk(BETA)).not.toContain(MARKER);
     });
 
-    await test.step("3. a tab switch keeps what was open (D2)", async () => {
+    await test.step("3. a tab switch keeps what was open", async () => {
         await pick(page, BETA);
         await page.getByRole("link", {name: "Reports"}).click();
         await expect(page).toHaveTitle(/Reports/);
@@ -114,7 +114,7 @@ test("projections: the default scenario — star, open, survive a tab switch, re
         await expect(picker(page)).toHaveValue(BETA);
     });
 
-    await test.step("4. starring Beta WITH unsaved edits keeps them, and the save keeps both (D17)", async () => {
+    await test.step("4. starring Beta WITH unsaved edits keeps them, and the save keeps both", async () => {
         const card = page.getByTestId("projection-entry").first();
         await card.getByTestId("entry-edit").click();
         const dialog = page.getByTestId("entry-dialog");
@@ -154,7 +154,7 @@ test("projections: the default scenario — star, open, survive a tab switch, re
         await context.close();
     });
 
-    await test.step("7. two marked files: a warning, the first by id opens, and a star repairs it (D6)", async () => {
+    await test.step("7. two marked files: a warning, the first by id opens, and a star repairs it", async () => {
         writeFileSync(resolve(COPY, ALPHA), onDisk(ALPHA).replace("; updated: 2026-11-01\n", `; updated: 2026-11-01\n${MARKER}\n`));
         await page.reload();
         await expect(page.getByTestId("projection-default-conflict")).toContainText("2 scenario files are marked as the default");

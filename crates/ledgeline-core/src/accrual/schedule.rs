@@ -1,10 +1,10 @@
-//! Schedules: periods, dates, amounts and the `~` rules that state them
-//! (plan 45 D-sched, D-anchor). Pure: no I/O, no clock.
+//! Schedules: periods, dates, amounts and the `~` rules that state them.
+//! Pure: no I/O, no clock.
 //!
 //! A [`ScheduleSpec`] is one or more deferred/prepaid lines from one source
 //! transaction that share a start, an end and a proration. [`build`] turns it
 //! into a [`Schedule`]: one [`Period`] per month of service, each dated the day
-//! its service period begins (Q12), and the fewest rules that generate exactly
+//! its service period begins, and the fewest rules that generate exactly
 //! those periods under hledger's grammar:
 //!
 //! | Rule  | When | Form |
@@ -25,7 +25,7 @@
 //! over days in the period for a partial one — and the per-month amount is
 //! `m = round(T / Σ weights)`. A partial period gets `round(m · weight)`, a
 //! whole one `m`, and the **final** period gets the remainder, so every line
-//! sums to its total exactly (D3). With whole months only this is the plan's
+//! sums to its total exactly. With whole months only this is the
 //! anniversary rule: `round(T / n)` for periods 1…n−1 and the true-up last.
 
 use super::{RECOGNITION_TAG, RENEWAL_DATE_TAG, day_of, is_iso_date, iso_of};
@@ -51,7 +51,7 @@ const MAX_DESCRIPTION_BYTES: usize = 256;
 /// The longest tag value, in bytes.
 const MAX_TAG_VALUE_BYTES: usize = 256;
 
-/// Whose line it is: the plan 37 attribution tag a line carries.
+/// Whose line it is: the attribution tag a line carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PartyKind {
     /// `customer:` — revenue lines.
@@ -80,7 +80,7 @@ pub struct Party {
     pub name: String,
 }
 
-/// How a schedule's months are cut (D-anchor).
+/// How a schedule's months are cut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Proration {
     /// Periods run from the start date's monthly anniversary.
@@ -614,8 +614,8 @@ fn rules_for(
         [only] => Some(only.date.clone()),
         [first, .., final_main] => {
             // The final rule's date; else, for calendar months, the end of
-            // service (D-anchor's `to 2027-12-01`), and for anniversaries the
-            // day after the last occurrence (D-sched's `to 2027-10-18`).
+            // service (`to 2027-12-01`), and for anniversaries the
+            // day after the last occurrence (`to 2027-10-18`).
             let to = match (last, spec.proration) {
                 (Some(period), _) => period.date.clone(),
                 (None, Proration::Calendar) => renewal.to_string(),

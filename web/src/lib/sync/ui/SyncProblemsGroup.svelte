@@ -1,4 +1,4 @@
-<!-- The Problems drawer's "Bank sync" group (plan 43 §4.1): the sync status's
+<!-- The Problems drawer's "Bank sync" group: the sync status's
      problems beside the journal checks, each with its fix. A fix that opens
      the wizard or an account's drawer closes this drawer and goes to
      Imports → Accounts, which takes the request. -->

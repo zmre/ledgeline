@@ -1,4 +1,4 @@
-; The invoice -> revenue -> deferred pattern (plans/37-startup-metrics.md).
+; The invoice -> revenue -> deferred pattern (startup metrics).
 ;
 ; Each annual invoice is booked straight to revenue with the customer on it,
 ; then moved to deferred revenue the same day (a debit to the recurring

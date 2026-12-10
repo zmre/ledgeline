@@ -100,7 +100,7 @@ describe("insights format helpers", () => {
     });
 });
 
-describe("startup-metrics format helpers (plans/37)", () => {
+describe("startup-metrics format helpers", () => {
     test("fmtMonths: whole months from 10, one decimal below, singular for exactly one", () => {
         expect(fmtMonths(66.04584819154356)).toBe("66 months");
         expect(fmtMonths(186.05)).toBe("186 months");

@@ -1,6 +1,6 @@
 //! One transaction in the SPA's domain shape (`web/src/lib/domain/types.ts`
 //! `Transaction`), and the lowercase search text the journal filter matches
-//! against (plan 26 B5).
+//! against.
 //!
 //! Both reproduce what `web/src/lib/api/normalize.ts` used to build from the
 //! hledger wire for EVERY transaction on every load:
@@ -13,9 +13,9 @@
 //!   commodity-directive tags hledger attaches (`wire::posting_tags`);
 //! - a regular posting has no `type` and an unasserting one no
 //!   `balanceAssertion`, so the common case stays small; likewise only an
-//!   elided posting carries `elided: true` (plan 32 D35).
+//!   elided posting carries `elided: true`.
 //!
-//! It also holds [`Transfers`]: which linked transfer pairs (plan 35 D11)
+//! It also holds [`Transfers`]: which linked transfer pairs
 //! collapse into one row, where that row sits under a filter, and the search
 //! text it is found by. Every route that counts or positions rows asks it, so
 //! they agree on what a row is.
@@ -51,7 +51,7 @@ pub struct RowAmount {
     #[serde(skip_serializing_if = "Option::is_none")]
     cost: Option<RowCost>,
     /// The lot annotation (`{2026-01-15, "L1", $50}`), when the amount has
-    /// one (plan 55 WP6). Additive: absent on every amount in a book without
+    /// one. Additive: absent on every amount in a book without
     /// lots.
     #[serde(skip_serializing_if = "Option::is_none")]
     lot: Option<RowAmountLot>,
@@ -98,18 +98,18 @@ pub struct RowPosting {
     #[serde(skip_serializing_if = "Option::is_none")]
     generated: Option<RowRuleRef>,
     /// `true` when the file writes no amount here and `amounts` is the
-    /// balancer's inference ([`Posting::elided`], plan 32 D35), so an editor
+    /// balancer's inference ([`Posting::elided`]), so an editor
     /// leaves the leg blank and a re-render keeps it auto-balancing. Absent
     /// otherwise — additive, so a client that does not know it reads the
     /// inferred amounts exactly as before.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     elided: bool,
     /// How hledger 2's lot tracking read this posting ([`Posting::lot`]);
-    /// absent for a posting that moves no lot. Additive (plan 55 WP5), for
-    /// the journal's lot annotations and generated gain legs (WP6).
+    /// absent for a posting that moves no lot. Additive, for
+    /// the journal's lot annotations and generated gain legs.
     #[serde(skip_serializing_if = "Option::is_none")]
     lot: Option<RowLot>,
-    /// The amounts as the FILE writes them, for an editor (plan 55 WP6):
+    /// The amounts as the FILE writes them, for an editor:
     /// present on a written posting that carries a lot or that lot tracking
     /// processed, whose served `amounts` may hold an inferred basis or `@`,
     /// or a transfer's quantity with its fee split off. Each `cost` here is
@@ -328,7 +328,7 @@ impl<'a> RowContext<'a> {
             commodity: amount.commodity.0.clone(),
             qty: amount.quantity.into(),
             style: WireStyle::from(&self.declared.display_style(amount)),
-            // WP6: show the lot itself; until then its derived per-unit cost.
+            // TODO: show the lot itself; until then its derived per-unit cost.
             cost: amount.effective_cost().map(|cost| RowCost {
                 commodity: cost.amount.commodity.0.clone(),
                 qty: cost
@@ -447,7 +447,7 @@ pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Transfer rows (plan 35 D11)
+// Transfer rows
 // ---------------------------------------------------------------------------
 
 /// One end of a [`Transfer`]: its transaction and the real account on its
@@ -463,7 +463,7 @@ pub struct TransferEnd {
     pub label: Option<String>,
 }
 
-/// A valid link shown as ONE journal row (D11).
+/// A valid link shown as ONE journal row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transfer {
     /// The `match` id.
@@ -488,13 +488,13 @@ impl Transfer {
     }
 }
 
-/// Every valid transfer link in a journal, as the journal rows see them (D11).
-/// Settlement links (plan 45) are left out: an invoice and its payment stay
+/// Every valid transfer link in a journal, as the journal rows see them.
+/// Settlement links are left out: an invoice and its payment stay
 /// two ordinary rows.
 ///
 /// - A pair **collapses** into one transfer row when neither of its
 ///   transactions is in another valid link. A group of three or more
-///   postings (A3) never collapses; its transactions are only linked. A transaction in two links (a
+///   postings never collapses; its transactions are only linked. A transaction in two links (a
 ///   transfer and a fee through the same clearing account) cannot collapse
 ///   into either without hiding the other, so it and its partners stay
 ///   ordinary rows ([`Self::is_linked`] still marks them for the ⇄ icon).
@@ -522,10 +522,10 @@ impl Transfers {
         let labels = matching::AccountLabels::of(journal);
         let position = |at: PostingRef| u32::try_from(at.position).unwrap_or(u32::MAX);
         let mut transfers = Self::default();
-        // A group of three or more (A3) never collapses: its rows carry ⇄,
+        // A group of three or more never collapses: its rows carry ⇄,
         // and a pair sharing a transaction with it stays expanded too
         // (`link_count`).
-        // A settlement link (an invoice and its payment, plan 45 D-settle) is
+        // A settlement link (an invoice and its payment) is
         // not a transfer: its rows stay two rows, without the ⇄ mark.
         transfers.linked.extend(
             index
@@ -637,7 +637,7 @@ impl Transfers {
 }
 
 // ---------------------------------------------------------------------------
-// Recognition rows (plan 45 D8)
+// Recognition rows
 // ---------------------------------------------------------------------------
 
 /// How the journal shows posted recognition entries (`?recognition=`).

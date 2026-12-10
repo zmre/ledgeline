@@ -1,6 +1,5 @@
 //! Rewriting one `= QUERY` auto-posting block in a journal file, and nothing
-//! else (plan 30 amendment 22: Settings › Automatic postings edits the main
-//! journal's rules).
+//! else (Settings › Automatic postings edits the main journal's rules).
 //!
 //! # The discipline
 //!

@@ -157,7 +157,7 @@ fn a_monthly_layout_ranks_by_date_where_alphabetical_order_disagrees() {
 
 #[test]
 fn directive_only_files_rank_below_every_file_that_holds_a_transaction() {
-    // The assertion the plan calls for, stated over content and not over names:
+    // The assertion that matters, stated over content and not over names:
     // in every layout, no file holding zero transactions may outrank one that
     // holds any.
     for root in LAYOUT_ROOTS {
@@ -311,7 +311,7 @@ fn a_file_called_prices_that_holds_the_newest_transactions_ranks_first() {
 
 #[test]
 fn an_empty_new_year_file_is_offered_even_though_it_ranks_last() {
-    // The 1-January case from the plan: a file created for the coming year holds
+    // The 1-January case: a file created for the coming year holds
     // nothing yet and is exactly the file the user means to import into.
     let scratch = Scratch::new(
         "new-year",

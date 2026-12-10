@@ -104,7 +104,7 @@ fn main() {
     }
 }
 
-/// Keep `docs-embed/` — the user docs' Markdown, which plan 49's assistant
+/// Keep `docs-embed/` — the user docs' Markdown, which the assistant
 /// searches offline — present and current, by the same three cases as `spa/`:
 /// mirror `../../docs` in the workspace (minus the contributor and Invoicer
 /// trees and the images), leave a published crate's copy alone, or create an

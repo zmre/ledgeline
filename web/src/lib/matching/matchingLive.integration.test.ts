@@ -1,4 +1,4 @@
-// INTEGRATION: the transfer-matching wire (plan 35) against a live engine
+// INTEGRATION: the transfer-matching wire against a live engine
 // (`just test-integration`, serving fixtures/sample.journal as of 2026-07-08).
 // sample.journal declares no clearing account, so this pins the CONTRACT —
 // the engine's real bytes decode through the SPA's decoders, the rows and

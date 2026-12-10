@@ -1,9 +1,9 @@
-<!-- The time accounts as a tree (T-accounts): each row indented by depth,
+<!-- The time accounts as a tree: each row indented by depth,
      a branch folding with its button or ←/→. Columns: account · customer
      (resolved; "from clients:acme" when inherited) · billable · item ·
      hours this month · unbilled. A customer with no Invoicer note is flagged
      with a way to create it; the server's warnings show under the account.
-     Item and Billable drop out below `md` (container queries, plan 39).
+     Item and Billable drop out below `md` (container queries).
 
      Keyboard: `j`/`k` move the cursor, → unfolds (or steps into the
      branch), ← folds (or steps out to the parent), Enter edits, `a` adds an

@@ -1,4 +1,4 @@
-//! The transaction-review routes over HTTP (plan 32 Phase 2): the queues,
+//! The transaction-review routes over HTTP: the queues,
 //! similar transactions, the payee and tag vocabularies, the summary's review
 //! counts, the rows' review markers, and the batch write.
 //!
@@ -354,7 +354,7 @@ async fn similar_lists_same_key_candidates_marks_the_queued_ones_and_names_the_p
     assert_eq!(bare["inQueue"], json!([]));
 }
 
-/// D24 for a card not in the journal (a staged import's): the same set by
+/// For a card not in the journal (a staged import's): the same set by
 /// key, with nothing left out and nothing queued.
 #[tokio::test]
 async fn similar_by_key_is_the_same_set_with_no_card_to_leave_out() {
@@ -524,7 +524,7 @@ async fn the_summary_counts_both_queues_whatever_the_filter() {
         summary["review"],
         json!({"unknown": 8, "unreviewedRecent": 17, "notEditable": 0, "notEditableRecent": 0})
     );
-    // The filter narrows the summary, never the review counts (D4 Q3).
+    // The filter narrows the summary, never the review counts.
     let filtered = get(
         &state,
         &format!(
@@ -577,7 +577,7 @@ async fn journal_rows_carry_the_review_markers() {
 }
 
 // ---------------------------------------------------------------------------
-// --auto: a generated posting to an unknown account counts (amendment A)
+// --auto: a generated posting to an unknown account counts
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -825,7 +825,7 @@ async fn a_batch_needs_an_editor() {
 }
 
 // ---------------------------------------------------------------------------
-// Plan 32 Phase 7a: the surgical header and posting ops, elision on the wire,
+// The surgical header and posting ops, elision on the wire,
 // suggestions for a description, and adding a reviewed transaction
 // ---------------------------------------------------------------------------
 
@@ -1060,7 +1060,7 @@ async fn suggest_answers_a_description_with_the_queue_s_suggestion_shape() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
-/// D36: adding a transaction stamped reviewed is ONE write — the tag rides
+/// Adding a transaction stamped reviewed is ONE write — the tag rides
 /// the add's own `comment`, which the header carries.
 #[tokio::test]
 async fn adding_a_reviewed_transaction_is_one_post() {

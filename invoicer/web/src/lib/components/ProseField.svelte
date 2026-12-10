@@ -4,14 +4,14 @@
      textarea when it can't load (an older server, a test). The host owns
      saving: the field only reports what it holds.
 
-     Tables (Phase 4 feedback H12): MBR's field has a "/" menu (Table is in
+     Tables: MBR's field has a "/" menu (Table is in
      it); Insert table adds an empty one either way (at the caret in the
      textarea, at the end in MBR's field, whose caret isn't ours to read);
      cells pasted from a spreadsheet (an HTML table, or tab-separated text)
      become a markdown table. In MBR's field the paste is handed back to it as
      that markdown, which it reads as a table. -->
 <script lang="ts" module>
-    /** Where MBR serves the field's module (behind the session cookie, PLAN A2). */
+    /** Where MBR serves the field's module (behind the session cookie). */
     export const MARKDOWN_FIELD_MODULE = "/.mbr/components/mbr-markdown-field.min.js";
 
     let loading: Promise<boolean> | null = null;

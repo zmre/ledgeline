@@ -1,4 +1,4 @@
-//! hledger 2 `assert` rules, checked as diagnostics (plan 55 WP4), against
+//! hledger 2 `assert` rules, checked as diagnostics, against
 //! hledger 2.0's own verdicts.
 //!
 //! `fixtures/assert-rules/capture.sh` ran `hledger check` on `book.journal`

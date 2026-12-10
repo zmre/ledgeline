@@ -1,5 +1,5 @@
-// Swipe actions on touch list cards (Ledgeline plan 42 phase 3, the
-// journal's narrow cards; plan 51 phase 4, the invoicer's lists): the pure
+// Swipe actions on touch list cards (the
+// journal's narrow cards and the invoicer's lists): the pure
 // arithmetic, so the thresholds are tested by calling functions rather than by
 // a finger. `SwipeCard.svelte` feeds pointer events through these.
 //

@@ -1,4 +1,4 @@
-// "Remember as a rule" writes (plan 32 D25, D27): one `if` block appended at
+// "Remember as a rule" writes: one `if` block appended at
 // the END of a rules file (hledger's last matching block wins), through the
 // rules editor's own PUT and pinned to the revision just read — so a rule can
 // never land on top of an edit made elsewhere. The import's builder and the

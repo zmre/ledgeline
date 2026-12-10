@@ -1,4 +1,4 @@
-//! `Table group=FIELD` (plan 57 §2: `group` on detail reports): a detail
+//! `Table group=FIELD` (`group` on detail reports): a detail
 //! table's rows regrouped into [`Section`]s by one field, each with a
 //! heading and a subtotal row, so [`DataTable::to_html`] and
 //! [`DataTable::to_markdown`] draw them as they draw a ledger's accounts.

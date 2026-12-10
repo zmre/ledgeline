@@ -1,4 +1,4 @@
-// Sending an invoice and its PDF (invoicer PLAN 3c): the shapes of
+// Sending an invoice and its PDF: the shapes of
 // `GET`/`POST /api/invoices/{number}/pdf` and the pure rules the Send panel
 // follows. The server decides where a PDF goes; the SPA only asks.
 
@@ -76,7 +76,7 @@ export interface Anchor {
 
 /**
  * What clicking Export asks first:
- * - `mark-sent`: a draft ("Mark invoice 108 as sent?"; I2: sending books it);
+ * - `mark-sent`: a draft ("Mark invoice 108 as sent?"; sending books it);
  * - `changed`: a sent invoice edited since its PDF was kept (the PDF will differ);
  * - `none`: export straight away.
  */

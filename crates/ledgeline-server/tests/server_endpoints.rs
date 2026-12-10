@@ -1,4 +1,4 @@
-//! End-to-end HTTP tests for the Phase 2 read server.
+//! End-to-end HTTP tests for the read server.
 //!
 //! Builds the real axum `Router` over `fixtures/sample.journal` and drives each
 //! route through the full HTTP stack with `tower`'s `oneshot` (no sockets), then
@@ -91,7 +91,7 @@ async fn accounts_contract_matches_snapshot() {
 /// `GET /api/diagnostics` serves the `{count, maxSeverity, diagnostics}`
 /// contract: one `Problem`-shaped element per unbalanced transaction
 /// (PARSE-1), per failed balance assertion (PARSE-2), per stock finding
-/// (DRY-1), and — since plan 26 B4 — per local check-rule finding.
+/// (DRY-1), and per local check-rule finding.
 ///
 /// `fixtures/sample.journal` balances and asserts cleanly, so its ENGINE half
 /// is exactly the three stock warnings it plants on purpose. The array is
@@ -132,7 +132,7 @@ async fn diagnostics_serves_the_sample_journals_stock_findings() {
 async fn diagnostics_is_empty_for_a_journal_with_nothing_to_report() {
     let journal = ledgeline_core::parse_journal(
         // Paid by card, not from the bank: a bank account left at $-1.00 is
-        // itself a finding now (the `negative-cash` rule, plan 26 B4).
+        // itself a finding now (the `negative-cash` rule).
         "2024-01-01 t\n    expenses:x   $1.00\n    liabilities:card\n",
         "/tmp/diagnostics-clean.journal",
     )
@@ -243,7 +243,7 @@ fn identity(body: &Value) -> Value {
     json!({"title": body["title"], "file": body["file"], "commodityStyles": body["commodityStyles"]})
 }
 
-/// Plan 26 B1: the whole-journal display metadata rides the same route, so no
+/// The whole-journal display metadata rides the same route, so no
 /// client has to walk every transaction for it. Exact shape, so a rename is a
 /// failing test here and in the SPA's decoder test at once.
 #[tokio::test]

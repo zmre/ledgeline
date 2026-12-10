@@ -1,4 +1,4 @@
-//! Trackers (plan 57 §6): accounts whose `account` directive says
+//! Trackers: accounts whose `account` directive says
 //! `track: sum|level|check|duration|score|money`, their subaccounts (each
 //! tag inherited from the nearest ancestor that has it, as hledger inherits
 //! account tags), and accounts with no tag whose postings say what they are:
@@ -45,7 +45,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Every kind, in the order the plan lists them.
+    /// Every kind.
     pub const ALL: [Self; 6] = [
         Self::Sum,
         Self::Level,

@@ -1,5 +1,5 @@
 <script lang="ts">
-    // From→to account chips (WP-03): `source → dest` for simple two-sided txns,
+    // From→to account chips: `source → dest` for simple two-sided txns,
     // degrading to a wrapped account list for N-way splits. Names that do not
     // fit are shortened by AccountLabel from the LEFT, which is the end nobody
     // reads — the full name stays in the hover tooltip (native title).
@@ -9,7 +9,7 @@
     // recategorizes EVERY posting on that account (usually one) via a surgical
     // PATCH {postings:[{index, account}]}. Enter/blur commits, Escape cancels.
     //
-    // Postings an `=` rule generated (`--auto`, plan 30) are not chips: the
+    // Postings an `=` rule generated (`--auto`) are not chips: the
     // flow reads only the written postings, and a muted "+N auto" badge says
     // how many more the rules added. It links to the rule — the only place a
     // generated posting can be changed.
@@ -34,13 +34,13 @@
     }: {
         txn: Transaction;
         /**
-         * A journal card's account line (plan 42): one line, never wrapping (the
+         * A journal card's account line: one line, never wrapping (the
          * card is a fixed height), and read-only, since a tap on a card opens the
          * whole transaction rather than an inline field too small to type in.
          */
         compact?: boolean;
         /**
-         * A collapsed transfer row (plan 35 D11): the two real accounts, source
+         * A collapsed transfer row: the two real accounts, source
          * first. They render as this cell's ordinary flow chips, read-only — the
          * accounts live on two different transactions, so neither is this row's
          * to recategorize inline.

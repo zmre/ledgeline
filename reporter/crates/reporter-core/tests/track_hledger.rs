@@ -295,7 +295,7 @@ fn goals_are_hledger_budgets() {
     run(&hledger, dir.path(), &["check"]);
 }
 
-/// A full entry's rows (plan 59): virtual sums, a level, real rows balanced
+/// A full entry's rows: virtual sums, a level, real rows balanced
 /// by an empty one, and a template, as hledger reads them.
 #[test]
 fn full_entries_and_templates_read_back_in_hledger() {

@@ -80,7 +80,7 @@ export function otherCommodities(projection: Projection, charted: string): strin
 }
 
 // ---------------------------------------------------------------------------
-// Asset rows (plan 23, Phase 3)
+// Asset rows
 // ---------------------------------------------------------------------------
 
 /**
@@ -89,7 +89,7 @@ export function otherCommodities(projection: Projection, charted: string): strin
  *
  * ONE COMMODITY, deliberately, and it is the ROW's. The file format states an
  * `opening:` override as a bare number whose commodity comes from the row's own
- * amount (plan 23, amendment 3), so the greyed figure a user is about to type
+ * amount, so the greyed figure a user is about to type
  * over has to be the figure in that same commodity — showing them a mixed total
  * they could not restate would be offering an edit that cannot be made.
  *

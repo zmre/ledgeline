@@ -1,4 +1,4 @@
-//! Reporter's own MBR page templates (plan 58 U6): a report page is its
+//! Reporter's own MBR page templates: a report page is its
 //! content, MBR's components and our widget; the app draws every piece of
 //! chrome. They are compiled into the binary and handed to MBR through
 //! `ServerConfig::template_folder`, which MBR reads from a directory: the

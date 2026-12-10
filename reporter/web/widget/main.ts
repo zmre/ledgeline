@@ -1,4 +1,4 @@
-// Ledgeline Reporter's widget (plan 57 §4.2): injected into every MBR page
+// Ledgeline Reporter's widget: injected into every MBR page
 // by the server (`<script defer src="/.ledgeline-reporter/widget.js">`). On a
 // `type: report` page it replaces each `ledgeline-report` fence with the
 // block's rendered chart or table, keeps them current, makes charts readable
@@ -119,7 +119,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     let slideshow: Slideshow | null = null;
     watchSlideshow(win, info.slideAdvance, (show) => (slideshow = show));
     let inflight: AbortController | null = null;
-    // `fill=yes` blocks (plan 58 feedback): the height each asks for, by
+    // `fill=yes` blocks: the height each asks for, by
     // ordinal, measured from the spare room in its dashboard cell.
     let fillHeights: number[] = [];
     const render = async (): Promise<void> => {
@@ -137,7 +137,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
             if (!response.ok) throw new Error(`the report's blocks didn't render (HTTP ${response.status})`);
             const body: unknown = await response.json();
             if (!isRenderAll(body)) throw new Error("the report's blocks came back in an unexpected shape");
-            // Plan 58 D1: the report gained or lost a block since this page
+            // The report gained or lost a block since this page
             // loaded; only a reload shows it (and its prose).
             if (shouldReload(memory, info.path, views.length, body)) {
                 reload();
@@ -259,7 +259,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     /**
      * Make block `index` the one `e`/`f` act on. `mark`: show it as selected
      * (j/k, a click); a block refocused after a write made with the mouse is
-     * focused for the keys but not marked (plan 58 D2).
+     * focused for the keys but not marked.
      */
     function focusBlock(index: number, {scroll, mark}: {scroll: boolean; mark: boolean}): void {
         const view = views[index];
@@ -323,7 +323,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
         if (!done) fallback[action]();
     }
 
-    // ---- keys: Reporter owns them in a frame (§7.1) ----
+    // ---- keys: Reporter owns them in a frame ----
     let claimed = new Set<string>();
     // Moving through the deck by hand pauses a playing slideshow. Caught
     // first (capture), before Reveal's own key handling can stop the event.
@@ -402,7 +402,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
 
 /**
  * MBR folds a section when its heading is clicked (or Enter/space on it).
- * In a report that only ever hides things by accident (plan 58 feedback),
+ * In a report that only ever hides things by accident,
  * so the clicks and keys stop here, before MBR's own listener on the
  * heading sees them; a permalink inside the heading still works.
  */

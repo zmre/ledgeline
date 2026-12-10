@@ -1,13 +1,13 @@
-<!-- The templates list (invoicer PLAN 4d): each template by name, what it is
+<!-- The templates list: each template by name, what it is
      for, what it builds on (the invoice base and its version, or a whole
      page), the blocks it changes, and who uses it. A starter not copied into
      the books is marked: it opens read-only, with Customize. Links arrive
-     resolved. The table scrolls in its own box in a narrow window (J12).
+     resolved. The table scrolls in its own box in a narrow window.
 
      A click anywhere on a row opens the template, as in the invoice and
      customer lists (`lib/rows.ts`): the name is the row's one link, for the
      keyboard and screen readers.
-     Keyboard (PLAN 5k): `j`/`k` move a row cursor, Enter or `o` opens the
+     Keyboard: `j`/`k` move a row cursor, Enter or `o` opens the
      template, `g g`/`G` jump to the ends, Escape drops it. -->
 <script lang="ts">
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";

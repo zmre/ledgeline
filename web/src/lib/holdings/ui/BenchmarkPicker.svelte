@@ -7,10 +7,10 @@
      how many are ticked, so a closed dropdown still says the chart has more on
      it than the portfolio; the legend under the chart names them.
 
-     The button is a PRIMARY button (plan 47 D5). It was a ghost one and read as
+     The button is a PRIMARY button. It was a ghost one and read as
      a label beside the heading — nobody guessed it opened anything.
 
-     Comparing is a Performance-chart thing (A1d): each benchmark is drawn as
+     Comparing is a Performance-chart thing: each benchmark is drawn as
      its own total return since the first point. While the chart shows Value
      (`active` false), pressing Compare calls `onActivate` (the chart switches
      to Performance) and opens the panel; switching back to Value closes it. -->

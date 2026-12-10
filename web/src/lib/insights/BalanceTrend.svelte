@@ -1,4 +1,4 @@
-<!-- The pinned account's balance over time (plan 36 amendment A1): what the
+<!-- The pinned account's balance over time: what the
      Balances tab draws in place of its cash pie while an account is pinned,
      from /api/journal/running/series (decoded into BalanceSeries).
 

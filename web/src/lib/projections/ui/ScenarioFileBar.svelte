@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The scenario picker and the save controls (plan 22, Phase 3).
+    // The scenario picker and the save controls.
     //
     // One row above the what-if table: which file this scenario came from, a
     // Save, and a Save as. Inline rather than a modal, following
@@ -21,12 +21,12 @@
     // the way `RulesFileList` does: it cannot be dismissed by accident and it
     // adds no global behaviour to the SPA for the sake of one screen.
     //
-    // # The star (plan 33 D20)
+    // # The star
     //
     // Right after the select: filled when the open file is the one the tab
     // opens by default, and a click clears it; outlined otherwise, and a click
     // makes this file the default. Enabled with unsaved edits, because it
-    // writes only the file's marker line (D17). Disabled, with the reason as
+    // writes only the file's marker line. Disabled, with the reason as
     // its tooltip, for a seed, a file that is not a scenario file, a file the
     // main journal includes, and a server that cannot write. Hidden on an
     // engine that predates the marker.
@@ -50,7 +50,7 @@
         onOpen: (id: string) => void;
         onSave: () => void;
         onSaveAs: () => void;
-        /** Whether this engine knows the default marker; false hides the star (plan 33 D19). */
+        /** Whether this engine knows the default marker; false hides the star. */
         defaultSupported?: boolean;
         /** The effective default's id, for the picker's " (default)" suffix. */
         defaultId?: string | null;
@@ -58,7 +58,7 @@
         isDefault?: boolean;
         /** Why the open scenario cannot be starred, or null when it can. The disabled star's tooltip. */
         defaultBlocker?: string | null;
-        /** The listing's "several files are marked" warning (D6), or null. */
+        /** The listing's "several files are marked" warning, or null. */
         defaultWarning?: string | null;
         onToggleDefault?: () => void;
     }

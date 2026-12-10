@@ -1,4 +1,4 @@
-//! Every write plan 45 makes, in one place: Ledgeline's server handlers and
+//! Every write accrual recognition makes, in one place: Ledgeline's server handlers and
 //! any program built on this crate (an invoicing app) call these, never their
 //! own copies.
 //!
@@ -18,7 +18,7 @@
 //!    read at ([`OpsError::ExternalChange`] otherwise, and nothing is written)
 //!    — and then the recognition file, the same way.
 //!
-//! The journal goes first and the rules last (D4's write order). If the
+//! The journal goes first and the rules last. If the
 //! second write fails, the first stands and [`OpsError::RulesNotWritten`]
 //! says so; the mismatch then shows as a `recognition-sum` or
 //! `recognition-orphan` finding until the same save is repeated.
@@ -301,7 +301,7 @@ pub enum SourceChange {
     },
 }
 
-/// A D-editor save: the source transaction, then its schedules.
+/// A save: the source transaction, then its schedules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveRequest {
     /// The source transaction's change.
@@ -532,7 +532,7 @@ impl Loaded {
         }
     }
 
-    /// Create the recognition file (D1): its header, beside the journal.
+    /// Create the recognition file: its header, beside the journal.
     ///
     /// # Errors
     /// [`OpsError::FileExists`]; [`OpsError::ExternalChange`] when something
@@ -782,7 +782,7 @@ impl Loaded {
         self.plan_save(request)
     }
 
-    /// A D-editor save (D-editor, D4): the source transaction, then for each
+    /// A save: the source transaction, then for each
     /// schedule either a new rule group or a restatement (rewritten and
     /// deleted entries, one adjustment, the replaced group). The journal is
     /// written first, the recognition file last.
@@ -946,7 +946,7 @@ impl Loaded {
             .ok_or_else(|| OpsError::DocumentNotFound(number.to_string()))
     }
 
-    /// Refuse `date` on or before `[books] closed-through` (I8).
+    /// Refuse `date` on or before `[books] closed-through`.
     fn check_open(&self, what: &str, date: &str) -> Result<(), OpsError> {
         match self.config.closed_through.as_deref() {
             Some(closed) if date <= closed => Err(OpsError::Refused(format!(
@@ -962,12 +962,12 @@ impl Loaded {
     /// restate its schedules in the same save.
     ///
     /// - Its deferred lines keep their `recognition:` ids, in line order, so
-    ///   each existing schedule is restated (D4) rather than started again.
+    ///   each existing schedule is restated rather than started again.
     ///   Dropping a schedule is refused: end its contract first.
     /// - The settlement posting keeps its `match:` link. If the amount
     ///   changed, the link no longer balances and shows as one to check.
     /// - Refused when the original or the new date is on or before
-    ///   `closed-through` (I8): void and reissue instead.
+    ///   `closed-through`: void and reissue instead.
     ///
     /// # Errors
     /// [`OpsError::DocumentNotFound`], [`OpsError::DuplicateDocument`],
@@ -1438,7 +1438,7 @@ impl Loaded {
         Ok(id)
     }
 
-    /// **Apply payment** (cash books, invoicer I17): re-split the deposit
+    /// **Apply payment** (cash books): re-split the deposit
     /// `request.tindex`'s income side into the invoice's row accounts (pro
     /// rata for a partial payment), tag it `invoice:` and `customer:`, and
     /// keep every other line — the bank leg above all — byte for byte. One
@@ -1533,7 +1533,7 @@ impl Loaded {
         Ok(())
     }
 
-    /// **Post through ‹date›** (D6): every open due entry dated on or before
+    /// **Post through ‹date›**: every open due entry dated on or before
     /// `through` (capped at today), in one `add_transactions`, placed by
     /// date. What is already posted is dropped, so a repeat writes nothing.
     ///
@@ -1609,7 +1609,7 @@ impl Loaded {
         })
     }
 
-    /// Link an invoice (or bill) to its payment (D-settle): with the fee edit
+    /// Link an invoice (or bill) to its payment: with the fee edit
     /// for a short payment (`fee_account` required), `match:ID` on both
     /// settlement postings. Returns the id. One [`link_settlements`]
     /// (Self::link_settlements) of one.

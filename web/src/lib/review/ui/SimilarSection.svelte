@@ -1,5 +1,5 @@
 <script lang="ts">
-    // "Similar unreviewed" (plan 32 D10–D12): the transactions with the same
+    // "Similar unreviewed": the transactions with the same
     // payee key that the card's change could also go to. Collapsed by default
     // with its count in the header; every row starts UNchecked; the header box
     // is tri-state; each row shows the chips it will receive. Only what is
@@ -10,7 +10,7 @@
     // (client-side, `similarRows`), so the section follows every edit with no
     // request per keystroke.
     //
-    // A staged run (plan 32 D24) shows TWO of these, one per source — "in this
+    // A staged run shows TWO of these, one per source — "in this
     // import" and "already in the journal" — so the heading and the test ids
     // are props, and each keeps its own checked list.
     import {formatAmount} from "#lib/domain/money.js";

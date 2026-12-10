@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Ledgeline iOS/iPadOS apps (plan 42; the invoicer: plan 51).
+# Build the Ledgeline iOS/iPadOS apps.
 # Modelled on mbr's apple/ios/build.sh.
 #
 # Usage: apple/ios/build.sh [--app ledgeline|invoicer] [MODE]
@@ -14,7 +14,7 @@
 # --app picks the app (default: ledgeline; LEDGELINE_IOS_APP works too). Both
 # are targets of the one XcodeGen project and share apple/ios/Shared; each
 # has its own bundle id, scheme, FFI crate, xcframework, bindings folder and
-# SPA (plans/51-invoicer-ios.md).
+# SPA.
 #
 # Environment:
 #   LEDGELINE_SIM_DEVICE            simulator for `run` (default: "iPhone 17")
@@ -92,7 +92,7 @@ case "$APP_NAME" in
         SPA_DIR=web
         ;;
     invoicer)
-        # Plan 51 (V1, V5): not buildable until invoicer-ffi lands. The
+        # Not buildable until invoicer-ffi lands. The
         # library links ledgeline-ffi's `transport`, so UniFFI's library mode
         # writes both crates' Swift; both header/modulemap pairs go into the
         # xcframework (see step 4).

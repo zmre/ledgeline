@@ -144,8 +144,10 @@ The invoicer has its own download on the same release page, `LedgelineInvoicer-<
 **Nix (macOS and Linux).** Point at the flake (details below). The default package holds both apps, so this installs Ledgeline and the invoicer:
 
 ```sh
-nix profile install --accept-flake-config github:zmre/ledgeline
+nix profile install --accept-flake-config github:zmre/ledgeline/stable
 ```
+
+`github:zmre/ledgeline/stable` tracks the newest release. Drop `/stable` to follow `main` instead, or pin one release with `/v0.5.0`.
 
 **Cargo (Linux, Intel Macs, anywhere Rust builds).** Both apps are on crates.io, [`ledgeline`](https://crates.io/crates/ledgeline) and [`ledgeline-invoicer`](https://crates.io/crates/ledgeline-invoicer):
 
@@ -163,13 +165,13 @@ If there's demand, I can add Homebrew support and possibly other Linux repositor
 **To run it directly with Nix:**
 
 ```sh
-nix run --accept-flake-config github:zmre/ledgeline -- ~/finance/2026.journal   # opens the desktop window on the specified journal (or don't specify and you can open from inside the app)
+nix run --accept-flake-config github:zmre/ledgeline/stable -- ~/finance/2026.journal   # opens the desktop window on the specified journal (or don't specify and you can open from inside the app)
 ```
 
 `nix run` starts Ledgeline only. To run the invoicer without installing it:
 
 ```sh
-nix shell --accept-flake-config github:zmre/ledgeline --command ledgeline-invoicer ~/books/books.journal
+nix shell --accept-flake-config github:zmre/ledgeline/stable --command ledgeline-invoicer ~/books/books.journal
 ```
 
 `--accept-flake-config` opts you into our [binary cache](#nix-binary-cache-skip-the-build) so this

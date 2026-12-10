@@ -4,23 +4,23 @@
 //! Three routes, and they differ in a way worth stating at the top:
 //!
 //! - `POST /api/projections/run` takes the WHOLE scenario in its body. That is
-//!   the point (decision 3 of `plans/22-projections.md`): live editing has to
+//!   the point: live editing has to
 //!   project what is on screen, saved or not, and the exact `Dec` money math
 //!   lives in the engine rather than being duplicated into TypeScript. The round
 //!   trip is to localhost.
 //! - `GET /api/projections/seed` reads the journal and answers with a starting
 //!   scenario — its `~` rules plus one monthly line per unbudgeted category.
-//! - `POST /api/projections/render` (plan 31 C15) answers one entry's exact
+//! - `POST /api/projections/render` answers one entry's exact
 //!   text, as a save would write it: the editor's "Writes:" preview. Like
 //!   `run`, it writes nothing, and it reads no file either.
 //!
-//! # The file's pieces (plan 31 C8)
+//! # The file's pieces
 //!
 //! A scenario travels with its LAYOUT: every piece of its file in order —
 //! rules, one-offs, `=` rules, comments, and file text it does not model. A
 //! commented-out ("disabled") entry is in `lines`/`events`/`autoRules` like any
 //! other, and its layout item is the one place that says it is off; the engine
-//! never runs one. A body WITHOUT a layout (every client before plan 31, the
+//! never runs one. A body WITHOUT a layout (every client from before layouts, the
 //! FFI) has one derived at save by `legacy_layout`, which keeps every comment,
 //! disabled entry and piece of file text where the file has it.
 //!
@@ -75,7 +75,7 @@ use ledgeline_core::projections::{
     label_for, latest_real_date, line_section, project_cached, projected_accounts,
     projected_statements, seed_scenario, upgrade_legacy_counters, virtual_posting,
 };
-// MERGE SEAM: plan 34 (Compare vs actuals) imports, kept in their own block.
+// MERGE SEAM: Compare vs actuals imports, kept in their own block.
 use ledgeline_core::projections::{
     ComparedStatements, backtest_warnings, compared_accounts, compared_statements, project_backtest,
 };
@@ -128,12 +128,12 @@ const MAX_AUTO_RULES: usize = 200;
 /// hundred thousand postings is a single event. This is the third number the
 /// body limit would otherwise be the only guard for.
 const MAX_EVENT_POSTINGS: usize = 100;
-/// The most free-standing comment pieces one scenario may carry (plan 31 C8).
+/// The most free-standing comment pieces one scenario may carry.
 const MAX_COMMENTS: usize = 1000;
 /// The most pieces of file text one scenario may name.
 const MAX_FIXED: usize = 1000;
 /// The longest one comment may be, in bytes: a comment piece, an attached
-/// comment, or a posting's, rule's or one-off's own comment (plan 31 C8).
+/// comment, or a posting's, rule's or one-off's own comment.
 const MAX_COMMENT_BYTES: usize = 64 * 1024;
 /// The most layout items one scenario may carry: one per entry it can hold.
 const MAX_LAYOUT_ITEMS: usize = MAX_LINES + MAX_EVENTS + MAX_AUTO_RULES + MAX_COMMENTS + MAX_FIXED;
@@ -243,7 +243,7 @@ impl From<&Growth> for WireGrowth {
 /// # `role` is the asset/flow discriminator, and it is EXPLICIT
 ///
 /// A client must never infer it from `account`. `assets:cash` appears on both
-/// sides of the plan's own worked example — as the destination of a `$2M` raise
+/// sides of one worked example — as the destination of a `$2M` raise
 /// (a flow) and as a balance that compounds (an asset row) — so a reader that
 /// guessed from the account's type would reclassify one of them on every round
 /// trip. The field is always present outbound; absent inbound reads as `flow`,
@@ -269,8 +269,9 @@ struct WireScenarioLine {
     /// table shows the journal's real figure greyed.
     opening: Option<WireAmount>,
     note: String,
-    /// The account the line balances against (plan 28), or `null` for a
-    /// pre-plan-28 line whose default the engine picks and a save writes.
+    /// The account the line balances against, or `null` for a line from
+    /// before counter-accounts were stored, whose default the engine picks
+    /// and a save writes.
     counter: Option<String>,
     /// Asset rows only: the gains account, or `null` for the default.
     gains: Option<String>,
@@ -283,7 +284,7 @@ struct WireScenarioLine {
     /// account the user is still typing.
     section: LineSection,
     /// The posting's own comment, Ledgeline's tags taken out, one line per
-    /// `\n` (plan 31 C6); `""` for none.
+    /// `\n`; `""` for none.
     comment: String,
     /// The rule's header comment, as `comment`. Every line of one `group`
     /// carries the same one.
@@ -324,7 +325,7 @@ impl WireScenarioLine {
 struct WireEventPosting {
     account: String,
     amount: WireAmount,
-    /// The posting's own comment (plan 31 C6), on the first wire posting of a
+    /// The posting's own comment, on the first wire posting of a
     /// flattened multi-amount one; `""` for none.
     comment: String,
 }
@@ -339,7 +340,7 @@ struct WireScenarioEvent {
     postings: Vec<WireEventPosting>,
     /// The account the event balances against, or `null`.
     counter: Option<String>,
-    /// The block's header comment (plan 31 C6); `""` for none.
+    /// The block's header comment; `""` for none.
     comment: String,
 }
 
@@ -401,7 +402,7 @@ pub(crate) struct WireScenario {
     /// read under the main journal's types with these winning, so a client
     /// hands them back for the engine to read its edits the same way.
     account_types: BTreeMap<String, &'static str>,
-    /// The file's pieces, top to bottom (plan 31 C1, C8): every line group,
+    /// The file's pieces, top to bottom: every line group,
     /// one-off, `=` rule, comment and piece of file text, each exactly once.
     /// A seed's is derived (every entry new, in seed order).
     ///
@@ -416,7 +417,7 @@ pub(crate) struct WireScenario {
     fixed: Vec<WireFixed>,
 }
 
-/// One piece of a scenario file, in file order (plan 31 C8, C15).
+/// One piece of a scenario file, in file order.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireLayoutItem {
@@ -429,7 +430,7 @@ struct WireLayoutItem {
     /// seed's). A save uses it to keep the piece's bytes; it is a hint, and a
     /// stale one costs byte preservation, never correctness.
     origin: Option<usize>,
-    /// Commented out (plan 31 C7). Only ever true for a rule, a one-off or an
+    /// Commented out. Only ever true for a rule, a one-off or an
     /// `=` rule.
     disabled: bool,
     /// The comment attached directly above the entry, exactly as the file
@@ -457,7 +458,7 @@ impl WireLayoutItem {
     }
 }
 
-/// A free-standing comment piece (plan 31 C4).
+/// A free-standing comment piece.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireComment {
@@ -506,8 +507,8 @@ impl From<&FixedPiece> for WireFixed {
 ///
 /// `raw` is the fact. `query` and `unsupported` are here so a client can list
 /// the rule without re-implementing hledger's query grammar, `form` so it can
-/// edit one (plan 30 Phase 4), and `block` so a save rewrites the block the
-/// rule came from (amendment 12). Every field is present; the optional ones
+/// edit one, and `block` so a save rewrites the block the
+/// rule came from. Every field is present; the optional ones
 /// are `null`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -525,7 +526,7 @@ struct WireAutoRule {
     /// Its position among the scenario file's own `=` blocks, or `null` for a
     /// rule the file does not hold yet (a seed's) or holds commented out.
     block: Option<usize>,
-    /// Its layout key (plan 31 C8): `auto:B` for the file's Bth active `=`
+    /// Its layout key: `auto:B` for the file's Bth active `=`
     /// block, `auto:off:K` for its Kth commented-out one.
     key: String,
 }
@@ -668,7 +669,7 @@ struct WireRunway {
 /// figure the scenario does not carry — an opening balance is not part of a
 /// what-if — and both must agree with the curve beside them, so the figure comes
 /// from the walk that drew the curve rather than from a second report read
-/// alongside it (`plans/23-asset-growth.md`, Phase 3).
+/// alongside it.
 ///
 /// Keyed by `group`, the source rule, which is unique per row segment and is
 /// already on the row a client is rendering. A row the engine refused to model
@@ -703,8 +704,7 @@ impl From<&AssetRow> for WireAssetRow {
 }
 
 /// The accounts the expansion books to where the scenario names none — what
-/// the what-if table shows greyed until the user overrides it (plan 28,
-/// Decisions 4 and 7).
+/// the what-if table shows greyed until the user overrides it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireForecastDefaults {
@@ -788,7 +788,7 @@ struct WireForecastJournal {
     truncated: bool,
 }
 
-/// The answer (plan 28, Phase 4).
+/// The answer.
 ///
 /// Two kinds of column live here, and the difference is load-bearing:
 ///
@@ -809,7 +809,7 @@ pub(crate) struct WireProjection {
     buckets: Vec<String>,
     /// The full ACTUAL periods shown before the forecast, oldest → newest.
     lookback: Vec<String>,
-    /// The cutoff (Decision 5): the first projected day. Actuals are
+    /// The cutoff: the first projected day. Actuals are
     /// everything strictly before it, and no real transaction on or after it
     /// is in any figure here.
     actuals_end: String,
@@ -837,14 +837,14 @@ pub(crate) struct WireProjection {
     /// The generated transactions, when the request asked with `journal`;
     /// `null` otherwise.
     journal: Option<WireForecastJournal>,
-    // MERGE SEAM: plan 34.
+    // MERGE SEAM: Compare vs actuals.
     /// Compare vs actuals, when the request asked with `compare`; `null`
     /// otherwise. With it, `accounts` and `journal` above are `null` and
     /// this block carries them.
     compare: Option<WireComparison>,
 }
 
-/// Plan 34: the actual periods beside the scenario as projected on their
+/// Compare vs actuals: the actual periods beside the scenario as projected on their
 /// first day. Every statement holds `2 × columns` columns: the actual block,
 /// then the as-projected block, whose keys are prefixed `projected:` (labels
 /// and dates unchanged). Each is a valid report of its type; its Total-like
@@ -885,7 +885,7 @@ struct WireCompareCash {
 /// The three official statements over `real ++ forecast`, on the wire.
 ///
 /// Built by core's [`projected_statements`] from the snapshot's cached real
-/// side plus this run's forecast (plan 29) — the same reports, figure for
+/// side plus this run's forecast — the same reports, figure for
 /// figure and scale for scale, as the Reports tab's builders run over
 /// `merged_transactions` / `merged_prices` ([`reference_statements`] is that
 /// full scan, kept as the definition). The declarations are the journal's
@@ -894,7 +894,7 @@ struct WireCompareCash {
 ///
 /// Valued (balance sheet, income statement) at market in the projection's own
 /// valuation commodity, each column at its own end, so a column past the last
-/// real price reads the forecast's in-memory prices (Decision 3) and the
+/// real price reads the forecast's in-memory prices and the
 /// balance sheet's valuation adjustment keeps it balanced.
 ///
 /// [`reference_statements`]: ledgeline_core::projections::reference_statements
@@ -902,7 +902,7 @@ struct WireCompareCash {
 /// [`CfTags::from_journal`]: ledgeline_core::reports::CfTags::from_journal
 ///
 /// `names` are the journal's own `name:` tags, for the balance sheet's outline
-/// labels (plan 50).
+/// labels.
 fn wire_statements(
     statements: &ProjectedStatements,
     names: &BTreeMap<String, String>,
@@ -1060,7 +1060,7 @@ struct ScenarioLineIn {
     role: Option<String>,
     account: String,
     amount: AmountIn,
-    /// The MAGNITUDE the user typed, when this line was edited (plan 26 B6).
+    /// The MAGNITUDE the user typed, when this line was edited.
     ///
     /// Present: the server signs it by the account's TYPE — negative for
     /// revenue, as hledger writes income ([`signed_entry`]) — and it replaces
@@ -1084,7 +1084,8 @@ struct ScenarioLineIn {
     opening: Option<AmountIn>,
     #[serde(default)]
     note: String,
-    /// The counter-account. Absent or `null` is a pre-plan-28 line.
+    /// The counter-account. Absent or `null` is a line from before
+    /// counter-accounts were stored.
     #[serde(default)]
     counter: Option<String>,
     /// Asset rows only; a flow line that carries one is a `400`.
@@ -1100,7 +1101,7 @@ struct ScenarioLineIn {
     /// an instruction.
     #[serde(default, rename = "section")]
     _section: Option<serde::de::IgnoredAny>,
-    /// The posting's own comment (plan 31 C6). Absent is none.
+    /// The posting's own comment. Absent is none.
     #[serde(default)]
     comment: String,
     /// The rule's header comment; a save writes the first line's.
@@ -1113,7 +1114,7 @@ struct ScenarioLineIn {
 struct EventPostingIn {
     account: String,
     amount: AmountIn,
-    /// The posting's own comment (plan 31 C6). Absent is none.
+    /// The posting's own comment. Absent is none.
     #[serde(default)]
     comment: String,
 }
@@ -1128,7 +1129,7 @@ struct ScenarioEventIn {
     postings: Vec<EventPostingIn>,
     #[serde(default)]
     counter: Option<String>,
-    /// The block's header comment (plan 31 C6). Absent is none.
+    /// The block's header comment. Absent is none.
     #[serde(default)]
     comment: String,
 }
@@ -1156,10 +1157,10 @@ struct ScenarioIn {
     /// types alone).
     #[serde(default)]
     account_types: BTreeMap<String, String>,
-    /// The file's pieces in order (plan 31 C8). Absent or empty: the save
+    /// The file's pieces in order. Absent or empty: the save
     /// derives one ([`legacy_layout`]), which keeps every comment, disabled
     /// entry and piece of file text where it is in the file — what every
-    /// body from before plan 31 means.
+    /// body from before layouts means.
     #[serde(default)]
     layout: Vec<LayoutItemIn>,
     /// The free-standing comment pieces the layout names.
@@ -1225,7 +1226,7 @@ struct CommentIn {
 }
 
 /// One piece of file text, inbound: its key and nothing else. Its bytes are
-/// the file's (plan 31 C8); an echoed `raw` is accepted and dropped.
+/// the file's; an echoed `raw` is accepted and dropped.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FixedIn {
@@ -1277,8 +1278,8 @@ pub(crate) struct RunRequest {
     interval: Option<String>,
     #[serde(default)]
     count: Option<usize>,
-    /// How many full ACTUAL periods the statements show before the forecast
-    /// (Decision 6). Default [`DEFAULT_LOOKBACK`]; `0` is allowed.
+    /// How many full ACTUAL periods the statements show before the forecast.
+    /// Default [`DEFAULT_LOOKBACK`]; `0` is allowed.
     #[serde(default)]
     lookback: Option<usize>,
     #[serde(default)]
@@ -1292,10 +1293,10 @@ pub(crate) struct RunRequest {
     /// Ask for the generated transactions. Off by default for the same reason.
     #[serde(default)]
     journal: bool,
-    // MERGE SEAM: plan 34. Keep beside `journal`; a client sends it only when
+    // MERGE SEAM: Compare vs actuals. Keep beside `journal`; a client sends it only when
     // true, so an older engine (`deny_unknown_fields`) still answers an
     // unticked page.
-    /// Compare vs actuals (plan 34): also run the scenario as projected on the
+    /// Compare vs actuals: also run the scenario as projected on the
     /// first actual day and answer `compare`. Needs `lookback >= 1`.
     #[serde(default)]
     compare: bool,
@@ -1328,7 +1329,7 @@ fn checked_lookback(lookback: Option<usize>, count: usize) -> Result<usize, AppE
     }
 }
 
-/// Plan 34 D6: a comparison needs an actual period to compare, and its
+/// A comparison needs an actual period to compare, and its
 /// statements carry `2 × lookback` columns, held to [`MAX_BUCKETS`].
 fn checked_compare(compare: bool, lookback: usize) -> Result<(), AppError> {
     if !compare {
@@ -1389,7 +1390,7 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
         commodity: Commodity(commodity.to_string()),
         quantity,
         // A style with only `precision` load-bearing. The engine reads nothing
-        // else from it (the file WRITER in Phase 3 will, and takes the
+        // else from it (the file WRITER will, and takes the
         // journal's own style then) — see `WireAmount::precision`.
         style: AmountStyle {
             side: CommoditySide::Left,
@@ -1708,7 +1709,7 @@ fn scenario_from_wire(
             lines,
             events,
             cash: optional_account(scenario.cash.as_ref())?,
-            // Never the client's (plan 33 D12): an update carries it from the
+            // Never the client's: an update carries it from the
             // file on disk, and a create never has it.
             is_default: false,
         },
@@ -1753,8 +1754,8 @@ fn auto_rules_from_wire(
         .map(|rule| {
             let decoded = match (&rule.raw, &rule.form) {
                 (Some(raw), None) => DecodedRule::Raw(rule_from_text(raw, styles)?),
-                // A scenario's rules apply to forecasts and nothing else
-                // (Decision 6), so each is written to say so to hledger too.
+                // A scenario's rules apply to forecasts and nothing else,
+                // so each is written to say so to hledger too.
                 (None, Some(form)) => DecodedRule::Form(AutoRuleForm {
                     forecast_only: true,
                     ..form_from_wire(form)?
@@ -1911,7 +1912,7 @@ fn layout_item_from_wire(item: &LayoutItemIn) -> Result<LayoutItem, AppError> {
     })
 }
 
-/// Plan 31 C8's check of a body's layout, as a `400` with the writer's own
+/// The check of a body's layout, as a `400` with the writer's own
 /// sentence: every key names an entry exactly once and every entry is named.
 /// An empty layout passes; it is derived at save.
 fn checked_layout(scenario: Scenario) -> Result<Scenario, AppError> {
@@ -1931,7 +1932,7 @@ fn checked_layout(scenario: Scenario) -> Result<Scenario, AppError> {
 /// nothing here touches the filesystem.
 ///
 /// - `asOf=YYYY-MM-DD` (default: today) — the caller's today. The projection
-///   starts at the CUTOFF (plan 28 Decision 5): the start of the period
+///   starts at the CUTOFF: the start of the period
 ///   containing the earlier of this and the day after the latest real
 ///   transaction. It comes back as `actualsEnd`.
 /// - `interval`, `count`, `depth` — as `/api/reports/cashflow`, through the same
@@ -1941,7 +1942,7 @@ fn checked_layout(scenario: Scenario) -> Result<Scenario, AppError> {
 /// - `valueIn=$` — the commodity balances are valued into. The cash series
 ///   adds generated flows unvalued, and warns about a scenario in another
 ///   commodity; the statements value every column as the Reports tab does.
-/// - `compare: true` (plan 34) — also answer `compare`: the `lookback` actual
+/// - `compare: true` — also answer `compare`: the `lookback` actual
 ///   periods beside the scenario as projected on their first day (its own
 ///   cached real side), `2 × lookback` columns per statement. `400` at
 ///   lookback 0 or past [`MAX_BUCKETS`]. With it, `accounts` and `journal`
@@ -1960,7 +1961,7 @@ pub(crate) async fn run(
         request.depth,
     )?;
     let lookback = checked_lookback(request.lookback, window.count)?;
-    checked_compare(request.compare, lookback)?; // MERGE SEAM: plan 34
+    checked_compare(request.compare, lookback)?; // MERGE SEAM: Compare vs actuals
     let value_in = request
         .value_in
         .map(|symbol| symbol.trim().to_string())
@@ -1975,15 +1976,15 @@ pub(crate) async fn run(
 
     compute(move || {
         let journal = &snapshot.journal;
-        // The real side is the snapshot's (plan 29): built on the first run
+        // The real side is the snapshot's: built on the first run
         // for this key, then reused by every edit until the journal, the
         // period `today` falls in, the interval, the lookback or `valueIn`
         // changes.
         let cache = &snapshot.projections;
         let facts = cache.facts(journal)?;
         let styles = JournalStyles::lent_by(journal);
-        // Disabled entries are the engine's to leave out (`Scenario::active`,
-        // plan 31 C7), and a body with no layout has none.
+        // Disabled entries are the engine's to leave out (`Scenario::active`),
+        // and a body with no layout has none.
         let scenario = checked_layout(decoded.signed(&facts.shape().declared, &styles)?)?;
         let key = facts.key(&window.end, window.interval, lookback, value_in)?;
         let real = cache.side(journal, &facts, &key)?;
@@ -1991,9 +1992,9 @@ pub(crate) async fn run(
         // read off it inside `project_cached`, and the statements below are
         // built over the same generated transactions and prices.
         let mut projection = project_cached(&scenario, &real, window.count, window.depth)?;
-        // Decision 11: a rule posting to an account nothing knows is a typo
+        // A rule posting to an account nothing knows is a typo
         // more often than not. hledger accepts it, so it is a warning — about
-        // the rules that run, never a disabled one (plan 31 C7).
+        // the rules that run, never a disabled one.
         projection.warnings.extend(auto_rule_account_warnings(
             &scenario.active(),
             facts.known_accounts(),
@@ -2010,14 +2011,14 @@ pub(crate) async fn run(
                 cf_depth: window.depth,
             },
         )?;
-        // MERGE SEAM: plan 34 reads `scenario` again below for the backtest.
+        // MERGE SEAM: Compare vs actuals reads `scenario` again below for the backtest.
         // The Accounts reading: every account per column over `lookback ++
         // buckets` (`hledger balance -M --forecast`, `-H` for balances,
         // `-E --declared` for empty accounts), as written: no valuation,
         // natural signs. With `empty`, the known accounts are
         // `known_accounts`: hledger's `-E --declared`, widened to every
         // account the journal ever posts to.
-        // Plan 50: the balance sheet's outline labels.
+        // The balance sheet's outline labels.
         let names = account_names(journal);
         let statement_opts = StatementOpts {
             valuation: Valuation::Market,
@@ -2025,7 +2026,7 @@ pub(crate) async fn run(
             is_depth: Some(window.depth),
             cf_depth: window.depth,
         };
-        // MERGE SEAM: plan 34. With `compare`, the Accounts and Journal
+        // MERGE SEAM: Compare vs actuals. With `compare`, the Accounts and Journal
         // readings are the comparison's, so the forward ones are not built.
         let accounts_opts = request.accounts.as_ref().map(|accounts| AccountsOpts {
             depth: window.depth,
@@ -2050,7 +2051,7 @@ pub(crate) async fn run(
         } else {
             journal_of(&projection)
         };
-        // Plan 34: the projection made on the first actual day, from its own
+        // Compare vs actuals: the projection made on the first actual day, from its own
         // cached real side, beside the forward run's actual columns.
         let compare = match key.backtest()?.filter(|_| request.compare) {
             None => None,
@@ -2154,8 +2155,8 @@ pub(crate) async fn seed(
 
 /// A decoded body made ready to write, as a save and a render both need it.
 struct Writable {
-    /// Signed, its rules' forms rendered, and every unbalanced pre-plan-28
-    /// group given the counter-account the engine already books it to.
+    /// Signed, its rules' forms rendered, and every unbalanced group from
+    /// before counter-accounts were stored given the counter-account the engine already books it to.
     scenario: Scenario,
     /// The main journal's declared account types: what a save reads the file
     /// under (the file's own declarations are merged over them as it reads).
@@ -2167,8 +2168,8 @@ struct Writable {
 
 /// `decoded`, as a save writes it: its magnitudes signed by the main
 /// journal's declared types (the scenario's own winning) and its rules'
-/// forms rendered ([`DecodedScenario::signed`]), then plan 28's upgrade — a
-/// pre-plan-28 group that does not balance is written with the default
+/// forms rendered ([`DecodedScenario::signed`]), then the counter-account upgrade —
+/// a group from before counter-accounts that does not balance is written with the default
 /// counter-account the engine already books it to, so the file becomes plain
 /// balanced hledger and no number moves.
 ///
@@ -2227,7 +2228,7 @@ pub(crate) struct WireRenderedEntry {
 }
 
 /// `POST /api/projections/render` — one entry's exact text, as a save would
-/// write it new or edited (plan 31 C15): the editor's "Writes:" preview.
+/// write it new or edited: the editor's "Writes:" preview.
 ///
 /// The body is decoded and signed exactly as a save's ([`writable`]: the main
 /// journal's declared types and lent styles, the counter upgrade), then
@@ -2270,7 +2271,7 @@ pub(crate) async fn render(
 }
 
 // ===========================================================================
-// Scenario FILES (plan 22, Phase 3)
+// Scenario FILES
 // ===========================================================================
 //
 // Three routes over the `*.journal` files in the open journal's own directory
@@ -2307,7 +2308,7 @@ pub(crate) async fn render(
 //     `revision: ""` means create, the same `NEW_FILE_REVISION` spelling the
 //     rules editor and `hledger.conf` already use.
 //
-// # Decision 5 is enforced HERE
+// # The no-write rule is enforced HERE
 //
 // "Saving is always Save As. The Projections tab never writes to
 // `budget.journal` or to anything reachable by `include` from the main
@@ -2377,11 +2378,11 @@ struct WireProjectionFile {
     is_projection: bool,
     size_bytes: u64,
     /// Whether a `PUT` to this id could succeed. `false` for a file the main
-    /// journal includes: decision 5 forbids the Projections tab from writing to
+    /// journal includes: the Projections tab is forbidden from writing to
     /// a plan of record, and a picker that offered Save over one would be
     /// offering something that is about to be refused.
     writable: bool,
-    /// `; default-scenario: true` in the header (plan 33 D19): the raw marker,
+    /// `; default-scenario: true` in the header: the raw marker,
     /// always `false` for a file whose header the listing does not read.
     is_default: bool,
 }
@@ -2433,9 +2434,9 @@ pub(crate) struct WireScenarioFile {
     /// Whether a `PUT` to this id could succeed. See
     /// [`WireProjectionFile::writable`].
     writable: bool,
-    /// Whether the file's header marks it as the default (plan 33 D19) —
+    /// Whether the file's header marks it as the default —
     /// always `false` for a file that is not a `projection-*.journal`, as in
-    /// the listing. Output only: a save never takes it from the client (D12).
+    /// the listing. Output only: a save never takes it from the client.
     is_default: bool,
     scenario: WireScenario,
 }
@@ -2449,7 +2450,7 @@ pub(crate) struct SaveScenarioRequest {
     scenario: ScenarioIn,
 }
 
-/// `PUT /api/projections/default` (plan 33 D10).
+/// `PUT /api/projections/default`.
 ///
 /// `id` is REQUIRED, and `null` means "no default": `deserialize_with` turns
 /// off serde's habit of reading a missing `Option` as `None`, so an empty
@@ -2461,13 +2462,13 @@ pub(crate) struct SetDefaultRequest {
     id: Option<String>,
 }
 
-/// One file `PUT /api/projections/default` rewrote (plan 33 D16).
+/// One file `PUT /api/projections/default` rewrote.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireChangedFile {
     id: String,
     /// The file's revision before the write: what a client holding it must
-    /// match to move its own revision forward (D17).
+    /// match to move its own revision forward.
     before: String,
     /// The revision of what is now on disk.
     after: String,
@@ -2621,7 +2622,7 @@ fn create_refused(id: &str, refusal: CreateRefusal) -> AppError {
     }
 }
 
-/// Decision 5's refusal: the file is part of the main journal, and the
+/// The no-write refusal: the file is part of the main journal, and the
 /// Projections tab never writes to a plan of record. Shared by a save and by
 /// `PUT /api/projections/default`, so the two cannot word it differently.
 fn plan_of_record(id: &str) -> AppError {
@@ -2713,7 +2714,7 @@ fn read_file(path: &ProjectionPath, id: &str) -> Result<(String, Fingerprint), A
     Ok((text, fingerprint))
 }
 
-/// Whether a `PUT` to `path` is allowed — **decision 5's guard**.
+/// Whether a `PUT` to `path` is allowed — **the no-write guard**.
 ///
 /// A file the main journal was parsed from is a plan of record, and the
 /// Projections tab never writes to one. Compared against
@@ -2762,7 +2763,7 @@ fn open_file(
         label: found.label.clone(),
         revision: fingerprint.token(),
         writable,
-        // Gated as the listing is (plan 33 D5, D19): only a projection file's
+        // Gated as the listing is: only a projection file's
         // header is ever read as the default, so the two never disagree.
         is_default: found.is_projection && is_default_marked(&text),
         scenario,
@@ -2808,7 +2809,7 @@ fn create_scenario(
         .resolve_new(id)
         .map_err(|refusal| create_refused(id, refusal))?;
     let name = path.as_path().to_string_lossy().to_string();
-    // A new file is never the default (plan 33 D8), whatever it was saved
+    // A new file is never the default, whatever it was saved
     // from, so Save As cannot make a second one.
     let scenario = if scenario.is_default {
         std::borrow::Cow::Owned(Scenario {
@@ -2866,7 +2867,7 @@ fn create_scenario(
 }
 
 /// `scenario` with each piece of file text it names holding the FILE's bytes
-/// for it: a client sends file text by key alone (plan 31 C8). A key the file
+/// for it: a client sends file text by key alone. A key the file
 /// does not hold keeps `""`, and the writer refuses it unless its origin
 /// names file text, whose bytes are then the file's anyway.
 fn with_file_text<'a>(
@@ -2916,7 +2917,7 @@ fn update_scenario(
     let found = discovery.resolve(id).ok_or_else(|| unresolved(id))?;
     let path = found.path().as_path();
     if !writable_path(sources, path) {
-        // Decision 5. A `GET` of this same id works, deliberately — reading the
+        // The no-write rule. A `GET` of this same id works, deliberately — reading the
         // active budget file is what the ask asked for.
         return Err(plan_of_record(id));
     }
@@ -2933,7 +2934,7 @@ fn update_scenario(
     let doc = ProjectionDoc::parse_with_styles(&text, &name, declared, inherited)
         .map_err(|error| serialize_failed(id, &error))?;
     let mut scenario = with_file_text(&doc, scenario);
-    // The default marker is the FILE's, not the client's (plan 33 D12): read
+    // The default marker is the FILE's, not the client's: read
     // from the bytes the revision was just checked against, so a save keeps a
     // star set from anywhere — and one from an older client keeps it too.
     let marked = is_default_marked(&text);
@@ -3007,14 +3008,14 @@ fn update_scenario(
 }
 
 // ---------------------------------------------------------------------------
-// The default scenario (plan 33)
+// The default scenario
 //
 // MERGE SEAM: a self-contained section (plus `set_default` at the end of the
-// file). Plan 34's routes do not depend on it.
+// file). The Compare vs actuals routes do not depend on it.
 // ---------------------------------------------------------------------------
 
-/// D15's refusal for a file that is not one of Ledgeline's own scenario files
-/// (D5): the listing never reads another journal's header, and writing a
+/// The refusal for a file that is not one of Ledgeline's own scenario files:
+/// the listing never reads another journal's header, and writing a
 /// Ledgeline marker into a budget file is out of character.
 fn not_a_scenario_file() -> AppError {
     AppError::BadRequest(
@@ -3044,7 +3045,7 @@ fn marker_edit(found: &DiscoveredProjection, on: bool) -> Result<Option<MarkerEd
     }))
 }
 
-/// Why a marker write failed, worded for how far the change had got (D15).
+/// Why a marker write failed, worded for how far the change had got.
 ///
 /// Nothing written yet: the ordinary sentences, and "nothing was written" is
 /// true. Something written: the sentence names every file that lost its mark,
@@ -3098,7 +3099,7 @@ fn marker_write_failed(
 }
 
 /// The whole of `PUT /api/projections/default`, synchronously, under the write
-/// lock (plan 33 D13): pre-flight everything, unmark the others, mark the
+/// lock: pre-flight everything, unmark the others, mark the
 /// target last.
 ///
 /// A failure part-way leaves too FEW markers rather than too many — "no
@@ -3124,7 +3125,7 @@ fn set_default_in(
         .transpose()?;
     // Every OTHER marked file, in id order. Only a projection file is ever
     // read as marked, and one the main journal includes is never written
-    // (decision 5) — its marker stays, and the listing keeps saying so.
+    // — its marker stays, and the listing keeps saying so.
     let mut others: Vec<&DiscoveredProjection> = discovery
         .files
         .iter()
@@ -3180,7 +3181,7 @@ pub(crate) async fn index(State(state): State<AppState>) -> Result<Response, App
         return Ok(no_store(WireProjectionIndex::without_journal(editable)));
     };
     let sources = snapshot.journal.source_files.clone();
-    // Plan 45 D-guards: the recognition file is never a scenario source.
+    // The recognition file is never a scenario source.
     let excluded = crate::accrual_api::excluded_from_projections(&state, &snapshot);
     // Through `compute`: a directory walk on a cold or network-mounted journal
     // directory is exactly the blocking work its semaphore and `spawn_blocking`
@@ -3198,7 +3199,7 @@ pub(crate) async fn index(State(state): State<AppState>) -> Result<Response, App
                 .map(|found| wire_file(found, &sources))
                 .collect(),
             directories: discovery.directories(),
-            // The default-conflict warning (plan 33 D6) goes LAST, after the
+            // The default-conflict warning goes LAST, after the
             // scan's: the SPA reads it from there (`opening.ts`,
             // `defaultConflict`) rather than matching on its wording.
             warnings: discovery
@@ -3227,7 +3228,7 @@ pub(crate) async fn document(
         return Err(unresolved(&id));
     };
     let sources = snapshot.journal.source_files.clone();
-    // Plan 45 D-guards: the recognition file is never a scenario source.
+    // The recognition file is never a scenario source.
     let excluded = crate::accrual_api::excluded_from_projections(&state, &snapshot);
     let Json(body) = compute(move || {
         // The MAIN journal's account types, because a projection file usually
@@ -3280,7 +3281,7 @@ pub(crate) async fn save(
         return Err(unresolved(&id));
     };
     let sources = snapshot.journal.source_files.clone();
-    // Plan 45 D-guards: the recognition file is never a scenario source.
+    // The recognition file is never a scenario source.
     let excluded = crate::accrual_api::excluded_from_projections(&state, &snapshot);
     // Decoded (and bounded) BEFORE the lock is taken and before a `compute`
     // slot is claimed: a scenario we are going to refuse must not first wait
@@ -3355,9 +3356,9 @@ pub(crate) async fn save(
 }
 
 /// `PUT /api/projections/default` — mark one scenario file as the one the
-/// Projections tab opens, or (`{id: null}`) none (plan 33 D10).
+/// Projections tab opens, or (`{id: null}`) none.
 ///
-/// The client sends no revision (D14): every write is pinned to the server's
+/// The client sends no revision: every write is pinned to the server's
 /// own read moments earlier, so an external edit is refused rather than
 /// overwritten, and the answer's `before`/`after` let a client holding one of
 /// these files move its revision forward without touching its unsaved edits.
@@ -3384,7 +3385,7 @@ pub(crate) async fn set_default(
         };
     };
     let sources = snapshot.journal.source_files.clone();
-    // Plan 45 D-guards: the recognition file is never a scenario source.
+    // The recognition file is never a scenario source.
     let excluded = crate::accrual_api::excluded_from_projections(&state, &snapshot);
     // `import_writes`, as a save: several files may be written, and a save of
     // one of them must not interleave.

@@ -1,4 +1,4 @@
-// The 2026-12-08 app fixes (reporter/PLAN.md, "MERGE SEAM (app fixes)"):
+// The 2026-12-08 app fixes ("MERGE SEAM (app fixes)"):
 // slides that advance on their own, a move that rewrites a report's
 // relative paths, and `snapshots: auto` writing after a journal changes.
 //

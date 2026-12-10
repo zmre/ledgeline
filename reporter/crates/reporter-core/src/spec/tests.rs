@@ -511,7 +511,7 @@ fn messages_escape_and_shorten_words() {
     assert!(message.len() < 300, "{message}");
 }
 
-// Plan 58 B: Show entries runs `print` with the block's query and period.
+// Show entries runs `print` with the block's query and period.
 #[test]
 fn entries_keep_the_query_and_period_and_drop_the_layout() {
     let spec =

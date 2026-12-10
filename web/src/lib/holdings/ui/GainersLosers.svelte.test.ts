@@ -1,4 +1,4 @@
-// Top gainers / losers, mounted — for plan 47's click-to-filter: a symbol is a
+// Top gainers / losers, mounted — for click-to-filter: a symbol is a
 // button that charts only that holding, and the chosen ones are highlighted.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
@@ -41,7 +41,7 @@ const REPORT: HoldingsReport = {
     liveAt: null,
 };
 
-describe("COMPONENT GainersLosers click-to-filter (plan 47 D7)", () => {
+describe("COMPONENT GainersLosers click-to-filter", () => {
     it("a symbol charts only that holding", async () => {
         const onSelect = vi.fn();
         render(GainersLosers, {report: REPORT, format, onSelect});

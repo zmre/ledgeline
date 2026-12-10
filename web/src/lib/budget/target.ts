@@ -37,7 +37,7 @@ import {
 
 /**
  * The rule a new goal of `period` joins, and the file it is written in — as the
- * ENGINE decided it (`BudgetListing.joinable`, plan 26 B6): the first writable,
+ * ENGINE decided it (`BudgetListing.joinable`): the first writable,
  * unlocked rule of that period, in file order.
  *
  * `null` means no rule states that period yet, and one has to be opened.
@@ -60,7 +60,7 @@ export function joinableRule(listing: BudgetListing, period: string): {file: Bud
  *
  * Four shapes, in the order they are decided:
  *
- * - an existing goal whose period changed is a `move` (plan 54): the engine
+ * - an existing goal whose period changed is a `move`: the engine
  *   takes it out of its rule and into the same-named rule of the new period,
  *   in one write;
  * - any other existing goal is a `set` of its amount, in the file it already
@@ -118,7 +118,7 @@ export function alreadyBudgeted(listing: BudgetListing | null, draft: GoalDraft,
 }
 
 /**
- * Whether an existing goal's period may be changed in the modal (plan 54, D1).
+ * Whether an existing goal's period may be changed in the modal.
  *
  * Only an unlocked `(account)` goal in an unlocked rule of a plain period. A
  * real posting is part of its rule's balance group, and moving it would shrink

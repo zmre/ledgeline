@@ -1,4 +1,4 @@
-// hledger-web JSON API client (WP-02). Fetch + error taxonomy only; wire-shape
+// hledger-web JSON API client. Fetch + error taxonomy only; wire-shape
 // knowledge lives in normalize.ts.
 //
 // The token, the error classes, the deadline and the conditional-GET marker are

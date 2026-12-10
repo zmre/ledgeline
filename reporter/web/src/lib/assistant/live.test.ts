@@ -1,4 +1,4 @@
-// Reporter's assistant client (plan 57 phase 8): the shared routes, the
+// Reporter's assistant client: the shared routes, the
 // shared error classes for the engine's plain-text refusals, and a 404 on
 // the status route read as "this build has no assistant".
 import {afterEach, describe, expect, it, vi} from "vitest";

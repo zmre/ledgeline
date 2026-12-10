@@ -17,7 +17,7 @@
 //!   ([`mobile::runtime`]), custom-scheme requests in and streamed responses
 //!   out ([`mobile::transport`]), the record of what the vault could not
 //!   serve ([`mobile::tracking`]), and the shared error and refresh types
-//!   ([`MobileError`], [`RefreshOutcome`]). The invoicer's iOS crate (`invoicer-ffi`, plan 51)
+//!   ([`MobileError`], [`RefreshOutcome`]). The invoicer's iOS crate (`invoicer-ffi`)
 //!   builds on this without pulling in Ledgeline's server.
 //! - **The app, with the `mobile` feature** (`transport` plus Ledgeline's
 //!   server, [`mobile`]): [`mobile::LedgelineApp`], the desktop server's router
@@ -26,7 +26,7 @@
 //! The UniFFI exports are Apple targets only (`target_vendor = "apple"`, so
 //! macOS too — which is where the host tests exercise them). Elsewhere the
 //! crate is plain Rust, so `cargo build --workspace` and its tests work on any
-//! host. Platform `cfg`s live here, never in core (plan 26).
+//! host. Platform `cfg`s live here, never in core.
 
 #[cfg(target_vendor = "apple")]
 uniffi::setup_scaffolding!();

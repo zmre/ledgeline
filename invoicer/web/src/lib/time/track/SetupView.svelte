@@ -1,4 +1,4 @@
-<!-- Setting up time tracking (plan 46 T2, T15, P-person): the first visit to
+<!-- Setting up time tracking: the first visit to
      Track before the time files exist. Two ways in:
 
      - Start fresh: your name (suggested from this computer's login, which

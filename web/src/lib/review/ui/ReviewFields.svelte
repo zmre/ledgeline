@@ -1,13 +1,13 @@
 <script lang="ts">
-    // The card's editable fields (plan 32 D6, D8, D33): description, postings,
+    // The card's editable fields: description, postings,
     // tags and the comment's free text, each label carrying the card-mode key
     // that jumps to it. The date, status, code and secondary date are the
     // details row in the hero (`ReviewDetails`). Every field is a
     // `data-review-field` the overlay focuses by name.
     //
     // The comment is a growing textarea, not an input: it is the free text of
-    // the WHOLE transaction comment, one line per comment line (p7 amendment
-    // 17), and an input would strip the line breaks.
+    // the WHOLE transaction comment, one line per comment line,
+    // and an input would strip the line breaks.
     import type {AccountClasses} from "#lib/domain/accountClass.js";
     import type {Transaction} from "#lib/domain/types.js";
     import type {Chips} from "../card";
@@ -57,7 +57,7 @@
 </script>
 
 <!-- Labels sit to the left from `md`; below it (a phone) they go above their
-     fields, which then get the whole width (plan 42). -->
+     fields, which then get the whole width. -->
 {#snippet label(text: string, key: string)}
     <span class="mt-2 flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted uppercase first:mt-0 md:mt-0 md:pt-1.5">
         <kbd class="kbd w-5 justify-center kbd-xs font-normal normal-case">{key}</kbd>{text}

@@ -1,4 +1,4 @@
-; Invented time book for `unbilled time` (plan 57 §3.1). No real data.
+; Invented time book for `unbilled time`. No real data.
 account time:acme:dev        ; billable: yes, customer: Acme
 account time:globex:support  ; billable: yes
 account time:internal        ; billable: no

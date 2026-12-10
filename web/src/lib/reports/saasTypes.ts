@@ -1,4 +1,4 @@
-// Startup-metrics result shapes (plans/37): the domain mirror of the Rust
+// Startup-metrics result shapes: the domain mirror of the Rust
 // `reports::saas` engine (crates/ledgeline-core/src/reports/saas.rs), served by
 // `GET /api/saas` and decoded by nativeDecode.ts `decodeSaasReport`. Pure TS:
 // relative imports only (reports/purity.test.ts).
@@ -36,25 +36,25 @@ export interface SaasAvailable {
     /** Some customers were attributed from payees rather than tags. */
     inferredCustomers: boolean;
     /**
-     * Per-customer MRR is hidden but customers were billed (Amendment A1.2):
+     * Per-customer MRR is hidden but customers were billed:
      * each half then carries {@link PeriodMetrics.billingCustomers}.
      */
     billingCustomers: boolean;
     /**
-     * The data horizon (A2), `YYYY-MM`: the last month with any recurring
+     * The data horizon, `YYYY-MM`: the last month with any recurring
      * revenue recorded on or before the span's end. Later months are `open`
      * and no metric uses them. Present whenever `recurring` is.
      */
     closedThrough: string | null;
 }
 
-/** What the half's runway and cash-out date were computed from (Amendment A1.1). */
+/** What the half's runway and cash-out date were computed from. */
 export type RunwayBasis = "adjusted" | "cash";
 
 export const RUNWAY_BASES: readonly RunwayBasis[] = ["adjusted", "cash"];
 
 /**
- * Customer counts from billings (Amendment A1.2), when per-customer MRR is
+ * Customer counts from billings, when per-customer MRR is
  * hidden: a customer is active in month m when billed in months m−11 … m.
  */
 export interface BillingCustomers {
@@ -98,7 +98,7 @@ export interface SaasMonth {
     month: string;
     /** Only partly inside the span: computed, never a period's "latest complete month". */
     partial: boolean;
-    /** After the data horizon (A2): started, but its recurring revenue isn't booked yet. Always also `partial`. */
+    /** After the data horizon: started, but its recurring revenue isn't booked yet. Always also `partial`. */
     open: boolean;
     mrr: Dec;
     usage: Dec;
@@ -153,7 +153,7 @@ export interface PeriodMetrics {
     /** Σ net burn over the half's complete months. Always present. */
     netBurn: Dec;
     netBurnAvg3: Dec | null;
-    /** Σ adjusted net burn over the half's complete months (A3); only when adjusted burn exists. */
+    /** Σ adjusted net burn over the half's complete months; only when adjusted burn exists. */
     netBurnAdjusted: Dec | null;
     /** 3-month average of adjusted burn (prepayments and receivables smoothed out). */
     netBurnAdjustedAvg3: Dec | null;
@@ -163,7 +163,7 @@ export interface PeriodMetrics {
     runwayMonths: number | null;
     cashOutDate: ISODate | null;
     burnMultiple: number | null;
-    /** Which burn the burn multiple divides (A3): adjusted whenever it exists. Present whenever `burnMultiple` is. */
+    /** Which burn the burn multiple divides: adjusted whenever it exists. Present whenever `burnMultiple` is. */
     burnMultipleBasis: RunwayBasis | null;
     ruleOf40: number | null;
     sm: Dec | null;

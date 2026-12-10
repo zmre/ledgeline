@@ -1,6 +1,6 @@
-// Settings store (WP-02): Svelte 5 runes state.
+// Settings store: Svelte 5 runes state.
 //
-// Two halves, kept in two places (plan 38 WP-5):
+// Two halves, kept in two places:
 //
 //  - The CONNECTION — `serverUrl`, `serverToken` — describes this client, so it
 //    stays in localStorage under a versioned key. `setServerUrl` verifies
@@ -15,7 +15,7 @@
 // Until `loadUiPrefs` hears from the engine — and for good when the engine says
 // it leaves them to the browser (`storage: "browser"`: the e2e harness, or an
 // engine without the route) — the view state is read from and saved to the
-// localStorage blob exactly as before WP-5 ("local" mode). Once the engine
+// localStorage blob exactly as before the engine kept it ("local" mode). Once the engine
 // keeps them ("server" mode), every change is PATCHed, debounced, naming only
 // the keys that changed, and localStorage holds only the connection.
 
@@ -100,7 +100,7 @@ interface ConnectionSettings {
 
 type Settings = ConnectionSettings & UiPrefs;
 
-/** How long a save waits for further changes before it is sent (plan 38 WP-5). */
+/** How long a save waits for further changes before it is sent. */
 export const UI_PREFS_SAVE_DELAY_MS = 500;
 
 /**
@@ -180,8 +180,8 @@ const state = $state<Settings>(load());
 let serverNonce = $state(0);
 
 /**
- * Where the view state is saved: "local" (the localStorage blob, as before
- * WP-5) until the engine says it keeps it, then "server". See the file header.
+ * Where the view state is saved: "local" (the localStorage blob)
+ * until the engine says it keeps it, then "server". See the file header.
  */
 let uiMode: "local" | "server" = "local";
 /** True once the first `loadUiPrefs` has settled, either way. */
@@ -331,7 +331,7 @@ function setUiMode(mode: "local" | "server"): void {
 }
 
 /**
- * Keep `key` for the open ledger only, or stop (plan 39): `POST
+ * Keep `key` for the open ledger only, or stop: `POST
  * /api/ui-prefs/pin`. Pinning writes the key's current value into the
  * ledger's `ledgeline.toml` (created if need be), so any pending save goes
  * out first; from then on the engine saves that key there. Unpinning removes
@@ -409,7 +409,7 @@ async function loadUiPrefs(serverUrl: string): Promise<void> {
         if (migrated) writeBlob(withoutUiFields(readBlob()));
     } catch (cause) {
         // No route (hledger-web, an older engine) or no answer: the browser's
-        // copy is all there is, as before WP-5.
+        // copy is all there is.
         console.warn("[settings] UI preferences unavailable from the engine; using this browser's", cause);
         setUiMode("local");
     } finally {
@@ -568,7 +568,7 @@ export const settings = {
         state.benchmarks = cleanBenchmarks(on ? [...others, symbol] : others);
         save({benchmarks: [...state.benchmarks]});
     },
-    /** Review Recents' cap (D19), 1–1000. */
+    /** Review Recents' cap, 1–1000. */
     get reviewRecentLimit(): number {
         return state.reviewRecentLimit;
     },
@@ -576,7 +576,7 @@ export const settings = {
         state.reviewRecentLimit = wholeIn(limit, REVIEW_LIMIT_RANGE, REVIEW_RECENT_LIMIT);
         save({reviewRecentLimit: state.reviewRecentLimit});
     },
-    /** The review window in days (D19); 0 = no limit. */
+    /** The review window in days; 0 = no limit. */
     get reviewMaxDays(): number {
         return state.reviewMaxDays;
     },
@@ -584,7 +584,7 @@ export const settings = {
         state.reviewMaxDays = wholeIn(days, REVIEW_DAYS_RANGE, REVIEW_MAX_DAYS);
         save({reviewMaxDays: state.reviewMaxDays});
     },
-    /** Whether the journal draws review stripes (D20). */
+    /** Whether the journal draws review stripes. */
     get reviewMarkers(): boolean {
         return state.reviewMarkers;
     },
@@ -592,7 +592,7 @@ export const settings = {
         state.reviewMarkers = on;
         save({reviewMarkers: on});
     },
-    /** Find Matches' window in days (plan 35 D8), 1–60. */
+    /** Find Matches' window in days, 1–60. */
     get matchWindow(): number {
         return state.matchWindow;
     },
@@ -600,7 +600,7 @@ export const settings = {
         state.matchWindow = wholeIn(days, MATCH_WINDOW_RANGE, MATCH_WINDOW);
         save({matchWindow: state.matchWindow});
     },
-    /** Find Matches' lookback in days (D8); 0 = no limit. */
+    /** Find Matches' lookback in days; 0 = no limit. */
     get matchLookback(): number {
         return state.matchLookback;
     },
@@ -608,7 +608,7 @@ export const settings = {
         state.matchLookback = wholeIn(days, MATCH_LOOKBACK_RANGE, MATCH_LOOKBACK);
         save({matchLookback: state.matchLookback});
     },
-    /** Days before an unmatched clearing posting reads as "in transit" (D8, D10), 1–365. */
+    /** Days before an unmatched clearing posting reads as "in transit", 1–365. */
     get matchTransitDays(): number {
         return state.matchTransitDays;
     },
@@ -616,7 +616,7 @@ export const settings = {
         state.matchTransitDays = wholeIn(days, MATCH_TRANSIT_RANGE, MATCH_TRANSIT_DAYS);
         save({matchTransitDays: state.matchTransitDays});
     },
-    /** The colour theme id (plan 39): a family follows the OS light/dark setting, a variant pins one. Unknown ids are ignored. */
+    /** The colour theme id: a family follows the OS light/dark setting, a variant pins one. Unknown ids are ignored. */
     get theme(): ThemeId {
         return state.theme;
     },
@@ -625,7 +625,7 @@ export const settings = {
         state.theme = theme;
         save({theme}, true);
     },
-    /** Interface scale in whole percent (plan 39), clamped to 50–300; the UI steps inside that. */
+    /** Interface scale in whole percent, clamped to 50–300; the UI steps inside that. */
     get uiScale(): number {
         return state.uiScale;
     },
@@ -634,7 +634,7 @@ export const settings = {
         save({uiScale: state.uiScale}, true);
     },
     /**
-     * Automatic price updates (plan 41): the engine fetches missing stock
+     * Automatic price updates: the engine fetches missing stock
      * prices in the background. Saved at once, like the theme: the engine
      * wakes its updater on the save, so the first check follows the click.
      */
@@ -646,7 +646,7 @@ export const settings = {
         save({autoPrices: on}, true);
     },
     /**
-     * Plan 48 C6: which income accounts' credits are return on the holdings
+     * Which income accounts' credits are return on the holdings
      * they buy, as account-name fragments. An empty list is allowed: no
      * income is return, every income-funded buy is new money.
      */
@@ -666,7 +666,7 @@ export const settings = {
         save({autoPricesWeeks: state.autoPricesWeeks});
     },
     /**
-     * Bank sync in the background (plan 43). Saved at once, like
+     * Bank sync in the background. Saved at once, like
      * `autoPrices`: the engine wakes its scheduler on the save.
      */
     get autoSync(): boolean {
@@ -710,7 +710,7 @@ export const settings = {
         save({manualRemindDays: state.manualRemindDays});
     },
     /**
-     * Post due recognition entries in the background (plan 45). Saved at
+     * Post due recognition entries in the background. Saved at
      * once, like `autoSync`: the engine wakes its recognizer on the save.
      */
     get autoRecognize(): boolean {
@@ -732,7 +732,7 @@ export const settings = {
         save({autoSortJournal: on}, true);
     },
     /**
-     * Plan 53 U1: check for a newer release on startup — "ask" until the
+     * Check for a newer release on startup — "ask" until the
      * consent dialog is answered. App-wide, never in a ledger's file.
      */
     get checkForUpdates(): CheckPref {
@@ -748,7 +748,7 @@ export const settings = {
         save({checkForUpdates: pref}, true);
         await flushUiPrefs();
     },
-    /** Plan 53 U8: the release "Skip this version" was pressed on, or null. */
+    /** The release "Skip this version" was pressed on, or null. */
     get skippedUpdateVersion(): string | null {
         return state.skippedUpdateVersion;
     },
@@ -758,7 +758,7 @@ export const settings = {
         await flushUiPrefs();
     },
     /**
-     * How the journal lays out a transaction when detail is off (plan 52):
+     * How the journal lays out a transaction when detail is off:
      * compact rows, or posting lines for every transaction that is not a
      * simple flow.
      */
@@ -770,7 +770,7 @@ export const settings = {
         state.journalRows = mode;
         save({journalRows: mode});
     },
-    /** The journal's `d` toggle (plan 52): every transaction shows its postings. */
+    /** The journal's `d` toggle: every transaction shows its postings. */
     get journalDetail(): boolean {
         return state.journalDetail;
     },
@@ -778,8 +778,8 @@ export const settings = {
         state.journalDetail = on;
         save({journalDetail: on});
     },
-    /** Plan 55 D1: the one-time lots notice was dismissed. */
-    /** Suggestions put aside in Settings → Accounts (plan 57 R5), per ledger. */
+    /** The one-time lots notice was dismissed. */
+    /** Suggestions put aside in Settings → Accounts, per ledger. */
     get dismissedSuggestions(): readonly string[] {
         return state.dismissedSuggestions;
     },
@@ -796,7 +796,7 @@ export const settings = {
         state.lotsNoticeSeen = seen;
         save({lotsNoticeSeen: seen});
     },
-    /** Signed amounts, or Debit and Credit columns (plan 52 D6). */
+    /** Signed amounts, or Debit and Credit columns. */
     get journalAmounts(): JournalAmounts {
         return state.journalAmounts;
     },
@@ -805,7 +805,7 @@ export const settings = {
         state.journalAmounts = mode;
         save({journalAmounts: mode});
     },
-    /** How the journal shows posted recognition entries (plan 45 D8): the chip. */
+    /** How the journal shows posted recognition entries: the chip. */
     get recognitionRows(): RecognitionRows {
         return state.recognitionRows;
     },

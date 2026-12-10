@@ -1,4 +1,4 @@
-// The journal's account chips with `--auto` in force (plan 30 Phase 5): a
+// The journal's account chips with `--auto` in force: a
 // generated posting is never a chip — the flow still reads source → dest — and
 // a muted "+N auto" badge links to the rule that added them.
 

@@ -1,12 +1,12 @@
-# The Ledgeline iOS/iPadOS app (plans/42-mobile-app.md). Generated into
+# The Ledgeline iOS/iPadOS app. Generated into
 # Ledgeline.xcodeproj by `xcodegen generate` (build.sh does this). The
 # .xcodeproj and the Info.plist XcodeGen writes are not checked in.
 #
-# The Swift shell is shared (plans/51-invoicer-ios.md, V4): Shared/ is
+# The Swift shell is shared: Shared/ is
 # compiled into every app target; each app's own folder (Ledgeline/, later
 # Invoicer/) holds its `App` entry, its `Engine` adapter, its `ShellConfig`
-# and its section ids. Both apps are in the App Group group.com.zmre.ledgeline
-# (V2): the saved-books list and the config folder live there.
+# and its section ids. Both apps are in the App Group group.com.zmre.ledgeline:
+# the saved-books list and the config folder live there.
 #
 # Links Ledgeline's Rust core (crates/ledgeline-ffi, `mobile` feature) as a
 # static-library xcframework (LedgelineFFI.xcframework, produced by build.sh)
@@ -69,7 +69,7 @@ targets:
         embed: false
       - sdk: SystemConfiguration.framework
       - sdk: Security.framework
-    # The App Group (V2). Simulator builds sign to run locally and carry the
+    # The App Group. Simulator builds sign to run locally and carry the
     # entitlement without a profile; device builds get it through automatic
     # signing (-allowProvisioningUpdates registers the group with the team).
     entitlements:
@@ -84,7 +84,7 @@ targets:
         # original (iCloud Drive, a file provider), never a copy in its Inbox.
         LSSupportsOpeningDocumentsInPlace: true
         # `ledgeline-app://open?books=<id>`: the invoicer's Open in Ledgeline
-        # (plan 51, V10). The id is the shared list's.
+        #. The id is the shared list's.
         CFBundleURLTypes:
           - CFBundleURLName: com.zmre.ledgeline.ios.open
             CFBundleTypeRole: Viewer
@@ -94,8 +94,7 @@ targets:
         # Invoicer's app is installed before offering it.
         LSApplicationQueriesSchemes:
           - ledgeline-invoicer-app
-        # The same claims as the Mac app (assets/Info.plist.in; plan 26
-        # "Opening journals from the Files app"): hledger's extensions at
+        # The same claims as the Mac app (assets/Info.plist.in): hledger's extensions at
         # Owner, shared Ledger ones at Alternate, and the
         # org.ledger-cli.journal alias other apps import.
         CFBundleDocumentTypes:
@@ -141,9 +140,9 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         # Show the app's Documents folder (the sample ledger) in Files.
         INFOPLIST_KEY_UIFileSharingEnabled: YES
-        # Phase 3 (unlock with Face ID); declared now so the key is in place.
+        # Unlock with Face ID.
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Ledgeline uses Face ID to unlock your ledgers."
-        # The assistant (plan 49) talks to a model server the user runs on
+        # The assistant talks to a model server the user runs on
         # their own network (llama-server, Ollama, LM Studio on a Mac). iOS
         # asks once, the first time the engine connects to a LAN address.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Ledgeline connects to the AI model server you set up on your own network, such as a Mac running Ollama or llama-server."
@@ -153,10 +152,10 @@ targets:
         # ../../assets/Ledgeline.icon, by its package name.
         ASSETCATALOG_COMPILER_APPICON_NAME: Ledgeline
 
-  # The invoicer (plans/51-invoicer-ios.md): the same shell (Shared/), its
+  # The invoicer: the same shell (Shared/), its
   # own Rust core (invoicer/crates/invoicer-ffi → InvoicerFFI.xcframework)
   # and bindings (Generated/Invoicer/: invoicer-ffi's plus the ledgeline-ffi
-  # transport types it re-uses). Same App Group as Ledgeline (V2).
+  # transport types it re-uses). Same App Group as Ledgeline.
   Invoicer:
     type: application
     platform: iOS
@@ -191,7 +190,7 @@ targets:
       path: Invoicer/Info.plist
       properties:
         LSSupportsOpeningDocumentsInPlace: true
-        # Open in Ledgeline (V10): asks whether Ledgeline's app is installed.
+        # Open in Ledgeline: asks whether Ledgeline's app is installed.
         LSApplicationQueriesSchemes:
           - ledgeline-app
         # `ledgeline-invoicer-app://open?books=<id>`: Ledgeline's Open

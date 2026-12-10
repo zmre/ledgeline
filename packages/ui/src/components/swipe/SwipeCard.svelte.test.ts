@@ -1,5 +1,5 @@
-// SwipeCard (Ledgeline plan 42 phase 3, shared with the invoicer by plan 51
-// phase 4), driven with synthetic pointer events: jsdom has no layout, but
+// SwipeCard (shared with the invoicer),
+// driven with synthetic pointer events: jsdom has no layout, but
 // the card's offset is its own inline transform, and what it reveals and runs
 // is DOM. The thresholds themselves are swipe.test.ts's.
 

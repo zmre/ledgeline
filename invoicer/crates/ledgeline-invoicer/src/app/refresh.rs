@@ -1,4 +1,4 @@
-//! Refresh without a watcher (plan 51 V8): the iOS app gets no change events,
+//! Refresh without a watcher: the iOS app gets no change events,
 //! so on foreground, pull-to-refresh and after its own writes it asks
 //! [`OpenBooks::refresh`] to look for itself. What it finds goes through the
 //! same [`OpenBooks::apply_reporting`] the desktop watcher's settled bursts
@@ -18,7 +18,7 @@
 //! did). That content check also runs on every refresh, so a journal edit
 //! that kept its size and time is still seen.
 //!
-//! **Not downloaded** (V11): a file listed but not on the device is never
+//! **Not downloaded**: a file listed but not on the device is never
 //! applied (reading it would fail); its download is requested, the refresh
 //! says [`RefreshKind::Pending`], and the stamp records it as not
 //! downloaded, so its arrival is a change the next refresh applies.
@@ -476,7 +476,7 @@ impl EmbeddedMbr {
 }
 
 /// A server for `config` over its root, read through MBR's own vault on
-/// `std::fs` (V11), with `probe` classifying not-downloaded files and their
+/// `std::fs`, with `probe` classifying not-downloaded files and their
 /// downloads asked for through `downloads` ([`MbrVault`]).
 fn build(
     config: &MbrConfig,
@@ -503,7 +503,7 @@ fn build(
     Server::init(server_config).map_err(|e| format!("starting MBR: {e}"))
 }
 
-/// MBR's vault in the app: its own `LocalVault` on `std::fs` (V11), with
+/// MBR's vault in the app: its own `LocalVault` on `std::fs`, with
 /// what an app's cloud folder needs that `LocalVault` lacks.
 ///
 /// - **Download requests reach the app.** MBR asks for a note or template it

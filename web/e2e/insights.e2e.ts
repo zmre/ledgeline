@@ -65,7 +65,7 @@ test("insights: is the default reports tab and renders the core metric boxes", a
     await expect(revenueDelta).toContainText("4.9%");
 });
 
-// plans/37: sample.journal is a household (no `kpi:` anywhere), so the startup
+// sample.journal is a household (no `kpi:` anywhere), so the startup
 // section never appears and none of today's boxes hide. Waiting for the
 // /api/saas answer first is what makes the absence checks mean something:
 // before it lands, the section is absent on every journal.
@@ -190,7 +190,7 @@ test("insights: switching to another tab still renders that report", async ({pag
     await expect(page.getByTestId("insights-dashboard")).toHaveCount(0);
     // The grouped balance sheet takes over: three boxes, groups collapsed, each
     // box's total in a `<tfoot>` row header. Account names are NOT visible yet —
-    // they are behind the disclosures (plans/12).
+    // they are behind the disclosures.
     await expect(page.getByTestId("balance-sheet")).toBeVisible();
     const assets = page.getByTestId("bs-section-assets");
     await expect(assets).toBeVisible();

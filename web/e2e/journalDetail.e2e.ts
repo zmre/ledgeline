@@ -1,4 +1,4 @@
-// Journal detail mode (plan 52) end to end, against the engine serving
+// Journal detail mode end to end, against the engine serving
 // fixtures/sample.journal on :5099. The geometry is the risk: posting lines
 // make bands of different heights, and jsdom cannot see a window that drifts
 // from what the browser actually lays out. So these specs scroll the whole
@@ -24,7 +24,7 @@ async function seed(page: Page, prefs: Record<string, unknown>): Promise<void> {
 for (const uiScale of [100, 200]) {
     test(`journal detail: G reaches the last transaction with its postings at ${uiScale}%`, async ({page}) => {
         // Scale the window with the interface, so 200% is still the table and
-        // not the cards (which never expand, plan 52 D18).
+        // not the cards (which never expand).
         await page.setViewportSize({width: (1280 * uiScale) / 100, height: (720 * uiScale) / 100});
         await seed(page, {uiScale, journalDetail: true});
         await page.goto("/?preset=all");

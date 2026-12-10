@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The transaction editor's transfer line (plan 35 Amendment A2): a
+    // The transaction editor's transfer line: a
     // transaction with an unlinked clearing posting offers ⇄ Find match,
     // which opens Find Matches focused on it; a linked one shows each link
     // with Unlink (asks first, then names every member of the link).

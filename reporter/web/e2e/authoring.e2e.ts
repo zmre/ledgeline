@@ -1,7 +1,7 @@
-// Report authoring (plan 58 B, D1, D2), keyboard-only, on the `editor`
+// Report authoring, keyboard-only, on the `editor`
 // fixture copy (port 5183). The specs make their own report first and work
 // on it, so editor.e2e.ts's reports and counts are untouched. Specs run in
-// order. Written with plan 58; run with `just reporter-e2e`.
+// order. Run with `just reporter-e2e`.
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {expect, test, type Page} from "@playwright/test";
@@ -77,12 +77,12 @@ test("new report: name, folder and journals, then a block from the guided builde
     await expect(page.getByTestId("block-editor")).toBeHidden();
     await expect(page.getByTestId("notice")).toContainText("Added the block");
     expect(file(WALK)).toMatch(/```ledgeline-report\nbal expenses[^\n]*\n\nBar\n```/);
-    // D1: the new block is on the page, not only in the file.
+    // the new block is on the page, not only in the file.
     await expect(reportFrame(page).locator(".lr-block")).toHaveCount(before + 1);
     await blocksRendered(page);
 });
 
-test("D1: a tracker's block added from the filtered list appears at once", async ({page}) => {
+test("a tracker's block added from the filtered list appears at once", async ({page}) => {
     await openApp(page, EDITOR_SERVER_URL, WALK);
     await blocksRendered(page);
     const before = await reportFrame(page).locator(".lr-block").count();
@@ -101,7 +101,7 @@ test("D1: a tracker's block added from the filtered list appears at once", async
     expect(file(WALK)).toContain("fitness:run");
 });
 
-test("D2: the focus ring shows only while navigating by keyboard", async ({page}) => {
+test("the focus ring shows only while navigating by keyboard", async ({page}) => {
     await openApp(page, EDITOR_SERVER_URL, WALK);
     await focusBlock(page, 1);
     const ring = () =>

@@ -33,13 +33,13 @@ Every invoice is a markdown file in your books folder, and so is every customer.
 **Nix (macOS and Linux).** Installing Ledgeline from the flake installs the invoicer too, as the app and the `ledgeline-invoicer` command:
 
 ```sh
-nix profile install --accept-flake-config github:zmre/ledgeline
+nix profile install --accept-flake-config github:zmre/ledgeline/stable
 ```
 
 To run it without installing:
 
 ```sh
-nix shell --accept-flake-config github:zmre/ledgeline --command ledgeline-invoicer ~/books/books.journal
+nix shell --accept-flake-config github:zmre/ledgeline/stable --command ledgeline-invoicer ~/books/books.journal
 ```
 
 On macOS, `nix build github:zmre/ledgeline` also gives you `result/Applications/Ledgeline Invoicer.app`, which you can open or copy to Applications.

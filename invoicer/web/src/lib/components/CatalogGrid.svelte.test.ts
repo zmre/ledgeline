@@ -30,7 +30,7 @@ function mount(over: Record<string, unknown> = {}) {
 const lastTable = (onChange: ReturnType<typeof vi.fn>): GridForm => onChange.mock.calls.at(-1)?.[0] as GridForm;
 
 describe("COMPONENT CatalogGrid", () => {
-    // Alt+Arrow is a keymap binding (PLAN 5k).
+    // Alt+Arrow is a keymap binding.
     listenForKeys();
 
     it("shows each column by role, the books column as Account", () => {

@@ -1,4 +1,4 @@
-// A small Markdown subset for the assistant's answers (plan 49 §4.4).
+// A small Markdown subset for the assistant's answers.
 //
 // Model text is attacker-influenced: an attachment can carry a prompt
 // injection, and the classic exfiltration channel is markup the renderer
@@ -539,7 +539,7 @@ export function parseMarkdown(source: string): Block[] {
 }
 
 // ---------------------------------------------------------------------------
-// Numbers not from the books (§6.4)
+// Numbers not from the books
 // ---------------------------------------------------------------------------
 
 /** A run of text, and whether it is one of the numbers no tool result contained. */

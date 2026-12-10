@@ -181,7 +181,7 @@ mod tests {
 }
 
 /// The notice for files a report's journals read from outside the folder,
-/// by their spellings from it (plan 57 §1), or `None` when there are none.
+/// by their spellings from it, or `None` when there are none.
 pub fn outside_notice(inputs: &Inputs) -> Option<String> {
     match inputs.outside_files() {
         [] => None,

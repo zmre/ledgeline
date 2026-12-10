@@ -1,4 +1,4 @@
-// Period/bucket math (WP-06). Pure string + integer date arithmetic — NEVER
+// Period/bucket math. Pure string + integer date arithmetic — NEVER
 // `new Date("YYYY-MM-DD")` (parses as UTC and shifts a day in negative-offset
 // zones). The ONLY permitted Date usage in the codebase's date math is
 // `today()`, which reads local Date parts.
@@ -112,7 +112,7 @@ export function bucketLabel(key: string): string {
     return key; // yearly and daily keys label themselves
 }
 
-/** First date in a bucket (companion to `bucketEnd`; contract addition, see plans/06-reports-engine.md). */
+/** First date in a bucket (companion to `bucketEnd`; contract addition). */
 export function bucketStart(key: string): ISODate {
     if (DAY_RE.test(key)) return key;
     if (YEAR_RE.test(key)) return `${key}-01-01`;

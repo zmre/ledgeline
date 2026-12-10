@@ -1,6 +1,6 @@
 # Time — pat — September 2026
 # Kept by hand. An indented `;` line continues the comment of the line above
-# it (plan 46 fact 4): under a date line its tags are the day's, under an
+# it: under a date line its tags are the day's, under an
 # entry they are the entry's. A blank line, an unindented `;` line or any `#`
 # line ends that; an indented `;` line after one is ignored.
 

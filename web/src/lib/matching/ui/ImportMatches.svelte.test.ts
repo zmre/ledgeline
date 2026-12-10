@@ -1,4 +1,4 @@
-// Find Matches on an import's result screen (plan 35 D9 "Import"): offered
+// Find Matches on an import's result screen: offered
 // only when the import's new transactions have a proposed partner, opening
 // the same overlay scoped by `since`, which closing drops again. A QuickBooks
 // import (no scope) offers the whole journal's pairs.

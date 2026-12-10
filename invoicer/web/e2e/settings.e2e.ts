@@ -1,11 +1,11 @@
-// The Settings page end to end (SETTINGS-PLAN §4, §6), keyboard first: `g ,`,
+// The Settings page end to end, keyboard first: `g ,`,
 // Cmd/Ctrl+, and the sidebar open it; Tab reaches its controls; Cmd/Ctrl+S
 // saves only what changed into the books' ledgeline.toml, keeping its
 // comments and other tables; a new invoice takes the saved default terms;
 // "Use the default" takes the key out again. An outside edit of the file
 // reloads the form silently, or shows the conflict notice under unsaved
 // edits. A deposit-payments change is refused while a deposit waits for its
-// final invoice (D5); a change that affects new bookings asks first, listing
+// final invoice; a change that affects new bookings asks first, listing
 // its effect. Appearance applies at once and the zoom keys step the scale.
 // No setting's file name, `[[`, or `{` shows anywhere, and nothing overlaps
 // at 480 px or at 200 %.

@@ -44,7 +44,7 @@ test("filter bar: account picker open", async ({page}) => {
 });
 
 test("transaction editor", async ({page}) => {
-    // The review card in single mode (plan 32 D31): the edit button opens it on the paycheck.
+    // The review card in single mode: the edit button opens it on the paycheck.
     const row = page.locator("tbody tr").filter({hasText: "Acme"}).first();
     await row.hover();
     await row.getByRole("button", {name: "Edit whole transaction"}).click();
@@ -91,7 +91,7 @@ test("keyboard help", async ({page}) => {
 });
 
 test("running balance", async ({page}) => {
-    // Plan 36: savings pinned over all dates, with the account filter on it. The
+    // Savings pinned over all dates, with the account filter on it. The
     // 2026-04-05 transfer carries the fixture's `= $13,500.00` assertion, so
     // the ✓ mark is in shot; the chip is boxed.
     await page.goto("/?preset=all&acct=assets%3Abank%3Asavings&bal=assets%3Abank%3Asavings");
@@ -103,7 +103,7 @@ test("running balance", async ({page}) => {
 });
 
 test.describe("balance over time", () => {
-    // Amendment A1: the same pin with Insights open on Balances, so the line
+    // The same pin with Insights open on Balances, so the line
     // that replaces the cash pie sits above the Balance column it agrees with.
     test.use({settings: {insightsOpen: true, insightsTab: "balances"}});
 
@@ -119,7 +119,7 @@ test.describe("balance over time", () => {
     });
 });
 
-// Plan 52: posting lines. The list's default rows mode is Auto, so the other
+// Posting lines. The list's default rows mode is Auto, so the other
 // shots here show it too; these two narrow the dates to a few transactions.
 test("posting lines", async ({page}) => {
     // 19–30 June 2026: one-line purchases around the June paycheck, which is
@@ -149,7 +149,7 @@ test.describe("debit and credit", () => {
 });
 
 test("calendar", async ({page}) => {
-    // Plan 40: July 2024. 1 July holds four transactions, one a BUY; the
+    // July 2024. 1 July holds four transactions, one a BUY; the
     // list/calendar toggle is boxed.
     await page.goto("/?from=2024-07-01&to=2024-07-31&cal=1");
     const calendar = page.getByTestId("journal-calendar");

@@ -19,7 +19,7 @@ hledger -f "$JOURNAL" bal -O json --value=end,'$' --infer-market-prices -e 2026-
 hledger -f "$JOURNAL" bal -O json --value=end,'$' --infer-market-prices --depth 5 -e 2026-07-01 assets liabilities > "$OUT/networth-d5.json"
 hledger --version > "$OUT/HLEDGER_VERSION"
 
-# Running-balance parity (plan 36): `hledger reg -H` over a pinned subtree, one
+# Running-balance parity: `hledger reg -H` over a pinned subtree, one
 # commodity at a time. --ignore-assertions (not -I, which hledger 2 also reads
 # as --ignore-lots) because the fixture deliberately holds a failing
 # assertion. -E keeps zero-amount postings, which hledger 2 hides by default

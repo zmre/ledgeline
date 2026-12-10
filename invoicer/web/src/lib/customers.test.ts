@@ -261,7 +261,7 @@ describe("UNIT names, never syntax", () => {
     });
 });
 
-describe("UNIT saved text (PLAN 5b, S5)", () => {
+describe("UNIT saved text", () => {
     const labels = (keys: readonly string[]) => keys.join(", ");
     it("says what was saved, and where closed POs were noted", () => {
         expect(savedText({written: false, changed: []}, labels)).toBe("Nothing to save.");

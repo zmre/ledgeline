@@ -1225,8 +1225,7 @@ pub fn plan(
         } => {
             // One rule per interval and name: a goal joins the rule that already
             // states its recurrence under its description, and a block is opened
-            // only when none does. That is decision 1 of
-            // `plans/15-budget-editor.md` and what `docs/budget.md` promises; a
+            // only when none does. That is what `docs/budget.md` promises; a
             // block per goal is legible to nobody and is not what
             // `--budget=DESCPAT` is filtering over.
             //
@@ -2188,7 +2187,7 @@ mod tests {
         assert!(out.contains("    expenses:bus"), "{out}");
     }
 
-    /// Plan 54: a goal entered as monthly that was meant to be yearly. It
+    /// A goal entered as monthly that was meant to be yearly. It
     /// leaves its rule (which keeps its other goal) and opens a yearly rule of
     /// the same name at EOF, in one plan.
     #[test]
@@ -2317,8 +2316,7 @@ mod tests {
     }
 
     /// The rule this goal belongs to already exists, so the goal joins it: one
-    /// block per interval and name, which is decision 1 of
-    /// `plans/15-budget-editor.md` and what `docs/budget.md` promises.
+    /// block per interval and name, which is what `docs/budget.md` promises.
     #[test]
     fn a_new_goal_joins_the_rule_that_already_states_its_period_and_name() {
         let out = edited(
@@ -2371,8 +2369,8 @@ mod tests {
         );
     }
 
-    /// Two rules of the same period and name: the first in file order, always.
-    /// `plans/15-budget-editor.md` — "a journal that already has two monthly
+    /// Two rules of the same period and name: the first in file order, always:
+    /// "a journal that already has two monthly
     /// blocks keeps both; we append to the first and leave the second alone".
     #[test]
     fn the_first_matching_rule_in_file_order_is_the_one_joined() {
@@ -2768,7 +2766,7 @@ mod tests {
         );
     }
 
-    /// The header comment's span, which plan 22 splices and nothing does yet.
+    /// The header comment's span, which projections splice and nothing does yet.
     ///
     /// Byte offsets into the document text, covering everything AFTER the `;` to
     /// the end of the line — untrimmed, so a rewrite decides its own spacing.

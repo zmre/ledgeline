@@ -1,4 +1,4 @@
-// Apply payment (cash books, invoicer I17): pick a deposit Ledgeline imported
+// Apply payment (cash books): pick a deposit Ledgeline imported
 // or synced, and its income side is re-split onto the invoice's accounts.
 // The invoicer never creates a payment. Shapes are the server's
 // (`/api/invoices/{num}/payments`, src/app/editor.rs); amounts arrive in the

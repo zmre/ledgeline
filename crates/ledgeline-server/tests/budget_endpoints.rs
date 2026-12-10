@@ -248,7 +248,7 @@ async fn the_listing_reports_rules_goals_and_both_signs() {
 /// `inverted_with` asked `resolve_account_type == Some(Revenue)`, which no
 /// subtype satisfies, so the editor showed and wrote the goal with the opposite
 /// sign to the section it was listed in. `seed_scenario` then read that goal
-/// straight into a projection line (plan 22, amendment 42).
+/// straight into a projection line.
 ///
 /// The account is named so NO English heuristic can classify it: only the
 /// declaration can make this revenue.
@@ -709,7 +709,7 @@ async fn removing_a_goal_removes_it() {
     assert!(after.contains("~ yearly  annual budget\n"), "{after}");
 }
 
-/// Plan 54: changing a goal's period moves it out of its rule and into one of
+/// Changing a goal's period moves it out of its rule and into one of
 /// the new period, with the same name, in one write.
 #[tokio::test]
 async fn moving_a_goal_changes_its_period_in_one_write() {
@@ -1193,7 +1193,7 @@ async fn no_response_body_contains_an_absolute_path() {
 }
 
 // ---------------------------------------------------------------------------
-// Annualised amounts and the joinable rule (plan 26 B6)
+// Annualised amounts and the joinable rule
 // ---------------------------------------------------------------------------
 
 /// `{mantissa, places}` (wire) or `{m, p}` (golden) → a value-comparable pair.
@@ -1228,7 +1228,7 @@ fn canonical_mixed(value: &Value) -> BTreeMap<String, (i128, u32)> {
 
 /// The listing's `annual` and `joinable` reproduce what the SPA's
 /// `budget/sort.ts annualised` and `budget/target.ts joinableRule` (as they
-/// were before plan 26 B6 moved them here) computed
+/// were before they moved here) computed
 /// over the same journals — `fixtures/budget-summary/budget-listing.json`,
 /// CAPTURED from the TypeScript before it was deleted.
 #[tokio::test]

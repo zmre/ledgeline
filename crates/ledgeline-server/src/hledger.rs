@@ -1,8 +1,8 @@
-//! Where Ledgeline looks for the `hledger` binary (WP-11).
+//! Where Ledgeline looks for the `hledger` binary.
 //!
 //! Running it — the argv-only, timed, `--no-conf`, scrubbed-environment
 //! [`Invocation`] and everything around it — moved to
-//! [`ledgeline_core::hledger`] (plan 57 R1), so Ledgeline and Reporter share
+//! [`ledgeline_core::hledger`], so Ledgeline and Reporter share
 //! one runner; this module re-exports it. **That module is the ONLY place
 //! `Command::new` may run hledger**; read its docs before adding a call. What
 //! stays here is the part that depends on Ledgeline's own settings: the

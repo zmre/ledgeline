@@ -43,7 +43,7 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 ## Subprocesses: one module, no shell
 
 `crates/ledgeline-core/src/hledger/process.rs` (`ledgeline_core::hledger`) is the **only** place
-in production code where `Command::new` may run hledger. It is shared with Reporter (plan 57 R1)
+in production code where `Command::new` may run hledger. It is shared with Reporter
 and runs anything only with `ledgeline-core`'s `process` feature, which the server's
 `external-tools` feature turns on. `crates/ledgeline-server/src/hledger.rs` keeps Ledgeline's
 resolution order. This rule is deliberate and can be enforced.
@@ -186,7 +186,7 @@ other asserts no balance invocation does.
 ### Why the balance verifications read the root
 
 `verify_balance` and `check_assertion` send `include <ROOT>` plus the proposed entries down one
-pipe. They never use two `-f` flags (fact 3), and never read the target. `include <root>` plus the
+pipe. They never use two `-f` flags, and never read the target. `include <root>` plus the
 proposed entries is *what the tree will look like once this import lands*. The proposed entries
 are hledger's own dry-run stdout, which is not in the target yet, and the target is reached through
 the root's own `include`, so nothing is counted twice.
@@ -511,7 +511,7 @@ A "download all accounts" OFX holds one `STMTRS`/`CCSTMTRS` per account. QuickBo
 
 ## Ranking ties, and the names that break them
 
-Every QBO converts to the same seven columns, so a rules file written for one bank's Web Connect file scores the same against every bank's. `matching::rank` therefore treats candidates whose scores **show as the same percentage** as tied. Among them, `Ranking::affinity` comes first, ahead of the raw score and the mtime. `NameHints` takes the words of the upload's name, dropping extensions, generic words such as `export` and `activity`, and every number, because a year shared with the wrong file is no hint. It also takes the account's last four. Affinity counts the words that appear in the rules file's id or `account1`, and adds 2 when a run of digits there ends in the account's last four. A word matches only a whole word, so `el` does not match `elevations`. A name never outranks a better shown score, and the family order of plan 32 D27 applies inside the same tie.
+Every QBO converts to the same seven columns, so a rules file written for one bank's Web Connect file scores the same against every bank's. `matching::rank` therefore treats candidates whose scores **show as the same percentage** as tied. Among them, `Ranking::affinity` comes first, ahead of the raw score and the mtime. `NameHints` takes the words of the upload's name, dropping extensions, generic words such as `export` and `activity`, and every number, because a year shared with the wrong file is no hint. It also takes the account's last four. Affinity counts the words that appear in the rules file's id or `account1`, and adds 2 when a run of digits there ends in the account's last four. A word matches only a whole word, so `el` does not match `elevations`. A name never outranks a better shown score, and the rules-file family order (`rules/families.rs`) applies inside the same tie.
 
 ## The one invariant everything rests on
 
@@ -655,8 +655,8 @@ Ledgeline looks for the config in these places:
 - **Upward from the journal's own directory**, nearest first. That is where a user runs
   hledger for these books, whereas a server process's working directory depends on how it
   happened to be launched.
-- **Then `$HOME/.hledger.conf`, then `$XDG_CONFIG_HOME/hledger/hledger.conf`**, as hledger does
-  (plan 30, Decision 10), on the desktop only. `hledger_conf::locate_conf_for` is the only locator.
+- **Then `$HOME/.hledger.conf`, then `$XDG_CONFIG_HOME/hledger/hledger.conf`**, as hledger does,
+  on the desktop only. `hledger_conf::locate_conf_for` is the only locator.
   Settings › hledger config reads the same file, so the two features cannot disagree about it.
   The divergence notice names the file it found (`~/.hledger.conf`, never an absolute path), or
   says there was none.
@@ -773,8 +773,7 @@ account name in someone's books, and Rust's `regex` crate is a different dialect
 would be a silent wrong answer, while declining is visible. The Account Aliases tab in Settings
 says this explicitly, and a test checks the sentence.
 
-**The one narrow, deliberate exception** is the QuickBooks Online Journal import (WP-17;
-[`plans/17-quickbooks-journal-import.md`](https://github.com/zmre/ledgeline/blob/main/plans/17-quickbooks-journal-import.md)). That pipeline cannot go through `hledger import` at all
+**The one narrow, deliberate exception** is the QuickBooks Online Journal import. That pipeline cannot go through `hledger import` at all
 (there is no rules-file construct for "keep reading rows until a total line closes the group"), so
 it has to compute an account's hledger name itself before it can write a transaction. It does the
 narrowest possible version of what this section otherwise refuses: **plain** (non-regex) alias
@@ -835,8 +834,7 @@ every sentence and every decision (`parityNotice`, `parityWarning`, `parityFixLa
 
 ## Importing a QuickBooks Online Journal export
 
-This is a second, separate import pipeline (WP-17; [`plans/17-quickbooks-journal-import.md`](https://github.com/zmre/ledgeline/blob/main/plans/17-quickbooks-journal-import.md) has the full
-design). QuickBooks Online's "Journal" report uses several rows per transaction and is already
+This is a second, separate import pipeline. QuickBooks Online's "Journal" report uses several rows per transaction and is already
 double-entry. hledger's CSV rules engine has no construct for "keep reading rows until a total
 line closes the group," so this format cannot go through `hledger import` at all. Ledgeline parses
 it itself (`ledgeline_core::qb_journal`) and writes transactions directly
@@ -915,7 +913,7 @@ is a `revision: ""` request over the same typed item vocabulary, rendered by the
 `POST /api/rules-create` itself **writes nothing at all**. It drafts the file, and the user saves
 it. Drafting a file and writing one stay separate operations that are tested separately.
 
-## Sharing categorization between rules files (plan 43)
+## Sharing categorization between rules files
 
 `rules/share.rs` splits a manual rules file's `if` blocks into `<account>.categories.rules`, which
 the manual file and the bank-sync rules file both `include` as their **last** line. It works purely on

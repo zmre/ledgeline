@@ -1,4 +1,4 @@
-<!-- Any other note, inside the app (Phase 4 feedback J9): MBR's page for it
+<!-- Any other note, inside the app: MBR's page for it
      in a frame under the app's sidebar, with a way back. Customers and
      invoices have their own pages; a contract, a meeting note or a person
      who isn't a customer opens here, never as MBR's page in place of the

@@ -113,7 +113,7 @@ pub(crate) enum Command {
     /// hledger's `print -O csv` columns. Nothing is overwritten without
     /// `--force`.
     Export(ledgeline::CliExport),
-    /// Bank sync without a window (plan 43): connect a SimpleFIN setup token,
+    /// Bank sync without a window: connect a SimpleFIN setup token,
     /// list and link accounts, sync now, and show the status — the same
     /// engine the Accounts tab uses. For dogfooding.
     Sync(ledgeline::CliSync),
@@ -307,7 +307,7 @@ fn run_sync(args: &ledgeline::CliSync, app_dirs: AppDirs) -> Result<(), AppError
 }
 
 /// Render a CSV/OFX/spreadsheet run's report — exactly what `run_import`
-/// printed before WP-17 Phase D split this into two branches.
+/// printed before the QuickBooks Journal branch split this in two.
 fn print_csv_report(report: &ledgeline::CliImportReport) {
     // The command line goes to stderr, so a script's stdout stays the result and
     // a log of an unattended run still says what it did in a re-runnable form.
@@ -347,7 +347,7 @@ fn print_csv_report(report: &ledgeline::CliImportReport) {
     }
 }
 
-/// Render a QuickBooks Journal run's report (WP-17 Phase D). The QuickBooks
+/// Render a QuickBooks Journal run's report. The QuickBooks
 /// analogue of [`print_csv_report`] — a separate function, not a shared one,
 /// for the same reason [`ledgeline::CliRunReport`] is an enum rather than one
 /// struct wide enough for both (see that type's own doc comment).
@@ -459,7 +459,7 @@ fn plural(count: usize) -> &'static str {
 /// most-recently-opened journal that still exists. So `ledgeline` with no args
 /// re-opens the last journal you used.
 ///
-/// `None` is a first run (plan 39 wizard). What happens then is the caller's
+/// `None` is a first run. What happens then is the caller's
 /// call: the desktop app opens the New ledger wizard, while `--server` falls
 /// back to [`DEFAULT_FIXTURE`] ([`server_journal`]) — a headless server has
 /// no one to ask, and `just dev` and the test harnesses rely on it.
@@ -856,20 +856,20 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
             }
         );
         let security = security_plan.build(bound)?;
-        // Plan 41: the background price updater. Idle unless the user turned
+        // The background price updater. Idle unless the user turned
         // `autoPrices` on; the e2e harnesses keep prefs in the browser, where
         // it is always off.
         tokio::spawn(ledgeline::run_auto_prices(state.clone()));
-        // Plan 45: post due recognition entries, idle unless `autoRecognize`
+        // Post due recognition entries, idle unless `autoRecognize`
         // is on (always off for the browser-prefs harnesses).
         tokio::spawn(ledgeline::run_auto_recognize(state.clone()));
-        // Plan 43: background bank sync, idle unless `autoSync` is on. Not
+        // Background bank sync, idle unless `autoSync` is on. Not
         // started at all for the browser-prefs harnesses (e2e, live
         // contract), so they never touch a bank feed unasked.
         if !prefs_in_browser {
             tokio::spawn(ledgeline::run_auto_sync(state.clone()));
         }
-        // Plan 53: one check for a newer release, only when the user said
+        // One check for a newer release, only when the user said
         // yes (`checkForUpdates = "on"`) and this isn't a nix install.
         // Unavailable for the browser-prefs harnesses.
         tokio::spawn(ledgeline::run_update_check(state.clone()));

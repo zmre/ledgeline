@@ -1,4 +1,4 @@
-//! Plan 35 D11: linked transfer pairs as journal rows
+//! Linked transfer pairs as journal rows
 //! ([`ledgeline_core::view::rows::Transfers`]) — which pairs collapse, where
 //! the row sits under a filter, the direction and labels, and the search text.
 
@@ -163,7 +163,7 @@ account transfers  ; clearing:
 
 #[test]
 fn a_group_of_three_never_collapses_and_its_rows_are_linked() {
-    // Amendment A3: one bank debit paying two bills, linked as one group.
+    // One bank debit paying two bills, linked as one group.
     let journal = parse(
         "\
 account transfers         ; clearing:

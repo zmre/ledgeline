@@ -1,5 +1,5 @@
-<!-- The update checker's two dialogs, mounted once in each app's root layout
-     (plan 53 WP4). Which one shows, if any, is `showConsent`/`showAvailable`;
+<!-- The update checker's two dialogs, mounted once in each app's root layout.
+     Which one shows, if any, is `showConsent`/`showAvailable`;
      this adds only the one input that is read off the page rather than
      passed in: whether another modal is up. It is re-read once a second, and
      only while a dialog is waiting to show, so an idle app does no work. -->
@@ -15,7 +15,7 @@
         settingsPlace,
     }: {
         checker: UpdateChecker;
-        /** A ledger or books open, and not a first-run flow (U11). */
+        /** A ledger or books open, and not a first-run flow. */
         ledgerOpen: boolean;
         /** Where the setting lives, for the consent dialog's footnote. */
         settingsPlace: string;

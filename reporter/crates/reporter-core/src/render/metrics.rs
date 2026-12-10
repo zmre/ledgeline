@@ -1,4 +1,4 @@
-//! Text width without fonts (plan 57 §4.2): a bundled advance table for a
+//! Text width without fonts: a bundled advance table for a
 //! system-ui-like sans, so the CLI, snapshots and iOS lay out labels the same
 //! way and none of them loads a font.
 //!

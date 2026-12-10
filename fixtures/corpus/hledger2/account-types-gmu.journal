@@ -1,4 +1,4 @@
-; plan 55 §3.2: hledger 2's account subtypes G (gain), M (imbalance) and U
+; hledger 2's account subtypes G (gain), M (imbalance) and U
 ; (unrealised gain), with V (conversion) for comparison.
 account revenues:gain        ; type: G
 account equity:imbalance     ; type: M

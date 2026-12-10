@@ -1,6 +1,6 @@
 [package]
 name = "ledgeline-reporter"
-description = "Ledgeline Reporter: reports and trackers over hledger journals (plan 57): the desktop app, its local server and the CLI."
+description = "Ledgeline Reporter: reports and trackers over hledger journals: the desktop app, its local server and the CLI."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -9,8 +9,8 @@ repository.workspace = true
 keywords = ["hledger", "reports", "accounting", "dashboard", "finance"]
 categories = ["command-line-utilities", "finance"]
 
-# MERGE SEAM (packaging): on crates.io from the first Reporter release (plan
-# 57 phase 9), so Linux and Windows can `cargo install ledgeline-reporter`.
+# MERGE SEAM (packaging): on crates.io from the first Reporter release,
+# so Linux and Windows can `cargo install ledgeline-reporter`.
 # An EXPLICIT allowlist for the same reason as Ledgeline's and the
 # invoicer's: `spa/` is the built reporter SPA and widget, git-ignored,
 # which cargo's default packaging would drop. scripts/publish-crates.sh
@@ -29,7 +29,7 @@ path = "src/main.rs"
 bench = false
 
 [features]
-# The desktop app is the default, as the invoicer's is (plan 57 §4):
+# The desktop app is the default, as the invoicer's is:
 #
 # - `server-core` — the router and state with nothing that listens or
 #   watches: `/api`, the SPA under `/app`, the widget under
@@ -56,7 +56,7 @@ server-core = [
     "dep:sha2",
 ]
 server = ["server-core", "dep:notify"]
-# MERGE SEAM (assistant): plan 57 §8, the assistant in the app (`src/ai/`):
+# MERGE SEAM (assistant): the assistant in the app (`src/ai/`):
 # the shared `ledgeline-assistant` crate, hosted over Reporter's books, with
 # hledger (desktop). `keychain` keeps hosted profiles' API keys in the OS
 # keychain, under the same items as Ledgeline's, so a key saved in one app

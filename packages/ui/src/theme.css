@@ -76,7 +76,7 @@
  */
 
 /*
- * Breakpoints that follow the interface scale (plan 39).
+ * Breakpoints that follow the interface scale.
  *
  * Tailwind's `sm:`/`md:`/`lg:`/`xl:`/`2xl:` are media queries, and a rem in a
  * media query is the browser's INITIAL font size, never our scaled root: at
@@ -107,7 +107,7 @@
 }
 
 /*
- * Orange, as a theme token (plan 41 WP-B): the budget table's bars ramp
+ * Orange, as a theme token: the budget table's bars ramp
  * green → amber → orange → red, and daisyUI has no orange role. Derived, not
  * picked: an even oklab mix of the theme's own `warning` and `error`, so every
  * theme — all twenty variants, and any added later — gets an orange that sits

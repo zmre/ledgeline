@@ -2,13 +2,13 @@
 //! `set` and `recalc`. Each is one library function the CLI and the API
 //! share. They write markdown only, through the vault, verified and
 //! conditional on the file being what was read; the books are never touched
-//! (drafts never touch the books, I2).
+//! (drafts never touch the books).
 //!
 //! Two rules keep a document and its books from drifting apart before Phase
 //! 2's send/void/rebook exist:
 //!
 //! - `set` refuses `status` (a lifecycle change: send and void) and `paid`
-//!   (a mirror the reconciler writes, I7), and refuses a new `invoice_num`
+//!   (a mirror the reconciler writes), and refuses a new `invoice_num`
 //!   on anything but a draft (the number is how the books find it, §4.3).
 //! - `recalc` over every document rewrites drafts only; a sent or void
 //!   document is recalculated only when named. The app's automatic
@@ -35,7 +35,7 @@ use thiserror::Error;
 const PROTECTED: [(&str, &str); 3] = [
     (
         "status",
-        "status changes are lifecycle steps: send and void (Phase 2) book them",
+        "status changes are lifecycle steps: send and void book them",
     ),
     (
         "paid",
@@ -384,7 +384,7 @@ pub fn recalc_one(
 /// The text recalculating `source` would write: `None` when its amounts
 /// already agree (or it has no bill table). Writes nothing: what a caller
 /// checks before [`recalc_at`] writes it (a sent invoice's re-book
-/// pre-flight, RC-7).
+/// pre-flight).
 ///
 /// # Errors
 /// [`WriteError`] when the table doesn't read or can't be recalculated.
@@ -739,7 +739,7 @@ mod tests {
         assert!(assignment("x:={").is_err());
     }
 
-    /// P2: `set terms=N` moves `due_date` to date + N, unless the same
+    /// `set terms=N` moves `due_date` to date + N, unless the same
     /// command sets `due_date` itself.
     #[test]
     fn setting_terms_recomputes_the_due_date() {

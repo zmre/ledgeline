@@ -1,4 +1,4 @@
-// The holdings filter's pure rules (plan 47 D6–D9): what a click does to the
+// The holdings filter's pure rules: what a click does to the
 // selection, and when two scopes are the same request. No Svelte runtime —
 // node-testable, like the codec beside it.
 
@@ -13,7 +13,7 @@ export function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boo
 
 /**
  * The selection after a click that names `keys` (a table row, a holding wedge,
- * a category wedge's every holding — D7). It becomes exactly `keys`, unless it
+ * a category wedge's every holding). It becomes exactly `keys`, unless it
  * already WAS exactly `keys`, in which case it clears: the same click undoes
  * itself, which is what makes click-to-filter safe to reach for.
  */
@@ -41,7 +41,7 @@ export interface HoldingOption {
  * The dropdown's options — the current tab's report rows — filtered by a
  * free-text search over key and label (case-insensitive). Selected keys the
  * report no longer lists (a URL from another scope) are kept, at the end, so
- * the dropdown always "lists exactly what is selected" (D7) and each can still
+ * the dropdown always "lists exactly what is selected" and each can still
  * be unticked.
  */
 export function holdingOptions(rows: readonly HoldingOption[], selected: ReadonlySet<string>, search: string): HoldingOption[] {

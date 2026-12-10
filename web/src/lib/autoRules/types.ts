@@ -1,10 +1,10 @@
-// The main journal's `=` auto-posting rules (plan 30 Phase 5), as
+// The main journal's `=` auto-posting rules, as
 // `GET /api/auto-rules` describes them, and the one change
-// `PUT /api/auto-rules` makes to them (amendment 22).
+// `PUT /api/auto-rules` makes to them.
 
 import type {AutoRuleForm, WireAutoRuleFormIn} from "./ruleForm";
 
-/** Something wrong with one rule (plan 30 Decisions 9 and 11). */
+/** Something wrong with one rule. */
 export interface AutoRuleProblem {
     /** hledger would refuse the journal (`refused`, `unbalanced`), or the rule names an account nothing else does. */
     kind: "refused" | "unbalanced" | "unknownAccount";

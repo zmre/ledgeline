@@ -1,4 +1,4 @@
-<!-- File → New (plan 39 Phase 6): the new-ledger wizard.
+<!-- File → New: the new-ledger wizard.
 
      Two paths. "Start fresh" asks for a starting chart (personal, business or
      empty), the base currency, shows the accounts for review,

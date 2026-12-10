@@ -1,5 +1,5 @@
 //! The [`Native`] requests, served on the tao event loop's thread (the
-//! `gui` feature; invoicer PLAN 3c).
+//! `gui` feature).
 //!
 //! Three loops host it: the window's ([`super::gui`]), `--server`'s in a
 //! desktop build ([`super::serve`]: PDF only), and the CLI's `pdf`

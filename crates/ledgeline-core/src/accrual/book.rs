@@ -1,4 +1,4 @@
-//! The recognition file (plan 45 D1): `~` rules the main journal does **not**
+//! The recognition file: `~` rules the main journal does **not**
 //! include, read beside it.
 //!
 //! - [`recognition_path`] says where it is: `recognition.journal` beside the
@@ -7,7 +7,7 @@
 //! - [`RecognitionBook`] is the parsed file: its rules, read with the main
 //!   journal's commodity styles. It is **never** merged into
 //!   [`crate::model::Journal::periodic_transactions`], which is what keeps
-//!   schedules out of the budget and projections (D2). [`BookCache`] keeps the
+//!   schedules out of the budget and projections. [`BookCache`] keeps the
 //!   last parse, keyed by the file's bytes and the styles.
 //! - [`RecognitionDoc`] edits it in the discipline of [`crate::periodic`]:
 //!   an edit rewrites bytes only inside the group it names (append, replace or
@@ -110,8 +110,7 @@ pub fn recognition_path(
 }
 
 /// Why `path` (a recognition file's key) collides with the journal's own
-/// files: the main journal, `budget.journal`, or any included file (D-guards
-/// "Budget file collision"). `None` when it doesn't.
+/// files: the main journal, `budget.journal`, or any included file. `None` when it doesn't.
 #[must_use]
 pub fn collision(journal: &Journal, key: &Path) -> Option<&'static str> {
     if journal.source_files.first().is_some_and(|main| main == key) {

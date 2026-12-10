@@ -1,4 +1,4 @@
-// The six readings, mounted (plan 28).
+// The six readings, mounted.
 //
 // What only a mount can answer is what each surface was HANDED and whether it
 // said it:
@@ -478,7 +478,7 @@ describe("COMPONENT ProjectionReports — journal", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Compare vs actuals (plan 34)
+// Compare vs actuals
 // ---------------------------------------------------------------------------
 
 function mountCompare(tab: ProjectionTab, compare = compareFixture()) {

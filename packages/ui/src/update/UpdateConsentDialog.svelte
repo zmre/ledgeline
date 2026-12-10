@@ -1,4 +1,4 @@
-<!-- Ask once whether to check for newer versions on startup (plan 53 U1, U13).
+<!-- Ask once whether to check for newer versions on startup.
      Focus starts on Yes, so Enter says yes; Escape, the backdrop and No all
      save "off", the privacy-safe reading. The page beneath has no keys while
      it is up. `data-update-dialog` keeps it out of the "another modal is

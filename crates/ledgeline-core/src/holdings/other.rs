@@ -877,7 +877,7 @@ impl OtherInputs<'_> {
 impl OtherInputs<'_> {
     /// Net money INTO the in-scope (and selected) rows during each point's
     /// bucket, `(previous point, point]`, in `base` — the Other tab's analogue
-    /// of the Stocks engine's flows (plan 47 A1). Zero on the first point.
+    /// of the Stocks engine's flows. Zero on the first point.
     ///
     /// A row here is an account balance, not a pool of shares with a cost per
     /// leg, so the flow is read from the OTHER side of each transaction: the

@@ -1,4 +1,4 @@
-//! hledger 2 lot-tracking parity (plan 55 WP5).
+//! hledger 2 lot-tracking parity.
 //!
 //! `fixtures/corpus/hledger2/lots/*.journal` are the input journals of
 //! hledger 2.0's own lot tests (and of its cost-basis inference tests:
@@ -526,7 +526,7 @@ fn lots_corpus_matches_hledger2() {
 /// Opt-in (`just hledger-checks`): the `hledger` on PATH, run live over every
 /// accepted fixture, still prints what Ledgeline serves — so a stale golden
 /// or a new hledger 2.x point release shows up here. hledger 1.x tracks no
-/// lots and reads these books differently by design (plan 55 D1), so under it
+/// lots and reads these books differently by design, so under it
 /// the check says so and passes.
 #[test]
 fn the_live_hledger_agrees() {

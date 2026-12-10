@@ -3,7 +3,7 @@
 //! only over exactly what was read — the journal editor's discipline, through
 //! the same machinery ([`crate::edit::write_pinned`]): refuse to write when a
 //! file changed on disk since it was read, atomically replace each one, and
-//! create a new file only where nothing is (T-running "Two machines").
+//! create a new file only where nothing is ("Two machines").
 //!
 //! On top of that, the tracker's operations, which can touch more than one
 //! file: [`TimeFiles::start`], [`TimeFiles::stop`] (a session across
@@ -45,7 +45,7 @@ pub struct Tracker<'a> {
     pub paths: &'a TimePaths,
     /// The settings (record mode, weekday, tags, words).
     pub config: &'a TimeConfig,
-    /// The person tracking, if any (P-person).
+    /// The person tracking, if any.
     pub person: Option<&'a str>,
 }
 
@@ -271,7 +271,7 @@ impl TimeFiles {
     // The tracker
     // -----------------------------------------------------------------------
 
-    /// Add `minutes` to `account` on `date` in the tracker's file (T6),
+    /// Add `minutes` to `account` on `date` in the tracker's file,
     /// creating the file with its header when it's new. Returns the minutes
     /// really added. Timedot only: in timeclock mode time is sessions.
     ///
@@ -327,7 +327,7 @@ impl TimeFiles {
         Ok(path)
     }
 
-    /// Start timing `account` at `at` (T7, T13): a marker under that day in
+    /// Start timing `account` at `at`: a marker under that day in
     /// timedot mode, an `i` line in timeclock mode. Stopping whatever runs is
     /// the caller's ([`Self::stop`] first, then this: one press switches).
     ///
@@ -367,7 +367,7 @@ impl TimeFiles {
         Ok(path)
     }
 
-    /// Stop `running` at `now` (T-running). A timedot marker becomes minutes
+    /// Stop `running` at `now`. A timedot marker becomes minutes
     /// rounded half up ([`write::stop_plan`]), added to each day's open line
     /// in each day's file — across midnight, and across a month end into the
     /// next month's file — and the marker is removed; under 30 s only the
@@ -423,7 +423,7 @@ impl TimeFiles {
     }
 }
 
-/// A rename across the time book (T-accounts): every changed file's new
+/// A rename across the time book: every changed file's new
 /// text, and every changed line for the preview.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamePlan {

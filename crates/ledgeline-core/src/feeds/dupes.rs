@@ -1,5 +1,4 @@
-//! Which normalized rows the journal already has (plan 43 §3.4, layers 2
-//! and 4).
+//! Which normalized rows the journal already has.
 //!
 //! - **Already:** the row's id is on some transaction. Silent, always: if the
 //!   user edited that transaction since, their edit wins over a re-download,

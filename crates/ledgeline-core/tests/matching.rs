@@ -1,10 +1,9 @@
-//! Rules-file candidate matching (WP-11 lane D).
+//! Rules-file candidate matching.
 //!
 //! The suite is built around one claim, which is the reason the module exists:
 //!
 //! > **Parse success is not a matching signal.** A mismatched rules file
-//! > frequently succeeds with garbage, exit 0. (`plans/11-enhanced-import.md`,
-//! > fact 4.)
+//! > frequently succeeds with garbage, exit 0.
 //!
 //! `fixtures/import/match/garbage-success.rules` and `no-currency.rules` are that
 //! finding, committed. hledger reads both against `checking.csv` without
@@ -204,7 +203,7 @@ fn stage_one_declines_to_reject_a_question_it_cannot_answer() {
             "fields date, description, amount-out, amount-in\nskip 1\ndate-format %Y-%j\n",
         ),
         // The `fields` list arrives through an `include`, so there is no date
-        // column to look in. (A file with neither is a plan-43 categories
+        // column to look in. (A file with neither is a bank sync categories
         // fragment and IS rejected — see the lib test
         // `a_file_with_no_fields_line_is_never_a_candidate`.)
         (
@@ -829,7 +828,7 @@ fn hledger_still_produces_the_committed_goldens() {
 }
 
 // ---------------------------------------------------------------------------
-// The family tie-break (plan 32 D27), shared with the journal's inference
+// The family tie-break, shared with the journal's inference
 // ---------------------------------------------------------------------------
 
 fn order_of(rankings: &[Ranking]) -> Vec<&str> {

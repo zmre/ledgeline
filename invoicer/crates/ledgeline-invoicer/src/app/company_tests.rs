@@ -1,5 +1,5 @@
 //! Drafts follow the company note; Send freezes the copy; Update from
-//! company rewrites a sent one (invoicer PLAN D18). In-process over a
+//! company rewrites a sent one. In-process over a
 //! private copy of the accrual fixture.
 
 use std::path::Path;

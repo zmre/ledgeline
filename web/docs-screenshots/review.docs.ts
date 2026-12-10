@@ -119,7 +119,7 @@ test("review settings popover", async ({page}) => {
 
 test("editor: Mark reviewed", async ({page}) => {
     // #17, "Blue Bottle Coffee", carries reviewed:2026-09-02: the editor's
-    // checkbox starts checked, and leaving it so keeps that date (D32).
+    // checkbox starts checked, and leaving it so keeps that date.
     const row = page.locator("tr[data-txn='17']");
     await row.hover();
     await row.getByRole("button", {name: "Edit whole transaction"}).click();

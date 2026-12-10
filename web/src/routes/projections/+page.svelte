@@ -2,7 +2,7 @@
     // The Projections tab: a what-if you can edit, and the runway it implies.
     //
     // Top half is the editable scenario table, bottom half is that scenario read
-    // forward as the runway and the three official statements (plan 28). They
+    // forward as the runway and the three official statements. They
     // are one subject read two ways, so they share a page and a recompute: every
     // edit bumps the store's
     // revision and schedules one debounced `POST /api/projections/run`, and the
@@ -28,16 +28,15 @@
     //   seed  → `scenarioStore.ensureSeeded`, which declines over `dirty` work
     //
     // On the first mount after a page load (a launch, a reload, a File→Open)
-    // the tab opens the DEFAULT scenario, if one is starred (plan 33 D2): the
+    // the tab opens the DEFAULT scenario, if one is starred: the
     // file whose header says `; default-scenario: true`. Without one, or if it
     // cannot be opened, it reopens whatever was last loaded
-    // (`settings.lastProjectionId` — decision 10, per-ledger view state rather
+    // (`settings.lastProjectionId` — per-ledger view state rather
     // than `prefs.toml`), and failing that it seeds. A remembered id that no
     // longer names a file is not an error: it is forgotten and the tab seeds
     // instead, which is where a user who deleted a file outside Ledgeline should
     // end up. Coming back to the tab within a session opens NOTHING: whatever
-    // was on screen, unsaved edits included, is still in `scenarioStore`
-    // (plan 33 D3).
+    // was on screen, unsaved edits included, is still in `scenarioStore`.
     import {onMount} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
@@ -45,7 +44,7 @@
     import {fileStore} from "#lib/projections/fileStore.svelte.js";
     import {defaultBlocker, defaultConflict, effectiveDefault, openingSteps, type OpeningSource} from "#lib/projections/opening.js";
     import {defaultProjectionParams, projectionParamsToSearch, searchToProjectionParams, type ProjectionParams} from "#lib/projections/params.js";
-    // MERGE SEAM: plan 34 (Compare vs actuals).
+    // MERGE SEAM: Compare vs actuals.
     import {compareActive} from "#lib/projections/params.js";
     import {comparisonWarnings, dayLabel, seedNote} from "#lib/projections/compareView.js";
     import {assetRowsByGroup} from "#lib/projections/projectionView.js";
@@ -121,7 +120,7 @@
      * controls need it either way, and because it says which file is the
      * default. Then, if a scenario is already on screen, NOTHING happens: this
      * is a tab switch or a reconnect within a session, and reopening would
-     * throw away unsaved edits (plan 33 D3). Then the default and the
+     * throw away unsaved edits. Then the default and the
      * remembered file are tried in turn; and only if that produces nothing does
      * the journal get read for a seed. Doing it the other way round would show
      * the user an average of their history for a moment before replacing it
@@ -132,7 +131,7 @@
         if (scenarioStore.adopted) return;
         const starred = effectiveDefault(fileStore.index.value?.files ?? [])?.id ?? null;
         // A default that cannot be opened says so, and that sentence stays on
-        // screen over whatever opens instead (D9).
+        // screen over whatever opens instead.
         let defaultFailure: string | null = null;
         for (const step of openingSteps(starred, settings.lastProjectionId, fileStore.available)) {
             const opened = await openFile(url, step.id, step.source, true);
@@ -194,7 +193,7 @@
      *
      * With no unsaved work the table simply follows the file — it is adopted
      * like any load, and the projection below it stays on screen, labelled
-     * stale, until the recompute lands (amendment 23). With unsaved work NOTHING
+     * stale, until the recompute lands. With unsaved work NOTHING
      * is replaced: the page says the file moved and offers to reload it, and
      * the held revision stays the old one, so a Save is refused by the engine
      * with a 409 rather than overwriting the other program's edit.
@@ -247,9 +246,9 @@
     );
 
     /**
-     * Star the open file, or un-star it (plan 33 D20). Allowed with unsaved
+     * Star the open file, or un-star it. Allowed with unsaved
      * edits: only the marker is written, and the store moves the held revision
-     * forward (D17), so the next Save neither loses the star nor is refused.
+     * forward, so the next Save neither loses the star nor is refused.
      */
     async function toggleDefault(): Promise<void> {
         const url = settings.serverUrl;
@@ -266,13 +265,13 @@
 
     /**
      * After a successful write: adopt the engine's echo when nothing was edited
-     * while the request was in flight (plan 31 C10), else just mark it saved.
+     * while the request was in flight, else just mark it saved.
      *
      * Adopting makes every layout origin and key fresh — a new rule's
      * `group-1` becomes the file's `rule:K` — so the next save claims each
      * piece by its own origin. With an edit in flight the echo would discard
      * it, so the scenario on screen is kept and only `dirty` clears; the
-     * engine's content-checked claims (C9) keep that next save byte-faithful.
+     * engine's content-checked claims keep that next save byte-faithful.
      */
     function saved(file: ScenarioFile, revisionAtSave: number): void {
         if (scenarioStore.revision === revisionAtSave) scenarioStore.adopt(file.scenario);
@@ -314,7 +313,7 @@
 
     // --- The projection ------------------------------------------------------
 
-    // MERGE SEAM: plan 34. Compare vs actuals takes effect only with Actuals > 0.
+    // MERGE SEAM: Compare vs actuals takes effect only with Actuals > 0.
     const comparing = $derived(compareActive(params));
     const INTERVAL_NAMES: Record<ProjectionParams["interval"], string> = {monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly"};
     /** The folded bar's line below `sm`: what the controls are set to. */
@@ -342,7 +341,7 @@
         depth: params.depth,
         accounts: params.tab === "accounts" ? {empty: params.empty} : null,
         journal: params.tab === "journal",
-        // MERGE SEAM: plan 34. The backtest runs only while the box is ticked
+        // MERGE SEAM: Compare vs actuals. The backtest runs only while the box is ticked
         // and there is an actual period to compare.
         compare: comparing,
     });
@@ -406,7 +405,7 @@
         return buckets.length === 0 ? today() : bucketStart(buckets[Math.floor(buckets.length / 2)]);
     });
 
-    // MERGE SEAM: plan 34 appends the comparison's lines, prefixed "Comparison:".
+    // MERGE SEAM: Compare vs actuals appends the comparison's lines, prefixed "Comparison:".
     const warnings = $derived([...(current?.warnings ?? []), ...(comparing && current?.compare != null ? comparisonWarnings(current.compare) : [])]);
     /** The grey seed note under the controls while comparing; null otherwise. */
     const compareNote = $derived(comparing && current?.compare != null ? seedNote(scenarioStore.scenario) : null);
@@ -481,7 +480,7 @@
     </div>
 
     <!-- Which file this scenario came from, and where it goes. Absent on an
-         engine that predates Phase 3, which still seeds and projects. -->
+         older engine, which still seeds and projects. -->
     {#if fileStore.available && fileIndex !== null}
         <ScenarioFileBar
             files={fileIndex.files}
@@ -592,7 +591,7 @@
                 />
             </label>
             <!-- How many full ACTUAL periods the statements show before the
-             forecast (plan 28 Decision 6). Zero is allowed: forecast only. -->
+             forecast. Zero is allowed: forecast only. -->
             <label class="form-control">
                 <span class="label-text mb-1 block text-xs text-muted">Actuals</span>
                 <input
@@ -605,7 +604,7 @@
                     aria-label="Actual periods before the projection"
                 />
             </label>
-            <!-- MERGE SEAM: plan 34. Compare vs actuals, for every reading at once:
+            <!-- MERGE SEAM: Compare vs actuals, for every reading at once:
              the window, the anchor and the run are shared. -->
             <div class="flex flex-col gap-0.5 self-end">
                 <label class="label cursor-pointer gap-2 text-sm">

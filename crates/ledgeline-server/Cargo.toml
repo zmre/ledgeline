@@ -61,7 +61,7 @@ default = ["gui", "watcher", "external-tools", "keychain", "ai", "update-check",
 mimalloc = ["dep:mimalloc"]
 watcher = ["dep:notify"]
 external-tools = ["ledgeline-core/process", "ledgeline-assistant?/external-tools"]
-# Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
+# Bank sync keeps each connection's SimpleFIN access URL in the OS
 # keychain — macOS Keychain, Linux Secret Service, Windows Credential Manager —
 # through `keyring-core` and one native store crate per platform. Without it
 # there is no secure store, and connecting a bank is refused rather than
@@ -72,12 +72,12 @@ keychain = [
   "dep:zbus-secret-service-keyring-store",
   "dep:windows-native-keyring-store",
 ]
-# The optional assistant (plan 49): chat with a local or hosted model. The
-# assistant is the shared `ledgeline-assistant` crate (plan 57 R2); `src/ai/`
+# The optional assistant: chat with a local or hosted model. The
+# assistant is the shared `ledgeline-assistant` crate; `src/ai/`
 # is Ledgeline's host for it. Nothing shows in the UI until a provider profile
 # is configured. On in the iOS build (`ledgeline-ffi/mobile`).
 ai = ["dep:ledgeline-assistant"]
-# The opt-in check for a newer release (plan 53), shared with the invoicer
+# The opt-in check for a newer release, shared with the invoicer
 # through `ledgeline-shell`. Off in the iOS build (`--no-default-features`),
 # which reports the check as unavailable; the App Store handles its updates.
 update-check = ["ledgeline-shell/update-check"]
@@ -163,7 +163,7 @@ notify = { version = "9", optional = true }
 # key order and keys this build does not know all survive an automatic save.
 # Already in the graph (0.25, via other crates' build deps), so cargo unifies it.
 toml_edit = "0.25"
-# Plan 49's assistant, shared with Reporter (plan 57 R2). It holds the model
+# The assistant, shared with Reporter. It holds the model
 # providers (`genai`), the agent loop, the tools and the `/api/ai/*` routes.
 ledgeline-assistant = { workspace = true, optional = true }
 # Locate the per-user config directory for the "recently opened journals" store
@@ -182,7 +182,7 @@ rfd = { version = "0.18", optional = true }
 # in the tree as a tao dependency, so cargo unifies it and it costs no new build.
 url = { version = "2", optional = true }
 
-# Plan 43 bank sync: the OS keychain (the `keychain` feature). keyring 4's
+# Bank sync: the OS keychain (the `keychain` feature). keyring 4's
 # shape: `keyring-core` for the API plus only the native store per platform,
 # picked by hand rather than through the `keyring` facade (whose `v1` feature
 # has no iOS store and drags every platform's store into the lockfile).
@@ -203,7 +203,7 @@ version = "1.0.3"
 optional = true
 features = ["keychain"]
 
-# The iOS app (plan 49 on iOS): the assistant's API keys, in the app's own
+# The iOS app: the assistant's API keys, in the app's own
 # keychain items. Bank sync stays hidden in the app.
 [target.'cfg(target_os = "ios")'.dependencies.apple-native-keyring-store]
 version = "1.0.3"
@@ -245,6 +245,6 @@ tempfile = "3"
 # of `ledgeline-shell`, which owns the production ones. Same version, so no new
 # crate.
 sha2 = "0.11"
-# `tests/ai_eval/` (plan 49 §10, `just ai-eval`) reads its tasks as TOML.
+# `tests/ai_eval/` (`just ai-eval`) reads its tasks as TOML.
 # Already in the tree (0.9, via other crates), so no new crate.
 toml = "1"

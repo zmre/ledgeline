@@ -130,7 +130,7 @@ pub struct DocEntry<'a> {
     pub problems: Counts,
 }
 
-/// `list`'s filters beyond [`ListFilter`], and its sort (PLAN 5b, S1).
+/// `list`'s filters beyond [`ListFilter`], and its sort.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListQuery {
     /// Type, status and customer.
@@ -145,8 +145,8 @@ pub struct ListQuery {
     pub from: Option<String>,
     /// Only documents dated on or before this day.
     pub to: Option<String>,
-    /// Only documents with money received on or after this day (PLAN R14,
-    /// the dashboard's "paid in the last N days").
+    /// Only documents with money received on or after this day
+    /// (the dashboard's "paid in the last N days").
     pub paid_from: Option<String>,
     /// Only documents with money received on or before this day.
     pub paid_to: Option<String>,
@@ -850,7 +850,7 @@ pub struct CustomerDetail<'a> {
     pub billing_portal: Option<&'a crate::customers::BillingPortal>,
     /// `open_pos:`.
     pub open_pos: &'a [crate::customers::OpenPo],
-    /// Each open PO with what has been invoiced against it (PLAN 5b, S6),
+    /// Each open PO with what has been invoiced against it,
     /// in `open_pos` order.
     pub po_usage: Vec<PoUsage>,
     /// `snippets:` (default snippets, as written).
@@ -1494,7 +1494,7 @@ mod tests {
         Session::open_local(&journal).expect("opens")
     }
 
-    /// RC-6: an invoice with `terms` and no `due_date` is due `date +
+    /// An invoice with `terms` and no `due_date` is due `date +
     /// terms` for overdue, aging and the books alike; with neither, on its
     /// date.
     #[test]
@@ -1634,7 +1634,7 @@ mod tests {
 
     #[test]
     fn list_filters_by_the_day_money_came_in() {
-        // The dashboard's "paid in the last N days" (R14): 102 was paid in
+        // The dashboard's "paid in the last N days": 102 was paid in
         // full on 2026-10-20, $1,000 of 107 came in on 2026-11-05 (still
         // open), 104 on 2026-10-08, 101 on 2026-10-05.
         let session = session("accrual");
@@ -1818,7 +1818,7 @@ mod tests {
         let cash = check(&session("cash"));
         assert_eq!(cash.counts, Counts::default(), "{:#?}", cash.problems);
         assert!(cash.documents > 0 && cash.customers > 0);
-        // Plan 45's invoices 2001–2004 are booked with no files
+        // The accrual books' invoices 2001–2004 are booked with no files
         // (fixtures/README.md): warnings, nothing else.
         let accrual = check(&session("accrual"));
         let found: Vec<(ProblemCode, String)> = accrual

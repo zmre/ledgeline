@@ -1,5 +1,5 @@
 <!-- File text the scenario does not model — `account` and `commodity`
-     declarations, transactions, `P`, `include` … (plan 31 C1). Read-only and
+     declarations, transactions, `P`, `include` …. Read-only and
      never dragged: the engine writes its own bytes from the file, in its own
      order relative to other file text. Other entries can be moved past it, and
      the list shows exactly where they land. -->

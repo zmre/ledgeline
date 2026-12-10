@@ -1,6 +1,6 @@
-//! Plan 53's update check in the invoicer: `GET /api/version`'s
+//! The update check in the invoicer: `GET /api/version`'s
 //! `updateCheck`, `GET /api/update` and `POST /api/update/check`, with a
-//! canned fetch in place of GitHub (no network). The 409 rules (U2) are the
+//! canned fetch in place of GitHub (no network). The 409 rules are the
 //! point, and that the answer in the shared `ui-prefs.toml` is the one read.
 
 use std::sync::Arc;

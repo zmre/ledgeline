@@ -1,10 +1,10 @@
-<!-- The dialog's fields for a one-off — a `~ YYYY-MM-DD` block (plan 31 C3).
+<!-- The dialog's fields for a one-off — a `~ YYYY-MM-DD` block.
 
      The date, what it is, and its postings with amounts SIGNED as the file
-     writes them, as a recurring rule's are (plan 31 amendment C3-29): an
+     writes them, as a recurring rule's are: an
      event is where a balance-sheet movement is written (the raise that puts
      $2M into `assets:cash`), and its direction is the user's to state, not
-     an account type's (plan 22 amendment 19). Each posting shows its account's type
+     an account type's. Each posting shows its account's type
      badge. Then the counter-account (none needed when the postings balance on
      their own) and the header comment. Edits write the draft only. -->
 <script lang="ts">

@@ -1,4 +1,4 @@
-// The review card's save (plan 32 D9, D11): which ops a form becomes. The
+// The review card's save: which ops a form becomes. The
 // engine applies them (crates/ledgeline-core/tests/edit_batch.rs); what is
 // pinned here is the CHOICE — surgical where it can be, `replace` only when a
 // split or a date forces it — because a needless `replace` reformats the
@@ -147,7 +147,7 @@ describe("UNIT formToOps", () => {
         expect(replace.transaction.comment).toBe(CARD.comment.trim());
     });
 
-    it("writes a date change surgically (D34), then tags and comment on top", () => {
+    it("writes a date change surgically, then tags and comment on top", () => {
         const draft = form((d) => {
             d.date = "2026-10-11";
             d.comment = "moved";
@@ -163,7 +163,7 @@ describe("UNIT formToOps", () => {
 });
 
 /**
- * Every field of the form → its op (plan 32 D34), over a transaction that has
+ * Every field of the form → its op, over a transaction that has
  * all of them: a secondary date, a status, a code, a two-line comment, a
  * commented posting with an assertion, and an elided leg AS THE ENGINE SERVES
  * IT (the inferred amount present, marked `elided`).
@@ -299,7 +299,7 @@ describe("UNIT formToOps — one op per field", () => {
                     amount: {commodity: "$", quantity: {mantissa: "725", places: 2}},
                     balanceAssertion: {amount: {commodity: "$", quantity: {mantissa: "675", places: 2}}, inclusive: false, total: false},
                 },
-                // Untouched: written blank, so it stays auto-balancing (D35).
+                // Untouched: written blank, so it stays auto-balancing.
                 {account: "liabilities:visa"},
             ],
         });
@@ -388,7 +388,7 @@ describe("UNIT similar apply", () => {
     });
 });
 
-describe("UNIT editMapping — addComment (plan 32 D36)", () => {
+describe("UNIT editMapping — addComment", () => {
     const form = (comment: string, tags: [string, string][]): ReviewForm => ({
         date: "2026-10-30",
         date2: "",

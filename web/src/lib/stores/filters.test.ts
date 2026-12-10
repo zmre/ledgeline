@@ -137,7 +137,7 @@ describe("UNIT filters", () => {
         });
     });
 
-    describe("running-balance pin (plan 36)", () => {
+    describe("running-balance pin", () => {
         beforeEach(() => {
             filters.reset();
         });
@@ -206,7 +206,7 @@ describe("UNIT filters", () => {
         });
     });
 
-    describe("calendar view (plan 40)", () => {
+    describe("calendar view", () => {
         const today = "2026-11-13";
         const base: JournalFilter = {from: "2026-08-16", to: "2026-11-13", accounts: new Set(), query: "", preset: "last90", pin: null};
 

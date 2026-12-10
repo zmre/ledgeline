@@ -9,7 +9,7 @@
 // `stopPropagation` (which this codebase deliberately never uses): every ACTIVE
 // instance pushes onto a LIFO stack, and only the last one responds to Escape.
 //
-// In the iOS app (plan 42) an active instance is also an overlay the native
+// In the iOS app an active instance is also an overlay the native
 // back button closes first: it registers `onDismiss` with the bridge, so every
 // overlay built on this action gets back-to-close without a line of its own.
 

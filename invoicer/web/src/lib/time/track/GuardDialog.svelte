@@ -1,4 +1,4 @@
-<!-- The long-running guard (plan 46 T-running): a timer older than the
+<!-- The long-running guard: a timer older than the
      threshold, or started on an earlier day, asks what to do with it. Keep
      all · Stop at the last activity (when one is known) · Stop at… a time
      you give · Discard. Each maps onto `POST /api/time/stop {at, discard}`;

@@ -1,4 +1,4 @@
-//! `ledgeline-invoicer time …` (plan 46 T14): the tracker and billing from
+//! `ledgeline-invoicer time …`: the tracker and billing from
 //! the command line, so Raycast, Alfred, Stream Deck or a shortcut can drive
 //! it before the app has global hotkeys. Every command takes `--json` and is
 //! one [`invoicer_core::time`] call, shared with the app's `/api/time`.
@@ -31,7 +31,7 @@ pub(crate) struct TimeArgs {
     /// local clock.
     #[arg(long, value_name = "DATETIME", global = true)]
     now: Option<String>,
-    /// Whose time (P-person). Default: `ui-prefs.toml [time] person`.
+    /// Whose time. Default: `ui-prefs.toml [time] person`.
     #[arg(long, value_name = "NAME", global = true)]
     person: Option<String>,
     #[command(subcommand)]

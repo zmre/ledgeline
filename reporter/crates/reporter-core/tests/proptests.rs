@@ -1,4 +1,4 @@
-//! Security and losslessness properties (plan 57 §3 "Caps and tests", §5).
+//! Security and losslessness properties.
 //!
 //! (a) Whatever words the validator accepts, the hledger argv holds no
 //!     refused flag, no short flag of the spec's own, no word starting with

@@ -1,4 +1,4 @@
-//! Performance — the Stocks chart's flow-adjusted view (plan 47 A1b/A1c/A1e).
+//! Performance — the Stocks chart's flow-adjusted view.
 //!
 //! A value chart moves when you buy and sell. A performance chart must not:
 //! selling 999 of 1,000 shares while the price rises is a falling VALUE and a
@@ -146,7 +146,7 @@ pub struct ReturnRange {
     pub max: f64,
 }
 
-/// The Performance chart's y-axis anchor (A1c): the return index over the
+/// The Performance chart's y-axis anchor: the return index over the
 /// anchor horizon, REBASED to the shown window's start, unioned with the shown
 /// points' own returns. `None` when neither has a return.
 ///

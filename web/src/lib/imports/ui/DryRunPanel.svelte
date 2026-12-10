@@ -19,14 +19,14 @@
     //     does on the ordinary import. It was two alerts here and they were read
     //     as one thing said twice.
     //  4. The balance reconciliation — statement vs computed vs the difference.
-    //  5. Rows matched by id (WP-16 Phase 4) — a status sync about to happen, or
+    //  5. Rows matched by id — a status sync about to happen, or
     //     a conflict the import will leave untouched. Only rows a rules file
     //     tags with `comment id:%fitid` reach this at all; every other import
     //     has nothing here (`run.idMatches` is null) and shows nothing. This is
     //     the "warn that it changed and how" half of the feature — the engine
     //     already refuses to overwrite a conflicting row, but silently refusing
     //     is not the same as telling anyone it happened.
-    //  6. Review before writing (plan 32 D26): Review Unknowns / Review All
+    //  6. Review before writing: Review Unknowns / Review All
     //     above the write button, with `u`/`r`, and what review has queued
     //     beside it. Optional, and never a gate on the write. Absent when the
     //     host passes no `review` (the panel's own tests, an older engine).
@@ -84,7 +84,7 @@
         onRetry: () => void;
         onWrite: () => void;
         onInstallConf: (revision: string) => void;
-        /** Review before writing (D26): the counts, the queued edits and the launch. Null hides it. */
+        /** Review before writing: the counts, the queued edits and the launch. Null hides it. */
         review?: StagedReviewProps | null;
     } = $props();
 
@@ -240,7 +240,7 @@
                         </button>
                     </div>
                     {#if run.cliNote !== null}
-                        <!-- Q8: the command reproduces hledger's import; review edits are this screen's own, and the engine says how many. -->
+                        <!-- The command reproduces hledger's import; review edits are this screen's own, and the engine says how many. -->
                         <p class="mt-1 text-xs text-warning" data-testid="imports-cli-note">
                             {run.cliNote} — the command line imports without them.
                         </p>

@@ -1,4 +1,4 @@
-// Moving between Metrics cards by where they are on screen (plan 58 U13):
+// Moving between Metrics cards by where they are on screen:
 // `hjkl` go to the nearest card in that direction, `1`–`9` follow reading
 // order (rows top to bottom, each left to right). Pure: the page measures
 // the cards' rects and hands them in, so this works at any width and with

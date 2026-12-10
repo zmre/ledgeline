@@ -1,9 +1,8 @@
-// What `hledger.conf`'s `--depth` means on the Reports page (plan 30,
-// Decision 10). Pure.
+// What `hledger.conf`'s `--depth` means on the Reports page. Pure.
 //
 // Cash Flow and Net Worth have a depth control, and the conf's plain depth is
 // its default (see `params.ts::confDepthDefault`). The Balance Sheet and P&L
-// deliberately have none (plans 12/13); there the depth decides which groups
+// deliberately have none; there the depth decides which groups
 // START expanded, per account when `REGEX=N` says so.
 //
 // The per-account rule mirrors hledger 1.52, verified with scratch journals:

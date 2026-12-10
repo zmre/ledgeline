@@ -3,14 +3,16 @@
      journal). `+page.svelte` loads `pricesStore.status` alongside the holdings
      report; this component only renders it and drives the two writes.
 
-     Click flow: if nothing can hold a price yet, create `prices.journal` first
-     (mirrors BudgetEditor's "Create budget.journal" affordance) — then fetch
-     and append. Both writes go through `pricesStore`, which reloads its own
-     status afterward; the Holdings report itself is reloaded by `+page.svelte`
-     so the newly-priced positions' market values update on screen.
+     Click flow: one write. The engine routes each symbol to its own file —
+     where its prices already are, else `prices/<SYM>.prices` — and, in a
+     journal with no prices at all, creates `prices/` and includes it (the
+     status's `routes` say where each will go). The write goes through
+     `pricesStore`, which reloads its own status and the Holdings report
+     afterward, so the newly-priced positions' market values update on screen.
+     The summary names the file each price went to.
 
-     Beside it, a quiet line about the engine's background updater (plan 41),
-     when the user turned it on: "Prices auto-updated 2 h ago". -->
+     Beside it, a quiet line about the engine's background updater, when the
+     user turned it on: "Prices auto-updated 2 h ago". -->
 <script lang="ts">
     import type {Dec} from "#lib/domain/money.js";
     import {autoPricesNote} from "#lib/holdings/autoPrices.js";
@@ -22,6 +24,7 @@
     const status = $derived(pricesStore.status.value);
     let error = $state<string | null>(null);
     let lastResults = $state<PriceResult[] | null>(null);
+    let lastIncluded = $state<string | null>(null);
 
     // The wall clock, a minute at a time: enough for "2 h ago" to stay true
     // while the tab sits open, without re-rendering every second.
@@ -41,49 +44,28 @@
     };
 
     /**
-     * Where this click writes, and why `canCreateFile` is asked FIRST.
-     *
-     * `canCreateFile` is the engine's answer to "does any file this journal
-     * includes already hold a `P` directive?" — it is true only when none does
-     * (and nothing is already sitting at the name it would create). So a
-     * journal that already prices things keeps its own file, whatever that file
-     * is called: `prices.journal`, `history.journal`, `kurse.journal`. Where
-     * prices live is answered by the directives, never by a filename.
-     *
-     * Only when the answer is "nowhere" is a file created — and that check has
-     * to come before `defaultTarget`, because with no prices anywhere
-     * `defaultTarget` is the engine's fallback guess and is usually the MAIN
-     * journal. Taking it would append `P` lines into the file holding the
-     * user's transactions, when giving them a file for prices was the point.
+     * Where this click writes is the engine's call, symbol by symbol: the
+     * file already holding that symbol's prices, whatever it is called; else
+     * its own `prices/<SYM>.prices`. So no file is named here — naming one
+     * would only decide where a symbol with no prices goes in a journal that
+     * keeps no `prices/` directory, and the engine's default for that (the
+     * file holding the most prices) is the right one.
      */
     async function onClick(): Promise<void> {
         error = null;
         lastResults = null;
-        let target: string | null;
-        if (status?.canCreateFile === true) {
-            const created = await pricesStore.createFile();
-            if (!created.ok) {
-                error = created.failure.message;
-                return;
-            }
-            target = created.created.journalId;
-        } else {
-            target = status?.defaultTarget ?? null;
-        }
-        if (target === null) {
-            error = "No journal file can hold a price update.";
-            return;
-        }
-        const outcome = await pricesStore.update(target);
+        lastIncluded = null;
+        const outcome = await pricesStore.update();
         if (!outcome.ok) {
             error = outcome.failure.message;
             return;
         }
         lastResults = outcome.result.results;
+        lastIncluded = outcome.result.includedAs;
     }
 </script>
 
-{#if status !== null && status.editable && status.symbols.length > 0 && (status.defaultTarget !== null || status.canCreateFile)}
+{#if status !== null && status.editable && status.symbols.length > 0 && status.routes.length > 0}
     <div class="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
         {#if autoNote !== null}
             <span class="text-xs opacity-70" data-testid="auto-prices-note">{autoNote}</span>
@@ -126,13 +108,16 @@
                     {/each}
                 </ul>
             {/if}
+            {#if lastIncluded !== null}
+                <p class="text-xs" data-testid="update-prices-included">Added <code>{lastIncluded}</code> to your main journal.</p>
+            {/if}
             {#if updated > 0}
                 <ul class="list-inside list-disc text-xs opacity-80">
                     {#each lastResults.filter((r) => r.outcome === "updated") as result (result.symbol)}
                         <li>
                             {result.symbol}: {result.price !== null ? format(result.price) : ""} as of {result.date}{result.name !== null
                                 ? ` (${result.name})`
-                                : ""}
+                                : ""}{result.journalId !== null ? ` → ${result.journalId}` : ""}
                         </li>
                     {/each}
                 </ul>

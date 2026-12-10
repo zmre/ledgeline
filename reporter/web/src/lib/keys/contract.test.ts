@@ -1,4 +1,4 @@
-// The keymap contract (plan 57 §7.1: every action has a keyboard path).
+// The keymap contract: every action has a keyboard path.
 //
 // - every action has a key or a palette entry;
 // - no key is bound twice in one scope, and since the global and report

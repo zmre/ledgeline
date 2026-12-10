@@ -1,9 +1,8 @@
-//! Compare vs actuals: backtest a projection over its own actual periods
-//! (plan 34).
+//! Compare vs actuals: backtest a projection over its own actual periods.
 //!
 //! A backtest is an ordinary projection whose cutoff is the first day of the
 //! first actual period (`F`) instead of today's period start (`C`), run
-//! forward over exactly the `N` actual periods (D1):
+//! forward over exactly the `N` actual periods:
 //!
 //! ```text
 //! main      RealKey {cutoff: C, interval, lookback: N, value_in}
@@ -18,10 +17,10 @@
 //! Two deviations from "the run at `asOf = F`", both settled with Patrick:
 //!
 //! - a counter-less line takes the FORWARD run's inferred default, the one
-//!   the editor shows and a save would write (D1);
+//!   the editor shows and a save would write;
 //! - an asset row's `opening:` override is ignored: it states today's
 //!   balance, and the backtest starts every account from its real balance on
-//!   `F` (D2). The scenario is never edited; the expansion reads the override
+//!   `F`. The scenario is never edited; the expansion reads the override
 //!   as absent.
 //!
 //! The joined statements put the actual block (the forward run's lookback
@@ -57,7 +56,7 @@ use super::{Forecast, ForecastWindow, Projection, Scenario, merged_prices, merge
 pub use crate::reports::periods::PROJECTED_KEY_PREFIX;
 
 impl RealKey {
-    /// D1: the key of the projection made on the first actual day: cutoff
+    /// The key of the projection made on the first actual day: cutoff
     /// `F`, the first lookback day, with no lookback of its own. `None` at
     /// lookback 0, where there is nothing to compare. Pure, no clock.
     ///
@@ -78,10 +77,10 @@ impl RealKey {
     }
 }
 
-/// D1: expand `scenario` against `backtest`, a real side built for
+/// Expand `scenario` against `backtest`, a real side built for
 /// `main.key().backtest()`, over the N lookback periods of `main`, with
 /// `main`'s counter defaults (the scenario's `; cash:` header applied inside
-/// the expansion, as always). `opening:` overrides read as absent (D2).
+/// the expansion, as always). `opening:` overrides read as absent.
 ///
 /// # Errors
 /// [`ReportError::InvalidBucketKey`] when `backtest` is not `main`'s backtest
@@ -167,7 +166,7 @@ fn range(main: &RealSide) -> Result<(String, String), ReportError> {
 /// forecast) and the as-projected block (`backtest` plus `forecast`, the
 /// backtest's own expansion: [`project_backtest`]'s `forecast`).
 ///
-/// Both blocks are valued into `main`'s target (D3); the actual block at the
+/// Both blocks are valued into `main`'s target; the actual block at the
 /// real explicit prices to each column's end, the as-projected block at the
 /// real explicit prices before `F` plus the forecast's grown prices.
 ///
@@ -268,7 +267,7 @@ pub fn compared_statements(
 }
 
 /// The Accounts reading over the actual block and the as-projected block,
-/// unvalued (D3): each block's balances open from its own side's balances
+/// unvalued: each block's balances open from its own side's balances
 /// before `F`.
 ///
 /// # Errors
@@ -317,7 +316,7 @@ pub fn compared_accounts(
 }
 
 /// What a comparison adds to the forward run's warnings: the backtest's own
-/// warnings the forward run does not already hold, and D3's target mismatch.
+/// warnings the forward run does not already hold, and the valuation target mismatch.
 #[must_use]
 pub fn backtest_warnings(forward: &Projection, backtest: &Projection) -> Vec<String> {
     let mut warnings: Vec<String> = backtest

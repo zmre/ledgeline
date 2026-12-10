@@ -1,4 +1,4 @@
-<!-- The receivables dashboard's body (PLAN 5a, R13–R18), from
+<!-- The receivables dashboard's body, from
      `GET /api/dashboard`, top to bottom:
      - Getting paid (`PaidFunnel`): Drafts → Outstanding → Paid in the last
        N days, the headline figures, with the period selector;

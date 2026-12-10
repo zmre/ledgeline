@@ -3,7 +3,7 @@
 // grow a Total column the screen does not show, or drop one it does.
 //
 // A Total column exists only when the report CARRIES totals (`grandTotal`,
-// cash flow only, plans/24). Net worth's columns are point-in-time snapshots,
+// cash flow only). Net worth's columns are point-in-time snapshots,
 // and summing them would mean nothing, so its table is exactly what it was.
 
 import type {MixedAmount} from "#lib/domain/money.js";

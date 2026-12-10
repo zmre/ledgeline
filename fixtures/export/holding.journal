@@ -1,4 +1,4 @@
-; Plan 39 export fixture: what QIF cannot hold. Equity entries, a
+; Export fixture: what QIF cannot hold. Equity entries, a
 ; reclassification with no bank-like account, virtual postings, balance
 ; assertions, budgets, an auto-posting rule, tags, secondary and posting
 ; dates, an untyped account and a name QIF reserves a character in.

@@ -1,4 +1,4 @@
-<!-- Today's note on one slot (plan 46 T-slots `n`). It warns as you type
+<!-- Today's note on one slot. It warns as you type
      when hledger would misread the text (a `word:` it reads as a tag, a `;`
      or a line break that would end the note) and offers a rewording; the
      server makes the same check, and its refusal shows the same way, with

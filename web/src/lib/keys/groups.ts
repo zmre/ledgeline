@@ -6,12 +6,12 @@
 //
 // The middle groups mirror the nav bar's own order (Journal, Holdings,
 // Projections, Reports, Imports, Settings), so a reader scanning `?` finds the
-// section where they expect the page to be. "Holdings" arrived with plans/14:
+// section where they expect the page to be. "Holdings" has its own group:
 // the holdings table's row cursor had been borrowing "Journal" while it was the
 // page's only keyboard surface, and once the tab strip added a second one, that
-// would have filed one feature under two headings. "Review" (plan 32 D16) and
-// "Matches" (plan 35) sit right after "Journal", the page their overlays open
-// from. "Accounts" (plan 57 R5) follows "Settings", the tab its editor lives
+// would have filed one feature under two headings. "Review" and
+// "Matches" sit right after "Journal", the page their overlays open
+// from. "Accounts" follows "Settings", the tab its editor lives
 // under, and is the shared accounts editor's own section.
 
 export const LEDGELINE_KEY_GROUPS = [

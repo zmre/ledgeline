@@ -1,4 +1,4 @@
-// Settings › Automatic postings (plan 30 Phase 5), driven through the real
+// Settings › Automatic postings, driven through the real
 // store by a fake engine serving `GET /api/auto-rules`.
 
 import {fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
@@ -73,7 +73,7 @@ describe("COMPONENT AutoRulesPanel", () => {
         expect(screen.getAllByTestId("settings-auto-rule")[0].textContent).not.toContain("generated postings");
     });
 
-    describe("editing (plan 30 amendment 22)", () => {
+    describe("editing", () => {
         /** Every PUT body; the PUT answers `answer` (the listing by default), after `onPut` (the file changing underneath). */
         function capturePuts(answer?: Response, onPut?: () => void): unknown[] {
             const puts: unknown[] = [];

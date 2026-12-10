@@ -1,4 +1,4 @@
-//! The allowlist validator (plan 57 §3): source words in, a typed
+//! The allowlist validator: source words in, a typed
 //! [`DataSpec`] out, or a reason the words can't be used in a report.
 //!
 //! Reports travel in repos and are untrusted, so nothing is passed through
@@ -47,15 +47,15 @@ pub const MAX_TERM_CHARS: usize = MAX_QUERY_TERM_LEN;
 pub const MAX_WORDS: usize = 256;
 
 /// The flags Reporter always passes hledger, after the spec's own words and
-/// before the `-f` per journal (plan 57 §3 "Running hledger").
+/// before the `-f` per journal.
 pub const FIXED_HLEDGER_ARGS: [&str; 5] = ["--no-conf", "--pager=n", "--color=n", "-O", "json"];
 
 /// A validated data source: an hledger report or one of Reporter's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DataSpec {
-    /// An allowed hledger command (§3).
+    /// An allowed hledger command.
     Hledger(HledgerSpec),
-    /// A Reporter report command (§3.1), computed by core.
+    /// A Reporter report command, computed by core.
     Native(NativeSpec),
 }
 
@@ -149,13 +149,13 @@ const SUMMARY_ONLY_FLAGS: [&str; 7] = [
 ];
 
 impl DataSpec {
-    /// The `print` that lists the transactions behind this report (plan 58
-    /// B, "Show entries"): the same query terms and every flag `print` takes
+    /// The `print` that lists the transactions behind this report
+    /// ("Show entries"): the same query terms and every flag `print` takes
     /// (period, status, valuation…), the rest (intervals, depth, layout)
     /// dropped. A compound report keeps to its own sections (`type:RX` for
     /// an income statement, `type:ALE` for a balance sheet, `type:C` for
     /// cash flow). The words go through [`DataSpec::from_words`] again, so
-    /// the result is exactly as allowed as anything typed in a block (§3).
+    /// the result is exactly as allowed as anything typed in a block.
     /// `None` for Reporter's own commands, which have no transactions to list.
     #[must_use]
     pub fn entries(&self) -> Option<Result<Self, SpecError>> {
@@ -182,7 +182,7 @@ impl DataSpec {
     }
 }
 
-/// The hledger commands reports may run (plan 57 §3).
+/// The hledger commands reports may run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HledgerCommand {
     /// `balance`, `bal`.
@@ -409,7 +409,7 @@ pub const DEFAULT_BUCKETS: [u32; 3] = [30, 60, 90];
 /// The most aging buckets.
 pub const MAX_BUCKETS: usize = 12;
 
-/// Reporter's own report commands (plan 57 §3.1).
+/// Reporter's own report commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeCommand {
     /// `aging receivable|payable [--by customer|vendor] [--buckets 30,60,90] [--detail]`.
@@ -903,7 +903,7 @@ fn check_value(def: &FlagDef, value: String) -> Result<String, String> {
     }
 }
 
-// Query terms follow the shared rules in `ledgeline-core` (plan 57 R1): the
+// Query terms follow the shared rules in `ledgeline-core`: the
 // same checks the assistant's `hledger` tool applies.
 pub use ledgeline_core::hledger::args::{MAX_QUERY_TERM_LEN, QueryTermError, check_query_term};
 
@@ -1026,7 +1026,7 @@ pub enum SpecError {
     },
 }
 
-/// hledger commands refused by construction, with why (plan 57 §3).
+/// hledger commands refused by construction, with why.
 const REFUSED_COMMANDS: &[(&str, &str)] = &[
     ("add", "it writes to the journal"),
     ("import", "it writes to the journal"),
@@ -1095,7 +1095,7 @@ mod tests;
 
 /// `cur:$` (or `not:cur:€`): a currency symbol written as the whole value
 /// means that symbol, not a regex. As a regex `$` alone matches only amounts
-/// with no commodity, which no one writing `cur:$` wants (plan 58: Patrick
+/// with no commodity, which no one writing `cur:$` wants (Patrick
 /// tried `cur:$`, `cur:\$` and `"cur:\\$"`; only the last worked). A value of
 /// one non-alphanumeric character is escaped; anything longer is a regex.
 fn literal_symbol(word: &str) -> String {

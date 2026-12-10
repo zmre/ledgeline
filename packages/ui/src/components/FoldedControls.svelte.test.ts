@@ -1,4 +1,4 @@
-// The folded control bar (plan 42): below `sm` a button saying what the
+// The folded control bar: below `sm` a button saying what the
 // controls are set to opens them. jsdom has no container queries, so this
 // checks the toggle's state and the classes that decide the panel's display.
 

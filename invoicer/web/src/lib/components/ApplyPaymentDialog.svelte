@@ -1,4 +1,4 @@
-<!-- Apply payment (cash books, invoicer I17): choose a deposit Ledgeline
+<!-- Apply payment (cash books): choose a deposit Ledgeline
      imported or synced, see how its income would be split onto the invoice's
      accounts, then apply it. The invoicer never creates a payment: the
      deposit is re-split, its bank side kept as imported.

@@ -132,7 +132,7 @@ export interface TopTxn {
     /** Base-commodity magnitude of money moved. */
     amount: Dec;
     /**
-     * Plan 45 Q7: this line stands for a month of posted recognition entries
+     * This line stands for a month of posted recognition entries
      * (`index` is the month's latest); `amount` is their sum. Null otherwise.
      */
     recognition: {month: string; count: number} | null;
@@ -180,7 +180,7 @@ export interface InsightsReport {
     topPayees: PayeeRow[];
     /**
      * Any holdings exist in either period. False hides the Investment
-     * Performance box (plans/37 decision 4) rather than showing a $0.00 gain.
+     * Performance box rather than showing a $0.00 gain.
      */
     hasHoldings: boolean;
 }

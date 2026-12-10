@@ -1,4 +1,4 @@
-// Time tracking's dashboard (Time → Overview) end to end (plan 46 T-dash):
+// Time tracking's dashboard (Time → Overview) end to end:
 // the figures for the time fixture's October against September, the URL as
 // the shared filter bar's state (a filter is a URL, Back undoes it, `[`/`]`
 // step the period), every figure a link into Entries with the same

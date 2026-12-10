@@ -1,4 +1,4 @@
-//! The grouped, valued balance sheet (`plans/12-balance-sheet-redesign.md`)
+//! The grouped, valued balance sheet
 //! against real journals and hledger 1.52 ground truth.
 //!
 //! Every expected number below was read off the `hledger` binary in the dev
@@ -84,7 +84,7 @@ fn group<'a>(report: &'a BalanceSheetReport, kind: BsSectionKind, name: &str) ->
         .unwrap_or_else(|| panic!("group {name} in {kind:?}"))
 }
 
-/// A group's outline (plan 50) as `"<indent><marker> <label>"`: `#` heading,
+/// A group's outline as `"<indent><marker> <label>"`: `#` heading,
 /// `-` account, `~` a heading's own postings.
 fn outline_of(group: &BsGroup) -> Vec<String> {
     group
@@ -150,7 +150,7 @@ const DEPTHS: [Option<usize>; 8] = [
 ];
 
 // ---------------------------------------------------------------------------
-// fixtures/sample.journal — the numbers in the plan's ground-truth table
+// fixtures/sample.journal — the ground-truth numbers
 // ---------------------------------------------------------------------------
 
 /// `hledger -f fixtures/sample.journal bs -V -e 2026-07-09`
@@ -201,7 +201,7 @@ fn sample_at_market_matches_hledger_bs_v() {
 /// ```
 /// — all four are declared `type: C`, and the same query at `-c '$1000.0000'`
 /// prints the `$48435.9900` asserted below. The property and vehicle accounts
-/// added for `plans/14-other-holdings.md` are `type: A`, so this total is exactly
+/// added for other holdings are `type: A`, so this total is exactly
 /// the one it was before them.
 #[test]
 fn sample_cash_group_matches_hledger_type_c_query() {
@@ -259,7 +259,7 @@ fn sample_cash_group_matches_hledger_type_c_query() {
 /// is the identity the retained-earnings line is built on. The house enters at
 /// its `1 HOME @ $420,000.00` COST here rather than at the 2026-06-30 price, and
 /// the two `expenses:depreciation` entries are the whole of the $7,500.00 by
-/// which this Net sits below the pre-`plans/14` figure.
+/// which this Net sits below the figure before other holdings.
 #[test]
 fn sample_at_cost_matches_hledger_bse_b() {
     let journal = common::fixture_journal();
@@ -738,7 +738,7 @@ fn groups_resolve_by_tag_then_type_then_commodity_then_segment() {
     // on `activo:inmueble` inherits down, exactly as `type:` does.
     //
     // One member, so one row under its own last segment: no `Activo` or
-    // `Inmueble` heading restating the group line (plan 50 D1).
+    // `Inmueble` heading restating the group line.
     let inmuebles = group(&report, BsSectionKind::Assets, "Bienes inmuebles");
     assert_eq!(
         inmuebles.members.keys().collect::<Vec<_>>(),
@@ -826,7 +826,7 @@ fn outline_rows_show_only_their_groups_money() {
 /// A group's non-heading rows (accounts and `(other)` rows) must sum EXACTLY
 /// to its total, on every basis and at every depth. This is what makes the
 /// expanded view trustworthy: money can never hide between the heading and
-/// the rows beneath it, and headings carry no figure of their own (D4).
+/// the rows beneath it, and headings carry no figure of their own.
 #[test]
 fn a_groups_leaf_rows_always_sum_to_its_total() {
     let journal = common::fixture_journal();
@@ -1033,7 +1033,7 @@ fn members_are_clipped_to_depth() {
     assert_eq!(shallow.check, MixedAmount::new());
 }
 
-/// An account's own `name:` tag is its row label (plan 50 D2): sample.journal
+/// An account's own `name:` tag is its row label: sample.journal
 /// declares `assets:property:home ; …, name: Family home`.
 #[test]
 fn an_own_name_tag_labels_the_row() {
@@ -1299,7 +1299,7 @@ account patrimonio:inicio      ; type: E
     assert_eq!(non_current.total, usd(30_000_000, 2));
 }
 
-/// plans/12, decision 3: once the split is on, the BUILT-IN Investments group —
+/// Once the split is on, the BUILT-IN Investments group —
 /// membership decided by the commodity signal, no tag anywhere near it —
 /// defaults to NON-current. The `TERMS` fixture cannot see this: its only
 /// untagged asset group is a tagged-`bsgroup:` custom one, which pins the

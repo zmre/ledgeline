@@ -1,5 +1,5 @@
 <script lang="ts">
-    // One posting on one line (plan 35 Amendment A): the date, the
+    // One posting on one line: the date, the
     // description, the real account, the gap, any flag, the file, and the
     // amount that moved on the real side. A combination card's group, and the
     // focused view's partners, nearby postings and links, are lists of these.

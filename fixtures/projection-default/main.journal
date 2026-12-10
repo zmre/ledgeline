@@ -1,4 +1,4 @@
-; The default-projection e2e fixture (plans/33-default-projection.md).
+; The default-projection e2e fixture.
 ;
 ; web/e2e/projectionDefault.e2e.ts runs against a SCRATCH COPY of this
 ; directory (target/e2e-projection-default/, staged fresh by
@@ -6,7 +6,7 @@
 ; scenario files. Nothing here is ever written by a test.
 ;
 ; budget.journal is included, so the Projections tab can load it but never
-; write it — and so it can never be the default (plan 33 D5). The two
+; write it — and so it can never be the default. The two
 ; projection-*.journal files beside it are what the spec stars.
 
 account assets:checking   ; type: C

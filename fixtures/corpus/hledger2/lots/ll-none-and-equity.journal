@@ -1,4 +1,4 @@
-; Ledgeline plan 55 WP5: invented. An IRA opts out with lots: NONE; opening balances come
+; Invented by Ledgeline. An IRA opts out with lots: NONE; opening balances come
 ; from equity with dated lots and keep them.
 commodity VTI  ; lots:
 account assets:ira  ; lots: NONE

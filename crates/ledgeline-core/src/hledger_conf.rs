@@ -92,7 +92,7 @@
 //! # Settings
 //!
 //! [`ConfSettings`] is the part of a config file Ledgeline itself honours:
-//! general-section `--auto` (plan 30, Decision 7) and `--depth` in the general,
+//! general-section `--auto` and `--depth` in the general,
 //! `[balancesheet]`, `[incomestatement]`, `[cashflow]` and `[balance]` sections.
 //! [`with_option`] and [`without_option`] write exactly one option into exactly
 //! one section and leave every other byte alone.
@@ -613,7 +613,7 @@ impl LocatedConf {
 }
 
 /// The config file in force for `directory`, in hledger's own lookup order
-/// (Decision 10 of plan 30), nearest first and exactly one file:
+/// nearest first and exactly one file:
 ///
 /// 1. the journal's directory, then each parent upward ([`locate_conf`]: inside
 ///    the vault, then above its root on a vault with a real directory);
@@ -1160,7 +1160,7 @@ impl ConfWarning {
     }
 }
 
-/// The settings Ledgeline honours from a config file (plan 30, Decision 10):
+/// The settings Ledgeline honours from a config file:
 /// `--auto` in the general section, and `--depth` in the general section and
 /// the four report sections. Everything else in the file is left to hledger.
 ///
@@ -1171,7 +1171,7 @@ impl ConfWarning {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConfSettings {
     /// `--auto` in the general section: apply the journal's `=` rules to its
-    /// real transactions (plan 30, Decision 7).
+    /// real transactions.
     pub auto: bool,
     /// The general section's `--depth` options, as written there.
     pub general: DepthSpec,
@@ -1270,8 +1270,8 @@ impl ConfSettings {
     }
 }
 
-/// Is `--auto` in force in this config file? The one question Phase 5 of plan
-/// 30 asks of it.
+/// Is `--auto` in force in this config file? The one question the main
+/// journal's automatic postings ask of it.
 #[must_use]
 pub fn auto_enabled(text: &str) -> bool {
     ConfSettings::read(text).auto

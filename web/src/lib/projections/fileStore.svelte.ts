@@ -1,4 +1,4 @@
-// Scenario FILES: the picker's list, the load, and the save (plan 22, Phase 3).
+// Scenario FILES: the picker's list, the load, and the save.
 //
 // Deliberately a SIBLING of `scenarioStore`, not a part of it. That store owns
 // the scenario being edited and the projection it produces; this one owns
@@ -18,13 +18,13 @@
 // the engine is careful about that — dropping the one it returns would throw
 // that care away at the last step.
 //
-// # The default scenario (plan 33)
+// # The default scenario
 //
 // Which file opens by default is a marker in that file's header, set and
 // cleared through `setDefault`. The star writes ONLY the marker, so it is
 // allowed while the open file has unsaved edits: the engine answers with each
 // changed file's revision before and after, and the open file's held revision
-// moves forward only if it is exactly the "before" (D17). Anything else means
+// moves forward only if it is exactly the "before". Anything else means
 // the file changed some other way first, and the held revision stays stale on
 // purpose, so the disk poll and the next save treat it as the external edit it
 // is.
@@ -32,8 +32,8 @@
 // # `available`
 //
 // False once the engine answers 404 for `/api/projections`, which means the
-// engine predates Phase 3. The tab still works — seeding and projecting are
-// Phases 1 and 2 — and simply offers no file controls, rather than showing a
+// engine predates scenario files. The tab still works — seeding and projecting
+// need no files — and simply offers no file controls, rather than showing a
 // picker that cannot be used.
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
@@ -61,7 +61,7 @@ let revision = $state(NEW_FILE_REVISION);
 let currentWritable = $state(false);
 /** Whether `currentId`'s header carried the default marker when it was last read or written. */
 let currentMarked = $state(false);
-/** A `PUT /api/projections/default` is in flight (plan 33 D17). */
+/** A `PUT /api/projections/default` is in flight. */
 let settingDefault = $state(false);
 /** The last index load key, so a page visit after a prefetch does not walk the tree twice. */
 let indexKey: string | null = null;
@@ -120,7 +120,7 @@ export const fileStore = {
     },
     /**
      * Whether the open file is the one the tab opens by default: the
-     * listing's effective default (D6) once there is a listing, and the
+     * listing's effective default once there is a listing, and the
      * file's own marker until then.
      */
     get currentIsDefault(): boolean {
@@ -199,7 +199,7 @@ export const fileStore = {
      * Save the scenario over the file it came from.
      *
      * Refused locally when there is no file, or when the file is one the main
-     * journal includes — decision 5. The engine refuses it too; doing it here
+     * journal includes. The engine refuses it too; doing it here
      * as well is what keeps the button from being offered at all.
      */
     async save(serverUrl: string, scenario: Scenario): Promise<FileOutcome> {
@@ -244,14 +244,14 @@ export const fileStore = {
     },
 
     /**
-     * Make `id` the default scenario file, or (`null`) clear the default
-     * (plan 33 D10). Writes only the marker, so it is allowed with unsaved
-     * edits: the open file's held revision is reconciled from the answer
-     * (D17), and the scenario and its `dirty` flag are untouched.
+     * Make `id` the default scenario file, or (`null`) clear the default.
+     * Writes only the marker, so it is allowed with unsaved
+     * edits: the open file's held revision is reconciled from the answer,
+     * and the scenario and its `dirty` flag are untouched.
      *
      * The listing is patched from the answer at once, so the star fills
      * without waiting, and then re-read in the background as a save does. A
-     * failure re-reads it too: a write that failed part-way (D13) has changed
+     * failure re-reads it too: a write that failed part-way has changed
      * some files.
      */
     async setDefault(serverUrl: string, id: string | null): Promise<DefaultOutcome> {
@@ -271,7 +271,7 @@ export const fileStore = {
     },
 
     /**
-     * Fold a `PUT /api/projections/default` answer in (D17, D23): move the
+     * Fold a `PUT /api/projections/default` answer in: move the
      * open file's revision forward when the engine changed exactly the bytes
      * this tab holds, and mark the listing's copy of every changed file.
      */
@@ -300,7 +300,7 @@ export const fileStore = {
      *
      * The three fields move TOGETHER and only here, so a revision can never
      * belong to a different id than the one it was taken from. Also persists
-     * the id, which is what reopens it on the next mount (decision 10 — in
+     * the id, which is what reopens it on the next mount (kept in
      * `settings`' per-ledger view state, not `prefs.toml`).
      */
     adopted(file: ScenarioFile): void {

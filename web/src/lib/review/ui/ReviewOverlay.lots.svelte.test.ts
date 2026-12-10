@@ -1,4 +1,4 @@
-// Plan 55 WP6: lots on the review card. `L` opens a posting's lot editor
+// Lots on the review card. `L` opens a posting's lot editor
 // (date, label, cost); a save sends the lot on its amount with `lotsAsSent`;
 // lot tracking's inferred gain leg is listed read-only and never sent.
 

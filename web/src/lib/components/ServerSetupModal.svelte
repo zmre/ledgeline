@@ -1,5 +1,5 @@
 <script lang="ts">
-    // First-run server setup (WP-02): verify the hledger-web URL via GET /version
+    // First-run server setup: verify the hledger-web URL via GET /version
     // and persist it. On network/CORS failure, show the exact launch command to copy.
     import {ApiUnreachableError} from "#lib/api/client.js";
     import {settings} from "#lib/stores/settings.svelte.js";

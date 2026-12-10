@@ -1,4 +1,4 @@
-// CodeMirror 6 behind CodeEditor.svelte (invoicer PLAN 4d, D2). Only
+// CodeMirror 6 behind CodeEditor.svelte. Only
 // CodeEditor imports this, and only through `import()`, so CodeMirror is its
 // own chunk, fetched when a template is opened; nothing else in the bundle
 // grows.

@@ -172,7 +172,7 @@ describe("UNIT qbJournalStore — resolving unmapped accounts", () => {
         expect(store.preview?.unmappedAccounts).toEqual([]);
     });
 
-    it("pre-fills each row with the engine's suggestion, lets a typed value or a cleared field win, and submits the suggestions (plan 39)", async () => {
+    it("pre-fills each row with the engine's suggestion, lets a typed value or a cleared field win, and submits the suggestions", async () => {
         const suggested = {
             ...PREVIEW_UNMAPPED,
             suggestedAccounts: {"Riverbank BUSINESS CHECKING (0002)": "assets:bank:Riverbank", "3000 Member Equity": "equity:Member Equity"},
@@ -314,7 +314,7 @@ describe("UNIT qbJournalStore — the post-commit re-sort", () => {
     });
 });
 
-describe("UNIT qbJournalStore — review edits (plan 32 D30)", () => {
+describe("UNIT qbJournalStore — review edits", () => {
     const REVIEWED = {op: "setTxnTag", name: "reviewed", value: "2026-10-30"} as const;
     const PREVIEW_STAGED = {...PREVIEW_MAPPED, txns: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042")]};
 

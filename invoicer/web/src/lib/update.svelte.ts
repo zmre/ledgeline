@@ -1,8 +1,8 @@
-// The invoicer's update checker (plan 53 U12): the shared `UpdateChecker`
+// The invoicer's update checker: the shared `UpdateChecker`
 // (packages/ui/src/update) over the shared UI prefs, so an answer given here
 // or in Ledgeline covers both apps. The layout starts it and mounts its
 // dialogs; Settings → Appearance shows its toggle and Check now. Never in the
-// iOS app, which the App Store updates (U6).
+// iOS app, which the App Store updates.
 
 import {isNative} from "#ui/native/detect.js";
 import {UpdateChecker} from "#ui/update/checker.svelte.js";

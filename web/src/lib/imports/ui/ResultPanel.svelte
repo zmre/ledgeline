@@ -17,7 +17,7 @@
     // With the `autoSortJournal` preference on, the engine has already
     // re-sorted, and this only says how many rows it moved.
     //
-    // Find Matches (plan 35 D9 "Import") is offered here too, scoped to the
+    // Find Matches is offered here too, scoped to the
     // transactions the commit appended, when any of them has a proposed partner.
     import {resolve} from "$app/paths";
     import AsyncSection from "#ui/components/AsyncSection.svelte";

@@ -1,4 +1,4 @@
-//! Editing templates (invoicer PLAN 4d, ARCHITECTURE §3.5): the books'
+//! Editing templates (ARCHITECTURE §3.5): the books'
 //! `.html` invoice templates, one library call each, shared by the API and,
 //! later, the CLI.
 //!
@@ -13,10 +13,10 @@
 //!   and who uses it: the invoices whose `template:` names it and the
 //!   customers whose `invoice_template:` does.
 //! - [`create`] writes `<templates-dir>/<slug>.html`: a child of the base
-//!   (the header, then `{% extends "_invoice_base.v1.html" %}` on line 2,
-//!   PLAN Q1h), or a copy of another template's body (a starter, or a
+//!   (the header, then `{% extends "_invoice_base.v1.html" %}` on line 2),
+//!   or a copy of another template's body (a starter, or a
 //!   duplicate), never replacing a file. The base is copied in beside it
-//!   when it extends the base and the base isn't there (PLAN Q1d's rule).
+//!   when it extends the base and the base isn't there.
 //! - [`save`] writes the name, kinds and body over the content hash the
 //!   caller was shown ([`TemplateError::Changed`] otherwise).
 //! - [`delete`] removes a template no invoice or customer names.

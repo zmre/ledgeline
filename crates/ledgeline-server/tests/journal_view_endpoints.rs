@@ -1,4 +1,4 @@
-//! The journal-view routes (plan 26 B3–B5): shapes, validation and transport.
+//! The journal-view routes: shapes, validation and transport.
 //! The ARITHMETIC behind them is pinned in `ledgeline-core`'s golden suites
 //! (`cash_balances_golden.rs`, …); these tests pin what the HTTP layer adds —
 //! parameter parsing, the snapshot `ETag`, and that each route answers what its
@@ -178,7 +178,7 @@ async fn diagnostics_etag_carries_the_date() {
 }
 
 // ---------------------------------------------------------------------------
-// The windowed journal (B5)
+// The windowed journal
 // ---------------------------------------------------------------------------
 
 fn sample_state() -> AppState {
@@ -431,7 +431,7 @@ async fn the_lazy_transactions_body_is_byte_identical() {
 }
 
 // ---------------------------------------------------------------------------
-// Running balances (plan 36)
+// Running balances
 // ---------------------------------------------------------------------------
 
 /// `fixtures/journal-view/errors/running/`: the subtree `assets:bank` in `$` (19
@@ -669,7 +669,7 @@ async fn running_refuses_an_unknown_or_missing_account_and_revalidates() {
 }
 
 // ---------------------------------------------------------------------------
-// Balance over time (plan 36 amendment A1)
+// Balance over time
 // ---------------------------------------------------------------------------
 
 const SERIES: &str = "/api/journal/running/series?account=assets%3Abank&today=2026-03-01";

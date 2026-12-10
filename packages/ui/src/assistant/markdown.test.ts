@@ -1,4 +1,4 @@
-// The assistant's Markdown subset (plan 49 §4.4). What is pinned here is the
+// The assistant's Markdown subset. What is pinned here is the
 // security half as much as the formatting half: hostile model output must come
 // out as a tree of plain strings, images never become anything loadable, and
 // the parser stays fast on input built to make it slow.

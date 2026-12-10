@@ -1,4 +1,4 @@
-; plan 55 §3.2: hledger 2's `_` and `'` digit group marks.
+; hledger 2's `_` and `'` digit group marks.
 2026-01-01 groups
     assets:eur      1_000.00 EUR
     assets:chf      1'000.00 CHF

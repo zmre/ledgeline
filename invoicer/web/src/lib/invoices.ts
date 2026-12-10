@@ -1,8 +1,8 @@
-// The shapes the invoicer API answers (the CLI's `--json` shapes, invoicer
-// PLAN 1c and 3b), and the pure helpers the pages read them through. The
+// The shapes the invoicer API answers (the CLI's `--json` shapes),
+// and the pure helpers the pages read them through. The
 // server is the only calculator: amounts arrive as text and are shown as is.
 
-/** The `paid:` mirror, as the file writes it (I7). */
+/** The `paid:` mirror, as the file writes it. */
 export type Paid = {state: "no"} | {state: "partial"; parts: {date: string; amount: string}[]} | {state: "full"; date: string};
 
 /** A contact snapshot on the document. */
@@ -102,14 +102,14 @@ export interface BooksInfo {
     /** Catalog items. */
     catalog?: number;
     snippets?: number;
-    /** The templates page's rows: the books' templates and the starters not copied in (4d). */
+    /** The templates page's rows: the books' templates and the starters not copied in. */
     templates?: number;
     nextNumber: string;
-    /** The number `nextNumber` follows; null at the start (Phase 4 feedback H19). */
+    /** The number `nextNumber` follows; null at the start. */
     nextNumberAfter?: string | null;
     /** Where `nextNumberAfter` is. */
     nextNumberSource?: NumberSource;
-    /** Files listed but not downloaded yet (the iOS app, plan 51 V11), books-relative: the books opened without them. */
+    /** Files listed but not downloaded yet (the iOS app), books-relative: the books opened without them. */
     downloading?: string[];
     /** The cloud provider the books folder is in ("iCloud"), when its location says; null otherwise. */
     downloadingFrom?: string | null;
@@ -119,7 +119,7 @@ export interface BooksInfo {
 export type NumberSource = "document" | "books" | "start";
 
 /**
- * Why the next number is what it is, in words (Phase 4 feedback H19): the
+ * Why the next number is what it is, in words: the
  * numbering rule never reuses a number the journal books, even one with no
  * invoice file (2001–2004 in the accrual fixture), so "2005" after a highest
  * file of 108 needs saying. Null when the server didn't say.
@@ -132,7 +132,7 @@ export function nextNumberReason(after: string | null | undefined, source: Numbe
     return null;
 }
 
-/** The sidebar's invoice counts, exclusive (Phase 4 feedback H17): overdue, and open but not yet due. Drafts are neither. */
+/** The sidebar's invoice counts, exclusive: overdue, and open but not yet due. Drafts are neither. */
 export interface InvoiceCounts {
     overdue: number;
     notDue: number;

@@ -1,4 +1,4 @@
-//! `/api/ai/*` (plan 49 WP1): the assistant's status and provider profiles.
+//! `/api/ai/*`: the assistant's status and provider profiles.
 //!
 //! Every state here has its own scratch config directory and an in-memory
 //! secret store, so no test reads the developer's config or keychain. No
@@ -319,7 +319,7 @@ async fn the_default_can_be_moved_and_cleared() {
 }
 
 // ---------------------------------------------------------------------------
-// Sessions (WP2), over a scripted model
+// Sessions, over a scripted model
 // ---------------------------------------------------------------------------
 
 impl Tree {
@@ -674,7 +674,7 @@ async fn a_keyless_hosted_profile_is_not_offered() {
 }
 
 // ---------------------------------------------------------------------------
-// Read tools (WP4), driven by a scripted model over a scratch journal
+// Read tools, driven by a scripted model over a scratch journal
 // ---------------------------------------------------------------------------
 
 const BOOKS: &str = "\
@@ -1045,7 +1045,7 @@ async fn datasets_transform_and_show_with_numbers_checked() {
 }
 
 // ---------------------------------------------------------------------------
-// Proposals, approval and undo (WP6, WP7)
+// Proposals, approval and undo
 // ---------------------------------------------------------------------------
 
 const APPLE: &str = "\
@@ -1531,7 +1531,7 @@ async fn the_read_tier_cannot_propose() {
 }
 
 // ---------------------------------------------------------------------------
-// The house refactor (plan 49 §7.5, WP8): invented numbers only.
+// The house refactor: invented numbers only.
 // ---------------------------------------------------------------------------
 
 const HOUSE: &str = "\
@@ -1625,7 +1625,7 @@ async fn the_house_becomes_a_commodity_with_prices_and_net_worth_holds() {
 #[tokio::test]
 async fn the_house_without_a_purchase_price_fails_its_own_invariant() {
     // Without a P price at purchase, -V can't value HOUSE before the first
-    // revaluation, so January–May 2024 net worth differs: blocked (A10).
+    // revaluation, so January–May 2024 net worth differs: blocked.
     let tree = Tree::scripted(&[house_proposal(false), json!({"text": "done"})]);
     tree.books(HOUSE);
     tree.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
@@ -1651,7 +1651,7 @@ async fn the_house_without_a_purchase_price_fails_its_own_invariant() {
 }
 
 // ---------------------------------------------------------------------------
-// Attachments (WP9): invented fixtures only.
+// Attachments: invented fixtures only.
 // ---------------------------------------------------------------------------
 
 impl Tree {
@@ -1727,7 +1727,7 @@ async fn an_invoice_is_attached_checked_and_split() {
             .contains("<untrusted source=\"attachment\" name=\"apple-invoice.pdf\">")
     );
     let results = results(&events);
-    // A swapped pair still sums (the §2.4 trap) — this check can't see it,
+    // A swapped pair still sums — this check can't see it,
     // but the rows are intact in what the model read. An invented line can't
     // pass.
     assert_eq!(results[0]["ok"], true, "{}", results[0]);
@@ -2016,7 +2016,7 @@ async fn the_help_tier_cannot_read_reports() {
 }
 
 // ---------------------------------------------------------------------------
-// Saved reports (§6.3): a result's recipe, rerun without the model
+// Saved reports: a result's recipe, rerun without the model
 // ---------------------------------------------------------------------------
 
 const RECIPES: &str = "app/config/ai-recipes.toml";

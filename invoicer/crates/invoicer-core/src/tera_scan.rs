@@ -1,9 +1,9 @@
 //! A light scan of Tera template text, without parsing it: its `{% … %}`
 //! tags outside comments and `{% raw %}`, its `{% block %}`s, and what it
-//! `{% extends %}`. For the shipped base (PLAN Q1): the app folds a starter
+//! `{% extends %}`. For the shipped base: the app folds a starter
 //! into it for a preview and sees whether a child prints with MBR's
 //! export-ready signal; [`crate::template_edit`] reads which blocks a
-//! template overrides (PLAN 4d). Tera itself stays the judge of what
+//! template overrides. Tera itself stays the judge of what
 //! renders.
 
 /// A `{% … %}` tag in a template: where it is and its words.

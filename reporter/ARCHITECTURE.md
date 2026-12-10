@@ -1,8 +1,6 @@
 # Ledgeline Reporter — Architecture
 
-The approved design is [plans/57-reporter.md](../plans/57-reporter.md). This
-file describes the code as it lands; each phase updates it. The work order and
-the build log are in [PLAN.md](PLAN.md).
+This file describes the code as it lands.
 
 ## Principles
 
@@ -28,7 +26,7 @@ the build log are in [PLAN.md](PLAN.md).
 | `reporter/crates/ledgeline-reporter`   | built: CLI `query`, `check`, `render`, `embed`, `log`, `trackers`, `export --pdf`; the app (server, MBR embedding, watcher, GUI) |
 | `reporter/web`                         | built: SvelteKit SPA (`/app`): top bar with the Reports and Metrics tabs, options bars, Browse and Problems drawers, Settings page, report frame, chooser, palette, expand, export, block editor, source view, new report |
 | `reporter/web/widget`                  | built: script injected into MBR report pages                      |
-| `reporter/spikes/`                     | Phase 0 spike inputs (S3 capture script)                          |
+| `reporter/spikes/`                     | spike inputs (hledger JSON capture script)                        |
 
 ## Data flow
 
@@ -36,10 +34,10 @@ the build log are in [PLAN.md](PLAN.md).
 report.md ──parse──▶ blocks ──validate──▶ DataSpec ──Engine──▶ DataTable ──BlockKind──▶ SVG / HTML / markdown
                                              │                          │
                                HledgerEngine (desktop v1)      cache keyed by (spec, journal revisions)
-                               NativeEngine (§3.1 commands)    invalidated by the file watcher → SSE
+                               NativeEngine (Reporter commands) invalidated by the file watcher → SSE
 ```
 
-### As built (phase 1)
+### As built: tables and the engine
 
 - **`DataTable`** (`reporter_core::table`) is the contract displays read.
   Columns are periods (`[start, end)`) or named value columns; every row,
@@ -66,9 +64,9 @@ report.md ──parse──▶ blocks ──validate──▶ DataSpec ──Eng
   core's runner with the root as working directory, 30 s, 8 MB, at most 4
   at once; caches by (argv, every source's content fingerprint from
   pre-flight, today's date); refuses tables over 5 000 cells; redacts
-  stderr. Reporter's own commands go to its `NativeEngine` (phase 7).
+  stderr. Reporter's own commands go to its `NativeEngine`.
 
-### As built (phase 2a): the renderer
+### As built: the renderer
 
 `reporter_core::render` turns a display block and a `DataTable` into SVG
 (charts and figures) or HTML (tables). Pure Rust, no fonts, no clock: the
@@ -130,9 +128,9 @@ render_block(body, table, ctx)        → each display, and their charts stacked
   `tests/gallery.rs` writes `target/reporter-gallery/` (every kind, live in
   both default themes and as a snapshot image) when `LEDGELINE_HLEDGER` is set.
 
-### As built (phase 2b): snapshots and template blocks
+### As built: snapshots and template blocks
 
-**Template blocks** (`reporter_core::template`, plan §11). A `Template
+**Template blocks** (`reporter_core::template`). A `Template
 file=blocks/x.html` display renders a Tera 2 template over its table.
 
 ```
@@ -168,7 +166,7 @@ DataTable + options + theme ──template::context──▶ Tera (sandboxed) �
   `data:` or `\` is dropped whole; comments, `script` and `style` removed
   with their content.
 
-**Snapshots** (`reporter_core::snapshot`, plan §5).
+**Snapshots** (`reporter_core::snapshot`).
 
 ```
 embed(report, {id → Outcome}, Request{images, report_stem, now}) → Embedded{text, changed, files, referenced, warnings}
@@ -220,9 +218,9 @@ colours, writes. Exit 0; 1 for problems, or anything stale under
 caution and printed as an error, but still exits 0 (the callout is the
 result).
 
-### As built (phase 7): Reporter's own report commands
+### As built: Reporter's own report commands
 
-`reporter_core::native` (plan 57 §3.1). Pure Rust, no process, no clock of
+`reporter_core::native`. Pure Rust, no process, no clock of
 its own (`NativeEngine::new(clock)` / `::fixed(today)`; the default is
 core's `today_utc`, the desktop passes the local date). `HledgerEngine`
 hands `DataSpec::Native` to its own `NativeEngine`; the CLI's `Session`
@@ -282,12 +280,12 @@ DataSpec::Native ──Ctx::new (flags, window, query, pivot, styles)──▶ o
   `fixtures/business` books against hand-computed figures; hledger
   cross-checks under `LEDGELINE_HLEDGER`: `bal --pivot customer`, payable
   balance, `bal -B -e` at three dates, ledger closings vs `bal -e`; CLI
-  without hledger). The five `fixtures/business/reports/*.md` seed the §12
+  without hledger). The five `fixtures/business/reports/*.md` seed the
   business gallery groups.
 
-### As built (Track core, phase 6b)
+### As built: Track core
 
-`reporter_core::track` (plan 57 §6) is what the Track area will call. Pure
+`reporter_core::track` is what the Track area will call. Pure
 Rust over core, iOS-safe: files go through a `Vault`, nothing spawns a
 process, and today's date is the caller's.
 
@@ -412,11 +410,11 @@ description queries, `bal --budget` and `check`; `tests/track_outside.rs`
 (a link out: refused when automatic, written through otherwise);
 `ledgeline-reporter/tests/track_cli.rs`.
 
-### As built (R2): the shared assistant
+### As built: the shared assistant
 
 The assistant is `crates/ledgeline-assistant` (Rust) and
 `packages/ui/src/assistant` (Svelte). Ledgeline hosts it; Reporter does
-since phase 8. Ledgeline's behaviour is unchanged.
+too. Ledgeline's behaviour is unchanged.
 
 ```
 app router ──merge──▶ ledgeline_assistant::routes::<AppState>()   (Host: FromRef<AppState>)
@@ -481,8 +479,7 @@ decoders and types are in `packages/ui/src/assistant`. The host supplies:
   callback that reloads its books after an approve or undo;
 - `AssistantPanel`'s `onOpenFullView`;
 - `ResultsPane`'s `chart` component (Ledgeline's `DatasetChart`, on
-  layerchart) and optional `exportWorkbook` (Ledgeline's xlsx export, until
-  R6 moves it);
+  layerchart) and optional `exportWorkbook` (Ledgeline's xlsx export);
 - `AssistantSettingsPanel`'s `status` store.
 
 The error classes (`ConflictError`, `NotFoundError`, `ValidationError`),
@@ -491,7 +488,7 @@ and `ExportButton` moved to packages/ui too; Ledgeline's old modules
 re-export them, so there is one class per error.
 
 
-### As built (phase 4): the app
+### As built: the app
 
 ```
 SPA (/app) ──token──▶ /api/*                       watcher (250 ms) ─▶ forget pre-flights
@@ -529,7 +526,7 @@ MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
 - **Ports.** `--server` 5180; the SPA's vite dev server 4373 (run the
   server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5182.
 
-### As built (phase 5): the block editor and new reports
+### As built: the block editor and new reports
 
 ```
 SPA drawer ──inspect / source / preview / thumbnails──▶ /api/editor/* ──▶ reporter_core::edit
@@ -573,7 +570,7 @@ prefixes; a plain `bal` when there is nothing); `starters` and
 `starter_text` (money, trackers, repo); `tracker_block` per kind (sum: Bar;
 level: ValueChange + Line; check: Streak + Calendar; duration: Bar in
 hours; score: Line of the register; money: monthly Bar); `GALLERY` (re-exported
-from `reporter_core::samples`: every sample folder's report, phase 9; MERGE
+from `reporter_core::samples`: every sample folder's report; MERGE
 SEAM (samples)), and `gallery_copy`;
 `duplicate_text`; `file_name_for`.
 
@@ -624,7 +621,7 @@ the `editor` fixture).
   server with `--allow-origin http://127.0.0.1:4373`); e2e 5181–5183
   (5183: Track's books, `tests/fixtures/track`).
 
-### As built: plan 58 B (reports authoring) — MERGE SEAM (B)
+### As built: reports authoring — MERGE SEAM (authoring)
 
 ```
 New report ─┬─ GET /api/editor/folders, /api/editor/journals ─▶ ReportRoot::{standalone_journals, main_journals}
@@ -633,7 +630,7 @@ Choose…     ── PUT /api/editor/journals ─▶ set_entries (relative), che
 Make relative ─ POST /api/editor/journals/relative ─▶ edit::journal::make_relative
 Rename/move ── POST /api/editor/rename ─▶ edit::store::rename (rebase, all or nothing)
 Builder     ── GET /api/editor/books ─▶ edit::create::Books + TagIndex + tracker_blocks
-Expand      ── POST /api/blocks/entries ─▶ DataSpec::entries ─▶ from_words (§3) ─▶ Engine
+Expand      ── POST /api/blocks/entries ─▶ DataSpec::entries ─▶ from_words ─▶ Engine
 every write ── OpenFolder::apply_changes (MBR refresh + SSE changed), not the watcher
 ```
 
@@ -666,7 +663,7 @@ every write ── OpenFolder::apply_changes (MBR refresh + SSE changed), not th
   `reportProblems`, `builder`, frame (focus-block keys, Excel save). e2e:
   `authoring.e2e.ts` (written, not run).
 
-### As built (Track UI, phase 6b)
+### As built: Track UI
 
 ```
 SPA /app/track ──▶ /api/track …          summary::card (period value, goal, streak, 7 days)
@@ -710,9 +707,9 @@ detail ──▶ report::report_text ──Report::parse──▶ blocks::render
 
 
 
-### As built: plan 58 C (Metrics)
+### As built: Metrics
 
-<!-- MERGE SEAM (C) -->
+<!-- MERGE SEAM (metrics) -->
 
 ```
 MetricsOptions (filter, sort, New, Undo) ─▶ track.filter / track.sort ─▶ track.shown
@@ -756,7 +753,7 @@ every Track write ──▶ announce(file) ──▶ SSE changed (before the wat
 - **Problems.** `TrackStore.publishProblems` owns the `trackers` source:
   the load error and the list's warnings.
 
-### As built: plan 59 (full entry and entry templates)
+### As built: full entry and entry templates
 
 ```
 QuickLog ──Tab / toggle / Q──▶ FullEntry (draft: description, tags, note, rows, saveAs)
@@ -789,7 +786,7 @@ TrackerDetail "Use as template…" / T ──▶ POST /api/track/template ──
   transaction with its description and account set (the recents read it;
   entries made from a template carry no marker). Two of a name: the latest
   by date wins, and a warning joins `GET /api/track`'s warnings (the
-  Problems drawer). Untrusted (F10): names trimmed, ≤ 64 characters, no
+  Problems drawer). Untrusted: names trimmed, ≤ 64 characters, no
   `,` `;` or control characters; descriptions, tag values and accounts
   bounded; ≤ 200 templates and 40 rows; the SPA shows them as text.
 - **Use as template** finds the transaction by file and header line and
@@ -805,7 +802,7 @@ TrackerDetail "Use as template…" / T ──▶ POST /api/track/template ──
   template's amount goes to the next hinted amount. Track scope `T`: Use as
   template….
 
-### As built (phase 8): Reporter's assistant
+### As built: Reporter's assistant
 
 ```
 SPA mod+j ─▶ /api/ai/* (token) ─▶ ledgeline_assistant::routes ─▶ Host = ReporterHost(AppState)
@@ -893,11 +890,11 @@ Settings → Assistant is the shared profiles panel. e2e:
 
 
 
-### As built: plan 58 A, the shell (MERGE SEAM (A))
+### As built: the shell (MERGE SEAM (shell))
 
 ```
 TopBar ── tabs: /?tab=metrics (MetricsTab: Today, detail) | /?tab=reports (&report=) ── /settings?section=
-  │         MetricsBar (slot for C)        ReportsBar (breadcrumb, actions) + ReportView (frame)
+  │         MetricsBar (Metrics options)  ReportsBar (breadcrumb, actions) + ReportView (frame)
   └─ icons: assistant · Problems (g p) ─▶ ProblemsDrawer ◀── problems.set(source, …)
                                                     reports (layout, reportProblems.ts) · journals (folder) · trackers (track store)
   b / breadcrumb ─▶ BrowseDrawer (shell.ts browseGroups)
@@ -931,8 +928,8 @@ MBR page = page_templates/index.html (template_folder) ─ no chrome; .mbr-grid-
   while Reveal plays; the SPA claims it, so Reveal never sees it.
 
 
-<!-- MERGE SEAM (E) -->
-### As built: plan 58 E (the dashboard layout editor)
+<!-- MERGE SEAM (layout) -->
+### As built: the dashboard layout editor
 
 ```
 LayoutEditor.svelte ──POST /api/editor/layout/template {layout}──▶ to_template (compact text, live)

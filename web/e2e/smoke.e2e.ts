@@ -1,9 +1,9 @@
-// E2E smoke against the REAL stack (WP-09): hledger-web serving
+// E2E smoke against the REAL stack: hledger-web serving
 // fixtures/sample.journal on :5099 (see playwright.config.ts webServer) with
 // the built SPA in front of it.
 //
-// Fixture facts, verified against hledger 1.52 CLI (see plans/09), and
-// re-verified after WP-14 added the home, the car, the mortgage and the
+// Fixture facts, verified against hledger 1.52 CLI, and
+// re-verified after adding the home, the car, the mortgage and the
 // depreciation entries to sample.journal, and again after the docs upgrade
 // added the `~` budget rules and the expenses:subscriptions charges (Netflix,
 // Spotify, iCloud+, Amazon Prime, Ironworks Gym) — every figure below INCLUDES
@@ -17,25 +17,25 @@
 //     (the slider is on cf/nw and on the Budget tab; BOTH statements dropped it
 //     and ask the engine for an unclamped report)
 //   - `hledger is -V -b 2026-01-01 -e 2027-01-01 --depth 2`: the P&L tab is
-//     GROUPED and market-valued since plans/13, and its default range is the
+//     GROUPED and market-valued, and its default range is the
 //     calendar year — Revenue $34,010.00, Expenses $28,824.79, Net $5,185.21.
 //     Expenses INCLUDE depreciation: `expenses:depreciation` is a declared
 //     expense account, so the engine's P&L counts the write-down ($3,500.00 in
 //     2026, $4,000.00 in 2025). A figure $3,500/$4,000 lower is the stale
-//     pre-WP-14 number — do not "correct" the assertions to it. Its prior
+//     older number — do not "correct" the assertions to it. Its prior
 //     column is the previous equal-length window, which for a full calendar
 //     year is the previous calendar year: 2025 reads $66,428.75 / $49,342.18 /
 //     $17,086.57.
 //   - `hledger bs -V -e 2026-07-09` (CLI -e is exclusive ≙ our asOf
-//     2026-07-08): the Balance Sheet tab is MARKET-valued since plans/12, so
+//     2026-07-08): the Balance Sheet tab is MARKET-valued, so
 //     Total Assets $547,488.615 (+ 5 GLD − 2 TSLA, both unpriced), Liabilities
-//     $337,546.92, net worth $209,941.695 — the WP-14 home ($468,000.00), car
+//     $337,546.92, net worth $209,941.695 — the home ($468,000.00), car
 //     ($20,500.00 net of accumulated depreciation) and $336,000.00 mortgage
 //     all included. Unvalued (`hledger bs`) the dollar column alone reads
 //     $68,278.56, with the stocks, EUR and HOME left as raw commodity balances
 //     — that is the OLD tab, and the numbers below are deliberately not those.
 //   - 6 deliberate problem records: pending txn, expenses:unknown, empty description,
-//     GLD missing basis, GLD unpriced, TSLA negative shares (WP-10)
+//     GLD missing basis, GLD unpriced, TSLA negative shares
 //
 // The clock is pinned to 2026-07-08 so the last-90 default preset, the reports
 // default as-of date, and the future-date check stay glued to those facts.
@@ -109,11 +109,11 @@ test("reports: balance sheet shows known fixture numbers", async ({page}) => {
     await page.getByRole("tab", {name: "Balance Sheet"}).click();
 
     // Default balance-sheet params with the pinned clock: asOf 2026-07-08, no
-    // depth clamp, valued at MARKET (plans/12) — so these are `hledger bs -V`'s
+    // depth clamp, valued at MARKET — so these are `hledger bs -V`'s
     // numbers, not `hledger bs`'s. Verified against hledger 1.52:
     //   bal assets -V -e 2026-07-09 → $547488.615, 5.0 GLD, -2.0 TSLA
     //   liabilities                 → $337546.92
-    // The six figures are the WP-14 home ($468,000.00 at its 2026-06-30 price)
+    // The six figures are the home ($468,000.00 at its 2026-06-30 price)
     // and car ($20,500.00), against the $336,000.00 mortgage that bought them.
     // Scoped to each box: "Total Assets" is deliberately repeated in the summary
     // and the tie-out below, so an unscoped locator is a strict-mode violation.
@@ -147,7 +147,7 @@ test("reports: balance sheet shows known fixture numbers", async ({page}) => {
 
     // No depth slider on this tab: groups are the reading and the accounts under
     // one are a drill-down, so the clamp had nothing left to say. It is on the
-    // tabs whose tables it does move — the P&L again since plan 50 D8, whose
+    // tabs whose tables it does move — the P&L again, whose
     // outline rows it folds — and on Cash Flow.
     const depthSlider = page.locator('input[aria-label="Account depth"]');
     await expect(depthSlider).toHaveCount(0);
@@ -163,7 +163,7 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
     await page.getByRole("tab", {name: "P&L"}).click();
 
     // Default P&L params with the pinned clock: the calendar year 2026, valued at
-    // MARKET (plans/13). Verified against hledger 1.52,
+    // MARKET. Verified against hledger 1.52,
     // `is -V -b 2026-01-01 -e 2027-01-01 --depth 2`.
     const revenue = page.getByTestId("is-section-revenue");
     const expenses = page.getByTestId("is-section-opex");
@@ -191,7 +191,7 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
     await expect(revenue.locator("tfoot")).toContainText("$66,428.75");
     await expect(expenses.locator("tfoot")).toContainText("$49,342.18");
 
-    // % change against that prior year, from the exact Decs (plans/24 replaced
+    // % change against that prior year, from the exact Decs (this replaced
     // "% of revenue"): (34,010.00 − 66,428.75) / 66,428.75 = −48.80% → -48.8%,
     // (28,824.79 − 49,342.18) / 49,342.18 = −41.58% → -41.6%.
     await expect(revenue.locator("thead")).toContainText("% change");
@@ -258,7 +258,7 @@ test("reports: cash flow takes From/To, adds a Total column, and Interval = Tota
     await expect(page).toHaveURL(/tab=cf&from=2025-08-01&to=2026-07-08&interval=monthly/);
 
     // Twelve months, then a Total summing everything to its left. The
-    // statement (plans/27) reconciles to cash, so its Net change in cash is
+    // statement reconciles to cash, so its Net change in cash is
     // the same $17,586.07 the old per-account view's Net row printed —
     // `hledger bal type:C -b 2025-08-01 -e 2026-07-09`.
     const headers = page.getByTestId("cf-section-operating").locator("thead th:not(:first-child)");
@@ -381,7 +381,7 @@ test("reports: net worth and cash flow draw their charts above the tables", asyn
     // empty columns and get no "$0" label.
     await expect(worth.locator("g.lc-net-point")).toHaveCount(3);
 
-    // Cash flow (plans/27): one stacked series per activity, plus the effect of
+    // Cash flow: one stacked series per activity, plus the effect of
     // exchange rates (the May dollars-to-euros change), and no breakdown
     // toggle. Euros cannot be drawn on the $ axis, and neither can the 5 GLD
     // that sample.journal moves in from equity with no cost (one of its
@@ -429,9 +429,9 @@ test("reports: the net worth tooltip names the segment under the pointer, else t
 });
 
 test("reports: P&L groups start collapsed and open to their accounts", async ({page}) => {
-    // The range the plan's ground-truth table pins, rather than the default
+    // The range the ground-truth table pins, rather than the default
     // calendar year, so the figures below are the ones hledger printed for it.
-    // No `depth`: absent is the P&L's unlimited default (plan 50 D8).
+    // No `depth`: absent is the P&L's unlimited default.
     await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08");
 
     const expenses = page.getByTestId("is-section-opex");
@@ -451,7 +451,7 @@ test("reports: P&L groups start collapsed and open to their accounts", async ({p
     await expect(page.locator('[data-account="expenses:food:groceries"]')).toContainText("$1,272.50");
     await expect(page.locator('[data-account="expenses:food:restaurants"]')).toContainText("$381.88");
 
-    // Full depth, as the engine's readable outline (plan 50): rows are labelled
+    // Full depth, as the engine's readable outline: rows are labelled
     // by their own segment with the full path on hover, and Housing's lone
     // account prints as one `Rent` row with no heading over it.
     await expect(page.locator('[data-account="expenses:food:groceries"] th span')).toHaveText("Groceries");
@@ -501,11 +501,11 @@ test("reports: balance-sheet groups start collapsed and open to their accounts",
     await expect(page.locator('[data-account="assets:bank"]')).toHaveCount(0);
     await expect(page.locator('[data-account="assets:bank:checking"]')).toHaveCount(0);
 
-    // Expanded: the outline appears (plan 50), and its parts still add to the
+    // Expanded: the outline appears, and its parts still add to the
     // subtotal the collapsed row showed ($27,668.81 + $13,500.00 + $657.43,
     // plus assets:broker:taxable:cash $6,609.75 = the group's $48,435.99). The
     // three bank accounts sit under a `Bank` heading that carries no figure of
-    // its own (D4), so their $41,826.24 is printed nowhere.
+    // its own, so their $41,826.24 is printed nowhere.
     await cash.click();
     await expect(cash).toHaveAttribute("aria-expanded", "true");
     const bank = page.locator('[data-account="assets:bank"]');
@@ -644,7 +644,7 @@ test("reports: the balance-sheet cursor walks past the band rows", async ({page}
 test("problems badge shows the deliberate problem count", async ({page}) => {
     await page.goto("/");
 
-    // WP-09's three deliberate problems + WP-10's three stock warnings
+    // The three deliberate problems + the three stock warnings
     // (no future-dated txns at the pinned clock).
     await expect(page.getByRole("button", {name: "6 problems"})).toBeVisible();
 });

@@ -1,4 +1,4 @@
-# Rules-file inference fixture (plan 32 D27)
+# Rules-file inference fixture
 
 A journal whose unknowns each came from a rules file in this tree, for "Remember as a rule" from
 the Journal view: which rules file a transaction came from (`ledgeline_core::rules::infer`), and

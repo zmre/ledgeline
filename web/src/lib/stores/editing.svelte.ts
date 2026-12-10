@@ -141,7 +141,7 @@ export const editing = {
         return runFor(async (api) => (await api.addTransaction(body)).index);
     },
     /**
-     * Apply `edits` as ONE write (the card's single mode, plan 32 D31): the
+     * Apply `edits` as ONE write (the card's single mode): the
      * edited transactions as they now read. A 409 sets `conflict`, as every
      * other edit here does.
      */
@@ -150,7 +150,7 @@ export const editing = {
     },
     /**
      * Any other journal write through the same path — the transfer-matching
-     * routes (plan 35): the journal is re-read on success, and a 409 raises
+     * routes: the journal is re-read on success, and a 409 raises
      * the page's conflict banner, exactly as for every edit above.
      */
     write<T>(action: (api: LedgelineApi) => Promise<T>): Promise<WriteResult<T>> {

@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The card's header details (plan 32 D33): the date, the status, the code
+    // The card's header details: the date, the status, the code
     // and the secondary date, shown in the hero where its date line was.
     //
     // - `summary`: one muted line ("Oct 12, 2026 · cleared · #1042") that is a

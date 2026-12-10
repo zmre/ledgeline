@@ -69,7 +69,7 @@ describe("COMPONENT CustomerList", () => {
     });
 });
 
-describe("COMPONENT CustomerList sorting and filters (PLAN 5b)", () => {
+describe("COMPONENT CustomerList sorting and filters", () => {
     it("sorts by name, owed, overdue and last payment, with aria-sort", async () => {
         const onSort = vi.fn();
         render(CustomerList, {href, newHref: "/app/customers/new", customers: [row({})], shown: {sort: "owed", dir: "desc"}, onSort});
@@ -91,7 +91,7 @@ describe("COMPONENT CustomerList sorting and filters (PLAN 5b)", () => {
     });
 });
 
-describe("COMPONENT CustomerList keys (PLAN 5k)", () => {
+describe("COMPONENT CustomerList keys", () => {
     listenForKeys();
 
     it("opens the customer under the cursor, and sorts by the sortable columns in turn", async () => {
@@ -114,7 +114,7 @@ describe("COMPONENT CustomerList keys (PLAN 5k)", () => {
     });
 });
 
-// Touch-only, below `md` (plan 51 phase 4): cards that swipe.
+// Touch-only, below `md`: cards that swipe.
 describe("COMPONENT CustomerList cards", () => {
     afterEach(() => swipeOpen.set(null));
 

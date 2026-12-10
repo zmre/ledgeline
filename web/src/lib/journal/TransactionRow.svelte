@@ -1,7 +1,7 @@
 <script lang="ts">
-    // One transaction (WP-03): a fixed-height table row on desktop, a compact
+    // One transaction: a fixed-height table row on desktop, a compact
     // card at narrow widths. Renders only the columns enabled in settings.
-    // WP-08: `flags` (background-check problems for this txn) render as a
+    // `flags` (background-check problems for this txn) render as a
     // severity dot with a tooltip; `pulse` briefly highlights the row after
     // problems-drawer navigation.
     //
@@ -9,21 +9,21 @@
     // (PATCH {description}); a hover pencil opens the whole-transaction popup
     // (edit-all → PUT). Account/category inline editing lives in AccountsCell.
     //
-    // Transfers (plan 35 D11): a collapsed linked pair (`transfer`) shows its
+    // Transfers: a collapsed linked pair (`transfer`) shows its
     // anchoring half's own description followed by ⇄, "→ Jan 2" when the
     // other half is dated differently, and the two real accounts in the
     // ordinary account cell (read-only); ▸ (in the gutter) expands it — the
     // table owns that state — and a hover button unlinks it. Its two halves
-    // render under it as ordinary, tinted rows (`nested`). A row whose postings carry a `nomatch` rejection (D12)
+    // render under it as ordinary, tinted rows (`nested`). A row whose postings carry a `nomatch` rejection
     // shows a small ≠ that offers Forget rejection. A row with an unlinked
-    // clearing posting offers Find match (Amendment A2) among its hover actions.
+    // clearing posting offers Find match among its hover actions.
     //
-    // Posting lines (plan 52): when the table's geometry gives this slot
+    // Posting lines: when the table's geometry gives this slot
     // `lines` > 0, the row is drawn EXPANDED: a header row (date, status, the
     // code before the description, `=date2` and tags muted under Accounts, no
-    // amount, D2) and then one PostingLine row per posting amount (D1, D5),
+    // amount) and then one PostingLine row per posting amount,
     // sibling `<tr>`s in the same `<tbody>` as a transfer's halves are. The
-    // count is the engine's (D9): more rows end in `+N more`, fewer are
+    // count is the engine's: more rows end in `+N more`, fewer are
     // padded, so the band is exactly the height the window was laid out
     // with. `lines` = 0 draws today's one-line row unchanged.
     import {descriptionPatch} from "#lib/api/editMapping.js";
@@ -92,15 +92,15 @@
         flags?: Problem[];
         pulse?: boolean;
         cursor?: boolean;
-        /** The review stripe (plan 32 D20): unknown, unreviewed-in-window, or none. */
+        /** The review stripe: unknown, unreviewed-in-window, or none. */
         marker?: RowMarker;
-        /** The pinned running balance's account (plan 36): adds the Change and Balance columns. */
+        /** The pinned running balance's account: adds the Change and Balance columns. */
         pinned?: string | null;
         /** This row's running-balance cell, while `pinned` is set. */
         running?: RunningCell | null;
         /** The table's display slot, so a click can put the cursor on THIS row (a half shares its index with its transfer row). */
         at?: number;
-        /** Plan 35 D11: this row is a collapsed linked pair, `txn` its anchoring half. */
+        /** This row is a collapsed linked pair, `txn` its anchoring half. */
         transfer?: TransferRow;
         /** The transfer row is expanded: its halves show under it. */
         expanded?: boolean;
@@ -110,29 +110,29 @@
         linked?: boolean;
         onToggle?: () => void;
         onUnlink?: () => void;
-        /** Forget rejection (D12): the `nomatch` value to remove. */
+        /** Forget rejection: the `nomatch` value to remove. */
         onForget?: (value: string) => void;
-        /** Find match (A2): open the matcher on this transaction. Offered when it has an unlinked clearing posting. */
+        /** Find match: open the matcher on this transaction. Offered when it has an unlinked clearing posting. */
         onFindMatch?: () => void;
-        /** A card's touch gestures (plan 42 phase 3): swipe right, the actions a swipe left reveals, and a long press (Edit). */
+        /** A card's touch gestures: swipe right, the actions a swipe left reveals, and a long press (Edit). */
         swipe?: {leading: SwipeAction | null; trailing: SwipeAction[]; onLongPress: () => void} | null;
-        /** A card's tap (plan 42): open the read-only detail sheet. Without it a tap edits. */
+        /** A card's tap: open the read-only detail sheet. Without it a tap edits. */
         onDetail?: () => void;
-        /** Plan 52: posting-line rows the table's geometry gives this slot; 0 draws the one-line row. Row mode only. */
+        /** Posting-line rows the table's geometry gives this slot; 0 draws the one-line row. Row mode only. */
         lines?: number;
-        /** Signed amounts, or Debit and Credit columns (D6): the table then has two amount columns. */
+        /** Signed amounts, or Debit and Credit columns: the table then has two amount columns. */
         amountsStyle?: JournalAmounts;
-        /** One posting line per account (D16, `L`). */
+        /** One posting line per account (`L`). */
         grouped?: boolean;
-        /** D12, auto and detail modes: true for the alternate band's faint background, false for the other; null (compact mode) for no banding. */
+        /** Auto and detail modes: true for the alternate band's faint background, false for the other; null (compact mode) for no banding. */
         band?: boolean | null;
-        /** Toggle group by account (D16): the header's hover button, offered when an account repeats. */
+        /** Toggle group by account: the header's hover button, offered when an account repeats. */
         onGroup?: () => void;
     } = $props();
 
-    /** The posting lines' text size (`text-xs`), for measuring account names against the column (D4). */
+    /** The posting lines' text size (`text-xs`), for measuring account names against the column. */
     const LINE_TEXT_REM = 0.75;
-    /** A posting line's indent (`pl-4`, D1). */
+    /** A posting line's indent (`pl-4`). */
     const INDENT_REM = 1;
     /** The `auto` badge beside a generated posting's account, with its gap. */
     const AUTO_BADGE_REM = 2.5;
@@ -148,7 +148,7 @@
         const options: LegOptions = {amounts: amountsStyle, grouped, styleOf: (commodity) => styleOf(styles, commodity)};
         const pair = transfer;
         if (pair === undefined) return transactionLegs(txn, options).lines;
-        // D13: a collapsed transfer shows its two real legs, each from the half that holds it.
+        // A collapsed transfer shows its two real legs, each from the half that holds it.
         const halfTxn = (index: number): Transaction | undefined => pair.halves.find((half) => half.txn.index === index)?.txn;
         const ends = [pair.from, pair.to].flatMap((end) => {
             const holder = halfTxn(end.index);
@@ -158,7 +158,7 @@
     });
     const clipped = $derived(clipLegRows(legLines, lines));
     /**
-     * D4: every posting line of the transaction at ONE abbreviation depth, the
+     * Every posting line of the transaction at ONE abbreviation depth, the
      * one its longest name needs in the measured Accounts column, less the
      * indent and whatever is drawn beside a name. Full names when nothing has
      * measured the column (the first frame, jsdom): CSS clips them from the left.
@@ -205,14 +205,14 @@
     // <tr>, because daisyUI's `.table` is border-collapse:separate (where row
     // borders are not painted) and a border-l would shift the content 4px.
     // The rule itself is part of `rowShadow`, stacked inside the review stripe
-    // (plan 32 D20) so the two coexist.
+    // so the two coexist.
     const cursorClass = "bg-primary/25";
     const shadow = $derived(rowShadow(marker, cursor));
     const cursorCardClass = "ring-primary ring-2 ring-inset";
     // Mutually exclusive, and in this order. `hover:` carries a pseudo-class, so
     // it beats a plain background utility regardless of source order — hovering
     // the cursored row would otherwise make it look un-cursored.
-    // D12: in auto and detail modes every other transaction's band is faintly
+    // In auto and detail modes every other transaction's band is faintly
     // tinted, so a long entry reads as one block; the cursor and the pulse
     // paint the whole band. Compact mode (`band` null) is unchanged.
     const bandClass = $derived(nested ? "bg-base-200/40" : band === true ? "bg-base-200/70" : "");
@@ -287,7 +287,7 @@
 </script>
 
 {#snippet descriptionContent()}
-    <!-- Every row's description text starts at the same x (plan 35 D11): the
+    <!-- Every row's description text starts at the same x: the
          transfer toggle hangs in the gutter to its left (row mode), the ⇄ icon
          follows the text, and expanded halves are told apart by their tint,
          not an indent. -->
@@ -311,7 +311,7 @@
             </span>
         {/if}
         {#if legHead !== null && legHead.code !== ""}
-            <!-- D2: the code before the description, muted. -->
+            <!-- The code before the description, muted. -->
             <span class="shrink-0 text-muted" data-testid="txn-code">({legHead.code})</span>
         {/if}
         {#if editingDesc}
@@ -326,7 +326,7 @@
                 use:descAutofocus
             />
         {:else if canEdit}
-            <!-- A card (narrow, plan 42) opens the transaction's detail sheet:
+            <!-- A card (narrow) opens the transaction's detail sheet:
                  an inline field in a card on a phone is too small to work in. -->
             <button
                 type="button"
@@ -383,7 +383,7 @@
             <CommentIndicator {txn} />
         {/if}
         {#if groupable}
-            <!-- D16: one line per account, on a long entry where an account repeats. -->
+            <!-- One line per account, on a long entry where an account repeats. -->
             <button
                 type="button"
                 class={["btn btn-square shrink-0 btn-ghost btn-xs", grouped ? "btn-active" : hoverOnly]}
@@ -416,7 +416,7 @@
 {/snippet}
 
 {#snippet rejectionChips()}
-    <!-- D12: a rejected pair, remembered in the file. The least intrusive undo: a small ≠ that forgets it (the toolbar confirms). -->
+    <!-- A rejected pair, remembered in the file. The least intrusive undo: a small ≠ that forgets it (the toolbar confirms). -->
     {#each rejections as value (value)}
         <button
             type="button"
@@ -442,10 +442,10 @@
 {/snippet}
 
 {#if expandedRow && legHead !== null}
-    <!-- Plan 52: the header row, then the posting lines. Only the header
+    <!-- The header row, then the posting lines. Only the header
          carries `data-txn` and `aria-current`: it stands for the transaction.
          Its cells drop the table's hairline, so the band reads as one block
-         under the hairline the previous band ends with (D12). -->
+         under the hairline the previous band ends with. -->
     <tr
         class="h-10 {rowClass} [&>td]:border-b-0 [&>td:first-child]:[box-shadow:var(--row-shadow)]"
         style:--row-shadow={shadow}
@@ -473,7 +473,7 @@
             </td>
         {/if}
         {#if columns.amount}
-            <!-- D2: no amount on an expanded transaction; its lines carry them. -->
+            <!-- No amount on an expanded transaction; its lines carry them. -->
             <td class="py-1" colspan={debitCredit ? 2 : 1}></td>
         {/if}
         {#if pinned !== null}
@@ -494,7 +494,7 @@
         />
     {/each}
     {#if clipped.more > 0}
-        <!-- D9: the engine counted fewer rows than the lines need (a layout
+        <!-- The engine counted fewer rows than the lines need (a layout
              from before an edit): the band keeps its height and says so. -->
         <tr
             class={["h-7 [&>td]:py-0 [&>td:first-child]:[box-shadow:var(--row-shadow)]", clipped.filler > 0 && "[&>td]:border-b-0", lineClass]}
@@ -551,7 +551,7 @@
         {/if}
     </tr>
 {:else}
-    <!-- The narrow list (plan 42): three lines a phone can read rather than
+    <!-- The narrow list: three lines a phone can read rather than
          five squeezed columns. Line one is when · what · how much; lines two
          and three, muted, are where (the accounts, in full, wrapping onto the
          third line when they need it), then the status. Tags wait for the detail sheet. The card

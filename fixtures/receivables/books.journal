@@ -1,4 +1,4 @@
-; Receivables fixture: the invoicer's books bridge (invoicer PLAN Phase 2a).
+; Receivables fixture: the invoicer's books bridge.
 ; Synthetic — every name and figure is invented. Written by
 ; tests/accrual_library.rs (the_invoicer_flow_on_accrual_books). Clock: 2026-11-17.
 commodity $1,000.00

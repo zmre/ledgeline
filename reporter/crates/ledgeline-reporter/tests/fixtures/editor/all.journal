@@ -1,4 +1,4 @@
-; Invented books for the block editor's e2e specs (plan 57 phase 5). No real data.
+; Invented books for the block editor's e2e specs. No real data.
 
 account assets:checking   ; type: C
 account expenses:food     ; type: X

@@ -75,8 +75,7 @@ impl Anchor {
     }
 }
 
-/// What a mark says about itself, for the app's hover and keyboard layer
-/// (plan 57 §4.2, §7.1).
+/// What a mark says about itself, for the app's hover and keyboard layer.
 #[derive(Debug, Clone)]
 pub struct Mark<'a> {
     /// The series (full account or row name).

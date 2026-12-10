@@ -122,7 +122,7 @@ pub(crate) fn auto_price_prefs(state: &AppState) -> AutoPricePrefs {
     }
 }
 
-/// The `returnIncomeAccounts` setting (plan 48 C6), effective for `state`'s
+/// The `returnIncomeAccounts` setting, effective for `state`'s
 /// current journal: which income accounts' credits are return on the
 /// holdings they buy. Reads only, like [`current`].
 pub(crate) fn return_income(state: &AppState) -> ledgeline_core::holdings::ReturnIncome {
@@ -154,7 +154,7 @@ pub(crate) struct SyncSettings {
     pub(crate) remind_days: u32,
 }
 
-/// Whether `autoRecognize` (plan 45) is on for `state`'s journal. Off in
+/// Whether `autoRecognize` is on for `state`'s journal. Off in
 /// browser mode, like every background writer.
 pub(crate) fn auto_recognize(state: &AppState) -> bool {
     current(state)
@@ -203,7 +203,7 @@ pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
 }
 
 /// The global `ui-prefs.toml` as text, `None` when there is none
-/// ([`prefs::global_text`]). For the assistant's `[ai]` profiles (plan 49).
+/// ([`prefs::global_text`]). For the assistant's `[ai]` profiles.
 #[cfg(feature = "ai")]
 pub(crate) fn global_text(state: &AppState) -> Result<Option<String>, AppError> {
     Ok(prefs::global_text(&context(state))?)

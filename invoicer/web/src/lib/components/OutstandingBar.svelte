@@ -1,8 +1,8 @@
-<!-- The outstanding bar (PLAN R3, R16): one horizontal stacked bar on a
+<!-- The outstanding bar: one horizontal stacked bar on a
      tick-labelled axis, overdue in the theme's error colour then not yet due
      in its warning colour, against round ticks from 0 to the first step past
      the scale (the total, or $10,000 when that is more), labelled compactly
-     ("0, 2k, 4k…"). Status colours, not a series palette (R3).
+     ("0, 2k, 4k…"). Status colours, not a series palette.
 
      Each segment is a link to the invoices behind it and its own hit target:
      hover or keyboard focus lifts it (an outline; the other segment dims) and

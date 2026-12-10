@@ -1,4 +1,4 @@
-//! A scenario, expanded into dated, BALANCED transactions (plan 28, Phase 1).
+//! A scenario, expanded into dated, BALANCED transactions.
 //!
 //! This is what `hledger --forecast` does with a `~` rule, plus the two things
 //! only Ledgeline does: stepwise `growth:` and asset appreciation. The output is
@@ -8,7 +8,7 @@
 //!
 //! # The rules, each stated once
 //!
-//! - **The cutoff (Decision 5).** The forecast starts at the first day of the
+//! - **The cutoff.** The forecast starts at the first day of the
 //!   period containing the EARLIER of `today` and the day after the latest real
 //!   transaction ([`forecast_cutoff`]). Every real figure is read strictly
 //!   before it; nothing real on or after it counts. There is no mixed period.
@@ -17,11 +17,11 @@
 //! - **Legacy input keeps its numbers.** Lines that name no counter are summed
 //!   per group, per occurrence date; a non-zero sum (the old engine's
 //!   "residual") is posted to the group's DEFAULT counter-account
-//!   ([`CounterDefaults`], Decision 7). A group that already balances — a rule
+//!   ([`CounterDefaults`]). A group that already balances — a rule
 //!   that states its own cash leg — gets nothing.
 //! - **Appreciation on an UNPRICED asset is a posting** from the asset to its
 //!   gains account ([`ScenarioLine::gains`], default
-//!   [`DEFAULT_GAINS_ACCOUNT`]), at each growth step (Decision 3).
+//!   [`DEFAULT_GAINS_ACCOUNT`]), at each growth step.
 //! - **Appreciation on a PRICED holding is a price.** An asset row whose
 //!   account holds commodities with a market price grows those PRICES, in
 //!   memory, from each one's latest price before the cutoff
@@ -66,11 +66,11 @@ use super::{
 use super::{ItemKind, LineRole};
 
 /// How many full periods before the cutoff a projection shows by default
-/// (Decision 6). `0` is allowed.
+/// `0` is allowed.
 pub const DEFAULT_LOOKBACK: usize = 2;
 
 /// The gains account an asset row's appreciation is booked against when the
-/// row names none (Decision 4). EQUITY, not income: paper gains do not touch
+/// row names none. EQUITY, not income: paper gains do not touch
 /// net income unless the user deliberately points them at an income account.
 pub const DEFAULT_GAINS_ACCOUNT: &str = "equity:unrealized gains";
 
@@ -81,7 +81,7 @@ pub const GENERATED_TAG: &str = "generated-transaction";
 const HIDDEN_GENERATED_TAG: &str = "_generated-transaction";
 
 /// The trailing window the default counter-account is inferred over: the
-/// seed's own twelve months (`plans/22-projections.md` amendment 11), ending
+/// seed's own twelve months, ending
 /// the day before the cutoff.
 const COUNTER_WINDOW_MONTHS: i64 = 12;
 
@@ -120,7 +120,7 @@ pub struct ForecastOpts<'a> {
     /// How many forecast periods, starting at the cutoff.
     pub count: usize,
     /// How many FULL periods before the cutoff the window also covers
-    /// (Decision 6). Actuals only; nothing is generated there.
+    /// Actuals only; nothing is generated there.
     pub lookback: usize,
     /// Override the valuation commodity; else the price database's base.
     pub value_in: Option<Commodity>,
@@ -129,8 +129,8 @@ pub struct ForecastOpts<'a> {
 /// The span a forecast covers, and where actuals end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForecastWindow {
-    /// The first projected day (Decision 5): actuals are everything strictly
-    /// before it. The wire's `actualsEnd` in Phase 4.
+    /// The first projected day: actuals are everything strictly
+    /// before it. The wire's `actualsEnd`.
     pub cutoff: String,
     /// The first day of the first lookback period; `cutoff` when `lookback` is
     /// zero.
@@ -219,7 +219,7 @@ pub struct Forecast {
     /// every one tagged [`GENERATED_TAG`]. Dated within `[cutoff, end]`.
     pub txns: Vec<Transaction>,
     /// In-memory future prices for priced holdings an asset row grows. Never
-    /// serialized (Decision 3). Dated within `(cutoff, end]`.
+    /// serialized. Dated within `(cutoff, end]`.
     pub prices: Vec<PriceDirective>,
     /// One entry per asset row actually modelled, in scenario order.
     pub assets: Vec<AssetRow>,
@@ -274,7 +274,7 @@ pub struct ForecastDefaults {
     /// Event id → the default counter-account, for events that name none and
     /// do not balance on their own.
     pub events: BTreeMap<String, AccountName>,
-    /// The journal's own fallback (Decision 7 steps 3 and 4): what a scenario
+    /// The journal's own fallback: what a scenario
     /// with no `; cash:` header balances a line against when history pairs it
     /// with nothing. The header overrides it.
     pub cash: AccountName,
@@ -397,7 +397,7 @@ pub fn latest_real_date(txns: &[Transaction]) -> Option<&str> {
         .max_by(|a, b| compare_iso(a, b))
 }
 
-/// The cutoff (Decision 5): the start of the `interval` period containing the
+/// The cutoff: the start of the `interval` period containing the
 /// earlier of `today` and the day after `latest_real`.
 ///
 /// - today 2026-10-23, latest 2026-10-20, monthly → 2026-10-01;
@@ -495,11 +495,10 @@ pub fn known_accounts(journal: &crate::Journal, forecast: &Forecast) -> Vec<Stri
 }
 
 // ===========================================================================
-// The default counter-account (Decision 7)
+// The default counter-account
 // ===========================================================================
 
-/// Which account a line with no counter-account is balanced against
-/// (Decision 7 as amended by amendment 22).
+/// Which account a line with no counter-account is balanced against.
 ///
 /// Everything is judged per `(account, commodity)`: a `$` line is only ever
 /// balanced against an account that took `$` in history.
@@ -742,7 +741,7 @@ impl CounterDefaults {
     /// [`CounterDefaults::for_lines`] with `header` as the scenario's `; cash:`
     /// in place of the one these defaults were built with. Everything else
     /// here is read from the journal, so one set of defaults serves every
-    /// scenario over it (plan 29).
+    /// scenario over it.
     pub(super) fn for_lines_under<'x>(
         &self,
         lines: impl IntoIterator<Item = (&'x str, &'x Commodity)>,
@@ -847,8 +846,8 @@ impl CounterDefaults {
 }
 
 /// Give every group that does not balance an explicit counter-account — the
-/// save-time upgrade of a pre-plan-28 file (Decision 1: "Ledgeline picks a
-/// default and writes it on save").
+/// save-time upgrade of a legacy file ("Ledgeline picks a default and
+/// writes it on save").
 ///
 /// Only a group where NO line names a counter and whose base amounts do not sum
 /// to zero ([`lines_balance`], the same test [`ForecastDefaults`] makes) is
@@ -856,9 +855,9 @@ impl CounterDefaults {
 /// same money to the same account the engine's legacy rule would, so saving
 /// changes no number. A group that already balances (a rule that states its own
 /// cash leg) is left alone, and so is an event that balances. Never used on
-/// `budget.journal`, which is never written (plan 22 Decision 5).
+/// `budget.journal`, which is never written.
 ///
-/// A DISABLED entry (plan 31 C7) is left alone too: it posts nothing, so it
+/// A DISABLED entry is left alone too: it posts nothing, so it
 /// has no default to make explicit, and touching it would rewrite a
 /// commented-out block the user did not edit.
 #[must_use]
@@ -932,7 +931,7 @@ pub(super) fn expand(
     types: &AccountTypes,
     history: &History<'_>,
 ) -> Result<(Forecast, Vec<PriceDirective>, AccountBalances), ReportError> {
-    // A disabled entry never reaches a number (plan 31 C7).
+    // A disabled entry never reaches a number.
     let scenario = &*active(scenario);
     let window = ForecastWindow::resolve(
         opts.today,
@@ -996,7 +995,7 @@ pub(super) fn next_index(txns: &[Transaction]) -> u32 {
 
 /// Everything an expansion reads from the real journal. [`expand`] builds it
 /// by scanning the journal; a cached run reads it off a
-/// [`super::RealSide`] (plan 29). Either way the expansion itself is
+/// [`super::RealSide`]. Either way the expansion itself is
 /// [`expand_from`], so the two cannot generate different transactions.
 pub(super) struct RealInputs<'a> {
     pub(super) window: ForecastWindow,
@@ -1013,7 +1012,7 @@ pub(super) struct RealInputs<'a> {
     pub(super) defaults: &'a CounterDefaults,
     /// [`next_index`].
     pub(super) first_index: u32,
-    /// A backtest (plan 34): every asset row's `opening:` override reads as
+    /// A backtest: every asset row's `opening:` override reads as
     /// absent, so each account starts from its real balance at the cutoff.
     /// The scenario itself is never edited.
     pub(super) backtest: bool,
@@ -1025,7 +1024,7 @@ pub(super) fn expand_from(
     types: &AccountTypes,
     real: RealInputs<'_>,
 ) -> Result<Forecast, ReportError> {
-    // A disabled entry never reaches a number (plan 31 C7). `expand` and this
+    // A disabled entry never reaches a number. `expand` and this
     // are the engine's only readers of a scenario's entries.
     let scenario = &*active(scenario);
     let RealInputs {
@@ -1084,8 +1083,8 @@ pub(super) fn expand_from(
         ..
     } = expansion;
     // The scenario's `=` rules, on every transaction its rules and events
-    // generated — always, whatever `--auto` says for the main journal (plan 30
-    // Decision 6). Not on an asset row's growth: hledger never generates
+    // generated — always, whatever `--auto` says for the main journal.
+    // Not on an asset row's growth: hledger never generates
     // those, so a rule there would have no hledger reading to agree with.
     let txns = if scenario.auto_rules.is_empty() {
         txns
@@ -1452,7 +1451,7 @@ impl<'a> Expansion<'a> {
     /// One ASSET row: its contributions are ordinary legs; its growth is gains
     /// postings on the unpriced part and price trends on the priced part.
     fn place_asset(&mut self, line: &ScenarioLine, label: &str) -> Result<(), ReportError> {
-        // Liabilities are out of scope (plan 23 decision 8).
+        // Liabilities are out of scope.
         if !self.types.is_type(&line.account.0, AccountType::Asset) {
             self.warnings.push(format!(
                 "{label}: an asset row needs an account of type asset, and '{}' is {}, \
@@ -1462,8 +1461,8 @@ impl<'a> Expansion<'a> {
             ));
             return Ok(());
         }
-        // ONE asset row per account, first in the file owns it (plan 23
-        // amendment 18): two rows on overlapping subtrees would each compound
+        // ONE asset row per account, first in the file owns it:
+        // two rows on overlapping subtrees would each compound
         // the same money.
         let clash = self
             .assets
@@ -1501,8 +1500,8 @@ impl<'a> Expansion<'a> {
             .to_string();
         let raw = subtree_balance(self.balances, &line.account.0)?;
         let journal_opening = valued(&raw, self.target, self.db, self.as_of, None)?;
-        // A backtest starts every account from its real balance at the cutoff
-        // (plan 34 D2): an override states TODAY's balance, so it is not a
+        // A backtest starts every account from its real balance at the cutoff:
+        // an override states TODAY's balance, so it is not a
         // forecasting rule. The row's other rules still run as written.
         let stated_opening = if self.backtest {
             None
@@ -1510,7 +1509,7 @@ impl<'a> Expansion<'a> {
             line.opening.as_ref()
         };
 
-        // PRICED holdings grow through their prices (Decision 3). Only without
+        // PRICED holdings grow through their prices. Only without
         // an `opening:` override: an override restates the balance in the row's
         // own commodity, and how much of it is which holding is not a question
         // the journal answers — so an overridden row compounds as one balance.
@@ -1585,7 +1584,7 @@ impl<'a> Expansion<'a> {
         };
         let contribution = MixedAmount::single(line.amount.commodity.clone(), line.amount.quantity);
 
-        // The two date series, merged; GROWTH WINS A TIE (plan 23 decision 7).
+        // The two date series, merged; GROWTH WINS A TIE.
         let mut appreciation = MixedAmount::new();
         let (mut next_step, mut next_contribution) = (0usize, 0usize);
         let mut applied = 0usize;
@@ -2154,7 +2153,7 @@ mod tests {
         }
     }
 
-    // --- The cutoff (Decision 5) -------------------------------------------
+    // --- The cutoff --------------------------------------------------------
 
     #[test]
     fn the_cutoff_follows_the_three_worked_examples() {
@@ -2184,7 +2183,7 @@ mod tests {
         assert_eq!(window.actuals_as_of(), "2026-09-30");
     }
 
-    // --- The default counter-account (Decision 7) ----------------------------
+    // --- The default counter-account -----------------------------------------
 
     #[test]
     fn the_default_counter_is_the_most_common_cash_pairing() {
@@ -2293,7 +2292,7 @@ mod tests {
         );
     }
 
-    // --- Amendment 22: any-type, per-commodity pairing, one liability hop ---
+    // --- Any-type, per-commodity pairing, one liability hop ---
 
     fn eur(cents: i128) -> Amount {
         amount("EUR", cents, 2)
@@ -2640,7 +2639,7 @@ mod tests {
         );
     }
 
-    /// Plan 22's residual table, restated with EXPLICIT counter-accounts: the
+    /// The residual table, restated with EXPLICIT counter-accounts: the
     /// accrual, the partial payment and the equity raise are now ordinary
     /// balanced transactions, and the figures are the table's.
     #[test]
@@ -2743,7 +2742,7 @@ mod tests {
         assert_eq!(worth_delta(&carded), -50_000);
     }
 
-    // --- Asset rows: gains postings and price trends (Decision 3) -----------
+    // --- Asset rows: gains postings and price trends -----------------------
 
     /// Appreciation on an UNPRICED asset is a balanced posting from the asset to
     /// its gains account, `equity:unrealized gains` by default.

@@ -2,7 +2,7 @@
     // The Edit Rules tab: a master list of `*.rules` files beside the journal,
     // and a structured editor for the selected one.
     //
-    // This was the whole Imports route until the WP-11 subnav arrived; it moved
+    // This was the whole Imports route until the subnav arrived; it moved
     // here unchanged so `routes/imports/+page.svelte` could become a tab host and
     // nothing about the editor had to be re-reasoned to get there.
     //

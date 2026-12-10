@@ -1,5 +1,5 @@
 // The scenario as the list editor reads it: one entry per piece of the file, in
-// FILE ORDER (plan 31 C1), and every edit the list makes, as a pure function of
+// FILE ORDER, and every edit the list makes, as a pure function of
 // the scenario.
 //
 // The scenario's `layout` is the order. Every rule (a `~` block, by its lines'
@@ -97,7 +97,7 @@ function counterLine(
     return {account: null, inferred: true};
 }
 
-/** Where a rule sits in a step change: two or more `~` blocks whose postings share a `; line:` id (plan 31 C2). */
+/** Where a rule sits in a step change: two or more `~` blocks whose postings share a `; line:` id. */
 export interface StepInfo {
     /** 1-based, in span order. */
     index: number;
@@ -132,7 +132,7 @@ function typesOf(accounts: readonly (string | null)[], classes: AccountClasses):
     return TYPE_BADGES.filter((badge) => found.has(badge));
 }
 
-/** A single-date rule (`~ 2027-03-01`) reads as a one-off, though the model keeps it a line (plan 22, amendment 12); a balance never does. */
+/** A single-date rule (`~ 2027-03-01`) reads as a one-off, though the model keeps it a line; a balance never does. */
 function isOneOffRule(lines: readonly ScenarioLine[]): boolean {
     const first = lines[0];
     return first !== undefined && first.role !== "asset" && first.period.simple === null && isIsoDate(first.period.raw);
@@ -315,7 +315,7 @@ function nameEntries(entries: Entry[]): Entry[] {
 }
 
 // ---------------------------------------------------------------------------
-// Filters (plan 31 C12)
+// Filters
 // ---------------------------------------------------------------------------
 
 /** All, one per account type, then the kinds. A type's URL value is its badge's word (`?show=income`). */
@@ -501,7 +501,7 @@ export function removeEntry(full: Scenario, key: string): Scenario {
     }
 }
 
-/** Whether an entry of this kind can be turned off (commented out, plan 31 C7). */
+/** Whether an entry of this kind can be turned off (commented out). */
 export function canDisable(kind: ItemKind): boolean {
     return kind === "rule" || kind === "event" || kind === "auto";
 }
@@ -636,7 +636,7 @@ export function duplicateAsAlternative(scenario: Scenario, key: string): {scenar
     return {scenario: setDisabled(done.scenario, key, true), key: done.key};
 }
 
-/** What the Add menu adds (plan 31 C3): Recurring flow · Asset · One-off · Automatic posting · Note · Section heading. */
+/** What the Add menu adds: Recurring flow · Asset · One-off · Automatic posting · Note · Section heading. */
 export type AddKind = "flow" | "asset" | "oneoff" | "auto" | "note" | "section";
 
 export interface BlankContext {
@@ -675,7 +675,7 @@ export function addEntry(scenario: Scenario, kind: AddKind, afterKey: string | n
 }
 
 // ---------------------------------------------------------------------------
-// Step changes (plan 31 C2)
+// Step changes
 // ---------------------------------------------------------------------------
 
 /**

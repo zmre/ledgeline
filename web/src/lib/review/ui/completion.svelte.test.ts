@@ -1,4 +1,4 @@
-// Autocomplete on the review card (plan 32 D15): descriptions complete from
+// Autocomplete on the review card: descriptions complete from
 // the journal's payees, tags complete their name and then their value.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";

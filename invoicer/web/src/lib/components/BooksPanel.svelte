@@ -13,7 +13,7 @@
        plain words, and anything `check` finds.
 
      Cash books: a sent invoice not yet paid in full gets Apply payment… on
-     its first line (`onApplyPayment`, the page's dialog, I17); accrual
+     its first line (`onApplyPayment`, the page's dialog); accrual
      books never do: their payments are linked in Ledgeline.
 
      Everything shown is the server's text (Patrick's feedback, 2026-11-23:
@@ -114,7 +114,7 @@
     {#if received.length > 0}
         <div data-testid="books-payments">
             <h3 class="text-sm font-medium">Payments and credits</h3>
-            <!-- Four columns: on a phone they scroll in their own box, never the page (J12). -->
+            <!-- Four columns: on a phone they scroll in their own box, never the page. -->
             <div class="mt-1 overflow-x-auto">
                 <table class="table table-sm">
                     <thead>

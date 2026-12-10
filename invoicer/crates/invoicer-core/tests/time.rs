@@ -1,4 +1,4 @@
-//! Time tracking in the Invoicer (plan 46 Phase 2), over a private copy of
+//! Time tracking in the Invoicer, over a private copy of
 //! `invoicer/fixtures/time` (clock: 2026-11-26): the tracker, Entries and
 //! their locks, Accounts, summaries, billing time as a draft (rounding,
 //! items, the timesheet, tags first and rolled back), releasing it, and
@@ -820,7 +820,7 @@ fn unbilled_suggests_periods_and_finds_orphans() {
     assert_eq!(people, ["riley", "sam"], "pat's own time is no payable");
 }
 
-/// Plan 46 fact 4: a line billed on an indented `; invoice:` line under it
+/// A line billed on an indented `; invoice:` line under it
 /// is billed — locked, not unbilled, never the line new minutes go onto.
 #[test]
 fn a_line_billed_on_a_continuation_line_is_billed_everywhere() {

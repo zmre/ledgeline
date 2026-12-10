@@ -1,4 +1,4 @@
-//! Intraday valuation (plan 47 D10/D11): today's point priced with a delayed
+//! Intraday valuation: today's point priced with a delayed
 //! market quote instead of the journal's last close.
 //!
 //! The quotes themselves live in the server's memory, never in a journal. All

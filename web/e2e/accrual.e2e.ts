@@ -1,4 +1,4 @@
-// Revenue and expense recognition, end to end (plan 45 Phases 3–4), against
+// Revenue and expense recognition, end to end, against
 // the accrual engine on :5092 — a scratch copy of fixtures/accrual/ staged by
 // playwright.config.ts (target/e2e-accrual/), because these tests WRITE:
 // recognition entries, a schedule, a settlement link.
@@ -21,8 +21,8 @@
 //     on purpose (four fixture cases add up to it: see the README's "The Due
 //     table's ties").
 //
-// Written in Phase 3 and NOT run by the agent that wrote it (agents never run
-// Playwright); the lead runs it in Phase 4. Two scenarios the plan lists are
+// Written by an agent that did NOT run it (agents never run
+// Playwright); the lead runs it. Two planned scenarios are
 // `test.fixme` below, with what they need.
 
 import {readFileSync} from "node:fs";
@@ -135,7 +135,7 @@ test.describe("accrual books (:5092)", () => {
         await expect(page.getByTestId("recognition-group-row")).toHaveCount(0);
         await expect(page.getByTestId("footer-recognition-hidden")).toContainText("incl. 10 hidden recognition entries");
         // The figures are the engine's, so compare them there: hiding takes rows
-        // away, never postings (D8, Q11).
+        // away, never postings.
         const summary = async (mode: string): Promise<unknown> => {
             const response = await page.request.get(`${API_URL}/api/journal/summary?from=2026-11-01&to=2026-11-30&recognition=${mode}`, {
                 headers: {Authorization: `Bearer ${API_TOKEN}`},

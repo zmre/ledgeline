@@ -1,4 +1,4 @@
-//! Money quick log (plan 58 U10): `cash $5 coffee` read into a balanced
+//! Money quick log: `cash $5 coffee` read into a balanced
 //! two-posting entry, `expenses:coffee  $5` and `assets:cash` (the other leg
 //! elided), for the logger's `+` box. The same box reads tracker lines
 //! ([`super::quick`]); the host tries a tracker first and this second.
@@ -26,7 +26,7 @@
 //!
 //! **Which account is which.** With a favourite's pair ([`Fixed`]) no
 //! account words are read. One account word that is a `money` tracker with
-//! `from:` takes the tracker's `from:` as the other leg (plan 57 §6's money
+//! `from:` takes the tracker's `from:` as the other leg (the money
 //! tracker). Two account words: an expense account (declared `type: X`, else
 //! the name) receives the amount and the other pays it; else a revenue
 //! account pays it; else the first word typed pays and the second receives

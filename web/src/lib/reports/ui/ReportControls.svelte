@@ -1,4 +1,4 @@
-<!-- Per-report controls (WP-07), driven by the active tab's ControlsConfig.
+<!-- Per-report controls, driven by the active tab's ControlsConfig.
      Mutates fields of the bound params object; date edits are ignored until
      the input holds a full valid ISO date (type=date emits "" while clearing). -->
 <script lang="ts">
@@ -94,7 +94,7 @@
              and the browser clamps the input's value to that max without updating the bound
              state; remounting once the real max arrives re-applies the bound depth. -->
         {#key maxDepth}
-            <!-- Plan 50: the P&L's slider edits its own depth, the max meaning unlimited. -->
+            <!-- The P&L's slider edits its own depth, the max meaning unlimited. -->
             {#if params.tab === "is"}
                 <DepthSlider
                     bind:depth={() => isDepthShown(params, maxDepth), (value) => (params.isDepth = isDepthFromSlider(value, maxDepth))}
@@ -106,7 +106,7 @@
         {/key}
     {/if}
     {#if config.budget}
-        <!-- Plan 50 D12: the P&L's italic Budget column, from the journal's `~` goals over From–To. -->
+        <!-- The P&L's italic Budget column, from the journal's `~` goals over From–To. -->
         <label class="label cursor-pointer gap-2 pb-1.5 text-sm">
             <input type="checkbox" class="checkbox checkbox-sm" bind:checked={params.isBudget} data-testid="is-budget-toggle" />
             Budget

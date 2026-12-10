@@ -1,4 +1,4 @@
-// A bank sync `SyncApi` (plan 43) for component tests: every route answers at
+// A bank sync `SyncApi` for component tests: every route answers at
 // once from the typed fixtures, each one a `vi.fn` so a test can both change
 // an answer and see what it was asked. Hand it to the real store with
 // `syncStore.useApi(() => api)` and `syncStore.start(…)`.

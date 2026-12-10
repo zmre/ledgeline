@@ -1,6 +1,6 @@
 <script lang="ts">
-    // A page's control bar that folds behind a summary on a narrow screen
-    // (plan 42). Below `sm` the controls are a phone's whole first screen
+    // A page's control bar that folds behind a summary on a narrow screen.
+    // Below `sm` the controls are a phone's whole first screen
     // before any figures show, so one button says what they are set to
     // ("Showing Year to date · depth 3") and opens them; from `sm` up the bar
     // is always shown and the button is not. Budget, Reports, Projections and

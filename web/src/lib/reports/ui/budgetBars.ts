@@ -1,6 +1,6 @@
 // The Budget tab's bars as the screen reads them — words and geometry, from the
-// engine's verdicts (plan 26 B6), for the Banktivity-style table that draws
-// them (`BudgetTable.svelte`, plan 41) at every width.
+// engine's verdicts, for the Banktivity-style table that draws
+// them (`BudgetTable.svelte`) at every width.
 //
 // Nothing here decides a verdict: the engine already has. This picks the
 // sentence for the engine's label kind, formats amounts with the journal's
@@ -55,7 +55,7 @@ export function formatBudgetAmount(ma: MixedAmount, styles: ReadonlyMap<string, 
     return parts.length > 0 ? parts.join(", ") : "0";
 }
 
-/** The words for a bar's state, in the vocabulary plans/20 fixes. The engine picks the sentence and its amount. */
+/** The words for a bar's state, in the budget vocabulary. The engine picks the sentence and its amount. */
 export function labelText(label: WireBar["label"], styles: ReadonlyMap<string, AmountStyle>): string {
     const amount = label.amount === null ? "" : formatBudgetAmount(label.amount, styles);
     switch (label.kind) {

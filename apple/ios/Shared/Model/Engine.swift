@@ -1,6 +1,6 @@
 import Foundation
 
-// What each app supplies to the shared shell (plans/51-invoicer-ios.md, V4):
+// What each app supplies to the shared shell:
 // an `Engine` (its in-process Rust server, opened on one saved books entry)
 // and a `ShellConfig` (scheme, start page, names, icons, menu items). The
 // shared code never names `LedgelineApp` or `InvoicerApp`; each app's folder
@@ -8,7 +8,7 @@ import Foundation
 //
 // `LedgelineResponse`, `Header`, `FileCoordinator`, `CoordinatorError` and
 // `LocateItem` are the transport's UniFFI types (crates/ledgeline-ffi): both apps' bindings
-// carry them (the invoicer's through its `transport` dependency, V5).
+// carry them (the invoicer's through its `transport` dependency).
 
 /// One app's in-process server for one open books entry. Everything the
 /// shell needs once the entry is open: serve the web view's requests, pick up
@@ -32,7 +32,7 @@ protocol Engine: AnyObject, Sendable {
     /// How many files the entry opened without because they are not on the
     /// device yet (their downloads requested): non-zero means refresh
     /// shortly, as after a `.pending` refresh. The invoicer opens without a
-    /// note or template that is still in the cloud (plan 51 V11); Ledgeline
+    /// note or template that is still in the cloud; Ledgeline
     /// never opens without a file, so 0.
     var pendingDownloads: Int { get }
 }
@@ -78,7 +78,7 @@ struct EngineRefresh: Sendable, Equatable {
 /// `ShellConfig.open` turns it into its engine. Paths are plain file paths.
 struct EngineOpenRequest: Sendable {
     /// The saved entry's id in the shared list (the invoicer's Open in
-    /// Ledgeline names the books by it, V10).
+    /// Ledgeline names the books by it).
     let booksID: UUID
     let scope: SavedBooks.Scope
     /// The granted folder, or the journal itself for `.file`.
@@ -193,7 +193,7 @@ struct SampleBooks: Sendable {
     }
 }
 
-/// Everything about one app the shared shell needs (V4).
+/// Everything about one app the shared shell needs.
 struct ShellConfig {
     /// "Ledgeline": the home screen's title, the privacy cover, prompts,
     /// error text.
@@ -216,7 +216,7 @@ struct ShellConfig {
     /// The app's sample, if it has one.
     let sample: SampleBooks?
     /// The URL scheme other apps open this one with (`ledgeline-app://open?
-    /// books=<id>`, V10), or `nil`.
+    /// books=<id>`), or `nil`.
     let appLinkScheme: String?
     /// This app's list key in the standard defaults before the App Group
     /// (migrated once), and its config folder then. `nil` for an app that

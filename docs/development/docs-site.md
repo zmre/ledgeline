@@ -71,7 +71,7 @@ Invalid YAML makes mbr drop the whole block without an error, so quote any value
 
 A few more rules come from mbr:
 
-- Links between pages are relative Markdown links (`[x](../reports/index.md)`). A link that leaves `docs/`, to a plan or a source file, counts as broken, so those use full `https://github.com/zmre/ledgeline/blob/main/...` URLs.
+- Links between pages are relative Markdown links (`[x](../reports/index.md)`). A link that leaves `docs/`, to a source file for example, counts as broken, so those use full `https://github.com/zmre/ledgeline/blob/main/...` URLs.
 - Callouts can be `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`. `[!INFO]` doesn't exist in mbr or on GitHub.
 - mbr's default ignore list skips files such as `*.sh`, `*.ts` and `*.css`, and folders such as `build` and `templates`. Don't put pages or images under those names.
 

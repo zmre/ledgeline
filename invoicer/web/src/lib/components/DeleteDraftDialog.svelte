@@ -1,4 +1,4 @@
-<!-- Delete draft… (plan 46 T10): a draft was never in the books, so deleting
+<!-- Delete draft…: a draft was never in the books, so deleting
      it only removes its file; time billed on it goes back to To bill, and
      the dialog says how much. Focus starts on Cancel (ConfirmDialog). -->
 <script lang="ts">

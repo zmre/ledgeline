@@ -1,4 +1,4 @@
-<!-- One time line, to add or change (plan 46 T-entries): date · account ·
+<!-- One time line, to add or change: date · account ·
      duration · note, or for a timeclock session its start and end (the
      session is the record there). Enter saves (in the account picker, the
      first Enter takes the suggestion, the second saves); Escape cancels.

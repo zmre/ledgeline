@@ -1,6 +1,6 @@
-<!-- Holdings stat tiles (WP-10, style of WP-05 BigNumbers): Market value |
+<!-- Holdings stat tiles (style of BigNumbers): Market value |
      Cost basis | Unrealized gain $ | Unrealized gain % | Realized gain $ (basis
-     parity, plan 55: unrealized + realized is hledger's `bal --gain`; the
+     parity: unrealized + realized is hledger's `bal --gain`; the
      realized total also counts positions sold out over the period, named in
      the tile's note). Cost basis & gain are
      PARTIAL totals — summed over the holdings that have the inputs, so a single

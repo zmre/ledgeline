@@ -1,10 +1,10 @@
-// Insights chart display helpers (WP-05). Pure TS: no Svelte/DOM imports.
+// Insights chart display helpers. Pure TS: no Svelte/DOM imports.
 //
 // The chart DATA — sign conventions, the magnitude ranking, the pie and line
 // datasets, the big numbers and the footer total — is computed by the engine
 // (`crates/ledgeline-core/src/view/series.rs`, served by `/api/journal/summary`
 // and `/api/journal/chart`), held to goldens captured from the functions that
-// used to live here (plan 26 B5). What remains is the display boundary: turning
+// used to live here. What remains is the display boundary: turning
 // a chart's numbers back into styled text for axes and tooltips.
 
 import {dec, formatAmount} from "#lib/domain/money.js";

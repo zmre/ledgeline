@@ -1,6 +1,6 @@
-// Settings › Assistant (plan 49): says it's off and how to turn it on, or that
+// Settings › Assistant: says it's off and how to turn it on, or that
 // the build lacks it; adds a local profile; and puts the third-party warnings
-// in front of raising a hosted profile's access (§4.2, A7).
+// in front of raising a hosted profile's access.
 
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";

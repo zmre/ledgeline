@@ -1,4 +1,4 @@
-//! The tag index (plan 57 §6): per account, the tag names its postings
+//! The tag index: per account, the tag names its postings
 //! carry and each name's values, ranked by recency (the latest date used),
 //! then frequency, then name. The Track area offers them as chips, and a
 //! tracker's `tags:` account tag picks which names show; pivot pickers read

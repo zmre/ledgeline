@@ -1,4 +1,4 @@
-<!-- "Your company's details have changed" (invoicer PLAN D18): a quiet line on a
+<!-- "Your company's details have changed": a quiet line on a
      sent invoice whose copy of your company (name, address, email, phone, logo)
      differs from the company note now, offering Update from company. A draft
      never shows it: drafts use the company's current details anyway. Updating

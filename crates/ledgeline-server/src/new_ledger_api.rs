@@ -1,4 +1,4 @@
-//! File → New (plan 39 Phase 6): the routes the SPA's new-ledger wizard calls.
+//! File → New: the routes the SPA's new-ledger wizard calls.
 //!
 //! # Who does what
 //!

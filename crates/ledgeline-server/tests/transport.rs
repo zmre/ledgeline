@@ -1,4 +1,4 @@
-//! HTTP transport behaviour added by Phase 6 (PERF-1, PERF-2).
+//! HTTP transport behaviour (PERF-1, PERF-2).
 //!
 //! The wire endpoints serve bytes that were serialized once into the
 //! [`Snapshot`](ledgeline) rather than a `serde_json::Value` re-rendered

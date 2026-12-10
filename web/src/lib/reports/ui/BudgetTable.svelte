@@ -1,5 +1,5 @@
 <!-- The Budget tab's table: one per section, each goal on the same row as its
-     progress (plan 41 WP-B, after Banktivity's budget screen).
+     progress (after Banktivity's budget screen).
 
          Account | Budgeted | Actual ………… Remaining
                               [=========|=======    ]
@@ -20,7 +20,7 @@
      A container query and not a script switch between two components, so
      there is exactly one of every element and test id at any width. The
      `@container` is the table's root; a rem in a container query is the
-     LIVE root size, so the fold moves with the interface scale (plan 39).
+     LIVE root size, so the fold moves with the interface scale.
 
      # Budgeted is where you edit
 
@@ -48,7 +48,7 @@
      marker, and the fill only reveals it (`fillClip`): a line at 40 % shows
      green, at 85 % it has reached amber, at its goal it ends in orange, and
      past the marker it is red. Income ramps info → success and never turns red,
-     because earning more than the target is not an overspend (plans/20).
+     because earning more than the target is not an overspend.
 
      The goal marker is NOT inside the clipped, rounded track: it is a sibling
      standing a few px proud of it above and below, in base-content with a

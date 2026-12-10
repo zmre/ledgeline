@@ -1,4 +1,4 @@
-//! The invoice editor's routes (invoicer PLAN 4a, ARCHITECTURE §6.2–6.3).
+//! The invoice editor's routes (ARCHITECTURE §6.2–6.3).
 //! Every write is the CLI's own library call ([`invoicer_core::edit`],
 //! [`invoicer_core::editor`], [`invoicer_core::books`]).
 //!
@@ -11,7 +11,7 @@
 //! | `POST /api/invoices/{num}/compute`      | The text a form makes, its amounts and problems; with `books`, what it would book. Writes nothing. |
 //! | `PUT /api/invoices/{num}/form`          | Save a form over the revision read; a sent invoice only with `rebook` (then re-booked). |
 //! | `GET /api/invoices/{num}/deposits`      | The customer's open deposits, each with the row that applies it. |
-//! | `POST /api/invoices/{num}/void`         | `void` (a reversing entry in accrual books); `time: release\|nobill` says what becomes of its time (plan 46). |
+//! | `POST /api/invoices/{num}/void`         | `void` (a reversing entry in accrual books); `time: release\|nobill` says what becomes of its time. |
 //! | `DELETE /api/invoices/{num}`            | Delete a draft, releasing its time (served from [`super::api`]'s route). |
 //! | `POST /api/invoices/{num}/rebook`       | `rebook` (replace its transaction).                        |
 //! | `GET /api/invoices/{num}/payments`      | Cash books: the deposits that might pay it (`apply-payment N`). |
@@ -344,10 +344,10 @@ async fn create(
         let (index, vault) = session.parts_mut();
         let created =
             edit::create(index, vault, &new, &booked, false).map_err(|e| write_error(&e))?;
-        // The starter it uses is copied in now it is written (B1). The draft
+        // The starter it uses is copied in now it is written. The draft
         // exists (and has its number) either way, so a failed copy is a
         // warning, not an error a retry would answer with a second draft
-        // (RA-7).
+        //.
         let mut warnings: Vec<String> = created.warnings.clone();
         let copied = match starter {
             Some(starter) => {
@@ -518,11 +518,11 @@ struct SaveBody {
 ///
 /// A sent invoice's amount is booked, so saving it re-books it: only with
 /// `rebook: true`. The text the form makes is re-booked in memory before
-/// anything is written ([`invoicer_core::books::InvoiceBooks::check_rebook`],
-/// RC-7), so a refusal (a date on or before `closed-through`, I8; a
+/// anything is written ([`invoicer_core::books::InvoiceBooks::check_rebook`]),
+/// so a refusal (a date on or before `closed-through`; a
 /// dropped schedule; a row with no account) leaves the file as it was.
 /// Saved, it is re-booked by `rebook`'s rules; a re-book that still fails
-/// answers `saved-not-rebooked` (TW-4, [`super::edits::rebook_written`]).
+/// answers `saved-not-rebooked` ([`super::edits::rebook_written`]).
 async fn save(
     State(state): State<AppState>,
     Path(number): Path<String>,
@@ -535,7 +535,7 @@ async fn save(
         let path = find(&session, &number)?;
         // Read it, and the books, afresh: sent outside the app (the CLI, a
         // hand edit) since the watcher's last refresh, it must still be
-        // checked and re-booked as sent (RA-6).
+        // checked and re-booked as sent.
         reload_after_write(&mut session);
         let (index, vault) = session.parts_mut();
         index.refresh(vault, std::slice::from_ref(&path));
@@ -570,7 +570,7 @@ async fn save(
             &request.revision,
             request.rebook,
         )?;
-        // A starter the form now names is copied in (B1, F9); the invoice
+        // A starter the form now names is copied in; the invoice
         // is saved either way, so a failed copy is a warning.
         let mut warnings: Vec<String> = Vec::new();
         let copied = match request.form.template.as_deref().map(str::trim) {
@@ -688,7 +688,7 @@ fn number_of(session: &Session, target: &str) -> Result<String, ApiError> {
 struct VoidBody {
     date: Option<String>,
     today: Option<String>,
-    /// What happens to its time (plan 46 B-invoice): `release` (the
+    /// What happens to its time: `release` (the
     /// default) or `nobill`.
     #[serde(default)]
     time: invoicer_core::time::bill::Release,
@@ -727,7 +727,7 @@ async fn void(
 }
 
 /// `DELETE /api/invoices/{num}`: delete a draft (never a sent or void
-/// invoice: those are in the books) and release its time (plan 46 T10).
+/// invoice: those are in the books) and release its time.
 /// `{deleted, number, time: {released}}`.
 pub(crate) async fn delete_draft(
     State(state): State<AppState>,
@@ -838,8 +838,8 @@ fn commodity_of(session: &Session, path: &VaultPath) -> Option<String> {
         .map(|s| s.commodity.clone())
 }
 
-/// `GET /api/invoices/{num}/payments`: Apply payment's choices (cash books,
-/// I17) — the CLI's `apply-payment N`: `{number, commodity, total, paid,
+/// `GET /api/invoices/{num}/payments`: Apply payment's choices (cash
+/// books) — the CLI's `apply-payment N`: `{number, commodity, total, paid,
 /// remaining, candidates: [{reference, date, description, received, exact,
 /// by_number, by_customer, gap_days}]}`, amounts in the books' style, best
 /// candidate first. `refused` in accrual books; a `status` code for an
@@ -853,7 +853,7 @@ async fn payments(
     let today = today(query.today.as_deref())?;
     let prefs_state = state.clone();
     with_books(&state, StatusCode::OK, move |books| {
-        // The matcher's settings (RC-10), read before the session is locked.
+        // The matcher's settings, read before the session is locked.
         let settle = prefs::settle_settings(&prefs_state);
         let session = books.session();
         let number = number_of(&session, &number)?;
@@ -890,8 +890,8 @@ struct PaymentBody {
     today: Option<String>,
 }
 
-/// `POST /api/invoices/{num}/payments`: **Apply payment** (cash books,
-/// I17), the CLI's `apply-payment N --txn REF` — the same
+/// `POST /api/invoices/{num}/payments`: **Apply payment** (cash
+/// books), the CLI's `apply-payment N --txn REF` — the same
 /// [`InvoiceBooks::apply_payment`](invoicer_core::books::InvoiceBooks::apply_payment),
 /// its undo record, and the `paid:` mirror. With `dry_run`,
 /// [`preview_payment`](invoicer_core::books::InvoiceBooks::preview_payment):

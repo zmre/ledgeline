@@ -1,4 +1,4 @@
-<!-- Recently updated invoices (PLAN R15): the server's latest few, latest
+<!-- Recently updated invoices: the server's latest few, latest
      first, as a row of cards, each a link to the invoice: its number, the
      customer, what happened last and when ("Paid 2026-11-05"), the amount,
      and a band at the bottom naming where it stands. The band wears the
@@ -11,7 +11,7 @@
      in a row. Hover and keyboard focus lift a card (no rise under
      prefers-reduced-motion).
 
-     Keyboard (PLAN 5k): `j` and `k` step focus through the cards (from the
+     Keyboard: `j` and `k` step focus through the cards (from the
      first, or the last for `k`); Enter opens the focused one, as a link. -->
 <script lang="ts">
     import {registerKeys} from "#ui/keys/keymap.svelte.js";

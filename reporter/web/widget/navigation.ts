@@ -1,4 +1,4 @@
-// How the reader is moving through the page (plan 58 D2): the focus ring on
+// How the reader is moving through the page: the focus ring on
 // a block or chart is drawn only during keyboard navigation, the same way
 // for every block. `html[data-lr-nav="keys"]` turns it on (widget.css); the
 // last input decides, and the SPA says which when it moves the focus itself

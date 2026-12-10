@@ -1,4 +1,4 @@
-// Pure helpers for AccountTreeSelect (WP-04): checkbox tri-state from the
+// Pure helpers for AccountTreeSelect: checkbox tri-state from the
 // subtree-root selection set, the toggle that maintains the subtree-root
 // invariant (shared by the filters and holdings stores), and search filtering
 // that keeps ancestors visible. No Svelte/DOM imports — unit-tested under node.

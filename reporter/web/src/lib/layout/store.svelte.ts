@@ -1,4 +1,4 @@
-// The layout editor's state (plan 58 E): one draft while the editor is
+// The layout editor's state: one draft while the editor is
 // open (the canvas, the sections' areas, or the raw text), the compact
 // template the server writes for it, and Save (Revision-checked; the
 // watcher's `changed` then reloads the report as for any edit).
@@ -256,7 +256,7 @@ export class LayoutStore {
         }
     }
 
-    // MERGE SEAM (E): the new-report dialog calls this before it creates a
+    // MERGE SEAM (layout): the new-report dialog calls this before it creates a
     // dashboard preset; the next report that loads opens in the editor.
     openAfterCreate(): void {
         this.#afterCreate = {from: app.path, until: Date.now() + AFTER_CREATE_MS};

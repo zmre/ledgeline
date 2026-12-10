@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The whole-book import screen (WP-17 Phase C; every source since plan
+    // The whole-book import screen (every source since plan
     // 39 — QuickBooks Journal, QIF …): a staged export's parsed groups, the
     // accounts nothing maps yet, and a commit that writes straight into the
     // journal — no CSV, no rules file, no dry run.
@@ -7,7 +7,7 @@
     // Mounted INSTEAD OF `StagedPanel`/`DryRunPanel`/`ResultPanel` the moment
     // `NewTransactionsPanel` sees a whole-book `staged.format` (`quickbooks-
     // journal`, `qif` …) — see `qbJournalModel.isBookImportStage`, the ONE
-    // branch that decision is allowed to make (the plan's Phase C contract: no new
+    // branch that decision is allowed to make (the contract: no new
     // client-side detection, no confidence UI, no confirmation step; the
     // engine already decided, server-side, at `POST /api/import/stage`).
     //
@@ -16,7 +16,7 @@
     // tested function in `qbJournalModel.ts`; this file reads the store and
     // places values on the screen.
     //
-    // Review (plan 32 D30): once every account is mapped, Review Unknowns and
+    // Review: once every account is mapped, Review Unknowns and
     // Review All open the overlay over the built transactions, exactly as the
     // CSV dry run does. Its saves are held as overrides keyed by Trans # and
     // ride on the Import. There is no "Remember as a rule" here: an alias maps a
@@ -257,7 +257,7 @@
                                     <p class="text-sm" data-testid="qb-imported">
                                         Imported {result.imported} transaction{result.imported === 1 ? "" : "s"}.
                                     </p>
-                                    <!-- Find Matches (plan 35 D9 "Import"): a whole-book import inserts by date,
+                                    <!-- Find Matches: a whole-book import inserts by date,
                                          so it offers the whole journal's pairs, not only the new ones. -->
                                     <ImportMatches since={null} imported={result.imported} />
                                     {#if result.updated > 0}

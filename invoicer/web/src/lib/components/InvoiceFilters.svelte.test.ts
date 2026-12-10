@@ -1,4 +1,4 @@
-// The invoice list's filter bar (PLAN 5b, S1–S3), mounted: it shows the
+// The invoice list's filter bar, mounted: it shows the
 // URL's state and asks for a new one — choices as a history step, the search
 // debounced in place, Enter as the quick jump, Clear filters only when a
 // filter is on.

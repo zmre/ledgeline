@@ -1,4 +1,4 @@
-; Ledgeline plan 55 WP5: invented. Same-day lots get generated labels; a sale names one
+; Invented by Ledgeline. Same-day lots get generated labels; a sale names one
 ; lot by date and label; an explicit gain posting is checked.
 commodity ACME  ; lots: SPECID
 account income:gains  ; type: G

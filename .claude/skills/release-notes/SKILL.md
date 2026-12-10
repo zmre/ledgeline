@@ -33,7 +33,7 @@ Subsections, in this order, each only if it has entries:
 - `### Changed`: behaviour that differs and isn't a fix.
 - `### Fixed`: bugs a user could have hit **in the previous release**. A bug introduced and fixed within this release's own work is not a fix; leave it out.
 
-Leave out: CI, tests, e2e, fixtures, goldens, benchmarks, refactors, formatting, dependency bumps and audit ignores without a user-visible effect, plan and build-log commits, work-package names (`WP5`, `plan 55`, `D9`), docs-only changes (unless a whole new guide appears), and internal API or wire shapes. Developer-facing changes to the published crates or CLI flags do count.
+Leave out: CI, tests, e2e, fixtures, goldens, benchmarks, refactors, formatting, dependency bumps and audit ignores without a user-visible effect, build-log commits, internal work-package or decision IDs (`WP5`, `D9`), docs-only changes (unless a whole new guide appears), and internal API or wire shapes. Developer-facing changes to the published crates or CLI flags do count.
 
 ## Style
 
@@ -50,4 +50,4 @@ Leave out: CI, tests, e2e, fixtures, goldens, benchmarks, refactors, formatting,
 
 They replace `(unreleased)` with nothing and add a `Released YYYY-MM-DD.` line under the heading, as the earlier entries have. `scripts/release.sh check vX.Y.Z` then passes, and the release workflow checks it again before it builds anything.
 
-Also remind them to refresh the repo-activity journal before tagging: `just git-journal` appends the latest commits, issues, PRs and stars to `git.journal` at the repo root (plan 56), and the result is committed with the release.
+Also remind them to refresh the repo-activity journal before tagging: `just git-journal` appends the latest commits, issues, PRs and stars to `git.journal` at the repo root, and the result is committed with the release.

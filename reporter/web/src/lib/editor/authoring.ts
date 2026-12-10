@@ -1,4 +1,4 @@
-// Report authoring's pure helpers (plan 58 B): the file name a title
+// Report authoring's pure helpers: the file name a title
 // suggests, the journal checklist's filter and defaults, the folder a new
 // report goes in, and a rename's target path.
 

@@ -1,11 +1,11 @@
-//! Contractor time → an accounts-payable bill (plan 46 B-ap, T18).
+//! Contractor time → an accounts-payable bill.
 //!
 //! A person's time card links to a timekeeper note ([`super::link`]); the
 //! note's frontmatter holds the defaults (rate, accounts, payee, terms).
 //! [`preview`] lists what is still **needed** — the note itself, the rate,
 //! the expense account, the payable account when the books have none or
 //! several — and [`create`] can save the answers to the note (an explicit
-//! action, [[settings-files-toml]]). The bill is plan 45's
+//! action, [[settings-files-toml]]). The bill is Ledgeline's
 //! [`Loaded::write_document`] with [`Direction::Expense`] and
 //! [`PartyKind::Vendor`]: the payee (`pay_to`'s vendor, else the note's),
 //! one line per time account (or one in total), and `reference: <person>
@@ -742,8 +742,8 @@ pub struct BillReleased {
     pub files: Vec<String>,
 }
 
-/// Unlock the time on the accounts-payable bill `reference` (B-ap): void
-/// the bill in the books (plan 45's void: a reversal linked to it), then
+/// Unlock the time on the accounts-payable bill `reference`: void
+/// the bill in the books (Ledgeline's void: a reversal linked to it), then
 /// take `bill: reference` off its lines, or swap it for `nobill: bill
 /// <reference> void`. Tags first, as billing does: the lines are changed,
 /// then the bill voided; when the void fails, the lines are put back as they

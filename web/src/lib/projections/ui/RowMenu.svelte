@@ -9,7 +9,7 @@
      wrapper clips on BOTH axes: the menu of a row near the bottom of a section
      opened downwards into clipped space and nothing appeared at all. This is
      the same failure, and the same fix, as `AccountInput`'s popup — see
-     `anchoredPopup.ts` and plan 15 §"A regression this uncovered".
+     `anchoredPopup.ts`.
 
      So: `position: fixed`, moved to `<body>` by `use:portal`, and placed from
      the trigger's viewport rect by `menuPosition`. The arithmetic is pure and

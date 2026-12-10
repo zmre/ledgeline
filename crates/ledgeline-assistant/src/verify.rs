@@ -1,4 +1,4 @@
-//! Numbers in prose (plan 49 §6.4): a cheap check that marks any amount in
+//! Numbers in prose: a cheap check that marks any amount in
 //! the model's answer that didn't come from this conversation — a tool
 //! result, a dataset, or the user's own words. It can't catch everything; it
 //! catches the worst case, an invented total.

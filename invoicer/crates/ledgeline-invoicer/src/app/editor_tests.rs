@@ -1,4 +1,4 @@
-//! The invoice editor's routes (invoicer PLAN 4a), in process over a copy
+//! The invoice editor's routes, in process over a copy
 //! of the accrual fixture (a child of the router tests, for their helpers).
 
 use axum::body::Body;
@@ -134,7 +134,7 @@ async fn the_options_offer_what_the_pickers_need() {
     assert_eq!(values, json!([{"value": "gold", "count": 1}]));
 }
 
-/// The 4a e2e path, in process: create a draft, build a table with a
+/// The editor's e2e path, in process: create a draft, build a table with a
 /// discount, a subtotal and a tax row, save it, then send it.
 #[tokio::test(flavor = "multi_thread")]
 async fn create_edit_save_and_send_an_invoice() {
@@ -350,7 +350,7 @@ async fn a_sent_invoice_saves_only_with_its_rebook_and_never_in_a_closed_period(
     assert_eq!(void["code"], "void");
 }
 
-/// RA-6: an invoice sent outside the app (the CLI's `send`) before the
+/// An invoice sent outside the app (the CLI's `send`) before the
 /// watcher refreshed the index is still saved as sent: re-booked, and
 /// through the closed-period check.
 #[tokio::test(flavor = "multi_thread")]
@@ -400,7 +400,7 @@ fn send_108(root: &std::path::Path) {
         .expect("sent");
 }
 
-/// RC-7: the save's pre-flight re-books the text the form makes, so a save
+/// The save's pre-flight re-books the text the form makes, so a save
 /// that would fail to re-book (here: dropping the deferred row's schedule)
 /// is refused before the file is written, and the books stay as they were.
 #[tokio::test(flavor = "multi_thread")]
@@ -451,7 +451,7 @@ async fn a_save_that_wont_rebook_is_refused_before_the_file_changes() {
     );
 }
 
-/// TW-4: a re-book that fails after the file was written answers its own
+/// A re-book that fails after the file was written answers its own
 /// code, never `changed`, with the file's new revision and what to do.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_written_file_that_wasnt_rebooked_says_so() {
@@ -525,7 +525,7 @@ async fn void_rebook_deposits_and_a_new_customer() {
     assert_eq!(deposits["account"], "liabilities:customer-deposits");
     assert!(deposits["deposits"].is_array());
 
-    // The editor's inline Add new is the customers API (E13, 4b's K3).
+    // The editor's inline Add new is the customers API.
     let (status, added) = json_of(
         &app,
         post_json(
@@ -551,7 +551,7 @@ async fn void_rebook_deposits_and_a_new_customer() {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{again}");
-    // The 4a route is gone: one way to create a customer.
+    // The editor's own route is gone: one way to create a customer.
     let (status, _) = json_of(
         &app,
         post_json(
@@ -623,7 +623,7 @@ async fn an_unsaved_preview_is_a_page_behind_the_gate() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// RA-7: a starter that can't be copied in doesn't fail the create: the
+/// A starter that can't be copied in doesn't fail the create: the
 /// draft is written and numbered, so the answer says so, with a warning
 /// (a 500 invited a retry, and a second draft).
 #[cfg(unix)]
@@ -658,8 +658,8 @@ async fn a_starter_not_copied_is_a_warning_on_create() {
     assert!(books_root(&app).join(path).is_file());
 }
 
-/// A starter the editor names is copied in with the base it extends (Q1 =
-/// B): on `new` and on a save, never over a base that is there.
+/// A starter the editor names is copied in with the base it extends:
+/// on `new` and on a save, never over a base that is there.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_editor_copies_a_starter_with_its_base() {
     let app = app();

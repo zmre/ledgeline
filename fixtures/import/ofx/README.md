@@ -6,8 +6,7 @@ OFX 2.x (XML) and QFX reader.
 Every file here is **synthetic**: hand-written to the shape real statements have, with
 invented account numbers, so the corpus can be read, diffed and reasoned about in a public
 repo. They are structurally realistic, not anonymised captures. Each one exists to pin a
-specific trap that cost us a bug or a rejected crate — see `plans/11-enhanced-import.md`
-§ Preprocessor decisions for where each trap came from.
+specific trap that cost us a bug or a rejected crate.
 
 The suite that drives them is `crates/ledgeline-core/tests/convert_ofx.rs`.
 

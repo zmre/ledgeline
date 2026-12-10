@@ -1,5 +1,5 @@
 //! The engine's display formatter renders every amount exactly as the web UI
-//! does (plan 26 B2).
+//! does.
 //!
 //! `fixtures/display-format/cases.json` is generated from the SPA's
 //! `web/src/lib/domain/money.ts` and asserted on BOTH sides — here and in

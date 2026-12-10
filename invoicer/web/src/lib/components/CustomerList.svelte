@@ -1,18 +1,18 @@
-<!-- The customer list (invoicer PLAN 4b): `GET /api/customers` by title, with
+<!-- The customer list: `GET /api/customers` by title, with
      what each owes, whether any of it is overdue, and its last payment.
 
      A click anywhere on a row opens the customer, except on a link or button
-     in it, as the invoice list does (Phase 3 feedback F4): the name is the
+     in it, as the invoice list does: the name is the
      row's one link, for the keyboard and screen readers.
 
-     PLAN 5b (S2): with `onSort`, Name, Owed, Overdue and Last payment sort
+     With `onSort`, Name, Owed, Overdue and Last payment sort
      (SortHeader); rows with something overdue are tinted; with `filtered`, an
      empty list says nothing matches and offers Clear filters.
-     Keyboard (PLAN 5k): `j`/`k` move a row cursor, Enter or `o` opens the
+     Keyboard: `j`/`k` move a row cursor, Enter or `o` opens the
      customer, `g g`/`G` jump to the ends, Escape drops it; `s` sorts by the
      next sortable column and `S` flips the order.
 
-     `cards` (touch-only, below `md`: plan 51 phase 4) shows two-line cards
+     `cards` (touch-only, below `md`) shows two-line cards
      instead of the table; with `onStep` they swipe (#lib/rowSwipes.ts):
      right for New invoice, left for Edit and Email, a long press opens. -->
 <script lang="ts">

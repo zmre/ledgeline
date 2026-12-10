@@ -1,5 +1,5 @@
 // Which review overlay is open, and where the journal should land when it
-// closes (plan 32 D17, Phase 3 "Focus").
+// closes.
 //
 // The overlay is mounted by the Journal page and opened from the table's
 // toolbar (buttons, `u`/`r`), which are different components — so the open
@@ -8,10 +8,10 @@
 // the table consumes it, scrolls to that transaction and puts its cursor
 // there.
 //
-// The payee and tag vocabularies (D15) live here too: loaded once per open,
+// The payee and tag vocabularies live here too: loaded once per open,
 // and again when the journal's generation moves.
 //
-// An IMPORT opens a staged run the same way (plan 32 Phase 4): the New
+// An IMPORT opens a staged run the same way: the New
 // Transactions panel mounts the overlay while `staged` is set, handing it the
 // import's transactions, the sink its saves go to, and — for a CSV import
 // only — the rule builder's view of the rules file. Closing one calls its
@@ -29,9 +29,9 @@ export interface StagedLaunch {
     readonly kind: StagedKind;
     readonly items: readonly StagedTxn[];
     readonly sink: StagedSink;
-    /** "Remember as a rule" (D25): a CSV import's rules file. Null for QuickBooks (D30), which has no rule to write. */
+    /** "Remember as a rule": a CSV import's rules file. Null for QuickBooks, which has no rule to write. */
     readonly rules: RuleSource | null;
-    /** The import's write button, which is what applies the run's edits (D26): "Write changes", or "Import" for QuickBooks. */
+    /** The import's write button, which is what applies the run's edits: "Write changes", or "Import" for QuickBooks. */
     readonly writeLabel?: string;
     /** The run closed; `saved` says whether any card was saved in it. */
     readonly onClose?: (saved: boolean) => void;
@@ -60,7 +60,7 @@ export const reviewLaunch = {
     get staged(): StagedLaunch | null {
         return staged;
     },
-    /** Open a review run over an import's transactions (D23, D30). */
+    /** Open a review run over an import's transactions. */
     openStaged(request: StagedLaunch): void {
         kind = null;
         staged = request;
@@ -84,11 +84,11 @@ export const reviewLaunch = {
         returnTo = null;
     },
 
-    /** Description completions (D15), most used first. */
+    /** Description completions, most used first. */
     get payees(): readonly PayeeUse[] {
         return payees;
     },
-    /** Tag completions (D15), most used first. */
+    /** Tag completions, most used first. */
     get tags(): readonly TagUse[] {
         return tags;
     },

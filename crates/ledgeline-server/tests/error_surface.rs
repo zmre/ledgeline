@@ -342,8 +342,8 @@ async fn malformed_balance_assertion_is_a_400_explaining_the_risk() {
     );
 }
 
-/// An assertion on the elided leg is written after the bare account (plan 32
-/// D35: the SPA now sends that leg blank). It used to be a `400`, from when
+/// An assertion on the elided leg is written after the bare account (the
+/// SPA now sends that leg blank). It used to be a `400`, from when
 /// the formatter dropped it.
 #[tokio::test]
 async fn assertion_on_the_elided_leg_is_written() {
@@ -768,7 +768,7 @@ async fn a_malformed_json_body_is_a_400_on_every_body_taking_route() {
 }
 
 // ---------------------------------------------------------------------------
-// `PUT /api/projections/default` (plan 33 D15)
+// `PUT /api/projections/default`
 // ---------------------------------------------------------------------------
 
 /// An editing-enabled router over a tree with one projection file the main

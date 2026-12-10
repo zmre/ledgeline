@@ -1,4 +1,4 @@
-<!-- A sortable column header (invoicer PLAN 5b, S4): a button in the `<th>`,
+<!-- A sortable column header: a button in the `<th>`,
      so Tab reaches it and Enter or Space sorts; the `<th>` carries
      `aria-sort` for screen readers, and the arrow is only for the eye. -->
 <script lang="ts">

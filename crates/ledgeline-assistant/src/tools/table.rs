@@ -1,4 +1,4 @@
-//! A host tool's table, kept as a dataset (plan 57 §8): the same path the
+//! A host tool's table, kept as a dataset: the same path the
 //! built-in read tools take, so the model gets an id and a preview, the
 //! results pane can show it, and `transform` works on it. Amounts stay
 //! exact ([`Dec`]); the model never does the arithmetic.

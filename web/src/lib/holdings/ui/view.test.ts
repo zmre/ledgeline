@@ -64,7 +64,7 @@ describe("UNIT holdings view helpers", () => {
             const holdings = [10, 9, 8, 7].map((v, i) => holding(`S${i}`, v));
             const slices = pieSlices(holdings, fmt, 2);
             expect(slices.map((s) => s.symbol)).toEqual(["S0", "S1", PIE_OTHER]);
-            // What a click on each selects (plan 47 D7): the tail is every symbol folded into it.
+            // What a click on each selects: the tail is every symbol folded into it.
             expect(slices.map((s) => s.symbols)).toEqual([["S0"], ["S1"], ["S2", "S3"]]);
             expect(slices[2].value).toBe(15);
             expect(slices[2].formatted).toBe("$15.00");
@@ -250,7 +250,7 @@ describe("UNIT holdings view helpers", () => {
     });
 });
 
-// --- Other holdings (plans/14) ---------------------------------------------
+// --- Other holdings --------------------------------------------------------
 
 /** Units as a journal writes them: `1 HOUSE` (symbol on the right, spaced, no grouping). */
 const UNIT_STYLE: AmountStyle = {side: "R", spaced: true, precision: 0, decimalPoint: ".", digitGroups: null};

@@ -1,5 +1,5 @@
 //! The HTTP surface for **New Transactions** — dropping a statement file and
-//! turning it into journal entries (WP-11 lane E).
+//! turning it into journal entries.
 //!
 //! Six routes, and this module is the only place they are wired:
 //!
@@ -50,7 +50,7 @@
 //!    time. Importing the temp copy and moving the CSV afterwards leaves the
 //!    dedup state in a directory that is about to be deleted.
 //! 3. **Balance verification concatenates. Never two `-f` flags.** This is fact 3
-//!    in `plans/11-enhanced-import.md` and it is the sharpest edge in the whole
+//!    in `docs/development/imports-internals.md` and it is the sharpest edge in the whole
 //!    feature — see [`verify_balance`].
 //! 4. **A balance assertion carries its commodity, and is refused before the
 //!    import is applied.** A bare `= 2949.80` asserts a balance in the *empty*
@@ -303,7 +303,7 @@ impl From<&Result<Hledger, HledgerError>> for WireHledger {
 /// The machine-readable half of [`WireHledger`].
 ///
 /// Spelled out rather than derived from `Debug`, so a refactor in `ledgeline_core::hledger`
-/// cannot silently rename a wire value. `timedOut` is not in the WP-11 contract's
+/// cannot silently rename a wire value. `timedOut` was not in the
 /// original list — it arrived with `HledgerError::TimedOut`, which exists because
 /// a hung binary and a missing one call for completely different advice.
 const fn hledger_reason(error: &HledgerError) -> &'static str {
@@ -484,7 +484,7 @@ struct WireCandidate {
     /// could sensibly be asserted against. The screen defaults the balance
     /// account to it.
     ///
-    /// **Contract amendment.** These two are a projection of fields
+    /// These two are a projection of fields
     /// [`DiscoveredRules`](ledgeline_core::rules::DiscoveredRules) already
     /// carries, and they are here because without
     /// them the SPA had to fetch the whole of `/api/rules` and join it onto this
@@ -584,7 +584,7 @@ struct WireProposal {
     /// The `ledgeline import …` command line that reproduces this import
     /// non-interactively, for the panel's copy affordance.
     ///
-    /// **Contract amendment (WP-16 Phase 3):** additive, and always present on a
+    /// Additive, and always present on a
     /// successful preview — there is no state in which this run exists and has no
     /// command line, so it is a `String` rather than an `Option`.
     ///
@@ -603,21 +603,21 @@ struct WireProposal {
     /// What matching this statement's rows against the journal by id found, or
     /// `null` when the rules file declares no id. See [`WireIdMatches`].
     ///
-    /// **Contract amendment (WP-16 Phase 4):** additive and opt-in. `entries`
+    /// Additive and opt-in. `entries`
     /// and `count` above are already net of it — a row the journal demonstrably
     /// holds is not in the proposal this preview shows, and therefore not in the
     /// bytes the commit appends.
     id_matches: Option<WireIdMatches>,
     /// Every transaction in `entries`, in order, in the review queue's row
-    /// shape (plan 32 D23) — with the request's overrides applied, while each
+    /// shape — with the request's overrides applied, while each
     /// one's `fingerprint` is its GENERATED text's, the key an override echoes.
     txns: Vec<WireStagedTxn>,
-    /// The raw CSV record behind each of `txns` (D25), or `aligned: false`.
+    /// The raw CSV record behind each of `txns`, or `aligned: false`.
     records: WireRecords,
     /// How many of the request's overrides were applied — all of them, on a
     /// `200`. `entries` and `txns` already carry them.
     overrides: usize,
-    /// What [`cli_command`](Self::cli_command) does NOT repeat (Q8): `plus N
+    /// What [`cli_command`](Self::cli_command) does NOT repeat: `plus N
     /// reviewed edits` when overrides were applied, else `null`.
     cli_note: Option<String>,
 }
@@ -874,10 +874,10 @@ struct WireCommit {
     /// same type the dry-run carries, so one decoder serves both; here its
     /// `statusChanged[].applied` reports what was actually written.
     id_matches: Option<WireIdMatches>,
-    /// How many overrides the appended transactions carry (plan 32 D23).
+    /// How many overrides the appended transactions carry.
     overrides: usize,
     /// How many existing journal transactions `journalEdits` changed, in the
-    /// same write (D24).
+    /// same write.
     journal_edited: usize,
 }
 
@@ -983,7 +983,7 @@ pub(crate) struct WireDryRunRequest {
     balance: Option<String>,
     #[serde(default)]
     balance_account: Option<String>,
-    /// Review edits to staged transactions (plan 32 D23), applied to the
+    /// Review edits to staged transactions, applied to the
     /// regenerated proposal after a fingerprint check. Absent means none.
     #[serde(default)]
     overrides: Vec<WireOverride>,
@@ -991,7 +991,7 @@ pub(crate) struct WireDryRunRequest {
 
 /// The `commit` body: the dry-run's, plus whether to write the statement balance
 /// into the journal as an assertion, plus review edits to EXISTING journal
-/// transactions (plan 32 D24) — the batch route's `edits`, applied under the
+/// transactions — the batch route's `edits`, applied under the
 /// same lock and in the same write as the append.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1004,7 +1004,7 @@ pub(crate) struct WireCommitRequest {
     journal_edits: Vec<BatchEditIn>,
 }
 
-/// The `rule-preview` body (plan 32 D25): the dry-run's four handles — the
+/// The `rule-preview` body: the dry-run's four handles — the
 /// stage, the rules file, and the destination and journal that decide which
 /// rows are in THIS import — plus the candidate rule.
 #[derive(Deserialize)]
@@ -1177,7 +1177,7 @@ fn bare_filename(headers: &HeaderMap) -> Result<String, AppError> {
 /// Used for the statement balance, which is written into a journal — so a
 /// newline or a control character is a correctness requirement rather than
 /// tidiness. A LEADING `-` IS ALLOWED HERE and that is the point: a credit-card
-/// statement balance is negative (`-3238.65` is the WP-11 contract's own
+/// statement balance is negative (`-3238.65`, for
 /// example), and refusing one would make the reconciliation unusable for exactly
 /// the accounts people most want to reconcile.
 fn plain_field(value: &str, what: &str) -> Result<String, AppError> {
@@ -1665,7 +1665,7 @@ impl AliasArguments {
 ///
 /// Not a `500`: nothing broke. The server genuinely cannot perform this
 /// operation, and `native.ts` maps a `501` to `NativeApiUnavailableError`, whose
-/// `.message` is exactly the actionable banner the WP-11 definition of done asks
+/// `.message` is exactly the actionable banner the import's definition of done asks
 /// for ("Missing / too-old hledger produces an actionable banner with a
 /// path-setting control, never a stack trace").
 ///
@@ -1811,13 +1811,13 @@ fn import_invocation(
         // general option, and hledger's own parser reads them in order.
         .arg(IGNORE_ASSERTIONS)
         // Append entries as the rules wrote them, never hledger 2's inferred
-        // gain legs and lot selections (plan 55 WP5).
+        // gain legs and lot selections.
         .args(hledger.as_written())
         .args(["-f".as_ref(), journal.as_os_str()])
         .arg("import")
         .arg(run.flag())
         // hledger 2 re-aligns amounts at column 53; the appended entries keep
-        // the layout 1.x wrote, and the user's file its look (plan 55 D5).
+        // the layout 1.x wrote, and the user's file its look.
         .args(hledger.hledger1_layout())
         .arg("--rules")
         .arg(rules)
@@ -1950,7 +1950,7 @@ fn reported_count(stderr: &str, verb: &str) -> Option<usize> {
 /// # Why this is not two `-f` flags
 ///
 /// Balance ASSERTIONS do not aggregate across multiple `-f` files. This is a
-/// silent wrong answer, not an error — fact 3 in `plans/11-enhanced-import.md`,
+/// silent wrong answer, not an error (fact 3 in `docs/development/imports-internals.md`),
 /// re-verified against hledger 1.52 while building this:
 ///
 /// ```text
@@ -1969,7 +1969,7 @@ fn reported_count(stderr: &str, verb: &str) -> Option<usize> {
 ///
 /// # Why an `include` line rather than the journal's bytes
 ///
-/// The plan spells the concatenation `cat journal proposed`. Taken literally
+/// The obvious concatenation is `cat journal proposed`. Taken literally
 /// that breaks any journal with an `include` in it: a journal read from stdin
 /// has no directory of its own, so hledger resolves relative includes against
 /// the **process's working directory** — verified, and it fails with
@@ -1977,9 +1977,9 @@ fn reported_count(stderr: &str, verb: &str) -> Option<usize> {
 /// no way to set a working directory (a per-call `cwd` is one more thing a
 /// subprocess invariant could be built around and then forgotten).
 ///
-/// So the first line is `include <ABSOLUTE PATH>`, which is the plan's own
-/// second sanctioned form ("or use a temp wrapper of `include` lines. Both were
-/// verified to give the correct combined balance") delivered through the pipe
+/// So the first line is `include <ABSOLUTE PATH>`, the other form
+/// verified to give the correct combined balance (a wrapper of `include`
+/// lines), delivered through the pipe
 /// instead of a temp file. It is still one journal and still one `-f`, which is
 /// the property fact 3 is about, and it is strictly more faithful: `Y`,
 /// `apply account` and `commodity` scoping stay per-file exactly as they are when
@@ -2052,7 +2052,7 @@ fn balance_from_csv(csv: &str) -> Option<String> {
 /// An amount with no commodity is not an amount without a commodity: it is an
 /// amount in the *empty* commodity. `assets:bank:checking  0 = 2949.80` asserts
 /// 2949.80 of nothing, hledger computes 0 for it, and the assertion fails on
-/// every later `hledger check` — fact 4 of `plans/11-enhanced-import.md`,
+/// every later `hledger check`, a trap
 /// arriving in our own output rather than in a user's rules file. So
 /// [`Amount::has_commodity`] is a question this module has to be able to ask,
 /// and [`Amount::wrap`] is how the commodity hledger itself reported is carried
@@ -2391,7 +2391,7 @@ fn stage_upload(
     bytes: &[u8],
     statement: usize,
 ) -> Result<WireStage, AppError> {
-    // WP-17 / plan 39: a whole-book export (a QuickBooks Online "Journal"
+    // A whole-book export (a QuickBooks Online "Journal"
     // report, a QIF file) cannot go through the `convert`/CSV-rules pipeline
     // at all (see `qb_journal`'s module docs), so it is detected and diverted
     // before `convert::detect` gets a look. Detection says yes on a damaged
@@ -2485,8 +2485,8 @@ fn per_account_name(upload: &str, hint: &str) -> String {
     }
 }
 
-/// The whole-book branch of [`stage_upload`] (WP-17 Phase B; QIF since plan
-/// 39). `format` is the source's own (`quickbooks-journal`, `qif` …; see
+/// The whole-book branch of [`stage_upload`] (QuickBooks, and
+/// QIF). `format` is the source's own (`quickbooks-journal`, `qif` …; see
 /// `ImportSource::stage_format`), which is what routes the SPA to the
 /// mapping panel.
 ///
@@ -2668,7 +2668,7 @@ fn rank_candidates(
         .collect();
     // Among equally good files of one family (`checking-2025.csv.rules`,
     // `checking-2026.csv.rules`), the statement's year decides — the same
-    // order the Journal view's rules inference uses (plan 32 D27).
+    // order the Journal view's rules inference uses.
     let statement_date = rankings
         .iter()
         .filter_map(|(_, extras)| extras.newest.clone())
@@ -2766,8 +2766,8 @@ fn print_json(hledger: &Hledger, data: &Path, rules: &Path, aliases: &[String]) 
 
 /// `hledger [--alias=…]… print -f DATA --rules RULES`: the CSV read through
 /// the rules file, with no `.latest` dedup and no journal — what candidate
-/// scoring reads (with `-O json`), and the Journal view's rule preview (plan
-/// 32 D27) as journal text.
+/// scoring reads (with `-O json`), and the Journal view's rule preview
+/// as journal text.
 pub(crate) fn print_invocation(
     hledger: &Hledger,
     data: &Path,
@@ -2876,7 +2876,7 @@ pub(crate) async fn dry_run(
 }
 
 /// `POST /api/import/rule-preview` — what one candidate rule would do to this
-/// import (plan 32 D25): how many rows its matchers select, how many of those
+/// import: how many rows its matchers select, how many of those
 /// another rule had already categorised, and the rows whose generated text it
 /// changes.
 ///
@@ -2930,7 +2930,7 @@ fn run_rule_preview(
 
 /// A rule preview's answer for a rules file that `include`s another: not
 /// previewed, because the temporary copy would resolve the include from the
-/// wrong directory. Shared with the Journal view's preview (plan 32 D27).
+/// wrong directory. Shared with the Journal view's preview.
 pub(crate) fn include_refusal(rules_id: &str) -> WireDryRunFailed {
     WireDryRunFailed {
         ok: false,
@@ -2945,7 +2945,7 @@ pub(crate) fn include_refusal(rules_id: &str) -> WireDryRunFailed {
 /// as it is, with the candidate rule, and with the probe, in that order — and
 /// return their stdout, or hledger's refusal (stderr through `redactor`) as
 /// the preview's answer. `invoke` builds the invocation for one rules file.
-/// Shared by the import's preview and the Journal view's (plan 32 D27).
+/// Shared by the import's preview and the Journal view's.
 pub(crate) fn run_previews<F>(
     rules: [&Path; 3],
     invoke: F,
@@ -3103,8 +3103,7 @@ fn alias_sources(
 }
 
 /// The `--alias` arguments every invocation that reads a CSV gets, for a
-/// caller outside the import's [`Plan`] (the Journal view's rule preview,
-/// plan 32 D27).
+/// caller outside the import's [`Plan`] (the Journal view's rule preview).
 pub(crate) fn csv_aliases(state: &AppState, location: &JournalLocation) -> Vec<String> {
     alias_sources(state, location).2.merged
 }
@@ -3169,8 +3168,7 @@ struct Plan {
     /// able to disagree about it.
     skip: u32,
     /// The chosen rules file as it was read at resolve time: the source of
-    /// [`skip`](Self::skip), of the rule-file suggestions (plan 32 D13a source
-    /// 2), of the `fields` list the rule builder scopes a matcher by, and of
+    /// [`skip`](Self::skip), of the rule-file suggestions, of the `fields` list the rule builder scopes a matcher by, and of
     /// the document a rule preview appends to.
     rules_doc: RulesDoc,
     destination: PathBuf,
@@ -3351,7 +3349,7 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
                 .unwrap_or(0),
         ),
     };
-    // The review edits (plan 32 D23), applied to what hledger just proposed —
+    // The review edits, applied to what hledger just proposed —
     // and from here on THIS is the proposal: the balance, the preview text and
     // the rows all read it, so what the screen shows is what a commit with the
     // same overrides appends.
@@ -3428,8 +3426,8 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
     })))
 }
 
-/// An import's proposal with a request's review overrides applied (plan 32
-/// D23): the text to show and append, how many transactions it holds, and the
+/// An import's proposal with a request's review overrides applied:
+/// the text to show and append, how many transactions it holds, and the
 /// staged editor the rows are read from.
 struct Reviewed {
     /// `None` only when our parser cannot read hledger's proposal, which leaves
@@ -3487,7 +3485,7 @@ fn reviewed(
     })
 }
 
-/// The raw CSV record behind each staged transaction (plan 32 D25) — one more
+/// The raw CSV record behind each staged transaction — one more
 /// `hledger print -O json` over the same copy of the CSV the dry run read,
 /// with the same rules file and aliases. See [`import_review::align_records`].
 fn records_for(plan: &Plan, csv: &Path, staged: Option<&StagedText>) -> WireRecords {
@@ -3510,7 +3508,7 @@ fn records_for(plan: &Plan, csv: &Path, staged: Option<&StagedText>) -> WireReco
 }
 
 /// What the "equivalent command" panel adds under [`cli_invocation`]'s line
-/// when the import carries review edits (plan 32 Q8): the command line does
+/// when the import carries review edits: the command line does
 /// not repeat them, so it is no longer exactly this import. Takes
 /// [`CliRun::reviewed_edits`].
 fn cli_note(reviewed_edits: usize) -> Option<String> {
@@ -4165,7 +4163,7 @@ pub(crate) async fn commit(
 /// state a person has to be told about rather than one to paper over.
 fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommit, AppError> {
     let plan = Plan::resolve(state, &request.plan)?;
-    // Plan 32 D24: the review edits to EXISTING journal transactions, checked
+    // The review edits to EXISTING journal transactions, checked
     // as the batch route checks them — and every index must name a transaction
     // the journal holds — before anything is written.
     crate::review_api::check_edits(&request.journal_edits)?;
@@ -4179,7 +4177,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         preflight_assertion(&plan, &request.plan)?;
     }
 
-    // Plan 32: stale review edits refuse the WHOLE commit before anything is
+    // Stale review edits refuse the WHOLE commit before anything is
     // written, the CSV included. The overrides are checked against the same
     // proposal the dry run regenerates (one more preview, only when there are
     // overrides); the journal edits' fingerprints against the editor. Both are
@@ -4263,13 +4261,13 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         ),
     };
 
-    // The review overrides (D23), on the regenerated proposal: the same
+    // The review overrides, on the regenerated proposal: the same
     // function the dry run applied them with, so these are the bytes it showed.
     let reviewed = reviewed(state, entries, imported, &request.plan.overrides)?;
     let imported = reviewed.count;
     let appended = appended_text(&reviewed.text);
 
-    // The review edits to existing transactions (D24), saved FIRST and under
+    // The review edits to existing transactions, saved FIRST and under
     // the editor lock, which is then held until the append and the catch-up
     // have landed: one lock, and either all of it lands or none of it does.
     // `undo` holds each edited file's bytes from before, for the roll-back.
@@ -4535,7 +4533,7 @@ impl HeldEdits<'_> {
     }
 }
 
-/// Apply and save an import's `journalEdits` (plan 32 D24) — the batch
+/// Apply and save an import's `journalEdits` — the batch
 /// route's edits — keeping the editor locked for the rest of the commit.
 fn save_journal_edits<'a>(
     state: &'a AppState,
@@ -4760,7 +4758,7 @@ fn newest_date(text: &str) -> Option<String> {
 ///                      but the calculated balance is: 0
 /// ```
 ///
-/// That is **fact 4** of `plans/11-enhanced-import.md` — the trap
+/// That is the trap
 /// `rules/matching.rs` exists to score other people's rules files against —
 /// arriving in output this module writes itself. A statement balance is typed by
 /// hand into a form whose placeholder is `2945.05`, so a bare number is the
@@ -5093,7 +5091,7 @@ pub(crate) fn sort_in_place(
 ///
 /// The handles are the **relative** ones the request already carries — the same
 /// strings `Plan::resolve` resolved — never absolute paths. That is the
-/// no-path-disclosure rule (§ Security layer 5) applied to a new string on the
+/// no-path-disclosure rule applied to a new string on the
 /// wire, and it is also what makes the rendered command runnable: the CLI
 /// resolves its paths against the process's working directory, so the command
 /// reproduces this run when it is run from the journal's own directory, which is
@@ -5117,7 +5115,7 @@ struct CliRun<'a> {
     write_assertion: bool,
     sort: bool,
     dry_run: bool,
-    /// How many review overrides the screen's import carries (plan 32 D23).
+    /// How many review overrides the screen's import carries.
     /// They have no command-line spelling, so a non-zero count is reported
     /// beside the command rather than in it — see [`cli_note`].
     reviewed_edits: usize,
@@ -5371,8 +5369,7 @@ pub struct CliImportWritten {
 /// id-match counts have no CSV-path analogue either — forcing the two shapes
 /// together would leave fields on one variant or the other that can never be
 /// populated, which is exactly the "the type can express a state that cannot
-/// happen" gap this codebase's own conventions warn against (see
-/// `plans/17-quickbooks-journal-import.md`'s Phase D amendments). `main.rs`
+/// happen" gap this codebase's own conventions warn against. `main.rs`
 /// matches on this to pick which fields to print, the same way it already
 /// decides everything else about rendering.
 #[derive(Debug, Clone)]
@@ -5489,7 +5486,7 @@ pub struct CliQbWritten {
 /// does not reconcile can refuse **before** anything is written. A script has
 /// nobody to look at a red number and decide.
 ///
-/// # Detection decides the branch, not a flag (WP-17 Phase D)
+/// # Detection decides the branch, not a flag
 ///
 /// `--input`'s bytes are sniffed with [`ledgeline_core::qb_journal::detect`]
 /// — the exact same check `stage_upload` runs for the GUI — right after they
@@ -5517,7 +5514,7 @@ pub fn run_cli_import(state: &AppState, args: &CliImport) -> Result<CliRunReport
 }
 
 // ===========================================================================
-// Bank sync (plan 43): the same import, headless, from a CSV Ledgeline wrote
+// Bank sync: the same import, headless, from a CSV Ledgeline wrote
 // ===========================================================================
 
 /// One headless import of a sync CSV: the four handles a dry run takes.
@@ -5660,9 +5657,8 @@ fn cli_import(state: &AppState, args: &CliImport) -> Result<CliRunReport, AppErr
 }
 
 /// The CSV/OFX/spreadsheet branch of [`cli_import`] — everything
-/// `cli_import` did before WP-17 Phase D added a second one, unchanged in
-/// behavior (see the plan's Phase D amendments for the characterization work
-/// that established this).
+/// `cli_import` did before the QuickBooks branch was added, unchanged in
+/// behavior.
 #[allow(clippy::too_many_arguments)]
 fn cli_import_csv(
     state: &AppState,
@@ -5826,7 +5822,7 @@ fn missing_sentence(missing: &[&str]) -> String {
     }
 }
 
-/// The QuickBooks Journal branch of [`cli_import`] (WP-17 Phase D).
+/// The QuickBooks Journal branch of [`cli_import`].
 ///
 /// No stage: unlike the GUI (`stage_upload` → `qb_journal_api::preview`/
 /// `commit`, reading a parsed [`ledgeline_core::qb_journal::QbJournal`] back
@@ -6919,8 +6915,8 @@ mod tests {
             );
         }
 
-        // A CREDIT-CARD statement balance is NEGATIVE, and `-3238.65` is the
-        // WP-11 contract's own example. Refusing a leading `-` here would make
+        // A CREDIT-CARD statement balance is NEGATIVE, for example
+        // `-3238.65`. Refusing a leading `-` here would make
         // the reconciliation unusable for exactly the accounts people most want
         // to reconcile.
         assert_eq!(
@@ -7185,7 +7181,7 @@ mod tests {
 
     /// hledger 2 aligns imported amounts at column 53 unless told otherwise;
     /// the import asks it for 1.x's layout, so the bytes appended to a user's
-    /// file look as they always did (plan 55 D5). 1.x rejects the flag, so it
+    /// file look as they always did. 1.x rejects the flag, so it
     /// is passed to hledger 2 only.
     #[test]
     fn hledger_2_imports_keep_the_hledger_1_layout() {

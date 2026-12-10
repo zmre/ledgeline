@@ -1,4 +1,4 @@
-<!-- Attach a note or file (Phase 4 feedback J5): a contract, or a PO's
+<!-- Attach a note or file: a contract, or a PO's
      attachment. A dialog to find a note or file in the books folder by
      name; in the window it also offers the system's open dialog ("Choose a
      file…"), which takes a file anywhere (one outside the books folder is
@@ -30,7 +30,7 @@
         pick?: () => Promise<FileCandidate | null>;
     } = $props();
 
-    // The app's back button closes it, as Escape does (plan 51).
+    // The app's back button closes it, as Escape does.
     registerNativeOverlay(
         () => true,
         () => onClose()

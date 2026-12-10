@@ -1,20 +1,20 @@
-//! invoicer-ffi — the UniFFI surface the Invoicer iOS app links (plan 51).
+//! invoicer-ffi — the UniFFI surface the Invoicer iOS app links.
 //!
 //! Built as `libinvoicer_ffi.a`; the Swift bindings come from it with
 //! `uniffi-bindgen` in library mode (proc-macros, no UDL), which writes this
-//! crate's Swift and the ledgeline-ffi types it shares (V5) side by side.
+//! crate's Swift and the ledgeline-ffi types it shares side by side.
 //!
 //! [`InvoicerApp`] is one open books folder, served in-process: the whole
 //! invoicer server (`ledgeline-invoicer`'s router: `/api`, the SPA under
 //! `/app/`, MBR's pages at the root) behind the app's `WKURLSchemeHandler` on
-//! `ledgeline-invoicer://localhost/` (V6). Everything that is not the
+//! `ledgeline-invoicer://localhost/`. Everything that is not the
 //! invoicer is ledgeline-ffi's, shared with Ledgeline's app so one Swift
-//! scheme handler serves both (V4):
+//! scheme handler serves both:
 //!
 //! - **Storage**: a [`CoordinatedVault`] over the granted folder (reads on
 //!   `std::fs`, writes through the app's [`FileCoordinator`]), wrapped in a
 //!   [`TrackingVault`] that remembers what was not downloaded. MBR reads the
-//!   same folder with `std::fs` (V11), told about dataless files.
+//!   same folder with `std::fs`, told about dataless files.
 //! - **Threads**: ledgeline-ffi's [`BackgroundRuntime`], every thread
 //!   failing fast on dataless files.
 //! - **Requests**: [`InvoicerApp::handle`] answers a [`LedgelineResponse`],
@@ -22,18 +22,18 @@
 //!   redirect (MBR's trailing slash, the PDF export link) comes back as a
 //!   page that navigates itself, since WebKit does not follow a scheme
 //!   handler's redirect.
-//! - **Access** (V7): the bearer token ([`InvoicerApp::access_token`]) is
+//! - **Access**: the bearer token ([`InvoicerApp::access_token`]) is
 //!   required on `/api` and on MBR's pages. WebKit keeps no cookie a custom
 //!   scheme sets, so the scheme handler must add `Authorization: Bearer
 //!   <token>` to every request that has none. Install
 //!   [`InvoicerApp::token_init_script`] as a document-start `WKUserScript`
 //!   too: the SPA's API client reads the token from it.
-//! - **Freshness** (V8): no watcher. [`InvoicerApp::refresh`] on foreground
+//! - **Freshness**: no watcher. [`InvoicerApp::refresh`] on foreground
 //!   and pull-to-refresh finds what changed in the books folder and applies
 //!   it as the desktop watcher would (the reconciler, `GET /api/events`'
 //!   `Changed` events, MBR's index). The app's own writes are followed the
 //!   same way, a moment after each one, as the desktop watcher sees them.
-//! - **Native** (V9): an optional [`InvoicerHost`] (PDF, share sheet,
+//! - **Native**: an optional [`InvoicerHost`] (PDF, share sheet,
 //!   pasteboard, Safari, Quick Look, document picker, Open in Ledgeline).
 //!
 //! The UniFFI exports are Apple targets only (`target_vendor = "apple"`, so
@@ -111,7 +111,7 @@ impl InvoicerApp {
     /// - `cache_dir`: the app's `Caches/` folder for these books (scratch
     ///   space, the temporary PDFs); `None` uses the process temp directory.
     /// - `config_dir`: the app-wide stores (`ui-prefs.toml`: theme, scale),
-    ///   shared with Ledgeline's app through the App Group (V2); `None` keeps
+    ///   shared with Ledgeline's app through the App Group; `None` keeps
     ///   them in memory only.
     /// - `coordinator`: performs writes and downloads; `None` writes with
     ///   plain `std::fs` (only right for the app's own container).

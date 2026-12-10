@@ -1,8 +1,8 @@
-// Which months' recognition group rows are expanded (plan 45 D8): page
+// Which months' recognition group rows are expanded: page
 // state the journal page sends with every rows/summary/position read
 // (`expand=`), and the table toggles (▸/▾, `l`, Enter on a group row).
 //
-// Seeded once from a URL `expand=` (Top Transactions' Q7 lines and the
+// Seeded once from a URL `expand=` (Top Transactions' recognition lines and the
 // "Posted N entries" toast link to `journalMonthHref`), and cleared when the
 // filter changes — a different list, as the table's transfer expansion is.
 

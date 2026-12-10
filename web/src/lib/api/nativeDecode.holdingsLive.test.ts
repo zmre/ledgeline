@@ -1,4 +1,4 @@
-// Plan 47's additions to the holdings wire: the series' y-axis `anchor`, the
+// Additions to the holdings wire: the series' y-axis `anchor`, the
 // `liveAt` every holdings response carries, and `POST /api/prices/intraday`.
 // Its own file, like the benchmark decoder's tests, to keep
 // `nativeDecode.test.ts`'s churn down.
@@ -25,7 +25,7 @@ function without(raw: Record<string, unknown>, key: string): Record<string, unkn
 
 const dec = (mantissa: string, places: number) => ({mantissa, places});
 
-describe("UNIT nativeDecode — holdings series anchor (plan 47 D1)", () => {
+describe("UNIT nativeDecode — holdings series anchor", () => {
     const series = golden("holdings-series");
 
     it("decodes the golden's null anchor and liveAt as null", () => {
@@ -57,10 +57,10 @@ describe("UNIT nativeDecode — holdings series anchor (plan 47 D1)", () => {
     });
 });
 
-// Amendment A1's additions, on LITERALS (the goldens gain them with the engine
+// The return additions, on LITERALS (the goldens gain them with the engine
 // change): each point's `flow` (a Dec) and `returnPct` (a fraction or null),
 // and the series' `returnAnchor` (fractions or null). All always present.
-describe("UNIT nativeDecode — holdings series flow, returnPct and returnAnchor (plan 47 A1)", () => {
+describe("UNIT nativeDecode — holdings series flow, returnPct and returnAnchor", () => {
     const POINT = {
         date: "2026-05-31",
         bucket: "2026-05",
@@ -110,7 +110,7 @@ describe("UNIT nativeDecode — holdings series flow, returnPct and returnAnchor
     });
 });
 
-describe("UNIT nativeDecode — holdings reports' liveAt (plan 47 D10)", () => {
+describe("UNIT nativeDecode — holdings reports' liveAt", () => {
     it("is null when null, the number when sent, and an error when missing, on both tabs' reports", () => {
         const stocks = golden("holdings");
         const other = golden("holdings-other");
@@ -123,7 +123,7 @@ describe("UNIT nativeDecode — holdings reports' liveAt (plan 47 D10)", () => {
     });
 });
 
-describe("UNIT nativeDecode — POST /api/prices/intraday (plan 47 D11)", () => {
+describe("UNIT nativeDecode — POST /api/prices/intraday", () => {
     it("decodes quotes, skipped symbols and the rate-limit flag", () => {
         const decoded = decodeIntradayResponse({
             quotes: [

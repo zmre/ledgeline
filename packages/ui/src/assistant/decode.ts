@@ -1,4 +1,4 @@
-// Decoders for the assistant routes (plan 49): raw JSON in, the typed wire
+// Decoders for the assistant routes: raw JSON in, the typed wire
 // shapes of `./types` out, or an `ApiShapeError` naming the field that broke.
 //
 // Strict like `#lib/sync/decode`: the engine answers every field, so an absent
@@ -267,7 +267,7 @@ export function decodeDataset(raw: unknown): WireDataset {
 }
 
 // ---------------------------------------------------------------------------
-// Proposals and changesets (WP6–7)
+// Proposals and changesets
 // ---------------------------------------------------------------------------
 
 export function decodeProposalState(raw: unknown, ctx = "ai proposal state"): ProposalState {
@@ -338,7 +338,7 @@ export function decodeProposal(raw: unknown, ctx = "ai proposal"): WireProposal 
 }
 
 /**
- * A host file proposal's `kind` and `report` (plan 57 phase 8). Both absent on
+ * A host file proposal's `kind` and `report`. Both absent on
  * an ordinary change (Ledgeline's), and then absent from the result too, so
  * its proposals decode exactly as before. An unknown kind (a later host's) is
  * dropped rather than thrown: the card then reads as a plain change.
@@ -393,7 +393,7 @@ export function decodeAttachment(raw: unknown): WireAttachment {
 }
 
 // ---------------------------------------------------------------------------
-// Saved reports (§6.3)
+// Saved reports
 // ---------------------------------------------------------------------------
 
 export function decodeRecipe(raw: unknown, ctx = "ai recipe"): WireRecipe {

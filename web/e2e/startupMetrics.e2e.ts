@@ -1,4 +1,4 @@
-// E2E for Insights' startup metrics (plans/37) against the REAL stack: the
+// E2E for Insights' startup metrics against the REAL stack: the
 // ledgeline engine serving fixtures/saas/startup.journal on :5094
 // (playwright.config.ts webServer) with the built SPA in front. Same pinned
 // clock + localStorage seeding as e2e/insights.e2e.ts.
@@ -13,10 +13,10 @@
 //   - customers 8 (1 new, 3 churned, growth 0%)
 //   - NRR 120.83%, GRR 90.28%; gross margin 81.86% (prev 80%)
 //   - burn multiple 1.63× ("Good") on burn adjusted for prepayments, $44,070
-//     (A3; raw cash net burn is $43,720)
+//     (raw cash net burn is $43,720)
 //   - runway 117.01 months, cash-out 2036-03-31, on burn adjusted for
 //     prepayments ($3,693.33/mo, 3-month average); cash burn $6,543.33/mo
-//     (Amendment A1.1: asOf 2026-07-08)
+//     (asOf 2026-07-08)
 //   - bridge: start $3,600, new $1,500 (1), expansion $1,100, contraction
 //     $150, churn $800 (3: Fjord Studio, Lumen Labs, Pinecrest Dental),
 //     reactivation $600 (2), end $5,850
@@ -179,7 +179,7 @@ test("startup metrics: the export downloads a workbook with five sheets", async 
     expect(periods?.getCell(arrRow, 2).value).toBe(70200);
 });
 
-// A2: a custom span running past the last month with revenue booked. The
+// A custom span running past the last month with revenue booked. The
 // metrics stop at 2026-06 (the fixture's last recognition month) rather than
 // reading July as every customer churning, and the heading says so.
 test("startup metrics: a span past the books' last closed month says Closed through", async ({page}) => {

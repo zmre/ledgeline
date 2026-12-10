@@ -1,5 +1,5 @@
 //! Finding the `*.journal` files a projection could be loaded from or saved to
-//! (plan 22, Phase 3) — and deciding, once, which files the Projections tab is
+//! — and deciding, once, which files the Projections tab is
 //! ever allowed to touch.
 //!
 //! The walk itself is [`crate::dirscan`], which [`crate::rules::discovery`]
@@ -44,8 +44,8 @@
 //!
 //! # This module does not know about `include`
 //!
-//! Decision 5 of the plan — *saving is always Save As, and never to anything
-//! reachable from the main journal* — is **not** enforced here, because a scan
+//! The rule that *saving is always Save As, and never to anything
+//! reachable from the main journal* is **not** enforced here, because a scan
 //! of a directory tree has no idea which of the files in it the journal
 //! includes. It is enforced at the HTTP layer, which holds the parsed journal
 //! and therefore its `source_files`. That split is deliberate and is stated in
@@ -116,13 +116,12 @@ const JOURNAL_SUFFIX: &str = ".journal";
 /// The filename prefix that marks a file as one of ours.
 ///
 /// Only a prefix match, and deliberately only display-affecting: a file without
-/// it still loads and still saves. The plan's own words — *"a file without it
-/// still loads … and takes its name from its filename"* — are about the
+/// it still loads and still saves. The same holds for the
 /// `; projection:` marker, and this is the same policy one level out.
 const PROJECTION_PREFIX: &str = "projection-";
 
 /// The header key that marks the scenario file the Projections tab opens by
-/// default (plan 33 D4): `; default-scenario: true`. Not a bare `default`, so
+/// default: `; default-scenario: true`. Not a bare `default`, so
 /// it cannot be read as the header's "default cash account" (`; cash:`).
 pub(super) const DEFAULT_SCENARIO_KEY: &str = "default-scenario";
 
@@ -221,7 +220,7 @@ pub struct DiscoveredProjection {
     pub created: Option<String>,
     /// `; updated: <date>` from the header, verbatim and unvalidated.
     pub updated: Option<String>,
-    /// `; default-scenario: true` in the header (plan 33 D4). Always `false`
+    /// `; default-scenario: true` in the header. Always `false`
     /// for a file whose header is not read: every file that is not a
     /// `projection-*.journal`, and every file of a
     /// [`Discovery::without_headers`] scan.
@@ -385,8 +384,8 @@ fn scan_tree(vault: Arc<dyn Vault>, main: &VaultPath, headers: Headers) -> Disco
         describe(&vault, id, name, entry, headers)
     });
     let mut files = scanned.files;
-    // `projection-*` first, then by id. The grouping the plan asks the listing
-    // for, done once here so every consumer agrees about it — and so two scans
+    // `projection-*` first, then by id. The grouping the listing
+    // wants, done once here so every consumer agrees about it — and so two scans
     // of an unchanged tree produce identical output.
     files.sort_by(|a, b| b.is_projection.cmp(&a.is_projection).then(a.id.cmp(&b.id)));
     Discovery {
@@ -433,8 +432,8 @@ impl Discovery {
     }
 
     /// This scan without the files whose keys ([`ProjectionPath::key`]) are in
-    /// `excluded`: plan 45's recognition file, which is never offered as a
-    /// scenario source (D-guards). An excluded file can't be resolved either.
+    /// `excluded`: the recognition file, which is never offered as a
+    /// scenario source. An excluded file can't be resolved either.
     #[must_use]
     pub fn excluding(self, excluded: &[PathBuf]) -> Self {
         if excluded.is_empty() {
@@ -510,10 +509,10 @@ impl Discovery {
     /// a scan would skip, which names it would list) and wraps the result in
     /// the newtype that makes a write path unable to be handed anything else.
     ///
-    /// `plans/22-projections.md` amendment 31 recorded these guards as
+    /// These guards were once kept as
     /// deliberate copies "so a change to either belongs in both". There is one
     /// copy now, which is the same decision arrived at by a cheaper route: the
-    /// symlinked-parent test that amendment is about was missing from one of
+    /// symlinked-parent test that decision was about was missing from one of
     /// the two for exactly as long as there were two.
     ///
     /// # Errors
@@ -533,7 +532,7 @@ impl Discovery {
 }
 
 /// The warning for a listing in which more than one file carries
-/// `; default-scenario: true` (plan 33 D6), or `None` when at most one does.
+/// `; default-scenario: true`, or `None` when at most one does.
 ///
 /// The FIRST marked file in listing order is the one the Projections tab
 /// opens, and the sentence says so. It is surfaced rather than repaired: the
@@ -614,10 +613,9 @@ pub(super) struct Header {
     pub(super) created: Option<String>,
     /// `; updated: <date>`.
     pub(super) updated: Option<String>,
-    /// `; cash: <account>` — the scenario's default counter-account (plan 28
-    /// Decision 7).
+    /// `; cash: <account>` — the scenario's default counter-account.
     pub(super) cash: Option<String>,
-    /// `; default-scenario: true` (plan 33 D4). The first such line decides,
+    /// `; default-scenario: true`. The first such line decides,
     /// as for every other key.
     pub(super) default: bool,
 }
@@ -754,7 +752,7 @@ pub fn label_for(id: &str) -> String {
 /// The filename a scenario called `name` is saved as: `projection-<slug>.journal`.
 ///
 /// The slug is `name` lowercased with runs of non-alphanumerics collapsed to
-/// `-` and the ends trimmed, exactly as the plan specifies. A name that slugs
+/// `-` and the ends trimmed. A name that slugs
 /// to nothing — punctuation, or a script with no ASCII alphanumerics — answers
 /// `None` rather than `projection-.journal`, which is a dotfile-adjacent name
 /// the scan would list and nobody chose.

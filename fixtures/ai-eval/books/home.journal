@@ -1,5 +1,5 @@
-; Invented books for `just ai-eval` (plan 49 §10): a home carried at cost
-; with revaluation entries, the shape plan 49 §7.5 converts to a commodity
+; Invented books for `just ai-eval`: a home carried at cost
+; with revaluation entries, the shape the assistant converts to a commodity
 ; with prices. No real data. Golden numbers in ../tasks/propose-home-*.toml
 ; and propose-fix-opening-balance.toml were derived by running hledger on
 ; this file; change it and re-derive them.

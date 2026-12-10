@@ -1,4 +1,4 @@
-// File → New wizard (plan 39 Phase 6): decoders for the `/api/new-ledger*`
+// File → New wizard: decoders for the `/api/new-ledger*`
 // bodies. Kept beside the wizard rather than in `nativeDecode.ts` because no
 // other screen reads them; same conventions (throw `ApiShapeError`, freeze).
 

@@ -1,4 +1,4 @@
-<!-- Holdings pie (WP-10), divisible by holding or by category.
+<!-- Holdings pie, divisible by holding or by category.
      "By holding" (the default) is one slice per symbol by toNumber(marketValue),
      unpriced holdings excluded (the inline warning covers them), tail folded
      into one "(other)" bucket — rendered from the report alone.
@@ -19,7 +19,7 @@
      - a slice past the palette's last slot never gets a generated hue: it
        folds into "(other)" (dataviz non-negotiable), which is why the
        named-slice cap is the palette's slot count.
-     - a wedge is a filter (plan 47 D7): clicking one charts only its holdings
+     - a wedge is a filter: clicking one charts only its holdings
        — the symbol, every symbol folded into "(other)", or, in a category
        view, every holding with ANY share in that category. While a filter is
        set, the wedges holding none of it are dimmed; every wedge stays, so the

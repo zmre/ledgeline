@@ -436,7 +436,7 @@ fn only_other_commodities(row: &Row, commodity: &str) -> bool {
 /// with amounts that already include their children, so stacking, pie slices
 /// and "Top" would count them twice. Each parent keeps only its own share
 /// (its amount minus its nearest listed children's), labelled
-/// `parent (other)` as Ledgeline's outlines do (plan 50), and is dropped when
+/// `parent (other)` as Ledgeline's outlines do, and is dropped when
 /// that share is zero throughout. Flat tables pass through unchanged.
 const OWN_SHARE: &str = " (other)";
 

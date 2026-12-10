@@ -40,7 +40,7 @@ describe("UNIT holdings trendView", () => {
         const trend = series([point("2026-08", "2026-08-31"), point("2026-09", "2026-09-28")]);
         // Label and slot as the engine serves them on each line.
         const CATALOG: Record<string, [string, number]> = {SPY: ["S&P 500 (SPY)", 0], QQQ: ["Nasdaq-100 (QQQ)", 2], GLD: ["Gold (GLD)", 7]};
-        // `returns` is what is drawn (plan 47 A1d); `value` is a decoy, ten
+        // `returns` is what is drawn; `value` is a decoy, ten
         // thousand times larger, so drawing the wrong field cannot pass.
         const line = (symbol: string, dates: string[], returns: (number | null)[]): BenchmarkLine => ({
             symbol,
@@ -77,7 +77,7 @@ describe("UNIT holdings trendView", () => {
         });
     });
 
-    describe("formatReturn (plan 47 A1b)", () => {
+    describe("formatReturn", () => {
         it("writes a fraction as a signed percent to one decimal", () => {
             expect(formatReturn(0.123)).toBe("+12.3%");
             expect(formatReturn(-0.04)).toBe("−4.0%");
@@ -85,7 +85,7 @@ describe("UNIT holdings trendView", () => {
         });
     });
 
-    describe("liveNote (plan 47 D10)", () => {
+    describe("liveNote", () => {
         it("says nothing while every price is a saved one", () => {
             expect(liveNote(null)).toBe("");
         });

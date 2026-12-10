@@ -1,17 +1,17 @@
 <script lang="ts">
-    // One drawn row of an expanded transaction (plan 52 D1, D4–D6): a posting
+    // One drawn row of an expanded transaction: a posting
     // line's first row (its own status and date, its note under Description,
     // its account under Accounts, its first amount), or a further amount of
-    // the same posting (D5: a leg with two commodities takes two rows).
+    // the same posting (a leg with two commodities takes two rows).
     //
     // It is a `<tr>` of its own, a sibling of the transaction's header row in
     // the same `<tbody>`, as an expanded transfer's halves are: one row per
     // `h-7` line keeps every row exactly the height lineGeometry.ts laid the
     // window out with. It carries `data-slot` (a click puts the cursor on its
     // transaction) but not `data-txn` or `aria-current`: there is no cursor
-    // on a posting line (D14), and the header row speaks for the transaction.
+    // on a posting line, and the header row speaks for the transaction.
     //
-    // Nothing here is editable inline (D15): a posting line's account is one
+    // Nothing here is editable inline: a posting line's account is one
     // of many, and the editor (`e`, Enter) is where a multi-leg entry changes.
     import {openAutoRule} from "#lib/autoRules/openRule.js";
     import {accountMatches} from "#lib/domain/accounts.js";
@@ -31,16 +31,16 @@
         last = false,
     }: {
         row: LegRow;
-        /** The account as drawn: shortened at the transaction's one depth (D4). The full name is the tooltip. */
+        /** The account as drawn: shortened at the transaction's one depth. The full name is the tooltip. */
         label: string;
         columns: ColumnConfig;
-        /** Two amount columns, Debit then Credit (D6), instead of one signed Amount. */
+        /** Two amount columns, Debit then Credit, instead of one signed Amount. */
         debitCredit?: boolean;
-        /** The pinned running balance's account (plan 36): a line in its subtree is marked ▸; Change and Balance stay on the header. */
+        /** The pinned running balance's account: a line in its subtree is marked ▸; Change and Balance stay on the header. */
         pinned?: string | null;
         /** The transaction's display slot, so a click cursors it. */
         at?: number;
-        /** The band's background (D12): alternate, cursor or pulse. */
+        /** The band's background: alternate, cursor or pulse. */
         lineClass?: string;
         /** The band's left rule and review stripe (`rowShadow`), on the first cell as the header has it. */
         shadow?: string;

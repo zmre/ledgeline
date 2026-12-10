@@ -1,4 +1,4 @@
-//! Reporter's API (plan 57 §4.2). Every body is `no-store` JSON; errors are
+//! Reporter's API. Every body is `no-store` JSON; errors are
 //! `{"error": "…", "code": "…"}` with a status.
 //!
 //! | Route | Auth | Answers |
@@ -128,19 +128,19 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
         .route("/api/open", post(open))
         .route("/api/export/pdf", post(export_pdf))
-        // MERGE SEAM (B): Excel saved through the same dialog and folder as PDF (plan 58 D6).
+        // MERGE SEAM (export): Excel saved through the same dialog and folder as PDF.
         .route(
             "/api/export/xlsx",
             post(export_xlsx).layer(DefaultBodyLimit::max(MAX_XLSX_BYTES)),
         )
         .route("/api/companion/ledgeline", post(open_in_ledgeline))
-        // MERGE SEAM (editor): the block editor and report creation (phase 5).
+        // MERGE SEAM (editor): the block editor and report creation.
         .merge(super::editor::routes())
-        // MERGE SEAM (E): the dashboard layout editor (plan 58 E).
+        // MERGE SEAM (layout): the dashboard layout editor.
         .merge(super::layout::routes())
         // MERGE SEAM (track): Track's routes and the accounts editor's.
         .merge(super::track::routes())
-        // MERGE SEAM (samples): Open sample… (plan 57 §12, phase 9).
+        // MERGE SEAM (samples): Open sample…
         .merge(super::samples::routes())
 }
 
@@ -590,7 +590,7 @@ fn xlsx_name(name: Option<&str>) -> String {
     }
 }
 
-/// Plan 58 D6: Excel goes through the desktop's save dialog, starting where
+/// Excel goes through the desktop's save dialog, starting where
 /// PDF does (the last export folder, else the books folder), not the
 /// browser's Downloads. Without the desktop (`--server`) this is `503` and
 /// the SPA downloads the workbook instead.

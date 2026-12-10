@@ -1,4 +1,4 @@
-// The scenario file bar's STAR (plan 33 D20, D21): when it shows, when it is
+// The scenario file bar's STAR: when it shows, when it is
 // pressed, and why it is disabled. The tooltips are `opening.ts`'s
 // `defaultBlocker`, as the page computes them, so the sentence asserted is the
 // one a user sees.

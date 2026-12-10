@@ -395,7 +395,7 @@ test("switching files with unsaved changes asks before discarding them", async (
 });
 
 // ---------------------------------------------------------------------------
-// Creating a rules file from a dropped CSV (WP-16 Phase 2)
+// Creating a rules file from a dropped CSV
 // ---------------------------------------------------------------------------
 
 /**
@@ -555,7 +555,7 @@ test("refuses to create a rules file over one that already exists", async ({page
 });
 
 // ---------------------------------------------------------------------------
-// Review before writing (plan 32 Phase 4)
+// Review before writing
 // ---------------------------------------------------------------------------
 //
 // Against the import-review engine on :5097 — a scratch copy staged fresh on
@@ -616,7 +616,7 @@ test.describe("review before writing", () => {
         // 3. Recategorise, enable "Remember as a rule" with R, check the live count.
         const account = card.getByLabel("Account for posting 2");
         await account.fill("expenses:home:supplies");
-        // Escape closes the completion list if it is open, then leaves the field (D16).
+        // Escape closes the completion list if it is open, then leaves the field.
         for (let tries = 0; tries < 3 && !(await card.evaluate((element) => element === document.activeElement)); tries += 1) {
             await page.keyboard.press("Escape");
         }

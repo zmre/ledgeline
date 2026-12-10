@@ -1,4 +1,4 @@
-// Keyboard-shortcut hints follow the pointer, not the platform (plan 42).
+// Keyboard-shortcut hints follow the pointer, not the platform.
 //
 // A "(v)" at the end of a tooltip, or a `<kbd>` beside a button, is noise on
 // a device you drive with a finger: there is no `v` to press. The test is the

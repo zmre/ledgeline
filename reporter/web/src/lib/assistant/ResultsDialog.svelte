@@ -1,4 +1,4 @@
-<!-- The assistant's results (plan 57 phase 8): Reporter has no full-page
+<!-- The assistant's results: Reporter has no full-page
      assistant view, so the panel's "results" link opens them here, over the
      report. Esc or Done closes it; the chat stays as it was. -->
 <script lang="ts">

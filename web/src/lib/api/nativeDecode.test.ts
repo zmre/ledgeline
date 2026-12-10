@@ -157,7 +157,7 @@ describe("UNIT nativeDecode — SectionedReport over the balancesheet golden", (
     });
 });
 
-// The grouped balance sheet (plans/12). Sourced from a hand-written literal
+// The grouped balance sheet. Sourced from a hand-written literal
 // rather than `fixtures/native/v1/`, because the endpoint it mirrors is being
 // built in parallel — `balanceSheetFixture.ts` says what has to happen to this
 // suite the moment `just snapshot-native` can produce the real bytes.
@@ -385,7 +385,7 @@ describe("UNIT nativeDecode — BalanceSheetReport (grouped)", () => {
     });
 });
 
-// The grouped income statement (plans/13). Sourced from hand-written literals
+// The grouped income statement. Sourced from hand-written literals
 // rather than `fixtures/native/v1/`, because the endpoint it mirrors is being
 // built in parallel — `incomeStatementFixture.ts` says what has to happen to
 // this suite the moment `just snapshot-native` can produce the real bytes.
@@ -624,7 +624,7 @@ describe("UNIT nativeDecode — IncomeStatementReport (grouped)", () => {
     });
 });
 
-// Interval mode (plans/24), over the engine's own bytes for
+// Interval mode, over the engine's own bytes for
 // `?from=2026-01-01&to=2026-07-08&interval=monthly&compare=none`.
 describe("UNIT nativeDecode — IncomeStatementReport (interval mode)", () => {
     const raw = golden("incomestatement-grouped-monthly") as Record<string, unknown>;
@@ -863,7 +863,7 @@ describe("UNIT nativeDecode — BudgetReport over the budget golden", () => {
         expect(() => decodeBudgetReport({buckets: [], rows: []})).toThrow(ApiShapeError);
     });
 
-    // The engine's span summary (plan 26 B6): magnitudes, a verdict, and the
+    // The engine's span summary: magnitudes, a verdict, and the
     // sentence to say it with — the shapes the bars render without any math.
     describe("the span summary", () => {
         const bar = (overrides: Record<string, unknown> = {}) => ({
@@ -1037,7 +1037,7 @@ describe("UNIT nativeDecode — HoldingsReport over the holdings golden", () => 
 // `fixtures/sample.journal` cannot produce — an all-null row, an unknown warning
 // kind, an absent key, a mantissa past the safe-integer range. Same division of
 // labour every other decoder here uses, and each case says which.
-describe("UNIT nativeDecode — OtherHoldingsReport (plans/14)", () => {
+describe("UNIT nativeDecode — OtherHoldingsReport", () => {
     const HOUSE = {
         account: "assets:property:house",
         name: "Family home",
@@ -1320,7 +1320,7 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         expect(() => decodeInsightsReport({...(raw as object), topPayees: [nameless]})).toThrow(ApiShapeError);
     });
 
-    // Plan 45 Q7, additive: a line standing for a month of recognition entries.
+    // Additive: a line standing for a month of recognition entries.
     it("decodes a top transaction's recognition month, null when absent, and refuses a bad one", () => {
         const base = raw as {topTxns: Record<string, unknown>[]};
         expect(decodeInsightsReport(raw).topTxns[0].recognition).toBeNull();
@@ -1345,7 +1345,7 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         expect(() => decodeInsightsReport({period: {}})).toThrow(ApiShapeError);
     });
 
-    // plans/37: Investment Performance hides on `!hasHoldings`, so an absent key
+    // Investment Performance hides on `!hasHoldings`, so an absent key
     // must not quietly read as "no holdings" and hide a real box.
     it("decodes hasHoldings and refuses its absence", () => {
         expect(decodeInsightsReport(raw).hasHoldings).toBe(true);
@@ -1354,7 +1354,7 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
     });
 });
 
-describe("UNIT nativeDecode — SaasReport over the saas golden (plans/37)", () => {
+describe("UNIT nativeDecode — SaasReport over the saas golden", () => {
     // sample.journal declares no `kpi:`: the household shape — nothing
     // available, tier-A months, both halves present for the Runway box.
     const raw = golden("saas") as Record<string, unknown> & {months: Record<string, unknown>[]; current: Record<string, unknown>};
@@ -1378,7 +1378,7 @@ describe("UNIT nativeDecode — SaasReport over the saas golden (plans/37)", () 
         expect(report.months.every((month) => !month.open)).toBe(true);
         expect(report.current.burnMultipleBasis).toBeNull();
         expect(report.current.netBurnAdjusted).toBeNull();
-        // Amendment A1: a household has no deferred revenue or receivable, so
+        // A household has no deferred revenue or receivable, so
         // runway is on cash burn and there is no adjusted burn.
         expect(report.current.runwayBasis).toBe("cash");
         expect(report.current.netBurnAdjustedAvg3).toBeNull();
@@ -1406,7 +1406,7 @@ describe("UNIT nativeDecode — SaasReport over the saas golden (plans/37)", () 
     });
 
     // Literal: the golden is a household. These are the startup tiers'
-    // optional blocks, in the wire shape plans/37 "Implementation notes" fix.
+    // optional blocks, in their wire shape.
     it("decodes the startup tiers: bridge, segments, bridge customers, top customers, matrix, unvalued", () => {
         const bridge = {
             new: dec(150000, 2),
@@ -1480,7 +1480,7 @@ describe("UNIT nativeDecode — SaasReport over the saas golden (plans/37)", () 
         expect(report.unvalued.get("EUR")).toEqual({m: 12000n, p: 2});
     });
 
-    // Amendment A1, in the shape plans/37 "Implementation notes (A1)" fix.
+    // Adjusted burn, the runway basis and billings customers, in their wire shape.
     it("decodes adjusted burn, the runway basis and customers from billings", () => {
         const report = decodeSaasReport({
             ...raw,
@@ -1534,7 +1534,7 @@ describe("UNIT nativeDecode — SaasReport over the saas golden (plans/37)", () 
         );
     });
 
-    // A2 + A3, in the shape plans/37's implementation notes fix.
+    // The data horizon, open months and burn-multiple basis, in their wire shape.
     it("decodes the data horizon, open months and the burn multiple's basis", () => {
         const report = decodeSaasReport({
             ...raw,
@@ -1581,7 +1581,7 @@ describe("UNIT nativeDecode — SubscriptionsReport over the subscriptions golde
     it("finds Prime as the only annual subscription, and that is deliberate", () => {
         const report = decodeSubscriptionsReport(raw);
 
-        // This briefly listed `annual vehicle depreciation`. plans/14 gave
+        // This briefly listed `annual vehicle depreciation`. We gave
         // sample.journal two vehicle write-downs a year apart, and while they
         // shared one description they were a twice-seen, same-account expense —
         // exactly the shape the cadence detector matches. The detector was not
@@ -2041,7 +2041,7 @@ describe("UNIT nativeDecode — RulesPreview", () => {
 });
 
 describe("UNIT nativeDecode — journal identity (which ledger is on screen)", () => {
-    /** The plan-26 metadata every `/api/journal` body carries, minimal. */
+    /** The metadata every `/api/journal` body carries, minimal. */
     const META = {reportStyles: {}, dominantCommodity: "$", txnCount: 0, firstDate: null, lastDate: null, accounts: {}, generation: "g-1"};
     const DECODED_META = {
         reportStyles: new Map(),
@@ -2055,7 +2055,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         closedAccounts: new Map(),
     };
 
-    it("reads closedAccounts as account → date, dropping a non-date, and absent as none (plan 57 R5)", () => {
+    it("reads closedAccounts as account → date, dropping a non-date, and absent as none", () => {
         const info = decodeJournalInfo({...META, closedAccounts: {"assets:old-bank": "2025-06-30", "assets:odd": "soon"}});
         expect([...info.closedAccounts]).toEqual([["assets:old-bank", "2025-06-30"]]);
         expect(decodeJournalInfo(META).closedAccounts.size).toBe(0);
@@ -2091,7 +2091,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         expect(decodeJournalInfo({...META, title: "Acme Books"})).toMatchObject({title: "Acme Books", file: null});
     });
 
-    it("decodes the engine's display metadata and account classes (plan 26 B1)", () => {
+    it("decodes the engine's display metadata and account classes", () => {
         const info = decodeJournalInfo({
             ...META,
             reportStyles: {
@@ -2155,7 +2155,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
     });
 });
 
-describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs, WP-17 Phase C)", () => {
+describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)", () => {
     // No `fixtures/native/v1/*.json` golden for this route (it is not replayed
     // against `fixtures/sample.journal` — see that helper's own doc comment on
     // why the import-rules goldens live elsewhere too), so this is hand-written
@@ -2178,19 +2178,19 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs, W
     };
 
     it("decodes the parsed groups and which accounts are unmapped", () => {
-        // An engine that predates review (plan 32 D30) sends no `txns`: read as
-        // none; one that predates QIF (plan 39) sends no source: QuickBooks.
+        // An engine that predates review sends no `txns`: read as
+        // none; one that predates QIF sends no source: QuickBooks.
         expect(decodeQbPreview(PREVIEW)).toEqual({...PREVIEW, source: "quickbooks-journal", sourceLabel: "QuickBooks", suggestedAccounts: {}, txns: []});
     });
 
-    it("decodes the suggested journal accounts, and refuses a non-string suggestion (plan 39)", () => {
+    it("decodes the suggested journal accounts, and refuses a non-string suggestion", () => {
         const suggested = {"1000 Checking": "assets:bank:1000 Checking"};
         expect(decodeQbPreview({...PREVIEW, suggestedAccounts: suggested}).suggestedAccounts).toEqual(suggested);
         expect(() => decodeQbPreview({...PREVIEW, suggestedAccounts: {"1000 Checking": 7}})).toThrow(ApiShapeError);
         expect(() => decodeQbPreview({...PREVIEW, suggestedAccounts: ["x"]})).toThrow(ApiShapeError);
     });
 
-    it("decodes the whole-book source a QIF preview names (plan 39)", () => {
+    it("decodes the whole-book source a QIF preview names", () => {
         const qif = decodeQbPreview({...PREVIEW, source: "qif", sourceLabel: "QIF"});
         expect(qif.source).toBe("qif");
         expect(qif.sourceLabel).toBe("QIF");
@@ -2280,8 +2280,8 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
 // a warning present deliberately — both are nullable/empty in the common case,
 // and a sweep over a body where they were absent would prove nothing about them.
 //
-// The income statement and cash flow statement ARE the Reports tab's wire types
-// (plan 28), so they are the real goldens of those types rather than literals:
+// The income statement and cash flow statement ARE the Reports tab's wire types,
+// so they are the real goldens of those types rather than literals:
 // the sweep then reaches every key of them through this decoder too. The
 // balance sheet's columns are the one new shape, and are written out.
 const month = (key: string, from: string, to: string, label: string) => ({key, label, from, to});
@@ -2354,7 +2354,7 @@ const PROJECTION_RUN = {
     },
     cash: {opening: {$: dec(500000, 2)}, values: [{$: dec(80000, 2)}, {$: dec(-340000, 2)}], history: [{$: dec(450000, 2)}]},
     runway: {bucket: 1, label: "Sep 2026", date: "2026-09-30", periods: 2},
-    // The per-row asset attribution (plan 23, Phase 3), which the Balance
+    // The per-row asset attribution, which the Balance
     // column and the net-worth breakdown read. Two rows, and the second is
     // OVERRIDDEN — `journalOpening` and `opening` are equal on every row
     // without one, so a body where they all agreed would prove nothing about
@@ -2443,11 +2443,11 @@ const PROJECTION_RUN = {
     },
 };
 
-// Plan 34's `compare` block: two actual months, then the same two as
+// The `compare` block: two actual months, then the same two as
 // projected, built from the statements above by picking columns. Every array
 // that runs per column is re-picked, and a picked column in the second block
 // gets its key prefixed `projected:` as the engine prefixes it.
-// Plan 50: `amount` is the balance sheet outline row's per-column figure.
+// `amount` is the balance sheet outline row's per-column figure.
 const COLUMN_ARRAYS = new Set(["buckets", "columns", "periods", "values", "own", "inclusive", "amount", "total", "totals", "netWorth", "check", "balanced"]);
 function pickColumns(raw: unknown, width: number, pick: number[]): unknown {
     const prefixed = (column: unknown, at: number): unknown => {
@@ -2492,7 +2492,7 @@ const COMPARE = {
 Object.assign(PROJECTION_RUN, {compare: COMPARE});
 
 /**
- * `GET /api/projections` — the scenario picker's list (plan 22, Phase 3).
+ * `GET /api/projections` — the scenario picker's list.
  *
  * Inline rather than a golden for the reason `PROJECTION_RUN` is: the listing
  * describes a DIRECTORY TREE, and `fixtures/native/v1` is replayed against
@@ -2501,7 +2501,7 @@ Object.assign(PROJECTION_RUN, {compare: COMPARE});
  * whatever files happened to be beside that fixture.
  *
  * Both groups are present, and both an included file and a writable one, because
- * `writable` is the field that carries decision 5 and a body where every file
+ * `writable` is the field that carries the no-save rule and a body where every file
  * agreed would prove nothing about it.
  */
 const PROJECTION_INDEX = {
@@ -2537,7 +2537,7 @@ const PROJECTION_INDEX = {
 };
 
 /**
- * `PUT /api/projections/default` (plan 33 D16). Inline for the reason
+ * `PUT /api/projections/default`. Inline for the reason
  * `PROJECTION_INDEX` is: it describes writes to a directory tree, which no URI
  * manifest can replay.
  */
@@ -2595,7 +2595,7 @@ const SCENARIO_FILE = {
         cash: null,
         autoRules: [],
         accountTypes: {},
-        // Plan 31 C8: what no golden can carry — a disabled item, a piece of
+        // What no golden can carry — a disabled item, a piece of
         // file text — so the rename sweep reaches every one of their keys.
         layout: [
             {kind: "fixed", key: "fixed:0", origin: 0, disabled: false, attached: "", raw: "account expenses:rent  ; type: X\n"},
@@ -2615,7 +2615,7 @@ const SCENARIO_FILE = {
     },
 };
 
-describe("UNIT nativeDecode — a scenario's auto rules (plan 30 Phase 4)", () => {
+describe("UNIT nativeDecode — a scenario's auto rules", () => {
     const base = golden("projections-seed") as Record<string, unknown>;
     const form = {
         matchAccount: "revenue:sales",
@@ -2759,7 +2759,7 @@ describe("UNIT nativeDecode — the scenario file listing", () => {
         expect(projection.name).toBe("Series A with a hiring ramp");
         expect(projection.writable).toBe(true);
         // A file the main journal includes is LISTED (so it can be loaded) and
-        // flagged un-writable — decision 5.
+        // flagged un-writable.
         expect(budget.isProjection).toBe(false);
         expect(budget.name).toBeNull();
         expect(budget.writable).toBe(false);
@@ -2776,7 +2776,7 @@ describe("UNIT nativeDecode — the scenario file listing", () => {
         expect(() => decodeProjectionIndex({...PROJECTION_INDEX, files: undefined})).toThrow(ApiShapeError);
     });
 
-    it("decodes the default marker per file (plan 33)", () => {
+    it("decodes the default marker per file", () => {
         const index = decodeProjectionIndex(PROJECTION_INDEX);
         expect(index.defaultSupported).toBe(true);
         expect(index.files.map((file) => file.isDefault)).toEqual([true, false]);
@@ -2797,7 +2797,7 @@ describe("UNIT nativeDecode — the scenario file listing", () => {
     });
 });
 
-describe("UNIT nativeDecode — setting the default scenario (plan 33)", () => {
+describe("UNIT nativeDecode — setting the default scenario", () => {
     it("decodes every changed file with its before and after revisions", () => {
         expect(decodeDefaultChange(DEFAULT_CHANGE)).toEqual(DEFAULT_CHANGE);
         expect(decodeDefaultChange({changed: []})).toEqual({changed: []});
@@ -2822,7 +2822,7 @@ describe("UNIT nativeDecode — one scenario file", () => {
         expect(file.scenario.lines[0].growth).toEqual({rate: {m: 2n, p: 2}, unit: "year"});
         // A `~ DATE` block comes back as an EVENT, not a one-off line.
         expect(file.scenario.events[0].date).toBe("2027-03-01");
-        // Plan 31 C6/C8: comments, the layout (disabled flag and all), comment
+        // Comments, the layout (disabled flag and all), comment
         // pieces and file text, decoded as sent.
         expect(file.scenario.events[0].comment).toBe("priced round");
         expect(file.scenario.events[0].postings[0].comment).toBe("the round");
@@ -2863,7 +2863,7 @@ describe("UNIT nativeDecode — one scenario file", () => {
     });
 });
 
-describe("UNIT nativeDecode — one entry's text (plan 31 C15)", () => {
+describe("UNIT nativeDecode — one entry's text", () => {
     it("decodes `{text}`, and refuses a body without it", () => {
         expect(decodeRenderedEntry({text: "~ monthly  rent\n    expenses:rent  $1.00\n"})).toEqual({text: "~ monthly  rent\n    expenses:rent  $1.00\n"});
         expect(decodeRenderedEntry({text: ""})).toEqual({text: ""});
@@ -2903,7 +2903,7 @@ describe("UNIT nativeDecode — a projection run", () => {
         expect(sheet.meta?.unpriced).toEqual(["GLD"]);
     });
 
-    it("decodes the compare block (plan 34), and null when not asked, never absent", () => {
+    it("decodes the compare block, and null when not asked, never absent", () => {
         const {compare} = decodeProjection(PROJECTION_RUN);
         expect(compare).not.toBeNull();
         expect(compare?.columns).toBe(2);
@@ -3065,7 +3065,7 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
         // `POST /api/projections/run` cannot join `fixtures/native/v1`: that
         // manifest replays URIs and a run carries its scenario in a request
         // BODY, so `native_wire_golden.rs` asserts the directory and the
-        // manifest agree exactly (plan 22, amendment 16). The route is pinned
+        // manifest agree exactly. The route is pinned
         // against the engine by `tests/projection_endpoints.rs`; this literal is
         // what makes its KEYS load-bearing on the TypeScript side, which is the
         // half that test cannot reach. It mirrors `WireProjection` field for
@@ -3080,7 +3080,7 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
         ["projections-index", decodeProjectionIndex, PROJECTION_INDEX],
         ["projections-file", decodeScenarioFile, SCENARIO_FILE],
         ["projections-default", decodeDefaultChange, DEFAULT_CHANGE],
-        // The ASSET-ROW wire (plan 23, Phase 2), and a real golden rather than a
+        // The ASSET-ROW wire, and a real golden rather than a
         // literal: `GET /api/projections/{id}` reads ONE file by id, which IS
         // replayable from a URI manifest — only the directory LISTING is not.
         // It carries what `projections-seed` structurally cannot, because
@@ -3116,7 +3116,7 @@ describe("UNIT nativeDecode — renaming any wire key is detected, not absorbed"
         "subscriptions $.monthly[].manual", // no `subscription:true` tag in sample.journal
         "subscriptions $.annual[].manual", // ditto, on the one annual row (Prime)
         "holdings $.topLosers", // nothing is down as of 2026-07-08 → [] either way
-        // Plan 33 D19: an ABSENT `isDefault` must decode as false, because an
+        // An ABSENT `isDefault` must decode as false, because an
         // engine from before the marker sends none — so on a golden whose file
         // is not the default, dropping the key is indistinguishable from
         // keeping it. Not a gap in the DECODER's coverage: the inline
@@ -3347,10 +3347,10 @@ describe("UNIT nativeDecode — the budget editor's reference strip", () => {
     });
 });
 
-// Plan 50 WP5: the Budget column. `netIncomeBudget` is the switch, the way
+// The Budget column. `netIncomeBudget` is the switch, the way
 // `prior` and `buckets` are: present (a figure or null) exactly with
 // `budget=1`, and then every figure's `budget` key must be there too.
-describe("UNIT nativeDecode — IncomeStatementReport Budget column (plan 50)", () => {
+describe("UNIT nativeDecode — IncomeStatementReport Budget column", () => {
     type Raw = {sections: {groups: {rows: Record<string, unknown>[]}[]; budgetUnplaced?: unknown}[]} & Record<string, unknown>;
     const raw = (): Raw => structuredClone(BUDGETED_INCOME_STATEMENT) as Raw;
 
@@ -3364,7 +3364,7 @@ describe("UNIT nativeDecode — IncomeStatementReport Budget column (plan 50)", 
         expect(opex.groups.every((g) => g.budget === null && g.rows.every((r) => r.budget === null))).toBe(true);
     });
 
-    it("decodes the goals, the `total` row and the D14 footnote list", () => {
+    it("decodes the goals, the `total` row and the footnote list", () => {
         const report = decodeIncomeStatementReport(BUDGETED_INCOME_STATEMENT);
         expect(report.budgeted).toBe(true);
         expect(report.netIncomeBudget?.get("$")).toEqual({m: -100000n, p: 2});

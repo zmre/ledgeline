@@ -1,4 +1,4 @@
-<!-- To bill (plan 46 B-unbilled, B-ap): what to invoice (`/to-bill`) and whom
+<!-- To bill: what to invoice (`/to-bill`) and whom
      to pay (`/to-bill?tab=pay`). The view is lib/time/billing/UnbilledView.svelte;
      this route gives it its tab and its links, and opens a draft Bill… makes
      in the invoice editor. `?bill=all` (the New menu's Bill time…) starts

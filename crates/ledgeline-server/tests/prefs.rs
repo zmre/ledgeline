@@ -1,6 +1,5 @@
 //! Tests for the preferences store (`src/prefs.rs`) and hledger resolution
-//! (`src/hledger.rs`, which runs it through `ledgeline_core::hledger`), WP-11
-//! lane A.
+//! (`src/hledger.rs`, which runs it through `ledgeline_core::hledger`).
 //!
 //! # Why the modules are included by `#[path]`
 //!
@@ -344,7 +343,7 @@ fn a_store_keeps_comments_and_unknown_keys() {
 // prefs: the one-shot migration from prefs.json
 // ---------------------------------------------------------------------------
 
-/// The upgrade path. A `prefs.json` from before WP-5 — still carrying the
+/// The upgrade path. A `prefs.json` from an older build — still carrying the
 /// retired `gitAutocommit` — becomes `prefs.toml` holding the same hledger
 /// path, and the old file is kept, renamed, byte for byte.
 #[test]

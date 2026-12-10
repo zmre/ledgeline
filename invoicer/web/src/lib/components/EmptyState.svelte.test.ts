@@ -1,4 +1,4 @@
-// The shared empty state (Phase 4 feedback H21), mounted: a titled card with
+// The shared empty state, mounted: a titled card with
 // one sentence and a primary button, a link or an action.
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";

@@ -1,4 +1,4 @@
-; Ledgeline plan 55 WP5: invented. Selling more than the account holds is a lot error.
+; Invented by Ledgeline. Selling more than the account holds is a lot error.
 commodity XYZ  ; lots:
 
 2025-01-10 buy

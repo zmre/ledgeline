@@ -1,7 +1,7 @@
 ; Activity of github.com/juniper-studio/shopfront, an invented repository, in the
-; shape ledgeline-repo-journal writes (plan 56): counters, not money.
+; shape ledgeline-repo-journal writes: counters, not money.
 ; Every posting is an unbalanced virtual posting, and the accounts carry
-; no type. Invented sample data for Ledgeline Reporter (plan 57 §12),
+; no type. Invented sample data for Ledgeline Reporter,
 ; written by reporter_core::samples as of 2026-12-08; `just reporter-samples`
 ; rewrites the checked-in copy.
 

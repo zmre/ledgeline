@@ -3,7 +3,7 @@
 //!
 //! # hledger 1.52's behaviour, which this reproduces
 //!
-//! Verified by scratch journals (`plans/30-auto-postings-and-period-grammar.md`):
+//! Verified by scratch journals:
 //!
 //! - Rules apply in file order. Each one walks the transaction's postings AS
 //!   THE EARLIER RULES LEFT THEM, so a later rule matches an earlier rule's
@@ -119,7 +119,7 @@ fn apply_counted_with(
 }
 
 /// `journal` with its own `=` rules applied to every transaction — what
-/// `hledger --auto` reads (plan 30 Decision 7). Rules come from the whole
+/// `hledger --auto` reads. Rules come from the whole
 /// journal, `include`d files too, in file order; periodic (`~`) rules are
 /// untouched, so a budget's goals never gain auto postings while its actuals
 /// do (`bal --budget --auto`, verified 2026-10-28).
@@ -274,7 +274,7 @@ pub fn hledger_refuses(rule: &AutoPostingRule, fired: usize) -> bool {
 }
 
 /// Something wrong with one `=` rule of a journal — what the Problems drawer
-/// and Settings › Automatic postings show (plan 30 Decisions 9 and 11).
+/// and Settings › Automatic postings show.
 /// Never a refused journal: hledger refuses the first two, Ledgeline reads on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleProblem {

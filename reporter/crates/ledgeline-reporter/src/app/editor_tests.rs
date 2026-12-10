@@ -416,7 +416,7 @@ async fn refreshing_snapshots_embeds_every_block() {
     assert_eq!(text.matches("<!-- ledgeline-report:begin").count(), 5);
 }
 
-// Plan 58 D1: a write the editor makes reaches the page at once: MBR is
+// A write the editor makes reaches the page at once: MBR is
 // brought up to date and `changed` goes out from the route itself, not only
 // when the watcher (not running here) settles a burst.
 #[tokio::test(flavor = "multi_thread")]
@@ -473,7 +473,7 @@ async fn page_html(h: &Harness, uri: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-// ---- plan 58 B: authoring ----------------------------------------------------
+// ---- authoring ----------------------------------------------------------------
 
 fn write_file(h: &Harness, path: &str, text: &str) {
     let file = h.root.join(path);
@@ -558,7 +558,7 @@ async fn a_root_based_journal_is_flagged_and_made_relative() {
     assert_eq!(info["rootJournals"], json!([]));
 }
 
-// Plan 58 D8: no journal is a state, not a wall of errors.
+// No journal is a state, not a wall of errors.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_without_a_journal_says_so_once() {
     let h = harness();
@@ -759,7 +759,7 @@ async fn entries_run_print_for_hledger_blocks_only() {
     );
 }
 
-// Plan 58 B: what the guided builder's Commodity step writes passes the
+// What the guided builder's Commodity step writes passes the
 // validator (one commodity: `cur:` with the symbol regex-escaped; convert: -X).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_builders_commodity_terms_validate() {
@@ -788,7 +788,7 @@ async fn the_builders_commodity_terms_validate() {
     assert!(built["source"].as_str().unwrap().contains("EUR"), "{built}");
 }
 
-// Plan 57 §5: `snapshots: auto` writes after the data changes, once per
+// `snapshots: auto` writes after the data changes, once per
 // window, only when the results changed, and never for other modes.
 #[cfg(feature = "server")]
 #[tokio::test(flavor = "multi_thread")]

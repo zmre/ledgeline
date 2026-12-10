@@ -50,7 +50,7 @@ pub struct SectionedReport {
     pub grand_total: MixedAmount,
 }
 
-/// Extra result info (contract extension, see `plans/06-reports-engine.md`).
+/// Extra result info (contract extension).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReportMeta {
     /// Commodities skipped during valuation because no direct price to the

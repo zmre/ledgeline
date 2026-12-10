@@ -1,4 +1,4 @@
-// The pinned account's balance line, mounted (plan 36 amendment A1).
+// The pinned account's balance line, mounted.
 //
 // HOW the line is drawn is PeriodLineChart's business (its own test file); what
 // is asked here is what this adapter adds: one line, the heading naming the

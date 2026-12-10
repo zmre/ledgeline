@@ -1,5 +1,4 @@
-<!-- A customer's invoices and links (invoicer PLAN 4b, Phase 4 feedback J1,
-     J9, H18; contact design §3.4): who invoices are billed to, then its
+<!-- A customer's invoices and links: who invoices are billed to, then its
      invoices (each linking it from `customer:`), newest first, in two lists
      that never overlap: Open, then Other (paid, drafts, void, …; the newest
      five, then "Show all"); and the other notes that link it, each saying
@@ -77,7 +76,7 @@
 </script>
 
 {#snippet invoiceTable(docs: InvoiceEntry[], testid: string, rowTestid: string)}
-    <!-- Its own sideways scroll at a phone's width and zoom, never the page's (J12). -->
+    <!-- Its own sideways scroll at a phone's width and zoom, never the page's. -->
     <div class="overflow-x-auto">
         <table class="table table-sm" data-testid={testid}>
             <thead>

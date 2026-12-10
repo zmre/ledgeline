@@ -1,4 +1,4 @@
-// Friendly field names (Phase 4 feedback H1, J10).
+// Friendly field names.
 import {describe, expect, it} from "vitest";
 import {
     COMING_LATER,

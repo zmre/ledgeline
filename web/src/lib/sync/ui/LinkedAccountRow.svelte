@@ -1,4 +1,4 @@
-<!-- One linked account on the Accounts tab (plan 43 §4.2): its name and where
+<!-- One linked account on the Accounts tab: its name and where
      it goes, one line of how the last sync went, and any problem with its fix.
      The name opens the account's drawer. -->
 <script lang="ts">

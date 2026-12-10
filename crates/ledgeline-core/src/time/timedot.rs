@@ -1,12 +1,12 @@
-//! A lossless, line-level timedot parser, matching hledger 2.0 (plan 46
-//! facts 1–4, verified on 1.52 2026-11-26; plan 55 D11 rechecked them on
-//! 2.0, 2026-12-04, where only the unit sizes and the rounding changed).
+//! A lossless, line-level timedot parser, matching hledger 2.0 (verified
+//! on 1.52 2026-11-26 and rechecked on 2.0, 2026-12-04, where only the unit
+//! sizes and the rounding changed).
 //!
 //! Every line of the file is kept, with its byte span and what it is:
 //!
 //! - **Blank** and **comment** lines (`#`, `;`, and `*` org headings before
 //!   the first date).
-//! - **Continuation lines** (plan 46 fact 4): an *indented* `;` line right
+//! - **Continuation lines**: an *indented* `;` line right
 //!   under a date line or an entry — with only other such lines between —
 //!   continues that line's comment, as hledger reads it. Under a date
 //!   line its tags are the day's; under an entry they are the entry's own
@@ -21,8 +21,8 @@
 //!   whitespace characters; with only one space or tab before it, hledger
 //!   reads the amount as part of the account name and the posting as 0, which
 //!   is reported ([`FindingKind::SingleSpaceAmount`]).
-//! - **Running markers**: `; ● running ACCOUNT  since HH:MM:SS` inside a day
-//!   (T7). hledger reads it as a comment.
+//! - **Running markers**: `; ● running ACCOUNT  since HH:MM:SS` inside a day.
+//!   hledger reads it as a comment.
 //!
 //! Quantities ([`Quantity`]):
 //!
@@ -46,7 +46,7 @@ use std::ops::Range;
 /// Nanoseconds in one unit.
 const NANOS_PER_SECOND: i128 = 1_000_000_000;
 
-/// The text a running marker's comment starts with (T7).
+/// The text a running marker's comment starts with.
 pub const MARKER_PREFIX: &str = "● running ";
 /// The word before a running marker's start time.
 pub const MARKER_SINCE: &str = "since ";
@@ -179,7 +179,7 @@ pub struct Entry {
     /// The entry's own tags: its line's and its continuation lines' (the
     /// day's are on its date line).
     pub tags: Vec<(String, String)>,
-    /// The comments' free text, everything that isn't a tag (T-vocab): the
+    /// The comments' free text, everything that isn't a tag: the
     /// line's, then each continuation line's, joined by `, `.
     pub note: String,
     /// The continuation lines' comments, in order.
@@ -213,7 +213,7 @@ pub struct Continuation {
     pub comment: String,
 }
 
-/// A running marker (T7).
+/// A running marker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Marker {
     /// Index of the day's date line.

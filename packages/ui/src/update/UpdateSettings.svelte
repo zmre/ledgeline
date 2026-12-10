@@ -1,8 +1,8 @@
-<!-- Settings' update-check controls (plan 53 WP4, U14), shared by Ledgeline's
+<!-- Settings' update-check controls, shared by Ledgeline's
      General tab and the invoicer's settings screen: the startup toggle (on or
      off; "ask" shows as off), Check now with its result inline, and what the
      check sends. Check now works with the toggle off: pressing it is consent
-     for that one request (U2). The host hides this when the engine cannot
+     for that one request. The host hides this when the engine cannot
      check at all (`checker.available`). -->
 <script lang="ts">
     import type {UpdateChecker} from "./checker.svelte.js";

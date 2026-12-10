@@ -1,5 +1,5 @@
 // What the Settings › Assistant tab says about profiles, and the editor's
-// pure logic (plan 49 §4.1, §4.2, A7). The engine decides; this only predicts,
+// pure logic. The engine decides; this only predicts,
 // so the form can say "on your network" before anything is saved and know when
 // the third-party disclaimer is due.
 
@@ -214,7 +214,7 @@ export function discoverInput(draft: ProfileDraft, key: string, saved: WireProfi
 }
 
 /**
- * Which warning a save must show first, if any (§4.2, A7): a hosted profile
+ * Which warning a save must show first, if any: a hosted profile
  * RAISED above help needs the data disclaimer, and to propose also the
  * stronger one. A tier the user already accepted on this profile (an edit to
  * its name, say) needs nothing new; the engine still wants it repeated, which

@@ -1,4 +1,4 @@
-<!-- A recurring rule (one `~` block), read like the text it is (plan 31 C3).
+<!-- A recurring rule (one `~` block), read like the text it is.
 
          ~ monthly to 2027-02-01   payroll          ⛓ step 1 of 2
          ; A STEP: payroll jumps in February.

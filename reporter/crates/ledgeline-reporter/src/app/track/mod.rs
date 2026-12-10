@@ -1,4 +1,4 @@
-//! The Track area's routes (plan 57 §6) and the accounts editor's (§6.1),
+//! The Track area's routes and the accounts editor's,
 //! over `reporter_core::track` and `ledgeline_core::accounts::service`.
 //!
 //! | Route | Answers |
@@ -9,7 +9,7 @@
 //! | `POST /api/track/quick` | `{line, today, log, date?, pick?}`: read a quick-log line (a tracker's, else a money line); with `log`, write it |
 //! | `GET /api/track/favourites?today=` | the quick logger's slots: 1–5 pinned, 6–0 recent trackers and templates |
 //! | `PUT /api/track/favourites` | `{pinned}`: the pinned favourites (trackers, money pairs, templates), saved per folder in `ui-prefs.toml` |
-//! | `GET /api/track/templates` | full entry's data (plan 59): the templates, and every account with its starting commodity |
+//! | `GET /api/track/templates` | full entry's data: the templates, and every account with its starting commodity |
 //! | `POST /api/track/entry` | `{journal?, date?, description, tags, note, rows, saveAs?, template?, today, log}`: read a full entry back; with `log`, write it (and its undo token) |
 //! | `POST /api/track/template` | `{journal?, file, line, date, name}`: make an existing entry a template (`template:NAME`) |
 //! | `PUT /api/track/goal` | `{journal?, tracker, period, amount?}`: set or remove a `~` goal |
@@ -24,7 +24,7 @@
 //!
 //! **Which books.** Track reads the folder's default journals: a hand-made
 //! `[reporter] journal` in `ledgeline.toml`, else the only standalone
-//! journal, else every standalone journal (plan 57 §1). A hand-made
+//! journal, else every standalone journal. A hand-made
 //! `[reporter] journals` narrows that to the journals it lists, inside the
 //! folder only; an entry it can't use is a warning in the list (the
 //! Problems drawer), and when none is usable the usual journals apply. A
@@ -46,17 +46,17 @@
 //! **Live.** After every write (an entry, an undo, a goal, a directive) the
 //! server announces the file at once on the `changed` stream, as the
 //! watcher would, so an open report re-runs without waiting for the
-//! watcher's quiet period (plan 58 C). The watcher's own event follows; the
+//! watcher's quiet period. The watcher's own event follows; the
 //! blocks it re-asks for are cached by their files' fingerprints.
 //!
-//! **Quick log** (plan 58 U9–U11) reads a line as a tracker's entry
+//! **Quick log** reads a line as a tracker's entry
 //! ([`quick::parse_with`]) and, when that fails, as a money entry
 //! ([`money::parse`]: `cash $5 coffee`). A picked favourite fixes the
 //! tracker, or the money pair and its commodity; the logger's date chip is
 //! the default date. A money word naming several accounts answers `ask`
 //! (the candidates) rather than an error, so the logger can offer them.
 //!
-//! **Full entry** (plan 59) writes one transaction of several rows through
+//! **Full entry** writes one transaction of several rows through
 //! [`reporter_core::track::log_full`], with undo as a quick entry has. A
 //! template is a transaction tagged `template:NAME`; its rows prefill full
 //! entry, and the entry made from it goes to the template's file without
@@ -840,7 +840,7 @@ fn tags_json(tags: &[(String, String)]) -> Vec<serde_json::Value> {
 }
 
 // ===========================================================================
-// Favourites (plan 58 U9)
+// Favourites
 // ===========================================================================
 
 /// How many recent trackers follow the pinned favourites (slots 6–0).
@@ -1021,7 +1021,7 @@ async fn set_favourites(
 }
 
 // ===========================================================================
-// Full entry and templates (plan 59)
+// Full entry and templates
 // ===========================================================================
 
 /// A template as the wire carries it: every text from the books, shown by
@@ -1575,9 +1575,9 @@ fn interval_of(text: Option<&str>) -> Result<Interval, ApiError> {
 }
 
 /// The `journal:` a report saved in folder `dir` names: the journal relative
-/// to the report (plan 58 B: Reporter's writers never write `/…`, which
+/// to the report (Reporter's writers never write `/…`, which
 /// depends on the folder opened), or none when it is outside the folder (the
-/// default resolution finds it). MERGE SEAM (B)
+/// default resolution finds it). MERGE SEAM (authoring)
 fn journal_entry(main: &VaultPath, dir: &VaultPath) -> Option<String> {
     (!main.is_outside())
         .then(|| reporter_core::edit::frontmatter::relative_entry(dir.as_str(), main.as_str()))

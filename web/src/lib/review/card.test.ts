@@ -1,4 +1,4 @@
-// The review card's pure decisions (plan 32 D6, D7, D13, D20, D21).
+// The review card's pure decisions.
 
 import {describe, expect, it} from "vitest";
 import {reviewFormOf, type CardChange} from "#lib/api/editMapping.js";
@@ -102,7 +102,7 @@ describe("UNIT isUncategorized", () => {
         expect(isUncategorized("", CLASSES)).toBe(false);
     });
 
-    it("counts a generated unknown posting, which only its rule can fix (D3)", () => {
+    it("counts a generated unknown posting, which only its rule can fix", () => {
         const generated = txn(2, "Coffee", [
             posting("expenses:food:coffee", 500),
             posting("liabilities:visa", -500),
@@ -188,7 +188,7 @@ describe("UNIT footer and dirty", () => {
     });
 });
 
-describe("UNIT details row (D33)", () => {
+describe("UNIT details row", () => {
     it("summarises the form's header, leaving out what is unset", () => {
         const form = reviewFormOf(coffee);
         expect(detailsSummary(form)).toEqual(["Oct 12, 2026"]);
@@ -212,7 +212,7 @@ describe("UNIT details row (D33)", () => {
     });
 });
 
-describe("UNIT balancingHint (D35)", () => {
+describe("UNIT balancingHint", () => {
     const elided = txn(9, "Blue Bottle", [posting("expenses:food:coffee", 675), posting("liabilities:visa", -675, {elided: true})]);
     const original = (): ReturnType<typeof reviewFormOf>["postings"] => reviewFormOf(elided).postings;
 
@@ -323,7 +323,7 @@ describe("UNIT similar rows", () => {
     });
 });
 
-describe("UNIT review badge (D21)", () => {
+describe("UNIT review badge", () => {
     it("reads the header's reviewed tag", () => {
         expect(reviewBadge([["reviewed", "2026-10-30"]])).toEqual({kind: "reviewed", on: "2026-10-30", label: "Reviewed Oct 30"});
         expect(reviewBadge([["reviewed", "yes"]])).toMatchObject({kind: "reviewed", label: "Reviewed"});
@@ -332,7 +332,7 @@ describe("UNIT review badge (D21)", () => {
     });
 });
 
-describe("UNIT row stripes (D20)", () => {
+describe("UNIT row stripes", () => {
     const row = (date: string, unknown: boolean, reviewed: boolean) => ({txn: {date}, unknown, reviewed});
     const TODAY = "2026-10-30";
 
@@ -365,7 +365,7 @@ describe("UNIT row stripes (D20)", () => {
     });
 });
 
-describe("UNIT review card — Mark reviewed (D32)", () => {
+describe("UNIT review card — Mark reviewed", () => {
     const withTags = (tags: [string, string][]) => ({...blankReviewForm("2026-11-01", "$"), tags});
 
     it("reads the form's reviewed tag: unchecked, checked, or checked as Ignored", () => {
@@ -392,7 +392,7 @@ describe("UNIT review card — Mark reviewed (D32)", () => {
     });
 });
 
-describe("UNIT review card — add mode (D36)", () => {
+describe("UNIT review card — add mode", () => {
     const fill = {amount: {commodity: "$", qty: dec(1549, 2)}, account: "liabilities:visa"};
     const recurring = (extra: Partial<Suggestion> = {}): Suggestion => ({
         account: "expenses:streaming",

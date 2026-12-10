@@ -1,4 +1,4 @@
-//! What an app supplies to host the assistant (plan 57 R2).
+//! What an app supplies to host the assistant.
 //!
 //! The assistant never reaches into its host's internals. Everything it
 //! needs from the app comes through [`AssistantHost`]: the prompt text, the

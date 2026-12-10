@@ -195,7 +195,7 @@ impl From<&SectionedReport> for WireSectionedReport {
 }
 
 // ---------------------------------------------------------------------------
-// Grouped balance sheet (plans/12-balance-sheet-redesign.md)
+// Grouped balance sheet
 // ---------------------------------------------------------------------------
 
 /// One collapsible group. `source` names the resolution step that chose it, so
@@ -209,7 +209,7 @@ struct WireBsGroup {
     /// `"current" | "noncurrent"`, or null when the split is off (and always
     /// null for the synthetic equity lines).
     term: Option<&'static str>,
-    /// The group's outline rows (plan 50). Empty for the `computed` lines,
+    /// The group's outline rows. Empty for the `computed` lines,
     /// which stand for no accounts.
     rows: Vec<WireBsRow<WireMixed>>,
     total: WireMixed,
@@ -227,10 +227,10 @@ impl WireBsGroup {
     }
 }
 
-/// One outline row of a balance sheet group (plan 50 D7):
+/// One outline row of a balance sheet group:
 /// `{kind, label, account, level, amount}`. `amount` is one figure on the
 /// single-date sheet and one per column on the multi-column one; a `heading`'s
-/// is its subtree's sum and is not for display (D4).
+/// is its subtree's sum and is not for display.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireBsRow<A> {
@@ -280,7 +280,7 @@ fn group_source(source: GroupSource) -> &'static str {
 }
 
 /// The one `OutlineKind` → wire spelling, shared by every statement that
-/// sends outline rows (plan 50): P&L, Cash Flow and Balance Sheet.
+/// sends outline rows: P&L, Cash Flow and Balance Sheet.
 fn outline_kind(kind: OutlineKind) -> &'static str {
     match kind {
         OutlineKind::Heading => "heading",
@@ -415,7 +415,7 @@ impl WireBalanceSheetReport {
 }
 
 // ---------------------------------------------------------------------------
-// Multi-column balance sheet (plans/28-projected-statements.md, Phase 4)
+// Multi-column balance sheet
 // ---------------------------------------------------------------------------
 //
 // The SAME tree as `WireBalanceSheetReport` — same keys at every level — with
@@ -537,7 +537,7 @@ impl WireBalanceSheetColumns {
 }
 
 // ---------------------------------------------------------------------------
-// Grouped income statement (plans/13-income-statement-redesign.md)
+// Grouped income statement
 // ---------------------------------------------------------------------------
 
 /// One figure per window. `prior` is ABSENT (not null) when `compare=none`, so
@@ -581,7 +581,7 @@ impl From<&Columns> for WireAmounts {
 /// One report column's display facts (`periods` on every period report): its
 /// key, its human label and its natural (unclamped) bounds — see
 /// [`periods::period_info`]. Served so clients need not re-derive them from
-/// the key's grammar (plan 26 B1).
+/// the key's grammar.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WirePeriodInfo {
@@ -649,7 +649,7 @@ impl From<&DateRange> for WireDateRange {
     }
 }
 
-/// One outline row inside an expanded group (plan 50): `kind` is
+/// One outline row inside an expanded group: `kind` is
 /// `"heading" | "account" | "other"`, `label` what to print, `level` the
 /// indent within the group, `account` the full path for hover.
 #[derive(Serialize)]
@@ -666,7 +666,7 @@ struct WireIsRow {
     budget: Option<Option<WireMixed>>,
 }
 
-/// A Budget-column figure (plan 50 D13): ABSENT when the column is off, so
+/// A Budget-column figure: ABSENT when the column is off, so
 /// those bytes don't move, and `null` when the column is on but no goal sits
 /// here. The same absent-vs-null split as `prior`/`buckets`: the report's
 /// `netIncomeBudget` key is the switch.
@@ -743,9 +743,8 @@ struct WireIsSubtotal {
     /// `"grossProfit" | "ebitda" | "operatingIncome" | "pretaxIncome"`.
     ///
     /// camelCase, not the kebab-case `WarningKind` uses for `"missing-basis"`.
-    /// The plan pins the section codes (all single words, so identical either
-    /// way) and says only "lowercase" about the rest, which does not decide a
-    /// multi-word value. camelCase is chosen because it is what every other key
+    /// The section codes are all single words, so identical either way; the
+    /// rest are multi-word values. camelCase is chosen because it is what every other key
     /// on this wire is, and because these values are read straight into the TS
     /// union `IsSubtotalKind` in `web/src/lib/reports/types.ts` — whose
     /// `decodeEnum` allow-list THROWS on an unrecognised value, so the two
@@ -790,12 +789,12 @@ struct WireIsSection {
     #[serde(skip_serializing_if = "Option::is_none")]
     budget: Option<Option<WireMixed>>,
     /// Present only with `budget=1`: goals spread over several groups, shown
-    /// in this box's total only (plan 50 D14).
+    /// in this box's total only.
     #[serde(skip_serializing_if = "Option::is_none")]
     budget_unplaced: Option<Vec<WireUnplacedBudget>>,
 }
 
-/// A D14 footnote entry.
+/// One `budgetUnplaced` footnote entry.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireUnplacedBudget {
@@ -876,12 +875,12 @@ pub(crate) struct WireIncomeStatementReport {
     /// `opex` is titled "Expenses" or "Operating expenses".
     multi_step: bool,
     /// The deepest member account's segment count, unclipped: the Depth
-    /// slider's max (plan 50 D8). `0` when the statement has no members.
+    /// slider's max. `0` when the statement has no members.
     max_depth: usize,
     /// Non-empty sections only, in ladder order.
     sections: Vec<WireIsSection>,
     net_income: WireAmounts,
-    /// The Budget column's switch (plan 50 D12): ABSENT without `budget=1`;
+    /// The Budget column's switch: ABSENT without `budget=1`;
     /// with it, the goals' net income or `null`, and every row, group,
     /// section and subtotal then carries a `budget` key too.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -918,7 +917,7 @@ impl WireIncomeStatementReport {
     }
 
     /// An interval-mode statement, for a caller outside this module (the
-    /// projected statements, plan 28 Phase 4).
+    /// projected statements).
     pub(crate) fn columns(report: &IncomeStatementReport<Columns>, value: &'static str) -> Self {
         Self::new(report, value)
     }
@@ -1228,7 +1227,7 @@ pub(crate) struct WireBudgetReport {
     periods: Vec<WirePeriodInfo>,
     rows: Vec<WireBudgetRow>,
     totals: Vec<WireBudgetCell>,
-    /// The span totals, pace, health and labels (plan 26 B6).
+    /// The span totals, pace, health and labels.
     summary: WireBudgetSummary,
 }
 
@@ -1574,7 +1573,7 @@ struct WireTopTxn {
     date: String,
     description: String,
     amount: WireDec,
-    /// Plan 45 Q7: set when the line stands for a month of posted
+    /// Set when the line stands for a month of posted
     /// recognition entries (`index` is then the month's latest entry).
     #[serde(skip_serializing_if = "Option::is_none")]
     recognition: Option<WireRecognitionMonth>,
@@ -1707,7 +1706,7 @@ impl From<&InsightsReport> for WireInsightsReport {
 }
 
 // ===========================================================================
-// Wire representation of the startup metrics (plans/37-startup-metrics.md)
+// Wire representation of the startup metrics
 // ===========================================================================
 //
 // `None` is OMITTED throughout (`skip_serializing_if`), as are empty lists and
@@ -1732,9 +1731,9 @@ struct WireSaasAvailability {
     #[serde(skip_serializing_if = "Option::is_none")]
     coverage_pct: Option<f64>,
     inferred_customers: bool,
-    /// Customer counts come from billings (plan 37 A1.2).
+    /// Customer counts come from billings.
     billing_customers: bool,
-    /// The data horizon, `YYYY-MM` (plan 37 A2): the last month holding any
+    /// The data horizon, `YYYY-MM`: the last month holding any
     /// recurring posting. Present whenever `recurring` is true.
     #[serde(skip_serializing_if = "Option::is_none")]
     closed_through: Option<String>,
@@ -1901,7 +1900,7 @@ struct WireSaasPeriodMetrics {
     #[serde(skip_serializing_if = "Option::is_none")]
     gross_margin_pct: Option<f64>,
     net_burn: WireDec,
-    /// Σ adjusted net burn over the half (plan 37 A3).
+    /// Σ adjusted net burn over the half.
     #[serde(skip_serializing_if = "Option::is_none")]
     net_burn_adjusted: Option<WireDec>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1952,7 +1951,7 @@ struct WireSaasPeriodMetrics {
     billing_customers: Option<WireBillingCustomers>,
 }
 
-/// Customer counts from billings (plan 37 A1.2).
+/// Customer counts from billings.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireBillingCustomers {
@@ -2328,7 +2327,7 @@ struct WireHolding {
     market_value: Option<WireDec>,
     gain: Option<WireDec>,
     gain_pct: Option<f64>,
-    /// Basis parity (plan 55): the gain realised by sales, all time or in the
+    /// Basis parity: the gain realised by sales, all time or in the
     /// `gainSince` window; null when unknowable. `gain` is the unrealised
     /// part, so `gain + realised` is hledger's `bal --gain`.
     realised: Option<WireDec>,
@@ -2353,7 +2352,7 @@ impl From<&Holding> for WireHolding {
 }
 
 /// A position closed over the report's period whose sales realised a gain:
-/// no row, but counted in `totals.realised` (basis parity, plan 55).
+/// no row, but counted in `totals.realised` (basis parity).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireClosedPosition {
@@ -2398,7 +2397,7 @@ impl From<&HoldingsWarning> for WireWarning {
     }
 }
 
-/// Plan 48 C4's Holdings half: one `ticker-mismatch` warning per row whose
+/// The ticker check's Holdings half: one `ticker-mismatch` warning per row whose
 /// ticker the last chart reply this process saw judged wrong — a coin-tagged
 /// commodity answered by an ETF (refused, so the row keeps its older price),
 /// or an untagged `BTC` priced as the Grayscale ETF. Memory only, like the
@@ -2468,7 +2467,7 @@ pub(crate) struct WireHoldingsReport {
     top_gainers: Vec<WireHolding>,
     top_losers: Vec<WireHolding>,
     warnings: Vec<WireWarning>,
-    /// Plan 47 `live=1`: the newest intraday quote time (Unix seconds) that
+    /// `live=1`: the newest intraday quote time (Unix seconds) that
     /// valued a row of this report, or `null` when none did.
     live_at: Option<i64>,
 }
@@ -2499,11 +2498,11 @@ struct WireHoldingsPoint {
     label: String,
     market_value: WireDec,
     basis: Option<WireDec>,
-    /// Plan 47 A1: net money INTO the scoped holdings during the bucket ending
+    /// Net money INTO the scoped holdings during the bucket ending
     /// here — buys/transfers in positive, sells/transfers out negative; `0` on
     /// the first point.
     flow: WireDec,
-    /// Plan 47 A1b: cumulative time-weighted return since the first point, as
+    /// Cumulative time-weighted return since the first point, as
     /// a fraction; `null` before anything is held.
     return_pct: Option<f64>,
 }
@@ -2529,15 +2528,15 @@ pub(crate) struct WireHoldingsSeries {
     base: String,
     points: Vec<WireHoldingsPoint>,
     has_basis: bool,
-    /// Plan 47 D1/D2: the value range over the `anchor=` horizon unioned with
+    /// The value range over the `anchor=` horizon unioned with
     /// these points (leading `<= 0` skipped), unpadded. `null` when no
     /// `anchor` was asked for, or nothing in either is above zero.
     anchor: Option<WireValueRange>,
-    /// Plan 47 A1c: the return range (fractions) over the `anchor=` horizon,
+    /// The return range (fractions) over the `anchor=` horizon,
     /// rebased to these points' start, unioned with their own `returnPct`.
     /// `null` when no `anchor` was asked for, or there is no return at all.
     return_anchor: Option<WireReturnRange>,
-    /// Plan 47 `live=1`: the newest intraday quote time (Unix seconds) that
+    /// `live=1`: the newest intraday quote time (Unix seconds) that
     /// valued the last point, or `null` when none did.
     live_at: Option<i64>,
 }
@@ -3266,7 +3265,7 @@ pub(crate) fn holdings_scope(
     })
 }
 
-/// Plan 47's holdings filter on a resolved scope: `raw` is the tab's comma
+/// The holdings filter on a resolved scope: `raw` is the tab's comma
 /// list — `symbols` on Stocks, `rows` (row accounts) on Other — in the same
 /// shape as `accounts`, and empty/absent keeps every row.
 fn with_selection(scope: HoldingsScope, raw: Option<&str>) -> HoldingsScope {
@@ -3278,7 +3277,7 @@ fn with_selection(scope: HoldingsScope, raw: Option<&str>) -> HoldingsScope {
 
 /// Split a comma-separated `accounts` param into a set of subtree roots, trimming
 /// whitespace and dropping empties. `None`/empty ⇒ the empty set = all accounts.
-/// Plan 47's `symbols`/`rows` filters are the same shape and parse here too.
+/// The holdings `symbols`/`rows` filters are the same shape and parse here too.
 fn parse_accounts(raw: Option<&str>) -> BTreeSet<String> {
     raw.map(|value| {
         value
@@ -3457,10 +3456,10 @@ pub(crate) struct IncomeStatementGroupedQuery {
     /// `weekly`). Anything but `total` reports one column per bucket across
     /// `[from, to]` plus their Total.
     interval: Option<String>,
-    /// Clip each group's rows to this many account segments (plan 50 D8),
+    /// Clip each group's rows to this many account segments,
     /// `hledger is --depth N`. Absent = unlimited; `0` = no rows (totals only).
     depth: Option<usize>,
-    /// `1` adds the Budget column (plan 50 D12): every row and total gains a
+    /// `1` adds the Budget column: every row and total gains a
     /// `budget` figure from the journal's `~` goals over `[from, to]`.
     budget: Option<String>,
 }
@@ -3599,13 +3598,13 @@ pub(crate) struct HoldingsQuery {
     /// gainers/losers) become `marketValue(asOf) − valueAtStart`; `basis` stays
     /// all-time. See [`holdings`] for the full contract.
     gain_since: Option<String>,
-    /// Plan 47 D6: comma list of symbols the Stocks report counts (empty =
+    /// Comma list of symbols the Stocks report counts (empty =
     /// all). Ignored by `/api/holdings/other`.
     symbols: Option<String>,
-    /// Plan 47 D9: comma list of row accounts the Other report counts (empty
+    /// Comma list of row accounts the Other report counts (empty
     /// = all). Ignored by `/api/holdings`.
     rows: Option<String>,
-    /// Plan 47 D10: `1` values today with the cached intraday quotes. Ignored
+    /// `1` values today with the cached intraday quotes. Ignored
     /// unless `asOf` is today.
     live: Option<String>,
 }
@@ -3634,7 +3633,7 @@ pub(crate) struct HoldingsSeriesQuery {
     symbols: Option<String>,
     /// As [`HoldingsQuery`]'s.
     rows: Option<String>,
-    /// Plan 47 D1: `1yr|5yr|all` — answer an `anchor` range over that horizon.
+    /// `1yr|5yr|all` — answer an `anchor` range over that horizon.
     anchor: Option<String>,
     /// As [`HoldingsQuery`]'s.
     live: Option<String>,
@@ -3740,7 +3739,7 @@ pub(crate) async fn balancesheet(
 ///   `valueIn` pricing NOTHING the sheet displays is a `400`; see
 ///   [`resolve_grouped_value_in`].
 ///
-/// Each group's `rows` are the plan 50 outline (`{kind, label, account, level,
+/// Each group's `rows` are the readable outline (`{kind, label, account, level,
 /// amount}`): headings only over two or more of the group's accounts, labels
 /// from the account's own `name:` tag else its humanized last segment.
 ///
@@ -3940,11 +3939,11 @@ pub(crate) async fn incomestatement(
 ///   absent or `none` (`previous` is a `400`), and the range may not be
 ///   backwards or span more than `MAX_BUCKETS` columns.
 /// - `depth=N` (default: unlimited) — clip each group's outline rows to `N`
-///   account segments, as `hledger is --depth N` (plan 50 D8). Totals never
+///   account segments, as `hledger is --depth N`. Totals never
 ///   move. The response's `maxDepth` is the deepest member account, the
 ///   slider's max.
 ///
-/// Each group's `rows` are its readable outline (plan 50): `{kind, label,
+/// Each group's `rows` are its readable outline: `{kind, label,
 /// level, account, depth, amounts}`, headings where two or more rows share an
 /// ancestor, labels from the account's own `name:` tag or its last segment.
 ///
@@ -4032,7 +4031,7 @@ pub(crate) async fn incomestatement_grouped(
                 )
             },
         )?;
-        // The Budget column covers the Total column's span (plan 50 D12/D15).
+        // The Budget column covers the Total column's span.
         let goals = with_budget
             .then(|| {
                 let first = journal
@@ -4299,8 +4298,8 @@ pub(crate) async fn accounts(
     .await
 }
 
-/// `GET /api/reports/cashflow` — the statement of cash flows, indirect method
-/// (`plans/27-cash-flow-statement.md`): net income, the change in every
+/// `GET /api/reports/cashflow` — the statement of cash flows, indirect method:
+/// net income, the change in every
 /// non-cash balance-sheet account by operating/investing/financing, and the
 /// cash balances it reconciles to.
 ///
@@ -4356,7 +4355,7 @@ pub(crate) async fn cashflow(
 }
 
 // ---------------------------------------------------------------------------
-// Statement of cash flows (plans/27-cash-flow-statement.md)
+// Statement of cash flows
 // ---------------------------------------------------------------------------
 
 /// One figure per column, and the Total column. For a flow the Total is the
@@ -4385,7 +4384,7 @@ fn wire_cf_source(source: CfLineSource) -> &'static str {
     }
 }
 
-/// One outline row of a line (plan 50): `kind` is `"heading"` (label only,
+/// One outline row of a line: `kind` is `"heading"` (label only,
 /// its amounts not printed), `"account"` or `"other"`; `account` is the full
 /// path, for hover; `level` indents within the line.
 #[derive(Serialize)]
@@ -4404,7 +4403,7 @@ struct WireCfLine {
     name: String,
     /// `"group"` (a `cfgroup:` tag) or `"account"` (the account at depth).
     source: &'static str,
-    /// What to print: the group name, or the account's D2 label.
+    /// What to print: the group name, or the account's display label.
     label: String,
     /// The line's account (full path, for hover); null for a group line.
     account: Option<String>,
@@ -4837,7 +4836,7 @@ pub(crate) async fn holdings(
     .await
 }
 
-/// One lot held, as `GET /api/holdings/lots` serves it (plan 55 WP5).
+/// One lot held, as `GET /api/holdings/lots` serves it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireHeldLot {
@@ -4887,8 +4886,8 @@ pub(crate) struct WireHoldingsLots {
 /// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=` — every lot held
 /// on `asOf` in the scope, with its cost basis, the gain realised from it, and
 /// its value and unrealised gain at `/api/holdings`' prices; and the gains
-/// realised per account (plan 55 WP5, hledger 2's `holdings --lots`). Empty
-/// for a book that tracks no lots. Additive: WP6 renders it.
+/// realised per account (hledger 2's `holdings --lots`). Empty
+/// for a book that tracks no lots. Additive.
 pub(crate) async fn holdings_lots(
     State(state): State<AppState>,
     Query(query): Query<HoldingsQuery>,
@@ -5214,7 +5213,7 @@ pub(crate) async fn other_holdings_series_report(
 }
 
 // ===========================================================================
-// Plan 47: live quotes and the y-axis anchor
+// Live quotes and the y-axis anchor
 // ===========================================================================
 
 /// Parse `live`: `1`/`true` on, `0`/`false`/absent/empty off, anything else a
@@ -5275,7 +5274,7 @@ fn anchor_for(
     ))
 }
 
-/// What `live=1` adds to one request (plan 47 D10): the journal's prices plus
+/// What `live=1` adds to one request: the journal's prices plus
 /// today's cached quotes as same-day directives, and each quoted symbol's
 /// trade time for `liveAt`. Built only when `asOf` is today and the cache
 /// holds a usable quote dated today — otherwise the request is exactly the

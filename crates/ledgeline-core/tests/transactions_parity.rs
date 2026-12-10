@@ -19,8 +19,8 @@ use ledgeline_core::{parse_journal, wire};
 use serde_json::Value;
 
 /// Keys ignored anywhere in the JSON tree (see module docs), plus the two
-/// hledger 2 readings a 1.52 snapshot cannot hold: `preal` (plan 55 D6) and
-/// `tprecedingcomment` (D7).
+/// hledger 2 readings a 1.52 snapshot cannot hold: `preal` and
+/// `tprecedingcomment`.
 const IGNORED_KEYS: [&str; 4] = ["floatingPoint", "sourceName", "preal", "tprecedingcomment"];
 
 fn fixtures_dir() -> PathBuf {
@@ -137,7 +137,7 @@ fn opening_balances_inference_and_assertion() {
 
     assert_eq!(first["tindex"], serde_json::json!(1));
     assert_eq!(first["tstatus"], serde_json::json!("Cleared"));
-    // The WP-14 account/commodity/price declarations, the budget rules and the
+    // The other-holdings account/commodity/price declarations, the budget rules and the
     // monthly EUR prices pushed the first transaction down the file: it now
     // opens on line 158 and ends on 163 (hledger-web's `tsourcepos`).
     assert_eq!(first["tsourcepos"][0]["sourceLine"], serde_json::json!(158));

@@ -1,4 +1,4 @@
-//! Plan 55, the WP3/WP4 merge seam: a re-render writes an entry the way its
+//! The merge seam: a re-render writes an entry the way its
 //! lines spell it.
 //!
 //! The model holds the names hledger reports — an account after the aliases

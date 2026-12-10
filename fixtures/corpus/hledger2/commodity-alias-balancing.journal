@@ -1,4 +1,4 @@
-; plan 55 WP4: amounts written with an alias balance against the canonical
+; Amounts written with an alias balance against the canonical
 ; commodity, an elided leg is inferred in it, and a balance assertion
 ; written with the alias is read in it.
 

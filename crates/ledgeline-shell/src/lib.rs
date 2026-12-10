@@ -11,8 +11,8 @@
 //! - [`http_client`] (the `http-client` feature) — the outbound `reqwest`
 //!   client builder, with a bundled-roots fallback.
 //! - [`events`] (the `events` feature) — live change events, `GET /api/events`
-//!   as server-sent events (plan 57 R3).
-//! - [`update_check`] — the opt-in check for a newer release (plan 53); it
+//!   as server-sent events.
+//! - [`update_check`] — the opt-in check for a newer release; it
 //!   only ever makes a request with the `update-check` feature.
 //! - [`gui`] (the `gui` feature) — the desktop boot pieces: the in-process
 //!   server on an ephemeral port, the window, the standard menus, the wry

@@ -14,7 +14,7 @@
 //!   read as **1** of a commodity `"000.00 EUR"` and `0x10 XX` as **0.0**.
 //! - **PARSE-5**: lot notation fell into the commodity name, so
 //!   `10 AAPL {$5.00}` became a distinct commodity `"AAPL {$5.00}"` — a second
-//!   holdings position with its own cost basis, silently. Since plan 55 (D1)
+//!   holdings position with its own cost basis, silently. Since hledger 2
 //!   lots are read as hledger 2 reads them — a lot annotation, never a cost —
 //!   so those tests pin hledger 2.0's values instead.
 //! - **PARSE-9**: quoted commodity names kept their quotes, so a `commodity`
@@ -141,7 +141,7 @@ fn an_unquoted_commodity_may_not_contain_a_space() {
 #[test]
 fn underscores_and_apostrophes_are_digit_group_separators() {
     // hledger 1.52 rejected `1_000.00`; hledger 2 accepts `_` and `'` between
-    // digits (plan 55 D1: every book is read the way hledger 2 reads it).
+    // digits (every book is read the way hledger 2 reads it).
     assert_eq!(
         first_amount(&posting("1_000.00 EUR")),
         ("EUR".to_string(), 100_000, 2)

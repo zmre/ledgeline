@@ -137,7 +137,7 @@ fn query_reads_a_journal_outside_the_folder_and_says_so() {
 
 #[test]
 fn usage_and_io_errors_exit_2() {
-    // No command at all is the app (plan 57 §4.3), so a bad flag stands in.
+    // No command at all is the app, so a bad flag stands in.
     let (code, ..) = run(reporter().arg("--no-such-flag"));
     assert_eq!(code, 2, "an unknown flag");
     let (code, _, stderr) = run(reporter().args(["query", "/no/such/report.md"]));
@@ -403,7 +403,7 @@ fn a_csv_rules_include_is_refused_before_hledger_runs() {
     assert!(pwned.exists(), "hledger ran the rules file's command");
 }
 
-// Plan 58 B: a `/` journal entry depends on the folder Reporter opens.
+// A `/` journal entry depends on the folder Reporter opens.
 #[test]
 fn check_warns_that_a_root_based_journal_depends_on_the_folder_opened() {
     let dir = tempfile::tempdir().expect("tempdir");

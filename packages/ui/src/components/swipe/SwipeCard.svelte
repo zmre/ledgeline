@@ -1,6 +1,6 @@
 <script lang="ts">
-    // A list card that answers a finger (Ledgeline plan 42 phase 3; shared with
-    // the invoicer's lists, plan 51 phase 4): swipe left reveals the trailing
+    // A list card that answers a finger (shared with
+    // the invoicer's lists): swipe left reveals the trailing
     // actions, swipe right runs the leading one, and a long press runs
     // `onLongPress` (the journal's: Edit). The thresholds are `swipe.ts`'s;
     // this only feeds them pointer events. One card is open at a time

@@ -53,7 +53,7 @@
         id?: string;
         /**
          * Leave Alt+↑ / Alt+↓ to the page, untouched (the invoicer's grids
-         * move the row with them, H16). Otherwise Alt+↓ opens the list, as
+         * move the row with them). Otherwise Alt+↓ opens the list, as
          * an ARIA combobox's does.
          */
         passAltArrows?: boolean;

@@ -78,7 +78,7 @@ stage() {
 
 stage spaBuild crates/ledgeline-server/spa
 stage invoicerSpaBuild invoicer/crates/ledgeline-invoicer/spa
-# MERGE SEAM (packaging): Reporter (plan 57 phase 9).
+# MERGE SEAM (packaging): Reporter.
 stage reporterSpaBuild reporter/crates/ledgeline-reporter/spa
 
 # `docs-embed/`, the user docs the AI assistant searches offline, is

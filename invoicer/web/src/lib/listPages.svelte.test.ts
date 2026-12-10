@@ -1,4 +1,4 @@
-// The list pages themselves, mounted (PLAN 5b): a URL opened directly asks
+// The list pages themselves, mounted: a URL opened directly asks
 // the server for that list, and shows its filters. Written after the
 // customer page shipped without its URL state (the rewrite never landed;
 // every component test passed), so the routes are covered, not only their

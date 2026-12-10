@@ -1,4 +1,4 @@
-//! The receivables dashboard (invoicer PLAN Phase 5a).
+//! The receivables dashboard.
 //!
 //! | Route                       | Does                                                                      |
 //! |-----------------------------|---------------------------------------------------------------------------|

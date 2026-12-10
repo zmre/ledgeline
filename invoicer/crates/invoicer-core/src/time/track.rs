@@ -1,13 +1,13 @@
-//! The slot tracker (plan 46 T8, T-slots, T-running, T-light).
+//! The slot tracker.
 //!
 //! - [`state`]: what Track and the sidebar lamp show — ten slots with today's
 //!   totals, the running timer (with the long-running guard), today's total,
 //!   the resume hint, and this week's days.
 //! - [`toggle`], [`stop`], [`adjust`], [`snap`], [`note`]: the tracker's
 //!   writes. Each is one verified save through [`TimeBooks::write`]
-//!   (switching is stop + start in one save; T-running).
+//!   (switching is stop + start in one save).
 //!
-//! "Mine" is the person's (P-person): their running marker and their time.
+//! "Mine" is the person's: their running marker and their time.
 //! With no person set, time with no person is mine.
 
 use super::{Qty, TimeBooks, TimeOpError, TimePrefs, Written, check_note, moment_from_epoch};
@@ -80,7 +80,7 @@ pub struct RunningView {
     pub format: &'static str,
 }
 
-/// The long-running guard (T-running): a timer older than the threshold,
+/// The long-running guard: a timer older than the threshold,
 /// or started on an earlier day, asks *Keep · Stop at… · Discard*.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Guard {
@@ -95,7 +95,7 @@ pub struct Guard {
     pub last_activity: Option<String>,
 }
 
-/// The resume hint (T-light, stopped): the most recent account and its key.
+/// The resume hint (stopped): the most recent account and its key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Last {
     /// The account.
@@ -124,7 +124,7 @@ pub struct TrackState {
     pub configured: bool,
     /// Who is tracking.
     pub person: Option<String>,
-    /// `timedot` or `timeclock` (T13).
+    /// `timedot` or `timeclock`.
     pub record: &'static str,
     /// The date the state is for.
     pub today: String,
@@ -176,7 +176,7 @@ fn words_of(segment: &str) -> String {
     segment.replace(['-', '_'], " ")
 }
 
-/// An account for people (T-slots): `Acme Corp · tax return` when it bills
+/// An account for people: `Acme Corp · tax return` when it bills
 /// a customer, else `Internal · admin`.
 #[must_use]
 pub fn label(book: &TimeBook, account: &str) -> String {
@@ -228,7 +228,7 @@ fn my_recents(book: &TimeBook, person: Option<&str>, exclude: &[&str]) -> Vec<(S
         .collect()
 }
 
-/// The accounts in slots 1–9 and 0 (T8): the pins, empty pins filled from
+/// The accounts in slots 1–9 and 0: the pins, empty pins filled from
 /// recents, recents in 6–9, and slot 0 the last *Other…* choice.
 #[must_use]
 pub fn slot_accounts(book: &TimeBook, prefs: &TimePrefs) -> Vec<(u8, SlotKind, Option<String>)> {
@@ -576,7 +576,7 @@ fn stop_one(
     })
 }
 
-/// Toggle `account` at `now` (T-slots): on the running slot it stops; on
+/// Toggle `account` at `now`: on the running slot it stops; on
 /// any other it stops whatever runs, banks it, and starts this one — one
 /// save, one lamp lit.
 ///
@@ -681,7 +681,7 @@ fn restart_at(
     Ok(())
 }
 
-/// `+`/`−` (T-slots): add `minutes` (negative to take away) to `account`'s
+/// `+`/`−`: add `minutes` (negative to take away) to `account`'s
 /// time today. On the running slot it moves the start instead (earlier for
 /// `+`), never past now; elsewhere it changes today's open line, never below
 /// zero.
@@ -717,7 +717,7 @@ pub fn adjust(
     })
 }
 
-/// `⇧−` (T-slots): snap my running timer's start back to `to`, the end of
+/// `⇧−`: snap my running timer's start back to `to`, the end of
 /// the previous entry. In timeclock mode `to` defaults to the end of my
 /// latest session; a timedot file records no end times, so there the
 /// caller says when (the app remembers its last stop).
@@ -758,7 +758,7 @@ pub fn snap(
     })
 }
 
-/// Set the note of `account`'s open line on `date` (T-slots `n`), adding
+/// Set the note of `account`'s open line on `date`, adding
 /// a `0m` line to hold it when there is none yet (a timer that has banked
 /// nothing). A note hledger would read as a tag is refused with a rewrite.
 ///

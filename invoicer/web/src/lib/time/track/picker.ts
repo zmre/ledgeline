@@ -1,4 +1,4 @@
-// The account picker's options (plan 46 T-slots: Other… and the pin
+// The account picker's options (Other… and the pin
 // editor): with nothing typed, the current choice, then recent accounts,
 // then the rest A–Z; typed, Ledgeline's segment-aware fuzzy match, recent
 // accounts first among equally good matches. Create account… comes last

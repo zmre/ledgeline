@@ -1,4 +1,4 @@
-// Escape for keyboards that have none (the iOS/iPadOS apps, plan 51).
+// Escape for keyboards that have none (the iOS/iPadOS apps).
 //
 // Apple's iPad keyboards (Magic Keyboard, Smart Keyboard) have no Esc key, yet
 // both SPAs lean on Escape everywhere: closing dialogs, popovers and

@@ -1,4 +1,4 @@
-// The customer list's filter bar (PLAN 5b, S2), mounted: toggles say whether
+// The customer list's filter bar, mounted: toggles say whether
 // they are on (aria-pressed), each choice is a history step.
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";

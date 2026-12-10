@@ -1,4 +1,4 @@
-// One journal row as the engine serves it with `--auto` in force (plan 30):
+// One journal row as the engine serves it with `--auto` in force:
 // the January sale of `fixtures/auto-postings/`, whose `= revenue:sales` rule
 // adds a sales-tax pair BETWEEN the two written postings. Shared by the
 // decoder, edit-mapping, row-model and component tests, so they all agree on

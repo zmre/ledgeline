@@ -4,7 +4,7 @@ import {API_TOKEN} from "../playwright.config";
 /**
  * Open the embedded SPA on `server` with the token, optionally on a report
  * (or on any query, `?tab=metrics`), and wait for the folder to load: the top
- * bar names it (plan 58 U1).
+ * bar names it.
  */
 export async function openApp(page: Page, server: string, report?: string, query?: string): Promise<void> {
     const search = query ?? (report === undefined ? "" : `?report=${encodeURIComponent(report)}`);

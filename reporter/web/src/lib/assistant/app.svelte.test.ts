@@ -1,4 +1,4 @@
-// The assistant's wiring to Reporter's app store (plan 57 phase 8): a write
+// The assistant's wiring to Reporter's app store: a write
 // re-reads what is shown, "Open report" shows the report, and the chat store
 // offers it.
 import {describe, expect, it, vi} from "vitest";

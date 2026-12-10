@@ -2,7 +2,7 @@
 //!
 //! Every input format the New Transactions tab accepts collapses to [`Tabular`]
 //! before anything downstream sees it, so rules matching, preview and CSV
-//! emission each have exactly one shape to handle. See `plans/11-enhanced-import.md`.
+//! emission each have exactly one shape to handle.
 //!
 //! The module boundary is deliberately narrow: [`detect`] decides *what* a byte
 //! slice is, [`convert`] turns it into a [`Tabular`], and [`to_csv`] renders
@@ -89,8 +89,8 @@ pub struct StatementMeta {
     pub currency: Option<String>,
     /// Verbatim decimal text — never parsed to a float, never re-rendered.
     pub ledger_balance: Option<String>,
-    /// Normalised to `YYYY-MM-DD` in the statement's own local calendar. See
-    /// the plan's OFX notes: converting to UTC moves transactions across days.
+    /// Normalised to `YYYY-MM-DD` in the statement's own local calendar:
+    /// converting to UTC moves transactions across days.
     pub balance_as_of: Option<String>,
 }
 
@@ -135,7 +135,7 @@ pub enum ConvertNote {
     /// Rows did not all have the same field count.
     RaggedRows { count: usize },
     /// A running-balance or opening/closing check did not add up. This is the
-    /// loud-failure signal from the plan: a silent misparse becomes visible here.
+    /// loud-failure signal: a silent misparse becomes visible here.
     BalanceMismatch { expected: String, computed: String },
 }
 

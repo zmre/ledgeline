@@ -2,13 +2,13 @@ import QuickLook
 import UIKit
 import UniformTypeIdentifiers
 
-/// What the invoicer's API asks of the phone (plans/51-invoicer-ios.md, V9):
+/// What the invoicer's API asks of the phone:
 /// the desktop's `Native` (invoicer/crates/ledgeline-invoicer/src/app/native.rs)
 /// as the UniFFI `InvoicerHost` callback interface. Rust calls it from its
 /// own runtime threads, never the main thread; everything that touches UIKit
 /// hops to the main actor.
 final class InvoicerNativeHost: InvoicerHost, @unchecked Sendable {
-    /// The saved entry these books are (V10's `ledgeline-app://open?books=`).
+    /// The saved entry these books are (`ledgeline-app://open?books=`).
     private let booksID: UUID
     /// Set once by `attach`, right after the engine opens; weak because the
     /// engine's Rust object holds this host.
@@ -18,7 +18,7 @@ final class InvoicerNativeHost: InvoicerHost, @unchecked Sendable {
     /// main thread; `capabilities()` is called off it).
     private let ledgelineInstalled = LockedFlag()
     /// Outside-the-books files picked for a contract: their security scope is
-    /// kept for the session so the path stays readable (V9).
+    /// kept for the session so the path stays readable.
     private var scoped: [URL] = []
 
     init(booksID: UUID) {
@@ -157,7 +157,7 @@ enum QuickLookPresenter {
     }
 }
 
-/// The contract picker (V9): any file, starting in the books folder.
+/// The contract picker: any file, starting in the books folder.
 @MainActor
 enum FilePicker {
     private final class Delegate: NSObject, UIDocumentPickerDelegate {

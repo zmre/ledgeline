@@ -1,5 +1,5 @@
-// Wikilinks without brackets for the user (invoicer PLAN, Phase 4 feedback
-// H2): a field that links a note (the customer, Deposit for note) shows the
+// Wikilinks without brackets for the user:
+// a field that links a note (the customer, Deposit for note) shows the
 // note's name and writes `[[Name]]` into the file. The brackets are the
 // file's business, never typed.
 

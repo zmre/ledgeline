@@ -1,4 +1,4 @@
-; plan 55 §3.2: Ledger's lot syntax, which hledger 2 reads too: a note and a date
+; Ledger's lot syntax, which hledger 2 reads too: a note and a date
 ; in any order, the fixed-price `{=…}`, and the total `{{…}}`.
 2026-01-19 Ledger note and date
     assets:broker      10 AAPL {$50} [2026-01-10] (lot1)

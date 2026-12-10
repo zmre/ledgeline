@@ -1,4 +1,4 @@
-; Plan 52 (journal detail mode): invented long business entries, the shapes
+; Journal detail mode: invented long business entries, the shapes
 ; the auto rule expands to one line per posting. Used by view/legs.rs and the
 ; /api/journal/layout endpoint tests.
 

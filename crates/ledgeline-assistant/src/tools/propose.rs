@@ -1,4 +1,4 @@
-//! The propose tier's tools (plan 49 §5.4): `propose_changes` and
+//! The propose tier's tools: `propose_changes` and
 //! `revise_proposal`. Neither writes: they stage, check and show. Only the
 //! user's approval writes (`/api/ai/sessions/{id}/proposals/{p}/approve`).
 

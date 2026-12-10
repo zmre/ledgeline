@@ -1,9 +1,9 @@
-<!-- One empty state for every list page (Phase 4 feedback H21): a centred
+<!-- One empty state for every list page: a centred
      card with a title, one sentence and a primary button that starts the
      first one. The button is a link when `href` is given (a page to go to),
      else a button calling `onAction` (the page makes it in place). With no
      `action` there is no button: the dashboard's points at the sidebar's New
-     instead of repeating it (R13). -->
+     instead of repeating it. -->
 <script lang="ts">
     let {
         title,

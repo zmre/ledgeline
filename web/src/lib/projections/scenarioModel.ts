@@ -4,7 +4,7 @@
 // Pure module — no Svelte, no DOM, no clock — so every decision below is tested
 // by calling it rather than by building a screen to reach it (`web/README.md`).
 // `scenarioStore.svelte.ts` is the thin `$state` wrapper that calls into here,
-// and `entries.ts` is the list editor's view of the file's pieces (plan 31).
+// and `entries.ts` is the list editor's view of the file's pieces.
 //
 // # Amounts are signed as the file writes them
 //
@@ -12,8 +12,7 @@
 // editor alike: `(income:salary) $-5188.33` is negative, `(expenses:rent)
 // $4200` positive, and a capex rule is `assets:checking $-3000` against
 // `assets:fixed:computers $3000`. The list shows that figure and the dialog
-// takes it, minus and all (Patrick's 2026-10-29 decision, plan 31 amendment
-// C3-29), so what is typed is what the file holds and the engine writes it
+// takes it, minus and all (Patrick's 2026-10-29 decision), so what is typed is what the file holds and the engine writes it
 // unchanged. Nothing here signs by account type: an account change keeps the
 // amount's sign, and two asset postings that move money between them can be
 // typed at all, which a type-signed magnitude could not express.
@@ -313,7 +312,7 @@ export function blankLine(id: string, commodity: string): ScenarioLine {
         id,
         group: id,
         // A new row is a FLOW. An asset row is a different thing the table adds
-        // deliberately (plan 23, Phase 3), never something a blank row becomes
+        // deliberately, never something a blank row becomes
         // by having an `assets:` account typed into it.
         role: "flow",
         account: "",
@@ -322,7 +321,7 @@ export function blankLine(id: string, commodity: string): ScenarioLine {
         growth: null,
         opening: null,
         note: "",
-        // Plan 28: no counter-account yet, so the engine picks the default.
+        // No counter-account yet, so the engine picks the default.
         counter: null,
         gains: null,
         // Authored, not estimated: the user is writing it, so it must not wear
@@ -444,7 +443,7 @@ function maxDate(dates: (ISODate | null)[]): ISODate | null {
 }
 
 // ---------------------------------------------------------------------------
-// Counter-accounts and gains accounts (plan 28)
+// Counter-accounts and gains accounts
 // ---------------------------------------------------------------------------
 
 /** A typed account, or null for "the engine's default" — blank means none, as on the wire. */
@@ -573,9 +572,9 @@ export function cloneScenario(scenario: Scenario): Scenario {
 }
 
 /**
- * The scenario with a complete layout (plan 31 C8).
+ * The scenario with a complete layout.
  *
- * The engine always sends one (a seed's is derived, plan 31 amendment C2-2),
+ * The engine always sends one (a seed's is derived),
  * so this only fills in for a scenario built here or by an older engine: the
  * server's own legacy order — rules by first appearance, then one-offs, then
  * `=` rules, then comments and file text — every entry new. A keyless `=` rule
@@ -607,7 +606,7 @@ export function withLayout(scenario: Scenario): Scenario {
 }
 
 /**
- * The scenario as the engine runs it: every DISABLED entry (plan 31 C7) and its
+ * The scenario as the engine runs it: every DISABLED entry and its
  * layout item dropped — a mirror of `Scenario::active` in the engine.
  *
  * What `projectable` starts from, so a run body never carries an entry that
@@ -661,7 +660,7 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
             amount: {commodity: line.amount.commodity, quantity: encodeDec(line.amount.quantity), precision: line.amount.precision},
             // Signed as the file writes it, edited or not: the engine takes
             // it as is. (The wire's optional `entry`, a magnitude the engine
-            // signs by account type, is never sent: amendment C3-29.)
+            // signs by account type, is never sent.)
             period: {raw: line.period.raw},
             growth: line.growth === null ? null : {rate: encodeDec(line.growth.rate), unit: line.growth.unit},
             opening:
@@ -669,12 +668,12 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
                     ? null
                     : {commodity: line.opening.commodity, quantity: encodeDec(line.opening.quantity), precision: line.opening.precision},
             note: line.note,
-            // Plan 28: blank is "none" on the wire too, but trimmed here so a
+            // Blank is "none" on the wire too, but trimmed here so a
             // half-cleared box is never sent as an account named " ".
             counter: accountOrNull(line.counter),
             gains: accountOrNull(line.gains),
             source: line.source,
-            // Plan 31 C6: sent back as served, so a save keeps a block's
+            // Sent back as served, so a save keeps a block's
             // comments even when it rewrites the block.
             comment: line.comment,
             ruleComment: line.ruleComment,
@@ -700,7 +699,7 @@ export function scenarioToWire(full: Scenario): WireScenarioIn {
         // The types every form above was served under, so the engine renders
         // an edited percentage with the sign the user saw.
         accountTypes: {...scenario.accountTypes},
-        // The file's pieces in the list's order (plan 31 C8): the order IS the
+        // The file's pieces in the list's order: the order IS the
         // file's, every disabled flag and attached comment travels on its item,
         // and file text goes back by key alone (the engine writes the file's
         // own bytes). A scenario with no layout is given the derived one.
@@ -724,8 +723,8 @@ export function layoutItemToWire(item: LayoutItem): WireLayoutItemIn {
 /**
  * A comment piece as it goes back: unchanged as its served `raw`, so it keeps
  * its bytes; edited (or new) as its display text and style, with the `raw` it
- * was served as `previous`, whose dividers and framing an edited section keeps
- * (plan 31 amendment C2-4). A new section has no `previous`, so the engine
+ * was served as `previous`, whose dividers and framing an edited section keeps.
+ * A new section has no `previous`, so the engine
  * writes Patrick's house style: 22 semicolons, then `;; Title`.
  */
 export function commentToWire(comment: ScenarioComment): WireCommentIn {
@@ -775,7 +774,7 @@ export function ruleSample(scenario: Scenario, account: string): RuleAmount | nu
  * editing the body-carried scenario exists for.
  */
 export function projectable(full: Scenario): Scenario {
-    // A disabled entry never runs (plan 31 C7); the engine would drop it, and
+    // A disabled entry never runs; the engine would drop it, and
     // a body without a layout could not tell it to.
     const scenario = activeScenario(withLayout(full));
     const autoRules = scenario.autoRules.filter((rule) => !sendsForm(rule) || ruleFormComplete(rule.form));
@@ -797,8 +796,8 @@ export function projectable(full: Scenario): Scenario {
 }
 
 /**
- * The `POST /api/projections/render` body for the entry `key` names (plan 31
- * C15): the whole scenario as a save sends it — so a step change's `line:` tag
+ * The `POST /api/projections/render` body for the entry `key` names:
+ * the whole scenario as a save sends it — so a step change's `line:` tag
  * is decided over every line, as the save decides it — plus that entry's ONE
  * layout item, and every comment piece as it would be saved.
  *
@@ -841,7 +840,7 @@ export function runBody(
 }
 
 // ---------------------------------------------------------------------------
-// The name, and the file it becomes (plan 22, Phase 3, §"Save As, and the name")
+// The name, and the file it becomes
 // ---------------------------------------------------------------------------
 
 /** The filename prefix the engine groups a projection file's listing under. */

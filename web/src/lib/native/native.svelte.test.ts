@@ -1,4 +1,4 @@
-// The bridge's registries as components use them (plan 42): an overlay built
+// The bridge's registries as components use them: an overlay built
 // on `use:dismissible` is closed by the app's back button with no code of its
 // own, and an Export button is the page's "Export to Excel" menu action. Both
 // only in the app: outside it, mounting registers nothing.

@@ -229,7 +229,7 @@ describe("COMPONENT OtherHoldingsTable", () => {
         expect(groups).not.toContain("Journal");
     });
 
-    describe("click-to-filter (plan 47 D9)", () => {
+    describe("click-to-filter", () => {
         const mountSelectable = (selected: ReadonlySet<string> = new Set()) => {
             const onSelect = vi.fn();
             render(OtherHoldingsTable, {holdings: [...REPORT.holdings], totals: REPORT.totals, base: REPORT.base, format, formatUnits, selected, onSelect});

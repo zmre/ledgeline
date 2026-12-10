@@ -1,4 +1,4 @@
-<!-- "Share them" (plan 43 §3.2): before a manual rules file's categorization
+<!-- "Share them": before a manual rules file's categorization
      is moved into a shared `<account>.categories.rules`, show what moves, what
      stays and why, both files' diffs, and the proof — hledger reads the manual
      file's last statement the same before and after. Nothing is written here:

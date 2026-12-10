@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The pinned running balance's chip (plan 36), in the filter bar's chip row:
+    // The pinned running balance's chip, in the filter bar's chip row:
     //
     //   ⚖ Running balance: assets:checking  [$ ▾]  ✗ first failure 2026-03-31  ✕
     //

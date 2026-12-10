@@ -4,8 +4,8 @@
 //! `POST /api/accounts/file`.
 //!
 //! The wire shapes and the work behind each route are
-//! [`ledgeline_core::accounts::service`], shared with Ledgeline Reporter
-//! (plan 57 R5); see it for the write path (handles by membership,
+//! [`ledgeline_core::accounts::service`], shared with Ledgeline Reporter;
+//! see it for the write path (handles by membership,
 //! fingerprint revisions, span splice, verify, whole-journal re-parse, one
 //! pinned replace) and why no absolute path is ever echoed. This module is
 //! Ledgeline's state around it: the journal snapshot, the editing switch,

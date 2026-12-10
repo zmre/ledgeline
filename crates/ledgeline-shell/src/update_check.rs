@@ -1,17 +1,17 @@
-//! The opt-in check for a newer release (plan 53), shared by Ledgeline and
+//! The opt-in check for a newer release, shared by Ledgeline and
 //! Ledgeline Invoicer: one tag on GitHub releases both apps, and one answer in
 //! the shared `ui-prefs.toml` covers both.
 //!
-//! - [`channel_for`] / [`install_channel`] — how this build was installed
-//!   (U5/U10). Nix installs, `$LEDGELINE_UPDATE_CHECK=off`, iOS and a build
+//! - [`channel_for`] / [`install_channel`] — how this build was installed.
+//!   Nix installs, `$LEDGELINE_UPDATE_CHECK=off`, iOS and a build
 //!   without the `update-check` feature never check.
-//! - [`latest_release`] — one `GET` of GitHub's "latest release" (U3): no auth,
+//! - [`latest_release`] — one `GET` of GitHub's "latest release": no auth,
 //!   no cookies, no query string, `User-Agent: Ledgeline`, 10 s, https only,
 //!   no redirects.
-//! - [`is_newer`] / [`is_skipped`] — semver compares (U4/U8), and
-//!   [`release_url_ok`] — the download link's check (U9), shared with
+//! - [`is_newer`] / [`is_skipped`] — semver compares, and
+//!   [`release_url_ok`] — the download link's check, shared with
 //!   Ledgeline's link allowlist.
-//! - [`UpdateChecker`] — the per-launch result, in memory only (U7), and the
+//! - [`UpdateChecker`] — the per-launch result, in memory only, and the
 //!   two operations behind `GET /api/update` and `POST /api/update/check`.
 //!   Each app binds them to its own routes and error envelope.
 //!
@@ -28,7 +28,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
-/// Where a release's download page must live (U9). The API's `html_url` is
+/// Where a release's download page must live. The API's `html_url` is
 /// untrusted; anything else is replaced by [`LATEST_RELEASE_PAGE`].
 pub const RELEASES_PREFIX: &str = "https://github.com/zmre/ledgeline/releases/";
 
@@ -38,11 +38,11 @@ pub const LATEST_RELEASE_PAGE: &str = "https://github.com/zmre/ledgeline/release
 /// GitHub's latest published release: never a draft or a prerelease.
 pub const LATEST_RELEASE_API: &str = "https://api.github.com/repos/zmre/ledgeline/releases/latest";
 
-/// The env switch for packagers (U5): `off` (any case) turns the check off.
+/// The env switch for packagers: `off` (any case) turns the check off.
 pub const UPDATE_CHECK_ENV: &str = "LEDGELINE_UPDATE_CHECK";
 
 /// The `User-Agent` GitHub requires. No version, so the request carries
-/// nothing beyond the IP address and the time (U3).
+/// nothing beyond the IP address and the time.
 pub const USER_AGENT: &str = "Ledgeline";
 
 /// The largest answer read. A release with its assets and notes is tens of KiB.
@@ -52,9 +52,9 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// How this build was installed, which decides whether it checks at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
-    /// Run from the Nix store: nix manages the version, so no check (U5).
+    /// Run from the Nix store: nix manages the version, so no check.
     Nix,
-    /// `cargo install` (`$CARGO_HOME/bin`): checks, and says how to update (U10).
+    /// `cargo install` (`$CARGO_HOME/bin`): checks, and says how to update.
     Cargo,
     /// A DMG, an MSI or anything else: checks.
     Packaged,
@@ -116,14 +116,14 @@ pub fn parse_version(text: &str) -> Option<Version> {
     Version::parse(text.strip_prefix('v').unwrap_or(text)).ok()
 }
 
-/// Whether `latest` is a release this build should be told about (U4):
+/// Whether `latest` is a release this build should be told about:
 /// semver-greater than `current`, and not a prerelease.
 #[must_use]
 pub fn is_newer(current: &Version, latest: &Version) -> bool {
     latest.pre.is_empty() && latest > current
 }
 
-/// Whether the user skipped `latest` (U8): it is no newer than the version
+/// Whether the user skipped `latest`: it is no newer than the version
 /// they chose to skip. A skipped value that isn't a version skips nothing.
 #[must_use]
 pub fn is_skipped(latest: &Version, skipped: Option<&str>) -> bool {
@@ -132,7 +132,7 @@ pub fn is_skipped(latest: &Version, skipped: Option<&str>) -> bool {
         .is_some_and(|skipped| *latest <= skipped)
 }
 
-/// Whether `url` is a page under Ledgeline's GitHub releases (U9). Exact
+/// Whether `url` is a page under Ledgeline's GitHub releases. Exact
 /// prefix, so `…/releases.evil` or another owner's repository never match;
 /// no `..`, query or fragment to bend the path.
 #[must_use]
@@ -203,7 +203,7 @@ pub fn parse_release(body: &[u8]) -> Result<Release, UpdateCheckError> {
     })
 }
 
-/// The client the check uses (U3): `User-Agent: Ledgeline`, https only, no
+/// The client the check uses: `User-Agent: Ledgeline`, https only, no
 /// redirects, 10 s for the whole request. No cookie store (reqwest's
 /// `cookies` feature is off).
 ///
@@ -249,7 +249,7 @@ pub async fn latest_release(client: &reqwest::Client) -> Result<Release, UpdateC
     parse_release(&body)
 }
 
-/// The `checkForUpdates` answer (U1).
+/// The `checkForUpdates` answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CheckMode {
     /// Not answered yet: the SPA asks; the server never checks on its own.
@@ -267,7 +267,7 @@ pub struct UpdatePrefs {
     pub skipped: Option<String>,
     /// The session keeps preferences in the browser
     /// (`$LEDGELINE_UI_PREFS_IN_BROWSER`), which can't remember an answer:
-    /// the check is unavailable there (WP2).
+    /// the check is unavailable there.
     pub in_browser: bool,
 }
 
@@ -324,7 +324,7 @@ pub struct UpdateStatus {
     pub url: Option<String>,
     /// `available`, but no newer than `skippedUpdateVersion`.
     pub skipped: bool,
-    /// Installed under `$CARGO_HOME/bin` (U10).
+    /// Installed under `$CARGO_HOME/bin`.
     pub cargo: bool,
     /// Why the check failed (`failed`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -356,7 +356,7 @@ enum Progress {
 }
 
 /// One launch's update check: the channel, how to fetch, and the last result,
-/// in memory only (U7). Share it (`Arc`) through the app's state.
+/// in memory only. Share it (`Arc`) through the app's state.
 pub struct UpdateChecker {
     current: String,
     channel: Channel,
@@ -472,7 +472,7 @@ impl UpdateChecker {
 
     /// `POST /api/update/check`: run one check now and answer with the
     /// status after it. Only when this install checks, and the pref is `on`
-    /// or the user asked for this one (`manual`, **Check now**: U2).
+    /// or the user asked for this one (`manual`, **Check now**).
     ///
     /// # Errors
     /// [`CheckRefused`] when it may not run; nothing is fetched then. A failed

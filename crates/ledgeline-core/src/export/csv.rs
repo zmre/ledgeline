@@ -3,8 +3,8 @@
 //! One row per posting amount, every field double-quoted, `""` for an
 //! embedded quote, `\n` line endings, and a header row. The column order is
 //! [`HEADER`] — the order the bundled hledger 2.0 writes, verified against
-//! it. hledger 1.52 wrote `credit` BEFORE `debit`; 1.99.4 swapped the two
-//! (plan 55 WP4), and Ledgeline matches the version it bundles. The
+//! it. hledger 1.52 wrote `credit` BEFORE `debit`; 1.99.4 swapped the two,
+//! and Ledgeline matches the version it bundles. The
 //! grouped-CSV importer finds both columns by name, so it reads either order.
 //!
 //! What each column holds, as hledger fills it:

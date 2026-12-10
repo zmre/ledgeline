@@ -1,4 +1,4 @@
-// The iOS app's "Downloading…" notice (plan 51 V11): the books open without
+// The iOS app's "Downloading…" notice: the books open without
 // the notes and templates a cloud provider has not downloaded yet, and the
 // server names them (`GET /api/books` `downloading`) until a refresh reads
 // them in. This words it.

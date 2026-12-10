@@ -1,4 +1,4 @@
-// Fitting an invoice's page to the room it has (plan 51 phase 4).
+// Fitting an invoice's page to the room it has.
 //
 // The invoice frame lays the page out at the width it is given, and most
 // templates reflow to fit it (the stock ones narrow below 640 px). A page that

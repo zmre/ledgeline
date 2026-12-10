@@ -1,4 +1,4 @@
-//! hledger 2 lot tracking as Ledgeline serves it (plan 55 WP5): the
+//! hledger 2 lot tracking as Ledgeline serves it: the
 //! processed journal's roles, fragments and generated legs, the per-lot
 //! holdings read off them, and how the rest of the engine sees them. Parity
 //! with hledger itself is `tests/lots_corpus.rs`'s; every expectation here

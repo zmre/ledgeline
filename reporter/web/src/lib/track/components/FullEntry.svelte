@@ -1,4 +1,4 @@
-<!-- Full entry (plan 59 F1–F6): the quick logger as a small form, for an
+<!-- Full entry: the quick logger as a small form, for an
      entry of several postings (a book's `1 book` and `540 min`, a lift's
      reps, volume and weight). A description, tags (`name:value, …`, the
      first row's chips), a note, and rows of account, amount, commodity,
@@ -157,7 +157,7 @@
         }
     }
 
-    /** `Tab` in a template's amount walks to the next one (F6). */
+    /** `Tab` in a template's amount walks to the next one. */
     function onAmountKey(event: KeyboardEvent, at: number): void {
         if (event.key !== "Tab" || event.shiftKey) return;
         const next = nextHinted(draft.rows, at);

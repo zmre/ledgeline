@@ -1,5 +1,5 @@
-// The decisions behind reviewing an import before it is written (plan 32 D23,
-// D25, D30): how a card's successive saves combine into one override, and
+// The decisions behind reviewing an import before it is written:
+// how a card's successive saves combine into one override, and
 // what becomes of the held overrides when the import is regenerated — after a
 // rule was saved, a rules file edited in another tab, an alias added.
 //
@@ -175,7 +175,7 @@ function atRef(fresh: readonly StagedTxn[], ref: StagedRef): StagedTxn | undefin
 }
 
 /**
- * Replay the held overrides over a freshly generated import (D25). `fresh` is
+ * Replay the held overrides over a freshly generated import. `fresh` is
  * a dry run's (or a QuickBooks preview's) transactions WITHOUT overrides, so
  * every row is the generated text.
  *

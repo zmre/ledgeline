@@ -39,12 +39,12 @@ dunce = { workspace = true }
 csv = { workspace = true }
 regex = { workspace = true }
 unicode-normalization = { workspace = true }
-# Statement preprocessors (WP-11) — see the workspace Cargo.toml for why each.
+# Statement preprocessors — see the workspace Cargo.toml for why each.
 calamine = { workspace = true }
 encoding_rs = { workspace = true }
 encoding_rs_io = { workspace = true }
 chardetng = { workspace = true }
-# Bank sync (plan 43, `feeds`). All three were already in Cargo.lock through
+# Bank sync (`feeds`). All three were already in Cargo.lock through
 # `ledgeline-server` (same majors), so they add no crate to the graph:
 # - `toml_edit` writes the `[sync]` tables of `ledgeline.toml` while keeping
 #   every comment, the key order and the `[ui]` table byte for byte, exactly as
@@ -83,21 +83,21 @@ name = "engine"
 path = "benches/engine.rs"
 harness = false
 
-# Plan 32's review engine (queue, similar, suggest, batch) against its D14
+# The review engine (queue, similar, suggest, batch) against its
 # budget.
 [[bench]]
 name = "review"
 path = "benches/review.rs"
 harness = false
 
-# Plan 35's transfer matching (propose, links, collapsed rows) on the corpus
+# Transfer matching (propose, links, collapsed rows) on the corpus
 # with its transfers split through a clearing account.
 [[bench]]
 name = "matching"
 path = "benches/matching.rs"
 harness = false
 
-# Plan 45's accrual recognition (index, due, ties, schedules, grouped rows,
+# Accrual recognition (index, due, ties, schedules, grouped rows,
 # posting) on the corpus with 5,000 schedules added.
 [[bench]]
 name = "accrual"
@@ -111,7 +111,7 @@ name = "receivables"
 path = "benches/receivables.rs"
 harness = false
 
-# Plan 46's time engine (load, unbilled, dashboard) on a 10-year,
+# The time engine (load, unbilled, dashboard) on a 10-year,
 # five-person book of ~146k entry lines.
 [[bench]]
 name = "time"

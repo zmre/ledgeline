@@ -1,4 +1,4 @@
-// Display model for the statement of cash flows (plans/27).
+// Display model for the statement of cash flows.
 //
 // Presentation, not engine, for the reason `incomeStatementRows.ts` gives: it
 // decides what is folded and what reads as a heading, which is about a screen.
@@ -13,9 +13,9 @@
 // FOLDING. A section line with more than one account behind it, or one rolled
 // up from deeper accounts, can open to show them; it starts closed. A cash line
 // starts OPEN: the cash balances by account are what this tab used to show, and
-// the detail is kept on screen (plans/27, "Answers").
+// the detail is kept on screen.
 //
-// OUTLINE (plan 50). The engine lays each line's accounts out as an outline and
+// OUTLINE. The engine lays each line's accounts out as an outline and
 // labels every row; this file only folds, indents by `level` and keeps
 // headings' amounts off the page. Every label carries its full account path for
 // hover (`path`).
@@ -48,7 +48,7 @@ export interface CfDisplayRow {
     account: string | null;
     /** The full account path shown on hover, or null when the row has none (net income, a group line). */
     path: string | null;
-    /** Null for a heading: it groups rows, the line's total carries the money (plan 50 D4). */
+    /** Null for a heading: it groups rows, the line's total carries the money. */
     amounts: CfColumns | null;
     expanded: boolean;
     expandable: boolean;

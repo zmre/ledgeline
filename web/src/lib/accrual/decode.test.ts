@@ -1,4 +1,4 @@
-// The accrual decoders (plan 45 Phase 3) against Phase 2's wire shapes:
+// The accrual decoders against the engine's wire shapes:
 // `{enabled: false}` is null (the helpers are off), every field is checked,
 // and exact decimals stay exact.
 

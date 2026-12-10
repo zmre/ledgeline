@@ -1,4 +1,4 @@
-// Time → Entries and Time → Accounts end to end (plan 46 Phase 4): the
+// Time → Entries and Time → Accounts end to end: the
 // month's timesheet, a sent invoice's locked lines, Add by `a`, an edit in
 // place with the note check, a bulk write-off, Delete, a week-grid cell, and
 // an account rename through its preview. Each write is checked in the files.

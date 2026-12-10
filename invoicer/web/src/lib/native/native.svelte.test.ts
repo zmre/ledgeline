@@ -1,4 +1,4 @@
-// The invoicer in the iOS app (plan 51), mounted: the root layout draws no
+// The invoicer in the iOS app, mounted: the root layout draws no
 // sidebar there and posts the page to the native bar instead (title,
 // sections, the New menu's choices, back), answers `navigate` and `refresh`;
 // outside the app it draws the sidebar and posts nothing. Overlays close on

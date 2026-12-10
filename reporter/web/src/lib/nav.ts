@@ -1,4 +1,4 @@
-// Moving between the shell's places (plan 58 U1, U2): the two tabs share the
+// Moving between the shell's places: the two tabs share the
 // root route (`?tab=`), Settings is its own page.
 import {goto} from "$app/navigation";
 import {resolve} from "$app/paths";

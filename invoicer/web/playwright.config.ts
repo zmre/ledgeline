@@ -1,8 +1,8 @@
 import {defineConfig} from "@playwright/test";
 
 /**
- * The invoicer's e2e suite (invoicer PLAN 3b), set up as web/playwright.config.ts
- * is, on the invoicer's own ports (PLAN 3a). Ledgeline's suite uses 5092–5099
+ * The invoicer's e2e suite, set up as web/playwright.config.ts
+ * is, on the invoicer's own ports. Ledgeline's suite uses 5092–5099
  * and 4173, so both can run at once. The ports, each over its own scratch copy
  * of a fixture under target/:
  *   - 5199: the main server, the accrual books (most specs);
@@ -10,7 +10,7 @@ import {defineConfig} from "@playwright/test";
  *   - 5197: the cash books with an import appended (cash.e2e.ts);
  *   - 5196: the cash books for the Settings page (settings.e2e.ts);
  *   - 5195: books with no ledgeline.toml (settings-new-file.e2e.ts);
- *   - 5194: the time-tracking books (time-track.e2e.ts, plan 46);
+ *   - 5194: the time-tracking books (time-track.e2e.ts);
  *   - 5193: the time books for Entries and Accounts (time-entries.e2e.ts);
  *   - 5192: the time books for billing (time-billing.e2e.ts);
  *   - 4273: this SPA's `vite preview`, proxying to 5199.
@@ -35,7 +35,7 @@ export const SERVER_URL = "http://127.0.0.1:5199";
 export const COPY = "../../target/e2e-invoicer-accrual";
 
 /**
- * The second server (Phase 4 feedback H22): `--server` on 5198 over a scratch
+ * The second server: `--server` on 5198 over a scratch
  * copy of invoicer/fixtures/empty (no invoices, customers, catalog or
  * snippets), for empty.e2e.ts. `vite preview` proxies only to 5199, so that
  * spec loads the SPA this server embeds, as csp.same-origin.e2e.ts does.
@@ -74,14 +74,14 @@ export const NEW_FILE_COPY = "../../target/e2e-invoicer-no-settings";
 
 /**
  * The sixth server: `--server` on 5194 over a scratch copy of
- * invoicer/fixtures/time (plan 46), for time-track.e2e.ts: the tracker
+ * invoicer/fixtures/time, for time-track.e2e.ts: the tracker
  * writes the copy's time files on the real clock.
  */
 export const TIME_SERVER_URL = "http://127.0.0.1:5194";
 export const TIME_COPY = "../../target/e2e-invoicer-time";
 
 /**
- * The seventh server (plan 46 Phase 4): `--server` on 5193 over a scratch copy
+ * The seventh server: `--server` on 5193 over a scratch copy
  * of invoicer/fixtures/time, for time-entries.e2e.ts, which adds, edits,
  * writes off and deletes time and renames an account. Like CASH_SERVER_URL,
  * its spec loads the SPA the server embeds.
@@ -90,7 +90,7 @@ export const TIME_ENTRIES_SERVER_URL = "http://127.0.0.1:5193";
 export const TIME_ENTRIES_COPY = "../../target/e2e-invoicer-time-entries";
 
 /**
- * The eighth server (plan 46 Phase 5): `--server` on 5192 over a scratch copy
+ * The eighth server: `--server` on 5192 over a scratch copy
  * of invoicer/fixtures/time, for time-billing.e2e.ts, which bills a
  * customer's time into a draft, deletes it, and books a contractor's bill.
  * Like CASH_SERVER_URL, its spec loads the SPA the server embeds.
@@ -127,7 +127,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The empty books (H22), staged fresh like the accrual copy.
+            // The empty books, staged fresh like the accrual copy.
             command: `rm -rf ${EMPTY_COPY} && mkdir -p ../../target && cp -R ../fixtures/empty ${EMPTY_COPY} && exec ${BIN} --server ${EMPTY_COPY}/books.journal --port 5198`,
             env: SERVER_ENV,
             url: `${EMPTY_SERVER_URL}/app/`,
@@ -155,21 +155,21 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            // The time-tracking books (plan 46), staged fresh like the others.
+            // The time-tracking books, staged fresh like the others.
             command: `rm -rf ${TIME_COPY} && mkdir -p ../../target && cp -R ../fixtures/time ${TIME_COPY} && exec ${BIN} --server ${TIME_COPY}/books.journal --port 5194`,
             env: SERVER_ENV,
             url: `${TIME_SERVER_URL}/app/`,
             reuseExistingServer: false,
         },
         {
-            // The time books (plan 46), staged fresh like the others.
+            // The time books, staged fresh like the others.
             command: `rm -rf ${TIME_ENTRIES_COPY} && mkdir -p ../../target && cp -R ../fixtures/time ${TIME_ENTRIES_COPY} && exec ${BIN} --server ${TIME_ENTRIES_COPY}/books.journal --port 5193`,
             env: SERVER_ENV,
             url: `${TIME_ENTRIES_SERVER_URL}/app/`,
             reuseExistingServer: false,
         },
         {
-            // The time books again (plan 46 Phase 5), for billing: its own copy, staged fresh.
+            // The time books again, for billing: its own copy, staged fresh.
             command: `rm -rf ${TIME_BILLING_COPY} && mkdir -p ../../target && cp -R ../fixtures/time ${TIME_BILLING_COPY} && exec ${BIN} --server ${TIME_BILLING_COPY}/books.journal --port 5192`,
             env: SERVER_ENV,
             url: `${TIME_BILLING_SERVER_URL}/app/`,
@@ -183,7 +183,7 @@ export default defineConfig({
     testMatch: "**/*.e2e.{ts,js}",
     // Every spec shares one server and one scratch copy of the books, so the
     // specs that change it run in turn, each a project after the last:
-    //   0. dashboard.e2e.ts (5a) only reads, but reads the fixture's figures
+    //   0. dashboard.e2e.ts only reads, but reads the fixture's figures
     //      as committed (the totals, aging, one draft), so it goes first;
     //   1. customers.e2e.ts reads the fixture's balances (Customer X owes
     //      $8,350.00, 108 a draft), creates Northwind Traders and removes it;
@@ -193,14 +193,14 @@ export default defineConfig({
     //      catalog's ARCH as the fixture has it);
     //   4. library.e2e.ts edits the catalog and the snippets, and puts them
     //      back after;
-    //   5. templates.e2e.ts (4d) creates a template, uses it on 101 and
+    //   5. templates.e2e.ts creates a template, uses it on 101 and
     //      deletes it, putting 101 back;
-    //   6. lists.e2e.ts (PLAN 5b) filters and sorts both lists over what the
+    //   6. lists.e2e.ts filters and sorts both lists over what the
     //      others leave (it relies only on facts they don't change, 101 paid
     //      among them, which templates.e2e.ts puts back first), and adds,
     //      edits and closes an open PO on Customer X (a close notes it in the
     //      body), then writes Customer X back byte for byte;
-    //   7. keyboard.e2e.ts (PLAN 5k) drives the lists by keys, then writes,
+    //   7. keyboard.e2e.ts drives the lists by keys, then writes,
     //      sends and exports an invoice for Fabrikam without the mouse; last,
     //      since every figure above would see it.
     // empty.e2e.ts has its own server and books (5198), so it runs alongside;
@@ -222,7 +222,7 @@ export default defineConfig({
         {name: "time-home", testMatch: "**/time-home.e2e.ts", dependencies: ["time-dashboard"]},
         {name: "time-entries", testMatch: "**/time-entries.e2e.ts"},
         {name: "time-billing", testMatch: "**/time-billing.e2e.ts"},
-        // The swipe cards (plan 51), before "pages": they need 108 still a draft.
+        // The swipe cards, before "pages": they need 108 still a draft.
         {name: "swipe", testMatch: "**/swipe.e2e.ts", dependencies: ["customers"]},
         {
             name: "pages",

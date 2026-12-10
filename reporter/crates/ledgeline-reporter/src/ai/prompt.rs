@@ -1,4 +1,4 @@
-//! Reporter's system prompt text (plan 57 §8). The assistant assembles it
+//! Reporter's system prompt text. The assistant assembles it
 //! per session (`ledgeline_assistant::prompt::system`) with the tier, the
 //! tools offered and the books' facts, which for Reporter include the
 //! folder's trackers and reports ([`super::tools::read::facts`]).

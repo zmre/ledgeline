@@ -1,6 +1,6 @@
-<!-- Metrics' options (plan 58 C, U3): the filter field, the sort order, New
+<!-- Metrics' options: the filter field, the sort order, New
      tracker and Undo, as one self-contained component for the Metrics tab's
-     options bar (section A's MetricsBar slot). Its only input is
+     options bar (the shell's MetricsBar slot). Its only input is
      `openDetail`; everything else is the track store. The filter has the focus when Metrics opens (and on `f`): typing
      filters the cards, `Enter` opens the first match's detail, `Escape`
      (or `↓`) clears it and hands the keys to the cards. -->

@@ -1,4 +1,4 @@
-//! New reports (plan 57 §7, §12): presets, the bundled gallery, first-run
+//! New reports: presets, the bundled gallery, first-run
 //! starters from what the books hold, one-click tracker blocks, duplicates.
 //!
 //! Everything here is text: the [`store`](super::store) writes it.
@@ -164,7 +164,7 @@ impl Found {
     }
 }
 
-/// One account for the guided block builder's tree (plan 58 B).
+/// One account for the guided block builder's tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BookAccount {
@@ -256,7 +256,7 @@ fn term(word: &str) -> String {
     shell_quote(word, true).into_owned()
 }
 
-/// A block body for a tracker, by its kind (plan 57 §7: one-click blocks
+/// A block body for a tracker, by its kind (one-click blocks
 /// from a tracker).
 #[must_use]
 pub fn tracker_block(tracker: &Tracker) -> String {
@@ -612,7 +612,7 @@ pub fn starter_text(id: &str, journal: Option<&str>, found: &Found) -> Option<St
     }
 }
 
-/// The gallery is the sample folders' reports (plan 57 §12, phase 9):
+/// The gallery is the sample folders' reports:
 /// [`crate::samples`].
 pub use crate::samples::{GALLERY, Sample, sample};
 

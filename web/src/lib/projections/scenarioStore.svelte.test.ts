@@ -184,7 +184,7 @@ describe("COMPONENT scenarioStore — the seed's depth", () => {
     });
 });
 
-describe("COMPONENT scenarioStore — disabled entries (plan 31 C3)", () => {
+describe("COMPONENT scenarioStore — disabled entries", () => {
     it("the list is handed EVERY entry, a disabled one flagged on its layout item; a run still leaves it out", () => {
         const decoded = decodeScenario({
             ...SEED_BODY,
@@ -211,7 +211,7 @@ describe("COMPONENT scenarioStore — disabled entries (plan 31 C3)", () => {
     });
 });
 
-describe("COMPONENT scenarioStore — commit (plan 31 C3)", () => {
+describe("COMPONENT scenarioStore — commit", () => {
     it("replaces the scenario as ONE edit: one revision, dirty, through touch()", () => {
         scenarioStore.adopt(decodeScenario(SEED_BODY));
         const before = scenarioStore.revision;
@@ -298,7 +298,7 @@ describe("COMPONENT scenarioStore — the payload and the question it answers", 
         expect(sameProjectionQuery(accounts, {...WINDOW, accounts: {empty: true}, revision})).toBe(false);
     });
 
-    it("ticking Compare vs actuals is a different question, and the body says so only when asked (plan 34)", async () => {
+    it("ticking Compare vs actuals is a different question, and the body says so only when asked", async () => {
         await scenarioStore.runNow(FAKE_ENGINE, WINDOW);
         const held = scenarioStore.projection.query!;
         const revision = scenarioStore.revision;

@@ -1,4 +1,4 @@
-// The assistant's status (plan 49 A1) through the real client and decoders
+// The assistant's status through the real client and decoders
 // over a stubbed `fetch`: an engine without the route is "not built", never an
 // error, and a failed refresh keeps the last answer.
 

@@ -63,7 +63,7 @@ impl DocType {
     }
 }
 
-/// `status:`: the author's intent (I7).
+/// `status:`: the author's intent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
@@ -143,7 +143,7 @@ pub struct PaidPart {
     pub amount: String,
 }
 
-/// The `paid:` mirror (I7): `no`, `partial <date> <amount>, …`, or the date
+/// The `paid:` mirror: `no`, `partial <date> <amount>, …`, or the date
 /// it was paid in full.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]

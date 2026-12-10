@@ -1,4 +1,4 @@
-// A list's search box (invoicer PLAN 5b): its own text, sent after a pause.
+// A list's search box: its own text, sent after a pause.
 // The URL is the list's state, so what was sent comes back as the URL's `q`;
 // `sync` takes that back without overwriting what the user has typed since,
 // while a different `q` (Back, a link) replaces the text.
@@ -35,7 +35,7 @@ export class SearchBox {
         this.#send(q);
     }
 
-    /** Empty the box and send that at once (Escape in the box, PLAN 5k). */
+    /** Empty the box and send that at once (Escape in the box). */
     clear(): void {
         this.text = "";
         this.flush();

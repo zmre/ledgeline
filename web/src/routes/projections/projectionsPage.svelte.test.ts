@@ -1,5 +1,5 @@
-// The Projections PAGE: what opens on mount, and what survives a revisit
-// (plan 33 D2, D3, D9, D17), mounted for real in jsdom against a stubbed
+// The Projections PAGE: what opens on mount, and what survives a revisit,
+// mounted for real in jsdom against a stubbed
 // `fetch` (`#lib/testing/fakeEngine`).
 //
 // Page-level because the property is the page's: `start()` decides between the
@@ -101,7 +101,7 @@ function engine(url: string, init?: RequestInit): Response {
         const body: unknown = JSON.parse(String(init?.body));
         puts.push({path, body});
         if (path === "/api/projections/default") {
-            // The engine's D13 in miniature: unmark the old, mark the new.
+            // The engine's default marking in miniature: unmark the old, mark the new.
             const id = (body as {id: string | null}).id;
             const changed = [];
             for (const file of [A, B]) {

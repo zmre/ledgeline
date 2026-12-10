@@ -36,7 +36,7 @@ const raw = (name: string): unknown => JSON.parse(readFileSync(new URL(`../../..
 const golden = (name: string): PeriodReport => decodePeriodReport(raw(name));
 
 /** The sample journal's own reports (fixtures/native/v1, depth 2). */
-/** The cash-flow chart's input, as the tab builds it from the statement (plans/27). */
+/** The cash-flow chart's input, as the tab builds it from the statement. */
 const SAMPLE_CASH_FLOW = cashFlowChartReport(decodeCashFlowStatement(raw("cashflow")));
 const SAMPLE_NET_WORTH = golden("networth");
 

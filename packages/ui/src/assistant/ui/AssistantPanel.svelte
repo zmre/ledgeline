@@ -1,11 +1,11 @@
-<!-- The assistant's side panel (plan 49, `mod+j`): pinned to the right edge
+<!-- The assistant's side panel (`mod+j`): pinned to the right edge
      under the app header, over the page on a narrow window and beside it on a
      wide one (the layout makes room). Not a modal: the page stays usable, and
      Tab moves between them. Escape closes it from anywhere (`dismissible`,
      the app's shared overlay rule, so a dialog opened over it takes Escape
      first) and focus goes back to where it was.
 
-     Rendered only while the engine says the assistant is on (A1); the root
+     Rendered only while the engine says the assistant is on; the root
      layout mounts it and supplies the way to its full view. -->
 <script lang="ts">
     import {dismissible} from "#ui/keys/dismissible.js";

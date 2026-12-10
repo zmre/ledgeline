@@ -1,4 +1,4 @@
-// The journal's calendar view (plan 40), mounted: the toggle beside the column
+// The journal's calendar view, mounted: the toggle beside the column
 // menu, transactions on their days with rounded amounts and trade pills, the
 // "N more" overflow and its day list, the editor on a click, the month keys,
 // and the list's own keys standing down. A separate file: the keymap, the

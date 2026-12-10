@@ -1,5 +1,5 @@
 //! The books writes the CLI and the app both run, each one sequence so the
-//! two can't drift (RA-5): a write to the books for one invoice, then the
+//! two can't drift: a write to the books for one invoice, then the
 //! books read again, then its `paid:` mirror refreshed.
 //!
 //! - [`rebook`]: `rebook` (the CLI), Re-book, and the re-book after the

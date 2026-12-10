@@ -1,4 +1,4 @@
-; Plan 39 export fixture: several commodities, costs and an implicit
+; Export fixture: several commodities, costs and an implicit
 ; conversion. QIF has no currency field, so each commodity is its own file.
 
 D $1,000.00

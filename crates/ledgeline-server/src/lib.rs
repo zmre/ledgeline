@@ -1,4 +1,4 @@
-//! `ledgeline-server` library: the axum application that serves the Phase 2
+//! `ledgeline-server` library: the axum application that serves the
 //! read endpoints from a parsed journal.
 //!
 //! The binary ([`main`](../main.rs)) is a thin CLI wrapper around [`app`]; the
@@ -11,7 +11,7 @@
 //! (PERF-1 — holding `serde_json::Value` trees instead cost 2.7 GB and re-walked
 //! them on every request). The biggest of them, `/transactions`, is serialized
 //! on its first request rather than at build time, because the SPA no longer
-//! reads it (plan 26 B5). The native report/budget endpoints ([`reports_api`])
+//! reads it. The native report/budget endpoints ([`reports_api`])
 //! and the journal-view routes ([`journal_api`]) instead depend on request query
 //! params, so they are computed per request from the parsed [`Journal`] the same
 //! snapshot holds, with the journal view's whole-journal derivations memoized in
@@ -25,7 +25,7 @@
 //! action) without restarting the server or touching the router: handlers always
 //! read the current snapshot, and a swap atomically publishes a fresh one.
 //!
-//! The WRITE path ([`edit_api`], Phase 5.2) is layered on top: a state built from
+//! The WRITE path ([`edit_api`]) is layered on top: a state built from
 //! a journal *file* also holds an [`Arc`]-shared [`std::sync::Mutex`] over a
 //! [`JournalEditor`]. Reads stay lock-free (they only touch the `ArcSwap`); an
 //! edit serializes on the mutex, validates + saves through the editor, and then
@@ -73,6 +73,7 @@ mod lots_api;
 mod match_api;
 mod new_ledger_api;
 mod prefs;
+mod price_files;
 mod prices_api;
 mod profiles_api;
 mod projection_cache;
@@ -193,13 +194,13 @@ fn cors_headers() -> [HeaderName; 2] {
     ]
 }
 pub use ui_prefs::{BootAppearance, UI_PREFS_IN_BROWSER_ENV, boot_appearance};
-// `ledgeline import` (WP-16 Phase 3). The binary is a SEPARATE crate from this
+// `ledgeline import`. The binary is a SEPARATE crate from this
 // library, so the `pub(crate)` the rest of `import_api` uses would not reach it —
 // these names are the whole of the CLI's surface, and the request/response
 // wire types stay module-private behind them. `run_cli_import` deliberately
 // takes `CliImport` (the `clap` derive) rather than loose arguments: one
-// definition of what an import run can be asked to do. `CliRunReport` (WP-17
-// Phase D) is the CSV/QuickBooks-Journal-branching return type `run_cli_import`
+// definition of what an import run can be asked to do. `CliRunReport` is
+// the CSV/QuickBooks-Journal-branching return type `run_cli_import`
 // now hands back; `CliQbReport`/`CliQbWritten` are its QuickBooks Journal
 // variant's own payload, alongside the CSV path's pre-existing
 // `CliImportReport`/`CliImportWritten`.
@@ -207,7 +208,7 @@ pub use import_api::{
     CliImport, CliImportReport, CliImportWritten, CliQbConflict, CliQbReport, CliQbWritten,
     CliRunReport, run_cli_import,
 };
-// `ledgeline export` and the desktop File → Export menu (plan 39): the same
+// `ledgeline export` and the desktop File → Export menu: the same
 // file-writing functions behind both.
 pub use export_cli::{
     CliExport, ExportError, QifWritten, csv_summary, export_csv_to_file, export_qif_to_dir,
@@ -233,7 +234,7 @@ pub use yahoo_profile::{AssetMix, ProfileError, ProfileFeed, YahooProfile};
 // `HistoryFeed` likewise, for `AppState::with_history_source`: the benchmark
 // overlay's integration tests hand it a fake instead of Yahoo Finance.
 pub use yahoo_history::HistoryFeed;
-// Bank sync (plan 43): the provider and secret-store seams, public so the
+// Bank sync: the provider and secret-store seams, public so the
 // integration tests can hand `AppState::with_feed_provider` /
 // `with_secret_store` a fake — the only way the sync routes are tested with
 // no network and no keychain — and the `ledgeline sync` CLI.
@@ -263,7 +264,7 @@ pub(crate) struct Snapshot {
     /// the [`JournalEditor`] holds. Read it for anything that maps a posting
     /// back to a line of a file.
     pub(crate) raw: Arc<Journal>,
-    /// Whether `--auto` is in force, and where that was read (plan 30).
+    /// Whether `--auto` is in force, and where that was read.
     pub(crate) auto: auto_api::AutoSetting,
     /// Where `journal` was read from: the vault every journal-tree read and
     /// write goes through. `None` for a state built from a journal with no
@@ -277,7 +278,7 @@ pub(crate) struct Snapshot {
     pub(crate) version: Bytes,
     pub(crate) accountnames: Bytes,
     /// The hledger-web `/transactions` body, serialized on FIRST REQUEST rather
-    /// than at build time (plan 26 B5). The SPA reads the journal through the
+    /// than at build time. The SPA reads the journal through the
     /// windowed `/api/journal/*` routes and never asks for it, so only an
     /// external hledger-web client pays its 563 ms and 347 MB at 200k — once per
     /// snapshot, with bytes identical to what the eager build produced.
@@ -297,11 +298,10 @@ pub(crate) struct Snapshot {
     /// computed at most once per snapshot, and dropped with it.
     pub(crate) view: Arc<journal_api::ViewCache>,
     /// The projection run's real side, built on first use and dropped with
-    /// the snapshot, so a new journal can never be served a stale one
-    /// (plan 29).
+    /// the snapshot, so a new journal can never be served a stale one.
     pub(crate) projections: projection_cache::ProjectionCache,
     /// The `hledger.conf` in force for this journal and what Ledgeline honours
-    /// from it (plan 30, Decision 10): read on first use through
+    /// from it: read on first use through
     /// [`AppState::conf`], or handed in by the write that republished this
     /// snapshot. A new snapshot — a reload, an edit, a config write — reads it
     /// afresh, so it can never outlive the file it describes by more than one
@@ -358,7 +358,7 @@ impl Snapshot {
     ///
     /// The wire serializers cannot fail for finite, string-keyed journal data,
     /// so any (impossible) `serde_json` error collapses to the JSON body `null`
-    /// — the same guarantee Phase 1 relies on in `parse_to_transactions_value`.
+    /// — the same guarantee `parse_to_transactions_value` relies on.
     ///
     /// Every payload here is a cheap pass; the expensive ones are LAZY.
     /// `/transactions` (563 ms of the old 1,048 ms build at 200k) is serialized
@@ -366,7 +366,7 @@ impl Snapshot {
     /// live-reload and every edit's republish no longer pay for a payload the
     /// SPA does not read.
     ///
-    /// `/api/diagnostics` is NOT built here any more (plan 26 B4): it depends
+    /// `/api/diagnostics` is NOT built here any more: it depends
     /// on the client's date, so it is computed per request and memoized in the
     /// snapshot's [`journal_api::ViewCache`] — which also takes its 270 ms of
     /// whole-journal passes off every startup and republish.
@@ -374,7 +374,7 @@ impl Snapshot {
     /// `journal` is the RAW journal. Whether `--auto` is in force is read here,
     /// from the `hledger.conf` in force ([`auto_api::auto_setting`]), so every
     /// republish — an edit, a reload, a config write — picks up a change, and
-    /// its new generation refreshes the clients (plan 30 Decision 7).
+    /// its new generation refreshes the clients.
     fn from_journal(
         raw: Arc<Journal>,
         location: Option<Arc<JournalLocation>>,
@@ -388,7 +388,7 @@ impl Snapshot {
             .clone()
             .or_else(|| JournalLocation::of_parsed(&raw).map(Arc::new));
         let auto = auto_api::auto_setting(storage.as_deref(), user);
-        // hledger 2 tracks lots on every read (plan 55 WP5): the served
+        // hledger 2 tracks lots on every read: the served
         // journal has its lot processing, generated gain legs included. A
         // journal without lots is shared as it is.
         let lotted = ledgeline_core::lots::apply_shared(&raw);
@@ -513,7 +513,7 @@ pub struct AppState {
     /// [`reports_api::compute`], so the guard necessarily crosses a yield point
     /// — which is exactly what a `std::sync::Mutex` guard may never do.
     rules_writes: Arc<tokio::sync::Mutex<()>>,
-    /// Where a dropped statement lives between the upload and the import (WP-11).
+    /// Where a dropped statement lives between the upload and the import.
     ///
     /// **Per state, and therefore per server session.** Two `AppState`s in one
     /// process — which is what the integration tests build — get two areas with
@@ -523,7 +523,7 @@ pub struct AppState {
     /// last clone of this state drops.
     stages: Arc<stage::StageArea>,
     /// Where a staged, already-parsed QuickBooks Journal upload lives between
-    /// the upload and the commit (WP-17 Phase B). Per state, for the same
+    /// the upload and the commit. Per state, for the same
     /// reason as [`Self::stages`]; a sibling of it rather than a variant added
     /// to it, because nothing here is ever written to disk or handed to a
     /// subprocess — see [`qb_journal_api::QbStageArea`].
@@ -540,11 +540,11 @@ pub struct AppState {
     /// tests — the only route in this crate that makes an outbound network
     /// call, and the only state field that is not itself journal-derived.
     price_source: Arc<dyn yahoo::PriceFeed>,
-    /// The automatic price updater's memo, backoff and last outcome (plan 41;
-    /// see [`auto_prices`]). Per state, so two states in one process — the
+    /// The automatic price updater's memo, backoff and last outcome (see
+    /// [`auto_prices`]). Per state, so two states in one process — the
     /// integration tests — never share a memo or a backoff.
     auto_prices: Arc<auto_prices::AutoPrices>,
-    /// Plan 47's intraday quote cache: one delayed quote per ticker, in
+    /// The intraday quote cache: one delayed quote per ticker, in
     /// memory only, never written anywhere (see [`intraday`]). Per state, like
     /// `auto_prices`.
     quotes: Arc<intraday::QuoteCache>,
@@ -571,7 +571,7 @@ pub struct AppState {
     /// The SPA's view state (`/api/ui-prefs`): whether it is left to the
     /// browser, and the lock every save takes. See [`ui_prefs`].
     ui_prefs: Arc<ui_prefs::UiPrefsSession>,
-    /// The native shell, when there is one (plan 39 File → New): what picks a
+    /// The native shell, when there is one (for File → New): what picks a
     /// folder and is told when the server opens a new journal. `None` on the
     /// headless server and in a browser, where the new-ledger routes that
     /// need it answer `501`. See [`new_ledger_api`].
@@ -580,21 +580,21 @@ pub struct AppState {
     /// books, set once it knows the Invoicer is installed
     /// ([`AppState::set_invoicer_link`], [`invoicer_api`]). `None` elsewhere.
     invoicer_link: Arc<Mutex<Option<String>>>,
-    /// Bank sync (plan 43): the feed provider and secret store — the real
+    /// Bank sync: the feed provider and secret store — the real
     /// SimpleFIN client and the OS keychain unless a test swaps them
     /// ([`AppState::with_feed_provider`], [`AppState::with_secret_store`]) —
     /// and the scheduler's per-process state. Per state, like `auto_prices`.
     sync: Arc<sync::SyncSession>,
-    /// Plan 45: the last recognition file parse, reused while its bytes and
+    /// The last recognition file parse, reused while its bytes and
     /// the journal's styles are unchanged, so a journal edit doesn't re-read it.
     book_cache: Arc<ledgeline_core::accrual::book::BookCache>,
-    /// Plan 45's `autoRecognize` loop state. Per state, like `auto_prices`.
+    /// The `autoRecognize` loop state. Per state, like `auto_prices`.
     recognize: Arc<accrual_api::RecognizeAuto>,
-    /// Plan 49's assistant: the model client factory and what discovery
+    /// The assistant: the model client factory and what discovery
     /// found. Per state, like `sync`.
     #[cfg(feature = "ai")]
     ai: Arc<ai::AiSession>,
-    /// Plan 53's update check: this launch's result, in memory only. Never
+    /// The update check: this launch's result, in memory only. Never
     /// checks unless the desktop boot or `--server` installed a real one
     /// ([`AppState::with_update_checker`]); see [`update_api`].
     update: Arc<UpdateChecker>,
@@ -763,8 +763,7 @@ impl AppState {
     /// Rebuild the snapshot from the journal it already holds — the RAW one,
     /// so `=` rules are applied afresh and never twice — and publish it under
     /// a new generation. What a change that is not in the journal's own files
-    /// calls: `--auto` turned on or off in `hledger.conf` (plan 30 Decision
-    /// 7) re-reads the setting here and refreshes every client.
+    /// calls: `--auto` turned on or off in `hledger.conf` re-reads the setting here and refreshes every client.
     ///
     /// Holds the editor lock across the rebuild, as every edit's publish does,
     /// so it can never store a journal older than one an edit just published.
@@ -883,7 +882,7 @@ impl AppState {
 
     /// What Ledgeline honours from the `hledger.conf` in force — general
     /// `--auto` and per-report `--depth` — for a host or another crate that
-    /// needs it (the FFI, plan 30's Phase 5).
+    /// needs it (the FFI).
     #[must_use]
     pub fn conf_settings(&self) -> ledgeline_core::hledger_conf::ConfSettings {
         self.conf().settings.clone()
@@ -944,7 +943,7 @@ impl AppState {
         let mut files = self.source_files();
         let snapshot = self.snapshot();
         let location = snapshot.storage();
-        // Plan 45: the recognition file is not included, so it is not a
+        // The recognition file is not included, so it is not a
         // source; an outside edit to it still has to refresh.
         let recognition = accrual_api::recognition_key(self, &snapshot);
         for path in self
@@ -1008,7 +1007,7 @@ impl AppState {
                 let before = self.snapshot().etag.clone();
                 self.refresh_conf();
                 // The recognition file and `[books]` are not journal sources
-                // either (plan 45).
+                // either.
                 if self.snapshot().etag == before && accrual_api::changed_on_disk(self) {
                     self.republish();
                 }
@@ -1117,7 +1116,7 @@ impl AppState {
         &self.ui_prefs
     }
 
-    /// Check for newer releases with `checker` (plan 53): the desktop app and
+    /// Check for newer releases with `checker`: the desktop app and
     /// `--server` pass [`UpdateChecker::for_this_install`]; tests a fake.
     #[must_use]
     pub fn with_update_checker(mut self, checker: UpdateChecker) -> Self {
@@ -1153,7 +1152,7 @@ impl AppState {
         self.desktop.as_ref()
     }
 
-    /// Plug in the native shell (plan 39 File → New): the folder picker and
+    /// Plug in the native shell (for File → New): the folder picker and
     /// the "a journal was opened" notice the new-ledger routes need. The
     /// desktop GUI calls this; the tests hand in a fake.
     #[must_use]
@@ -1220,7 +1219,7 @@ impl AppState {
     }
 
     /// [`Self::auto_prices`], owned, for the loop that outlives any borrow.
-    /// The `autoRecognize` loop's state (plan 45).
+    /// The `autoRecognize` loop's state.
     pub(crate) fn recognize(&self) -> &accrual_api::RecognizeAuto {
         &self.recognize
     }
@@ -1229,7 +1228,7 @@ impl AppState {
         Arc::clone(&self.recognize)
     }
 
-    /// One `autoRecognize` pass for `today` (plan 45): what the background
+    /// One `autoRecognize` pass for `today`: what the background
     /// loop runs, for the tests to drive with a fixed clock.
     ///
     /// # Errors
@@ -1326,8 +1325,8 @@ impl AppState {
     }
 }
 
-/// The environment variable naming a scripted-model file for the assistant
-/// (plan 49): `LEDGELINE_AI_FAKE=<script.json>` answers every assistant turn
+/// The environment variable naming a scripted-model file for the assistant:
+/// `LEDGELINE_AI_FAKE=<script.json>` answers every assistant turn
 /// from the script instead of a model, so e2e can drive the assistant UI
 /// against the real server. The script format is documented on
 /// `ai::provider::ScriptedProvider::from_script`; `fixtures/ai-e2e/` has a
@@ -1472,7 +1471,7 @@ impl AppState {
     }
 }
 
-/// The environment variable naming a fake bank-feed directory (plan 43):
+/// The environment variable naming a fake bank-feed directory:
 /// `LEDGELINE_FEED_FAKE=<dir>` serves `<dir>/accounts.json` instead of
 /// SimpleFIN. Honoured only by a build with the `test-fakes` feature.
 pub const FEED_FAKE_ENV: &str = "LEDGELINE_FEED_FAKE";
@@ -1506,7 +1505,7 @@ impl AppState {
     }
 }
 
-/// Bank sync's background loop (plan 43; see `sync::auto`): a jittered first
+/// Bank sync's background loop (see `sync::auto`): a jittered first
 /// check shortly after start-up, then a wall-clock wake every five minutes.
 /// Does nothing while the effective `autoSync` setting is off. Spawned by the
 /// desktop app and `--server`, never on iOS or in browser-prefs mode (the e2e
@@ -1515,21 +1514,21 @@ pub async fn run_auto_sync(state: AppState) {
     sync::auto::run_forever(state).await;
 }
 
-/// Plan 45's `autoRecognize` loop: posts due recognition entries when the
+/// The `autoRecognize` loop: posts due recognition entries when the
 /// setting is on, after a change to the books (an edit, an external refresh,
 /// a new schedule) or at midnight. Idle while the setting is off.
 pub async fn run_auto_recognize(state: AppState) {
     accrual_api::run_forever(state).await;
 }
 
-/// Plan 53's startup check for a newer release: one request when
+/// The startup check for a newer release: one request when
 /// `checkForUpdates` is `on` and this install checks at all, else nothing.
 /// Spawned by the desktop app and `--server`, never on iOS.
 pub use update_api::run_update_check;
 
 pub use accrual_api::AutoRecognized;
 
-/// The automatic price updater's background loop (plan 41; see
+/// The automatic price updater's background loop (see
 /// [`auto_prices`]): a first check shortly after start-up, then about hourly,
 /// for as long as the runtime lives. Does nothing at all while the effective
 /// `autoPrices` setting is off.
@@ -1579,7 +1578,7 @@ pub fn router_with_state(state: AppState) -> Router {
     router_with_security(state, Security::open())
 }
 
-/// Plan 49's `/api/ai/*` routes, or in a build without the assistant only
+/// The assistant's `/api/ai/*` routes, or in a build without the assistant only
 /// `GET /api/ai/status`, answering that it is not built in.
 #[cfg(feature = "ai")]
 fn ai_routes() -> Router<AppState> {
@@ -1660,8 +1659,8 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // route, not a wire one: `/transactions` is a byte-parity emulation of
         // hledger-web's endpoint and has nowhere to carry a sibling field.
         .route("/api/diagnostics", get(journal_api::diagnostics))
-        // Plan 30 Phase 5: the main journal's `=` rules and whether `--auto`
-        // is in force (Settings › Automatic postings), and (amendment 22) their
+        // The main journal's `=` rules and whether `--auto`
+        // is in force (Settings › Automatic postings), and their
         // editor's one write.
         // `PUT` rewrites one of them in the user's journal, so it is token-gated
         // with the GET (`auto_endpoints.rs` pins the 401).
@@ -1673,7 +1672,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // is token-gated with everything else: it is the only route that says
         // anything at all about the journal's own file.
         .route("/api/journal", get(journal_info))
-        // Journal-view routes (plan 26 B3-B5): see `journal_api`.
+        // Journal-view routes: see `journal_api`.
         .route("/api/balances/cash", get(journal_api::cash_balances))
         .route("/api/journal/rows", get(journal_api::rows))
         .route("/api/journal/layout", get(journal_api::layout_route))
@@ -1720,7 +1719,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/reports/accounts", get(reports_api::accounts))
         .route("/api/reports/networth", get(reports_api::networth))
         .route("/api/insights", get(reports_api::insights_report))
-        // The startup metrics under Insights' boxes (plan 37): the same span,
+        // The startup metrics under Insights' boxes: the same span,
         // fetched in parallel with `/api/insights`.
         .route("/api/saas", get(reports_api::saas_report))
         .route("/api/subscriptions", get(reports_api::subscriptions))
@@ -1739,8 +1738,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // Projections: run a what-if, and seed one from the journal.
         //
         // `run` is a POST that WRITES NOTHING — the scenario travels in the body
-        // so that unsaved edits project (decision 3 of
-        // `plans/22-projections.md`), not because anything is being stored. It
+        // so that unsaved edits project, not because anything is being stored. It
         // is registered HERE, above the `route_layer`, for the same reason its
         // read-only neighbours are: below it the route would serve a projection
         // of the user's finances with no bearer token at all.
@@ -1756,7 +1754,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
                 projections_api::MAX_BODY_BYTES,
             )),
         )
-        // One entry's exact text, as a save would write it (plan 31 C15): the
+        // One entry's exact text, as a save would write it: the
         // editor dialog's "Writes:" preview. Like `run`, a POST that writes
         // nothing, with `run`'s body limit; a literal segment, so `{*id}`
         // below cannot shadow it (and an id must end in `.journal`).
@@ -1767,14 +1765,14 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             )),
         )
         .route("/api/projections/seed", get(projections_api::seed))
-        // Which scenario file the Projections tab opens (plan 33 D10). A
+        // Which scenario file the Projections tab opens. A
         // WRITE, so above the `route_layer` like `{*id}`; a literal segment
         // like `seed`, so the wildcard below cannot shadow it.
         .route(
             "/api/projections/default",
             axum::routing::put(projections_api::set_default),
         )
-        // Projection scenario FILES (plan 22, Phase 3): list, read, save.
+        // Projection scenario FILES: list, read, save.
         //
         // THE SAME PLACEMENT TRAP as the rules routes below, and the same
         // consequence: `PUT /api/projections/{*id}` is a write primitive over
@@ -1787,7 +1785,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // order is not what disambiguates them — but keeping them adjacent and
         // in this order is what makes that readable. An id always ends in
         // `.journal`, so neither literal is a reachable id anyway.
-        // `default` (plan 33) is one more literal of the same kind.
+        // `default` is one more literal of the same kind.
         //
         // A save's body is `{revision, scenario}`: the same scenario `run`
         // takes plus one fingerprint string, so `run`'s limit fits it too and
@@ -1804,7 +1802,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         )
         .route("/api/holdings", get(reports_api::holdings))
         .route("/api/holdings/lots", get(reports_api::holdings_lots))
-        // Plan 55 WP6: whether the book uses lots (and the configured
+        // Whether the book uses lots (and the configured
         // hledger reads them), and the "track lots" action.
         .route("/api/lots/status", get(lots_api::status))
         .route("/api/lots/track", post(lots_api::track))
@@ -1829,7 +1827,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             "/api/holdings/benchmarks/catalog",
             get(benchmarks_api::catalog),
         )
-        // Write path (Phase 5.2+): add / delete / replace (PUT) / partial-edit
+        // Write path: add / delete / replace (PUT) / partial-edit
         // (PATCH) a transaction through the editor.
         .route("/api/transactions", post(edit_api::add_transaction))
         .route(
@@ -1839,19 +1837,19 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
                 .put(edit_api::replace_transaction)
                 .patch(edit_api::patch_transaction),
         )
-        // Plan 32: save a review card and every similar transaction it was
+        // Save a review card and every similar transaction it was
         // applied to as ONE edit (see `review_api`). A static segment, so it
         // wins over `{index}` above; it writes the journal, so it stays above
         // the `route_layer` with the rest of the write path.
         .route("/api/transactions/batch", post(review_api::batch))
-        // Plan 32: the review queues, similar transactions, and the payee and
+        // The review queues, similar transactions, and the payee and
         // tag completions (see `review_api`).
         .route("/api/review/queue", get(review_api::queue))
         .route("/api/review/item/{index}", get(review_api::item))
         .route("/api/review/similar/{index}", get(review_api::similar))
         .route("/api/review/similar-key", get(review_api::similar_key))
         .route("/api/review/suggest", get(review_api::suggest))
-        // Plan 32 D27: "Remember as a rule" from the Journal view — which
+        // "Remember as a rule" from the Journal view — which
         // rules file a transaction came from, and the live check against its
         // statement (see `review_rules_api`). Above the `route_layer`: the
         // preview runs hledger over files in the journal's directory.
@@ -1863,7 +1861,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             "/api/review/rule-preview",
             post(review_rules_api::rule_preview),
         )
-        // Plan 35: transfer matching — the proposed pairs and the writes
+        // Transfer matching — the proposed pairs and the writes
         // that link, reject, unlink, forget and ignore (see `match_api`).
         // Above the `route_layer`: every POST here writes the journal.
         .route("/api/accrual", get(accrual_api::accrual))
@@ -1918,8 +1916,8 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             get(rules_api::document).put(rules_api::save),
         )
         .route("/api/rules-preview/{*id}", get(rules_api::preview))
-        // Drafting a rules file for a dropped CSV that has none (WP-16 Phase
-        // 2). A SIBLING prefix for the same reason `rules-preview` is one, and
+        // Drafting a rules file for a dropped CSV that has none. A SIBLING
+        // prefix for the same reason `rules-preview` is one, and
         // deliberately not a `POST` on `/api/rules` — the id it takes names a
         // file that does not exist yet, so it belongs to no id-keyed route.
         //
@@ -1928,7 +1926,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // token layer, because it reads the staged upload and the journal's own
         // directory tree.
         .route("/api/rules-create", post(rules_api::create))
-        // Enhanced imports (WP-11): capabilities, upload, dry-run, commit,
+        // Enhanced imports: capabilities, upload, dry-run, commit,
         // re-sort, and the preferences store.
         //
         // THE SAME PLACEMENT TRAP AS THE RULES ROUTES ABOVE, and a worse one to
@@ -1951,7 +1949,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             )),
         )
         .route("/api/import/dry-run", post(import_api::dry_run))
-        // Plan 32 D25: a dry run with one candidate rule appended to a temp
+        // A dry run with one candidate rule appended to a temp
         // copy of the rules file. Writes nothing the user owns.
         .route("/api/import/rule-preview", post(import_api::rule_preview))
         .route("/api/import/commit", post(import_api::commit))
@@ -1962,7 +1960,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // directory, so it belongs above the `route_layer` with the rest.
         .route("/api/import/save-csv", post(import_api::save_csv))
         .route("/api/import/sort", post(import_api::sort_journal))
-        // The QuickBooks Journal import (WP-17 Phase B): the same upload route
+        // The QuickBooks Journal import: the same upload route
         // above already detects and stages this second format; these two read
         // the staged parse and write the journal. THE SAME PLACEMENT TRAP as
         // the routes above — `POST /api/import/qb-journal/commit` writes
@@ -1989,22 +1987,22 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             "/api/prefs",
             get(import_api::prefs_get).put(import_api::prefs_put),
         )
-        // The SPA's view state (plan 38 WP-5): `ledgeline.toml` beside the
+        // The SPA's view state: `ledgeline.toml` beside the
         // journal over `ui-prefs.toml` in the config dir. PATCH, not PUT: a
         // save names only the keys that changed, and only those are written.
         .route(
             "/api/ui-prefs",
             get(ui_prefs_api::get).patch(ui_prefs_api::patch),
         )
-        // Plan 39: keep `theme`/`uiScale` for this ledger — the one route that
+        // Keep `theme`/`uiScale` for this ledger — the one route that
         // may create `ledgeline.toml`, because the user asked.
         .route("/api/ui-prefs/pin", post(ui_prefs_api::pin))
-        // Plan 53: the opt-in update check. The version and capability, the
-        // last result, and one check now (409 unless allowed; U2).
+        // The opt-in update check. The version and capability, the
+        // last result, and one check now (409 unless allowed).
         .route("/api/app", get(update_api::app))
         .route("/api/update", get(update_api::status))
         .route("/api/update/check", post(update_api::check))
-        // Settings › hledger config (plan 30, Decision 10): the config file in
+        // Settings › hledger config: the config file in
         // force, and `--auto` / `--depth` written into it. THE SAME PLACEMENT
         // TRAP as the routes above: the `PUT` rewrites a file every hledger
         // command the user runs reads — possibly `~/.hledger.conf`. Below the
@@ -2062,23 +2060,21 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/budget/file", post(budget_api::create_file))
         .route("/api/budget/reference", get(budget_api::reference))
         // Stock price updates (Holdings tab): which symbols need a quote and
-        // where prices already live, creating a first `prices.journal`, and
-        // fetching + appending quotes from Yahoo Finance.
+        // where each one's prices go, and fetching + writing quotes from
+        // Yahoo Finance.
         //
-        // THE SAME PLACEMENT TRAP as the routes above: `POST /api/prices/file`
-        // CREATES a file beside the journal and appends an `include`, and
-        // `POST /api/prices/update` rewrites a line of the user's JOURNAL.
-        // Below the `route_layer` both would happen unauthenticated.
-        // `prices_endpoints.rs::every_prices_route_requires_the_token` pins the
-        // 401 for all three.
+        // THE SAME PLACEMENT TRAP as the routes above: `POST /api/prices/update`
+        // rewrites the user's JOURNAL files, and may CREATE files beside it and
+        // append an `include`. Below the `route_layer` that would happen
+        // unauthenticated. `prices_endpoints.rs::every_prices_route_requires_the_token`
+        // pins the 401 for both.
         .route("/api/prices/status", get(prices_api::status))
-        .route("/api/prices/file", post(prices_api::create_file))
         .route("/api/prices/update", post(prices_api::update))
-        // Plan 47: refresh the in-memory intraday quotes. It writes no file,
+        // Refresh the in-memory intraday quotes. It writes no file,
         // but it makes outbound requests on the caller's behalf, so it sits
         // behind the token with the other price routes.
         .route("/api/prices/intraday", post(intraday::refresh))
-        // File → New (plan 39 wizard): whether this server can create a
+        // File → New: whether this server can create a
         // ledger, the starting charts, the native folder picker, and the
         // create / try-the-sample writes. THE SAME PLACEMENT TRAP as the routes
         // above, and a wider one: `POST /api/new-ledger` writes files into a
@@ -2098,10 +2094,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // the rest: the POST starts a program.
         .route("/api/invoicer", get(invoicer_api::status))
         .route("/api/invoicer/open", post(invoicer_api::open))
-        // Plan 43 bank sync: every `/api/sync/*` route, token-gated with the
+        // Bank sync: every `/api/sync/*` route, token-gated with the
         // rest (they read and write credentials and the journal).
         .merge(sync::routes())
-        // Plan 49's assistant. A build without it still answers its status,
+        // The assistant. A build without it still answers its status,
         // so the SPA can tell "not in this build" from "not set up".
         .merge(ai_routes());
 

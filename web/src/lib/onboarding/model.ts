@@ -1,4 +1,4 @@
-// File → New wizard (plan 39 Phase 6): the pure half — presets, the step
+// File → New wizard: the pure half — presets, the step
 // sequence, validation and the request body. No Svelte, no fetch, so all of it
 // is unit-tested under node. The engine re-checks everything it is sent; the
 // checks here exist to say what is wrong before a round trip, and mirror the

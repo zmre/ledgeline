@@ -1,5 +1,5 @@
-//! Merchant category codes (ISO 18245) as words a rules file can match on
-//! (plan 43): a feed's `mcc` `5411` becomes `Grocery Stores and Supermarkets`
+//! Merchant category codes (ISO 18245) as words a rules file can match on:
+//! a feed's `mcc` `5411` becomes `Grocery Stores and Supermarkets`
 //! in the sync CSV's `mcc_name` column, and the transaction's `category:` tag.
 //!
 //! The names in `mcc.tsv` are written for that use, from the public-domain

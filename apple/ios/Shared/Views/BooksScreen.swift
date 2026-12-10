@@ -10,7 +10,7 @@ struct BooksScreen: View {
     @Environment(BooksStore.self) private var store
     @State private var session: BooksSession?
     @State private var error: String?
-    /// The error is about access (V3): offer "Allow Access…".
+    /// The error is about access: offer "Allow Access…".
     @State private var errorWantsAccess = false
     /// `openFile` refused a journal with includes: the folder is needed.
     @State private var needsFolder: String?
@@ -49,8 +49,8 @@ struct BooksScreen: View {
                 // Back is the bar's button; WebKit's edge swipes would walk the
                 // web history behind the SPA's back.
                 .webViewBackForwardNavigationGestures(.disabled)
-                // The page never pans sideways (body clips at the viewport,
-                // plan 42), so a diagonal drag must not rubber-band it either:
+                // The page never pans sideways (body clips at the viewport),
+                // so a diagonal drag must not rubber-band it either:
                 // horizontal bounce only when the content is actually wider,
                 // as MBR does. Vertical keeps the usual bounce.
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -198,7 +198,7 @@ struct BooksScreen: View {
         self.needsFolder = nil
         self.needsLocate = nil
         self.downloading = false
-        // Face ID / passcode first (plan 42): nothing is read until it passes.
+        // Face ID / passcode first: nothing is read until it passes.
         if ledger.requiresUnlock {
             guard await self.model.lock.authenticate(reason: "Unlock \(ledger.name)") else {
                 self.lockedOut = true
@@ -242,7 +242,7 @@ struct BooksScreen: View {
         self.error = "The journal's files have not finished downloading. Try again when they have."
     }
 
-    /// "Allow Access…" (V3): this app's own grant, then open again.
+    /// "Allow Access…": this app's own grant, then open again.
     private func allowAccess() {
         guard let ledger else { return }
         Task {
@@ -539,7 +539,7 @@ private struct EdgeSwipe: UIGestureRecognizerRepresentable {
     }
 }
 
-/// A pinch steps the SPA's interface scale (plan 42): one step in or out each
+/// A pinch steps the SPA's interface scale: one step in or out each
 /// time the fingers spread or close by `PinchSteps.ratio` since the last step,
 /// so a long pinch walks several steps and the page reflows at each rather
 /// than magnifying. Recognized alongside the web view's own gestures.

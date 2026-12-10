@@ -1,7 +1,7 @@
 // docs/journal/accrual-recognition.md and docs/journal/invoice-matching.md —
 // the Recognition button and overlay, a month's group row, the editor's
 // Accrual section, the Invoices page with a card's Details open, and
-// Settings → Books. Also docs/journal/index.md's grouped entry (plan 52),
+// Settings → Books. Also docs/journal/index.md's grouped entry,
 // since sample.journal has no transaction that repeats an account. Engine: the staged copy of fixtures/accrual/, read as of
 // 2026-11-17 (its README lists the cases).
 //
@@ -58,7 +58,7 @@ test("group row", async ({page}) => {
 });
 
 test("grouped entry", async ({page}) => {
-    // Plan 52 D16: the 2026-08-01 Contoso Payment has six postings, three of
+    // The 2026-08-01 Contoso Payment has six postings, three of
     // them to liabilities:deferred-revenue. Shift-L on it folds those three
     // into one "3 postings" line: four lines under the header in all.
     await page.goto("/?from=2026-08-01&to=2026-08-01");

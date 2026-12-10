@@ -1,8 +1,8 @@
-<!-- Reporter's assistant (plan 57 phase 8), mounted once by the root layout:
+<!-- Reporter's assistant, mounted once by the root layout:
      connects the status store, provides the `assistant` action (mod+j
      toggles the panel), and
      shows the shared side panel and the results dialog. While the server says
-     the assistant is off (A1), nothing shows and the key does nothing; the
+     the assistant is off, nothing shows and the key does nothing; the
      profiles are in Settings. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";

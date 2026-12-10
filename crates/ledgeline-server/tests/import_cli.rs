@@ -1,4 +1,4 @@
-//! `ledgeline import` — the scriptable import (WP-16 Phase 3).
+//! `ledgeline import` — the scriptable import.
 //!
 //! # What is hermetic and what is not
 //!
@@ -387,14 +387,13 @@ fn a_balance_without_its_account_is_refused_by_the_parser() {
 }
 
 /// `--output`/`--rules` are `Option<PathBuf>` on [`ledgeline::CliImport`], not
-/// plain required paths, since WP-17 Phase D (see
-/// `plans/17-quickbooks-journal-import.md`'s Phase D section): whether they
+/// plain required paths, since the QuickBooks Journal import: whether they
 /// are required depends on `--input`'s own CONTENT (a QuickBooks Journal
 /// export takes neither), which `clap` cannot see while parsing arguments, so
 /// it can no longer enforce this itself. These three tests are the
-/// characterization work that section calls for — they replace what used to
+/// characterization work — they replace what used to
 /// be `clap`'s own "the following required arguments were not provided" /
-/// exit-2 refusal (captured by hand against this branch before Phase D
+/// exit-2 refusal (captured by hand against this branch before that change
 /// touched anything: `error: the following required arguments were not
 /// provided:\n  --output <OUTPUT>\n\nUsage: …\n\nFor more information, try
 /// '--help'.`, exit code 2) with the runtime check `cli_import_csv` now

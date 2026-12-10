@@ -35,7 +35,7 @@ export const SECTION_LABELS: Record<ConfSection, string> = {
     balance: "Net Worth",
 };
 
-/** What a section's depth does on screen — BS/P&L have no depth control (plans 12/13), so it opens their groups instead. */
+/** What a section's depth does on screen — BS/P&L have no depth control, so it opens their groups instead. */
 export const SECTION_EFFECT: Record<ConfSection, string> = {
     general: "Applies to every report below unless its own section sets a depth.",
     balancesheet: "Sets which groups start expanded on the Balance Sheet.",

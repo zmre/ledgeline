@@ -1,4 +1,4 @@
-; Customers inferred from payees (plans/37-startup-metrics.md).
+; Customers inferred from payees (startup metrics).
 ;
 ; The recurring accounts are tagged, but no posting carries `customer:`. Each
 ; invoice has exactly one recurring posting, no deferred-revenue leg and a

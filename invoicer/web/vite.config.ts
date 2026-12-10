@@ -9,13 +9,13 @@ import {defineConfig} from "vitest/config";
 
 /**
  * The invoicer's ports differ from Ledgeline's (5173/4173 → 5099), so both
- * e2e suites can run side by side (invoicer PLAN 3a): this SPA on 4273, the
+ * e2e suites can run side by side: this SPA on 4273, the
  * `ledgeline-invoicer --server` on 5199.
  *
  * EVERYTHING outside `/app` goes to the server, not only `/api`: the invoice
  * page frames MBR's own page for the invoice (`/invoices/…/`, its assets under
  * `/.mbr/`), which the server gates on the session cookie `POST /api/session`
- * sets (PLAN A2). Proxied, the SPA, the API and MBR's pages are one origin,
+ * sets. Proxied, the SPA, the API and MBR's pages are one origin,
  * exactly as in the app, so that `SameSite=Strict`, `Path=/` cookie rides on
  * the frame's requests. `ws` carries MBR's live-reload socket. `changeOrigin`
  * rewrites `Host` to 127.0.0.1:5199, which the server's Host guard requires.
@@ -38,7 +38,7 @@ export default defineConfig({
             version: {pollInterval: 0},
         }),
     ],
-    // CodeMirror (the template editor's code field, PLAN 4d D2) is one lazy
+    // CodeMirror (the template editor's code field) is one lazy
     // chunk of ~506 kB (175 kB gzipped), fetched only when a template opens;
     // the limit sits just above it so any other chunk that size still warns.
     build: {chunkSizeWarningLimit: 520},

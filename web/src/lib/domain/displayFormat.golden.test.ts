@@ -1,4 +1,4 @@
-// The shared display-format golden (plan 26 B2): `fixtures/display-format/cases.json`.
+// The shared display-format golden: `fixtures/display-format/cases.json`.
 //
 // The engine carries a port of `displayPlaces`/`formatDec`/`formatAmount`
 // (crates/ledgeline-core/src/display.rs) because search text, check messages
@@ -92,7 +92,7 @@ const COLUMNS = ["mantissa", "places", "style", "maxDecimals", "displayPlaces", 
 if (process.env.LEDGELINE_WRITE_DISPLAY_GOLDEN === "1") {
     const body = {
         _comment: [
-            "Shared display-format golden (plan 26 B2), GENERATED from web/src/lib/domain/money.ts.",
+            "Shared display-format golden, GENERATED from web/src/lib/domain/money.ts.",
             "Asserted by web/src/lib/domain/displayFormat.golden.test.ts AND crates/ledgeline-core/tests/display_format.rs.",
             "Each case is [mantissa, places, styleIndex, maxDecimals, displayPlaces, formatDec, formatAmount].",
             "Regenerate: LEDGELINE_WRITE_DISPLAY_GOLDEN=1 bunx vitest run --project=unit displayFormat.golden",

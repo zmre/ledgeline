@@ -1,10 +1,10 @@
-// Journal detail mode (plan 52 WP4) at the level jsdom can see: which rows a
+// Journal detail mode at the level jsdom can see: which rows a
 // transaction draws in each rows mode, what a header line and a posting line
 // hold, Debit and Credit, banding, and the `d`, `l`, `L`, `e` and `c` keys.
 //
 // The entries have the shapes of fixtures/journal-view/long-entries.journal
 // (payroll with an elided net pay, revenue recognition with a repeated
-// account) plus the plan's Corner Grocer (code, date2, a pending leg) and a
+// account) plus the Corner Grocer entry (code, date2, a pending leg) and a
 // two-line one-flow purchase that auto mode keeps on one line. The fake
 // engine serves `/api/journal/layout` from the same rows, as the real one does.
 
@@ -102,7 +102,7 @@ const MIXED = txn(1, "2026-01-02", "Broker sweep", [
     posting("assets:cash", [usd(-2100)], {status: "cleared", date: "2026-01-04"}),
 ]);
 
-/** Newest first, with the D8 flag the engine would serve. */
+/** Newest first, with the `compact` flag the engine would serve. */
 const TXNS: readonly {txn: Transaction; compact: boolean}[] = [
     {txn: PAYROLL, compact: false},
     {txn: COFFEE, compact: true},
@@ -111,7 +111,7 @@ const TXNS: readonly {txn: Transaction; compact: boolean}[] = [
     {txn: MIXED, compact: false},
 ];
 
-/** The engine's D9 count: max(1, amounts) per posting. */
+/** The engine's row count: max(1, amounts) per posting. */
 const linesOf = (t: Transaction): number => t.postings.reduce((sum, p) => sum + Math.max(1, p.amounts.length), 0);
 
 /** Run-length encoded `[lines, compact, count]`, as `/api/journal/layout` serves it. `shrink` takes rows off one position's count (a layout from before an edit). */
@@ -208,7 +208,7 @@ afterEach(() => {
     resetJournalView();
 });
 
-describe("COMPONENT TransactionTable rows modes (plan 52)", () => {
+describe("COMPONENT TransactionTable rows modes", () => {
     it("auto: a simple flow stays one line, everything else is a header plus a line per posting amount", async () => {
         await show();
         await mount();
@@ -220,7 +220,7 @@ describe("COMPONENT TransactionTable rows modes (plan 52)", () => {
 
         expect(rowOf(PAYROLL.index).hasAttribute("data-expanded")).toBe(true);
         expect(linesUnder(PAYROLL.index)).toHaveLength(7);
-        // Two commodities on one leg take two rows (D5).
+        // Two commodities on one leg take two rows.
         expect(linesUnder(MIXED.index)).toHaveLength(5);
         // Only headers and one-line rows are transactions: posting lines carry no tindex.
         expect(document.querySelectorAll("tbody tr[data-txn]")).toHaveLength(TXNS.length);
@@ -332,7 +332,7 @@ describe("COMPONENT TransactionTable rows modes (plan 52)", () => {
         expect(rowOf(COFFEE.index).className).not.toContain("bg-base-200/70");
     });
 
-    it("clips to the engine's count with a +N more row when the client has more lines (D9)", async () => {
+    it("clips to the engine's count with a +N more row when the client has more lines", async () => {
         shrink = {position: 0, by: 2};
         await show();
         await mount();
@@ -342,7 +342,7 @@ describe("COMPONENT TransactionTable rows modes (plan 52)", () => {
     });
 });
 
-describe("COMPONENT TransactionTable detail keys (plan 52 D14–D16)", () => {
+describe("COMPONENT TransactionTable detail keys", () => {
     it("j and k move per transaction, never onto a posting line, and the cursor tints the whole band", async () => {
         await show();
         await mount();

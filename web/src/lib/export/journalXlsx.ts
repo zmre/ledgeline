@@ -11,7 +11,7 @@
 //   end       a `TOTAL` row, then a generation-timestamp footer
 //
 // A transaction with more than two accounts is simply a longer group — that is
-// the point of the layout. With a running balance pinned (plan 36), each
+// the point of the layout. With a running balance pinned, each
 // group's `Total for` row also carries the pinned account's Change and Balance
 // in two extra columns, and the date-range line names the account: export is
 // "exactly what the table shows", and the table shows them. The headers avoid

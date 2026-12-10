@@ -1,5 +1,4 @@
-//! Pure text edits on time files, each verified by re-parse (plan 46
-//! F-files writing rules, T4, T6, T7, T13).
+//! Pure text edits on time files, each verified by re-parse.
 //!
 //! Every function takes a file's text and returns its new text; nothing here
 //! touches storage ([`super::files::TimeFiles`] does). The discipline is the
@@ -19,12 +18,12 @@
 //!   one is changed or removed where it is, an entry is removed with them,
 //!   and a new line never goes between an entry and them.
 //!
-//! Timedot edits: [`add_minutes`] (T6: onto the day's open line), [`insert_entry`],
+//! Timedot edits: [`add_minutes`] (onto the day's open line), [`insert_entry`],
 //! [`set_entry_tag`], [`set_note`], [`set_entry`], [`remove_entry`],
-//! [`start_marker`] / [`remove_marker`] (T7),
+//! [`start_marker`] / [`remove_marker`],
 //! [`tidy`]; [`stop_plan`] rounds a stopped session to minutes per day,
 //! conserving the total across midnight. Timeclock edits: [`clock_in`],
-//! [`clock_out`] (with seconds, T13), [`set_session`], [`set_session_tag`] and
+//! [`clock_out`] (with seconds), [`set_session`], [`set_session_tag`] and
 //! [`remove_session`].
 
 use super::accounts::check_tag_value;
@@ -37,7 +36,7 @@ use super::{
 use crate::parse::parse_tags;
 
 /// Where an amount's right edge sits when a day has no other entry to align
-/// with (F-files: column 40).
+/// with (column 40).
 pub const AMOUNT_EDGE: usize = 40;
 /// An entry's indentation when its day has no other entry to copy.
 pub const INDENT: &str = "    ";
@@ -368,7 +367,7 @@ fn days_on(file: &TimedotFile, date: &str, style: &DayStyle<'_>) -> Vec<usize> {
         .collect()
 }
 
-/// The day's **open line** for `account` (T6): the first entry for it on that
+/// The day's **open line** for `account`: the first entry for it on that
 /// date with no `invoice:`, `bill:` or `nobill:` tag, whose amount is a
 /// number or dots in whole minutes (a letters line, or one like `0.33h`,
 /// can't take more minutes without changing what it says).
@@ -595,7 +594,7 @@ pub fn insert_entry(
     Ok(new_text)
 }
 
-/// Add `minutes` (negative to take away) to `account` on `date` (T6): onto
+/// Add `minutes` (negative to take away) to `account` on `date`: onto
 /// the day's [`open_line`], or as a new line when there is none. A billed
 /// line is never changed. The day's line never goes below zero: a line that
 /// reaches zero with no comment is removed, and [`Added::applied`] says how
@@ -906,7 +905,7 @@ pub fn set_entry(
     Ok(new_text)
 }
 
-/// The marker line (T7): `    ; ● running ACCOUNT  since HH:MM:SS`.
+/// The marker line: `    ; ● running ACCOUNT  since HH:MM:SS`.
 #[must_use]
 pub fn marker_text(indent: &str, account: &str, since: u32) -> String {
     format!(
@@ -917,7 +916,7 @@ pub fn marker_text(indent: &str, account: &str, since: u32) -> String {
 
 /// Start the timer: a running marker for `account` at `since` (seconds
 /// after midnight) at the end of `date`'s day, which is created when
-/// missing (T-running). A file holds one marker at most.
+/// missing. A file holds one marker at most.
 ///
 /// # Errors
 /// [`TimeError::Invalid`] when a marker is already there or the account is
@@ -982,7 +981,7 @@ pub fn remove_marker(text: &str, line: usize) -> Result<String, TimeError> {
     Ok(new_text)
 }
 
-/// A stopped session as whole minutes per day (T4, T-running): the
+/// A stopped session as whole minutes per day: the
 /// duration from `since` to `now` rounded to the nearest minute, half up,
 /// and cut at each midnight so the days' minutes add up to exactly the
 /// rounded total. Empty for a session under 30 s (an accidental press) or
@@ -1002,7 +1001,7 @@ pub fn stop_plan(since: &Moment, now: &Moment) -> Vec<(String, i64)> {
     plan
 }
 
-/// Re-align every entry (T-files *Tidy file*): entries indented like
+/// Re-align every entry (*Tidy file*): entries indented like
 /// [`INDENT`] (org-star prefixes kept), numbers and dots in whole minutes
 /// rewritten as `Nm`/`Nh`, amounts right-aligned per day at
 /// [`AMOUNT_EDGE`] or the day's widest, comments two spaces after; markers
@@ -1120,7 +1119,7 @@ fn append_line(text: &str, line: &str) -> String {
     out
 }
 
-/// Clock in (T13): `i DATE HH:MM:SS ACCOUNT  DESCRIPTION  ; tags` at the end.
+/// Clock in: `i DATE HH:MM:SS ACCOUNT  DESCRIPTION  ; tags` at the end.
 ///
 /// # Errors
 /// [`TimeError::Invalid`] when the account is already clocked in here, or a
@@ -1291,7 +1290,7 @@ pub fn remove_session(text: &str, index: usize) -> Result<String, TimeError> {
     Ok(new_text)
 }
 
-/// Set (or remove) `tag` on session `index` (T-entries: tags go on the `o`
+/// Set (or remove) `tag` on session `index` (tags go on the `o`
 /// line). A tag already on one of the session's lines is changed where it
 /// is; a new one goes on the `o` line, or the `i` line of an open session.
 /// Removing takes it off every line of the session.
@@ -1381,7 +1380,7 @@ pub fn set_session_tag(
 }
 
 // ---------------------------------------------------------------------------
-// Renaming an account (T-accounts)
+// Renaming an account
 // ---------------------------------------------------------------------------
 
 /// One line a rename changes, for the preview.

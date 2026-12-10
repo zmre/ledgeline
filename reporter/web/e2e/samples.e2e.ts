@@ -1,4 +1,4 @@
-// Open sample… and the gallery (plan 57 §12, phase 9), on their own server
+// Open sample… and the gallery, on their own server
 // (5189) whose HOME is a scratch folder, so the samples it writes stay out of
 // the real cache. Keyboard only.
 import {existsSync} from "node:fs";

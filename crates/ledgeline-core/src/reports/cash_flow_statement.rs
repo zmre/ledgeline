@@ -1,4 +1,4 @@
-//! Statement of cash flows, indirect method — `plans/27-cash-flow-statement.md`.
+//! Statement of cash flows, indirect method.
 //!
 //! Net income, then the change in every non-cash balance-sheet account sorted
 //! into operating, investing and financing, then the change in cash with the
@@ -179,7 +179,7 @@ pub enum CfRole {
     Line(CfSectionKind),
 }
 
-/// The account role resolver, first match wins (the plan's resolution table):
+/// The account role resolver, first match wins:
 ///
 /// 1. Revenue/expense (gain included) is net income, whatever it is tagged.
 /// 2. `cfsection:` on the account or its nearest declared ancestor.
@@ -288,14 +288,14 @@ pub enum CfLineSource {
     Account,
 }
 
-/// One outline row inside a line (plan 50 D1–D5): an account, a heading
+/// One outline row inside a line: an account, a heading
 /// over two or more of the line's accounts, or a heading's own postings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CfRow {
     /// Full account name (shown on hover).
     pub account: String,
     /// What the row is. A heading's `amounts` are its subtree's sum, which
-    /// a statement does not print (D4).
+    /// a statement does not print.
     pub kind: OutlineKind,
     /// What to print.
     pub label: String,
@@ -313,7 +313,7 @@ pub struct CfLine {
     pub name: String,
     /// Which of the two it is.
     pub source: CfLineSource,
-    /// What to print: the `cfgroup:` name, or the account's D2 label.
+    /// What to print: the `cfgroup:` name, or the account's outline label.
     pub label: String,
     /// The line's account (an account line), for hover; `None` for a group.
     pub account: Option<String>,
@@ -468,7 +468,7 @@ impl<'a> CfClassifier<'a> {
 
 /// The posting pass of [`cash_flow_statement`], kept apart from the
 /// presentation so a projection can seed it with its real history once and
-/// add only the forecast per run (plan 29). Summing is order-free (exact
+/// add only the forecast per run. Summing is order-free (exact
 /// decimals into ordered maps), so a seeded accumulator that is then given the
 /// remaining transactions finishes into the same statement as one pass over
 /// all of them.
@@ -516,8 +516,8 @@ impl CfAccumulator {
     }
 
     /// Two passes side by side as one: `self`'s columns, then `other`'s (a
-    /// projection backtest's actual block, then its as-projected block, plan
-    /// 34). The cash balances start again at `other`'s first column from
+    /// projection backtest's actual block, then its as-projected
+    /// block). The cash balances start again at `other`'s first column from
     /// `other`'s own opening, so its block reads as it would alone. Every flow
     /// is per column, so it is unchanged. Sections are resolved at
     /// [`CfAccumulator::finish`] over the UNION of both `investments` sets, so
@@ -888,7 +888,7 @@ fn bucket_of(buckets: &[BucketSpan], date: &str) -> Option<usize> {
 
 /// A line's own label and hover account: a `cfgroup:` name is the user's
 /// own words and has no single account; an account line reads as its
-/// account's D2 label, however many accounts sit beneath it.
+/// account's outline label, however many accounts sit beneath it.
 fn line_heading(
     name: &str,
     source: CfLineSource,
@@ -900,7 +900,7 @@ fn line_heading(
     }
 }
 
-/// A line's rows as an outline (plan 50 D1–D5) over its `members`, each
+/// A line's rows as an outline over its `members`, each
 /// member's own figures beside it. No depth clip: the line key already
 /// carries the depth, so the line's account is the outline's shared root and
 /// the builder absorbs it. Each row's figures are `sum` of the members it

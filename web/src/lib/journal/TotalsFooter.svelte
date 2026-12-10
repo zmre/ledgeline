@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Journal footer (WP-03): filtered transaction count and active period label
+    // Journal footer: filtered transaction count and active period label
     // on the left; the right-aligned "Visible Journal Total" on the right — the
     // primary commodity's net (income − expenses) of the filtered view, from the
     // engine's journal summary (`visibleNet`, crates/ledgeline-core/src/view/
@@ -20,9 +20,9 @@
         count: number;
         period: string;
         total: Amount[];
-        /** What `count` counts: "row" once a transfer pair is collapsed into one (plan 35 D11). */
+        /** What `count` counts: "row" once a transfer pair is collapsed into one. */
         noun?: "transaction" | "row";
-        /** Posted recognition entries the chip hides from the rows but every figure still counts (plan 45 Q11). */
+        /** Posted recognition entries the chip hides from the rows but every figure still counts. */
         hiddenRecognition?: number;
         /** Footer controls beside the count (the journal's xlsx export). */
         actions?: Snippet;

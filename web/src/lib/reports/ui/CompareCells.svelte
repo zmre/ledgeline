@@ -1,5 +1,5 @@
 <!-- The Δ and Δ% cells that replace a statement row's Total while a projection
-     is compared with actuals (plans/34, D5). Neutral ink whatever the sign:
+     is compared with actuals. Neutral ink whatever the sign:
      a difference above the projection is as worth reading as one below it,
      and what a sign means depends on the row. -->
 <script lang="ts">

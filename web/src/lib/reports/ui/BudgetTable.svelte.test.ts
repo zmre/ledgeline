@@ -1,4 +1,4 @@
-// The budget table, mounted (plan 41 WP-B).
+// The budget table, mounted.
 //
 // What only a mount can answer: that the four columns are there and the Total
 // row closes each section; that the Budgeted figure offers exactly the edit the

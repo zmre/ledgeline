@@ -1,4 +1,4 @@
-// Interface scale (plan 39, "Scale"): one number, a whole percent, that every
+// Interface scale: one number, a whole percent, that every
 // text size and every piece of text-bearing geometry derives from.
 //
 // The mechanism is the root font size. Tailwind and daisyUI size everything in

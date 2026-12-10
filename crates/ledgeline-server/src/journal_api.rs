@@ -1,4 +1,4 @@
-//! The journal-view routes (plan 26 B3–B5): the computations the SPA used to
+//! The journal-view routes: the computations the SPA used to
 //! run over the whole downloaded journal, answered here from the snapshot so a
 //! client fetches only what it draws. The logic lives in
 //! [`ledgeline_core::view`]; this module is routing, caching and transport.
@@ -87,19 +87,18 @@ pub(crate) struct ViewCache {
     order: OnceLock<Arc<Vec<u32>>>,
     /// Every transaction's lowercase search text, by position — built only
     /// when a filter first carries a query. A collapsing transfer half's is
-    /// both halves' (plan 35 D11).
+    /// both halves'.
     haystacks: OnceLock<Arc<Vec<Box<str>>>>,
-    /// The valid transfer links and which of them collapse into one row
-    /// (plan 35 D11).
+    /// The valid transfer links and which of them collapse into one row.
     transfers: OnceLock<Arc<Transfers>>,
     /// Every commodity's sign conventions over the whole journal.
     signs: OnceLock<Arc<SignTable>>,
-    /// Every transaction's posting lines and D8 flag, by position (plan 52
-    /// D9) — built when a layout is first asked for.
+    /// Every transaction's posting lines and `compact` flag, by position —
+    /// built when a layout is first asked for.
     shapes: OnceLock<Arc<Vec<Shape>>>,
     /// Recent filter results, most recently used last ([`FILTER_CACHE`]).
     filters: Mutex<Vec<(JournalFilter, Arc<Filtered>)>>,
-    /// Every posting in hledger's evaluation order (plan 36). Lazy, NOT
+    /// Every posting in hledger's evaluation order. Lazy, NOT
     /// prewarmed: most sessions never pin an account.
     posting_order: OnceLock<Arc<Vec<PostingRef>>>,
     /// Recent pinned subtrees' running balances, most recently used last
@@ -110,14 +109,14 @@ pub(crate) struct ViewCache {
     /// written?" question. `None` for a journal with no backing file, whose
     /// transactions are then all "not editable".
     storage: Option<Arc<JournalLocation>>,
-    /// The review index (plan 32 D14): every transaction's review state,
+    /// The review index: every transaction's review state,
     /// whether it is unknown and editable, and the similarity-key buckets.
     review: OnceLock<Arc<ReviewIndex>>,
     /// The `GET /api/payees` body.
     pub(crate) payees: OnceLock<Bytes>,
     /// The `GET /api/tags` body.
     pub(crate) tags: OnceLock<Bytes>,
-    /// Plan 45: `[books]`, the accounts' accrual roles, the gate and the
+    /// `[books]`, the accounts' accrual roles, the gate and the
     /// recognition file (`recognition: Option<Arc<RecognitionBook>>`), read
     /// on first use ([`crate::accrual_api::AccrualView`]).
     accrual: OnceLock<Arc<crate::accrual_api::AccrualView>>,
@@ -131,7 +130,7 @@ pub(crate) struct Filtered {
     /// Every transaction the filter keeps: what totals and charts sum over.
     pub(crate) positions: Vec<u32>,
     /// The rows those transactions show as — `positions` with each linked
-    /// transfer pair collapsed to its anchoring half (plan 35 D11): what
+    /// transfer pair collapsed to its anchoring half: what
     /// `total`, offsets and positions count.
     pub(crate) rows: Vec<u32>,
 }
@@ -263,7 +262,7 @@ impl ViewCache {
         let (engine, local) = std::thread::scope(|scope| {
             let engine = scope.spawn(|| self.engine(journal));
             let mut local = local_findings(journal, &self.classes(journal), today);
-            // Plan 45's six recognition findings, when the helpers are on.
+            // The six recognition findings, when the helpers are on.
             local.extend(crate::accrual_api::findings(
                 &self.accrual(journal),
                 journal,
@@ -291,7 +290,7 @@ impl ViewCache {
         entry
     }
 
-    /// Plan 45's accrual view of `journal`, built on first use.
+    /// The accrual view of `journal`, built on first use.
     pub(crate) fn accrual(&self, journal: &Journal) -> Arc<crate::accrual_api::AccrualView> {
         Arc::clone(self.accrual.get_or_init(|| {
             Arc::new(crate::accrual_api::AccrualView::build(
@@ -588,7 +587,7 @@ pub(crate) async fn diagnostics(
 }
 
 // ---------------------------------------------------------------------------
-// The windowed journal (plan 26 B5)
+// The windowed journal
 // ---------------------------------------------------------------------------
 
 /// The journal filter every windowed route shares, spelled as the SPA's URL
@@ -634,7 +633,7 @@ pub(crate) struct RowsQuery {
     limit: Option<usize>,
     order: Option<String>,
     today: Option<String>,
-    /// The pinned account (plan 36): every row gains a `running` object.
+    /// The pinned account: every row gains a `running` object.
     balance: Option<String>,
     /// The pinned commodity; absent or not posted in the subtree = the
     /// subtree's default.
@@ -642,10 +641,10 @@ pub(crate) struct RowsQuery {
     /// `false`: one row per transaction, no transfer rows — what an export
     /// that writes transactions reads. Default `true`.
     collapse: Option<bool>,
-    /// Plan 45 D8: `group` (default), `hide` or `show` posted recognition
+    /// `group` (default), `hide` or `show` posted recognition
     /// entries.
     recognition: Option<String>,
-    /// Plan 45 D8: the months (`YYYY-MM`, comma-separated) whose group row
+    /// The months (`YYYY-MM`, comma-separated) whose group row
     /// lists its entries under it.
     expand: Option<String>,
 }
@@ -692,7 +691,7 @@ impl RowSelection {
         } else {
             &filtered.positions
         };
-        // Plan 45 D8: never grouped with a pinned balance (every row needs
+        // Never grouped with a pinned balance (every row needs
         // its own), nor for a transaction-per-row export.
         let grouped = (self.collapse && self.pin.is_none())
             .then(|| {
@@ -717,7 +716,7 @@ impl RowSelection {
         self.collapse.then(|| transfers.get(position)).flatten()
     }
 
-    /// What `slot` is, for its height (plan 52 D9).
+    /// What `slot` is, for its height.
     fn leg_row<'j>(
         &self,
         journal: &'j Journal,
@@ -742,7 +741,7 @@ struct RowsBody<'a> {
     total: usize,
     offset: usize,
     rows: Vec<JournalRow<'a>>,
-    /// Plan 45: how many posted recognition entries `recognition=hide` left
+    /// How many posted recognition entries `recognition=hide` left
     /// out of the rows (they still count in every total).
     #[serde(skip_serializing_if = "is_zero")]
     recognition_hidden: usize,
@@ -752,7 +751,7 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-/// Plan 45 D8: a month of posted recognition entries shown as one row —
+/// A month of posted recognition entries shown as one row —
 /// `{month, count, totals: [{commodity, quantity}], expanded}`.
 #[derive(Serialize)]
 pub(crate) struct WireRecognitionGroup {
@@ -798,7 +797,7 @@ fn recognition_mode(raw: Option<&str>) -> Result<RecognitionMode, AppError> {
     }
 }
 
-/// Plan 45 D8: `rows` (a filter result's rows, display order) under the
+/// `rows` (a filter result's rows, display order) under the
 /// recognition mode, when the accrual helpers are on; `None` when they are
 /// off and the rows stand as they are. A search expands every month it hits.
 fn recognition_rows(
@@ -835,7 +834,7 @@ fn recognition_rows(
     Some(recognition.group(journal, rows, mode, &expanded))
 }
 
-/// One `/api/journal/rows` row: a [`ReviewRow`], plus (plan 35 D11)
+/// One `/api/journal/rows` row: a [`ReviewRow`], plus
 ///
 /// - `linked: true` when the transaction has a half in any valid transfer
 ///   link — the ⇄ icon — including one in two links, which does not
@@ -843,14 +842,14 @@ fn recognition_rows(
 /// - `transfer` when the row IS a collapsed linked pair: the row itself is
 ///   the anchoring half, and `transfer` carries both halves (earliest
 ///   first) as full rows, the `match` id, and the two ends;
-/// - `running` when an account is pinned (plan 36): the cell of the row's
+/// - `running` when an account is pinned: the cell of the row's
 ///   own transaction — for a transfer row, the anchoring half's, which is
 ///   the half the pin's account filter keeps.
 #[derive(Serialize)]
 pub(crate) struct JournalRow<'a> {
     #[serde(flatten)]
     row: ReviewRow<'a>,
-    /// Plan 52 D8: whether the row stays one line in auto mode. A transfer
+    /// Whether the row stays one line in auto mode. A transfer
     /// row and a recognition group row always do.
     compact: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -859,7 +858,7 @@ pub(crate) struct JournalRow<'a> {
     transfer: Option<WireTransfer<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     running: Option<WireRunning<'a>>,
-    /// Plan 45 D8: set on the row standing for a month of posted
+    /// Set on the row standing for a month of posted
     /// recognition entries (the row itself is its latest entry).
     #[serde(rename = "recognitionGroup", skip_serializing_if = "Option::is_none")]
     recognition_group: Option<WireRecognitionGroup>,
@@ -875,7 +874,7 @@ struct WireTransfer<'a> {
     to: WireTransferEnd<'a>,
 }
 
-/// One half of a transfer row: its transaction, and (plan 52 D8) whether it
+/// One half of a transfer row: its transaction, and whether it
 /// stays one line when the transfer is expanded into its halves.
 #[derive(Serialize)]
 struct TransferHalf<'a> {
@@ -994,12 +993,12 @@ pub(crate) fn flags_of(diagnostics: &Diagnostics, position: usize) -> Vec<WireFl
 /// `total` is the filtered count, so a client can size a scroll area before it
 /// has any rows; `limit` is capped at [`MAX_ROWS`].
 ///
-/// Each linked transfer pair is ONE row (plan 35 D11, see [`JournalRow`]),
+/// Each linked transfer pair is ONE row (see [`JournalRow`]),
 /// and `total` and `offset` count those rows. `collapse=false` serves every
 /// kept transaction as its own row instead (still marked `linked`), for a
 /// consumer that needs transactions, not rows.
 ///
-/// With `balance=<account>` (plan 36) every row also carries `running`: the
+/// With `balance=<account>` every row also carries `running`: the
 /// subtree's change and balance in `balanceCommodity` (or the default) and
 /// the assertion marks on it. Neither the balance nor the marks depend on the
 /// filter. An account with no posting in its subtree is a `400`. Without
@@ -1097,13 +1096,13 @@ struct LayoutBody<'a> {
     runs: Vec<Run>,
 }
 
-/// `GET /api/journal/layout` (plan 52 D9) — every row's height before any of
+/// `GET /api/journal/layout` — every row's height before any of
 /// them loads: `{generation, total, runs: [[lines, compact, count], …]}`.
 ///
 /// It reads `/api/journal/rows`'s query ([`RowsQuery`]) and shows the same
 /// rows in the same order, so `total` and `generation` mean what they mean
 /// there (and on `/summary`). Each run is `count` consecutive rows taking
-/// `lines` posting lines when expanded, with D8's `compact` flag; the counts
+/// `lines` posting lines when expanded, with the `compact` flag; the counts
 /// sum to `total`. A collapsed transfer row is 2 compact lines, a
 /// recognition group row 0, and generated postings count under `--auto`.
 ///
@@ -1152,7 +1151,7 @@ pub(crate) struct RunningQuery {
     account: String,
 }
 
-/// `GET /api/journal/running?account=<root>` (plan 36) — what the pinned
+/// `GET /api/journal/running?account=<root>` — what the pinned
 /// account's chip and commodity picker draw: `{generation, account,
 /// commodities, assertions}`.
 ///
@@ -1192,7 +1191,7 @@ pub(crate) struct RunningSeriesQuery {
 }
 
 /// `GET /api/journal/running/series?account&commodity&from&to&today&interval`
-/// (plan 36 amendment A1) — the pinned subtree's balance at the end of every
+/// — the pinned subtree's balance at the end of every
 /// period of the journal filter's date range: `{generation, account,
 /// commodity, style, interval, from, to, points}`.
 ///
@@ -1266,7 +1265,7 @@ pub(crate) struct SummaryQuery {
     today: Option<String>,
     review_limit: Option<usize>,
     review_max_days: Option<u32>,
-    /// Plan 45 D8, as on `/api/journal/rows`.
+    /// As on `/api/journal/rows`.
     recognition: Option<String>,
     expand: Option<String>,
 }
@@ -1299,15 +1298,15 @@ struct SummaryBody<'a, T: Serialize> {
     generation: &'a str,
     #[serde(flatten)]
     body: T,
-    /// How many of the `total` rows are collapsed transfer pairs (plan 35
-    /// D11): nonzero means `total` counts rows, not transactions.
+    /// How many of the `total` rows are collapsed transfer pairs:
+    /// nonzero means `total` counts rows, not transactions.
     transfers: usize,
     review: review_api::ReviewCounts,
-    /// Plan 45: posted recognition entries `recognition=hide` leaves out of
-    /// the rows. They are still in every figure (Q11: "incl. N hidden").
+    /// Posted recognition entries `recognition=hide` leaves out of
+    /// the rows. They are still in every figure ("incl. N hidden").
     #[serde(rename = "recognitionHidden", skip_serializing_if = "is_zero")]
     recognition_hidden: usize,
-    /// Plan 45: posted recognition entries folded into month group rows.
+    /// Posted recognition entries folded into month group rows.
     /// Nonzero means `total` counts rows, not transactions (as `transfers`
     /// does); omitted when nothing is folded.
     #[serde(rename = "recognitionGrouped", skip_serializing_if = "is_zero")]
@@ -1320,8 +1319,8 @@ struct SummaryBody<'a, T: Serialize> {
 /// ([`ledgeline_core::view::series::summary`]). Sign conventions are detected
 /// over the whole journal and memoized per snapshot.
 ///
-/// Plus `review` (plan 32 D18): the two review queues' sizes as of the
-/// client's `today`, which IGNORE the filter (D4 Q3) — the Journal toolbar's
+/// Plus `review`: the two review queues' sizes as of the
+/// client's `today`, which IGNORE the filter — the Journal toolbar's
 /// button badges. Because they depend on the date, the `ETag` does too.
 pub(crate) async fn summary_route(
     State(state): State<AppState>,
@@ -1499,7 +1498,7 @@ pub(crate) struct PositionQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
-    /// Plan 45 D8, as on `/api/journal/rows`.
+    /// As on `/api/journal/rows`.
     recognition: Option<String>,
     expand: Option<String>,
 }
@@ -1511,7 +1510,7 @@ struct PositionBody<'a> {
     /// 0-based row of the transaction in the filtered display order, or null
     /// when the filter hides it (or it does not exist). A transfer half that
     /// the filter keeps but whose pair is anchored at its partner is at its
-    /// partner's row (plan 35 D11).
+    /// partner's row.
     position: Option<usize>,
     /// The transaction's date, so a client can widen a date filter to reveal
     /// it; null when no transaction has this index.
@@ -1549,7 +1548,7 @@ pub(crate) async fn position_route(
             expand.as_deref(),
         );
         let at = position_of(snapshot, tindex);
-        // The row a filtered row position shows at: itself, or (plan 45) the
+        // The row a filtered row position shows at: itself, or the
         // group row of its month when that is collapsed.
         let slot_of = |position: u32| match &grouped {
             None => filtered.rows.iter().position(|p| *p == position),

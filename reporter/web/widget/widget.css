@@ -1,5 +1,5 @@
 /*
- * Ledgeline Reporter's widget on MBR report pages (plan 57 §4.2, N3).
+ * Ledgeline Reporter's widget on MBR report pages.
  *
  * The theme's tokens come from the generated theme blocks
  * (`:where([data-lr-theme=…])`, themeCss.ts). Here Pico's variables (MBR's
@@ -49,7 +49,7 @@ html[data-lr-theme]:root {
     font-size: 0.875rem;
 }
 
-/* Plan 58 D2: the selected block (j/k or a click) has the ring; a block
+/* The selected block (j/k or a click) has the ring; a block
    refocused after a write made with the mouse is not marked, and the
    focus-visible ring is for keyboard navigation only. */
 .lr-block.lr-focused,
@@ -257,11 +257,11 @@ html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
     }
 }
 
-/* MERGE SEAM (A): plan 58 U6–U8, Reporter's own page template
+/* MERGE SEAM (shell): Reporter's own page template
  * (`page_templates/index.html`: `main.lr-page`).
  *
  * A dashboard, and any page MBR lays out by `grid-template`, takes the
- * window's whole width (U7): Pico caps `.container` at up to 1450px. */
+ * window's whole width: Pico caps `.container` at up to 1450px. */
 @media screen {
     main.lr-page:has(.mbr-grid-container) {
         max-width: none;
@@ -269,7 +269,7 @@ html[data-lr-nav="keys"] .reveal .lr-block:focus-visible {
     }
 }
 
-/* Slides are left with Escape or the app's view switcher (U8); MBR's own
+/* Slides are left with Escape or the app's view switcher; MBR's own
  * exit button would leave a stopped deck with no way to play it here. */
 .mbr-slides-exit {
     display: none;

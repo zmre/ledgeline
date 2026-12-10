@@ -1,4 +1,4 @@
-//! The `[sync]` tables of `ledgeline.toml` (plan 43 §3.6).
+//! The `[sync]` tables of `ledgeline.toml`.
 //!
 //! ```toml
 //! [[sync.connection]]

@@ -1,11 +1,11 @@
-<!-- The catalog's table as a grid (invoicer PLAN 4c, ARCHITECTURE §3.6): one
+<!-- The catalog's table as a grid (ARCHITECTURE §3.6): one
      row per item, a field per column by role (code, description, unit, rate,
      the books cell with its account picker and deferral popover, any other
      column as text). The cells are the raw markdown the note holds, so a
      hand-written cell is never lost.
 
      Keyboard: Tab through the cells; Alt+ArrowUp / Alt+ArrowDown moves the
-     focused row (keymap bindings, PLAN 5k); each row also has Move up, Move down and Delete. A pointer
+     focused row (keymap bindings); each row also has Move up, Move down and Delete. A pointer
      can drag a row by its handle; a line shows where it will land. Add item
      goes at the bottom, as in the invoice grid. A cell with a problem is
      marked and named below the grid. -->
@@ -84,7 +84,7 @@
         void focusRow(at, 0);
     }
 
-    /** Add an item at the bottom and focus its first cell: the page's New item (H21) and the New menu's (H20). */
+    /** Add an item at the bottom and focus its first cell: the page's New item and the New menu's. */
     export function addItem(): void {
         if (!readonly) add();
     }

@@ -1,11 +1,11 @@
-// The shell's state (plan 58 A): the Browse and Problems drawers, and where
+// The shell's state: the Browse and Problems drawers, and where
 // Settings goes back to. Kept out of app.svelte.ts so the shell's edits to
 // that shared file stay small.
 
 export class ShellState {
-    /** The Browse drawer (U4), open on `folder` (`""`: every report), or closed. */
+    /** The Browse drawer, open on `folder` (`""`: every report), or closed. */
     browse = $state<{folder: string} | null>(null);
-    /** The Problems drawer (U14). */
+    /** The Problems drawer. */
     problemsOpen = $state(false);
     /** The top bar, the options bar and the + button hidden: the page alone (a wall dashboard, slides). */
     chromeHidden = $state(false);

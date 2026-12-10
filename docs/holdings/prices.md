@@ -33,22 +33,54 @@ write to, at least one stock currently held, and somewhere to put a price.
 
 ### Where the prices are written
 
-| Your journal                                        | Where the update goes                   |
-|-----------------------------------------------------|-----------------------------------------|
-| Some file already holds `P` directives               | The file that holds the most             |
-| No file anywhere holds a `P` directive               | A new `prices.journal`, `include`d for you |
-| No `P` anywhere, but a `prices.journal` already sits beside your journal | Nothing is created or overwritten; the update goes to a file with no transactions in it, else your main journal |
+Each symbol's price goes to its own file, chosen symbol by symbol:
 
-**"Already holds prices" is decided by the directives, not by the filename.** If
-your prices live in `history.journal`, `kurse.journal` or `2026/prices.j`,
-Ledgeline finds them there and keeps writing there. It only creates a file when
-no file in the whole include tree prices anything, and it never writes over a
-`prices.journal` it did not create.
+| The symbol                                                  | Where its new price goes                                  |
+|-------------------------------------------------------------|-----------------------------------------------------------|
+| Already has `P` directives in one or more files             | The file holding its most recent one                       |
+| Has none yet, and your journal includes `prices/*.prices`   | A new `prices/SYMBOL.prices`                               |
+| Has none yet, other symbols have prices somewhere           | The file holding the most `P` directives                   |
+| Has none yet, and no file anywhere holds a `P` directive    | A new `prices/SYMBOL.prices`, and `include prices/*.prices` added to your main journal |
 
-The new file is created beside your main journal, holding a comment and nothing
-else, and `include prices.journal` is appended to the **end** of your main
-journal. Ledgeline checks that both files will reparse before it writes either
-one.
+**A symbol's prices are found by their directives, not by a filename.** If
+your AAPL prices live in `history.journal`, `kurse.journal` or `2026/prices.j`,
+Ledgeline finds them there and keeps writing AAPL's there. When two files hold
+a symbol's prices, the one with the newer latest price wins. If the dates tie,
+the file with more of that symbol's prices wins.
+
+**The `prices/` folder** is the layout hledger 2's
+[`get` command](https://hledger.org/2.0/hledger.html#get) uses: one file per
+commodity beside your main journal, holding only `P` lines. A journal with no
+prices at all gets this layout on the first press:
+
+- the `prices/` folder, beside your main journal;
+- one file per symbol, starting with a short comment, then that symbol's `P`
+  line;
+- one line, `include prices/*.prices`, at the **end** of your main journal.
+
+Once your journal includes `prices/*.prices`, whether Ledgeline or you added
+it, a symbol you start holding later gets its own new file there.
+
+Ledgeline checks that every file it changes or creates will reparse together
+before it writes any of them. If any of those files changed on disk while
+prices were being fetched, nothing is written, and the update says to try
+again. It never writes over a file it did not create, and it never includes a
+`prices/` folder that already holds `.prices` files your journal does not read.
+In that case, or when `prices` is a file rather than a folder, prices go to
+the file holding the most `P` directives, else to a file with no transactions
+in it, else your main journal.
+
+**File names.** A file is named after the commodity symbol. Letters `A`–`Z`
+and `a`–`z`, digits, `.`, `_` and `-` are kept, and every other character
+becomes `_`, so `BRK'B` is written to `prices/BRK_B.prices`. A name never
+starts with `.` (a leading `.` becomes `_`). Windows device names such as `CON`
+or `NUL` get a trailing `_`, and very long symbols are cut at 100 characters.
+When two symbols would get the same name, including names that differ only in
+upper and lower case, the second one gets `-2`, then `-3`, and so on:
+`prices/BRK_B-2.prices`. A file already at the name is used only if your
+journal reads it and it holds no other commodity's prices.
+
+The summary after each press names the file each price went to.
 
 ### The yahoo tag
 
@@ -136,17 +168,20 @@ and Ledgeline keeps the prices current for you while it is open:
   history. A stock you sold all of in September gets nothing after the week you
   sold it, and one sold yesterday does not need today's close.
 
-New lines go where **Update prices** would put them, in date order, in your own
-style. A line already there for that date is never duplicated.
+New lines go where **Update prices** would put them, each symbol to its own
+file, in date order, in your own style. A line already there for that date is
+never duplicated.
 
 ### It needs a prices file first
 
-Nothing happens until some file in your journal holds a `P` directive. The
-automatic update never decides where a journal's first price goes, and never
-creates `prices.journal` itself. Click **Update prices** once: it creates the
-file (or finds the one you already use), and from then on the automatic
-updates add to it. Holdings shows *Click Update prices once to start automatic
-updates* until you do.
+Nothing happens until some file in your journal holds a `P` directive, or your
+journal includes `prices/*.prices`. The automatic update never decides where a
+journal's first price goes, and never creates the `prices/` folder itself.
+Click **Update prices** once: it creates the folder (or finds the files you
+already use), and from then on the automatic updates add to them. Inside a
+`prices/` folder your journal includes, the automatic update also creates the
+file for a symbol you start holding later, as the button would. Holdings shows
+*Click Update prices once to start automatic updates* until you do.
 
 A read-only journal is never written to.
 

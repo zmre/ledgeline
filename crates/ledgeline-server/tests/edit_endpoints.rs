@@ -1,5 +1,5 @@
 //! End-to-end HTTP tests for the native WRITE endpoints (`POST`/`DELETE
-//! /api/transactions`, Phase 5.2).
+//! /api/transactions`).
 //!
 //! Each test drives the real axum `Router` through `tower`'s `oneshot` over an
 //! editing-enabled [`AppState`] bound to a TEMP COPY of a journal, then asserts
@@ -1038,7 +1038,7 @@ async fn put_round_trips_balance_assertions_and_posting_types() {
 
     // Both anchors and both bracket forms are still in the file. Every
     // posting came back exactly as the file says it, so every line is kept
-    // byte for byte (plan 55 WP3): the file is unchanged.
+    // byte for byte: the file is unchanged.
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert_eq!(on_disk, ASSERTIONS_AND_VIRTUALS);
     let _ = std::fs::remove_file(&path);
@@ -1401,7 +1401,7 @@ fn assert_no_absolute_path(path: &std::path::Path, body: &str, what: &str) {
 }
 
 /// SEC-15. The `/api/import/*` surface has pinned "no response body contains an
-/// absolute path" since WP-11; the WRITE path never had the equivalent, and it
+/// absolute path" from the start; the WRITE path never had the equivalent, and it
 /// leaked one from two places at once. `EditError` renders a parse failure as
 /// `{source_name}:{line}: {message}`, and `source_name` is the absolute path the
 /// editor was opened with.
@@ -1474,7 +1474,7 @@ async fn no_edit_response_body_contains_an_absolute_path() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The SPA now leaves an elided leg blank (plan 32 D35), so a `PUT` that
+/// The SPA now leaves an elided leg blank, so a `PUT` that
 /// echoes `assets:cash  = $99.00` sends an assertion with no amount. The
 /// writer keeps both: the leg stays elided and the anchor stays written.
 #[tokio::test]

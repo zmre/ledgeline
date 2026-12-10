@@ -54,7 +54,7 @@ final class AppModel {
         self.lock.clear()
     }
 
-    /// The ledger on screen asks for Face ID / passcode (plan 42).
+    /// The ledger on screen asks for Face ID / passcode.
     var sessionRequiresUnlock: Bool {
         guard let session else { return false }
         return self.store.ledger(session.ledgerID)?.requiresUnlock ?? false
@@ -65,8 +65,8 @@ final class AppModel {
         self.session.flatMap { self.store.ledger($0.ledgerID)?.name } ?? self.config.displayName
     }
 
-    /// A URL handed to the app: this app's link (`ShellConfig.appLinkScheme`,
-    /// V10), else a document.
+    /// A URL handed to the app: this app's link (`ShellConfig.appLinkScheme`),
+    /// else a document.
     func openURL(_ url: URL) {
         if let scheme = config.appLinkScheme, AppLink.isAppLink(url, scheme: scheme) {
             self.openAppLink(url, scheme: scheme)
@@ -94,7 +94,7 @@ final class AppModel {
             return
         }
         guard entry.hasBookmark(for: SharedStorage.bundleID) else {
-            // Another app's grant may resolve here (V3): the row's Allow
+            // Another app's grant may resolve here: the row's Allow
             // Access tries it before the picker.
             Log.info("link: open \(id): no access of this app's own yet")
             self.showHome()

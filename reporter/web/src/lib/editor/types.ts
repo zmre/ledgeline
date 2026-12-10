@@ -1,4 +1,4 @@
-// The editor API's shapes (ledgeline-reporter `/api/editor/*`, plan 57 §7).
+// The editor API's shapes (ledgeline-reporter `/api/editor/*`).
 // The server's validator is the one judge of a source: these are only its
 // answers, decoded.
 
@@ -135,7 +135,7 @@ export interface TrackerBlock {
 
 export interface Sample {
     id: string;
-    /** The sample folder it comes from (plan 57 §12). */
+    /** The sample folder it comes from. */
     folder: string;
     group: string;
     title: string;
@@ -161,7 +161,7 @@ export interface Pivots {
     tags: string[];
 }
 
-// ---- plan 58 B: authoring ----
+// ---- authoring ----
 
 /** `GET /api/editor/journals`: the checklist's choices. */
 export interface JournalChoices {

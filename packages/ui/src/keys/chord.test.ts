@@ -53,7 +53,7 @@ describe("UNIT steps and canonical", () => {
         expect(canonical("G")).not.toBe(canonical("g"));
     });
 
-    it("parses mod+shift+Enter, and a Cmd/Ctrl+Shift+Enter press matches it (plan 32 D16)", () => {
+    it("parses mod+shift+Enter, and a Cmd/Ctrl+Shift+Enter press matches it", () => {
         // `mod` resolves per platform; `shift+` survives because Enter is a named key.
         const spelled = canonical("mod+shift+Enter");
         expect(["meta+shift+Enter", "ctrl+shift+Enter"]).toContain(spelled);
@@ -101,7 +101,7 @@ describe("UNIT formatKeys", () => {
     });
 });
 
-describe("UNIT the + key and keyboard layouts (zoom, plan 39)", () => {
+describe("UNIT the + key and keyboard layouts (zoom)", () => {
     it("spells the + key itself, which a split on + alone cannot", () => {
         expect(canonical("ctrl++")).toBe("ctrl++");
         expect(canonical("shift+ctrl++")).toBe("ctrl++");
@@ -160,12 +160,12 @@ describe("UNIT Alt+Shift+letter (the invoicer's bill-grid row keys)", () => {
     });
 });
 
-// Plan 46 (K, T9): the slot keys are ⌥⌘digit on macOS and Ctrl+Shift+digit
+// The time slot keys are ⌥⌘digit on macOS and Ctrl+Shift+digit
 // elsewhere. Neither modifier set leaves the digit in `event.key` — Option
 // and Shift both pick another character, and which one depends on the
 // layout — so these chords are read from the physical key. Each row is a
 // real press: the character that layout's `event.key` carries, and `code`.
-describe("UNIT Ctrl/Cmd digit chords read the physical key (plan 46 K)", () => {
+describe("UNIT Ctrl/Cmd digit chords read the physical key", () => {
     const macOptionCmd: [layout: string, key: string, code: string, digit: string][] = [
         ["US", "¡", "Digit1", "1"],
         ["US", "™", "Digit2", "2"],
@@ -246,7 +246,7 @@ describe("UNIT Ctrl/Cmd digit chords read the physical key (plan 46 K)", () => {
     });
 });
 
-describe("UNIT regressions: existing bindings resolve as before (plan 46 K)", () => {
+describe("UNIT regressions: existing bindings resolve as before", () => {
     const cases: [binding: string, pressed: ReturnType<typeof press>][] = [
         ["?", press("?", {shiftKey: true, code: "Slash"})],
         ["G", press("G", {shiftKey: true, code: "KeyG"})],
@@ -282,7 +282,7 @@ describe("UNIT regressions: existing bindings resolve as before (plan 46 K)", ()
     });
 });
 
-describe("UNIT formatKeys per platform (plan 46 K)", () => {
+describe("UNIT formatKeys per platform", () => {
     it("renders the slot chord with each platform's glyphs and joiner", () => {
         expect(formatKeys("meta+alt+1", true)).toEqual([{text: "⌥-⌘-1"}]);
         expect(formatKeys("ctrl+shift+1", false)).toEqual([{text: "Ctrl+Shift+1"}]);

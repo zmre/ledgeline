@@ -1,23 +1,23 @@
 // Stock price updates: the Holdings tab's "Update prices"
-// button — which currently-held symbols need a quote, whether a first
-// `prices.journal` needs creating, and fetching + appending quotes.
+// button — which currently-held symbols need a quote, where each one's
+// prices go, and fetching + writing quotes.
 //
-// Shaped like `budgetStore.svelte.ts`'s `listing`/`createFile` pair: one
-// `createResource` for the read, a `busy` flag and a classified-failure
-// dispatcher for each write, and — like it — an `afterWrite` that re-reads
-// everything the write invalidated. See that method for why the Holdings
-// report cannot refresh itself here.
+// Shaped like `budgetStore.svelte.ts`'s `listing`: one `createResource` for
+// the read, a `busy` flag and a classified-failure dispatcher for the write,
+// and — like it — an `afterWrite` that re-reads everything the write
+// invalidated. See that method for why the Holdings report cannot refresh
+// itself here.
 //
 // Lives in `#lib/stores/`, not `#lib/holdings/`: that directory's purity test
 // (`holdings/purity.test.ts`) forbids anything but relative imports, because it
-// is the pure engine WP-10 ported to Rust — a store that calls the API and
-// holds Svelte runes state belongs beside `stores/holdings.svelte.ts`, the
-// scope store for the same tab, not inside the engine it drives.
+// is the pure engine ported to Rust — a store that calls the API and holds
+// Svelte runes state belongs beside `stores/holdings.svelte.ts`, the scope
+// store for the same tab, not inside the engine it drives.
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
 import {LedgelineApi} from "#lib/api/native.js";
-import {decodeCreatedPricesFile, decodePricesStatus, decodePricesUpdateResponse} from "#lib/api/nativeDecode.js";
-import type {CreatedPricesFile, PricesStatus, PricesUpdateResponse} from "#lib/holdings/pricesTypes.js";
+import {decodePricesStatus, decodePricesUpdateResponse} from "#lib/api/nativeDecode.js";
+import type {PricesStatus, PricesUpdateResponse} from "#lib/holdings/pricesTypes.js";
 import {holdingsData, holdingsScope, otherHoldingsData} from "./holdings.svelte";
 import {createResource} from "./resource.svelte";
 import {settings} from "./settings.svelte";
@@ -28,11 +28,10 @@ let busy = $state(false);
 /** The last status key, so revisiting the tab after a load does not re-read it. */
 let statusKey: string | null = null;
 
-export type CreateFileOutcome = {ok: true; created: CreatedPricesFile} | {ok: false; failure: EditFailure};
 export type UpdateOutcome = {ok: true; result: PricesUpdateResponse} | {ok: false; failure: EditFailure};
 
 export const pricesStore = {
-    /** Which symbols need a quote and where a fetch could go. */
+    /** Which symbols need a quote and where each one's prices go. */
     get status() {
         return status;
     },
@@ -70,8 +69,8 @@ export const pricesStore = {
      * screen.
      *
      * The Other tab is reloaded only once it has actually been opened: before
-     * that it holds nothing that could be stale, and plans/14's whole point is
-     * that a user who never clicks it pays for nothing.
+     * that it holds nothing that could be stale, and a user who never clicks
+     * it should pay for nothing.
      */
     async afterWrite(serverUrl: string): Promise<void> {
         await Promise.all([
@@ -81,24 +80,13 @@ export const pricesStore = {
         ]);
     },
 
-    /** Create a `prices.journal` and include it from the main journal. */
-    async createFile(): Promise<CreateFileOutcome> {
-        const url = settings.serverUrl;
-        if (url === null) return {ok: false, failure: {kind: "unavailable", message: "No server is configured."}};
-        busy = true;
-        try {
-            const created = decodeCreatedPricesFile(await new LedgelineApi(url).createPricesFile());
-            await this.reloadStatus(url);
-            return {ok: true, created};
-        } catch (error) {
-            return {ok: false, failure: classify(error)};
-        } finally {
-            busy = false;
-        }
-    },
-
-    /** Fetch every currently-held symbol's latest close and append it to `journalId`. */
-    async update(journalId: string): Promise<UpdateOutcome> {
+    /**
+     * Fetch every currently-held symbol's latest close and write each to its
+     * own file (see `status.routes`). `journalId`, when given, is where a
+     * symbol with no prices of its own goes in a journal without a `prices/`
+     * directory; omitted, the engine decides.
+     */
+    async update(journalId?: string): Promise<UpdateOutcome> {
         const url = settings.serverUrl;
         if (url === null) return {ok: false, failure: {kind: "unavailable", message: "No server is configured."}};
         busy = true;

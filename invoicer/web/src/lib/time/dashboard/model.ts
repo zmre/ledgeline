@@ -1,4 +1,4 @@
-// The time dashboard's figures (plan 46 T-dash), computed from one "fact
+// The time dashboard's figures, computed from one "fact
 // table" per period: `GET /api/time/summary` grouped by account, customer,
 // person, billable, billed and day. Every part but the day is a function of
 // the entry's account or its own tags, so the rows number about one per

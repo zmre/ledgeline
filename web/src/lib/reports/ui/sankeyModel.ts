@@ -1,6 +1,6 @@
 // The two money-flow diagrams, as plain data.
 //
-// `reports/ui/` is exempt from the WP-06 purity rule, so this may reach into
+// `reports/ui/` is exempt from the reports purity rule, so this may reach into
 // `#lib/stores/loadState` for the panel's tri-state. It still imports no
 // Svelte and touches no DOM: everything here is a pure function of a decoded
 // `FlowReport`, which is what lets the folding and colour rules be tested

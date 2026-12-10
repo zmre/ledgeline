@@ -1,4 +1,4 @@
-// The page's half of the iOS/iPadOS app bridge (plan 42). Inert everywhere but
+// The page's half of the iOS/iPadOS app bridge. Inert everywhere but
 // the app.
 //
 // In the app the HTML header is collapsed (`html.ll-native` in +layout.svelte)
@@ -22,7 +22,7 @@
 // Nothing here imports `$app/*`: the router is handed in by the layout
 // (`installNativeBridge({sections, navigate, refresh})`), which is what lets
 // the node test project exercise all of it. The section ids are the app's too:
-// Ledgeline and the invoicer (plan 51) share this bridge, each with its own
+// Ledgeline and the invoicer share this bridge, each with its own
 // menu, and each app's Swift knows its own list (the contract tests).
 
 import {untrack} from "svelte";
@@ -30,8 +30,8 @@ import {isNative, NATIVE_API, postNative} from "./detect";
 import {installEscapeAlias} from "../keys/escapeAlias.js";
 
 /**
- * Every section Ledgeline's menu can show, in menu order. Imports is never one
- * (plan 42); the assistant (plan 49) is one only while it is on. Ledgeline's
+ * Every section Ledgeline's menu can show, in menu order. Imports is never one;
+ * the assistant is one only while it is on. Ledgeline's
  * list, kept here under its old name; the invoicer hands `installNativeBridge`
  * its own (invoicer/web/src/lib/native).
  */

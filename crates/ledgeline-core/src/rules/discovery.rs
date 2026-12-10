@@ -713,7 +713,7 @@ impl Discovery {
     /// The data file the rules file `id` reads — its `source` (the newest match
     /// of a glob), else the sibling its name implies — through exactly the
     /// guards [`Discovery::preview`] applies. `None` when `id` does not resolve
-    /// or no such file passes them. Plan 32 D27's live check runs a candidate
+    /// or no such file passes them. The live check runs a candidate
     /// rule against it.
     #[must_use]
     pub fn data_file(&self, id: &str) -> Option<VaultPath> {
@@ -721,7 +721,7 @@ impl Discovery {
     }
 
     /// The newest date the `.latest.NAME` dedup marker for `id`'s data file
-    /// records, `YYYY-MM-DD` (plan 32 D27: the marker bounds which
+    /// records, `YYYY-MM-DD` (the marker bounds which
     /// transactions the rules file can have produced).
     ///
     /// hledger keeps the marker beside the data file, keyed to its name. When

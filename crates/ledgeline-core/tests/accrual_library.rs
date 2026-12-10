@@ -6,7 +6,7 @@
 //! link it with a fee — and an external write between load and save, which
 //! writes nothing.
 //!
-//! The invoicer's books bridge (invoicer PLAN Phase 2a) runs here too: send,
+//! The invoicer's books bridge runs here too: send,
 //! partial pay (N:1), pay, re-book, void, deposit and final, receivables and
 //! aging — and cash-books Apply payment with its undo. Those flows write
 //! exactly `fixtures/receivables/*.journal`, whose hledger captures
@@ -513,7 +513,7 @@ fn link_settlements_links_a_batch_in_one_write_or_not_at_all() {
 }
 
 // ---------------------------------------------------------------------------
-// The invoicer's books bridge (invoicer PLAN Phase 2a, L1–L4)
+// The invoicer's books bridge (invoicer ARCHITECTURE §8, L1–L4)
 // ---------------------------------------------------------------------------
 
 /// A small service business's chart of accounts, in memory.
@@ -677,7 +677,7 @@ fn documents_are_found_by_number_rebooked_and_voided() {
     ));
     assert_eq!(journal_text(), touched);
 
-    // Closed through its date: re-booking is refused (I8).
+    // Closed through its date: re-booking is refused.
     books
         .set_closed_through(Some("2026-02-01"))
         .expect("closes");
@@ -728,7 +728,7 @@ fn documents_are_found_by_number_rebooked_and_voided() {
 }
 
 /// A contractor's bill as Invoicer's *Pay* books it: no number, a
-/// `reference:` (plan 46 B-ap).
+/// `reference:`.
 fn reference_bill(journal: &Journal, reference: &str, cents: i128) -> DocumentSpec {
     DocumentSpec {
         direction: Direction::Expense,
@@ -1055,7 +1055,7 @@ fn cash_books_apply_payment_keeps_the_bank_leg_and_undoes_exactly() {
 /// The accrual books the flow starts from: `fixtures/receivables/books.journal`
 /// is exactly what it leaves (match ids aside).
 const RECEIVABLES_START: &str = "\
-; Receivables fixture: the invoicer's books bridge (invoicer PLAN Phase 2a).
+; Receivables fixture: the invoicer's books bridge.
 ; Synthetic — every name and figure is invented. Written by
 ; tests/accrual_library.rs (the_invoicer_flow_on_accrual_books). Clock: 2026-11-17.
 commodity $1,000.00
@@ -1076,7 +1076,7 @@ account equity:opening                 ; type: E
 /// The cash books the cash half starts from (`fixtures/receivables/cash.journal`
 /// is what it leaves).
 const CASH_START: &str = "\
-; Receivables fixture, cash books: Apply payment (invoicer I17). Synthetic.
+; Receivables fixture, cash books: Apply payment. Synthetic.
 ; Written by tests/accrual_library.rs (the_invoicer_flow_on_cash_books).
 commodity $1,000.00
 
@@ -1265,7 +1265,7 @@ fn the_invoicer_flow_on_accrual_books() {
     assert_eq!(paid.settled_on(), Some("2026-10-05"));
     assert!(!matching::links(books.load().expect("loads").journal()).is_open(&link));
 
-    // 102: sent, re-booked with a discount, paid exactly (plan 45's 1:1).
+    // 102: sent, re-booked with a discount, paid exactly (1:1).
     let mut sent = spec(
         "102",
         "2026-09-15",

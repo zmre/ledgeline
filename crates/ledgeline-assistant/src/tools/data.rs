@@ -1,4 +1,4 @@
-//! The read tier's structured data tools (plan 49 §5.2, Change 22):
+//! The read tier's structured data tools (Change 22):
 //! `transactions` (individual postings) and `totals` (sums by account or
 //! payee, per period). They exist so a model answers "groceries per month"
 //! or "my largest grocery bill" in one call, with no query syntax to get

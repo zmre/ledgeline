@@ -1,9 +1,9 @@
-<!-- What to do with the picked lines (T-entries "Bulk"): mark them billable
+<!-- What to do with the picked lines: mark them billable
      again, mark them not billable (with an optional reason), move them to
      another account, or set who did them. One action at a time: choosing one
      opens its field in the bar, Enter applies it, Escape goes back.
 
-     `onBill` is Phase 5's hook (Bill time → invoice draft); without it there
+     `onBill` is the billing hook (Bill time → invoice draft); without it there
      is no Bill button. -->
 <script lang="ts">
     import AccountInput from "#ui/components/AccountInput.svelte";

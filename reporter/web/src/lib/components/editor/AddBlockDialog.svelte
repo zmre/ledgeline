@@ -1,4 +1,4 @@
-<!-- New block (`n`; plan 57 §7, plan 58 B): a blank block opens in the
+<!-- New block (`n`): a blank block opens in the
      editor, or a tracker's block is added at once, after the focused block.
      The filter field has the focus: typing filters the trackers (and picks
      the first match), ↑/↓ (or ctrl+n/p) move, Enter picks, Escape closes. -->

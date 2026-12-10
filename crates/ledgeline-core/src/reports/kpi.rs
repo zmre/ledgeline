@@ -1,5 +1,5 @@
 //! The `kpi:` account tag and the dimension tags — the vocabulary the startup
-//! metrics on Insights read (`plans/37-startup-metrics.md`).
+//! metrics on Insights read.
 //!
 //! Modelled on [`super::cash_flow_statement`]'s `cfsection:` set: one key, a
 //! closed set of values, one value per account, inherited by subaccounts
@@ -43,8 +43,8 @@ pub enum KpiRole {
     Receivable,
     /// Trade payables.
     Payable,
-    /// Prepaid expenses: an asset recognized into expense over a term
-    /// (plan 45). Insights reads nothing from it in v1; the accrual helpers'
+    /// Prepaid expenses: an asset recognized into expense over a term.
+    /// Insights reads nothing from it in v1; the accrual helpers'
     /// gate does.
     Prepaid,
 }
@@ -182,7 +182,7 @@ pub fn kpi_resolver<'a>(
 }
 
 /// The role `account` (or its nearest declaring ancestor) DECLARES, ignoring
-/// any name inference. What plan 45's accrual gate reads before it infers.
+/// any name inference. What the accrual gate reads before it infers.
 #[must_use]
 pub(crate) fn nearest_declared_role(
     declared: &BTreeMap<String, KpiRole>,

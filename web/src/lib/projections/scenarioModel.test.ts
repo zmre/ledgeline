@@ -70,7 +70,7 @@ function scenario(lines: ScenarioLine[]): Scenario {
 // ---------------------------------------------------------------------------
 
 describe("UNIT scenarioModel — amounts are signed as the file writes them", () => {
-    // Plan 31 amendment C3-29: what is typed is what the file holds. Nothing
+    // What is typed is what the file holds. Nothing
     // here, and nothing in the engine on this path, signs by account type.
 
     it("a typed figure is the line's signed amount, minus kept", () => {
@@ -187,7 +187,7 @@ describe("UNIT scenarioModel — sections", () => {
     });
 });
 
-describe("UNIT scenarioModel — the ASSET section (plan 23, Phase 3)", () => {
+describe("UNIT scenarioModel — the ASSET section", () => {
     it("`blankAssetLine` is an asset with a ZERO contribution and the journal's balance", () => {
         const asset = blankAssetLine("line-9", "$");
         expect(asset.role).toBe("asset");
@@ -569,7 +569,7 @@ describe("UNIT scenarioModel — the name and the file it becomes", () => {
     });
 });
 
-describe("UNIT scenarioModel — counter-accounts (plan 28)", () => {
+describe("UNIT scenarioModel — counter-accounts", () => {
     it("trims a typed account, and blank means the engine's default", () => {
         expect(accountOrNull("  assets:checking ")).toBe("assets:checking");
         expect(accountOrNull("   ")).toBeNull();
@@ -590,7 +590,7 @@ describe("UNIT scenarioModel — counter-accounts (plan 28)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Order, and descriptions (plan 28, follow-ups 2026-10-26)
+// Order, and descriptions
 // ---------------------------------------------------------------------------
 
 describe("UNIT scenarioModel — descriptions", () => {
@@ -616,7 +616,7 @@ describe("UNIT scenarioModel — descriptions", () => {
     });
 });
 
-describe("UNIT scenarioModel — automatic posting rules (plan 30 Phase 4)", () => {
+describe("UNIT scenarioModel — automatic posting rules", () => {
     const form = () => ({
         matchAccount: "expenses:rent",
         extraQuery: "",
@@ -696,7 +696,7 @@ describe("UNIT scenarioModel — automatic posting rules (plan 30 Phase 4)", () 
     });
 });
 
-describe("UNIT scenarioModel — the file's pieces on the wire (plan 31 Phase C2)", () => {
+describe("UNIT scenarioModel — the file's pieces on the wire", () => {
     /** A scenario as a file serves it: a live rule, a disabled one, a disabled one-off and `=` rule, a note. */
     function served(): Scenario {
         const event = {...blankEvent("off:1", "2027-03-01", "$"), comment: "maybe"};
@@ -740,7 +740,7 @@ describe("UNIT scenarioModel — the file's pieces on the wire (plan 31 Phase C2
         expect(projectable(served()).layout.some((item) => item.disabled)).toBe(false);
     });
 
-    it("a save sends every comment inside a block, each rule's key, and the whole layout in the list's order (plan 31 C3)", () => {
+    it("a save sends every comment inside a block, each rule's key, and the whole layout in the list's order", () => {
         const wire = scenarioToWire(cloneScenario(served()));
         expect(wire.lines[0]).toMatchObject({comment: "owner: alex", ruleComment: "employer: acme"});
         expect(wire.events[0]).toMatchObject({comment: "maybe"});

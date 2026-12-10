@@ -1,9 +1,9 @@
-//! Bill time → an invoice draft (plan 46 B-invoice, T10, T11, B-rates).
+//! Bill time → an invoice draft.
 //!
 //! [`preview`] groups a customer's unbilled time for a period (by account,
 //! account × person, or account × note), suggests a catalog item per group
 //! (the customer's `time_items` rule, the account's `item:`, the item the
-//! customer is billed most), rounds each row (B-round) and builds the
+//! customer is billed most), rounds each row and builds the
 //! timesheet table the customer's `time_detail` asks for. [`create`] makes
 //! the draft through the CLI's `new` path ([`crate::draft::render`] then
 //! [`crate::draft::create`]: one write) and tags every included line
@@ -36,20 +36,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How the bill's rows group the time (B-invoice step 1).
+/// How the bill's rows group the time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Grouping {
     /// One row per account (the default).
     #[default]
     Account,
-    /// One row per account and person (per-person rates, B-rates).
+    /// One row per account and person (per-person rates).
     AccountPerson,
     /// One row per account and note.
     AccountNote,
 }
 
-/// A choice for one group (B-invoice step 2), by its [`BillGroup::key`].
+/// A choice for one group, by its [`BillGroup::key`].
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GroupChoice {
@@ -143,7 +143,7 @@ pub struct BillGroup {
     pub entries: Vec<String>,
     /// The actual time.
     pub actual: Qty,
-    /// The rounded time (B-round).
+    /// The rounded time.
     pub rounded: Qty,
     /// Rounded minus actual, in hours, plain decimal.
     pub difference: String,
@@ -192,7 +192,7 @@ pub struct BillPreview {
     pub timesheet: Option<String>,
     /// Every entry included.
     pub entries: Vec<String>,
-    /// The periods the customer could bill (B-unbilled).
+    /// The periods the customer could bill.
     pub periods: Vec<super::report::PeriodView>,
     /// Whether the draft can be made.
     pub ready: bool,
@@ -362,7 +362,7 @@ fn select(
     })
 }
 
-/// The timesheet table (B-invoice step 4): `Date · Who · Work · Hours`,
+/// The timesheet table: `Date · Who · Work · Hours`,
 /// one row per day and person (`daily`) or per entry, the actual hours.
 fn timesheet(book: &TimeBook, entries: &[usize], detail: Detail) -> Option<String> {
     let work_of = |entry: &TimeEntry| {
@@ -833,7 +833,7 @@ fn remember_rule(
     )
 }
 
-/// What releasing an invoice's time does (T10, B-invoice lifecycle).
+/// What releasing an invoice's time does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Release {
@@ -846,8 +846,8 @@ pub enum Release {
     Nobill,
 }
 
-/// Why `invoice: number`'s time can't be released **by hand** (T10,
-/// B-invoice), if it can't: invoice `number` still exists as a draft, or as
+/// Why `invoice: number`'s time can't be released **by hand**,
+/// if it can't: invoice `number` still exists as a draft, or as
 /// a sent invoice that isn't void (its note, or the books without a note).
 /// Releasing then would leave the draft's rows, or the sent invoice, and
 /// unbilled time for the same hours: billed twice. An orphan tag (no such

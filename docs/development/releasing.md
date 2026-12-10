@@ -209,6 +209,8 @@ git tag -a v0.5.0 -m "Ledgeline 0.5.0"
 git push origin v0.5.0                  # pushing the tag starts the release
 ```
 
+Once the GitHub Release is published, the workflow's `stable-tag` job moves the `stable` tag to the release commit, which is what `github:zmre/ledgeline/stable` resolves to for Nix users. It leaves `stable` alone for a prerelease (`X.Y.Z-pre`) or when a higher version is already tagged, so a patch release on an older line never moves it backwards. To move it by hand: `git push --force origin vX.Y.Z^{commit}:refs/tags/stable`. A clone that already fetched `stable` needs `git fetch --force --tags` to see it move.
+
 `set X.Y.Z --commit` commits and tags in one go, but the tag then sits on the branch commit rather than the merge, so the flow above tags after merging.
 
 The run takes roughly 15–25 minutes when the Cachix layer is warm. Most of that
@@ -229,7 +231,7 @@ scripts/release-notes-input.sh          # PRs and commits since the last tag, as
 scripts/release.sh notes 0.5.0          # the exact body the release will publish
 ```
 
-`release-notes-input.sh` only gathers. Its output is too noisy to publish as is, because most commits are tests, plans and build logs. In Claude Code, **`/release-notes`** (`.claude/skills/release-notes/SKILL.md`) reads it and writes a draft under `## X.Y.Z (unreleased)`, with Upgrading, New, Changed and Fixed subsections. It marks anything it couldn't confirm with `<!-- check: … -->`. The skill also holds the style rules, if you write an entry by hand.
+`release-notes-input.sh` only gathers. Its output is too noisy to publish as is, because most commits are tests and build logs. In Claude Code, **`/release-notes`** (`.claude/skills/release-notes/SKILL.md`) reads it and writes a draft under `## X.Y.Z (unreleased)`, with Upgrading, New, Changed and Fixed subsections. It marks anything it couldn't confirm with `<!-- check: … -->`. The skill also holds the style rules, if you write an entry by hand.
 
 `release.sh` enforces the entry in two steps:
 
@@ -385,7 +387,7 @@ cargo install ledgeline-reporter
 |---------------------------|------------------------------------|----------------------------------------------|
 | `ledgeline-core`          | `crates/ledgeline-core/`           | The engine both apps use                     |
 | `ledgeline-shell`         | `crates/ledgeline-shell/`          | The desktop/server shell both apps use       |
-| `ledgeline-assistant`     | `crates/ledgeline-assistant/`      | The assistant Ledgeline hosts (plan 57 R2)   |
+| `ledgeline-assistant`     | `crates/ledgeline-assistant/`      | The assistant Ledgeline hosts                |
 | `ledgeline`               | `crates/ledgeline-server/`         | Ledgeline (the binary)                       |
 | `ledgeline-invoicer-core` | `invoicer/crates/invoicer-core/`   | The invoicer's documents and booking engine  |
 | `ledgeline-invoicer`      | `invoicer/crates/ledgeline-invoicer/` | Ledgeline Invoicer (the binary)           |
@@ -474,7 +476,7 @@ just package-crates   # builds both SPAs, packages the six crates, counts each c
 The DMG's hledger is **built from source** in `flake.nix` (`hledger2`, de-nixed
 by `bundledHledger`), not hledger's own macOS release binary. hledger's 2.0
 mac-arm64 binary needs macOS 26, and ours targets macOS 14 like the rest of the
-app (plan 55 D2). To move to a new release:
+app. To move to a new release:
 
 1. Set `bundledHledgerVersion` in `flake.nix`.
 2. Refresh the two `callHackageDirect` sdist hashes (`hledger-lib`, `hledger`):

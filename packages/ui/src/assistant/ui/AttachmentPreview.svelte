@@ -1,4 +1,4 @@
-<!-- Exactly what an attachment sends (plan 49 §8): the text the engine
+<!-- Exactly what an attachment sends: the text the engine
      extracted, its notes, and for an image the picture itself, drawn from the
      local file as a `data:` URL (never a remote address). For a
      third-party model this is what the user must see before sending. A modal

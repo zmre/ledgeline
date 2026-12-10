@@ -1,4 +1,4 @@
-// The startup-metrics section's decisions (plans/37), as pure functions over the
+// The startup-metrics section's decisions, as pure functions over the
 // decoded SaasReport: which Insights boxes hide, what the Runway box says, the
 // MRR bridge's rows, the "More metrics" list, and the hidden-customers note.
 // No Svelte/DOM, so it is a node test (startup.test.ts); the components only
@@ -15,7 +15,7 @@ import type {MetricId} from "./metricHelp";
 /** The published docs page for startup metrics; anchors are its headings. */
 export const STARTUP_DOCS = "https://zmre.github.io/ledgeline/reports/startup-metrics/";
 
-/** Customer metrics need this share of recurring revenue attributed (plans/37 decision 8). */
+/** Customer metrics need this share of recurring revenue attributed. */
 export const CUSTOMER_COVERAGE_NEEDED = 90;
 
 /** A comparison span, as the insights and saas resources key it. */
@@ -44,7 +44,7 @@ export function exportsStartup(view: DataView, query: Span | null, report: SaasR
 
 /**
  * The month the startup metrics stop at, when that is before the span's last
- * month (A2): later months have no recurring revenue booked yet, and the
+ * month: later months have no recurring revenue booked yet, and the
  * engine leaves them out rather than read them as churn. Null otherwise.
  */
 export function closedThroughMonth(report: SaasReport): string | null {
@@ -52,7 +52,7 @@ export function closedThroughMonth(report: SaasReport): string | null {
     return through !== null && through < report.period.end.slice(0, 7) ? through : null;
 }
 
-/** The burn multiple box's small line: the burn it divided (A3). */
+/** The burn multiple box's small line: the burn it divided. */
 export function burnMultipleLine(current: PeriodMetrics, base: string, styles: ReadonlyMap<string, AmountStyle>): string {
     if (current.burnMultipleBasis === "adjusted" && current.netBurnAdjusted !== null) {
         return `net burn ${fmt(base, current.netBurnAdjusted, styles)} (adjusted for prepayments)`;
@@ -60,7 +60,7 @@ export function burnMultipleLine(current: PeriodMetrics, base: string, styles: R
     return `net burn ${fmt(base, current.netBurn, styles)}`;
 }
 
-/** Which of the existing Insights boxes show (plans/37 decision 4). */
+/** Which of the existing Insights boxes show. */
 export interface BoxVisibility {
     netWorth: boolean;
     /** In Net Worth's slot; only ever true when `netWorth` is false. */
@@ -102,7 +102,7 @@ export interface RunwayText {
  * or "Not burning" with the cash itself when the average burn is zero or
  * less. Null only when the half has no complete month (no cash figure).
  *
- * The burn is the one the engine's runway used (Amendment A1.1): burn
+ * The burn is the one the engine's runway used: burn
  * adjusted for prepayments and receivables when the journal has either role
  * (`runwayBasis: "adjusted"`), shown beside the raw cash burn; cash burn
  * otherwise. "Not burning" is judged on that same burn.
@@ -206,7 +206,7 @@ export function moreMetrics(current: PeriodMetrics, base: string, styles: Readon
         ["dpo", "DPO", current.dpoDays === null ? null : fmtDays(current.dpoDays)],
         ["deferred-revenue", "Deferred revenue", money(current.deferredRevenue)],
         ["billings", "Billings", money(current.billings)],
-        // Amendment A1.2: only when per-customer MRR is hidden and customers were billed.
+        // Only when per-customer MRR is hidden and customers were billed.
         ["acv-billings", "ACV (from billings)", money(current.billingCustomers?.acv ?? null)],
         ["logo-churn-billings", "Logo churn (from billings)", pct(current.billingCustomers?.logoChurnPct ?? null)],
     ];
@@ -232,7 +232,7 @@ export interface HiddenNote {
 export function hiddenNote(available: SaasAvailable): HiddenNote | null {
     const note = hiddenNoteText(available);
     if (note === null || !available.billingCustomers) return note;
-    // Amendment A1.2: the Customers box is back, counted from billings, so the
+    // The Customers box is back, counted from billings, so the
     // note says exactly which figures are still hidden and where the count is from.
     return {
         ...note,

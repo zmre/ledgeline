@@ -6,7 +6,7 @@
      user presses anywhere else. Escape hides it, even under the pointer,
      until the next hover, focus or tap.
 
-     # Touch (the iOS apps, plan 51)
+     # Touch (the iOS apps)
 
      A tap fires an emulated `mouseenter` with no `mouseleave` until something
      else is hovered, and WebKit on iOS does not focus a tapped button, so

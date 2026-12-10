@@ -1,4 +1,4 @@
-//! Byte-semantic parity tests for the Phase 2 read endpoints against the real
+//! Byte-semantic parity tests for the read endpoints against the real
 //! hledger-web 1.52 snapshots in `fixtures/api/v1.52/`.
 //!
 //! `/version`, `/accountnames`, `/commodities`, and `/prices` are compared in
@@ -75,7 +75,7 @@ fn prices_match_snapshot() {
 
 /// REQUIRED /accounts contract: `{(aname, aditags)}` set equality. `adata` is
 /// EXCLUDED — we emit a structurally-valid empty balance tree, not real
-/// balances (Phase 3), so comparing it would be meaningless here.
+/// balances, so comparing it would be meaningless here.
 #[test]
 fn accounts_name_to_tags_contract_matches_snapshot() {
     let expected = read_snapshot("accounts.json");

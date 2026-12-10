@@ -1,4 +1,4 @@
-# Assistant evaluation (plan 49 §10)
+# Assistant evaluation
 
 `just ai-eval KIND URL MODEL [flags]` scores a real model on the tasks here,
 through the server's own `/api/ai/*` routes (same prompt, tools and checks

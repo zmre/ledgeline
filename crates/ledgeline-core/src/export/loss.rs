@@ -1,5 +1,5 @@
 //! What a QIF export dropped or reshaped, counted so the user can see it
-//! before trusting the result (plan 39: "showing users what will be lost is
+//! before trusting the result ("showing users what will be lost is
 //! part of the pitch").
 
 use std::collections::BTreeMap;

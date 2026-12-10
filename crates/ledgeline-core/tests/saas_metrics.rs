@@ -1,4 +1,4 @@
-//! Startup metrics (`plans/37-startup-metrics.md`), pinned against
+//! Startup metrics, pinned against
 //! `fixtures/saas/`: hledger 1.52's own output (`expected/*.csv`, captured by
 //! `capture.sh`, never from Rust), the README's hand-computed figures, the
 //! bridge and revenue invariants (fixture and proptest), visibility, edges and
@@ -357,10 +357,10 @@ fn current_half_metrics_match_the_readme() {
     assert_eq!(c.net_burn, dec("43720"));
     assert_eq!(c.net_burn_avg3, Some(dec("6543.33")));
     assert_eq!(c.cash, Some(dec("432160")));
-    // A1.1: runway is on the adjusted burn (see the runway-basis test).
+    // Runway is on the adjusted burn (see the runway-basis test).
     close(c.runway_months, 432_160.0 * 3.0 / 11_080.0);
     assert_eq!(c.cash_out_date.as_deref(), Some("2036-03-31"));
-    // A3: on the adjusted burn (Σ 44,070 over 2025-07 … 2026-06).
+    // On the adjusted burn (Σ 44,070 over 2025-07 … 2026-06).
     assert_eq!(c.net_burn_adjusted, Some(dec("44070")));
     close(c.burn_multiple, 44070.0 / 27000.0);
     assert_eq!(c.burn_multiple_basis, Some(RunwayBasis::Adjusted));
@@ -1241,7 +1241,7 @@ account revenue:subs  ; type: R, kpi: recurring
 }
 
 // ---------------------------------------------------------------------------
-// Amendment A1.1: burn adjusted for prepayments and receivables
+// Burn adjusted for prepayments and receivables
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1302,7 +1302,7 @@ fn runway_uses_adjusted_burn_when_it_exists() {
     assert_eq!(c.net_burn_adjusted_avg3, Some(dec("3693.33")));
     close(c.runway_months, 432_160.0 * 3.0 / 11_080.0);
     assert_eq!(c.cash_out_date.as_deref(), Some("2036-03-31"));
-    // A3: so does the burn multiple; raw net burn is still reported.
+    // So does the burn multiple; raw net burn is still reported.
     close(c.burn_multiple, 44070.0 / 27000.0);
     assert_eq!(c.net_burn, dec("43720"));
     let p = &report.previous;
@@ -1330,7 +1330,7 @@ fn runway_falls_back_to_cash_burn_without_deferred_or_receivables() {
 }
 
 // ---------------------------------------------------------------------------
-// Amendment A1.2: customers from billings
+// Customers from billings
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1454,7 +1454,7 @@ fn billing_customers_never_show_beside_mrr_customers() {
 }
 
 // ---------------------------------------------------------------------------
-// Amendment A2: the data horizon
+// The data horizon
 // ---------------------------------------------------------------------------
 
 /// A span running past the books' last close: months after the last
@@ -1556,7 +1556,7 @@ account equity:funding  ; type: E
 }
 
 // ---------------------------------------------------------------------------
-// Amendment A3: burn multiple basis
+// Burn multiple basis
 // ---------------------------------------------------------------------------
 
 #[test]

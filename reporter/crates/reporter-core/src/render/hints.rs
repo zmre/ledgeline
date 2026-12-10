@@ -1,5 +1,5 @@
 //! [`AccountHint`]s from a journal's `account` directives: `better: up|down`
-//! and `target: N` (plan 57 §2). Pure: the caller hands in the declarations
+//! and `target: N`. Pure: the caller hands in the declarations
 //! its pre-flight parse already holds ([`crate::Inputs::account_hints`]).
 //!
 //! Subaccounts inherit each tag from their nearest ancestor that has it, as

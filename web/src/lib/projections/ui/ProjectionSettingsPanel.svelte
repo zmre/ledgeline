@@ -1,15 +1,15 @@
 <script lang="ts">
-    // Settings → Projections (plan 33 D22): which scenario file the Projections
+    // Settings → Projections: which scenario file the Projections
     // tab opens by default. One control, the same marker the file bar's star
     // writes, so the two are always showing the same thing.
     //
     // A choice applies at once (`fileStore.setDefault`), as the star does: there
     // is nothing else on this tab to save alongside it. The list offers only
-    // files that can carry the marker (D5) — Ledgeline's own scenario files the
+    // files that can carry the marker — Ledgeline's own scenario files the
     // tab can write — plus the current default if it somehow is not one, so
     // the select never renders blank.
     //
-    // Hidden entirely on an engine that predates the marker (D19), which would
+    // Hidden entirely on an engine that predates the marker, which would
     // read `PUT /api/projections/default` as a request for a file named
     // `default`.
 

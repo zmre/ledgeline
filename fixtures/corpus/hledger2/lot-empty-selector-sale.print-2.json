@@ -118,7 +118,7 @@
         "ptransaction_": "1"
       }
     ],
-    "tprecedingcomment": "; plan 55 §3.2: a sale with the empty lot selector `{}`. hledger 2 selects the\n; lot by its method (FIFO) and infers a revenues:gain posting.\n",
+    "tprecedingcomment": "; A sale with the empty lot selector `{}`. hledger 2 selects the\n; lot by its method (FIFO) and infers a revenues:gain posting.\n",
     "tsourcepos": [
       {
         "sourceColumn": 1,

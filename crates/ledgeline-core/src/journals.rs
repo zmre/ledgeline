@@ -1,4 +1,4 @@
-//! Which journal file an import should be written to (WP-11).
+//! Which journal file an import should be written to.
 //!
 //! `hledger import` appends to a file the user names. Naming it well is the
 //! whole of this module: given the journal Ledgeline already has open, rank
@@ -149,7 +149,7 @@ pub fn targets_in(vault: &dyn Vault, journal: &Journal) -> Vec<JournalTarget> {
 
 /// The source files of `journal` a write may target — exactly the keys whose
 /// [`JournalTarget::writable`] [`targets_in`] would report — for a caller that
-/// asks per transaction rather than per file (the review queues, plan 32 D4).
+/// asks per transaction rather than per file (the review queues).
 #[must_use]
 pub fn writable_sources(vault: &dyn Vault, journal: &Journal) -> HashSet<PathBuf> {
     let include_root = include_root(vault, journal);
@@ -229,7 +229,7 @@ pub fn outside_files(vault: &dyn Vault, journal: &Journal) -> Vec<String> {
 /// `root` folder in `vault`: the ones read from outside `root`, named as the
 /// user would find them from it, in order, each once. Ledgeline Reporter asks
 /// it about every file a report's journals read, measured from the folder the
-/// user opened (plan 57 §3), which a journal itself may be outside of.
+/// user opened, which a journal itself may be outside of.
 #[must_use]
 pub fn files_outside<'a>(
     vault: &dyn Vault,

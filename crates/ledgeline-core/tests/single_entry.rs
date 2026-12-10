@@ -1,4 +1,4 @@
-//! Single-entry app presets (plan 39 Phase 5) over `fixtures/import/single-entry/`.
+//! Single-entry app presets over `fixtures/import/single-entry/`.
 
 mod common;
 

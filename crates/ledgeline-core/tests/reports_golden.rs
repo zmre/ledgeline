@@ -232,7 +232,7 @@ fn balance_sheet_depth_2_matches_embedded_cli_values() {
     assert_eq!(by_account["assets:broker"], broker);
     assert_eq!(by_account["liabilities:cc"], entry(&[("$", 106_239, 2)]));
 
-    // The WP-14 other holdings: the home is a HOME unit at this (unvalued)
+    // The other holdings: the home is a HOME unit at this (unvalued)
     // basis, the car is plain dollars, and the mortgage funds them.
     assert_eq!(by_account["assets:property"], entry(&[("HOME", 1, 0)]));
     assert_eq!(by_account["assets:vehicles"], entry(&[("$", 2_050_000, 2)]));

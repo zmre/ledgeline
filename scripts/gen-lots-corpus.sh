@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the hledger 2 lot-tracking parity goldens (plan 55 WP5).
+# Regenerate the hledger 2 lot-tracking parity goldens.
 #
 # fixtures/corpus/hledger2/lots/*.journal are the input journals of hledger
 # 2.0's own lot tests (hledger/test/journal/lots*.test, check-lots.test,

@@ -42,7 +42,7 @@ export function journalInfoBody(overrides: Record<string, unknown> = {}): Record
 export const FAKE_JOURNAL_INFO = journalInfoBody();
 
 /**
- * A minimal `GET /api/matches` body (plan 35): a journal that declares a
+ * A minimal `GET /api/matches` body: a journal that declares a
  * clearing account and has nothing to propose. Spread `overrides` over it —
  * `proposals` with `counts` that agree, or `clearing: false` for a journal
  * with no clearing account (Find Matches disabled), or `older` for proposals
@@ -57,7 +57,7 @@ export function matchesBody(overrides: Record<string, unknown> = {}): Record<str
 }
 
 /**
- * A `GET /api/matches/for/{index}` body (plan 35 A2) for `transaction` (a
+ * A `GET /api/matches/for/{index}` body for `transaction` (a
  * review-transaction wire, e.g. `reviewTxnWire`): nothing to offer and no
  * links unless `overrides` says so.
  */

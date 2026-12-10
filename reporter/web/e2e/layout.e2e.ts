@@ -1,4 +1,4 @@
-// The dashboard layout editor (plan 58 E), keyboard only, on the `editor`
+// The dashboard layout editor, keyboard only, on the `editor`
 // fixture copy (port 5183): Layout… from the palette, two areas drawn on a
 // fresh 12-column canvas, the sections swapped between them, mod+s; the
 // file gets the compact template and one `area=`, and the dashboard shows

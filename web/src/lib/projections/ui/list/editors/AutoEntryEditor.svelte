@@ -1,5 +1,5 @@
 <!-- The dialog's fields for an automatic posting (`= QUERY` block): the
-     existing `AutoRuleEditor` form, unchanged (plan 30). A rule the form
+     existing `AutoRuleEditor` form, unchanged. A rule the form
      cannot state is shown as its text, locked, with the reason — it is kept,
      applied and saved exactly as written. An unscoped hand-written rule offers
      one click to say "forecasts only" in the file. -->

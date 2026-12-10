@@ -217,7 +217,7 @@ fn budget_gaps_classify_by_declared_type() {
 // ===========================================================================
 //
 // The engine and the browser are two implementations of ONE specification, and
-// both are checked against the same file — see its `_comment`. Since plan 26 B1
+// both are checked against the same file — see its `_comment`. Since then
 // the browser reads the engine's resolved classes instead of resolving them,
 // and `web/src/lib/domain/accountClass.test.ts` runs the inference-only rows.
 //
@@ -354,7 +354,7 @@ fn every_account_resolves_as_the_shared_table_says() {
 
 /// The bsterm name heuristic reproduces the TypeScript `inferBsTerm` it was
 /// ported from, row for row. `fixtures/account-types/bs-term-cases.json` was
-/// CAPTURED from that implementation before it was deleted (plan 26 B1), so a
+/// CAPTURED from that implementation before it was deleted, so a
 /// failure here is the port drifting, not the fixture being stale.
 #[test]
 fn infer_bs_term_matches_the_captured_typescript_outputs() {

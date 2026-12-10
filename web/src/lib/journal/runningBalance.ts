@@ -1,4 +1,4 @@
-// Running balances in the journal (plan 36): the decisions the pin chip, the
+// Running balances in the journal: the decisions the pin chip, the
 // Balance column and "narrow to gap" make, kept pure so they are node tests.
 //
 // The numbers themselves are the ENGINE's (`/api/journal/rows?balance=` and

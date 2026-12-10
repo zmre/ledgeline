@@ -1,4 +1,4 @@
-//! **Apply payment** for cash books (invoicer I17, PLAN Phase 2b): an
+//! **Apply payment** for cash books: an
 //! invoice is never booked in cash books, so when its payment arrives — a
 //! deposit Ledgeline imported or synced — the deposit's income side is
 //! re-split into the invoice's row accounts and tagged with the invoice.
@@ -21,7 +21,7 @@
 //! - [`ApplyUndo`] carries the deposit's original text; undoing writes it
 //!   back exactly ([`EditOp::SetText`](crate::edit::EditOp::SetText)).
 //!
-//! [`candidates`] ranks deposits for an invoice with plan 45's settlement
+//! [`candidates`] ranks deposits for an invoice with the settlement
 //! signals ([`super::settle`]) less the receivable leg: the invoice number in
 //! the description, then the customer (tagged, or learned from deposits
 //! already applied), then the amount (exact, then short — a partial
@@ -376,7 +376,7 @@ fn learned_customers(journal: &Journal, roles: &AccrualRoles) -> HashMap<String,
 /// The deposits that might pay `invoice`, best first: dated no more than
 /// `settings.lead_days` before it and inside the lookback before `today`, in
 /// its commodity, not already applied, and holding no more than is due.
-/// Ranked as plan 45 ranks settlements, less the receivable leg.
+/// Ranked as settlements are ranked, less the receivable leg.
 #[must_use]
 pub fn candidates(
     journal: &Journal,

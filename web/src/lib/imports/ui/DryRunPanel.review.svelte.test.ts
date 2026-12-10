@@ -1,4 +1,4 @@
-// The dry run's "Review before writing" (plan 32 D26): Review Unknowns and
+// The dry run's "Review before writing": Review Unknowns and
 // Review All above Write changes, with their counts and `u`/`r`; what review
 // has queued beside the write, flagged edits included; and the command line's
 // note that the CLI imports without them.
@@ -76,7 +76,7 @@ describe("COMPONENT DryRunPanel — review before writing", () => {
         const strip = screen.getByTestId("imports-review");
         // Above the write: the strip comes first in document order.
         expect(strip.compareDocumentPosition(button("imports-write-changes")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        // Optional: Write changes stays pressable with nothing reviewed (D26).
+        // Optional: Write changes stays pressable with nothing reviewed.
         expect(button("imports-write-changes").disabled).toBe(false);
     });
 
@@ -180,7 +180,7 @@ describe("COMPONENT DryRunPanel — what review has queued", () => {
     });
 });
 
-describe("COMPONENT DryRunPanel — the command line's note (Q8)", () => {
+describe("COMPONENT DryRunPanel — the command line's note", () => {
     it("says the command line imports without the review edits", () => {
         mount(run({cliNote: "plus 2 reviewed edits"}), reviewProps());
         expect(screen.getByTestId("imports-cli-note").textContent).toContain("plus 2 reviewed edits");

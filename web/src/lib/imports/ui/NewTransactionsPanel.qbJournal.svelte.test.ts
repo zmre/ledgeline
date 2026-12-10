@@ -1,8 +1,8 @@
-// The format branch (WP-17 Phase C): `POST /api/import/stage` already decides,
+// The format branch: `POST /api/import/stage` already decides,
 // server-side, whether an upload is a QuickBooks Journal export — the ONLY
 // thing this screen may do with that fact is read `staged.format` and swap
 // panels. No new heuristics, no confidence UI, no confirmation step (the
-// plan's Phase C contract, restated in `qbJournalModel.isQuickbooksJournalStage`'s
+// contract, restated in `qbJournalModel.isQuickbooksJournalStage`'s
 // own doc comment).
 //
 // Its own file, for the same reason `NewTransactionsPanel.staged.svelte.test.ts`
@@ -75,7 +75,7 @@ describe("COMPONENT NewTransactionsPanel — the QuickBooks Journal format branc
         expect(screen.queryByTestId("imports-balance")).toBeNull();
     });
 
-    it("shows the same panel, labelled QIF, for a QIF upload (plan 39)", async () => {
+    it("shows the same panel, labelled QIF, for a QIF upload", async () => {
         await setup(
             {...CAPABILITIES, formats: [...CAPABILITIES.formats, "qif", "qmtf"]},
             {

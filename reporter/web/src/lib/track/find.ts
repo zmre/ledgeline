@@ -1,4 +1,4 @@
-// Finding trackers: the Metrics filter field (plan 58 C), its sort order,
+// Finding trackers: the Metrics filter field, its sort order,
 // and `⌘P`'s tracker and report rows. Pure: no DOM, no state.
 
 import type {Tracker} from "./types.js";

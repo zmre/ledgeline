@@ -187,7 +187,7 @@ function editing(from: BudgetRule, edited: BudgetGoal = from.goals[0], journalId
     return {goal: edited, rule: from, journalId, period: from.period.simple ?? "monthly", account: edited.account, amount: "20"};
 }
 
-describe("changing an existing goal's period (plan 54)", () => {
+describe("changing an existing goal's period", () => {
     const monthly = rule(0, "monthly", "household budget");
 
     test("a changed period is a move, in the goal's own file", () => {

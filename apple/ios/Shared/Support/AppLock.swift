@@ -2,7 +2,7 @@ import Foundation
 import LocalAuthentication
 import Observation
 
-/// Face ID / Touch ID / passcode in front of a ledger (plan 42 phase 3).
+/// Face ID / Touch ID / passcode in front of a ledger.
 ///
 /// A ledger that requires it (`Ledger.requiresUnlock`, on by default) asks
 /// when it is opened, and again when the app comes back after more than

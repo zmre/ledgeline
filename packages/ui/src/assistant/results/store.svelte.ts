@@ -1,7 +1,7 @@
-// The results pane's state (plan 49 §6.2): one tab per view the model asked
+// The results pane's state: one tab per view the model asked
 // for (or per dataset the user chose to Show), and the datasets' rows, fetched
-// from the engine a page at a time. Memory only, like the chat it belongs to
-// (A4): New chat clears it, nothing is saved.
+// from the engine a page at a time. Memory only, like the chat it belongs to:
+// New chat clears it, nothing is saved.
 //
 // A dataset belongs to the session that made it, so a view remembers its
 // session; the engine keeps a session's last 64 datasets and a 404 says that

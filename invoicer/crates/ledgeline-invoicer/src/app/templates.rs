@@ -1,4 +1,4 @@
-//! The templates list and the template editor (invoicer PLAN 3b, 4d). The
+//! The templates list and the template editor. The
 //! writes are the core's ([`invoicer_core::template_edit`]), so the CLI can
 //! share them; the starters and the shipped base are this crate's
 //! ([`crate::starters`]).
@@ -24,8 +24,8 @@
 //! for the invoice `number` (MBR 0.7.4's `render_source_with_template`, M10:
 //! its siblings, the base among them, come from disk), keeps the page under
 //! a random id ([`super::preview::DraftPreviews::put_page`]) and answers the
-//! preview page's URL; the frame loads it behind MBR's gate (no `srcdoc`,
-//! F1). A template that doesn't render answers `200` with `url: null` and
+//! preview page's URL; the frame loads it behind MBR's gate (no `srcdoc`).
+//! A template that doesn't render answers `200` with `url: null` and
 //! `problem: {message, line, column}`: Tera's error in plain words
 //! ([`plain_problem`]), its line in the body when Tera or the text gives one.
 

@@ -1,5 +1,5 @@
 //! The REAL side of a projection, computed once and reused by every run over
-//! the same journal (plan 29).
+//! the same journal.
 //!
 //! An edit in the what-if table changes only the forecast — a hundred or so
 //! generated transactions. Everything else a run reads comes from the real
@@ -114,8 +114,7 @@ impl JournalFacts {
     }
 
     /// Every declared account and every account a real transaction posts to —
-    /// what a scenario rule's accounts are checked against (plan 30
-    /// Decision 11).
+    /// what a scenario rule's accounts are checked against.
     #[must_use]
     pub fn known_accounts(&self) -> &BTreeSet<String> {
         &self.known
@@ -501,7 +500,7 @@ pub fn project_cached(
 
 /// The one expansion and roll-forward behind [`project_cached`] and
 /// [`super::project_backtest`]: `scenario` against `real`, with `defaults` as
-/// the counter defaults (a backtest takes the forward run's, plan 34 D1) and
+/// the counter defaults (a backtest takes the forward run's) and
 /// [`RealInputs::backtest`] as given.
 pub(super) fn run_with(
     scenario: &Scenario,
@@ -706,7 +705,7 @@ pub(super) fn seeded_direct(
 
 /// The cash flow pass over `spans`: `real`'s seed, then its late postings and
 /// `forecast`'s transactions. Unfinished, so a backtest can set two passes
-/// side by side before finishing them (plan 34).
+/// side by side before finishing them.
 ///
 /// # Errors
 /// [`ReportError`] on decimal overflow.
@@ -792,7 +791,7 @@ pub(super) fn known_with(journal: &BTreeSet<String>, forecast: &Forecast) -> Vec
 // The reference: the full scan over the merged lists
 // ===========================================================================
 
-/// The three statements as the run endpoint built them before plan 29: every
+/// The three statements as the run endpoint built them before the real-side cache: every
 /// builder over [`merged_transactions`] and [`merged_prices`]. The definition
 /// of what [`projected_statements`] must return, kept for tests and benches.
 ///
@@ -860,7 +859,7 @@ pub fn reference_statements(
     })
 }
 
-/// The Accounts reading as the run endpoint built it before plan 29:
+/// The Accounts reading as the run endpoint built it before the real-side cache:
 /// [`account_report`] over [`merged_transactions`], with
 /// [`super::known_accounts`]. The definition of what [`projected_accounts`]
 /// must return.

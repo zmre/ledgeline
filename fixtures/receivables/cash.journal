@@ -1,4 +1,4 @@
-; Receivables fixture, cash books: Apply payment (invoicer I17). Synthetic.
+; Receivables fixture, cash books: Apply payment. Synthetic.
 ; Written by tests/accrual_library.rs (the_invoicer_flow_on_cash_books).
 commodity $1,000.00
 

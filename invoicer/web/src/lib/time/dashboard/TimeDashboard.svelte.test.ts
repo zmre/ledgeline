@@ -1,4 +1,4 @@
-// The time dashboard mounted (plan 46 T-dash): the URL's filters become the
+// The time dashboard mounted: the URL's filters become the
 // summary requests (this period and the one before it), a filter change is
 // a new URL, `[`/`]` step the period, and before setup or with no time
 // the page points at Track.

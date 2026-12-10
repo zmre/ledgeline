@@ -1,26 +1,26 @@
-<!-- The invoice editor (invoicer PLAN 4a, ARCHITECTURE §6.3): the header, the
+<!-- The invoice editor (ARCHITECTURE §6.3): the header, the
      prose above the bill table, the bill grid, the prose below; the live
      preview and the Books panel beside them when the page is wide, below
      them when it is narrow (a container query on the page). Save, Discard and
      the save state are top right, as on the customer page; Send…, Void…,
-     Re-book… and the Send panel (PDF) show only while nothing is unsaved
-     (Phase 4 feedback H14): save, then send. State and the save and conflict
+     Re-book… and the Send panel (PDF) show only while nothing is unsaved:
+     save, then send. State and the save and conflict
      rules are lib/invoiceEditor.svelte.ts; every write goes through the
      server, which writes through invoicer-core like the CLI.
 
-     Keyboard (PLAN 5k): Cmd/Ctrl+S saves; Shift+D discards (after asking),
+     Keyboard: Cmd/Ctrl+S saves; Shift+D discards (after asking),
      Shift+S sends, Shift+R re-books and Shift+V voids, each opening its
      confirmation; `c` and `t` go to the customer and template fields; the
      bill grid adds and moves rows (BillGrid). Leaving with unsaved changes (a link, Back)
-     asks Save / Discard / Cancel (H13). Steps that touch the books ask first
+     asks Save / Discard / Cancel. Steps that touch the books ask first
      (ARCHITECTURE §4): Send books it; Void reverses it; Re-book replaces its
      transaction; saving a sent invoice re-books it. Delete draft… removes a
      draft's file; both it and Void say what happens to time billed on the
-     invoice (plan 46 T10): a delete releases it, a void asks Release (the
+     invoice: a delete releases it, a void asks Release (the
      default) or Mark not billed.
 
-     `?do=send|void|delete` (a swipe on the invoice list's card, plan 51
-     phase 4) opens that step's confirmation once the invoice is in, as its
+     `?do=send|void|delete` (a swipe on the invoice list's card)
+     opens that step's confirmation once the invoice is in, as its
      button would, and only where the button shows. -->
 <script lang="ts">
     import {onDestroy, onMount, untrack} from "svelte";
@@ -199,7 +199,7 @@
         id: "invoice-editor",
         bindings: [
             // `always`: from a field too, and with nothing to save it still
-            // keeps the browser's Save Page dialog away (as before PLAN 5k).
+            // keeps the browser's Save Page dialog away.
             {
                 keys: "mod+s",
                 label: "Save the invoice",
@@ -247,7 +247,7 @@
     const blocker = $derived(delivery === null ? null : sendBlocker(delivery));
     const linkBase = $derived(editor.path === "" ? "/" : pageUrl(editor.path).replace(/[^/]+\/$/, ""));
 
-    // The iOS app's menu (plan 51): the header's and the toolbar's buttons,
+    // The iOS app's menu: the header's and the toolbar's buttons,
     // as they stand (Save only while something is unsaved, Send… only once
     // saved). Discard asks first there, as Shift+D does: a stray tap in a
     // menu shouldn't lose the edits. Void… and Delete draft… go last, marked

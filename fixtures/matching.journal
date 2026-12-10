@@ -1,4 +1,4 @@
-; Transfer matching (plan 35): a small household journal whose bank feeds are
+; Transfer matching: a small household journal whose bank feeds are
 ; imported one file per account. Every transfer between them lands on a
 ; clearing account under `transfers`, one half from each feed, and Ledgeline's
 ; Find Matches pairs the halves up.

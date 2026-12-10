@@ -6,7 +6,7 @@ const SECTION = "settings";
 
 test("accounts", async ({page}) => {
     await page.goto("/settings");
-    // The shared accounts editor (plan 57 R5): the row opens in place as a sheet.
+    // The shared accounts editor: the row opens in place as a sheet.
     const row = page.locator('[data-testid="accounts-row"][data-account="assets:bank:checking"]');
     await row.getByTestId("accounts-row-open").click();
     const sheet = page.getByTestId("accounts-sheet");

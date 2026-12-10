@@ -1,4 +1,4 @@
-//! Writing snapshots through the vault (plan 57 §5, N7): the report itself
+//! Writing snapshots through the vault: the report itself
 //! (Revision-conditional), `files` mode's SVG files, the cleanup that
 //! follows every update, and orphan folders.
 //!

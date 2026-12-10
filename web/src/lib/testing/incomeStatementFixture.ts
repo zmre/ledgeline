@@ -1,5 +1,5 @@
 // Hand-written `GET /api/reports/incomestatement/grouped` response bodies, in
-// the exact wire shape plans/13-income-statement-redesign.md specifies.
+// the exact wire shape of the engine's grouped route.
 //
 // NOT the wire contract — `fixtures/native/v1/incomestatement-grouped.json` is.
 // Those are bytes a live engine produced, replayed by
@@ -42,7 +42,7 @@
 //       expenses:travel  $749.10   expenses:utilities  $754.11   → $28,994.53
 //       Net                                                     → $10,402.97
 //
-// `expenses:depreciation` is the vehicle write-down plans/14 added to the
+// `expenses:depreciation` is the vehicle write-down in the
 // journal: $4,000 on 2025-06-30 (inside the prior window, which opens 2025-06-26)
 // and $3,500 on 2026-06-30. It is a leaf at depth 2, so its group has one row.
 //
@@ -80,7 +80,7 @@ const usd = (cents: string) => ({$: d(cents, 2)});
 const both = (current: string, prior: string) => ({current: usd(current), prior: usd(prior)});
 
 /**
- * One plan 50 outline row: `{kind, label, level, account, depth, amounts}`.
+ * One outline row: `{kind, label, level, account, depth, amounts}`.
  * `depth` is the account's own segment count, as the engine sends it.
  */
 const row = (kind: "heading" | "account" | "other" | "total", label: string, level: number, account: string, amounts: unknown) => ({
@@ -169,7 +169,7 @@ export const GROUPED_INCOME_STATEMENT: unknown = {
                     name: "Housing",
                     source: "segment",
                     total: both("1312500", "1117500"),
-                    // A lone child: the engine's outline (plan 50 D1) prints it as
+                    // A lone child: the engine's outline prints it as
                     // one `Rent` row, never a `Housing` heading over it.
                     rows: [leaf("Rent", "expenses:housing:rent", both("1312500", "1117500"))],
                 },
@@ -431,8 +431,8 @@ export const MULTI_STEP_INCOME_STATEMENT: unknown = {
 };
 
 /**
- * The uncompared statement with its Travel group replaced by a deeper outline
- * (plan 50): a leaf, then a `Lodging` HEADING over its own `(other)` postings
+ * The uncompared statement with its Travel group replaced by a deeper outline:
+ * a leaf, then a `Lodging` HEADING over its own `(other)` postings
  * and a `Hotels` child — the shape sample.journal is too shallow to produce.
  * Synthetic arithmetic, kept equal to the group's total: 412.80 + 43.60 +
  * 200.00 = 656.40. A heading's `amounts` is its subtree (243.60), which the
@@ -458,12 +458,12 @@ export const OUTLINED_INCOME_STATEMENT: unknown = (() => {
 })();
 
 /**
- * OUTLINED_INCOME_STATEMENT with the Budget column on (plan 50 WP5, `budget=1`):
+ * OUTLINED_INCOME_STATEMENT with the Budget column on (`budget=1`):
  * every row, group, section, subtotal and the net carry a `budget` key, `null`
  * where no goal sits. Synthetic goals: Flights $500.00, Lodging $300.00 (a
  * heading, so a `total` row closes its children), and a $200.00 goal on
- * `expenses:people` that spans groups and is footnoted under Expenses
- * (D14), counted only in its total: $1,000.00. Revenue has no goal.
+ * `expenses:people` that spans groups and is footnoted under Expenses,
+ * counted only in its total: $1,000.00. Revenue has no goal.
  */
 export const BUDGETED_INCOME_STATEMENT: unknown = (() => {
     type Raw = Record<string, unknown>;

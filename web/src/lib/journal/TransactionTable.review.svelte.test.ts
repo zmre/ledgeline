@@ -1,4 +1,4 @@
-// The journal's review affordances (plan 32 D17, D18, D20): the two toolbar
+// The journal's review affordances: the two toolbar
 // buttons and their count badges, the `u`/`r` keys disabled exactly when the
 // buttons are, the row stripes, and the cursor landing on the last reviewed
 // transaction when a run closes. A separate file: the keymap, the launch store
@@ -134,7 +134,7 @@ describe("COMPONENT TransactionTable review buttons", () => {
     });
 });
 
-describe("COMPONENT TransactionTable review stripes (D20)", () => {
+describe("COMPONENT TransactionTable review stripes", () => {
     it("marks unknown amber and unreviewed faint, inside the window only", async () => {
         await show({unknown: 1, unreviewedRecent: 1});
         render(TransactionTable);

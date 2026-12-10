@@ -1,4 +1,4 @@
-// A list's search box (PLAN 5b): sent after a pause, at once on flush, and a
+// A list's search box: sent after a pause, at once on flush, and a
 // URL value it didn't send replaces what it shows.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {SearchBox} from "./searchBox.svelte.js";

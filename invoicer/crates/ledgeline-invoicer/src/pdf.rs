@@ -1,4 +1,4 @@
-//! PDF export, the parts with no webview (invoicer PLAN 3c, ARCHITECTURE
+//! PDF export, the parts with no webview (ARCHITECTURE
 //! §5.3): where a PDF goes, what it is named, how earlier exports are kept,
 //! and the `sent_hash` mirror. The CLI's `pdf` and `POST
 //! /api/invoices/{num}/pdf` both plan with [`plan`], print through MBR's
@@ -8,11 +8,11 @@
 //!
 //! | The invoice           | Goes to                                                     |
 //! |-----------------------|-------------------------------------------------------------|
-//! | sent                  | **kept**: `pdf-dir/<the markdown's name>.pdf` (I12)         |
+//! | sent                  | **kept**: `pdf-dir/<the markdown's name>.pdf`         |
 //! | draft or void         | a temporary file (the system's temp folder), for a look or a share |
 //! | `pdf -o PATH`         | that file: a copy, nothing kept and no mirror written       |
 //!
-//! **Earlier exports are kept** (I12): a kept export over an existing file
+//! **Earlier exports are kept**: a kept export over an existing file
 //! renames that file first to `<name> <its export date>.pdf` (` (2)`, ` (3)`
 //! … on a second export the same day), so `pdf-dir` is an audit trail of
 //! what was sent. The new PDF is printed to a hidden file beside it and
@@ -147,7 +147,7 @@ pub(crate) fn plan(
     };
     // Kept and temporary exports print into a staging file of their own and
     // are renamed into place, so two exports of one invoice at once (Share…
-    // then Copy file, two windows) never print into the same file (RA-12).
+    // then Copy file, two windows) never print into the same file.
     let staging = match destination {
         Destination::Kept => {
             std::fs::create_dir_all(&pdf_dir)
@@ -184,7 +184,7 @@ fn local_dir(session: &Session, dir: &str) -> Result<PathBuf, PdfError> {
 
 /// Whether the template at `template` (`/invoices/tpl/x.html`) includes
 /// MBR's export-ready partial, through what it extends: a child of the
-/// shipped base (PLAN Q1) signals when the base's `ready` block does and
+/// shipped base signals when the base's `ready` block does and
 /// the child doesn't replace it with one that doesn't (the fixture's
 /// template empties it). Unreadable counts as no: printing on load beats
 /// waiting out the timeout.
@@ -600,7 +600,7 @@ mod tests {
         VaultPath::new(path).expect("vault path")
     }
 
-    /// P7 with the base (PLAN Q1): a child signals readiness through the
+    /// Readiness with the base: a child signals readiness through the
     /// base it extends, unless it empties the `ready` block, as the
     /// fixture's template does.
     #[test]

@@ -1,4 +1,4 @@
-<!-- One snippet's form (invoicer PLAN 4c, ARCHITECTURE §3.7): its title (what
+<!-- One snippet's form (ARCHITECTURE §3.7): its title (what
      a customer's `snippets:` links), its kind, its markdown body in MBR's
      field (a textarea when that can't load), and where it is used: the
      customers whose new drafts copy it, and the invoices holding a copy of

@@ -1,6 +1,6 @@
 import Foundation
 
-// The invoicer's half of the shared shell (plans/51-invoicer-ios.md, V4): its
+// The invoicer's half of the shared shell: its
 // engine (the UniFFI `InvoicerApp`, invoicer/crates/invoicer-ffi), its native
 // side (`InvoicerNativeHost`) and its `ShellConfig`. Everything else is
 // apple/ios/Shared.
@@ -10,7 +10,7 @@ extension InvoicerSectionID: NativeSections {}
 /// `InvoicerApp` as the shell's `Engine`.
 final class InvoicerEngine: Engine {
     let app: InvoicerApp
-    /// The bearer token, read once: every request without one gets it (V7).
+    /// The bearer token, read once: every request without one gets it.
     private let token: String
 
     init(app: InvoicerApp) {
@@ -37,7 +37,7 @@ final class InvoicerEngine: Engine {
         }
     }
 
-    /// V7: WebKit keeps no cookies a custom-scheme response sets, so MBR's
+    /// WebKit keeps no cookies a custom-scheme response sets, so MBR's
     /// frames (and the PDF export's page) could never show the session
     /// cookie MBR's gate wants. Only this app's own web views reach this
     /// handler, so it adds the bearer token the gate also accepts. A request
@@ -89,7 +89,7 @@ enum LedgelineErrors {
 }
 
 enum InvoicerShell {
-    /// Ledgeline's app-link scheme (V10), declared in its project.yml URL
+    /// Ledgeline's app-link scheme, declared in its project.yml URL
     /// types and listed in ours as `LSApplicationQueriesSchemes`.
     static let ledgelineLinkScheme = "ledgeline-app"
 
@@ -103,7 +103,7 @@ enum InvoicerShell {
     static let config = ShellConfig(
         displayName: "Invoicer",
         // invoicer-ffi's default origin: the token script hands the bearer
-        // token to this origin only. The SPA lives under /app (V6), MBR at
+        // token to this origin only. The SPA lives under /app, MBR at
         // the root.
         scheme: "ledgeline-invoicer",
         host: "localhost",

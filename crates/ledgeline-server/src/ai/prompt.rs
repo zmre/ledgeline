@@ -1,4 +1,4 @@
-//! Ledgeline's system prompt text (plan 49 §9). The assistant assembles it
+//! Ledgeline's system prompt text. The assistant assembles it
 //! per session ([`ledgeline_assistant::prompt::system`]) with the tier, the
 //! tools offered and the books' facts.
 

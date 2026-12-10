@@ -1,4 +1,4 @@
-//! A **format-preserving date sort** of one journal file (WP-11).
+//! A **format-preserving date sort** of one journal file.
 //!
 //! `hledger import` always *appends* to the end of its target file, so a
 //! statement containing back-dated rows leaves the journal out of date order and
@@ -30,7 +30,7 @@
 //! carries its **leading comment run** — the contiguous column-1 comment lines
 //! directly above it, with no blank line between — so the comment explaining a
 //! transaction travels with it rather than being stranded on the next one.
-//! hledger 2 reads that run as part of the transaction (plan 55 D7), and the
+//! hledger 2 reads that run as part of the transaction, and the
 //! editor's delete carries the same lines (`edit::carried_comment_start`). Two
 //! exceptions keep their place, as they do there: an org heading (`* Section`)
 //! and the run above it, which structure the file rather than annotate one

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Ledgeline Invoicer for iOS and iPadOS (plans/51-invoicer-ios.md). Named so
+/// Ledgeline Invoicer for iOS and iPadOS. Named so
 /// as not to clash with the Rust core's `InvoicerApp`. The shell is
 /// apple/ios/Shared; `InvoicerShell.config` makes it the invoicer.
 @main

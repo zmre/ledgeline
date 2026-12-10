@@ -118,7 +118,7 @@ pub enum NumberSource {
     /// It follows a document's number (a file in the books folder).
     Document,
     /// It follows a number booked in the journal (an `invoice:` tag) that no
-    /// file has a larger one than: plan 45's invoices, a removed file.
+    /// file has a larger one than: invoices booked without files, a removed file.
     Books,
     /// Nothing is numbered yet: `[invoicer] number-start`, else `1`.
     Start,
@@ -137,8 +137,8 @@ impl NumberSource {
 }
 
 /// The next number and why: the number it follows and where that is, so an
-/// app can say "2005, next after 2004 booked in the journal" (Phase 4
-/// feedback H19). The rule is [`next_number`]'s; this only explains it.
+/// app can say "2005, next after 2004 booked in the journal".
+/// The rule is [`next_number`]'s; this only explains it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NextNumber {
     /// The number proposed.
@@ -210,10 +210,10 @@ pub fn explain_next_number<'a>(
 
 /// Every `invoice:` tag value in the books, on a transaction or one of its
 /// postings, deduplicated in first-use order: the numbers the books have
-/// used, whether or not a file still names them (plan 45's invoices, an
+/// used, whether or not a file still names them (invoices booked without files, an
 /// applied payment, a void reversal). [`next_number`]'s `books`.
 ///
-/// A vendor's bill carries the same tag in its own namespace (plan 45: a
+/// A vendor's bill carries the same tag in its own namespace (a
 /// bill 105 is not your invoice 105), so transactions whose settlement
 /// posting is payable-side are left out.
 #[must_use]

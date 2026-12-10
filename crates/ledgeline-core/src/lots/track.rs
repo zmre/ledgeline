@@ -1,4 +1,4 @@
-//! The "track lots" action (plan 55 §5.1, WP6): the `lots:` tag on a
+//! The "track lots" action: the `lots:` tag on a
 //! commodity's `commodity` directive, which is how hledger 2 turns lot
 //! tracking on for a commodity and names its reduction method. There is no
 //! other setting: the tag is the setting.

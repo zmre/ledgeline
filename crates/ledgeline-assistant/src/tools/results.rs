@@ -1,4 +1,4 @@
-//! The results tools (plan 49 §5.3): transform a dataset, and put one in the
+//! The results tools: transform a dataset, and put one in the
 //! results pane as a table or a chart. The model names columns and a chart
 //! kind; it can't supply values or colours.
 
@@ -139,7 +139,7 @@ fn clean_title(given: Option<&str>, fallback: &str) -> String {
 pub(crate) const CHART_KINDS: &[&str] = &["bar", "stacked_bar", "line", "area", "pie", "waterfall"];
 
 /// Whether `shown` can be drawn as a `kind` chart of `y` over `x`: the
-/// checks `show_chart` makes, shared with saved reports (§6.3) so a report's
+/// checks `show_chart` makes, shared with saved reports so a report's
 /// view is held to the same rules. The kind as one of [`CHART_KINDS`].
 pub(crate) fn check_chart(
     shown: &Dataset,

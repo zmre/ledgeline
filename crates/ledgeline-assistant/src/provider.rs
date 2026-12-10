@@ -1,16 +1,16 @@
-//! The one seam between the assistant and an LLM wire protocol (plan 49 §2).
+//! The one seam between the assistant and an LLM wire protocol.
 //!
 //! Everything past this file speaks our types — [`ChatRequest`],
 //! [`ChatEvent`], [`ToolCall`] — never `genai`'s, so replacing the crate
 //! (with rig, or async-openai plus a hand-written Anthropic adapter) is a
 //! change to [`GenaiProvider`] alone.
 //!
-//! Cancellation is dropping the stream: the spike (§2.4) showed `llama-server`
+//! Cancellation is dropping the stream: a spike showed `llama-server`
 //! logs `cancel task` and stops generating within ~40 ms of the connection
 //! closing. The agent loop selects on its cancel signal and drops.
 //!
 //! Structured output goes through tool calls, never `response_format`: a
-//! grammar-constrained run made one local model's output worse (§2.4).
+//! grammar-constrained run made one local model's output worse.
 
 use std::pin::Pin;
 use std::sync::Arc;

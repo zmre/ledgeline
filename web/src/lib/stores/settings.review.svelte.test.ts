@@ -1,4 +1,4 @@
-// The review settings (plan 32 D19): a blob saved before they existed loads
+// The review settings: a blob saved before they existed loads
 // with their defaults, a stale or hand-edited number is clamped, and every
 // setter persists.
 

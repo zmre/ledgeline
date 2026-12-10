@@ -4,7 +4,7 @@
     "version": "0.5.0",
     "license": "AGPL-3.0-or-later",
     "type": "module",
-    "description": "Ledgeline Reporter's SPA, served under /app by the ledgeline-reporter binary, and the widget it injects into report pages (plan 57 \u00a74.2).",
+    "description": "Ledgeline Reporter's SPA, served under /app by the ledgeline-reporter binary, and the widget it injects into report pages.",
     "scripts": {
         "dev": "vite dev",
         "build": "vite build && vite build --config widget/vite.config.ts",
@@ -58,5 +58,5 @@
         "#widget/*": "./widget/*",
         "#ui/*": "@ledgeline/ui/*"
     },
-    "//codemirror": "CodeMirror 6 for the report source view (plan 57 \u00a77): exactly invoicer/web's versions, so the workspace resolves no new package."
+    "//codemirror": "CodeMirror 6 for the report source view: exactly invoicer/web's versions, so the workspace resolves no new package."
 }

@@ -1,4 +1,4 @@
-// A report as an Excel workbook (plan 57 §4.2 Export): a cover sheet (title,
+// A report as an Excel workbook: a cover sheet (title,
 // journals, when), then one sheet per block that has a table. Amounts go in
 // as numbers with their commodity's format; everything else as text.
 import {numberFormat, type CoverSheet, type TableSheet, type XlsxCell} from "#ui/export/xlsx.js";

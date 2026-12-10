@@ -1,5 +1,5 @@
-// Clicking a period of the balance line scrolls the journal (plan 36
-// amendment A1, decision 8). Its own file because the chart is mocked: jsdom
+// Clicking a period of the balance line scrolls the journal.
+// Its own file because the chart is mocked: jsdom
 // has no layout, so layerchart's tooltip layer — what takes the click in a
 // browser — never finds a bucket under the pointer. The stub hands the adapter
 // a click on a known bucket instead; what the adapter does with it is the

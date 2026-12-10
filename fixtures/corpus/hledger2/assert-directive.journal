@@ -1,4 +1,4 @@
-; plan 55 §3.2: hledger 2's assert directive, with skip lines. hledger checks the
+; hledger 2's assert directive, with skip lines. hledger checks the
 ; rules on every read; these pass.
 assert none daily  type:A balance:<0       ; no asset account is ever negative
   skip 2026-03-04..2026-03-08              ; transfer delayed

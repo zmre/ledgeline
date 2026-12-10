@@ -162,7 +162,7 @@ describe("COMPONENT BalancesView", () => {
         expect(screen.queryByText(/No cash or short-term liability accounts/)).not.toBeNull();
     });
 
-    describe("a row opens the account in the journal with its running balance (plan 36)", () => {
+    describe("a row opens the account in the journal with its running balance", () => {
         beforeEach(() => filters.reset());
 
         it("filters to the account and pins it on click, keeping the date range", () => {
@@ -199,7 +199,7 @@ describe("COMPONENT BalancesView", () => {
         });
     });
 
-    describe("a pinned account's balance line replaces the pie (amendment A1)", () => {
+    describe("a pinned account's balance line replaces the pie", () => {
         beforeEach(() => filters.reset());
 
         /** The line for `assets:bank:savings`, the account the tests pin. */

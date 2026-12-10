@@ -1,4 +1,4 @@
-// Keyboard-first (invoicer PLAN 5k): the app without the mouse. The invoice
+// Keyboard-first: the app without the mouse. The invoice
 // list driven by `j`/`k`/`o`, its sort keys, `/` and Escape in the search,
 // the `?` sheet; then an invoice end to end on keys alone: `n`, the
 // customer, rows by Alt+Shift+letter, Cmd/Ctrl+S, Escape out of the field,
@@ -31,7 +31,7 @@ const BOOKS = resolve(import.meta.dirname, "..", COPY);
 
 const read = (file: string): string => readFileSync(resolve(BOOKS, file), "utf8");
 
-/** Open the app on the invoice list with the launch token (`/app/` is the dashboard, R1). */
+/** Open the app on the invoice list with the launch token (`/app/` is the dashboard). */
 async function open(page: Page): Promise<void> {
     await page.clock.setFixedTime(FIXED_NOW);
     await page.goto(`/app/invoices#token=${API_TOKEN}`);

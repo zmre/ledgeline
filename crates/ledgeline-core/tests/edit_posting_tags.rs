@@ -1,4 +1,4 @@
-//! Plan 35 Phase 1: the surgical posting-tag ops ([`EditOp::SetPostingTag`],
+//! The surgical posting-tag ops ([`EditOp::SetPostingTag`],
 //! [`EditOp::AddPostingTagValue`], [`EditOp::RemovePostingTagValue`]).
 //!
 //! Every expected text is the WHOLE file, so a stray space, a moved comment

@@ -1,4 +1,4 @@
-; Invoicer cash fixture books (invoicer PLAN 0d): a copy of the receivables
+; Invoicer cash fixture books: a copy of the receivables
 ; fixture's cash books (fixtures/receivables/cash.journal), where Apply payment
 ; (I17) re-split 201's and 202's deposits, plus a deposit invoice paid by wire
 ; (income on receipt). Cash books book an invoice at payment only. Synthetic.

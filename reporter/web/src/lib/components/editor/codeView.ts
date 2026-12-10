@@ -1,5 +1,5 @@
-// CodeMirror 6 behind CodeEditor.svelte (plan 57 §7: the report source in
-// CodeMirror). Only CodeEditor imports this, through `import()`, so
+// CodeMirror 6 behind CodeEditor.svelte. Only CodeEditor imports this, through
+// `import()`, so
 // CodeMirror is its own chunk, fetched when the source view opens. The same
 // packages and versions as invoicer/web's template editor; no language
 // package: a light overlay marks what matters in a report (frontmatter,

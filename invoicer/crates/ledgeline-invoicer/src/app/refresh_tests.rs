@@ -1,4 +1,4 @@
-//! The watcher-less refresh (plan 51 V8, [`super::refresh`]) over books
+//! The watcher-less refresh ([`super::refresh`]) over books
 //! opened the iOS app's way ([`OpenBooks::open_in`]): over a vault, with MBR
 //! on embedded storage. The iOS crate's own tests (`invoicer-ffi`) drive the
 //! same path through the scheme handler.

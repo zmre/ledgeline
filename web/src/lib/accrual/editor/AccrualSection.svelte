@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The Accrual section of the transaction editor (plan 45 D-editor), built
+    // The Accrual section of the transaction editor, built
     // like SimilarSection: a collapsible block below the fields, single mode
     // only, and only while the helpers are on (`accrual.enabled`). What it
     // shows follows the card's postings, re-read on every edit
@@ -10,7 +10,7 @@
     // A schedule the user sets up writes its source tags onto the card's
     // posting at once (`recognition: ID`, `term-months`, …), so the editor's
     // normal save writes the transaction with them; the overlay then writes the
-    // rules (`pending`) — journal first, rules last (D-editor, Risks). The
+    // rules (`pending`) — journal first, rules last. The
     // previews come from the engine and are only displayed here.
     import {untrack} from "svelte";
     import {addComment, formToBody} from "#lib/api/editMapping.js";
@@ -166,7 +166,7 @@
             .filter((name, at, all) => all.indexOf(name) === at)
     );
 
-    // Opens for what needs the user (D-editor "Opens"): a deferral to
+    // Opens for what needs the user: a deferral to
     // schedule, a credit note, a payment with a clear candidate. Once.
     $effect(() => {
         if (open !== null || !visible) return;
@@ -241,7 +241,7 @@
         tagCard();
     }
 
-    /** Put `line` on an existing new schedule (same terms: one schedule, D-editor "one per distinct terms"). */
+    /** Put `line` on an existing new schedule (same terms: one schedule). */
     function joinSchedule(line: AccrualLine, at: number): void {
         const entry = entries[at];
         if (entry === undefined) return;

@@ -1,4 +1,4 @@
-// Which written goals stand behind a row of the budget table (plan 41 WP-B).
+// Which written goals stand behind a row of the budget table.
 //
 // The Budget tab's table puts each rule on the same row as its progress, so the
 // "Budgeted" figure on a row has to be able to say WHICH `~` lines it came

@@ -1,4 +1,4 @@
-//! `ledgeline export` and the File → Export menu (plan 39): write the open
+//! `ledgeline export` and the File → Export menu: write the open
 //! journal as QIF (one file per commodity) or as posting-row CSV.
 //!
 //! The formats themselves are `ledgeline_core::export`'s — pure functions

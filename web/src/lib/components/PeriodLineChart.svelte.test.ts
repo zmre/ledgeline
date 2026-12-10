@@ -283,7 +283,7 @@ describe("COMPONENT PeriodLineChart gaps and fixed slots", () => {
 
     // The y-domain itself cannot be read back from a 0×0 render (see the top of
     // this file); `holdings/ui/yAxis.test.ts` pins the numbers it is given.
-    describe("trend and yDomain (plan 47)", () => {
+    describe("trend and yDomain", () => {
         const renderWith = (props: {trend?: "up" | "down" | "flat" | null; yDomain?: readonly [number, number] | null; series?: PeriodSeries[]}) =>
             render(PeriodLineChart, {
                 heading: "Value over time",

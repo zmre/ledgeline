@@ -1,9 +1,9 @@
-// The receivables dashboard (invoicer PLAN 5a): `GET /api/dashboard`'s shape
+// The receivables dashboard: `GET /api/dashboard`'s shape
 // (`invoicer_core::views::dashboard::Dashboard`) and the pure helpers the page
 // draws it with.
 //
 // Every figure links to the invoice list, filtered by query parameters. The
-// contract (PLAN 5a R5 and 5b S1; the list's parser is lib/listQuery.ts):
+// contract (the list's parser is lib/listQuery.ts):
 //
 // | Parameter            | Meaning                                                              |
 // |----------------------|----------------------------------------------------------------------|
@@ -15,7 +15,7 @@
 // | `aged=<from>-<to>`   | still owed, `from` to `to` days past due, inclusive (`aged=31-60`)  |
 // | `aged=<from>+`       | still owed, `from` or more days past due (`aged=91+`; `91-` reads too)|
 // | `customer=<name>`    | billed to the customer of that name (as the books name it)           |
-// | `paid_from=<date>`   | money received on or after that day (R14, the paid figure)           |
+// | `paid_from=<date>`   | money received on or after that day (the paid figure)           |
 // | `paid_to=<date>`     | money received on or before that day                                 |
 //
 // Parameters combine (`customer=Tailspin&status=overdue`). The bucket edges are
@@ -85,7 +85,7 @@ export interface PaidCommodityView extends AmountView {
     unfiled: number;
 }
 
-/** Paid in the last N days (R14): money received from `from` through `to` (today). */
+/** Paid in the last N days: money received from `from` through `to` (today). */
 export interface PaidView {
     days: number;
     from: string;
@@ -94,7 +94,7 @@ export interface PaidView {
     commodities: PaidCommodityView[];
 }
 
-/** Why an invoice is on the recently updated row (R15). */
+/** Why an invoice is on the recently updated row. */
 export type RecentEvent = "dated" | "edited" | "sent" | "paid" | "voided";
 
 /** One recently updated invoice. */
@@ -237,7 +237,7 @@ export function percent(value: number): string {
     return `${Math.round(value)}%`;
 }
 
-/** The paid windows the dashboard offers (R14), with the setting's own when it isn't one of them. */
+/** The paid windows the dashboard offers, with the setting's own when it isn't one of them. */
 export const PAID_WINDOWS = [7, 30, 90, 365] as const;
 
 /** The longest paid window the server takes. */

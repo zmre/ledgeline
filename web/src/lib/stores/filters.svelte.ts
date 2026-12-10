@@ -1,5 +1,5 @@
-// Journal filter store (WP-04): date range, account multi-select, free-text
-// query. Svelte 5 runes state; THE contract WP-03/05 consume (plans/04).
+// Journal filter store: date range, account multi-select, free-text
+// query. Svelte 5 runes state; THE contract the journal view and insights consume.
 //
 // Account selection semantics: a selected name implies its whole subtree via
 // `accountMatches` — the set stores ONLY subtree roots, never redundant
@@ -25,7 +25,7 @@ export interface JournalFilter {
      */
     preset?: DatePreset | null;
     /**
-     * The account whose running balance the table shows (plan 36), or null.
+     * The account whose running balance the table shows, or null.
      * Separate from `accounts` on purpose: pinning sets the account filter too,
      * but after that the two move independently — changing the filter keeps the
      * pin, and only `reset()` (or the pin's own ✕) clears it. Optional so every
@@ -33,7 +33,7 @@ export interface JournalFilter {
      */
     pin?: RunningPin | null;
     /**
-     * The journal shows a month calendar instead of the table (plan 40). While
+     * The journal shows a month calendar instead of the table. While
      * it is on, `from`/`to` are always exactly one calendar month — every
      * change to the range is snapped to one (`holdMonth`) — and there is never
      * a pin: entering the calendar clears the running balance, and pinning
@@ -209,7 +209,7 @@ export const filters = {
         });
     },
     /**
-     * Show the calendar (plan 40) or the table. Turning it on clears the
+     * Show the calendar or the table. Turning it on clears the
      * running balance and holds the range to the month it means; turning it
      * off keeps the month the calendar was showing.
      */

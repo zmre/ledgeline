@@ -890,7 +890,7 @@ fn no_other_fixture_reads_as_a_type_contradiction() {
 }
 
 // ---------------------------------------------------------------------------
-// `kpi:` — the closed tag, and `kpi-type-mismatch` (plan 37)
+// `kpi:` — the closed tag, and `kpi-type-mismatch`
 // ---------------------------------------------------------------------------
 
 /// The findings for `text`, as `(rule, account, message)`.

@@ -1,10 +1,10 @@
-//! Lot tracking's own routes (plan 55 WP6).
+//! Lot tracking's own routes.
 //!
 //! - `GET /api/lots/status`: whether the open book uses lots, which
 //!   commodities a `lots:` tag tracks (and by which method), and — for a book
 //!   that uses lots — whether the configured hledger reads them as Ledgeline
 //!   does. hledger 1.x tracks no lots, so its reports on such a book differ
-//!   (D1/D10: Ledgeline warns and keeps working). The SPA shows the one-time
+//!   (Ledgeline warns and keeps working). The SPA shows the one-time
 //!   lots notice and the 1.x warning from it.
 //! - `POST /api/lots/track`: the "track lots" action, which writes the
 //!   `lots:` tag on a commodity's `commodity` directive (or removes it)

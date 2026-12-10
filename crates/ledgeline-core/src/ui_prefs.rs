@@ -1,5 +1,4 @@
-//! UI preferences, kept in files (plan 38, WP-5; save routing reworked
-//! 2026-11-12).
+//! UI preferences, kept in files (save routing reworked 2026-11-12).
 //!
 //! The SPA's view state — which columns show, which panels are open, the
 //! Review and Find Matches numbers, the benchmark lines — used to live in the
@@ -10,7 +9,7 @@
 //! 1. `ledgeline.toml` in the MAIN JOURNAL'S DIRECTORY, keys under `[ui]`. A
 //!    person writes this file by hand to give one ledger its own values. The
 //!    app creates it in one case only: the user asks to keep a pinnable
-//!    key ([`Schema::pinnable`]) for this ledger ([`pin`], plan 39).
+//!    key ([`Schema::pinnable`]) for this ledger ([`pin`]).
 //! 2. `ui-prefs.toml` in the app's config directory ([`Context::global_file`]), the
 //!    same keys at top level. The app's own file: it creates it on the first
 //!    save and edits it after. The schema's [`Schema::per_ledger`] keys,
@@ -159,8 +158,8 @@ const MAX_FILE_ID_BYTES: usize = 1024;
 const WRITE_ATTEMPTS: usize = 3;
 
 /// Keys that must never be honoured from [`LEDGER_FILE`], named so a file that
-/// tries is told so rather than silently ignored. The update-check keys (plan
-/// 53 U1/U8) are schema keys too: they are read from [`GLOBAL_FILE`] only, so a
+/// tries is told so rather than silently ignored. The update-check keys
+/// are schema keys too: they are read from [`GLOBAL_FILE`] only, so a
 /// cloned repository's file can't turn a network request on.
 const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     "hledgerPath",
@@ -170,7 +169,7 @@ const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     SKIPPED_UPDATE_VERSION.key,
 ];
 
-/// Theme ids (plan 39). A family id (`github`) follows the OS light/dark
+/// Theme ids. A family id (`github`) follows the OS light/dark
 /// setting; a variant id (`github-dark`) pins one; dark-only families have one
 /// id. The SPA's `THEME_IDS` (`web/src/lib/settings/uiPrefs.ts`) is the same
 /// list.
@@ -217,10 +216,10 @@ pub enum Kind {
     /// A scenario file's relative id, or none (`""` in a file, `null` on the
     /// wire). The routes that open it re-validate it as a path; this only
     /// bounds it. Also any other optional short text whose user checks it
-    /// again (the time tracker's person and slot-0 account, plan 46).
+    /// again (the time tracker's person and slot-0 account).
     FileId,
     /// A list of up to `max` short names, in order, `""` for an empty place
-    /// (the time tracker's pinned accounts, plan 46 T8). Each is bounded and
+    /// (the time tracker's pinned accounts). Each is bounded and
     /// free of control characters; the user checks them again.
     Names { max: usize },
     /// Benchmark ticker symbols, deduplicated, in order.
@@ -234,8 +233,8 @@ pub enum Kind {
     /// fragments), deduplicated, in order. An empty list is a value: "none".
     Filters { default: &'static [&'static str] },
     /// Up to `max` quick-log favourites, in order (Reporter's pinned
-    /// trackers and money pairs, plan 58 U9/U10, and entry templates, plan
-    /// 59 F7): each an account, an optional commodity and an optional `from`
+    /// trackers and money pairs, and entry templates): each an account, an
+    /// optional commodity and an optional `from`
     /// account, or a template by name. Written as an array of inline tables
     /// (`{account = "expenses:coffee", from = "assets:cash", commodity =
     /// "$"}`, `{template = "Lift"}`), absent members left out. Deduplicated;
@@ -306,7 +305,7 @@ impl Schema {
     }
 }
 
-/// The theme (plan 39): a family that follows the OS, or one variant. Common
+/// The theme: a family that follows the OS, or one variant. Common
 /// to every app's [`Schema`].
 pub const THEME: Spec = Spec {
     key: "theme",
@@ -320,10 +319,10 @@ pub const THEME: Spec = Spec {
 /// range is for hand edits. Common to every app's [`Schema`].
 pub const UI_SCALE: Spec = whole("uiScale", 50, 300, 100);
 
-/// The invoice ↔ payment matcher's lookback, in days (plan 45 D-settle);
+/// The invoice ↔ payment matcher's lookback, in days;
 /// 0 is no limit. Ledgeline's and Ledgeline Invoicer's ([`settle_settings`]),
 /// and pinnable in both, so one books folder can look further back than
-/// another (settings plan D2).
+/// another.
 pub const SETTLEMENT_LOOKBACK_DAYS: Spec = whole(
     "settlementLookbackDays",
     0,
@@ -332,7 +331,7 @@ pub const SETTLEMENT_LOOKBACK_DAYS: Spec = whole(
 );
 
 /// The matcher's tolerance for a short payment, in basis points of the
-/// invoice (300 = 3%, plan 45 Q3). Shared as [`SETTLEMENT_LOOKBACK_DAYS`].
+/// invoice (300 = 3%). Shared as [`SETTLEMENT_LOOKBACK_DAYS`].
 pub const SETTLEMENT_TOLERANCE_BPS: Spec = whole(
     "settlementToleranceBps",
     0,
@@ -349,7 +348,7 @@ pub const SETTLEMENT_LEAD_DAYS: Spec = whole(
     settle::DEFAULT_LEAD_DAYS as i64,
 );
 
-/// Whether to check GitHub for a newer release on startup (plan 53 U1):
+/// Whether to check GitHub for a newer release on startup:
 /// `"ask"` until the user answers the consent dialog. Common to Ledgeline and
 /// Ledgeline Invoicer, which share [`GLOBAL_FILE`], so one answer covers both.
 /// Never read from [`LEDGER_FILE`] ([`FORBIDDEN_LEDGER_KEYS`]).
@@ -361,7 +360,7 @@ pub const CHECK_FOR_UPDATES: Spec = Spec {
     },
 };
 
-/// The release the user chose to skip (plan 53 U8), or none: that version and
+/// The release the user chose to skip, or none: that version and
 /// older never prompt. Optional short text, re-parsed as semver by its user,
 /// which is what [`Kind::FileId`] bounds. Shared and forbidden as
 /// [`CHECK_FOR_UPDATES`].
@@ -370,7 +369,7 @@ pub const SKIPPED_UPDATE_VERSION: Spec = Spec {
     kind: Kind::FileId,
 };
 
-/// The time tracker's person (plan 46 P-person): the short name written as
+/// The time tracker's person: the short name written as
 /// `person:` and into the tracker file's path; none is a valid answer.
 /// Ledgeline Invoicer's, per user.
 pub const TIME_PERSON: Spec = Spec {
@@ -378,7 +377,7 @@ pub const TIME_PERSON: Spec = Spec {
     kind: Kind::FileId,
 };
 
-/// The tracker's pinned slots 1–5 (T8), in order, `""` for an empty pin.
+/// The tracker's pinned slots 1–5, in order, `""` for an empty pin.
 /// Account names mean something in one ledger only, so the invoicer's
 /// schema keeps them per ledger ([`Schema::per_ledger`]).
 pub const TIME_PINNED: Spec = Spec {
@@ -386,21 +385,21 @@ pub const TIME_PINNED: Spec = Spec {
     kind: Kind::Names { max: 5 },
 };
 
-/// Slot 0 (T8): the account last chosen through *Other…*. Per ledger, as
+/// Slot 0: the account last chosen through *Other…*. Per ledger, as
 /// [`TIME_PINNED`].
 pub const TIME_OTHER: Spec = Spec {
     key: "time.other",
     kind: Kind::FileId,
 };
 
-/// The tracker's `+`/`−` step, in minutes (T-slots; default 5).
+/// The tracker's `+`/`−` step, in minutes (default 5).
 pub const TIME_STEP: Spec = whole("time.step", 1, 120, 5);
 
 /// How long a timer may run before the long-running guard asks, in minutes
-/// (T-running; default 4 h). 0 turns the guard off.
+/// (default 4 h). 0 turns the guard off.
 pub const TIME_LONG_RUNNING: Spec = whole("time.long-running", 0, 24 * 60, 240);
 
-/// The week strip's target, in hours (T-dash); 0 is none.
+/// The week strip's target, in hours; 0 is none.
 pub const TIME_WEEKLY_TARGET: Spec = whole("time.weekly-target", 0, 168, 0);
 
 /// The matcher's settings from effective preferences ([`WireUiPrefs::prefs`]):
@@ -468,7 +467,7 @@ pub struct Favourite {
     /// For a money pair, the account paying.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    /// An entry template's name (plan 59 F7): the `template:` tag's value.
+    /// An entry template's name: the `template:` tag's value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
 }
@@ -1156,7 +1155,7 @@ fn read_global(path: &Path) -> Result<Option<String>, &'static str> {
 }
 
 /// Read [`LEDGER_FILE`] the way an untrusted file is read: capped, and never
-/// through a symlink ([`ledger_file::read`], shared with plan 45's `[books]`).
+/// through a symlink ([`ledger_file::read`], shared with the `[books]` table).
 fn read_ledger(vault: &dyn Vault, path: &VaultPath) -> LedgerFile {
     ledger_file::read(vault, path)
 }
@@ -1771,8 +1770,8 @@ pub struct Context<'a> {
     pub ledger_id: Option<String>,
 }
 
-/// Families with both a light and a dark variant, as `(family, light, dark)`
-/// (plan 39). Every other theme id names one variant. The SPA's catalog
+/// Families with both a light and a dark variant, as `(family, light, dark)`.
+/// Every other theme id names one variant. The SPA's catalog
 /// (`web/src/lib/theme/catalog.ts`) is the source; a vitest there checks this
 /// table against it.
 const THEME_FAMILY_VARIANTS: &[(&str, &str, &str)] = &[
@@ -1862,7 +1861,7 @@ pub fn ledger_text(ctx: &Context<'_>) -> Result<Option<String>, UiPrefsError> {
 ///
 /// **May create the file** when it is missing, with `header` at its top:
 /// linking a bank account is an explicit user action, the documented second
-/// exception to "never auto-created" (plan 43 §3.6). An unusable file is never
+/// exception to "never auto-created". An unusable file is never
 /// written.
 ///
 /// Not refused in browser mode: `[sync]` is not a view setting, and the e2e
@@ -1900,7 +1899,7 @@ pub fn edit_ledger_text<E: From<UiPrefsError>>(
 /// The global [`GLOBAL_FILE`], as text: `Ok(None)` when the app has no config
 /// folder or there is no file yet. Read like the merge reads it — through a
 /// symlink (dotfile managers deliver it as one), capped. For tables a schema
-/// does not describe: Ledgeline's assistant profiles under `[ai]` (plan 49).
+/// does not describe: Ledgeline's assistant profiles under `[ai]`.
 ///
 /// # Errors
 /// [`UiPrefsError::Conflict`] when the file exists but cannot be read.
@@ -2489,7 +2488,7 @@ mod tests {
         )
     }
 
-    /// Settings plan D2: the matcher's keys are shared, and one ledger may
+    /// The matcher's keys are shared, and one ledger may
     /// keep its own; [`settle_settings`] reads the effective values.
     #[test]
     fn the_matcher_keys_pin_and_a_pinned_value_wins() {
@@ -2752,7 +2751,7 @@ mod tests {
         assert!(Patch::from_json(S, &json!({"autoPrices": "yes"})).is_err());
     }
 
-    /// `returnIncomeAccounts` (plan 48 C6): a list that defaults to
+    /// `returnIncomeAccounts`: a list that defaults to
     /// `dividend`/`staking`, may be emptied, is read leniently from a file
     /// (blank and repeated entries dropped, with a note) and strictly from a
     /// PATCH.
@@ -2871,7 +2870,7 @@ unknownKey = { deep = [1, 2] }
         );
     }
 
-    /// Plan 53 U1/U8: a cloned repository's `ledgeline.toml` can't turn the
+    /// A cloned repository's `ledgeline.toml` can't turn the
     /// update check on or skip a release, and a save of either key never goes
     /// there, even when the file spells it.
     #[test]

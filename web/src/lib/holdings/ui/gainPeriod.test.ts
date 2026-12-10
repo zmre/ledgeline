@@ -119,13 +119,13 @@ describe("UNIT holdings gainPeriod", () => {
         });
     });
 
-    describe("anchorFor (plan 47 D1)", () => {
+    describe("anchorFor", () => {
         it("anchors every window under a year on the last year, 5yr on five, all on all", () => {
             expect((["1wk", "1mo", "3mo", "ytd", "12mo", "5yr", "all"] as const).map(anchorFor)).toEqual(["1yr", "1yr", "1yr", "1yr", "1yr", "5yr", "all"]);
         });
     });
 
-    describe("isIntradayWindow (plan 47 D10)", () => {
+    describe("isIntradayWindow", () => {
         it("is the 1wk and 1mo windows ending today, and nothing else", () => {
             expect(isIntradayWindow("1wk", "2026-11-26", "2026-11-26")).toBe(true);
             expect(isIntradayWindow("1mo", "2026-11-26", "2026-11-26")).toBe(true);

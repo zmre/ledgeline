@@ -1,5 +1,5 @@
 <script lang="ts">
-    // Journal route (WP-03): filter bar (WP-04) and insights panel (WP-05) mount
+    // Journal route: filter bar and insights panel mount
     // above the virtualized transaction table; the totals footer stays pinned.
     // On mount (and whenever a server URL is first configured) → journal.refresh().
     import {onMount, untrack} from "svelte";
@@ -31,15 +31,15 @@
     const period = $derived(periodLabel(filters.value.from, filters.value.to));
 
     // The journal VIEW follows (server, generation, filter): rows, totals and
-    // charts are fetched from the engine for exactly what is on screen (plan 26
-    // B5). A generation change — an edit, a file change the poll noticed —
+    // charts are fetched from the engine for exactly what is on screen.
+    // A generation change — an edit, a file change the poll noticed —
     // re-reads the same view; a filter change asks for a different one.
     //
-    // A pinned running balance (plan 36) rides along on the rows. An account
+    // A pinned running balance rides along on the rows. An account
     // the engine refuses (a stale `bal=` link) is dropped from the request
     // rather than left to fail every block; the pin chip says why.
     //
-    // Plan 45 D8: with the accrual helpers on, the rows carry the recognition
+    // With the accrual helpers on, the rows carry the recognition
     // mode (the chip) and the expanded months; a new filter collapses them.
     // With the helpers off nothing extra is sent.
     $effect(() => {
@@ -56,7 +56,7 @@
         journalView.sync(serverUrl, generation, filter, pin === null || running.refused(pin.account) ? null : pin, recognition);
     });
 
-    // The accrual gate (plan 45 D-gate), in step with the journal: whether the
+    // The accrual gate, in step with the journal: whether the
     // chip, the group rows and the Recognition button exist at all.
     $effect(() => {
         const serverUrl = settings.serverUrl;
@@ -77,8 +77,8 @@
         void running.load(serverUrl, {account, generation});
     });
     const count = $derived(journalView.total ?? 0);
-    /** A collapsed transfer pair is one row (plan 35 D11): with any, the footer counts rows, not transactions. */
-    /** Plan 45 D8: a month of recognition entries is one row too — "rows" only when the engine says the view folds some. */
+    /** A collapsed transfer pair is one row: with any, the footer counts rows, not transactions. */
+    /** A month of recognition entries is one row too — "rows" only when the engine says the view folds some. */
     const noun = $derived(footerNoun(journalView.summary, journalView.query?.pin != null));
     const hiddenRecognition = $derived(journalView.summary?.recognitionHidden ?? 0);
     const total = $derived(journalView.summary?.visibleNet ?? []);
@@ -190,13 +190,13 @@
     {/if}
 </div>
 
-<!-- The review overlay (plan 32): mounted while a run is open, so its modal key layer exists exactly then.
-     It is the transaction editor too (D31, D39): the txnModal store opens it on one transaction, or on a blank one. -->
+<!-- The review overlay: mounted while a run is open, so its modal key layer exists exactly then.
+     It is the transaction editor too: the txnModal store opens it on one transaction, or on a blank one. -->
 {#if matches.open}
-    <!-- Find Matches (plan 35 D9): the same kind of layer, opened from the table's toolbar. -->
+    <!-- Find Matches: the same kind of layer, opened from the table's toolbar. -->
     <MatchOverlay />
 {:else if accrual.open}
-    <!-- Recognition (plan 45 D6, Q8): Due, Needs a schedule, Invoices. "Open in editor" closes it, then opens the editor. -->
+    <!-- Recognition: Due, Needs a schedule, Invoices. "Open in editor" closes it, then opens the editor. -->
     <RecognitionOverlay onEdit={(index) => txnModal.openEdit(index)} />
 {:else if reviewLaunch.kind !== null}
     <ReviewOverlay kind={reviewLaunch.kind} />

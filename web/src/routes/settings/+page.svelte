@@ -1,15 +1,14 @@
 <script lang="ts">
-    // Settings route: an outer subnav, same shape as Imports (WP-11) and
+    // Settings route: an outer subnav, same shape as Imports and
     // Reports. Seven screens live under it — "Accounts" (the chart-of-accounts
     // editor), "Account Aliases" (moved here from Imports; the panel and
     // its store are unchanged, only the tab that hosts it moved), "hledger
     // config" (the `hledger.conf` in force: --auto and report depths),
     // "Automatic postings" (the journal's `=` rules) and "Projections" (which
-    // scenario the Projections tab opens by default, plan 33), "Appearance"
-    // (theme and text size, plan 39), "Prices" (automatic stock price
-    // updates, plan 41), "Sync" (bank sync, plan 43), "Journal" (keep
-    // journal files in date order) and "General" (the opt-in update check,
-    // plan 53). The tab
+    // scenario the Projections tab opens by default), "Appearance"
+    // (theme and text size), "Prices" (automatic stock price
+    // updates), "Sync" (bank sync), "Journal" (keep
+    // journal files in date order) and "General" (the opt-in update check). The tab
     // lives in the query string via the same three pieces the Imports route
     // uses — `searchToParams` after each navigation behind a `restored` latch,
     // a debounced `replaceState` mirror the other way.
@@ -53,7 +52,7 @@
     // navigation, so this never echoes our own writes back.
     //
     // ALSO read on mount: the layout holds every page until the view settings
-    // load (plan 38 WP-5), so on a cold start this page can mount AFTER the
+    // load, so on a cold start this page can mount AFTER the
     // first navigation has finished, and `afterNavigate` never fires for it.
     // Restoring twice is harmless — it is the same parse of the same address.
     function restore(): void {
@@ -84,7 +83,7 @@
     {:else if params.tab === "hledgerConf"}
         <HledgerConfPanel />
     {:else if params.tab === "auto"}
-        <!-- Plan 30 Phase 5; `rule` is the rule a generated posting linked to. -->
+        <!-- `rule` is the rule a generated posting linked to. -->
         <AutoRulesPanel focus={params.rule} />
     {:else if params.tab === "projections"}
         <ProjectionSettingsPanel />
@@ -95,14 +94,14 @@
     {:else if params.tab === "sync" && !isNative()}
         <SyncSettingsPanel />
     {:else if params.tab === "assistant"}
-        <!-- Plan 49: always here; says when the assistant is off and how to turn it on (A1). -->
+        <!-- Always here; says when the assistant is off and how to turn it on. -->
         <AssistantSettingsPanel status={assistantStatus} />
     {:else if params.tab === "journal"}
         <JournalSettingsPanel />
     {:else if params.tab === "general"}
         <GeneralSettingsPanel />
     {:else if params.tab === "books"}
-        <!-- Plan 45: the panel itself says when the helpers are off (a restored ?tab=books). -->
+        <!-- The panel itself says when the helpers are off (a restored ?tab=books). -->
         <AccrualSettingsPanel />
     {:else}
         <AccountsPanel accountNames={journal.accountNames} />

@@ -1,4 +1,4 @@
-// The transaction-review wire (plan 32), built from domain transactions the way
+// The transaction-review wire, built from domain transactions the way
 // `crates/ledgeline-server/src/review_api.rs` serves it — so a decoder or store
 // test feeds the REAL code literal engine bytes rather than a mock.
 
@@ -29,7 +29,7 @@ export function queueItemWire(txn: Transaction, marks: Marks & {key?: string | n
     return {...reviewTxnWire(txn, marks), key: marks.key === undefined ? "payee" : marks.key, suggestions: marks.suggestions ?? []};
 }
 
-/** A CSV dry run's staged transaction (plan 32 D23): a queue item plus its 0-based ordinal. `txn.index` should be `ordinal + 1`. */
+/** A CSV dry run's staged transaction: a queue item plus its 0-based ordinal. `txn.index` should be `ordinal + 1`. */
 export function stagedTxnWire(
     txn: Transaction,
     marks: Marks & {ordinal?: number; key?: string | null; suggestions?: unknown[]; overridden?: boolean} = {}
@@ -41,7 +41,7 @@ export function stagedTxnWire(
     };
 }
 
-/** A QuickBooks preview's staged transaction (D30): keyed by Trans #, with its classification. */
+/** A QuickBooks preview's staged transaction: keyed by Trans #, with its classification. */
 export function qbStagedTxnWire(txn: Transaction, id: string, marks: Marks & {key?: string | null; classification?: string} = {}): Record<string, unknown> {
     return {
         ...queueItemWire(txn, {...marks, fingerprint: marks.fingerprint === undefined ? `qb-${id}` : marks.fingerprint}),

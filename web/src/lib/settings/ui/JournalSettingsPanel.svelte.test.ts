@@ -1,4 +1,4 @@
-// Settings → Journal: the row layout and amounts choices (plan 52) and the
+// Settings → Journal: the row layout and amounts choices and the
 // `autoSortJournal` toggle read and write the settings store; the notice of
 // files read outside the folder (issue #157) reads the journal store.
 

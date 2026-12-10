@@ -1,5 +1,5 @@
-# Invented business books for Reporter's own report commands (plan 57 §3.1,
-# phase 7). Two standalone journals, so the default is named here. No
+# Invented business books for Reporter's own report commands.
+# Two standalone journals, so the default is named here. No
 # `aging-match`: payments are matched by their `invoice:`/`bill:` tag first,
 # then first in, first out (the default).
 [reporter]

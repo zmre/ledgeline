@@ -1,4 +1,4 @@
-//! The `/api/prices/{status,file,update}` HTTP surface — the Holdings tab's
+//! The `/api/prices/{status,update}` HTTP surface — the Holdings tab's
 //! "Update prices" button.
 //!
 //! Hermetic like `budget_endpoints.rs`: no real network call ever happens here.
@@ -12,11 +12,15 @@
 //! 1. **A fetched price lands as a `P` line in the journal's own style**, and
 //!    nothing else in the file moves.
 //! 2. **A price already on record for the fetched date is never duplicated.**
-//! 3. **Creating `prices.journal` never overwrites anything**, same as budget's
-//!    equivalent file.
-//! 4. **The token guard covers all three routes**, two of which write to disk.
-//! 5. **The automatic updater (plan 41)** fetches only what the journal is
-//!    missing, inserts it in date order, never creates a prices file, and
+//! 3. **Each price goes to its commodity's own file**: the file already
+//!    holding its newest prices, else `prices/<SYM>.prices` when the journal
+//!    reads that layout (created, with one `include`, for a journal with no
+//!    prices at all), else the named or default file.
+//! 4. **Creating a prices file never overwrites anything**, and a write that
+//!    finds a file changed underneath it writes nothing anywhere.
+//! 5. **The token guard covers both routes**, one of which writes to disk.
+//! 6. **The automatic updater** fetches only what the journal is missing,
+//!    inserts it in date order, never makes the first-file decision, and
 //!    backs off when rate-limited — driven one tick at a time through
 //!    `AppState::run_auto_prices_once` with a fixed clock.
 
@@ -63,15 +67,21 @@ enum FakeHistory {
     RateLimited,
 }
 
+/// What [`FakeFeed::during_fetch`] runs.
+type FetchHook = dyn Fn(&str) + Send + Sync;
+
 /// A [`PriceFeed`] that never touches the network: every ticker's answer is
 /// decided up front by the test, and every history request is counted, so a
 /// test can prove a tick made NO request.
 struct FakeFeed {
     quotes: HashMap<&'static str, FakeQuote>,
     history: HashMap<&'static str, FakeHistory>,
-    /// What each ticker's reply says it is (plan 48); none by default.
+    /// What each ticker's reply says it is; none by default.
     instruments: HashMap<&'static str, Instrument>,
     requests: Arc<AtomicUsize>,
+    /// Run with each latest-close ticker as it is fetched: a test's way to
+    /// change the journal while the button's fetch is in flight.
+    during_fetch: Option<Arc<FetchHook>>,
 }
 
 impl FakeFeed {
@@ -81,7 +91,14 @@ impl FakeFeed {
             history: HashMap::new(),
             instruments: HashMap::new(),
             requests: Arc::default(),
+            during_fetch: None,
         }
+    }
+
+    /// Run `hook` with each ticker the button fetches, mid-fetch.
+    fn during_fetch(mut self, hook: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        self.during_fetch = Some(Arc::new(hook));
+        self
     }
 
     /// Every reply for `ticker` says it is `kind` named `name`.
@@ -119,6 +136,9 @@ impl PriceFeed for FakeFeed {
         ticker: &str,
         _as_of: &str,
     ) -> Result<Option<FetchedPrice>, YahooError> {
+        if let Some(hook) = &self.during_fetch {
+            hook(ticker);
+        }
         match self.quotes.get(ticker) {
             Some(FakeQuote::Price(date, quantity)) => Ok(Some(FetchedPrice {
                 date: (*date).to_string(),
@@ -192,6 +212,14 @@ commodity 1.0000 AAPL
     assets:cash
 ";
 
+/// What [`Tree::with_prices_journal`]'s `prices.journal` starts as.
+const PRICES_HEADER: &str = "; Market prices.\n";
+
+/// AAPL closed at $228.00 on 2026-06-30.
+fn aapl_feed() -> FakeFeed {
+    FakeFeed::new([("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2)))])
+}
+
 struct Tree {
     dir: TempDir,
     state: AppState,
@@ -210,7 +238,11 @@ impl Tree {
     fn with_files(text: &str, extra: &[(&str, &str)], feed: FakeFeed) -> Self {
         let dir = TempDir::new().expect("temp dir");
         for (name, body) in extra {
-            std::fs::write(dir.path().join(name), body).expect("write included journal");
+            let path = dir.path().join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).expect("create the file's folder");
+            }
+            std::fs::write(path, body).expect("write included journal");
         }
         std::fs::write(dir.path().join("main.journal"), text).expect("write journal");
         let requests = Arc::clone(&feed.requests);
@@ -233,10 +265,22 @@ impl Tree {
     }
 
     fn held() -> Self {
-        Self::with(
-            JOURNAL,
-            FakeFeed::new([("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2)))]),
+        Self::with(JOURNAL, aapl_feed())
+    }
+
+    /// `text` with an included `prices.journal` holding no price yet: a symbol
+    /// with no prices of its own goes there when the update names it.
+    fn with_prices_journal(text: &str, feed: FakeFeed) -> Self {
+        Self::with_files(
+            &format!("{text}\ninclude prices.journal\n"),
+            &[("prices.journal", PRICES_HEADER)],
+            feed,
         )
+    }
+
+    /// [`Tree::held`] with [`Tree::with_prices_journal`]'s file.
+    fn held_with_prices_journal() -> Self {
+        Self::with_prices_journal(JOURNAL, aapl_feed())
     }
 
     fn router(&self) -> axum::Router {
@@ -308,10 +352,10 @@ fn result_for<'a>(body: &'a Value, symbol: &str) -> &'a Value {
 // ---------------------------------------------------------------------------
 
 /// A journal with a held stock and no price directives anywhere: the symbol is
-/// listed with no `yahoo:` override, and the only home for a first price is
-/// the root journal itself (mirrors budget's "no rules, no empty file" case).
+/// listed with no `yahoo:` override, and its first price goes to a new file of
+/// its own, `prices/AAPL.prices`.
 #[tokio::test]
-async fn status_lists_the_held_symbol_and_falls_back_to_the_root_journal() {
+async fn status_routes_a_first_price_to_a_new_file_of_its_own() {
     let tree = Tree::held();
     let (status, body) = get(&tree, "/api/prices/status").await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -320,8 +364,14 @@ async fn status_lists_the_held_symbol_and_falls_back_to_the_root_journal() {
         body["symbols"],
         json!([{"symbol": "AAPL", "yahooTicker": "AAPL"}])
     );
-    assert_eq!(body["canCreateFile"], json!(true));
-    assert_eq!(body["defaultTarget"], json!("main.journal"));
+    assert_eq!(
+        body["routes"],
+        json!([{"symbol": "AAPL", "journalId": "prices/AAPL.prices", "create": true}])
+    );
+    assert!(
+        !tree.path("prices").exists(),
+        "a status read writes nothing"
+    );
 }
 
 /// A commodity's `yahoo:` tag overrides the ticker a quote is fetched as —
@@ -368,22 +418,22 @@ include history.journal
 
     let (status, body) = get(&tree, "/api/prices/status").await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["defaultTarget"], json!("history.journal"));
     assert_eq!(
-        body["canCreateFile"],
-        json!(false),
+        body["routes"],
+        json!([{"symbol": "AAPL", "journalId": "history.journal", "create": false}]),
         "a journal that already prices things must never be offered a second prices file"
     );
 
-    // …and an update lands there, leaving the root journal untouched.
-    let (status, body) = post_json(
-        &tree,
-        "/api/prices/update",
-        json!({"journalId": "history.journal"}),
-    )
-    .await;
+    // …and an update lands there, naming no file, leaving the root journal
+    // untouched.
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(result_for(&body, "AAPL")["outcome"], json!("updated"));
+    assert_eq!(
+        result_for(&body, "AAPL")["journalId"],
+        json!("history.journal")
+    );
+    assert!(body.get("includedAs").is_none(), "{body}");
     assert_eq!(
         tree.read("history.journal"),
         "P 2026-06-01 AAPL $220.00\nP 2026-06-30 AAPL $228.00\n"
@@ -393,7 +443,7 @@ include history.journal
         main,
         "the root journal is untouched"
     );
-    assert!(!tree.path("prices.journal").exists());
+    assert!(!tree.path("prices").exists());
 }
 
 /// The button inserts in date order too: a fetched close OLDER than a price
@@ -433,14 +483,13 @@ include history.journal
 /// written, not the raw `f64` tail the feed answered with.
 #[tokio::test]
 async fn a_duplicate_reports_the_rounded_price_an_update_would_have_written() {
-    let tree = Tree::with(
+    let tree = Tree::with_prices_journal(
         JOURNAL,
         FakeFeed::new([(
             "AAPL",
             FakeQuote::Price("2026-06-30", dec(3_668_500_061_035, 10)),
         )]),
     );
-    post_json(&tree, "/api/prices/file", json!({})).await;
     std::fs::write(
         tree.path("prices.journal"),
         "; Market prices.\nP 2026-06-30 AAPL $366.85\n",
@@ -460,52 +509,337 @@ async fn a_duplicate_reports_the_rounded_price_an_update_would_have_written() {
 }
 
 // ---------------------------------------------------------------------------
-// Creating a prices file
+// Where each price goes
 // ---------------------------------------------------------------------------
 
+/// A journal with no prices anywhere: the first press creates `prices/`, one
+/// file per symbol, and ONE `include prices/*.prices` at the end of the main
+/// journal. A second press finds the file and adds nothing to the main journal.
 #[tokio::test]
-async fn creating_a_prices_file_writes_it_and_includes_it() {
+async fn a_first_update_creates_a_prices_file_per_symbol_and_includes_them() {
     let tree = Tree::held();
-    let (status, body) = post_json(&tree, "/api/prices/file", json!({})).await;
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["journalId"], json!("prices.journal"));
-    assert_eq!(body["includedAs"], json!("include prices.journal"));
-    assert_eq!(body["mainJournalId"], json!("main.journal"));
+    assert_eq!(body["includedAs"], json!("include prices/*.prices"));
+    let result = result_for(&body, "AAPL");
+    assert_eq!(result["outcome"], json!("updated"));
+    assert_eq!(result["journalId"], json!("prices/AAPL.prices"));
+    let files: Vec<&Value> = body["files"].as_array().expect("files").iter().collect();
+    assert!(
+        files
+            .iter()
+            .any(|file| file["journalId"] == json!("prices/AAPL.prices")
+                && file["priceCount"] == json!(1)),
+        "{body}"
+    );
 
-    assert!(tree.read("prices.journal").starts_with("; Market prices."));
-    let main = tree.read("main.journal");
-    assert!(main.ends_with("include prices.journal\n"), "{main}");
-    assert!(main.starts_with("commodity 1.0000 AAPL"), "{main}");
+    let written = tree.read("prices/AAPL.prices");
+    assert!(
+        written.starts_with("; Market prices for AAPL,"),
+        "{written}"
+    );
+    assert!(
+        written.ends_with("\nP 2026-06-30 AAPL $228.00\n"),
+        "{written}"
+    );
+    assert_eq!(
+        tree.read("main.journal"),
+        format!("{JOURNAL}include prices/*.prices\n")
+    );
 
-    let (status, body) = get(&tree, "/api/prices/status").await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["canCreateFile"], json!(false));
-    assert_eq!(body["defaultTarget"], json!("prices.journal"));
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    assert_eq!(
+        status["routes"],
+        json!([{"symbol": "AAPL", "journalId": "prices/AAPL.prices", "create": false}])
+    );
+
+    let (_, again) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(result_for(&again, "AAPL")["outcome"], json!("duplicate"));
+    assert!(again.get("includedAs").is_none(), "{again}");
+    assert_eq!(
+        tree.read("main.journal"),
+        format!("{JOURNAL}include prices/*.prices\n"),
+        "one include, however many presses"
+    );
 }
 
-/// An existing `prices.journal` is NEVER written over, even though the journal
-/// has no price directives and the file is not included — same guarantee
-/// `budget_endpoints.rs` pins for `budget.journal`.
+/// A journal that already reads `prices/*.prices`: a newly held symbol gets
+/// its own new file there, the main journal is left alone, and a symbol
+/// already priced keeps its file. The automatic updater may do the same —
+/// the user chose the layout.
 #[tokio::test]
-async fn an_existing_prices_file_is_never_overwritten() {
-    let tree = Tree::held();
-    std::fs::write(tree.path("prices.journal"), "; someone else's notes\n").expect("write");
-    let before = std::fs::read(tree.path("prices.journal")).expect("read back");
+async fn a_newly_held_symbol_gets_its_own_file_in_an_included_prices_directory() {
+    let main = "\
+include prices/*.prices
 
-    let (status, body) = get(&tree, "/api/prices/status").await;
+2026-01-05 buy
+    assets:broker    10 AAPL @ $200.00
+    assets:broker    2 MSFT @ $400.00
+    assets:cash
+";
+    let tree = Tree::with_files(
+        main,
+        &[("prices/AAPL.prices", "P 2026-06-01 AAPL $220.00\n")],
+        FakeFeed::new([
+            ("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2))),
+            ("MSFT", FakeQuote::Price("2026-06-30", dec(41000, 2))),
+        ]),
+    );
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        body["canCreateFile"],
-        json!(false),
-        "the button must not be offered when it would fail"
+        result_for(&body, "MSFT")["journalId"],
+        json!("prices/MSFT.prices")
+    );
+    assert_eq!(
+        result_for(&body, "AAPL")["journalId"],
+        json!("prices/AAPL.prices")
+    );
+    assert!(body.get("includedAs").is_none(), "{body}");
+    assert_eq!(
+        tree.read("prices/AAPL.prices"),
+        "P 2026-06-01 AAPL $220.00\nP 2026-06-30 AAPL $228.00\n"
+    );
+    assert!(
+        tree.read("prices/MSFT.prices")
+            .ends_with("\nP 2026-06-30 MSFT $410.00\n")
+    );
+    assert_eq!(tree.read("main.journal"), main, "already included");
+}
+
+/// Two files hold AAPL's prices: the one with the NEWEST date gets the next
+/// one, whichever holds more. MSFT keeps its own file. One press writes both.
+#[tokio::test]
+async fn each_symbol_goes_to_the_file_with_its_newest_price() {
+    let main = "\
+include old.journal
+include recent.journal
+
+2026-01-05 buy
+    assets:broker    10 AAPL @ $200.00
+    assets:broker    2 MSFT @ $400.00
+    assets:cash
+";
+    let old = "\
+P 2026-01-01 AAPL $190.00
+P 2026-02-01 AAPL $195.00
+P 2026-03-01 AAPL $200.00
+P 2026-06-01 MSFT $405.00
+";
+    let recent = "P 2026-05-01 AAPL $215.00\n";
+    let tree = Tree::with_files(
+        main,
+        &[("old.journal", old), ("recent.journal", recent)],
+        FakeFeed::new([
+            ("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2))),
+            ("MSFT", FakeQuote::Price("2026-06-30", dec(41000, 2))),
+        ]),
+    );
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    assert_eq!(
+        status["routes"],
+        json!([
+            {"symbol": "AAPL", "journalId": "recent.journal", "create": false},
+            {"symbol": "MSFT", "journalId": "old.journal", "create": false},
+        ])
+    );
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("recent.journal"),
+        format!("{recent}P 2026-06-30 AAPL $228.00\n")
+    );
+    assert_eq!(
+        tree.read("old.journal"),
+        format!("{old}P 2026-06-30 MSFT $410.00\n")
+    );
+    assert_eq!(
+        body["files"].as_array().map(Vec::len),
+        Some(2),
+        "both files, as they are now: {body}"
+    );
+    assert!(!tree.path("prices").exists());
+}
+
+/// No `prices/` layout, and a symbol with no prices of its own: it goes to
+/// the file the update names, else to the file holding the most prices.
+#[tokio::test]
+async fn a_symbol_with_no_prices_goes_to_the_named_file_else_the_default() {
+    let main = "\
+include history.journal
+include other.journal
+
+2026-01-05 buy
+    assets:broker    10 AAPL @ $200.00
+    assets:broker    2 MSFT @ $400.00
+    assets:cash
+";
+    let history = "P 2026-06-01 AAPL $220.00\n";
+    let feed = || {
+        FakeFeed::new([
+            ("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2))),
+            ("MSFT", FakeQuote::Price("2026-06-30", dec(41000, 2))),
+        ])
+    };
+    let files = [("history.journal", history), ("other.journal", "; other\n")];
+
+    let named = Tree::with_files(main, &files, feed());
+    let (code, body) = post_json(
+        &named,
+        "/api/prices/update",
+        json!({"journalId": "other.journal"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(
+        named.read("other.journal"),
+        "; other\nP 2026-06-30 MSFT $410.00\n"
+    );
+    assert_eq!(
+        named.read("history.journal"),
+        format!("{history}P 2026-06-30 AAPL $228.00\n"),
+        "AAPL keeps its own file whatever is named"
     );
 
-    let (status, body) = post_json(&tree, "/api/prices/file", json!({})).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let default = Tree::with_files(main, &files, feed());
+    let (code, body) = post_json(&default, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
     assert_eq!(
-        std::fs::read(tree.path("prices.journal")).expect("read back"),
-        before
+        default.read("history.journal"),
+        format!("{history}P 2026-06-30 AAPL $228.00\nP 2026-06-30 MSFT $410.00\n")
     );
+    assert_eq!(default.read("other.journal"), "; other\n");
+    assert!(!default.path("prices").exists());
+}
+
+/// A symbol that is not a safe file name gets one; two symbols that map to
+/// the same name get distinct files.
+#[tokio::test]
+async fn an_unsafe_symbol_gets_a_safe_file_name_and_a_clash_gets_a_number() {
+    let main = "\
+2026-01-05 buy
+    assets:broker    5 \"BRK'B\" @ $400.00
+    assets:broker    5 \"BRK_B\" @ $10.00
+    assets:cash
+";
+    let tree = Tree::with(
+        main,
+        FakeFeed::new([
+            ("BRK'B", FakeQuote::Price("2026-06-30", dec(45000, 2))),
+            ("BRK_B", FakeQuote::Price("2026-06-30", dec(1100, 2))),
+        ]),
+    );
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(
+        result_for(&body, "BRK'B")["journalId"],
+        json!("prices/BRK_B.prices")
+    );
+    assert_eq!(
+        result_for(&body, "BRK_B")["journalId"],
+        json!("prices/BRK_B-2.prices")
+    );
+    // `'` is a commodity character to hledger, though not to a file name.
+    assert!(
+        tree.read("prices/BRK_B.prices")
+            .ends_with("P 2026-06-30 BRK'B $450.00\n")
+    );
+    assert!(
+        tree.read("prices/BRK_B-2.prices")
+            .ends_with("P 2026-06-30 BRK_B $11.00\n")
+    );
+    // And both land where the next press looks for them.
+    let (_, again) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(result_for(&again, "BRK'B")["outcome"], json!("duplicate"));
+    assert_eq!(result_for(&again, "BRK_B")["outcome"], json!("duplicate"));
+}
+
+/// `prices/` already holds files the journal does not read, or `prices` is a
+/// file: Ledgeline never includes or writes into it. The update falls back to
+/// a file the journal already reads, and the other file is never touched.
+#[tokio::test]
+async fn a_prices_directory_the_journal_does_not_read_is_never_written_into() {
+    for (name, contents) in [
+        ("prices/AAPL.prices", "; someone else's notes\n"),
+        ("prices", "; not a directory\n"),
+    ] {
+        let tree = Tree::with(JOURNAL, aapl_feed());
+        if let Some(parent) = tree.path(name).parent() {
+            std::fs::create_dir_all(parent).expect("mkdir");
+        }
+        std::fs::write(tree.path(name), contents).expect("write");
+
+        let (_, status) = get(&tree, "/api/prices/status").await;
+        assert_eq!(
+            status["routes"],
+            json!([{"symbol": "AAPL", "journalId": "main.journal", "create": false}]),
+            "{name}"
+        );
+        let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+        assert_eq!(code, StatusCode::OK, "{name}: {body}");
+        assert_eq!(tree.read(name), contents, "{name} untouched");
+        assert!(body.get("includedAs").is_none(), "{name}: {body}");
+        assert!(
+            tree.read("main.journal")
+                .ends_with("P 2026-06-30 AAPL $228.00\n")
+        );
+    }
+}
+
+/// A file changes on disk while prices are being fetched: `409`, and NOTHING
+/// is written anywhere — not the other file's line, not a new `prices/` file.
+#[tokio::test]
+async fn a_file_changed_mid_fetch_is_a_conflict_and_nothing_is_written() {
+    let main = "\
+include a.journal
+include b.journal
+include prices/*.prices
+
+2026-01-05 buy
+    assets:broker    10 AAPL @ $200.00
+    assets:broker    2 MSFT @ $400.00
+    assets:broker    3 NVDA @ $100.00
+    assets:broker    1 VTI @ $250.00
+    assets:cash
+";
+    let a = "P 2026-06-01 AAPL $220.00\n";
+    let b = "P 2026-06-01 MSFT $405.00\n";
+    let vti = "P 2026-06-01 VTI $255.00\n";
+    let root: Arc<std::sync::OnceLock<PathBuf>> = Arc::default();
+    let edited = Arc::clone(&root);
+    let tree = Tree::with_files(
+        main,
+        &[
+            ("a.journal", a),
+            ("b.journal", b),
+            ("prices/VTI.prices", vti),
+        ],
+        FakeFeed::new([
+            ("AAPL", FakeQuote::Price("2026-06-30", dec(22800, 2))),
+            ("MSFT", FakeQuote::Price("2026-06-30", dec(41000, 2))),
+            ("NVDA", FakeQuote::Price("2026-06-30", dec(12000, 2))),
+            ("VTI", FakeQuote::Price("2026-06-30", dec(26000, 2))),
+        ])
+        .during_fetch(move |ticker| {
+            if ticker == "MSFT"
+                && let Some(root) = edited.get()
+            {
+                std::fs::write(root.join("b.journal"), "; edited meanwhile\n").expect("edit");
+            }
+        }),
+    );
+    root.set(tree.path("")).expect("set once");
+
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::CONFLICT, "{body}");
+    assert_eq!(tree.read("a.journal"), a);
+    assert_eq!(tree.read("b.journal"), "; edited meanwhile\n");
+    assert_eq!(tree.read("prices/VTI.prices"), vti);
+    assert!(
+        !tree.path("prices/NVDA.prices").exists(),
+        "no new file left"
+    );
+    assert_eq!(tree.read("main.journal"), main);
 }
 
 // ---------------------------------------------------------------------------
@@ -515,9 +849,7 @@ async fn an_existing_prices_file_is_never_overwritten() {
 /// The whole happy path: fetch, format in the journal's own style, append.
 #[tokio::test]
 async fn an_update_appends_a_fetched_price_in_the_journals_own_style() {
-    let tree = Tree::held();
-    let (status, _) = post_json(&tree, "/api/prices/file", json!({})).await;
-    assert_eq!(status, StatusCode::OK);
+    let tree = Tree::held_with_prices_journal();
 
     let (status, body) = post_json(
         &tree,
@@ -526,18 +858,19 @@ async fn an_update_appends_a_fetched_price_in_the_journals_own_style() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["file"]["journalId"], json!("prices.journal"));
-    assert_eq!(body["file"]["priceCount"], json!(1));
+    assert_eq!(
+        body["files"],
+        json!([{"journalId": "prices.journal", "label": "prices.journal", "writable": true, "priceCount": 1}])
+    );
 
     let result = result_for(&body, "AAPL");
     assert_eq!(result["outcome"], json!("updated"));
     assert_eq!(result["date"], json!("2026-06-30"));
+    assert_eq!(result["journalId"], json!("prices.journal"));
 
     assert_eq!(
         tree.read("prices.journal"),
-        "; Market prices.\n;\n; Each `P` line below records one commodity's price on a date. \
-         Ledgeline\n; writes to this file from the Holdings tab's \"Update prices\" button; \
-         hledger\n; reads it for valuation.\nP 2026-06-30 AAPL $228.00\n"
+        format!("{PRICES_HEADER}P 2026-06-30 AAPL $228.00\n")
     );
 }
 
@@ -548,14 +881,13 @@ async fn an_update_appends_a_fetched_price_in_the_journals_own_style() {
 /// not the noise Yahoo's JSON happened to carry.
 #[tokio::test]
 async fn an_update_rounds_a_fetched_price_to_the_journals_own_precision() {
-    let tree = Tree::with(
+    let tree = Tree::with_prices_journal(
         JOURNAL,
         FakeFeed::new([(
             "AAPL",
             FakeQuote::Price("2026-06-30", dec(3_668_500_061_035, 10)),
         )]),
     );
-    post_json(&tree, "/api/prices/file", json!({})).await;
 
     let (status, body) = post_json(
         &tree,
@@ -577,8 +909,7 @@ async fn an_update_rounds_a_fetched_price_to_the_journals_own_precision() {
 /// line — running the button twice in a row must not grow the file.
 #[tokio::test]
 async fn an_update_skips_a_symbol_already_priced_for_that_date() {
-    let tree = Tree::held();
-    post_json(&tree, "/api/prices/file", json!({})).await;
+    let tree = Tree::held_with_prices_journal();
     std::fs::write(
         tree.path("prices.journal"),
         "; Market prices.\nP 2026-06-30 AAPL $220.00\n",
@@ -604,8 +935,7 @@ async fn an_update_skips_a_symbol_already_priced_for_that_date() {
 /// Yahoo has nothing for this ticker: reported, not treated as an error.
 #[tokio::test]
 async fn an_update_reports_not_found_without_failing_the_request() {
-    let tree = Tree::with(JOURNAL, FakeFeed::new([("AAPL", FakeQuote::NotFound)]));
-    post_json(&tree, "/api/prices/file", json!({})).await;
+    let tree = Tree::with_prices_journal(JOURNAL, FakeFeed::new([("AAPL", FakeQuote::NotFound)]));
 
     let (status, body) = post_json(
         &tree,
@@ -617,9 +947,7 @@ async fn an_update_reports_not_found_without_failing_the_request() {
     assert_eq!(result_for(&body, "AAPL")["outcome"], json!("not-found"));
     assert_eq!(
         tree.read("prices.journal"),
-        "; Market prices.\n;\n; Each `P` line below records one commodity's price on a date. \
-         Ledgeline\n; writes to this file from the Holdings tab's \"Update prices\" button; \
-         hledger\n; reads it for valuation.\n",
+        PRICES_HEADER,
         "nothing to append means nothing written"
     );
 }
@@ -628,8 +956,7 @@ async fn an_update_reports_not_found_without_failing_the_request() {
 /// the request fails because of it.
 #[tokio::test]
 async fn an_update_reports_a_fetch_error_without_failing_the_request() {
-    let tree = Tree::with(JOURNAL, FakeFeed::new([("AAPL", FakeQuote::Error)]));
-    post_json(&tree, "/api/prices/file", json!({})).await;
+    let tree = Tree::with_prices_journal(JOURNAL, FakeFeed::new([("AAPL", FakeQuote::Error)]));
 
     let (status, body) = post_json(
         &tree,
@@ -658,9 +985,9 @@ async fn an_update_against_an_unknown_journal_id_is_not_found() {
 // Access control
 // ---------------------------------------------------------------------------
 
-/// All three routes sit above the token guard. Two of them write to the user's
+/// Both routes sit above the token guard. The update writes to the user's
 /// journal directory, so this is the test that fails rather than shipping if
-/// anyone moves them below it.
+/// anyone moves it below it.
 #[tokio::test]
 async fn every_prices_route_requires_the_token() {
     const PORT: u16 = 5099;
@@ -692,7 +1019,6 @@ async fn every_prices_route_requires_the_token() {
 
     for (method, uri) in [
         ("GET", "/api/prices/status"),
-        ("POST", "/api/prices/file"),
         ("POST", "/api/prices/update"),
     ] {
         let response = probe(method, uri, None).await;
@@ -711,7 +1037,7 @@ async fn every_prices_route_requires_the_token() {
 }
 
 // ---------------------------------------------------------------------------
-// Automatic updates (plan 41)
+// Automatic updates
 // ---------------------------------------------------------------------------
 
 /// Unix seconds for `date` at `hh:00` UTC.
@@ -875,17 +1201,109 @@ async fn auto_prices_are_off_by_default() {
     assert_eq!(body["auto"]["lastOutcome"], Value::Null);
 }
 
-/// No file holds a price yet: the updater never chooses one (or creates
-/// `prices.journal`) on the user's behalf.
+/// No file holds a price yet: the updater never chooses one (or creates the
+/// `prices/` layout) on the user's behalf.
 #[tokio::test]
 async fn an_auto_run_never_creates_a_prices_file() {
     let tree = Tree::with_files(JOURNAL, &[("ledgeline.toml", AUTO_ON)], auto_feed());
     tree.state.run_auto_prices_once(friday_evening()).await;
     assert_eq!(tree.requests(), 0);
+    assert!(!tree.path("prices").exists());
     assert!(!tree.path("prices.journal").exists());
     assert_eq!(tree.read("main.journal"), JOURNAL);
     let (_, body) = get(&tree, "/api/prices/status").await;
     assert_eq!(body["auto"]["lastOutcome"], json!("no-prices-file"));
+}
+
+/// Inside a `prices/` layout the user already includes, a newly bought
+/// symbol gets its own file from the updater too — and the main journal,
+/// which already reads it, is left alone.
+#[tokio::test]
+async fn an_auto_run_gives_a_newly_held_symbol_its_own_file_in_an_included_prices_directory() {
+    let main = "\
+include prices/*.prices
+
+2026-09-01 buy apple
+    assets:broker    10 AAPL @ $200.00
+    assets:cash
+
+2026-11-10 buy microsoft
+    assets:broker    2 MSFT @ $400.00
+    assets:cash
+";
+    let aapl = "P 2026-10-30 AAPL $250.00\nP 2026-11-06 AAPL $256.00\nP 2026-11-13 AAPL $261.00\n";
+    let tree = Tree::with_files(
+        main,
+        &[("prices/AAPL.prices", aapl), ("ledgeline.toml", AUTO_ON)],
+        FakeFeed::with_history([(
+            "MSFT",
+            FakeHistory::Closes(vec![
+                ("2026-10-30", dec(40000, 2)),
+                ("2026-11-06", dec(40500, 2)),
+                ("2026-11-13", dec(41000, 2)),
+            ]),
+        )]),
+    );
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert_eq!(tree.requests(), 1, "AAPL already has everything");
+    let written = tree.read("prices/MSFT.prices");
+    assert!(
+        written.starts_with("; Market prices for MSFT,"),
+        "{written}"
+    );
+    assert!(
+        written.ends_with(
+            "\nP 2026-10-30 MSFT $400.00\nP 2026-11-06 MSFT $405.00\nP 2026-11-13 MSFT $410.00\n"
+        ),
+        "{written}"
+    );
+    assert_eq!(tree.read("prices/AAPL.prices"), aapl);
+    assert_eq!(tree.read("main.journal"), main);
+    let (_, body) = get(&tree, "/api/prices/status").await;
+    assert_eq!(body["auto"]["lastOutcome"], json!("updated"));
+}
+
+/// A position sold since still gets the backfill week it was held in, in the
+/// file its own prices are in — not the file holding the most prices.
+#[tokio::test]
+async fn an_auto_run_backfills_a_sold_position_into_its_own_file() {
+    let main = "\
+include prices.journal
+include old.journal
+
+2026-09-01 buy
+    assets:broker    10 AAPL @ $200.00
+    assets:broker    5 VTI @ $300.00
+    assets:cash
+
+2026-11-04 sell apple
+    assets:broker    -10 AAPL @ $255.00
+    assets:cash
+";
+    let prices = "P 2026-10-30 VTI $305.00\nP 2026-11-06 VTI $310.00\nP 2026-11-13 VTI $315.00\n";
+    let old = "P 2026-10-30 AAPL $250.00\n";
+    let tree = Tree::with_files(
+        main,
+        &[
+            ("prices.journal", prices),
+            ("old.journal", old),
+            ("ledgeline.toml", AUTO_ON),
+        ],
+        FakeFeed::with_history([(
+            "AAPL",
+            FakeHistory::Closes(vec![
+                ("2026-11-05", dec(25500, 2)),
+                ("2026-11-06", dec(25600, 2)),
+            ]),
+        )]),
+    );
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert_eq!(tree.requests(), 1, "VTI is covered");
+    assert_eq!(
+        tree.read("old.journal"),
+        format!("{old}P 2026-11-06 AAPL $256.00\n")
+    );
+    assert_eq!(tree.read("prices.journal"), prices);
 }
 
 /// A rate limit stops the run and backs off for an hour: the next tick
@@ -914,7 +1332,7 @@ async fn a_rate_limit_backs_auto_runs_off() {
 }
 
 // ---------------------------------------------------------------------------
-// Crypto (plan 48 WP1): ticker resolution and the collision guard
+// Crypto: ticker resolution and the collision guard
 // ---------------------------------------------------------------------------
 
 /// A bitcoin position, tagged or not, in a ledger whose base is `base`.
@@ -935,7 +1353,7 @@ fn coin_journal(commodity: &str, base: &str) -> String {
 #[tokio::test]
 async fn a_coin_tagged_commodity_is_fetched_as_its_dollar_pair() {
     let tree =
-        Tree::with(
+        Tree::with_prices_journal(
             &coin_journal("commodity 1.00000000 BTC  ; type: crypto", "$"),
             FakeFeed::new([("BTC-USD", FakeQuote::Price("2026-11-26", dec(6_165_601, 2)))])
                 .instrument("BTC-USD", "CRYPTOCURRENCY", "Bitcoin USD"),
@@ -945,7 +1363,6 @@ async fn a_coin_tagged_commodity_is_fetched_as_its_dollar_pair() {
         status["symbols"],
         json!([{"symbol": "BTC", "yahooTicker": "BTC-USD"}])
     );
-    post_json(&tree, "/api/prices/file", json!({})).await;
     let (code, body) = post_json(
         &tree,
         "/api/prices/update",
@@ -986,7 +1403,7 @@ async fn a_euro_ledger_asks_for_the_euro_pair() {
 /// was priced and how to say "the coin".
 #[tokio::test]
 async fn an_untagged_coin_symbol_priced_as_an_etf_is_written_and_warned() {
-    let tree = Tree::with(
+    let tree = Tree::with_prices_journal(
         &coin_journal("commodity 1.00000000 BTC", "$"),
         FakeFeed::new([("BTC", FakeQuote::Price("2026-11-26", dec(2659, 2)))]).instrument(
             "BTC",
@@ -994,7 +1411,6 @@ async fn an_untagged_coin_symbol_priced_as_an_etf_is_written_and_warned() {
             "Grayscale Bitcoin Mini Trust ETF",
         ),
     );
-    post_json(&tree, "/api/prices/file", json!({})).await;
     let (code, body) = post_json(
         &tree,
         "/api/prices/update",
@@ -1038,7 +1454,7 @@ async fn an_untagged_coin_symbol_priced_as_an_etf_is_written_and_warned() {
 /// nothing is written, and the result says why.
 #[tokio::test]
 async fn a_coin_tagged_commodity_answered_by_an_etf_is_refused() {
-    let tree = Tree::with(
+    let tree = Tree::with_prices_journal(
         &coin_journal("commodity 1.00000000 BTC  ; type: crypto, yahoo: BTC", "$"),
         FakeFeed::new([("BTC", FakeQuote::Price("2026-11-26", dec(2659, 2)))]).instrument(
             "BTC",
@@ -1046,7 +1462,6 @@ async fn a_coin_tagged_commodity_answered_by_an_etf_is_refused() {
             "Grayscale Bitcoin Mini Trust ETF",
         ),
     );
-    post_json(&tree, "/api/prices/file", json!({})).await;
     let before = tree.read("prices.journal");
     let (code, body) = post_json(
         &tree,
@@ -1100,7 +1515,7 @@ include prices.journal
     );
 }
 
-/// Plan 48 WP2: a stablecoin's price keeps its significant digits instead of
+/// A stablecoin's price keeps its significant digits instead of
 /// being rounded to the dollar's two decimals (`$1.00`).
 #[tokio::test]
 async fn a_stablecoins_price_keeps_its_significant_digits() {
@@ -1111,14 +1526,13 @@ commodity 1.00 USDT  ; type: crypto
     assets:crypto    100.00 USDT @ $1.00
     assets:cash
 ";
-    let tree = Tree::with(
+    let tree = Tree::with_prices_journal(
         journal,
         FakeFeed::new([(
             "USDT-USD",
             FakeQuote::Price("2026-11-26", dec(9_987_400_162_086_487, 16)),
         )]),
     );
-    post_json(&tree, "/api/prices/file", json!({})).await;
     let (code, body) = post_json(
         &tree,
         "/api/prices/update",
@@ -1133,7 +1547,7 @@ commodity 1.00 USDT  ; type: crypto
     );
 }
 
-/// Plan 48 WP3: on a Sunday a coin gets Saturday's close while a stock in
+/// On a Sunday a coin gets Saturday's close while a stock in
 /// the same run still targets Friday's, which it already has.
 #[tokio::test]
 async fn an_auto_run_on_a_sunday_records_a_coins_saturday_close() {
@@ -1196,14 +1610,13 @@ async fn a_symbol_with_digits_is_written_quoted() {
     assets:crypto    25000000 "PEPE24478" @ $0.000004
     assets:cash      $-100.00
 "#;
-    let tree = Tree::with(
+    let tree = Tree::with_prices_journal(
         journal,
         FakeFeed::new([(
             "PEPE24478-USD",
             FakeQuote::Price("2026-11-26", dec(3_590_000_005_715_410, 21)),
         )]),
     );
-    post_json(&tree, "/api/prices/file", json!({})).await;
     let (code, body) = post_json(
         &tree,
         "/api/prices/update",

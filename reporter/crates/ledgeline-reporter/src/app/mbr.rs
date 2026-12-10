@@ -1,5 +1,5 @@
 //! MBR's router at the server's root, behind a gate, with the report-page
-//! CSP (plan 57 §4.2, spike S2).
+//! CSP.
 //!
 //! **The gate** is the invoicer's: a page is served to a request carrying
 //! the bearer token or the session cookie the SPA gets from `POST
@@ -10,8 +10,8 @@
 //! sets the cookie and redirects to its page.
 //!
 //! **The CSP.** Report pages run scripts: MBR's components and Reporter's
-//! widget. A per-note page template could load the repository's own `.js`
-//! (S2), so scripts are limited to two path prefixes on this origin,
+//! widget. A per-note page template could load the repository's own `.js`,
+//! so scripts are limited to two path prefixes on this origin,
 //! `/.mbr/` and `/.ledgeline-reporter/`, never inline, never a handler
 //! attribute ([`page_csp`]). The origin is the one the request came to
 //! (its `Host`, which the shell's Host guard has already checked), plus any

@@ -1,4 +1,4 @@
-//! Talking to a bank feed (plan 43 §3.1, contract WP-S "HTTP" and "Claim").
+//! Talking to a bank feed.
 //!
 //! [`FeedProvider`] is the seam: the engine asks it to claim a setup token
 //! and to fetch `/accounts`, and never sees HTTP. [`SimpleFinClient`] is the
@@ -140,7 +140,7 @@ pub trait FeedProvider: Send + Sync {
 
     /// The symbol of a SimpleFIN custom currency (points, miles) described
     /// at `url`, or `None` when there isn't a usable one. Only ever asked of
-    /// a URL on the connection's own host (plan 43 §7); the default answers
+    /// a URL on the connection's own host; the default answers
     /// `None`, which the caller turns into the commodity `?` and a warning.
     ///
     /// # Errors

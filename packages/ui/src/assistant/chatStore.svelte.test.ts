@@ -1,4 +1,4 @@
-// The conversation store (plan 49) over a scripted API: sessions open lazily,
+// The conversation store over a scripted API: sessions open lazily,
 // a gone or stale session restarts transparently with a notice, polling runs
 // only while someone is watching, and errors land in the transcript.
 

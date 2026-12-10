@@ -1,13 +1,13 @@
-//! The opt-in update check (plan 53), bound to Ledgeline's state: the
+//! The opt-in update check, bound to Ledgeline's state: the
 //! shell's [`UpdateChecker`] held in [`AppState`], the preferences read per
 //! call, and three routes.
 //!
 //! - `GET /api/app` — `{version, updateCheck: "available" | "unavailable"}`,
-//!   the SPA's capability (U6).
+//!   the SPA's capability.
 //! - `GET /api/update` — the last check's status; never touches the network.
 //! - `POST /api/update/check` `{"manual": bool}` — run one check now. `409`
 //!   unless the install checks at all and `checkForUpdates` is `on` or the
-//!   user asked (`manual`, Settings › Check now, U2).
+//!   user asked (`manual`, Settings › Check now).
 //!
 //! The startup check ([`run_update_check`]) is spawned by the desktop app and
 //! `--server`, never on iOS, and does nothing unless the pref is `on`.
@@ -87,7 +87,7 @@ pub(crate) async fn check(
     Ok(no_store_json(status))
 }
 
-/// The startup check (U7): one request if the pref is `on`, else nothing.
+/// The startup check: one request if the pref is `on`, else nothing.
 /// A failure is only logged; the SPA reads the outcome from `GET /api/update`.
 pub async fn run_update_check(state: AppState) {
     let Ok(prefs) = prefs(&state).await else {

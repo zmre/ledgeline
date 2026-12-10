@@ -14,7 +14,7 @@
 //!   `Path=/`, and named after the port, since a cookie is shared by every
 //!   port on a host.
 //!
-//! **The PDF export's webview** (PLAN 3c) can carry neither: it is a fresh
+//! **The PDF export's webview** can carry neither: it is a fresh
 //! hidden view loading one URL. It loads a one-time **export link**
 //! (`/.ledgeline-invoicer/export/<ticket>`), minted by the token-gated PDF
 //! route for one page: redeemed once, within [`TICKET_TTL`], it sets the

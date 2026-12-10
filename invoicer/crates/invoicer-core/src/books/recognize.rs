@@ -1,4 +1,4 @@
-//! **Recognize** (ARCHITECTURE §4.1): post plan 45's due recognition
+//! **Recognize** (ARCHITECTURE §4.1): post Ledgeline's due accrual recognition
 //! entries through a date, never after today — the same
 //! [`Loaded::post_due`](ledgeline_core::accrual::ops::Loaded::post_due)
 //! Ledgeline's **Post through ‹date›** calls, so both apps post the same

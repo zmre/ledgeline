@@ -1,4 +1,4 @@
-// The invoice editor's state (invoicer PLAN 4a): the form being edited, the
+// The invoice editor's state: the form being edited, the
 // revision it was read at, the server's amounts for it, saving, and what to do
 // when the file changes on disk meanwhile. The page draws it; the tests drive
 // it with a mocked server.

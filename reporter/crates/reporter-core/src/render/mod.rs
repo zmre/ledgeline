@@ -1,4 +1,4 @@
-//! The block renderer (plan 57 §4.2, Q4): a [`DataTable`] and a display
+//! The block renderer: a [`DataTable`] and a display
 //! block's options → SVG (or HTML for tables), the same in the app, the CLI,
 //! snapshots, PDF and, later, iOS. Pure Rust: no fonts, no files, no clock.
 //!
@@ -16,7 +16,7 @@
 //!   role="img" tabindex="-1" aria-label=…>` with `data-series`, `data-x`
 //!   (an ISO date or a column label), `data-value` (exact, plain decimal)
 //!   and `data-label` (formatted). The app's widget adds hover and arrow-key
-//!   focus over them (§7.1 "In a chart"); each holds a transparent `.hit`
+//!   focus over them; each holds a transparent `.hit`
 //!   area bigger than the mark.
 //! - A `<style>` of only the colour classes used (see [`theme`]); no
 //!   `url()`, no script, no external reference, no event attribute.
@@ -116,7 +116,7 @@ pub struct RenderContext {
     pub today: Option<String>,
     /// Account tags (`better:`, `target:`).
     pub hints: Vec<AccountHint>,
-    /// Template blocks' sources by `file=` as written (plan 57 §11): the
+    /// Template blocks' sources by `file=` as written: the
     /// text, or why it couldn't be read. The caller reads them (through
     /// [`crate::ReportRoot::template_source`]); rendering reads no file. A
     /// `Template` display whose file is missing here shows its table with a
@@ -298,7 +298,7 @@ pub fn render_block(body: &BlockBody, table: &DataTable, ctx: &RenderContext) ->
     }
 }
 
-/// The table `body`'s first `Table group=` display groups (plan 57 §2), for
+/// The table `body`'s first `Table group=` display groups, for
 /// a snapshot's markdown to show what the display shows; `None` when no
 /// table display groups, or the table can't be grouped (the display warns).
 #[must_use]

@@ -89,7 +89,7 @@ describe("COMPONENT HoldingsTable", () => {
 
     it("shows each row's realized gain and the engine's realized total, closed positions included", () => {
         // The total ($80) is more than the rows' $50: $30 came from a position
-        // sold out over the period, which has no row (basis parity, plan 55).
+        // sold out over the period, which has no row (basis parity).
         render(HoldingsTable, {
             holdings: [{...AAPL, realised: dec(5000, 2)}, GLD],
             totals: {...TOTALS, realised: dec(8000, 2)},
@@ -131,7 +131,7 @@ describe("COMPONENT HoldingsTable", () => {
         expect(screen.getByTestId("holdings-table").querySelectorAll("[aria-sort]")).toHaveLength(1);
     });
 
-    describe("click-to-filter (plan 47 D7)", () => {
+    describe("click-to-filter", () => {
         const mountSelectable = (selected: ReadonlySet<string> = new Set()) => {
             const onSelect = vi.fn();
             render(HoldingsTable, {holdings: [AAPL, GLD], totals: TOTALS, format, selected, onSelect});

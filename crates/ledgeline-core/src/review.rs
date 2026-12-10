@@ -1,4 +1,4 @@
-//! The transaction-review model (plan 32, Phase 1): which transactions have
+//! The transaction-review model: which transactions have
 //! been reviewed, which are still uncategorised, which look alike, and what
 //! category the journal's own history suggests for one.
 //!
@@ -9,18 +9,18 @@
 //!
 //! # The vocabulary
 //!
-//! - **Review state** ([`ReviewState`], D1) lives in ONE tag on the
+//! - **Review state** ([`ReviewState`]) lives in ONE tag on the
 //!   transaction header — `reviewed:YYYY-MM-DD`, `reviewed:ignore`, or any
 //!   other value. A `reviewed:` on a posting comment is ignored, so `hledger
 //!   reg tag:reviewed` and `not:tag:reviewed` mean exactly what the UI means.
-//! - **Unknown** ([`is_unknown`], D3) is the Problems drawer's
+//! - **Unknown** ([`is_unknown`]) is the Problems drawer's
 //!   `uncategorized` rule ([`crate::view::checks`]) over every posting of a
-//!   real transaction, the ones an `=` rule generated included (amendment
-//!   A): an auto rule that books to `expenses:unknown` has produced an
+//!   real transaction, the ones an `=` rule generated included:
+//!   an auto rule that books to `expenses:unknown` has produced an
 //!   uncategorised posting like any other, and the drawer counts it too.
 //!   Forecast transactions (`~` rules, [`is_generated`]) are never unknown,
 //!   here or in the drawer.
-//! - **Similar** ([`similarity_key`], D10) is exact equality of a normalised
+//! - **Similar** ([`similarity_key`]) is exact equality of a normalised
 //!   payee, never fuzzy matching — a bulk edit is not the place for false
 //!   positives, and an exact key can be indexed.
 //!
@@ -49,33 +49,33 @@ use std::path::Path;
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
-/// The tag that records a transaction's review (D1).
+/// The tag that records a transaction's review.
 pub const REVIEWED_TAG: &str = "reviewed";
 
 /// The [`REVIEWED_TAG`] value meaning "never ask about this one".
 pub const IGNORE_VALUE: &str = "ignore";
 
 /// The tag a rename from the review overlay records the ORIGINAL similarity
-/// key in (D13a, Q12), so the rename can be suggested for the next
+/// key in, so the rename can be suggested for the next
 /// transaction with that key once the raw text is gone.
 pub const PAYEE_KEY_TAG: &str = "payee-key";
 
-/// The most candidates [`ReviewIndex::similar`] returns (D11).
+/// The most candidates [`ReviewIndex::similar`] returns.
 pub const SIMILAR_CAP: usize = 500;
 
 /// A confidence of 100%, in basis points.
 pub const CERTAIN: u32 = 10_000;
 
-/// The confidence a suggestion needs to be the one-keystroke chip (D13a:
-/// 50%). Anything weaker is offered as an alternative only.
+/// The confidence a suggestion needs to be the one-keystroke chip
+/// (50%). Anything weaker is offered as an alternative only.
 pub const STRONG: u32 = 5_000;
 
 /// How many suggestions [`ReviewIndex::suggest`] returns: the chip and up to
-/// two runners-up (D13).
+/// two runners-up.
 pub const MAX_SUGGESTIONS: usize = 3;
 
-/// The fewest leading key tokens a payee-prefix precedent may share (D13a
-/// source 3): one shared word (`sq`, `amazon`) says nothing about a merchant.
+/// The fewest leading key tokens a payee-prefix precedent may share
+/// (source 3): one shared word (`sq`, `amazon`) says nothing about a merchant.
 const MIN_PREFIX_TOKENS: usize = 2;
 
 /// A payee-prefix precedent's confidence is its share, scaled by how much of
@@ -83,20 +83,20 @@ const MIN_PREFIX_TOKENS: usize = 2;
 /// than the whole key, however unanimous its history.
 const PREFIX_DISCOUNT_PCT: u64 = 80;
 
-/// The confidence of a recurring-charge match (D13a source 4): the same
+/// The confidence of a recurring-charge match (source 4): the same
 /// funding account, amount and billing day as a known subscription is strong
 /// evidence, shared out when several subscriptions fit.
 const RECURRING_CONFIDENCE: u32 = 6_000;
 
 /// How far a charge's amount may differ from a subscription's typical amount,
-/// in percent of the typical amount, and still be that subscription (D13a: 1%).
+/// in percent of the typical amount, and still be that subscription (1%).
 const RECURRING_AMOUNT_TOLERANCE_PCT: i128 = 1;
 
 /// How far a charge's day of month may be from a subscription's last billing
 /// day — the subscription detector's own default tolerance.
 const RECURRING_DAY_TOLERANCE: i64 = 4;
 
-/// The confidence of a rule-file precedent (D13a source 2): a rule the user
+/// The confidence of a rule-file precedent (source 2): a rule the user
 /// wrote names this description, which is strong evidence — but it did NOT
 /// fire on this row (or the row would not need a suggestion), so it stays
 /// below certain. Shared out when several rules' accounts match.
@@ -107,7 +107,7 @@ const RULE_FILE_CONFIDENCE: u32 = 7_000;
 /// costing more than a review card is worth.
 const MAX_MATCHER_REGEX_BYTES: usize = 1 << 20;
 
-/// A transaction's review state, read from its HEADER tags only (D1).
+/// A transaction's review state, read from its HEADER tags only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewState {
     /// No `reviewed` tag at all.
@@ -146,7 +146,7 @@ impl ReviewState {
     }
 
     /// Whether a human said yes to it: reviewed, but not merely ignored. A
-    /// reviewed transaction's category weighs double as precedent (D13a).
+    /// reviewed transaction's category weighs double as precedent.
     #[must_use]
     pub fn is_reviewed(&self) -> bool {
         matches!(self, Self::Reviewed(_) | Self::ReviewedOther(_))
@@ -173,7 +173,7 @@ fn written(txn: &Transaction) -> impl Iterator<Item = &Posting> {
         .filter(|posting| posting.generated.is_none())
 }
 
-/// Whether `txn` is **unknown** (D3): any posting — a generated one included
+/// Whether `txn` is **unknown**: any posting — a generated one included
 /// — to an account the Problems drawer flags as uncategorized, on a real
 /// transaction. A forecast transaction is never unknown.
 #[must_use]
@@ -185,7 +185,7 @@ pub fn is_unknown(txn: &Transaction, classes: &Classes) -> bool {
             .any(|posting| is_uncategorized(&posting.account.0, classes))
 }
 
-/// The normalised payee two transactions must share to be "similar" (D10), or
+/// The normalised payee two transactions must share to be "similar", or
 /// `None` when nothing is left of it.
 ///
 /// 1. The payee part (before `|`, as the subscription detector splits it).
@@ -215,7 +215,7 @@ pub fn similarity_key(description: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
-/// Which review queue (D4).
+/// Which review queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueKind {
     /// Every unknown transaction in the window except `reviewed:ignore`.
@@ -243,7 +243,7 @@ pub struct QueueOpts<'a> {
 }
 
 impl<'a> QueueOpts<'a> {
-    /// The D4 defaults for `kind` as of `today`: a 365-day window, 50 Recents,
+    /// The defaults for `kind` as of `today`: a 365-day window, 50 Recents,
     /// Unknowns paged at 100.
     #[must_use]
     pub fn new(kind: QueueKind, today: &'a str) -> Self {
@@ -273,7 +273,7 @@ pub struct QueueResult {
     pub not_editable: usize,
 }
 
-/// The most common category among transactions sharing a key (D11).
+/// The most common category among transactions sharing a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Precedent {
     /// The counter-account.
@@ -297,7 +297,7 @@ pub struct Similar {
     pub precedent: Option<Precedent>,
 }
 
-/// Where a [`Suggestion`] came from (D13a), best first.
+/// Where a [`Suggestion`] came from, best first (sources 1 to 4, in order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SuggestionSource {
     /// The most common counter-account among categorised transactions with
@@ -330,15 +330,15 @@ pub struct Suggestion {
     pub confidence: u32,
     /// How many transactions back it up.
     pub count: usize,
-    /// What the recurring charge behind it (D13a source 4) is usually paid
-    /// with, for a transaction that does not exist yet (D36: "Netflix ·
+    /// What the recurring charge behind it (source 4) is usually paid
+    /// with, for a transaction that does not exist yet ("Netflix ·
     /// $15.49 from Visa"). Only [`ReviewIndex::suggest_for_description`]
     /// fills it in; an existing transaction already has its amount and its
     /// funding account.
     pub recurring: Option<RecurringFill>,
 }
 
-/// A recurring charge's usual amount and funding account (D36): what an add
+/// A recurring charge's usual amount and funding account: what an add
 /// form fills in when the description matches one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecurringFill {
@@ -352,7 +352,7 @@ pub struct RecurringFill {
 }
 
 impl Suggestion {
-    /// Whether it is strong enough for the one-keystroke chip (D13a).
+    /// Whether it is strong enough for the one-keystroke chip.
     #[must_use]
     pub fn is_strong(&self) -> bool {
         self.confidence >= STRONG
@@ -374,7 +374,7 @@ pub fn top_chip(suggestions: &[Suggestion]) -> Option<&Suggestion> {
         .filter(|suggestion| suggestion.is_strong())
 }
 
-/// The per-snapshot review index (D14): every transaction's review state,
+/// The per-snapshot review index: every transaction's review state,
 /// whether it is unknown and editable, and the similarity-key buckets.
 ///
 /// Built once per journal generation; the queries take the same journal back
@@ -468,13 +468,13 @@ impl ReviewIndex {
         self.state.get(position)
     }
 
-    /// Whether the transaction at `position` is unknown (D3).
+    /// Whether the transaction at `position` is unknown.
     #[must_use]
     pub fn unknown_at(&self, position: usize) -> bool {
         self.unknown.get(position).copied().unwrap_or(false)
     }
 
-    /// One page of a review queue (D4), newest first (date, then file order,
+    /// One page of a review queue, newest first (date, then file order,
     /// both descending — the journal's own display order).
     ///
     /// Both queues share one window: dated from `today − max_days` (inclusive)
@@ -500,7 +500,7 @@ impl ReviewIndex {
                 continue;
             };
             // Posted recognition entries are Ledgeline's own bookkeeping, never
-            // reviewed (plan 45 Q6).
+            // reviewed.
             let wanted = real
                 && !crate::accrual::is_recognition_entry(txn)
                 && match opts.kind {
@@ -529,7 +529,7 @@ impl ReviewIndex {
         }
     }
 
-    /// The transactions similar to `index` (D11): its key is computed from its
+    /// The transactions similar to `index`: its key is computed from its
     /// CURRENT description, which is the pre-edit one while the card is open.
     #[must_use]
     pub fn similar(&self, journal: &Journal, classes: &Classes, index: Tindex) -> Similar {
@@ -543,7 +543,7 @@ impl ReviewIndex {
     }
 
     /// The journal transactions similar to a description that is NOT in the
-    /// journal — a staged import's (plan 32 D24, "already in the journal") —
+    /// journal — a staged import's ("already in the journal") —
     /// by its similarity `key`: the same candidates and precedent
     /// [`similar`](Self::similar) gives a journal transaction with that key.
     #[must_use]
@@ -592,7 +592,7 @@ impl ReviewIndex {
         }
     }
 
-    /// Suggested categories for `index` (D13a), best first, at most
+    /// Suggested categories for `index`, best first, at most
     /// [`MAX_SUGGESTIONS`]. Use [`top_chip`] for the one-keystroke chip.
     ///
     /// Ranked by confidence, then by source (best first), then by name, with
@@ -612,9 +612,9 @@ impl ReviewIndex {
         )
     }
 
-    /// Suggested categories for a STAGED transaction (plan 32 Phase 4): one an
+    /// Suggested categories for a STAGED transaction: one an
     /// import is about to write, so it is in no journal. The journal's own
-    /// precedent (sources 1, 3 and 4 of D13a) plus `rule_file` — source 2,
+    /// precedent (sources 1, 3 and 4) plus `rule_file` — source 2,
     /// [`rule_file_suggestions`] for the import's rules file — ranked together
     /// exactly as [`suggest`](Self::suggest) ranks its own.
     #[must_use]
@@ -629,9 +629,9 @@ impl ReviewIndex {
     }
 
     /// Suggested categories for a transaction that does not exist yet, from
-    /// its description alone (D36: the add form's "payee picked → category").
+    /// its description alone (the add form's "payee picked → category").
     ///
-    /// Sources 1 and 3 of D13a work as for [`suggest`](Self::suggest), with
+    /// Sources 1 and 3 work as for [`suggest`](Self::suggest), with
     /// nothing excluded. Source 4 cannot match by amount and billing day
     /// before there is an amount or a day, so it matches the recurring
     /// charges whose payee has this description's similarity key, at the same
@@ -674,7 +674,7 @@ impl ReviewIndex {
         rank(found)
     }
 
-    /// D13a sources 1 and 3 for `key`: the exact key's categorised precedent,
+    /// Sources 1 and 3 for `key`: the exact key's categorised precedent,
     /// or — only when that is silent — the longest shared payee prefix's.
     /// `exclude` is the transaction being reviewed, which is no precedent for
     /// itself.
@@ -800,7 +800,7 @@ impl ReviewIndex {
         tally
     }
 
-    /// D13a source 3: the longest leading run of at least
+    /// Source 3: the longest leading run of at least
     /// [`MIN_PREFIX_TOKENS`] tokens `key` shares with OTHER keys that have
     /// categorised history, with how many tokens it is and that history's
     /// tally.
@@ -840,7 +840,7 @@ impl ReviewIndex {
         })
     }
 
-    /// D13a source 4: the categories of the recurring charges `txn` looks
+    /// Source 4: the categories of the recurring charges `txn` looks
     /// like — the same funding account, its amount within
     /// [`RECURRING_AMOUNT_TOLERANCE_PCT`] of theirs, billed within
     /// [`RECURRING_DAY_TOLERANCE`] days of the same day of month.
@@ -872,7 +872,7 @@ impl ReviewIndex {
         recurring_suggestions(&matches, classes, |_| None)
     }
 
-    /// D36's source 4 for a description: the recurring charges whose payee
+    /// Source 4 for a description: the recurring charges whose payee
     /// keys to `key`, each with the fill an add form takes from it.
     fn recurring_by_key(&self, journal: &Journal, classes: &Classes, key: &str) -> Vec<Suggestion> {
         let matches: Vec<&Subscription> = self
@@ -1115,7 +1115,7 @@ impl<'j> Tally<'j> {
     }
 }
 
-/// D13a source 2: the accounts the `if` blocks of an import's rules file
+/// Source 2: the accounts the `if` blocks of an import's rules file
 /// assign to a description like `description` — "a rule another file
 /// triggers but this one doesn't", or one whose other conditions failed on
 /// this row.
@@ -1256,7 +1256,7 @@ fn rank(found: Vec<Suggestion>) -> Vec<Suggestion> {
 }
 
 // ---------------------------------------------------------------------------
-// Autocomplete vocabularies (D15)
+// Autocomplete vocabularies
 // ---------------------------------------------------------------------------
 
 /// The most values [`tag_uses`] lists per tag name: a completion list, not a

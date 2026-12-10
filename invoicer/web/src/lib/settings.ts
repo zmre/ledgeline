@@ -1,4 +1,4 @@
-// The Settings page's wire (settings plan §5): `GET /api/settings`,
+// The Settings page's wire: `GET /api/settings`,
 // `POST /api/settings/check` and `PUT /api/settings`. The Rust side is
 // `crates/ledgeline-invoicer/src/app/settings_wire.rs`; its golden is
 // `crates/ledgeline-invoicer/tests/snapshots/settings-wire.json` (one of each
@@ -24,7 +24,7 @@
 // | 409    | `unusable`    | symlink, over 64 KiB, not TOML, or invalid | `problems` if invalid  |
 // | 409    | `confirm`     | an effect not in `confirmed`               | `effects: Effect[]`    |
 // | 422    | `invalid`     | problems with the values                   | `problems`             |
-// | 422    | `refused`     | D5: deposits wait for their final invoice  | `refused: Refusal`     |
+// | 422    | `refused`     | deposits wait for their final invoice      | `refused: Refusal`     |
 //
 // Every other route answers `409` with `problem: string` too while the books
 // couldn't open (a problem in this file, say); `GET /api/settings` still
@@ -138,7 +138,7 @@ export interface WaitingDeposit {
     bookedTo: string[];
 }
 
-/** A change refused whatever is confirmed (D5). */
+/** A change refused whatever is confirmed. */
 export interface Refusal {
     key: SettingKey;
     message: string;

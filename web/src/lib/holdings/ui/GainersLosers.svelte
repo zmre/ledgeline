@@ -1,13 +1,13 @@
-<!-- Top gainers / losers (WP-10): two compact lists (≤5 each) of symbol,
+<!-- Top gainers / losers: two compact lists (≤5 each) of symbol,
      gain %, gain $ — green/red per sign. Each symbol carries a daisyUI
      tooltip with the holding's full name; the focusable button makes it
      reachable by tap/keyboard on mobile (same pattern as CommentIndicator),
      and tooltip-right keeps it from clipping at the viewport's left edge.
      Each list holds only holdings with that gain sign, so an empty list is
      hidden individually; the whole component is hidden when fewer than two
-     holdings are priced (a single-entry "top 5" is noise, per plans/10).
+     holdings are priced (a single-entry "top 5" is noise).
 
-     A symbol is a filter (plan 47 D7): clicking it charts only that holding
+     A symbol is a filter: clicking it charts only that holding
      (again: every holding), and the ones in the filter are highlighted. The
      full name is still its tooltip. -->
 <script lang="ts">

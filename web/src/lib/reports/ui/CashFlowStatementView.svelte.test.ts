@@ -1,4 +1,4 @@
-// The statement of cash flows, mounted over a literal statement (plans/27):
+// The statement of cash flows, mounted over a literal statement:
 // the section layout, the columns, folding, the cash detail kept open, and the
 // warning that only appears when a posting date splits a transaction.
 

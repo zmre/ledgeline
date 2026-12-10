@@ -94,7 +94,7 @@ fn ssv_takes_its_delimiter_from_the_extension() {
 #[test]
 fn a_csv_that_is_really_semicolons_is_sniffed_as_semicolons() {
     // The same bytes, offered under the extension that declares nothing. This is
-    // the European export the plan says `csv-nose` gets wrong: a preamble-free
+    // the European export `csv-nose` gets wrong: a preamble-free
     // file whose amounts contain the competing delimiter.
     let bytes = import_fixture("delimited/semicolon.ssv");
     let table = delimited::parse(&bytes, SourceFormat::Csv).expect("should convert");

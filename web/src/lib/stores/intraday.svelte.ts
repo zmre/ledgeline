@@ -1,4 +1,4 @@
-// Intraday quotes, from the page's side (plan 47 D10/D11).
+// Intraday quotes, from the page's side.
 //
 // The engine holds one delayed quote per symbol in memory and fetches them only
 // on `POST /api/prices/intraday`; a `live=1` read then values today's point with
@@ -14,7 +14,7 @@
 // asks again, and without this the page and the engine would play catch.
 //
 // Failures are silent by design: a missing quote means the saved prices stand,
-// which is what the page showed before it asked. An engine from before plan 47
+// which is what the page showed before it asked. An older engine
 // (no such route) is remembered for the session and never asked again.
 
 /* eslint-disable svelte/prefer-svelte-reactivity -- `lastAsked` and
@@ -28,7 +28,7 @@ export const MIN_INTERVAL_MS = 5 * 60_000;
 
 /** Server → when it was last asked (ms). */
 const lastAsked = new Map<string, number>();
-/** Servers that have no intraday route (an engine from before plan 47). */
+/** Servers that have no intraday route (an older engine). */
 const unsupported = new Set<string>();
 let inFlight: Promise<boolean> | null = null;
 let rateLimited = $state(false);

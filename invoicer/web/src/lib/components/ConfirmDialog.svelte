@@ -37,7 +37,7 @@
         testid?: string;
     } = $props();
 
-    // While open, the page beneath has no keys (PLAN 5k, Y8).
+    // While open, the page beneath has no keys.
     modalKeys("confirm-dialog");
 
     const uid = $props.id();

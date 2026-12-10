@@ -1,5 +1,5 @@
-// Wire → domain decoders for reviewing an import before it is written (plan 32
-// Phase 4): the staged transactions and raw records a dry run carries, the
+// Wire → domain decoders for reviewing an import before it is written:
+// the staged transactions and raw records a dry run carries, the
 // QuickBooks preview's staged transactions, and the rule builder's live check.
 // The engine side is `crates/ledgeline-server/src/import_api.rs` and
 // `qb_journal_api.rs`.
@@ -94,7 +94,7 @@ export function decodeRulePreview(raw: unknown): ImportRulePreview {
 }
 
 /**
- * `POST /api/review/rule-preview` (D27): the import preview's numbers over the
+ * `POST /api/review/rule-preview`: the import preview's numbers over the
  * rules file's newest statement (`basis: "csv"`, with its file name), or the
  * journal fallback's count (`basis: "journal"`), or hledger's refusal.
  * `noCsvMatch` is derived: a CSV-basis check whose pattern met no row.

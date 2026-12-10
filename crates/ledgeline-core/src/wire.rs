@@ -66,10 +66,10 @@ pub struct WirePosting {
     ptags: Vec<(String, String)>,
     ptransaction_: String,
     /// hledger 1.52's name for the posting type; kept for the 1.52-shaped
-    /// wire (plan 55 D6).
+    /// wire.
     ptype: &'static str,
     /// hledger 2's name for the same field (`RealPosting` for a regular
-    /// posting), served alongside `ptype` (plan 55 D6).
+    /// posting), served alongside `ptype`.
     preal: &'static str,
 }
 
@@ -255,7 +255,7 @@ fn posting_to_wire(
         // hledger's own JSON leaves this null for a balancer-inferred amount
         // too (checked against `hledger print -O json`, 1.52), so the
         // hledger-shaped wire does as well. Elision reaches the SPA on the
-        // native row instead (`view::rows`, `Posting::elided`, plan 32 D35).
+        // native row instead (`view::rows`, `Posting::elided`).
         poriginal: None,
         pstatus: status_str(posting.status),
         ptags: posting_tags_with(
@@ -598,8 +598,8 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// the holdings engine.
 ///
 /// `/api/diagnostics` follows these with the five local check rules
-/// (`crate::view::checks`). The SPA no longer allow-lists rule ids (plan 26
-/// B4): the engine is the only producer of every rule.
+/// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
+/// the engine is the only producer of every rule.
 pub const DIAGNOSTIC_RULES: [&str; 15] = [
     "unbalanced",
     "assertion",
@@ -695,7 +695,7 @@ pub fn journal_to_assert_diagnostics(journal: &Journal, today: &str) -> Vec<Wire
 /// hledger 2 will not open the book), and CSV data included into the journal
 /// that Ledgeline does not convert (`csv-include`, a warning: hledger accepts
 /// it, and Ledgeline's numbers are missing its transactions). Neither ever
-/// refuses the journal (plan 55 D1).
+/// refuses the journal.
 #[must_use]
 pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     let source_names = SourceNames::new(journal);
@@ -724,8 +724,8 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
         .collect()
 }
 
-/// The `=` rule findings ([`crate::auto::rule_findings`]) as diagnostics
-/// (plan 30 Decisions 9 and 11): `auto-rule` errors on the transaction a rule
+/// The `=` rule findings ([`crate::auto::rule_findings`]) as diagnostics:
+/// `auto-rule` errors on the transaction a rule
 /// would make hledger `--auto` refuse — which can only happen on a journal the
 /// rules were applied to — and `auto-account` warnings on an account only a
 /// rule names. Neither ever refuses the journal.
@@ -857,7 +857,7 @@ const CLOSED_TAGS: [ClosedTag; 8] = [
         consequence: "the account has no startup-metric role of its own, so Insights' startup \
                       metrics leave it out (or use its parent's role)",
     },
-    // Plan 57 R5: `closed:` hides an account from the pickers after its date
+    // `closed:` hides an account from the pickers after its date
     // and warns about a later posting (`crate::accounts::closed`).
     ClosedTag {
         tag: crate::accounts::closed::CLOSED_TAG,
@@ -1220,8 +1220,8 @@ fn non_empty(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
-/// Every tag that one statement alone reads, and the statement (plans 12, 13,
-/// 27). `type:` picks the statement; these all refine a position WITHIN one, so
+/// Every tag that one statement alone reads, and the statement it
+/// belongs to. `type:` picks the statement; these all refine a position WITHIN one, so
 /// on an account of the other statement each of them does nothing:
 ///
 /// | tag          | read by                             |
@@ -1784,7 +1784,7 @@ pub fn version_value() -> serde_json::Value {
 
 /// The `/api/journal` payload: which journal the user is looking at, and the
 /// whole-journal display metadata every screen needs without walking every
-/// transaction (plan 26 B1).
+/// transaction.
 ///
 /// A NATIVE route, so the field names are camelCase like the rest of the
 /// `/api/*` wire.
@@ -1826,7 +1826,7 @@ pub struct WireJournalInfo {
     /// Every account `/accountnames` lists, with its resolved type and
     /// balance-sheet term — see [`account_classes`](crate::reports::account_classes).
     accounts: BTreeMap<String, WireAccountClass>,
-    /// Plan 57 R5: every account closed by a `closed:` date (its own or a
+    /// Every account closed by a `closed:` date (its own or a
     /// parent's), with that date — what the pickers hide after it. Left out
     /// when no account is closed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -2055,7 +2055,7 @@ fn price_to_wire(price: &PriceDirective) -> WireMarketPrice {
 
 /// A serialized account-tree node. The SPA reads only `aname` and
 /// `adeclarationinfo.aditags`; the remaining fields are reproduced for wire
-/// fidelity except `adata`, whose real balances are deferred to Phase 3.
+/// fidelity except `adata`, whose real balances are deferred.
 #[derive(Debug, Serialize)]
 pub struct WireAccount {
     aname: String,
@@ -2101,7 +2101,7 @@ impl WireBalanceData {
     }
 }
 
-/// TODO(Phase 3): replace this structurally-valid EMPTY balance tree with the
+/// TODO: replace this structurally-valid EMPTY balance tree with the
 /// real running balances (`bdexcludingsubs`/`bdincludingsubs`/`bdnumpostings`)
 /// once the report engine lands. `adata` is deliberately EXCLUDED from the
 /// `/accounts` parity test for exactly this reason.

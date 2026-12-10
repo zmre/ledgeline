@@ -1,4 +1,4 @@
-// Enforces WP-10's purity rule (mirrors lib/reports/purity.test.ts):
+// Enforces the holdings purity rule (mirrors lib/reports/purity.test.ts):
 // lib/holdings/ must import zero Svelte/DOM/runtime-environment modules — it
 // ports to Rust later. Engine sources may only use RELATIVE imports
 // (./sibling, ../domain/..., ../reports/...); test files may additionally use
@@ -11,7 +11,7 @@ import {describe, expect, it} from "vitest";
 
 const HOLDINGS_DIR = fileURLToPath(new URL(".", import.meta.url));
 
-/** All .ts files under lib/holdings/, excluding ui/ (WP-10 lane B's Svelte components live there). */
+/** All .ts files under lib/holdings/, excluding ui/ (the Svelte components live there). */
 function sourceFiles(dir: string): string[] {
     return readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {
         if (entry.isDirectory()) return entry.name === "ui" ? [] : sourceFiles(join(dir, entry.name));

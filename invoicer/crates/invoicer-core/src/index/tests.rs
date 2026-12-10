@@ -205,7 +205,7 @@ fn ignored_paths_are_never_indexed() {
     assert_eq!(done, Refreshed::default());
 }
 
-/// PLAN Q1: the base beside the templates is never a template, so it is
+/// The base beside the templates is never a template, so it is
 /// never reported as an unknown or broken one; an invoice naming it is told
 /// to name a template that extends it.
 #[test]
@@ -229,7 +229,7 @@ fn a_base_is_not_a_template_and_naming_one_says_so() {
 }
 
 /// Templates and catalogs are read at open and again only when a refresh
-/// names them (review RA-3): `check` and the sidebar read no file.
+/// names them: `check` and the sidebar read no file.
 #[test]
 fn templates_and_catalogs_follow_refresh() {
     let vault = vault();
@@ -302,7 +302,7 @@ fn templates_and_catalogs_follow_refresh() {
 }
 
 /// The number and customer lookups are rebuilt after any refresh that
-/// changed something (review RC-5, RC-15).
+/// changed something.
 #[test]
 fn number_and_customer_lookups_follow_refresh() {
     let vault = vault();

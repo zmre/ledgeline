@@ -1,7 +1,7 @@
-// Problem types and the two groupings every consumer shares (WP-08). Pure TS —
+// Problem types and the two groupings every consumer shares. Pure TS —
 // no Svelte/DOM imports.
 //
-// The checks themselves run in the engine now (plan 26 B4): `/api/diagnostics`
+// The checks themselves run in the engine now: `/api/diagnostics`
 // serves the engine diagnostics AND the five rules that used to live in
 // `./rules.ts` (pending, uncategorized, negative-cash, missing-description,
 // future-date), as of the browser's local date. See
