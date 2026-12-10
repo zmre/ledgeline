@@ -226,9 +226,9 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
                 });
             record(entry, txn, posting, from_time);
             for amount in &posting.amounts {
-                if !styles.contains_key(amount.commodity.as_str()) {
-                    styles.insert(amount.commodity.to_string(), amount.style.clone());
-                }
+                styles
+                    .entry(amount.commodity.to_string())
+                    .or_insert_with(|| amount.style.clone());
             }
         }
     }

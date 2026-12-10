@@ -121,21 +121,6 @@ pub(crate) fn add_posting(
     }
 }
 
-/// `map[key]`, made by `init` the first time, without copying `key` into a
-/// `String` when the slot already exists — which, keyed by account or
-/// commodity and walked per posting, it nearly always does. (A miss pays a
-/// second lookup; `entry` would pay an allocation on every hit.)
-pub(crate) fn slot_mut<'m, V>(
-    map: &'m mut BTreeMap<String, V>,
-    key: &str,
-    init: impl FnOnce() -> V,
-) -> &'m mut V {
-    if !map.contains_key(key) {
-        map.insert(key.to_string(), init());
-    }
-    map.get_mut(key).expect("inserted above")
-}
-
 /// [`add_posting`]'s accumulation into an account's existing slot.
 fn accumulate_posting(
     entry: &mut MixedAmount,

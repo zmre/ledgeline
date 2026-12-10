@@ -357,7 +357,7 @@ pub(crate) fn effective_tags<'a>(
     map: &HashMap<&'a str, &'a [(String, String)]>,
 ) -> BTreeMap<String, (String, String)> {
     let mut out: BTreeMap<String, (String, String)> = BTreeMap::new();
-    let name = AccountName::from(account);
+    let name = AccountName::from(account.to_string());
     // Most specific first; the first value of each name wins.
     for carrier in name.self_and_ancestors() {
         for (tag, value) in map.get(carrier.as_str()).copied().unwrap_or_default() {

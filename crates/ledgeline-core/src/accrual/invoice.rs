@@ -161,7 +161,7 @@ impl From<ScheduleError> for DocumentError {
 /// declared or first-seen style; `$`-left, two places, otherwise).
 #[must_use]
 pub fn money(journal: &Journal, commodity: &str, quantity: Dec) -> Amount {
-    let commodity = Commodity::from(commodity);
+    let commodity = Commodity::from(commodity.to_string());
     let style = JournalStyles::of(journal)
         .declared_style(&commodity)
         .cloned()
@@ -267,7 +267,7 @@ pub(crate) fn posting(account: &str, amount: Amount, tags: &[(&str, String)]) ->
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
-        account: AccountName::from(account),
+        account: AccountName::from(account.to_string()),
         amounts: vec![amount],
         balance_assertion: None,
         date: None,

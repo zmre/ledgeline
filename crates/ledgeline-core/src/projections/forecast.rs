@@ -329,7 +329,7 @@ impl ForecastDefaults {
                 })
                 .collect(),
             cash: defaults.cash_fallback(),
-            gains: AccountName::from(DEFAULT_GAINS_ACCOUNT),
+            gains: AccountName::from(DEFAULT_GAINS_ACCOUNT.to_string()),
         }
     }
 }
@@ -755,10 +755,10 @@ impl CounterDefaults {
             if let Some(settled) = self.vote(&[best], &commodities, Some(true))
                 && self.cash.contains(settled)
             {
-                return AccountName::from(settled);
+                return AccountName::from(settled.to_string());
             }
         }
-        AccountName::from(best)
+        AccountName::from(best.to_string())
     }
 
     /// The header-less fallback in the valuation commodity: what the wire's
@@ -1888,7 +1888,7 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
-        account: AccountName::from(account),
+        account: AccountName::from(account.to_string()),
         amounts,
         balance_assertion: None,
         date: None,
@@ -1918,7 +1918,7 @@ mod tests {
             id: group.to_string(),
             group: group.to_string(),
             role: LineRole::Flow,
-            account: AccountName::from(account),
+            account: AccountName::from(account.to_string()),
             amount: money,
             period: parse_period_spec(period),
             growth: None,
@@ -1931,7 +1931,7 @@ mod tests {
     }
 
     fn countered(mut line: ScenarioLine, counter: &str) -> ScenarioLine {
-        line.counter = Some(AccountName::from(counter));
+        line.counter = Some(AccountName::from(counter.to_string()));
         line
     }
 
@@ -1964,7 +1964,7 @@ mod tests {
                     virtual_posting(AccountName::from((*account).to_string()), money.clone())
                 })
                 .collect(),
-            counter: counter.map(AccountName::from),
+            counter: counter.map(|counter| AccountName::from(counter.to_string())),
         }
     }
 
@@ -2109,7 +2109,7 @@ mod tests {
 
     fn defaults_over(txns: &[Transaction], header: Option<&str>) -> CounterDefaults {
         let types = AccountTypes::from_declared(BTreeMap::new());
-        let header = header.map(AccountName::from);
+        let header = header.map(|account| AccountName::from(account.to_string()));
         CounterDefaults::new(
             &History { txns, prices: &[] },
             &types,
@@ -2389,7 +2389,7 @@ mod tests {
 
     fn household_defaults(header: Option<&str>) -> CounterDefaults {
         let (txns, types) = household();
-        let header = header.map(AccountName::from);
+        let header = header.map(|account| AccountName::from(account.to_string()));
         CounterDefaults::new(
             &History {
                 txns: &txns,

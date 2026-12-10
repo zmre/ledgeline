@@ -1145,7 +1145,7 @@ fn balance_gain(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), Strin
         let gain_on = |date: &str, commodity: &str| -> Option<Dec> {
             let scope = HoldingsScope {
                 accounts: BTreeSet::from([account.to_string()]),
-                value_in: Some(Commodity::from(commodity)),
+                value_in: Some(Commodity::from(commodity.to_string())),
                 ..opts.scope(date, None)
             };
             let report = report(journal, &scope);

@@ -203,7 +203,7 @@ pub fn counting_units(txns: &[Transaction]) -> BTreeSet<Commodity> {
     only_virtual
         .into_iter()
         .filter(|&(_, only)| only)
-        .map(|(commodity, _)| Commodity::from(commodity))
+        .map(|(commodity, _)| Commodity::from(commodity.to_string()))
         .collect()
 }
 

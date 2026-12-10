@@ -61,7 +61,7 @@ impl MoneyStyle {
     #[must_use]
     pub fn new(commodity: &str, style: AmountStyle) -> Self {
         Self {
-            commodity: Commodity::from(commodity),
+            commodity: Commodity::from(commodity.to_string()),
             style,
         }
     }
@@ -70,7 +70,7 @@ impl MoneyStyle {
     /// [`MoneyStyle::fallback`] when it declares no style for it.
     #[must_use]
     pub fn from_styles(styles: &JournalStyles<'_>, commodity: &str) -> Self {
-        let key = Commodity::from(commodity);
+        let key = Commodity::from(commodity.to_string());
         styles.declared_style(&key).map_or_else(
             || Self::fallback(commodity),
             |style| Self::new(commodity, style.clone()),

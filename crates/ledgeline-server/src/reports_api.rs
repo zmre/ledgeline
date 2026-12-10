@@ -3175,7 +3175,7 @@ fn resolve_value_in(
     };
     match raw.map(str::trim).filter(|value| !value.is_empty()) {
         Some(symbol) => {
-            let target = Commodity::from(symbol);
+            let target = Commodity::from(symbol.to_string());
             if prices_anything(&target)? {
                 Ok(Some(target))
             } else {
@@ -3220,7 +3220,7 @@ fn resolve_grouped_value_in(
 ) -> Result<Option<Commodity>, AppError> {
     match raw.map(str::trim).filter(|value| !value.is_empty()) {
         Some(symbol) => {
-            let target = Commodity::from(symbol);
+            let target = Commodity::from(symbol.to_string());
             if prices_anything(&target)? {
                 Ok(Some(target))
             } else {

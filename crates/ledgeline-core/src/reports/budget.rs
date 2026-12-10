@@ -1047,7 +1047,7 @@ mod tests {
             account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Virtual,
-            account: AccountName::from(account),
+            account: AccountName::from(account.to_string()),
             amounts: vec![Amount {
                 commodity_as_written: None,
                 commodity: Commodity::from("$"),

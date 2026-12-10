@@ -422,7 +422,7 @@ mod tests {
 
     fn book() -> TimeBook {
         let decl = |name: &str, tags: &[(&str, &str)]| AccountDeclaration {
-            name: AccountName::from(name),
+            name: AccountName::from(name.to_string()),
             tags: tags
                 .iter()
                 .map(|(k, v)| ((*k).into(), (*v).into()))

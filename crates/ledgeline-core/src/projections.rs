@@ -1811,7 +1811,7 @@ pub(crate) fn lines_from_rule(
                     LineRole::Asset => tag(&posting.tags, "gains")
                         .map(str::trim)
                         .filter(|gains| !gains.is_empty())
-                        .map(AccountName::from),
+                        .map(|gains| AccountName::from(gains.to_string())),
                     LineRole::Flow => None,
                 },
                 note: rule.description.clone(),
@@ -2018,7 +2018,7 @@ mod tests {
             id: group.to_string(),
             group: group.to_string(),
             role: LineRole::Flow,
-            account: AccountName::from(account),
+            account: AccountName::from(account.to_string()),
             amount: money,
             period: parse_period_spec(period),
             growth: None,
@@ -4293,7 +4293,7 @@ mod tests {
     }
 
     fn goal(account: &str, money: Amount, tags: &[(&str, &str)]) -> Posting {
-        let mut posting = virtual_posting(AccountName::from(account), money);
+        let mut posting = virtual_posting(AccountName::from(account.to_string()), money);
         posting.tags = tags
             .iter()
             .map(|(key, value)| ((*key).to_string(), (*value).to_string()))

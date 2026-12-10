@@ -107,7 +107,7 @@ mod tests {
 
     fn declare(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
         AccountDeclaration {
-            name: AccountName::from(name),
+            name: AccountName::from(name.to_string()),
             tags: tags
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

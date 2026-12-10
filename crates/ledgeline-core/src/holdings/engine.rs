@@ -1375,13 +1375,11 @@ fn replay_pools(
                     pool.name = name;
                 }
                 let accounts = per_account.entry(symbol).or_default();
-                // Updated in place: `insert` wanted an owned name per amount.
-                match accounts.get_mut(posting.account.as_str()) {
-                    Some(held) => *held = held.add(amount.quantity)?,
-                    None => {
-                        accounts.insert(posting.account.to_string(), amount.quantity);
-                    }
-                }
+                let updated = match accounts.get(posting.account.as_str()) {
+                    Some(prev) => prev.add(amount.quantity)?,
+                    None => amount.quantity,
+                };
+                accounts.insert(posting.account.to_string(), updated);
             }
         }
 
@@ -1671,7 +1669,7 @@ fn latest_directive_price(
 ) -> Result<Option<DatedPrice>, ReportError> {
     // The index is keyed by `Commodity`, which does not borrow as `str`; one
     // key per (symbol, date) is noise next to the scan it replaces.
-    let key = Commodity::from(symbol);
+    let key = Commodity::from(symbol.to_string());
     if !db.ever_priced_in(&key, base) {
         // Nothing prices `symbol` in `base` at any date, so the base-priced arm
         // below can never fire and the answer is just the newest directive whose
@@ -1860,7 +1858,7 @@ fn held_symbols(
     Ok(net
         .into_iter()
         .filter(|(_, shares)| shares.mantissa > 0)
-        .map(|(symbol, _)| Commodity::from(symbol))
+        .map(|(symbol, _)| Commodity::from(symbol.to_string()))
         .collect())
 }
 
@@ -3195,7 +3193,7 @@ mod tests {
         base: &Commodity,
         as_of: &str,
     ) -> Option<DatedPrice> {
-        let key = Commodity::from(symbol);
+        let key = Commodity::from(symbol.to_string());
         let mut converted = None;
         for directive in db.directives_in_effect(&key, as_of).iter().rev() {
             if directive.price.commodity == *base {
@@ -5826,8 +5824,14 @@ mod tests {
         let txns = usd_portfolio();
         let prices = cross_rate_prices();
         let any = |scope: &HoldingsScope, target: &str| {
-            prices_any_held(&txns, &prices, &[], scope, &Commodity::from(target))
-                .expect("coverage math does not overflow")
+            prices_any_held(
+                &txns,
+                &prices,
+                &[],
+                scope,
+                &Commodity::from(target.to_string()),
+            )
+            .expect("coverage math does not overflow")
         };
         let held = scope("2026-07-16", ScopeMode::Include, &[]);
         assert!(any(&held, "$"));
@@ -5884,12 +5888,24 @@ mod tests {
         let (txns, prices, accounts) = split_tab_journal();
         let sc = scope("2026-06-30", ScopeMode::Include, &[]);
         let stocks = |target: &str| {
-            prices_any_held(&txns, &prices, &accounts, &sc, &Commodity::from(target))
-                .expect("coverage math does not overflow")
+            prices_any_held(
+                &txns,
+                &prices,
+                &accounts,
+                &sc,
+                &Commodity::from(target.to_string()),
+            )
+            .expect("coverage math does not overflow")
         };
         let other = |target: &str| {
-            prices_any_held_other(&txns, &prices, &accounts, &sc, &Commodity::from(target))
-                .expect("coverage math does not overflow")
+            prices_any_held_other(
+                &txns,
+                &prices,
+                &accounts,
+                &sc,
+                &Commodity::from(target.to_string()),
+            )
+            .expect("coverage math does not overflow")
         };
         assert!(other("EUR"), "EUR prices every Other row");
         assert!(!stocks("EUR"), "…and nothing on the Stocks tab");
@@ -5964,8 +5980,14 @@ mod tests {
             &[("type", "A"), ("holdings", "other")],
         )];
         let other = |sc: &HoldingsScope, target: &str| {
-            prices_any_held_other(&txns, &prices, &accounts, sc, &Commodity::from(target))
-                .expect("coverage math does not overflow")
+            prices_any_held_other(
+                &txns,
+                &prices,
+                &accounts,
+                sc,
+                &Commodity::from(target.to_string()),
+            )
+            .expect("coverage math does not overflow")
         };
         let all = scope("2026-06-30", ScopeMode::Include, &[]);
         assert!(other(&all, "$"), "the van's own currency admits `$`");

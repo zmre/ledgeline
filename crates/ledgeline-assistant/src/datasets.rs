@@ -259,7 +259,7 @@ impl Styles {
         match self.0.get(commodity) {
             Some(style) => ledgeline_core::edit::render_amount(&Amount {
                 commodity_as_written: None,
-                commodity: Commodity::from(commodity),
+                commodity: Commodity::from(commodity.to_string()),
                 quantity,
                 style: style.clone(),
                 cost: None,

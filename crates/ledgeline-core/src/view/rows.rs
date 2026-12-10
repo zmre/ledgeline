@@ -31,15 +31,13 @@ use crate::model::{
 };
 use crate::wire::{account_tag_map, posting_tags};
 use serde::Serialize;
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 
 /// A cost annotation: `@` per unit when `per`, `@@` total otherwise; `qty`
 /// always the unsigned magnitude.
 #[derive(Debug, Serialize)]
 pub struct RowCost {
-    commodity: Arc<str>,
+    commodity: String,
     qty: WireDec,
     per: bool,
 }
@@ -47,7 +45,7 @@ pub struct RowCost {
 /// One single-commodity amount.
 #[derive(Debug, Serialize)]
 pub struct RowAmount {
-    commodity: Arc<str>,
+    commodity: String,
     qty: WireDec,
     style: WireStyle,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,7 +81,7 @@ pub struct RowAssertion {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RowPosting {
-    account: Arc<str>,
+    account: String,
     amounts: Vec<RowAmount>,
     status: &'static str,
     comment: String,
@@ -231,7 +229,7 @@ impl<'a> RowContext<'a> {
 
     fn posting(&self, posting: &Posting) -> RowPosting {
         RowPosting {
-            account: Arc::clone(&posting.account.0),
+            account: posting.account.to_string(),
             amounts: posting
                 .amounts
                 .iter()
@@ -293,7 +291,7 @@ impl<'a> RowContext<'a> {
     fn written_amount(&self, amount: &Amount) -> RowAmount {
         RowAmount {
             cost: amount.cost.as_deref().map(|cost| RowCost {
-                commodity: Arc::clone(&cost.amount.commodity.0),
+                commodity: cost.amount.commodity.to_string(),
                 qty: magnitude(cost.amount.quantity).into(),
                 per: cost.kind == CostKind::Unit,
             }),
@@ -327,12 +325,12 @@ impl<'a> RowContext<'a> {
 
     fn amount(&self, amount: &Amount) -> RowAmount {
         RowAmount {
-            commodity: Arc::clone(&amount.commodity.0),
+            commodity: amount.commodity.to_string(),
             qty: amount.quantity.into(),
             style: WireStyle::from(&self.declared.display_style(amount)),
             // WP6: show the lot itself; until then its derived per-unit cost.
             cost: amount.effective_cost().map(|cost| RowCost {
-                commodity: Arc::clone(&cost.amount.commodity.0),
+                commodity: cost.amount.commodity.to_string(),
                 qty: cost
                     .amount
                     .quantity
@@ -345,7 +343,7 @@ impl<'a> RowContext<'a> {
                 date: lot.date.clone(),
                 label: lot.label.clone(),
                 cost: lot.cost.as_ref().map(|cost| RowCost {
-                    commodity: Arc::clone(&cost.amount.commodity.0),
+                    commodity: cost.amount.commodity.to_string(),
                     qty: magnitude(cost.amount.quantity).into(),
                     per: cost.kind == CostKind::Unit,
                 }),
@@ -398,15 +396,14 @@ fn status_code(status: Status) -> &'static str {
 /// read from.
 #[must_use]
 pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
-    // Borrowed where the text is already there; only rendered amounts own.
-    let mut parts: Vec<Cow<'_, str>> = vec![
-        Cow::Borrowed(&txn.description),
-        Cow::Borrowed(&txn.code),
-        Cow::Borrowed(js_trim_end(&txn.comment)),
+    let mut parts: Vec<String> = vec![
+        txn.description.clone(),
+        txn.code.clone(),
+        js_trim_end(&txn.comment).to_string(),
     ];
     for posting in &txn.postings {
-        parts.push(Cow::Borrowed(posting.account.as_str()));
-        parts.push(Cow::Borrowed(js_trim_end(&posting.comment)));
+        parts.push(posting.account.to_string());
+        parts.push(js_trim_end(&posting.comment).to_string());
         for amount in &posting.amounts {
             let style = declared.display_style(amount);
             let shown = format_amount(
@@ -429,13 +426,11 @@ pub fn haystack(txn: &Transaction, declared: &DeclaredStyles) -> String {
                     MAX_DISPLAY_DECIMALS,
                 )
             });
-            parts.push(Cow::Owned(shown));
-            if let Some(plain) =
-                plain.filter(|plain| parts.last().map(AsRef::as_ref) != Some(plain.as_str()))
-            {
-                parts.push(Cow::Owned(plain));
+            parts.push(shown);
+            if let Some(plain) = plain.filter(|plain| parts.last() != Some(plain)) {
+                parts.push(plain);
             }
-            parts.push(Cow::Borrowed(amount.commodity.as_str()));
+            parts.push(amount.commodity.to_string());
         }
     }
     parts

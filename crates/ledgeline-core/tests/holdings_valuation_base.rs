@@ -36,7 +36,7 @@ fn scope(value_in: Option<&str>) -> HoldingsScope {
         mode: ScopeMode::Include,
         as_of: AS_OF.to_string(),
         gain_since: None,
-        value_in: value_in.map(Commodity::from),
+        value_in: value_in.map(|symbol| Commodity::from(symbol.to_string())),
         selection: Default::default(),
         return_income: Default::default(),
     }

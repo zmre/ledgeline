@@ -150,7 +150,7 @@ fn line(group: &str, id: &str, account: &str, amount: Amount, period: &str) -> S
         id: id.to_string(),
         group: group.to_string(),
         role: LineRole::Flow,
-        account: AccountName::from(account),
+        account: AccountName::from(account.to_string()),
         amount,
         period: parse_period_spec(period),
         growth: None,

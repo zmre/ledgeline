@@ -23,7 +23,7 @@ fn style(precision: u32) -> AmountStyle {
 pub fn amount(commodity: &str, mantissa: i128, places: u32) -> Amount {
     Amount {
         commodity_as_written: None,
-        commodity: Commodity::from(commodity),
+        commodity: Commodity::from(commodity.to_string()),
         quantity: Dec::new(mantissa, places),
         style: style(places),
         cost: None,
@@ -40,7 +40,7 @@ pub fn usd(cents: i128) -> Amount {
 pub fn price(date: &str, commodity: &str, price_amount: Amount) -> PriceDirective {
     PriceDirective {
         date: date.to_string(),
-        commodity: Commodity::from(commodity),
+        commodity: Commodity::from(commodity.to_string()),
         price: price_amount,
         source_file: PathBuf::from("test.journal"),
     }
@@ -51,7 +51,7 @@ fn posting(account: &str, amounts: Vec<Amount>) -> Posting {
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
-        account: AccountName::from(account),
+        account: AccountName::from(account.to_string()),
         amounts,
         balance_assertion: None,
         date: None,

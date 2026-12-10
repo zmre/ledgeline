@@ -368,7 +368,7 @@ impl Classifier {
 
     /// The `qif:` override on `account` or its nearest declared ancestor.
     fn override_for(&self, account: &str) -> Option<QifAccountType> {
-        crate::model::AccountName::from(account)
+        crate::model::AccountName::from(account.to_string())
             .self_and_ancestors()
             .iter()
             .find_map(|name| self.overrides.get(name).copied())

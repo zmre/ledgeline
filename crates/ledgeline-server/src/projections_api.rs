@@ -1386,7 +1386,7 @@ fn amount_from_wire(amount: &AmountIn) -> Result<Amount, AppError> {
     }
     Ok(Amount {
         commodity_as_written: None,
-        commodity: Commodity::from(commodity),
+        commodity: Commodity::from(commodity.to_string()),
         quantity,
         // A style with only `precision` load-bearing. The engine reads nothing
         // else from it (the file WRITER in Phase 3 will, and takes the
@@ -1410,7 +1410,7 @@ fn account_from_wire(account: &str) -> Result<AccountName, AppError> {
             "a scenario line needs an account".to_string(),
         ));
     }
-    Ok(AccountName::from(trimmed))
+    Ok(AccountName::from(trimmed.to_string()))
 }
 
 /// An optional account: absent, `null` and blank all mean "none".

@@ -54,7 +54,7 @@ fn valued_assets(text: &str, target: &str, as_of: &str) -> (Dec, Vec<Commodity>)
     let mut meta = ValuationMeta::default();
     let value = value_at(
         &assets(&journal, as_of),
-        &Commodity::from(target),
+        &Commodity::from(target.to_string()),
         &db,
         as_of,
         Some(&mut meta),

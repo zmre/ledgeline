@@ -78,7 +78,7 @@ impl Investments {
         let currencies = Currencies::from_journal(&applied.transactions, |a| types.resolve(a));
         let classes = declared_holdings_classes(&journal.accounts);
         let override_for = |account: &str| -> Option<(String, QifAccountType)> {
-            AccountName::from(account)
+            AccountName::from(account.to_string())
                 .self_and_ancestors()
                 .into_iter()
                 .find_map(|name| overrides.get(&name).map(|ty| (name.clone(), *ty)))
@@ -293,7 +293,7 @@ fn most_used_currency(applied: &Journal, currencies: &Currencies) -> Commodity {
     counts
         .into_iter()
         .max_by(|(a_name, a), (b_name, b)| a.cmp(b).then_with(|| b_name.cmp(a_name)))
-        .map_or_else(Commodity::default, |(c, _)| Commodity::from(c))
+        .map_or_else(Commodity::default, |(c, _)| Commodity::from(c.to_string()))
 }
 
 /// Name every security: the `commodity` directive's `name:` tag (the

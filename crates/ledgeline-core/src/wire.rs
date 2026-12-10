@@ -26,7 +26,6 @@ use crate::title::{journal_title, main_file_name};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 /// The hledger version Ledgeline emulates on the wire (served at `/version`).
 pub const HLEDGER_VERSION: &str = "1.52";
@@ -56,7 +55,7 @@ pub struct WireTransaction {
 /// A serialized posting.
 #[derive(Debug, Serialize)]
 pub struct WirePosting {
-    paccount: Arc<str>,
+    paccount: String,
     pamount: Vec<WireAmount>,
     pbalanceassertion: Option<WireBalanceAssertion>,
     pcomment: String,
@@ -77,7 +76,7 @@ pub struct WirePosting {
 /// A serialized single-commodity amount.
 #[derive(Debug, Serialize)]
 pub struct WireAmount {
-    acommodity: Arc<str>,
+    acommodity: String,
     acost: Option<WireCost>,
     acostbasis: Option<WireCostBasis>,
     aquantity: WireQuantity,
@@ -240,7 +239,7 @@ fn posting_to_wire(
     source_name: &str,
 ) -> WirePosting {
     WirePosting {
-        paccount: Arc::clone(&posting.account.0),
+        paccount: posting.account.to_string(),
         pamount: posting.amounts.iter().map(amount_to_wire).collect(),
         pbalanceassertion: posting.balance_assertion.as_ref().map(|assertion| {
             WireBalanceAssertion {
@@ -290,7 +289,7 @@ fn preal_str(ptype: PostingType) -> &'static str {
 
 fn amount_to_wire(amount: &Amount) -> WireAmount {
     WireAmount {
-        acommodity: Arc::clone(&amount.commodity.0),
+        acommodity: amount.commodity.to_string(),
         // The `@`/`@@` as written, or as hledger 2's lot tracking inferred it
         // (`crate::lots` puts an acquisition's basis there, as hledger does;
         // a lot transfer has none).
@@ -2017,9 +2016,9 @@ fn amount_commodities(amount: &Amount) -> impl Iterator<Item = &str> {
 #[derive(Debug, Serialize)]
 pub struct WireMarketPrice {
     mpdate: String,
-    mpfrom: Arc<str>,
+    mpfrom: String,
     mprate: WireQuantity,
-    mpto: Arc<str>,
+    mpto: String,
 }
 
 /// The `P` price directives in file order as hledger `MarketPrice` records.
@@ -2040,13 +2039,13 @@ fn price_to_wire(price: &PriceDirective) -> WireMarketPrice {
     WireMarketPrice {
         mpdate: price.date.clone(),
         // `P DATE FROM PRICE` prices commodity FROM in the price's commodity.
-        mpfrom: Arc::clone(&price.commodity.0),
+        mpfrom: price.commodity.to_string(),
         mprate: WireQuantity {
             decimal_mantissa: price.price.quantity.mantissa,
             decimal_places: price.price.quantity.places,
             floating_point: price.price.quantity.floating_point(),
         },
-        mpto: Arc::clone(&price.price.commodity.0),
+        mpto: price.price.commodity.to_string(),
     }
 }
 

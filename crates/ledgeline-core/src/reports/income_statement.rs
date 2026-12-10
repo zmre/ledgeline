@@ -1668,7 +1668,7 @@ mod tests {
     /// [`window_totals`] values them.
     #[test]
     fn prices_any_on_statement_measures_the_statements_own_rows_and_windows() {
-        let c = |symbol: &str| Commodity::from(symbol);
+        let c = |symbol: &str| Commodity::from(symbol.to_string());
         // One EUR expense in the current window, one GBP expense in the prior
         // one, and an asset-only commodity (STK) the statement never shows.
         let txns = vec![
