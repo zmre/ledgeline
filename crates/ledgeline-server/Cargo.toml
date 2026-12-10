@@ -52,7 +52,13 @@ path = "src/main.rs"
 # `--no-default-features` builds the bare engine + HTTP server with none of
 # them. The headless server CI and Linux hosts run is
 # `--no-default-features --features watcher,external-tools,ai`.
-default = ["gui", "watcher", "external-tools", "keychain", "ai", "update-check"]
+default = ["gui", "watcher", "external-tools", "keychain", "ai", "update-check", "mimalloc"]
+# mimalloc as the `ledgeline` binary's global allocator (under the workbook
+# worker's memory budget, see `main.rs`): a large journal's load and reports
+# are allocation-bound, and the platform allocators are slower at it. Binary
+# only — the library, the iOS staticlib (`ledgeline-ffi`, which turns default
+# features off) and the invoicer keep their system allocator.
+mimalloc = ["dep:mimalloc"]
 watcher = ["dep:notify"]
 external-tools = ["ledgeline-core/process", "ledgeline-assistant?/external-tools"]
 # Bank sync (plan 43) keeps each connection's SimpleFIN access URL in the OS
@@ -94,6 +100,9 @@ gui = [
 
 [dependencies]
 ledgeline-core = { workspace = true }
+# The binary's global allocator (`mimalloc` feature). Builds mimalloc's C with
+# `cc`; no system library, nothing to ship.
+mimalloc = { version = "0.1", default-features = false, optional = true }
 dunce = { workspace = true }
 # The token and Host guard, CSP, SPA embed, app dirs, recents and the GUI boot
 # pieces, shared with the invoicer. Its `gui` feature follows ours. Its

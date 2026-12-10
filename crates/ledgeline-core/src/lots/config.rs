@@ -8,7 +8,7 @@
 use crate::model::{
     AccountDeclaration, Amount, AmountStyle, Commodity, Journal, Posting, PostingType, Transaction,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// hledger's default account for inferred gain postings.
 pub const DEFAULT_GAIN_ACCOUNT: &str = "revenues:gain";
@@ -234,23 +234,6 @@ impl Config {
         }
     }
 
-    /// Does the journal use lots at all (hledger's `journalHasLotFeatures`)?
-    pub(crate) fn has_lot_features(&self, journal: &Journal) -> bool {
-        !self.commodity_lots.is_empty()
-            || !self.account_lots.is_empty()
-            || journal
-                .transactions
-                .iter()
-                .flat_map(|txn| &txn.postings)
-                .chain(
-                    journal
-                        .periodic_transactions
-                        .iter()
-                        .flat_map(|rule| &rule.postings),
-                )
-                .any(|posting| posting.amounts.iter().any(|amount| amount.lot.is_some()))
-    }
-
     /// Is the commodity declared lotful?
     pub(crate) fn is_lotful(&self, commodity: &Commodity) -> bool {
         self.commodity_lots.contains_key(commodity)
@@ -394,6 +377,35 @@ impl Config {
     pub(crate) fn style(&self, commodity: &Commodity) -> Option<&AmountStyle> {
         self.styles.get(commodity)
     }
+}
+
+/// Is `tags` carrying a `lots:` tag (any case, as [`Config`] reads it)?
+fn has_lots_tag(tags: &[(String, String)]) -> bool {
+    tags.iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("lots"))
+}
+
+/// Does the journal use lots at all (hledger's `journalHasLotFeatures`): a
+/// `lots:` tag on a commodity or account declaration, or a lot annotation on
+/// any posting? Reads only those, so a caller can skip building a [`Config`]
+/// (account types, commodity styles) for the common journal without lots.
+pub(crate) fn has_lot_features(journal: &Journal) -> bool {
+    journal
+        .commodity_tags
+        .iter()
+        .any(|(_, tags)| has_lots_tag(tags))
+        || journal.accounts.iter().any(|decl| has_lots_tag(&decl.tags))
+        || journal
+            .transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .chain(
+                journal
+                    .periodic_transactions
+                    .iter()
+                    .flat_map(|rule| &rule.postings),
+            )
+            .any(|posting| posting.amounts.iter().any(|amount| amount.lot.is_some()))
 }
 
 /// hledger's commodity styles (`journalCommodityStyles`): a declared style,
@@ -546,15 +558,19 @@ fn account_types(
         })
         .collect();
     let declared_kinds: BTreeSet<AcctType> = declared.values().copied().collect();
-    let mut names: BTreeSet<&str> = BTreeSet::new();
-    let used = accounts.iter().map(|decl| decl.name.0.as_str()).chain(
-        txns.iter()
-            .flat_map(|txn| &txn.postings)
-            .map(|posting| posting.account.0.as_str()),
-    );
-    for name in used {
-        names.extend(self_and_ancestors(name));
-    }
+    // Distinct accounts first (as `wire::journal_to_accountnames` does): a
+    // journal posts to a few hundred names across hundreds of thousands of
+    // postings, so expanding each posting's ancestors repeats the same work.
+    let used: HashSet<&str> = accounts
+        .iter()
+        .map(|decl| decl.name.0.as_str())
+        .chain(
+            txns.iter()
+                .flat_map(|txn| &txn.postings)
+                .map(|posting| posting.account.0.as_str()),
+        )
+        .collect();
+    let names: BTreeSet<&str> = used.into_iter().flat_map(self_and_ancestors).collect();
     // Parents sort before their children, so each parent is resolved first.
     let mut resolved: HashMap<&str, (AcctType, bool)> = HashMap::new();
     let mut types = BTreeMap::new();
@@ -628,5 +644,38 @@ mod tests {
         assert_eq!(Method::parse(" hifoall "), Some(Method::HifoAll));
         assert_eq!(Method::parse("NONE"), None);
         assert_eq!(Method::parse("SPECIFIC"), None);
+    }
+
+    /// Every posted account and each ancestor gets a type once, however many
+    /// postings repeat it: declared, inherited from a declared parent, or
+    /// inferred (skipping a kind some account declares).
+    #[test]
+    fn account_types_cover_each_distinct_account_and_its_ancestors() {
+        let journal = crate::parse_journal(
+            "account broker  ; type: A\n\
+             \n\
+             2026-01-01 a\n    broker:aapl  1 X\n    assets:bank:checking  -1 X\n\
+             \n\
+             2026-01-02 b\n    broker:aapl  1 X\n    expenses:food:out  1 X\n    revenues:gain  -2 X\n",
+            "t.journal",
+        )
+        .expect("parses");
+        let types = account_types(&journal.accounts, &journal.transactions);
+        let got: Vec<(&str, AcctType)> = types.iter().map(|(n, t)| (n.as_str(), *t)).collect();
+        assert_eq!(
+            got,
+            [
+                // `assets` infers Asset, a declared kind, so it has none.
+                ("assets:bank", AcctType::Cash),
+                ("assets:bank:checking", AcctType::Cash),
+                ("broker", AcctType::Asset),
+                ("broker:aapl", AcctType::Asset),
+                ("expenses", AcctType::Expense),
+                ("expenses:food", AcctType::Expense),
+                ("expenses:food:out", AcctType::Expense),
+                ("revenues", AcctType::Revenue),
+                ("revenues:gain", AcctType::Gain),
+            ]
+        );
     }
 }

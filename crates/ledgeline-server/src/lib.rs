@@ -54,6 +54,7 @@ mod alias_api;
 mod auto_api;
 mod auto_prices;
 mod auto_wire;
+mod bench_cmd;
 mod benchmarks_api;
 mod budget_api;
 mod commodity_profile;
@@ -212,6 +213,9 @@ pub use export_cli::{
     CliExport, ExportError, QifWritten, csv_summary, export_csv_to_file, export_qif_to_dir,
     qif_targets, run_cli_export,
 };
+// `ledgeline bench` (hidden): time the native engine like hledger's
+// PERFORMANCE.html times `hledger balance|print|register|stats`.
+pub use bench_cmd::{BenchError, BenchReport, CliBench, run_cli_bench};
 // Spreadsheet parsing runs in a resource-limited child process (see
 // `workbook_sandbox`). The binary needs the worker entry point and the
 // allocator that enforces its memory budget; the in-process integration suites

@@ -60,13 +60,19 @@ pub fn closed_accounts(journal: &Journal) -> BTreeMap<String, String> {
     if declared.is_empty() {
         return BTreeMap::new();
     }
-    crate::wire::journal_to_accountnames(journal)
-        .into_iter()
+    closed_among(&declared, &crate::wire::journal_to_accountnames(journal))
+}
+
+/// [`closed_accounts`] over `names`, the journal's `/accountnames` already in
+/// hand, given its [`declared_closed`] dates.
+pub(crate) fn closed_among(
+    declared: &BTreeMap<String, String>,
+    names: &[String],
+) -> BTreeMap<String, String> {
+    names
+        .iter()
         .filter_map(|name| {
-            effective_closed(&declared, &name).map(|date| {
-                let date = date.to_string();
-                (name, date)
-            })
+            effective_closed(declared, name).map(|date| (name.clone(), date.to_string()))
         })
         .collect()
 }

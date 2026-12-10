@@ -22,8 +22,8 @@
 //!
 //! # The limits, and why one of them is an allocator
 //!
-//! - **Memory: [`WorkerAllocator`]**, a counting wrapper around the system
-//!   allocator that refuses any allocation taking the child past
+//! - **Memory: [`WorkerAllocator`]**, a counting wrapper around the process's
+//!   allocator (mimalloc in the desktop binary) that refuses any allocation taking the child past
 //!   [`WORKER_MEMORY_BYTES`]. It is the primary guard because `setrlimit` is not
 //!   one on macOS: measured on Darwin 27, `RLIMIT_AS` and `RLIMIT_DATA` both fail
 //!   with `EINVAL` for any value below roughly 1 TiB (the process's existing
@@ -455,20 +455,42 @@ static ENFORCING: AtomicBool = AtomicBool::new(false);
 /// [`limit_self`].
 static IN_USE: AtomicIsize = AtomicIsize::new(0);
 
-/// The system allocator, refusing any allocation that would take a worker past
-/// [`WORKER_MEMORY_BYTES`].
+/// An allocator `A` (the system allocator by default), refusing any allocation
+/// that would take a worker past [`WORKER_MEMORY_BYTES`].
 ///
 /// A refusal is a null return, which Rust turns into an abort — so a workbook
 /// that tries for 550 GB ends the worker within its first oversized request,
 /// and the parent reports it like any other crash. Outside a worker this counts
 /// nothing and forwards every call unchanged.
 ///
+/// The budget counts the sizes callers ask for, so it holds whatever `A` is.
+/// `A` is fixed for the whole process — the desktop binary wraps mimalloc,
+/// and the worker (the same binary) does too — because a block must be freed
+/// by the allocator that made it: switching to `System` when a process turns
+/// out to be a worker would free its earlier blocks in the wrong one.
+///
 /// Installed with `#[global_allocator]` in `main.rs`; a library cannot install
 /// one on its embedder's behalf, and the integration suites that link this
 /// library never run a worker in their own process.
-pub struct WorkerAllocator;
+pub struct WorkerAllocator<A = System> {
+    inner: A,
+}
 
 impl WorkerAllocator {
+    /// The budget over the system allocator.
+    #[must_use]
+    pub const fn system() -> Self {
+        Self::wrapping(System)
+    }
+}
+
+impl<A> WorkerAllocator<A> {
+    /// The budget over `inner`.
+    #[must_use]
+    pub const fn wrapping(inner: A) -> Self {
+        Self { inner }
+    }
+
     /// Charge `size` bytes against the budget, or refuse.
     fn admit(size: usize) -> bool {
         if !ENFORCING.load(Ordering::Relaxed) {
@@ -499,17 +521,17 @@ impl WorkerAllocator {
     }
 }
 
-// SAFETY: every method forwards to `System` with the caller's own arguments,
-// unchanged, so `System`'s guarantees are this allocator's. The only addition is
+// SAFETY: every method forwards to `inner` with the caller's own arguments,
+// unchanged, so `inner`'s guarantees are this allocator's. The only addition is
 // that an allocation may be refused with a null return, which `GlobalAlloc`
 // permits.
-unsafe impl GlobalAlloc for WorkerAllocator {
+unsafe impl<A: GlobalAlloc> GlobalAlloc for WorkerAllocator<A> {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if !Self::admit(layout.size()) {
             return std::ptr::null_mut();
         }
         // SAFETY: forwarded unchanged; see the impl's comment.
-        let block = unsafe { System.alloc(layout) };
+        let block = unsafe { self.inner.alloc(layout) };
         if block.is_null() {
             Self::release(layout.size());
         }
@@ -521,7 +543,7 @@ unsafe impl GlobalAlloc for WorkerAllocator {
             return std::ptr::null_mut();
         }
         // SAFETY: forwarded unchanged; see the impl's comment.
-        let block = unsafe { System.alloc_zeroed(layout) };
+        let block = unsafe { self.inner.alloc_zeroed(layout) };
         if block.is_null() {
             Self::release(layout.size());
         }
@@ -530,7 +552,7 @@ unsafe impl GlobalAlloc for WorkerAllocator {
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         // SAFETY: forwarded unchanged; see the impl's comment.
-        unsafe { System.dealloc(block, layout) };
+        unsafe { self.inner.dealloc(block, layout) };
         Self::release(layout.size());
     }
 
@@ -541,7 +563,7 @@ unsafe impl GlobalAlloc for WorkerAllocator {
             return std::ptr::null_mut();
         }
         // SAFETY: forwarded unchanged; see the impl's comment.
-        let moved = unsafe { System.realloc(block, layout, new_size) };
+        let moved = unsafe { self.inner.realloc(block, layout, new_size) };
         if moved.is_null() {
             Self::release(growth);
         } else {

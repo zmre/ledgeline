@@ -92,33 +92,110 @@ pub(crate) fn group_digits(int_digits: &str, groups: &DigitGroups) -> String {
     parts.join(&groups.mark.to_string())
 }
 
+/// Where [`write_dec`] puts a group mark in an integer part of `int_len`
+/// digits: bit `i` set means a mark before digit `i` (from the left). The
+/// grouping [`group_digits`] does, as positions: the last size repeats and a
+/// zero size stops grouping. An `i128` has at most 39 digits, so the integer
+/// part always fits the 64 bits.
+fn group_marks(int_len: usize, groups: &DigitGroups) -> u64 {
+    let Some(last) = groups.sizes.len().checked_sub(1) else {
+        return 0;
+    };
+    let mut marks = 0_u64;
+    let mut rest = int_len;
+    let mut index = 0;
+    while let Some(&size) = groups.sizes.get(index.min(last)) {
+        let size = usize::from(size);
+        if size == 0 || rest <= size {
+            break;
+        }
+        rest -= size;
+        marks |= 1 << rest;
+        index += 1;
+    }
+    marks
+}
+
+/// [`format_dec`] appended to `out`, with no allocation of its own: the hot
+/// path of a report that renders millions of amounts into one buffer.
+pub fn write_dec(out: &mut String, d: Dec, style: &AmountStyle, max_decimals: u32) {
+    let rounded = round_display(d, display_places(d, style.precision, max_decimals));
+    if rounded.mantissa < 0 {
+        out.push('-');
+    }
+    // The magnitude's digits, most significant first; `u128::MAX` has 39.
+    let mut buf = [0_u8; 39];
+    let mut rest = rounded.mantissa.unsigned_abs();
+    let mut start = buf.len();
+    loop {
+        start -= 1;
+        buf[start] = b"0123456789"[(rest % 10) as usize];
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let significant = &buf[start..];
+    let places = rounded.places as usize;
+    // Zero-padded to at least one integer digit, as `0.05` and `0.00`.
+    let total = significant.len().max(places + 1);
+    let pad = total - significant.len();
+    let int_len = total - places;
+    let digit = |at: usize| {
+        at.checked_sub(pad)
+            .and_then(|at| significant.get(at))
+            .map_or('0', |&byte| char::from(byte))
+    };
+    let (marks, mark) = style.digit_groups.as_deref().map_or((0, ','), |groups| {
+        (group_marks(int_len, groups), groups.mark)
+    });
+    for at in 0..int_len {
+        if at < 64 && marks & (1 << at) != 0 {
+            out.push(mark);
+        }
+        out.push(digit(at));
+    }
+    if places > 0 {
+        out.push(style.decimal_mark.unwrap_or(DEFAULT_DECIMAL_MARK));
+        out.extend((int_len..total).map(digit));
+    }
+}
+
 /// Format a quantity per `style`: sign, digit grouping, decimal mark, and the
 /// places [`display_places`] picks. `-` for negatives, after any symbol (the
 /// symbol is [`format_amount`]'s business): `$-1,234.56`.
 #[must_use]
 pub fn format_dec(d: Dec, style: &AmountStyle, max_decimals: u32) -> String {
-    let rounded = round_display(d, display_places(d, style.precision, max_decimals));
-    let negative = rounded.mantissa < 0;
-    let places = rounded.places as usize;
-    let digits = format!(
-        "{:0>width$}",
-        rounded.mantissa.unsigned_abs(),
-        width = places + 1
-    );
-    let (int_digits, frac_digits) = digits.split_at(digits.len() - places);
-    let int_part = style.digit_groups.as_deref().map_or_else(
-        || int_digits.to_string(),
-        |groups| group_digits(int_digits, groups),
-    );
-    let frac_part = if frac_digits.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "{}{frac_digits}",
-            style.decimal_mark.unwrap_or(DEFAULT_DECIMAL_MARK)
-        )
-    };
-    format!("{}{int_part}{frac_part}", if negative { "-" } else { "" })
+    let mut out = String::new();
+    write_dec(&mut out, d, style, max_decimals);
+    out
+}
+
+/// [`format_amount`] appended to `out`, with no allocation of its own.
+pub fn write_amount(
+    out: &mut String,
+    commodity: &str,
+    qty: Dec,
+    style: &AmountStyle,
+    max_decimals: u32,
+) {
+    let space = if style.spaced { " " } else { "" };
+    if commodity.is_empty() {
+        write_dec(out, qty, style, max_decimals);
+        return;
+    }
+    match style.side {
+        CommoditySide::Left => {
+            out.push_str(commodity);
+            out.push_str(space);
+            write_dec(out, qty, style, max_decimals);
+        }
+        CommoditySide::Right => {
+            write_dec(out, qty, style, max_decimals);
+            out.push_str(space);
+            out.push_str(commodity);
+        }
+    }
 }
 
 /// Format `qty` of `commodity` honouring the style's side, spacing, precision
@@ -127,15 +204,9 @@ pub fn format_dec(d: Dec, style: &AmountStyle, max_decimals: u32) -> String {
 /// for a unit count.
 #[must_use]
 pub fn format_amount(commodity: &str, qty: Dec, style: &AmountStyle, max_decimals: u32) -> String {
-    let number = format_dec(qty, style, max_decimals);
-    if commodity.is_empty() {
-        return number;
-    }
-    let space = if style.spaced { " " } else { "" };
-    match style.side {
-        CommoditySide::Left => format!("{commodity}{space}{number}"),
-        CommoditySide::Right => format!("{number}{space}{commodity}"),
-    }
+    let mut out = String::new();
+    write_amount(&mut out, commodity, qty, style, max_decimals);
+    out
 }
 
 /// A `commodity` directive declaring `style` for `commodity`, as
@@ -155,6 +226,7 @@ pub(crate) fn commodity_directive(commodity: &str, style: &AmountStyle) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use std::sync::Arc;
 
     fn usd() -> AmountStyle {
@@ -253,6 +325,157 @@ mod tests {
             format_amount("", Dec::new(123_456, 2), &style, MAX_DISPLAY_DECIMALS),
             "1.234,56"
         );
+    }
+
+    /// The String-building `format_dec` that [`write_dec`] replaced, kept
+    /// verbatim as the reference it must match.
+    fn reference_format_dec(d: Dec, style: &AmountStyle, max_decimals: u32) -> String {
+        let rounded = round_display(d, display_places(d, style.precision, max_decimals));
+        let negative = rounded.mantissa < 0;
+        let places = rounded.places as usize;
+        let digits = format!(
+            "{:0>width$}",
+            rounded.mantissa.unsigned_abs(),
+            width = places + 1
+        );
+        let (int_digits, frac_digits) = digits.split_at(digits.len() - places);
+        let int_part = style.digit_groups.as_deref().map_or_else(
+            || int_digits.to_string(),
+            |groups| group_digits(int_digits, groups),
+        );
+        let frac_part = if frac_digits.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{}{frac_digits}",
+                style.decimal_mark.unwrap_or(DEFAULT_DECIMAL_MARK)
+            )
+        };
+        format!("{}{int_part}{frac_part}", if negative { "-" } else { "" })
+    }
+
+    /// The String-building `format_amount` that [`write_amount`] replaced.
+    fn reference_format_amount(
+        commodity: &str,
+        qty: Dec,
+        style: &AmountStyle,
+        max_decimals: u32,
+    ) -> String {
+        let number = reference_format_dec(qty, style, max_decimals);
+        if commodity.is_empty() {
+            return number;
+        }
+        let space = if style.spaced { " " } else { "" };
+        match style.side {
+            CommoditySide::Left => format!("{commodity}{space}{number}"),
+            CommoditySide::Right => format!("{number}{space}{commodity}"),
+        }
+    }
+
+    fn arb_style() -> impl Strategy<Value = AmountStyle> {
+        let groups = prop_oneof![
+            Just(None),
+            (
+                prop_oneof![Just(','), Just('.'), Just(' '), Just('\u{a0}'), Just('\'')],
+                proptest::collection::vec(0_u8..5, 0..4),
+            )
+                .prop_map(|(mark, sizes)| Some(Arc::new(DigitGroups { mark, sizes }))),
+        ];
+        (
+            prop_oneof![Just(CommoditySide::Left), Just(CommoditySide::Right)],
+            any::<bool>(),
+            prop_oneof![Just(None), Just(Some('.')), Just(Some(','))],
+            groups,
+            0_u32..12,
+        )
+            .prop_map(|(side, spaced, decimal_mark, digit_groups, precision)| {
+                AmountStyle {
+                    side,
+                    spaced,
+                    decimal_mark,
+                    digit_groups,
+                    precision,
+                }
+            })
+    }
+
+    fn arb_dec() -> impl Strategy<Value = Dec> {
+        let mantissa = prop_oneof![
+            Just(0_i128),
+            -1_000_i128..1_000,
+            -10_000_000_000_i128..10_000_000_000,
+            any::<i128>(),
+            Just(i128::MAX),
+            Just(i128::MIN),
+        ];
+        (mantissa, prop_oneof![0_u32..12, 0_u32..45])
+            .prop_map(|(mantissa, places)| Dec::new(mantissa, places))
+    }
+
+    proptest! {
+        #[test]
+        fn write_variants_match_the_string_builders(
+            d in arb_dec(),
+            style in arb_style(),
+            max in prop_oneof![
+                Just(MAX_DISPLAY_DECIMALS),
+                Just(MAX_QUANTITY_DECIMALS),
+                Just(u32::MAX),
+                0_u32..12,
+            ],
+            commodity in prop_oneof![Just(""), Just("$"), Just("EUR"), Just("\"a b\""), Just("€")],
+            prefix in prop_oneof![Just(""), Just("x, ")],
+        ) {
+            prop_assert_eq!(format_dec(d, &style, max), reference_format_dec(d, &style, max));
+            let mut out = prefix.to_string();
+            write_amount(&mut out, commodity, d, &style, max);
+            prop_assert_eq!(
+                out,
+                format!("{prefix}{}", reference_format_amount(commodity, d, &style, max))
+            );
+        }
+    }
+
+    #[test]
+    fn write_variants_match_on_the_edges() {
+        let comma = AmountStyle {
+            side: CommoditySide::Right,
+            spaced: true,
+            decimal_mark: Some(','),
+            digit_groups: Some(Arc::new(DigitGroups {
+                mark: '.',
+                sizes: vec![3, 2],
+            })),
+            precision: 4,
+        };
+        let bare = AmountStyle {
+            decimal_mark: None,
+            digit_groups: None,
+            precision: 0,
+            ..usd()
+        };
+        for style in [usd(), comma, bare] {
+            for d in [
+                Dec::zero(),
+                Dec::new(0, 5),
+                Dec::new(-1, 10),
+                Dec::new(-4, 3),
+                Dec::new(5, 3),
+                Dec::new(-123_456_789, 3),
+                Dec::new(1_234_567_890_123, 0),
+                Dec::new(i128::MAX, 0),
+                Dec::new(i128::MIN, 0),
+                Dec::new(i128::MIN, 40),
+            ] {
+                for max in [0, MAX_DISPLAY_DECIMALS, MAX_QUANTITY_DECIMALS, u32::MAX] {
+                    assert_eq!(
+                        format_amount("$", d, &style, max),
+                        reference_format_amount("$", d, &style, max),
+                        "{d:?} {style:?} {max}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
