@@ -411,13 +411,12 @@ pub fn clearing_accounts(journal: &Journal) -> BTreeSet<String> {
     let names: BTreeSet<&str> = journal
         .accounts
         .iter()
-        .map(|decl| decl.name.as_str())
-        .chain(
-            journal
-                .transactions
+        .map(|decl| decl.name.0.as_str())
+        .chain(journal.transactions.iter().flat_map(|txn| {
+            txn.postings
                 .iter()
-                .flat_map(|txn| txn.postings.iter().map(|posting| posting.account.as_str())),
-        )
+                .map(|posting| posting.account.0.as_str())
+        }))
         .filter(|account| under_a_root(account))
         .collect();
     names.into_iter().map(str::to_string).collect()
@@ -550,11 +549,11 @@ fn candidates_in<'j>(
     }
     let cutoff = (lookback_days > 0).then(|| day_number(today) - i64::from(lookback_days));
     real_postings(journal)
-        .filter(|(_, _, posting)| clearing.contains(posting.account.as_str()))
+        .filter(|(_, _, posting)| clearing.contains(&posting.account.0))
         .filter(|(_, _, posting)| unmatchable(posting).is_none())
         .map(|(at, txn, posting)| Candidate {
             at,
-            account: posting.account.as_str(),
+            account: &posting.account.0,
             date: effective_date(txn, posting),
             amount: &posting.amounts[0],
         })
@@ -590,7 +589,7 @@ pub fn unusual_clearing_postings(journal: &Journal) -> Vec<PostingRef> {
         return Vec::new();
     }
     real_postings(journal)
-        .filter(|(_, _, posting)| clearing.contains(posting.account.as_str()))
+        .filter(|(_, _, posting)| clearing.contains(&posting.account.0))
         .filter(|(_, _, posting)| tag_values(posting, MATCH_TAG).all(|value| value != IGNORE_VALUE))
         .filter(|(_, _, posting)| {
             posting.balance_assertion.is_some()
@@ -620,7 +619,7 @@ fn bucket_of<'j>(candidate: &Candidate<'j>) -> Bucket<'j> {
     let quantity: Dec = candidate.amount.quantity.normalized();
     (
         candidate.account,
-        candidate.amount.commodity.as_str(),
+        &candidate.amount.commodity.0,
         quantity.mantissa.unsigned_abs(),
         quantity.places,
     )
@@ -708,7 +707,7 @@ pub fn real_account<'j>(
         .filter(|(index, posting)| {
             *index != at.posting
                 && posting.ptype == PostingType::Regular
-                && !clearing.contains(posting.account.as_str())
+                && !clearing.contains(&posting.account.0)
         })
         .map(|(_, posting)| posting)
         .collect();
@@ -726,7 +725,7 @@ pub fn real_account<'j>(
         .iter()
         .find(offsets)
         .or_else(|| others.first())
-        .map(|posting| posting.account.as_str())
+        .map(|posting| posting.account.0.as_str())
 }
 
 /// `[source, destination]` of the pair `a`/`b` (D11 "Direction"): the source
@@ -774,13 +773,12 @@ impl AccountLabels {
         let names: BTreeSet<&str> = journal
             .accounts
             .iter()
-            .map(|decl| decl.name.as_str())
-            .chain(
-                journal
-                    .transactions
+            .map(|decl| decl.name.0.as_str())
+            .chain(journal.transactions.iter().flat_map(|txn| {
+                txn.postings
                     .iter()
-                    .flat_map(|txn| txn.postings.iter().map(|posting| posting.account.as_str())),
-            )
+                    .map(|posting| posting.account.0.as_str())
+            }))
             .collect();
         let counts = names.iter().flat_map(|name| suffixes(name)).fold(
             HashMap::<&str, usize>::new(),
@@ -1024,7 +1022,7 @@ fn combinations(
             sides
                 .entry((
                     candidate.account,
-                    candidate.amount.commodity.as_str(),
+                    &candidate.amount.commodity.0,
                     candidate.amount.quantity.mantissa > 0,
                 ))
                 .or_default()
@@ -1534,7 +1532,7 @@ fn broken_reason(
     if rest.is_empty() {
         return Some(BrokenReason::Count(1));
     }
-    let all = |test: &dyn Fn(&str) -> bool| postings.iter().all(|(_, p)| test(p.account.as_str()));
+    let all = |test: &dyn Fn(&str) -> bool| postings.iter().all(|(_, p)| test(&p.account.0));
     if !all(&|account| linkable.clearing.contains(account))
         && !all(&|account| linkable.is_settlement(account))
     {
@@ -1564,10 +1562,10 @@ fn is_open_settlement(linkable: &Linkable<'_>, postings: &[(PostingRef, &Posting
     let Some(((_, first), _)) = postings.split_first() else {
         return false;
     };
-    if linkable.clearing.contains(first.account.as_str()) {
+    if linkable.clearing.contains(&first.account.0) {
         return false;
     }
-    let invoice_positive = match (linkable.settlement)(first.account.as_str()) {
+    let invoice_positive = match (linkable.settlement)(&first.account.0) {
         Some(AccrualRole::Receivable) => true,
         Some(AccrualRole::Payable) => false,
         _ => return false,
@@ -1662,7 +1660,7 @@ pub fn links(journal: &Journal) -> LinkIndex {
         }
         if resolved
             .iter()
-            .any(|(_, posting)| !linkable.clearing.contains(posting.account.as_str()))
+            .any(|(_, posting)| !linkable.clearing.contains(&posting.account.0))
         {
             index.settlement.insert(id.clone());
         }
@@ -1882,7 +1880,7 @@ fn matchable<'j>(
     if posting.ptype != PostingType::Regular {
         return Err(not("it is a virtual posting"));
     }
-    if !linkable.accepts(posting.account.as_str()) {
+    if !linkable.accepts(&posting.account.0) {
         return Err(not(
             "its account is not a clearing, receivable or payable account",
         ));

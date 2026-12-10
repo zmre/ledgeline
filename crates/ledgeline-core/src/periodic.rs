@@ -1552,7 +1552,7 @@ fn check_amount(amount: &Amount) -> Result<(), PeriodicError> {
     if amount.cost.is_some() {
         return invalid("may not carry an `@` cost annotation");
     }
-    if has_ascii_control(amount.commodity.as_str()) {
+    if has_ascii_control(&amount.commodity.0) {
         return invalid("may not name a commodity containing a control character");
     }
     if amount.commodity.0.contains([';', '#']) {
@@ -1885,7 +1885,7 @@ mod tests {
     fn usd(quantity: Dec) -> Amount {
         Amount {
             commodity_as_written: None,
-            commodity: Commodity::from("$"),
+            commodity: Commodity("$".into()),
             quantity,
             style: AmountStyle {
                 side: CommoditySide::Left,

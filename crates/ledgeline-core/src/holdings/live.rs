@@ -61,7 +61,7 @@ pub fn live_price_directives(
             let target = &template.price.commodity;
             currency_fits(quote.currency.as_deref(), &target.0).then(|| PriceDirective {
                 date: today.to_string(),
-                commodity: Commodity::from(quote.symbol.clone()),
+                commodity: Commodity(quote.symbol.clone()),
                 price: Amount {
                     commodity_as_written: None,
                     commodity: target.clone(),
@@ -85,7 +85,7 @@ fn latest_price<'a>(
 ) -> Option<&'a PriceDirective> {
     prices
         .iter()
-        .filter(|price| price.commodity.as_str() == symbol && price.date.as_str() <= today)
+        .filter(|price| price.commodity.0 == symbol && price.date.as_str() <= today)
         .fold(None, |best: Option<&PriceDirective>, price| match best {
             Some(best) if best.date > price.date => Some(best),
             _ => Some(price),
@@ -125,8 +125,8 @@ mod tests {
         );
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].date, "2026-11-26");
-        assert_eq!(live[0].commodity.as_str(), "VTI");
-        assert_eq!(live[0].price.commodity.as_str(), "$");
+        assert_eq!(live[0].commodity.0, "VTI");
+        assert_eq!(live[0].price.commodity.0, "$");
         assert_eq!(live[0].price.quantity, Dec::new(29500, 2));
     }
 
@@ -158,7 +158,7 @@ mod tests {
             ],
             "2026-11-26",
         );
-        let symbols: Vec<&str> = live.iter().map(|p| p.commodity.as_str()).collect();
+        let symbols: Vec<&str> = live.iter().map(|p| p.commodity.0.as_str()).collect();
         assert_eq!(symbols, ["SAP"]);
     }
 
@@ -174,6 +174,6 @@ mod tests {
             &[quote("VTI", 29500, "2026-11-26", None)],
             "2026-11-26",
         );
-        assert_eq!(live[0].price.commodity.as_str(), "$");
+        assert_eq!(live[0].price.commodity.0, "$");
     }
 }

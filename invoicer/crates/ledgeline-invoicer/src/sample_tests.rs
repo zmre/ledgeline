@@ -182,9 +182,10 @@ fn nothing_is_dated_after_today_and_nothing_is_due_past_its_terms() {
         }
         // The business's transactions (and every time entry) too.
         for txn in &session.journal().transactions {
-            let business = txn.postings.iter().any(|p| {
-                p.account.as_str() == RECEIVABLE || p.account.0.starts_with("income:consulting")
-            });
+            let business = txn
+                .postings
+                .iter()
+                .any(|p| p.account.0 == RECEIVABLE || p.account.0.starts_with("income:consulting"));
             if business {
                 assert!(txn.date.as_str() <= today, "{today}: {}", txn.description);
             }

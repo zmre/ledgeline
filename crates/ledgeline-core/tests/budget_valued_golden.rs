@@ -41,7 +41,7 @@ fn canon(ma: &MixedAmount) -> Canon {
                 mantissa /= 10;
                 places -= 1;
             }
-            (commodity.to_string(), (mantissa, places))
+            (commodity.0.clone(), (mantissa, places))
         })
         .collect()
 }

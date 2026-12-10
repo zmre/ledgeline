@@ -126,7 +126,7 @@ pub fn cash_balances(journal: &Journal, classes: &Classes, as_of: &str) -> CashB
             if date > as_of {
                 continue;
             }
-            let account = posting.account.as_str();
+            let account = posting.account.0.as_str();
             let kind = *kinds
                 .entry(account)
                 .or_insert_with(|| membership(account, classes));
@@ -150,7 +150,7 @@ pub fn cash_balances(journal: &Journal, classes: &Classes, as_of: &str) -> CashB
             });
             let entry = &mut balances[slot];
             for amount in &posting.amounts {
-                let symbol = amount.commodity.as_str();
+                let symbol = amount.commodity.0.as_str();
                 match entry.amounts.iter_mut().find(|(c, _)| c == symbol) {
                     Some((_, total)) => *total = total.add(amount.quantity).unwrap_or(*total),
                     None => entry.amounts.push((symbol.to_string(), amount.quantity)),
@@ -316,10 +316,10 @@ fn first_styles(journal: &Journal, wanted: &[String]) -> HashMap<String, WireSty
         if found.len() == wanted.len() {
             break;
         }
-        let symbol = amount.commodity.as_str();
-        if !found.contains_key(symbol) && wanted.iter().any(|w| w == symbol) {
+        let symbol = &amount.commodity.0;
+        if !found.contains_key(symbol) && wanted.contains(symbol) {
             found.insert(
-                symbol.to_string(),
+                symbol.clone(),
                 WireStyle::from(&declared.display_style(amount)),
             );
         }

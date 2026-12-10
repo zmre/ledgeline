@@ -87,7 +87,7 @@ fn write_journal(path: &Path, mode: u32) {
 fn dollars(mantissa: i128, places: u32) -> Amount {
     Amount {
         commodity_as_written: None,
-        commodity: Commodity::from("$"),
+        commodity: Commodity("$".into()),
         quantity: Dec::new(mantissa, places),
         style: AmountStyle {
             side: CommoditySide::Left,

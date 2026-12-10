@@ -101,7 +101,7 @@ impl fmt::Display for AccountName {
 
 impl From<AccountName> for ledgeline_core::model::AccountName {
     fn from(name: AccountName) -> Self {
-        Self::from(name.0)
+        Self(name.0)
     }
 }
 

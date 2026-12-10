@@ -26,7 +26,7 @@ fn time_accounts(journal: &Journal) -> Vec<String> {
     journal
         .time_transactions
         .iter()
-        .flat_map(|txn| txn.postings.iter().map(|p| p.account.to_string()))
+        .flat_map(|txn| txn.postings.iter().map(|p| p.account.0.clone()))
         .collect()
 }
 
@@ -48,7 +48,7 @@ fn globs_include_matches_in_sorted_order_and_skip_hidden_and_self() {
     // `time/**/*.timedot` sorted by path: time/b, time/pat/a, time/pat/deep/c.
     assert_eq!(time_accounts(&journal), vec!["b", "a", "c"]);
     assert_eq!(journal.transactions.len(), 1);
-    assert!(journal.accounts.iter().any(|a| a.name.as_str() == "other"));
+    assert!(journal.accounts.iter().any(|a| a.name.0 == "other"));
     let parsed = parse_journal_in(
         &vault,
         &VaultPath::new("main.journal").expect("path"),
@@ -94,7 +94,7 @@ fn time_transactions_are_shaped_like_hledgers() {
     assert_eq!(day.postings.len(), 3);
     let first = &day.postings[0];
     assert_eq!(first.ptype, ledgeline_core::model::PostingType::Virtual);
-    assert_eq!(first.amounts[0].commodity.as_str(), "");
+    assert_eq!(first.amounts[0].commodity.0, "");
     // Exact, as hledger 2.0's JSON reports it (1.52 rounded to 0.33), and
     // shown at eight places, as 2.0 shows a repeating duration.
     assert_eq!(
@@ -119,7 +119,7 @@ fn time_transactions_are_shaped_like_hledgers() {
         .map(|txn| {
             (
                 txn.date.as_str(),
-                txn.postings[0].amounts[0].commodity.as_str(),
+                txn.postings[0].amounts[0].commodity.0.as_str(),
                 ledgeline_core::view::wire::plain_decimal(txn.postings[0].amounts[0].quantity),
             )
         })
@@ -151,7 +151,7 @@ fn prefixes_name_the_format() {
     ]);
     let journal = parse(&vault, "main.journal").expect("parses");
     assert_eq!(time_accounts(&journal), vec!["a", "b"]);
-    assert!(journal.accounts.iter().any(|a| a.name.as_str() == "c"));
+    assert!(journal.accounts.iter().any(|a| a.name.0 == "c"));
 }
 
 #[test]
@@ -227,12 +227,7 @@ fn a_backslash_glob_follows_the_host_separator() {
     let parsed = parse(&vault, "main.journal");
     if cfg!(windows) {
         let journal = parsed.expect("`sub\\*.journal` is `sub/*.journal` on Windows");
-        assert!(
-            journal
-                .accounts
-                .iter()
-                .any(|a| a.name.as_str() == "from-sub")
-        );
+        assert!(journal.accounts.iter().any(|a| a.name.0 == "from-sub"));
     } else {
         let error = parsed.expect_err("no file is called `sub\\a.journal`");
         assert!(

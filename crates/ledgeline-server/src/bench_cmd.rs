@@ -265,18 +265,12 @@ impl Styles {
 
     /// One amount at its commodity's full display precision (no cap).
     fn amount(&self, commodity: &Commodity, qty: Dec) -> String {
-        format_amount(commodity.as_str(), qty, self.style(commodity), u32::MAX)
+        format_amount(&commodity.0, qty, self.style(commodity), u32::MAX)
     }
 
     /// [`Self::amount`] appended to `out`.
     fn write_amount(&self, out: &mut String, commodity: &Commodity, qty: Dec) {
-        write_amount(
-            out,
-            commodity.as_str(),
-            qty,
-            self.style(commodity),
-            u32::MAX,
-        );
+        write_amount(out, &commodity.0, qty, self.style(commodity), u32::MAX);
     }
 
     /// A mixed amount's non-zero parts joined by `, `; `0` when none.
@@ -521,8 +515,8 @@ impl Counts {
     fn of(journal: &Journal) -> Self {
         let postings = || journal.transactions.iter().flat_map(|t| &t.postings);
         let accounts: BTreeSet<&str> = postings()
-            .map(|p| p.account.as_str())
-            .chain(journal.accounts.iter().map(|a| a.name.as_str()))
+            .map(|p| p.account.0.as_str())
+            .chain(journal.accounts.iter().map(|a| a.name.0.as_str()))
             .collect();
         let commodities: BTreeSet<&Commodity> = postings()
             .flat_map(|p| &p.amounts)

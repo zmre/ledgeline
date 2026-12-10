@@ -131,7 +131,7 @@ impl Context {
             .filter(|txn| {
                 txn.postings
                     .iter()
-                    .any(|p| p.account.as_str() == account || p.account.0.starts_with(&prefix))
+                    .any(|p| p.account.0 == account || p.account.0.starts_with(&prefix))
             })
             .max_by(|a, b| a.date.cmp(&b.date))?;
         self.targets
@@ -298,8 +298,8 @@ fn balance_sheet_accounts(journal: &Journal) -> Vec<String> {
     let mut names: Vec<String> = journal
         .transactions
         .iter()
-        .flat_map(|txn| txn.postings.iter().map(|p| p.account.to_string()))
-        .chain(journal.accounts.iter().map(|decl| decl.name.to_string()))
+        .flat_map(|txn| txn.postings.iter().map(|p| p.account.0.clone()))
+        .chain(journal.accounts.iter().map(|decl| decl.name.0.clone()))
         .collect::<HashSet<_>>()
         .into_iter()
         .filter(|name| {
@@ -490,7 +490,7 @@ fn last_date(journal: &Journal, account: &str) -> Option<String> {
         .filter(|txn| {
             txn.postings
                 .iter()
-                .any(|p| p.account.as_str() == account || p.account.0.starts_with(&prefix))
+                .any(|p| p.account.0 == account || p.account.0.starts_with(&prefix))
         })
         .map(|txn| txn.date.clone())
         .max()
@@ -825,9 +825,9 @@ fn pick_currency(
     let mut overall: BTreeMap<String, usize> = BTreeMap::new();
     for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
         for amount in &posting.amounts {
-            *overall.entry(amount.commodity.to_string()).or_default() += 1;
-            if posting.account.as_str() == account || posting.account.0.starts_with(&prefix) {
-                *on_account.entry(amount.commodity.to_string()).or_default() += 1;
+            *overall.entry(amount.commodity.0.clone()).or_default() += 1;
+            if posting.account.0 == account || posting.account.0.starts_with(&prefix) {
+                *on_account.entry(amount.commodity.0.clone()).or_default() += 1;
             }
         }
     }
@@ -1328,11 +1328,7 @@ fn preview_one(
                     journal
                         .transactions
                         .iter()
-                        .filter(|txn| {
-                            txn.postings
-                                .iter()
-                                .any(|p| p.account.as_str() == link.fallback)
-                        })
+                        .filter(|txn| txn.postings.iter().any(|p| p.account.0 == link.fallback))
                         .count()
                 })
                 .unwrap_or(0);
@@ -1668,12 +1664,7 @@ fn declare_account(
         .ok_or_else(|| WireProblem::target(&request.target, ""))?;
     let account = &request.journal_account;
     let mut text = String::new();
-    if !ctx
-        .raw
-        .accounts
-        .iter()
-        .any(|decl| decl.name.as_str() == account)
-    {
+    if !ctx.raw.accounts.iter().any(|decl| &decl.name.0 == account) {
         text.push_str(&format!("\naccount {account}  ; type:{}\n", new.kind));
     }
     let opening = Dec::parse(&new.opening_balance, '.')
@@ -1721,7 +1712,7 @@ fn render_in(journal: &Journal, commodity: &str, quantity: Dec) -> String {
         .iter()
         .flat_map(|txn| &txn.postings)
         .flat_map(|p| &p.amounts)
-        .find(|a| a.commodity.as_str() == commodity);
+        .find(|a| a.commodity.0 == commodity);
     match sample {
         // Journal text, so the editor's renderer (no digit groups).
         Some(sample) => ledgeline_core::edit::render_amount(&Amount {
@@ -2024,7 +2015,7 @@ pub(crate) fn manual_accounts(
     for txn in &snapshot.raw.transactions {
         for posting in &txn.postings {
             let entry = last
-                .entry(posting.account.as_str())
+                .entry(posting.account.0.as_str())
                 .or_insert(txn.date.as_str());
             if txn.date.as_str() > *entry {
                 *entry = txn.date.as_str();

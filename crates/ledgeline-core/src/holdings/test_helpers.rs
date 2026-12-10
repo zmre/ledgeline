@@ -29,7 +29,7 @@ fn style(precision: u32) -> AmountStyle {
 pub fn amt(commodity: &str, mantissa: i128, places: u32) -> Amount {
     Amount {
         commodity_as_written: None,
-        commodity: Commodity::from(commodity.to_string()),
+        commodity: Commodity(commodity.to_string()),
         quantity: Dec::new(mantissa, places),
         style: style(places),
         cost: None,
@@ -56,7 +56,7 @@ pub fn with_cost(mut amount: Amount, cost_cents: i128, per: bool, commodity: &st
 pub fn pd(date: &str, commodity: &str, price_cents: i128, target: &str) -> PriceDirective {
     PriceDirective {
         date: date.to_string(),
-        commodity: Commodity::from(commodity.to_string()),
+        commodity: Commodity(commodity.to_string()),
         price: amt(target, price_cents, 2),
         source_file: PathBuf::from("test.journal"),
     }
@@ -68,7 +68,7 @@ pub fn posting(account: &str, amounts: Vec<Amount>, tags: &[(&str, &str)]) -> Po
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
-        account: AccountName::from(account.to_string()),
+        account: AccountName(account.to_string()),
         amounts,
         balance_assertion: None,
         date: None,
@@ -129,7 +129,7 @@ pub fn buy_no_cost(account: &str, symbol: &str, qty: i128) -> Posting {
 /// An `account NAME  ; tags...` declaration from `(name, tags)`.
 pub fn account_decl(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
     AccountDeclaration {
-        name: AccountName::from(name.to_string()),
+        name: AccountName(name.to_string()),
         tags: tags
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
@@ -147,7 +147,7 @@ pub fn account_decl(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
 /// `(symbol, tags)`, mirroring `Journal.commodity_tags`.
 pub fn commodity_tags(symbol: &str, tags: &[(&str, &str)]) -> (Commodity, Vec<(String, String)>) {
     (
-        Commodity::from(symbol.to_string()),
+        Commodity(symbol.to_string()),
         tags.iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect(),
@@ -173,7 +173,7 @@ pub fn scope(as_of: &str, mode: ScopeMode, accounts: &[&str]) -> HoldingsScope {
 /// Scope shorthand pinned to an explicit valuation commodity.
 pub fn scope_in(as_of: &str, mode: ScopeMode, accounts: &[&str], value_in: &str) -> HoldingsScope {
     HoldingsScope {
-        value_in: Some(Commodity::from(value_in.to_string())),
+        value_in: Some(Commodity(value_in.to_string())),
         ..scope(as_of, mode, accounts)
     }
 }

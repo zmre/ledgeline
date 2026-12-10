@@ -962,7 +962,7 @@ fn receivable_posting(
         (invoice && !tagged(&txn.tags, VOID_TAG)).then_some(())?;
         txn.postings
             .iter()
-            .position(|p| p.account.as_str() == RECEIVABLE && !tagged(&p.tags, MATCH_TAG))
+            .position(|p| p.account.0 == RECEIVABLE && !tagged(&p.tags, MATCH_TAG))
             .map(|at| (txn.index, at))
     })
 }

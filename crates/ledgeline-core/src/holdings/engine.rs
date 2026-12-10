@@ -341,7 +341,7 @@ fn lot_bases(
         if lot.units.mantissa <= 0
             || !in_scope(&lot.account)
             || !is_holding_account(&lot.account, &inputs.declared)
-            || !selects(selection, lot.commodity.as_str())
+            || !selects(selection, &lot.commodity.0)
         {
             continue;
         }
@@ -355,7 +355,7 @@ fn lot_bases(
                 .transpose()?
         };
         let entry = bases
-            .entry(lot.commodity.to_string())
+            .entry(lot.commodity.0)
             .or_insert((Dec::zero(), Some(Dec::zero())));
         entry.0 = entry.0.add(lot.units)?;
         entry.1 = match (entry.1, cost) {
@@ -385,7 +385,7 @@ fn commodity_name_map(
     commodity_tags
         .iter()
         .filter_map(|(commodity, tags)| {
-            tag_value(tags, "name").map(|name| (commodity.as_str(), name))
+            tag_value(tags, "name").map(|name| (commodity.0.as_str(), name))
         })
         .collect()
 }
@@ -415,14 +415,14 @@ fn stock_order<'a>(txns: &'a [Transaction], currencies: &Currencies) -> Vec<&'a 
             posting
                 .amounts
                 .iter()
-                .any(|amount| currencies.is_security(amount.commodity.as_str()))
+                .any(|amount| currencies.is_security(&amount.commodity.0))
         })
-        .map(|posting| posting.account.as_str())
+        .map(|posting| posting.account.0.as_str())
         .collect();
     journal_order(txns.iter().filter(|txn| {
         txn.postings
             .iter()
-            .any(|posting| holds_securities.contains(posting.account.as_str()))
+            .any(|posting| holds_securities.contains(posting.account.0.as_str()))
     }))
 }
 
@@ -529,12 +529,11 @@ impl IncomeFunding {
         }
         let mut credited = Dec::zero();
         for posting in &txn.postings {
-            if !is_return_income(posting.account.as_str(), &inputs.declared, return_income) {
+            if !is_return_income(&posting.account.0, &inputs.declared, return_income) {
                 continue;
             }
             for amount in &posting.amounts {
-                if amount.commodity != *base
-                    && !inputs.currencies.is_currency(amount.commodity.as_str())
+                if amount.commodity != *base && !inputs.currencies.is_currency(&amount.commodity.0)
                 {
                     continue; // a security credited in kind: counted by quantity instead
                 }
@@ -689,7 +688,7 @@ fn moves_only(txn: &Transaction, symbol: &str) -> bool {
     txn.postings
         .iter()
         .flat_map(|posting| &posting.amounts)
-        .all(|amount| amount.quantity.is_zero() || amount.commodity.as_str() == symbol)
+        .all(|amount| amount.quantity.is_zero() || amount.commodity.0 == symbol)
 }
 
 /// True when any posting of `txn` moves a non-zero quantity of `symbol`.
@@ -697,7 +696,7 @@ fn moves_symbol(txn: &Transaction, symbol: &str) -> bool {
     txn.postings
         .iter()
         .flat_map(|posting| &posting.amounts)
-        .any(|amount| amount.commodity.as_str() == symbol && !amount.quantity.is_zero())
+        .any(|amount| amount.commodity.0 == symbol && !amount.quantity.is_zero())
 }
 
 /// True when every `symbol` amount in `txn` — in any account, in or out of
@@ -706,7 +705,7 @@ fn all_symbol_legs_costless(txn: &Transaction, symbol: &str) -> bool {
     txn.postings
         .iter()
         .flat_map(|posting| &posting.amounts)
-        .all(|amount| amount.commodity.as_str() != symbol || amount.effective_cost().is_none())
+        .all(|amount| amount.commodity.0 != symbol || amount.effective_cost().is_none())
 }
 
 /// True when any posting of `txn` lands in a revenue or expense account. Those
@@ -715,7 +714,7 @@ fn all_symbol_legs_costless(txn: &Transaction, symbol: &str) -> bool {
 fn touches_income_or_expense(txn: &Transaction, declared: &BTreeMap<String, AccountType>) -> bool {
     txn.postings.iter().any(|posting| {
         matches!(
-            resolve_account_type(posting.account.as_str(), declared),
+            resolve_account_type(&posting.account.0, declared),
             Some(AccountType::Revenue | AccountType::Expense)
         )
     })
@@ -752,11 +751,11 @@ fn return_income_symbol_total(
 ) -> Result<Dec, ReportError> {
     let mut total = Dec::zero();
     for posting in &txn.postings {
-        if !is_return_income(posting.account.as_str(), declared, return_income) {
+        if !is_return_income(&posting.account.0, declared, return_income) {
             continue;
         }
         for amount in &posting.amounts {
-            if amount.commodity.as_str() == symbol {
+            if amount.commodity.0 == symbol {
                 total = total.add(amount.quantity)?;
             }
         }
@@ -773,11 +772,11 @@ fn typed_symbol_total(
 ) -> Result<Dec, ReportError> {
     let mut total = Dec::zero();
     for posting in &txn.postings {
-        if resolve_account_type(posting.account.as_str(), declared) != Some(ty) {
+        if resolve_account_type(&posting.account.0, declared) != Some(ty) {
             continue;
         }
         for amount in &posting.amounts {
-            if amount.commodity.as_str() == symbol {
+            if amount.commodity.0 == symbol {
                 total = total.add(amount.quantity)?;
             }
         }
@@ -891,19 +890,17 @@ fn sole_symbols_by_account(
             continue;
         }
         for posting in &txn.postings {
-            if !in_scope(posting.account.as_str())
-                || !is_holding_account(posting.account.as_str(), declared)
-            {
+            if !in_scope(&posting.account.0) || !is_holding_account(&posting.account.0, declared) {
                 continue;
             }
             for amount in &posting.amounts {
-                if !currencies.is_security(amount.commodity.as_str()) {
+                if !currencies.is_security(&amount.commodity.0) {
                     continue;
                 }
                 let slot = sole
-                    .entry(posting.account.to_string())
-                    .or_insert_with(|| Some(amount.commodity.to_string()));
-                if slot.as_deref() != Some(amount.commodity.as_str()) {
+                    .entry(posting.account.0.clone())
+                    .or_insert_with(|| Some(amount.commodity.0.clone()));
+                if slot.as_deref() != Some(amount.commodity.0.as_str()) {
                     *slot = None; // a second security: no longer attributable
                 }
             }
@@ -961,35 +958,31 @@ fn sole_symbol_facts(
             break; // `ordered` is date-ascending
         }
         for posting in &txn.postings {
-            if !in_scope(posting.account.as_str())
-                || !is_holding_account(posting.account.as_str(), declared)
-            {
+            if !in_scope(&posting.account.0) || !is_holding_account(&posting.account.0, declared) {
                 continue;
             }
             for amount in &posting.amounts {
-                if currencies.is_counting_unit(amount.commodity.as_str()) {
+                if currencies.is_counting_unit(&amount.commodity.0) {
                     continue;
                 }
-                if currencies.is_currency(amount.commodity.as_str()) {
+                if currencies.is_currency(&amount.commodity.0) {
                     if amount.quantity.mantissa < 0 {
-                        asked_about.insert(posting.account.as_str());
+                        asked_about.insert(posting.account.0.as_str());
                     }
                     continue;
                 }
-                match facts.get_mut(posting.account.as_str()) {
+                match facts.get_mut(&posting.account.0) {
                     Some(known) => {
-                        if known.ambiguous_from.is_none()
-                            && known.symbol != amount.commodity.as_str()
-                        {
+                        if known.ambiguous_from.is_none() && known.symbol != amount.commodity.0 {
                             known.ambiguous_from = Some(txn.date.clone());
                         }
                     }
                     None => {
                         facts.insert(
-                            posting.account.to_string(),
+                            posting.account.0.clone(),
                             SoleSymbolFacts {
                                 first_date: txn.date.clone(),
-                                symbol: amount.commodity.to_string(),
+                                symbol: amount.commodity.0.clone(),
                                 ambiguous_from: None,
                             },
                         );
@@ -1296,25 +1289,23 @@ fn replay_pools(
             // Skip out-of-scope accounts and non-holding (equity/income/expense)
             // legs: the latter are a share movement's funding/disposal counter-
             // side, not a place shares are held (see `is_holding_account`).
-            if !in_scope(posting.account.as_str())
-                || !is_holding_account(posting.account.as_str(), declared)
-            {
+            if !in_scope(&posting.account.0) || !is_holding_account(&posting.account.0, declared) {
                 continue;
             }
             for amount in &posting.amounts {
                 // A tally, not a holding: neither a share leg nor cash
                 // (`Currencies::is_counting_unit`).
-                if currencies.is_counting_unit(amount.commodity.as_str()) {
+                if currencies.is_counting_unit(&amount.commodity.0) {
                     continue;
                 }
-                if currencies.is_currency(amount.commodity.as_str()) {
+                if currencies.is_currency(&amount.commodity.0) {
                     // Return of capital: cash paid OUT of an account that holds
                     // exactly one security, in a transaction that moves none of
                     // that security and touches no income/expense account, is a
                     // basis reduction — not a dividend (which lands in a cash
                     // account and correctly leaves shares and basis alone).
                     if amount.quantity.mantissa < 0
-                        && let Some(Some(symbol)) = sole_symbols.get(posting.account.as_str())
+                        && let Some(Some(symbol)) = sole_symbols.get(&posting.account.0)
                         && !moves_symbol(txn, symbol)
                         && !touches_income_or_expense(txn, declared)
                     {
@@ -1338,10 +1329,10 @@ fn replay_pools(
                 // unselected symbol gets no pool, so it adds nothing to the
                 // totals and logs no flow. Its return of capital below finds
                 // no pool either and is dropped with it.
-                if !selects(selection, amount.commodity.as_str()) {
+                if !selects(selection, &amount.commodity.0) {
                     continue;
                 }
-                let symbol = amount.commodity.to_string();
+                let symbol = amount.commodity.0.clone();
                 by_symbol.entry(symbol.clone()).or_default().push(LotEntry {
                     qty: amount.quantity,
                     // A lot basis counts as the cost hledger 2 derives from it.
@@ -1375,11 +1366,11 @@ fn replay_pools(
                     pool.name = name;
                 }
                 let accounts = per_account.entry(symbol).or_default();
-                let updated = match accounts.get(posting.account.as_str()) {
+                let updated = match accounts.get(&posting.account.0) {
                     Some(prev) => prev.add(amount.quantity)?,
                     None => amount.quantity,
                 };
-                accounts.insert(posting.account.to_string(), updated);
+                accounts.insert(posting.account.0.clone(), updated);
             }
         }
 
@@ -1434,7 +1425,7 @@ fn replay_pools(
                 entries
             };
             let before = pool.shares;
-            let commodity = Commodity::from(symbol.clone());
+            let commodity = Commodity(symbol.clone());
             if in_window {
                 for flow in symbol_flows(
                     txn,
@@ -1489,9 +1480,9 @@ fn replay_pools(
                         None => {
                             pool.taint_with(match entry.cost.as_ref() {
                                 None => TaintReason::CostlessLot,
-                                Some(cost) => TaintReason::UnconvertibleCost(
-                                    cost.amount.commodity.to_string(),
-                                ),
+                                Some(cost) => {
+                                    TaintReason::UnconvertibleCost(cost.amount.commodity.0.clone())
+                                }
                             });
                             // Blamed for BOTH taint reasons: an unconvertible
                             // cost is as unusable as an absent one, and the row
@@ -1669,7 +1660,7 @@ fn latest_directive_price(
 ) -> Result<Option<DatedPrice>, ReportError> {
     // The index is keyed by `Commodity`, which does not borrow as `str`; one
     // key per (symbol, date) is noise next to the scan it replaces.
-    let key = Commodity::from(symbol.to_string());
+    let key = Commodity(symbol.to_string());
     if !db.ever_priced_in(&key, base) {
         // Nothing prices `symbol` in `base` at any date, so the base-priced arm
         // below can never fire and the answer is just the newest directive whose
@@ -1738,7 +1729,7 @@ fn fold_cost_prices(
             let Some(cost) = amount.effective_cost() else {
                 continue;
             };
-            if !currencies.is_security(amount.commodity.as_str()) || amount.quantity.is_zero() {
+            if !currencies.is_security(&amount.commodity.0) || amount.quantity.is_zero() {
                 continue;
             }
             let per_unit = if cost.kind == CostKind::Unit {
@@ -1755,7 +1746,7 @@ fn fold_cost_prices(
                 }
             };
             latest.insert(
-                amount.commodity.to_string(),
+                amount.commodity.0.clone(),
                 DatedPrice {
                     qty: in_base,
                     date: txn.date.clone(),
@@ -1809,7 +1800,7 @@ impl FallbackBase {
 
 /// [`FallbackBase`]'s rule, for a report with no holdings inputs to cache it on.
 pub(crate) fn fallback_base(txns: &[Transaction], currencies: &Currencies) -> Commodity {
-    Commodity::from(
+    Commodity(
         crate::journal_meta::most_posted_commodity(txns, |commodity| {
             currencies.is_currency(commodity)
         })
@@ -1839,17 +1830,15 @@ fn held_symbols(
             continue;
         }
         for posting in &txn.postings {
-            if !in_scope(posting.account.as_str())
-                || !is_holding_account(posting.account.as_str(), declared)
-            {
+            if !in_scope(&posting.account.0) || !is_holding_account(&posting.account.0, declared) {
                 continue;
             }
             for amount in &posting.amounts {
-                if !currencies.is_security(amount.commodity.as_str()) {
+                if !currencies.is_security(&amount.commodity.0) {
                     continue;
                 }
                 let slot = net
-                    .entry(amount.commodity.as_str())
+                    .entry(amount.commodity.0.as_str())
                     .or_insert_with(Dec::zero);
                 *slot = slot.add(amount.quantity)?;
             }
@@ -1858,7 +1847,7 @@ fn held_symbols(
     Ok(net
         .into_iter()
         .filter(|(_, shares)| shares.mantissa > 0)
-        .map(|(symbol, _)| Commodity::from(symbol.to_string()))
+        .map(|(symbol, _)| Commodity(symbol.to_string()))
         .collect())
 }
 
@@ -1887,7 +1876,7 @@ fn stock_accounts(
     let mut out = BTreeSet::new();
     for txn in txns {
         for posting in &txn.postings {
-            let account = posting.account.as_str();
+            let account = posting.account.0.as_str();
             if !is_holding_account(account, declared)
                 || matches!(
                     resolve_holdings_class(account, classes),
@@ -1899,9 +1888,9 @@ fn stock_accounts(
             if posting
                 .amounts
                 .iter()
-                .any(|amount| currencies.is_security(amount.commodity.as_str()))
+                .any(|amount| currencies.is_security(&amount.commodity.0))
             {
-                out.insert(posting.account.to_string());
+                out.insert(posting.account.0.clone());
             }
         }
     }
@@ -1927,8 +1916,8 @@ fn coverage(
     let mut covered = 0;
     for symbol in held {
         let priced = symbol == target
-            || latest_directive_price(db, symbol.as_str(), target, as_of)?.is_some()
-            || cost_prices.contains_key(symbol.as_str());
+            || latest_directive_price(db, &symbol.0, target, as_of)?.is_some()
+            || cost_prices.contains_key(&symbol.0);
         if priced {
             covered += 1;
         }
@@ -2670,12 +2659,12 @@ pub fn first_holding_date(
         .filter(|txn| txn.date.as_str() <= scope.as_of.as_str())
         .filter(|txn| {
             txn.postings.iter().any(|posting| {
-                predicate(posting.account.as_str())
-                    && is_holding_account(posting.account.as_str(), &declared)
+                predicate(&posting.account.0)
+                    && is_holding_account(&posting.account.0, &declared)
                     && posting.amounts.iter().any(|amount| {
-                        currencies.is_security(amount.commodity.as_str())
+                        currencies.is_security(&amount.commodity.0)
                             && !amount.quantity.is_zero()
-                            && scope.selects(amount.commodity.as_str())
+                            && scope.selects(&amount.commodity.0)
                     })
             })
         })
@@ -2718,13 +2707,12 @@ pub fn last_held_dates(
     let mut last: BTreeMap<&str, &str> = BTreeMap::new();
     for txn in journal_order(txns.iter().filter(|txn| txn.date.as_str() <= as_of)) {
         for posting in &txn.postings {
-            if !predicate(posting.account.as_str())
-                || !is_holding_account(posting.account.as_str(), &declared)
+            if !predicate(&posting.account.0) || !is_holding_account(&posting.account.0, &declared)
             {
                 continue;
             }
             for amount in &posting.amounts {
-                let symbol = amount.commodity.as_str();
+                let symbol = amount.commodity.0.as_str();
                 if !currencies.is_security(symbol) || !scope.selects(symbol) {
                     continue;
                 }
@@ -2829,7 +2817,7 @@ fn assemble_report(
     selection: &BTreeSet<String>,
 ) -> Result<HoldingsReport, ReportError> {
     let db = &inputs.db;
-    let base = base_commodity.to_string();
+    let base = base_commodity.0.clone();
     let PoolSnapshot { pools, cost_prices } = snapshot;
     let lot_bases = lot_bases(inputs, base_commodity, as_of, in_scope, selection)?;
     // The realised gain a row reports: all time, or inside the window.
@@ -3193,7 +3181,7 @@ mod tests {
         base: &Commodity,
         as_of: &str,
     ) -> Option<DatedPrice> {
-        let key = Commodity::from(symbol.to_string());
+        let key = Commodity(symbol.to_string());
         let mut converted = None;
         for directive in db.directives_in_effect(&key, as_of).iter().rev() {
             if directive.price.commodity == *base {
@@ -3233,7 +3221,7 @@ mod tests {
             pd("2024-06-01", "CHF", 105, "$"),
             pd("2024-02-01", "NONE", 300, "GBP"),
         ]);
-        let base = Commodity::from("$");
+        let base = Commodity("$".to_string());
         for symbol in ["ABC", "MIX", "LATE", "NONE", "UNKNOWN"] {
             for as_of in [
                 "2023-12-31",
@@ -5744,7 +5732,7 @@ mod tests {
         let prices = cross_rate_prices();
         assert_eq!(
             PriceDb::build(&prices).base_commodity(),
-            Some(&Commodity::from("EUR")),
+            Some(&Commodity("EUR".to_string())),
             "the frequency rule alone still says EUR — that is the bug being overridden"
         );
         let report = run(
@@ -5810,7 +5798,7 @@ mod tests {
                 &prices,
                 &[],
                 &scope("2026-07-16", ScopeMode::Include, &[]),
-                &Commodity::from("EUR"),
+                &Commodity("EUR".to_string()),
             )
             .expect("coverage math does not overflow")
         );
@@ -5824,14 +5812,8 @@ mod tests {
         let txns = usd_portfolio();
         let prices = cross_rate_prices();
         let any = |scope: &HoldingsScope, target: &str| {
-            prices_any_held(
-                &txns,
-                &prices,
-                &[],
-                scope,
-                &Commodity::from(target.to_string()),
-            )
-            .expect("coverage math does not overflow")
+            prices_any_held(&txns, &prices, &[], scope, &Commodity(target.to_string()))
+                .expect("coverage math does not overflow")
         };
         let held = scope("2026-07-16", ScopeMode::Include, &[]);
         assert!(any(&held, "$"));
@@ -5893,7 +5875,7 @@ mod tests {
                 &prices,
                 &accounts,
                 &sc,
-                &Commodity::from(target.to_string()),
+                &Commodity(target.to_string()),
             )
             .expect("coverage math does not overflow")
         };
@@ -5903,7 +5885,7 @@ mod tests {
                 &prices,
                 &accounts,
                 &sc,
-                &Commodity::from(target.to_string()),
+                &Commodity(target.to_string()),
             )
             .expect("coverage math does not overflow")
         };
@@ -5917,8 +5899,14 @@ mod tests {
         // there is nothing a target could leave unpriced.
         let empty = scope("2025-01-01", ScopeMode::Include, &[]);
         assert!(
-            prices_any_held_other(&txns, &prices, &accounts, &empty, &Commodity::from("XYZZY"),)
-                .expect("coverage math does not overflow")
+            prices_any_held_other(
+                &txns,
+                &prices,
+                &accounts,
+                &empty,
+                &Commodity("XYZZY".to_string()),
+            )
+            .expect("coverage math does not overflow")
         );
     }
 
@@ -5931,7 +5919,7 @@ mod tests {
         let (mut txns, prices, accounts) = split_tab_journal();
         txns.remove(0); // drop the VTI buy: nothing on the Stocks tab remains
         let sc = scope("2026-06-30", ScopeMode::Include, &[]);
-        let typo = Commodity::from("XYZZY");
+        let typo = Commodity("XYZZY".to_string());
         assert!(
             prices_any_held(&txns, &prices, &accounts, &sc, &typo)
                 .expect("coverage math does not overflow"),
@@ -5943,8 +5931,14 @@ mod tests {
             "a typo prices no Other row and must be refused"
         );
         assert!(
-            prices_any_held_other(&txns, &prices, &accounts, &sc, &Commodity::from("EUR"))
-                .expect("coverage math does not overflow")
+            prices_any_held_other(
+                &txns,
+                &prices,
+                &accounts,
+                &sc,
+                &Commodity("EUR".to_string())
+            )
+            .expect("coverage math does not overflow")
         );
     }
 
@@ -5985,7 +5979,7 @@ mod tests {
                 &prices,
                 &accounts,
                 sc,
-                &Commodity::from(target.to_string()),
+                &Commodity(target.to_string()),
             )
             .expect("coverage math does not overflow")
         };
@@ -6005,7 +5999,7 @@ mod tests {
         let base = |scope: &HoldingsScope| {
             valuation_base(&txns, &prices, &[], scope)
                 .expect("base resolution does not overflow")
-                .to_string()
+                .0
         };
         assert_eq!(base(&scope("2026-07-16", ScopeMode::Include, &[])), "$");
         assert_eq!(
@@ -6268,7 +6262,7 @@ mod tests {
             ["2025-08-01", "2025-09-30", "2025-12-31"],
         ] {
             let [start, mid, end] = bounds;
-            for value_in in [None, Some(Commodity::from("$"))] {
+            for value_in in [None, Some(Commodity("$".to_string()))] {
                 let sc = HoldingsScope {
                     value_in,
                     ..scope(end, ScopeMode::Include, &[])

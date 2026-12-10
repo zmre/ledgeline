@@ -131,7 +131,7 @@ fn plain_amount(
         }
         None => Amount {
             commodity_as_written: None,
-            commodity: Commodity::default(),
+            commodity: Commodity(String::new()),
             quantity,
             style: AmountStyle {
                 side: CommoditySide::Left,

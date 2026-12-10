@@ -933,7 +933,11 @@ fn is_operating_leg(account: &str, types: &AccountTypes) -> bool {
 /// that never fires. `top_txns_skip_a_balance_check_transaction` pins the
 /// behaviour regardless of which guard delivers it.
 fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bool {
-    let accounts = || txn.postings.iter().map(|posting| posting.account.as_str());
+    let accounts = || {
+        txn.postings
+            .iter()
+            .map(|posting| posting.account.0.as_str())
+    };
     accounts().any(|account| is_equity_leg(account, types))
         && !accounts().any(|account| is_operating_leg(account, types))
 }
@@ -958,13 +962,13 @@ fn pnl_impact(
     db: &PriceDb,
 ) -> Result<Dec, ReportError> {
     let deferred_credit = txn.postings.iter().any(|posting| {
-        kpi(posting.account.as_str()) == Some(KpiRole::DeferredRevenue)
+        kpi(&posting.account.0) == Some(KpiRole::DeferredRevenue)
             && posting.amounts.iter().any(|a| a.quantity < Dec::zero())
     });
     let mut debits = Dec::zero();
     let mut credits = Dec::zero();
     for posting in &txn.postings {
-        let account = posting.account.as_str();
+        let account = posting.account.0.as_str();
         let revenue = types.is_type(account, AccountType::Revenue);
         if !revenue && !types.is_type(account, AccountType::Expense) {
             continue;
@@ -1163,14 +1167,14 @@ fn is_income(txn: &Transaction, opts: &PayeeOpts) -> Result<bool, ReportError> {
     if !txn
         .postings
         .iter()
-        .any(|posting| types.is_type(posting.account.as_str(), AccountType::Revenue))
+        .any(|posting| types.is_type(&posting.account.0, AccountType::Revenue))
     {
         return Ok(false);
     }
     let net = txn
         .postings
         .iter()
-        .filter(|posting| is_operating_leg(posting.account.as_str(), types))
+        .filter(|posting| is_operating_leg(&posting.account.0, types))
         .try_fold(Dec::zero(), |sum, posting| {
             let value = posting_value(posting, base, db, effective_date(txn, posting))?;
             Ok::<Dec, ReportError>(sum.add(value)?)
@@ -1234,7 +1238,7 @@ fn top_payees(txns: &[Transaction], opts: &PayeeOpts) -> Result<Vec<PayeeRow>, R
         let mut postings = txn
             .postings
             .iter()
-            .filter(|posting| counted(posting.account.as_str()))
+            .filter(|posting| counted(&posting.account.0))
             .filter_map(|posting| {
                 let date = effective_date(txn, posting);
                 half_of(date).map(|half| (posting, date, half))
@@ -1244,7 +1248,7 @@ fn top_payees(txns: &[Transaction], opts: &PayeeOpts) -> Result<Vec<PayeeRow>, R
             || !txn
                 .postings
                 .iter()
-                .any(|posting| is_cash_or_card(posting.account.as_str(), types))
+                .any(|posting| is_cash_or_card(&posting.account.0, types))
             || is_income(txn, opts)?
         {
             continue;
@@ -1490,7 +1494,7 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
 
     Ok(InsightsReport {
         period,
-        base: base.to_string(),
+        base: base.0,
         journal_start: txns.iter().map(|txn| txn.date.clone()).min(),
         revenue,
         expenses,
@@ -1552,7 +1556,7 @@ mod tests {
     }
 
     fn usd_ma(cents: i128) -> MixedAmount {
-        MixedAmount::single(Commodity::from("$"), Dec::new(cents, 2))
+        MixedAmount::single(Commodity("$".into()), Dec::new(cents, 2))
     }
 
     /// Two 5- and 5-day halves of a 10-day span:
@@ -2278,7 +2282,7 @@ account assets:bank  ; type: C
         assert_eq!(
             report.meta,
             Some(ReportMeta {
-                unpriced: vec![Commodity::from("NOPRICE")]
+                unpriced: vec![Commodity("NOPRICE".to_string())]
             })
         );
     }

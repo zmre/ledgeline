@@ -178,7 +178,7 @@ fn a_wide_transaction_preserves_first_seen_commodity_order() {
     let order: Vec<&str> = inferred
         .amounts
         .iter()
-        .map(|amount| amount.commodity.as_str())
+        .map(|amount| amount.commodity.0.as_str())
         .collect();
     assert_eq!(order, ["C2", "C10", "C1"]);
 }

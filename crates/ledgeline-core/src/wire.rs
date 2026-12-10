@@ -173,7 +173,7 @@ pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
     let commodity_tags: HashMap<&str, &[(String, String)]> = journal
         .commodity_tags
         .iter()
-        .map(|(commodity, tags)| (commodity.as_str(), tags.as_slice()))
+        .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
         .collect();
 
     let source_names = SourceNames::new(journal);
@@ -239,7 +239,7 @@ fn posting_to_wire(
     source_name: &str,
 ) -> WirePosting {
     WirePosting {
-        paccount: posting.account.to_string(),
+        paccount: posting.account.0.clone(),
         pamount: posting.amounts.iter().map(amount_to_wire).collect(),
         pbalanceassertion: posting.balance_assertion.as_ref().map(|assertion| {
             WireBalanceAssertion {
@@ -289,7 +289,7 @@ fn preal_str(ptype: PostingType) -> &'static str {
 
 fn amount_to_wire(amount: &Amount) -> WireAmount {
     WireAmount {
-        acommodity: amount.commodity.to_string(),
+        acommodity: amount.commodity.0.clone(),
         // The `@`/`@@` as written, or as hledger 2's lot tracking inferred it
         // (`crate::lots` puts an acquisition's basis there, as hledger does;
         // a lot transfer has none).
@@ -356,7 +356,7 @@ fn style_to_wire(style: &AmountStyle) -> WireStyle {
 pub fn account_tag_map(accounts: &[AccountDeclaration]) -> HashMap<&str, &[(String, String)]> {
     accounts
         .iter()
-        .map(|decl| (decl.name.as_str(), decl.tags.as_slice()))
+        .map(|decl| (decl.name.0.as_str(), decl.tags.as_slice()))
         .collect()
 }
 
@@ -437,7 +437,7 @@ fn posting_tags_with(
     // exact tag (hledger 1.52 and 2.0 alike: `note: y` on the posting and
     // `note: x` on the commodity both show).
     for amount in &posting.amounts {
-        let Some(declared) = commodity_tags.get(amount.commodity.as_str()) else {
+        let Some(declared) = commodity_tags.get(amount.commodity.0.as_str()) else {
             continue;
         };
         for pair in declared.iter() {
@@ -941,11 +941,11 @@ fn kpi_type_mismatches(journal: &Journal, types: &AccountTypes) -> Vec<WireDiagn
                 .iter()
                 .find(|(key, _)| key == KPI_TAG)
                 .and_then(|(_, value)| parse_kpi_tag(value))?;
-            let actual = root_type(types.resolve(decl.name.as_str())?);
+            let actual = root_type(types.resolve(&decl.name.0)?);
             let expected = expected_type(role);
             (actual != expected).then(|| WireDiagnostic {
                 txn_index: None,
-                account: Some(decl.name.to_string()),
+                account: Some(decl.name.0.clone()),
                 rule: "kpi-type-mismatch",
                 severity: DIAGNOSTIC_WARNING,
                 message: format!(
@@ -994,7 +994,7 @@ fn moves(
     role: KpiRole,
     debit: bool,
 ) -> bool {
-    resolve(posting.account.as_str()) == Some(role)
+    resolve(&posting.account.0) == Some(role)
         && posting.amounts.iter().any(|amount| {
             if debit {
                 amount.quantity.mantissa > 0
@@ -1033,7 +1033,7 @@ fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             .postings
             .iter()
             .filter(|posting| moves(posting, &resolve, KpiRole::Recurring, true))
-            .map(|posting| posting.account.as_str())
+            .map(|posting| posting.account.0.as_str())
             .collect();
         for account in debited {
             seen.entry(account).or_insert((position, 0)).1 += 1;
@@ -1312,10 +1312,10 @@ fn statement_tag_diagnostics(
     journal
         .accounts
         .iter()
-        .filter(|decl| !contradicted.contains(decl.name.as_str()))
+        .filter(|decl| !contradicted.contains(decl.name.0.as_str()))
         .filter_map(|decl| {
             types
-                .resolve(decl.name.as_str())
+                .resolve(&decl.name.0)
                 .map(|ty| (decl, Statement::of(ty)))
         })
         .flat_map(|(decl, statement)| {
@@ -1323,7 +1323,7 @@ fn statement_tag_diagnostics(
                 .filter(move |statement_tag| statement_tag.statement != statement)
                 .map(|statement_tag| WireDiagnostic {
                     txn_index: None,
-                    account: Some(decl.name.to_string()),
+                    account: Some(decl.name.0.clone()),
                     rule: "account-tag",
                     severity: DIAGNOSTIC_WARNING,
                     message: format!(
@@ -1404,7 +1404,7 @@ fn type_contradiction<'a>(
     decl: &'a AccountDeclaration,
     declared: &BTreeMap<String, AccountType>,
 ) -> Option<TypeContradiction<'a>> {
-    let name = decl.name.as_str();
+    let name = decl.name.0.as_str();
     // This directive's own readable `type:` — and only when it is the one the
     // account is classified by (a repeated directive may have been overruled).
     let (written, own) = decl
@@ -1499,7 +1499,7 @@ fn declared_at(decl: &AccountDeclaration) -> String {
 
 impl TypeContradiction<'_> {
     fn account(&self) -> &str {
-        self.decl.name.as_str()
+        &self.decl.name.0
     }
 
     /// The warning: what was declared, the evidence against it, the suggested
@@ -1572,7 +1572,7 @@ fn unreadable_tag_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
                     .filter(|value| !value.is_empty() && !(closed.recognizes)(value))
                     .map(|value| WireDiagnostic {
                         txn_index: None,
-                        account: Some(decl.name.to_string()),
+                        account: Some(decl.name.0.clone()),
                         rule: "account-tag",
                         severity: DIAGNOSTIC_WARNING,
                         // Two halves. The first is the sentence the old `400`
@@ -1877,11 +1877,11 @@ pub fn journal_to_info(journal: &Journal) -> WireJournalInfo {
         commodity_styles: journal
             .commodity_styles
             .iter()
-            .map(|(commodity, style)| (commodity.to_string(), style_to_wire(style)))
+            .map(|(commodity, style)| (commodity.0.clone(), style_to_wire(style)))
             .collect(),
         report_styles: journal_meta::report_styles(journal)
             .iter()
-            .map(|(commodity, style)| (commodity.to_string(), style_to_wire(style)))
+            .map(|(commodity, style)| (commodity.0.clone(), style_to_wire(style)))
             .collect(),
         dominant_commodity: journal_meta::dominant_commodity(journal),
         txn_count: journal.transactions.len(),
@@ -1961,7 +1961,7 @@ pub fn journal_to_commodities(journal: &Journal) -> Vec<String> {
     let from_directives = journal
         .commodity_styles
         .iter()
-        .map(|(commodity, _)| commodity.as_str());
+        .map(|(commodity, _)| commodity.0.as_str());
     let from_amounts = journal
         .transactions
         .iter()
@@ -1974,7 +1974,7 @@ pub fn journal_to_commodities(journal: &Journal) -> Vec<String> {
         })
         .flat_map(amount_commodities);
     let from_prices = journal.prices.iter().flat_map(|price| {
-        std::iter::once(price.commodity.as_str()).chain(amount_commodities(&price.price))
+        std::iter::once(price.commodity.0.as_str()).chain(amount_commodities(&price.price))
     });
     let distinct: HashSet<&str> = from_directives
         .chain(from_amounts)
@@ -2004,7 +2004,7 @@ fn amount_commodities(amount: &Amount) -> impl Iterator<Item = &str> {
     std::iter::successors(Some(amount), |amount| {
         amount.effective_cost().map(|cost| cost.amount)
     })
-    .map(|amount| amount.commodity.as_str())
+    .map(|amount| amount.commodity.0.as_str())
 }
 
 // ===========================================================================
@@ -2039,13 +2039,13 @@ fn price_to_wire(price: &PriceDirective) -> WireMarketPrice {
     WireMarketPrice {
         mpdate: price.date.clone(),
         // `P DATE FROM PRICE` prices commodity FROM in the price's commodity.
-        mpfrom: price.commodity.to_string(),
+        mpfrom: price.commodity.0.clone(),
         mprate: WireQuantity {
             decimal_mantissa: price.price.quantity.mantissa,
             decimal_places: price.price.quantity.places,
             floating_point: price.price.quantity.floating_point(),
         },
-        mpto: price.price.commodity.to_string(),
+        mpto: price.price.commodity.0.clone(),
     }
 }
 
@@ -2145,7 +2145,7 @@ pub fn journal_to_accounts(journal: &Journal) -> Vec<WireAccount> {
         .accounts
         .iter()
         .enumerate()
-        .map(|(index, declaration)| (declaration.name.as_str(), (to_order(index), declaration)))
+        .map(|(index, declaration)| (declaration.name.0.as_str(), (to_order(index), declaration)))
         .collect();
 
     let context = AccountContext {

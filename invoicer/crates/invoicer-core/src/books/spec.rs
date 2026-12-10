@@ -338,7 +338,7 @@ pub fn inferred_revenue_account(journal: &Journal) -> Option<String> {
                 .iter()
                 .any(|(name, value)| name == "kpi" && value.trim() == KPI_REVENUE)
         })
-        .map(|decl| decl.name.to_string())
+        .map(|decl| decl.name.0.clone())
         .collect();
     if !kpi.is_empty() {
         return single(kpi);

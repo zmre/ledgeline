@@ -78,7 +78,7 @@ fn tags_of<'a>(
 ) -> Vec<&'a (String, String)> {
     commodity_tags
         .iter()
-        .filter(|(commodity, _)| commodity.as_str() == symbol)
+        .filter(|(commodity, _)| commodity.0 == symbol)
         .flat_map(|(_, tags)| tags.iter())
         .collect()
 }
@@ -132,7 +132,7 @@ impl<'a> Tickers<'a> {
                 .ok()
             })
             .flatten()
-            .map(|base| base.to_string());
+            .map(|base| base.0);
         Self {
             commodity_tags: &journal.commodity_tags,
             base,

@@ -308,7 +308,7 @@ fn account_tag(name: &str, value: Option<&str>) -> Result<(String, Option<String
 /// directive per account, carrying every tag set on it. Removing a tag from
 /// an undeclared account is nothing to do.
 fn undeclared_tags(books: &Journal, edits: &[&EditInput]) -> Result<String, Vec<String>> {
-    let declared = |name: &str| books.accounts.iter().any(|d| d.name.as_str() == name);
+    let declared = |name: &str| books.accounts.iter().any(|d| d.name.0 == name);
     let mut by_account: Vec<(String, String)> = Vec::new();
     let mut problems = Vec::new();
     for (n, edit) in edits.iter().enumerate() {
@@ -384,7 +384,7 @@ fn commodity_header(journal: &Journal) -> String {
         .map(|(commodity, _)| {
             format!(
                 "commodity {}\n",
-                styles.amount(commodity.as_str(), ledgeline_core::Dec::new(1_000, 0))
+                styles.amount(&commodity.0, ledgeline_core::Dec::new(1_000, 0))
             )
         })
         .collect();
@@ -408,16 +408,16 @@ impl Ctx {
         let mut known: Vec<String> = books
             .commodity_styles
             .iter()
-            .map(|(c, _)| c.to_string())
+            .map(|(c, _)| c.0.clone())
             .collect();
         let mut accounts: std::collections::BTreeSet<String> =
-            books.accounts.iter().map(|d| d.name.to_string()).collect();
+            books.accounts.iter().map(|d| d.name.0.clone()).collect();
         if let Ok(extra) = parse_journal(
             &format!("{}\n{declared}", commodity_header(books)),
             "declared",
         ) {
-            known.extend(extra.commodity_styles.iter().map(|(c, _)| c.to_string()));
-            accounts.extend(extra.accounts.iter().map(|d| d.name.to_string()));
+            known.extend(extra.commodity_styles.iter().map(|(c, _)| c.0.clone()));
+            accounts.extend(extra.accounts.iter().map(|d| d.name.0.clone()));
         }
         known.sort();
         known.dedup();
@@ -489,12 +489,12 @@ fn parse_transaction(
                     "the amount {} has no commodity; write it with one, e.g. \"{}\"",
                     ledgeline_core::render_amount(amount),
                     ledgeline_core::render_amount(&ledgeline_core::model::Amount {
-                        commodity: ledgeline_core::model::Commodity::from(known[0].to_string()),
+                        commodity: ledgeline_core::model::Commodity(known[0].to_string()),
                         ..amount.clone()
                     })
                 ));
             }
-            if !known.contains(&amount.commodity.as_str()) && !known.is_empty() {
+            if !known.contains(&amount.commodity.0.as_str()) && !known.is_empty() {
                 return Err(format!(
                     "the books have no commodity \"{}\" (they use {})",
                     amount.commodity.0,
@@ -668,7 +668,7 @@ pub(crate) fn left_unused(base: &Journal, staged: &Journal) -> Vec<String> {
     let mut names: Vec<String> = staged
         .accounts
         .iter()
-        .map(|d| d.name.to_string())
+        .map(|d| d.name.0.clone())
         .filter(|name| used(base, name) && !used(staged, name))
         .collect();
     names.sort();
@@ -776,7 +776,7 @@ fn price_currencies(ctx: &Ctx, commodity: &str, prices: &[PriceInput]) -> Result
         .iter()
         .filter_map(|p| {
             let price = &p.price;
-            let named = price.commodity.as_str();
+            let named = price.commodity.0.as_str();
             let shown = ledgeline_core::render_amount(price);
             if named.is_empty() {
                 // Books with no currencies at all may price in bare numbers.
@@ -785,7 +785,7 @@ fn price_currencies(ctx: &Ctx, commodity: &str, prices: &[PriceInput]) -> Result
                     "the price {shown} for {commodity} on {} has no currency; write it with one, e.g. \"{}\"",
                     p.date,
                     ledgeline_core::render_amount(&ledgeline_core::model::Amount {
-                        commodity: ledgeline_core::model::Commodity::from((*currency).to_string()),
+                        commodity: ledgeline_core::model::Commodity((*currency).to_string()),
                         ..price.clone()
                     })
                 ))
@@ -831,12 +831,12 @@ fn running_values(
         for posting in txn
             .postings
             .iter()
-            .filter(|p| accounts.iter().any(|a| under(p.account.as_str(), a)))
+            .filter(|p| accounts.iter().any(|a| under(&p.account.0, a)))
         {
             for amount in &posting.amounts {
                 total = Some(match total.take() {
-                    None => (amount.commodity.to_string(), amount.quantity),
-                    Some((commodity, sum)) if commodity == amount.commodity.as_str() => (
+                    None => (amount.commodity.0.clone(), amount.quantity),
+                    Some((commodity, sum)) if commodity == amount.commodity.0 => (
                         commodity,
                         sum.add(amount.quantity)
                             .map_err(|_| "a running value overflowed".to_string())?,
@@ -1073,7 +1073,7 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
             } => account(name).and_then(|name| {
                 let (tag, value) = account_tag(tag, value.as_deref())?;
                 // An undeclared account was declared above, tags and all.
-                if let Some(decl) = books.accounts.iter().find(|d| d.name.as_str() == name) {
+                if let Some(decl) = books.accounts.iter().find(|d| d.name.0 == name) {
                     plan.lines.push((
                         n,
                         LineChange::AccountTag {
@@ -1090,7 +1090,7 @@ pub(crate) fn expand(books: &Journal, edits: &[&EditInput]) -> Result<Plan, Stri
                 let found: Vec<_> = books
                     .accounts
                     .iter()
-                    .filter(|d| d.name.as_str() == name)
+                    .filter(|d| d.name.0 == name)
                     .collect();
                 if found.is_empty() {
                     return Err(format!(
@@ -1948,10 +1948,10 @@ fn touched_accounts(base: &Journal, staged: &Journal, styles: &Styles) -> Vec<St
                 let amount: Vec<String> = p
                     .amounts
                     .iter()
-                    .map(|a| styles.amount(a.commodity.as_str(), a.quantity))
+                    .map(|a| styles.amount(&a.commodity.0, a.quantity))
                     .collect();
                 let key = format!("{} {} {}", t.date, t.description, amount.join(","));
-                *out.entry(p.account.to_string())
+                *out.entry(p.account.0.clone())
                     .or_default()
                     .entry(key)
                     .or_insert(0) += 1;

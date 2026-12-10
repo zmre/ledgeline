@@ -331,7 +331,7 @@ pub fn backtest_warnings(forward: &Projection, backtest: &Projection) -> Vec<Str
         let name = |target: &Option<crate::model::Commodity>| {
             target
                 .as_ref()
-                .map_or_else(|| "no commodity".to_string(), |c| c.to_string())
+                .map_or_else(|| "no commodity".to_string(), |c| c.0.clone())
         };
         warnings.push(format!(
             "the actual periods are valued in {} and the projection made on {} would have \

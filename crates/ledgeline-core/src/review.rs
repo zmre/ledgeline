@@ -182,7 +182,7 @@ pub fn is_unknown(txn: &Transaction, classes: &Classes) -> bool {
         && txn
             .postings
             .iter()
-            .any(|posting| is_uncategorized(posting.account.as_str(), classes))
+            .any(|posting| is_uncategorized(&posting.account.0, classes))
 }
 
 /// The normalised payee two transactions must share to be "similar" (D10), or
@@ -436,7 +436,7 @@ impl ReviewIndex {
             unknown.push(
                 !is_generated(txn)
                     && txn.postings.iter().any(|posting| {
-                        let account = posting.account.as_str();
+                        let account = posting.account.0.as_str();
                         *uncategorized
                             .entry(account)
                             .or_insert_with(|| is_uncategorized(account, classes))
@@ -994,7 +994,7 @@ fn position_of(journal: &Journal, index: Tindex) -> Option<usize> {
 fn category_accounts<'j>(txn: &'j Transaction, classes: &Classes) -> Vec<&'j str> {
     let mut accounts: Vec<&str> = Vec::new();
     for posting in written(txn) {
-        let account = posting.account.as_str();
+        let account = posting.account.0.as_str();
         if is_category(account, classes)
             && !is_uncategorized(account, classes)
             && !accounts.contains(&account)
@@ -1014,7 +1014,7 @@ fn is_category(account: &str, classes: &Classes) -> bool {
 /// neither a category nor uncategorized.
 pub(crate) fn funding_accounts<'j>(txn: &'j Transaction, classes: &Classes) -> Vec<&'j str> {
     written(txn)
-        .map(|posting| posting.account.as_str())
+        .map(|posting| posting.account.0.as_str())
         .filter(|account| !is_category(account, classes) && !is_uncategorized(account, classes))
         .collect()
 }
@@ -1025,7 +1025,7 @@ fn spend<'t>(txn: &'t Transaction, classes: &Classes) -> Option<(&'t Commodity, 
     let mut commodity = None;
     let mut total = Dec::zero();
     for posting in written(txn) {
-        let account = posting.account.as_str();
+        let account = posting.account.0.as_str();
         if !is_category(account, classes) && !is_uncategorized(account, classes) {
             continue;
         }

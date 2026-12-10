@@ -186,16 +186,13 @@ pub fn candidates<'j>(
         .enumerate()
         .filter(|(_, txn)| !is_generated(txn) && !super::is_recognition_entry(txn))
         .flat_map(|(position, txn)| {
-            let cash = txn
-                .postings
-                .iter()
-                .any(|p| types.is_cash(p.account.as_str()));
+            let cash = txn.postings.iter().any(|p| types.is_cash(&p.account.0));
             txn.postings
                 .iter()
                 .enumerate()
                 .filter_map(move |(at, posting)| {
                     let role = roles
-                        .role(posting.account.as_str())
+                        .role(&posting.account.0)
                         .filter(|r| r.is_settlement())?;
                     if posting.generated.is_some()
                         || posting.ptype != PostingType::Regular
@@ -225,7 +222,7 @@ pub fn candidates<'j>(
                             posting: at,
                         },
                         side,
-                        account: posting.account.as_str(),
+                        account: &posting.account.0,
                         role,
                         date: posting.date.as_deref().unwrap_or(&txn.date),
                         amount,
@@ -512,15 +509,15 @@ pub fn fee_account_for(journal: &Journal, account: &str) -> Option<String> {
         .filter(|at| {
             journal.transactions[at.position].postings[at.posting]
                 .account
-                .as_str()
+                .0
                 == account
         })
         .map(|at| &journal.transactions[at.position])
         .filter_map(|txn| {
             txn.postings
                 .iter()
-                .find(|p| types.is_type(p.account.as_str(), crate::reports::AccountType::Expense))
-                .map(|p| (txn.date.clone(), p.account.to_string()))
+                .find(|p| types.is_type(&p.account.0, crate::reports::AccountType::Expense))
+                .map(|p| (txn.date.clone(), p.account.0.clone()))
         })
         .max()
         .map(|(_, account)| account)
@@ -599,7 +596,7 @@ pub fn fee_ops(
         account_as_written: None,
         status: crate::model::Status::Unmarked,
         ptype: PostingType::Regular,
-        account: crate::model::AccountName::from(fee_account.to_string()),
+        account: crate::model::AccountName(fee_account.to_string()),
         amounts: vec![explicit(old, fee)],
         balance_assertion: None,
         date: None,

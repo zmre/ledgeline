@@ -260,17 +260,14 @@ impl InvoiceBooks {
                 continue;
             }
             for posting in &txn.postings {
-                if posting.account.as_str() != account
+                if posting.account.0 != account
                     || posting.generated.is_some()
                     || tag_value(&posting.tags, CUSTOMER_TAG)
                         != Some(customer.ledger_customer.as_str())
                 {
                     continue;
                 }
-                let Some(amount) = posting
-                    .amounts
-                    .iter()
-                    .find(|a| a.commodity.as_str() == commodity)
+                let Some(amount) = posting.amounts.iter().find(|a| a.commodity.0 == commodity)
                 else {
                     continue;
                 };

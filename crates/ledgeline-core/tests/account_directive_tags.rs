@@ -104,7 +104,7 @@ fn a_hash_star_subdirective_or_column_zero_line_ends_the_comment() {
     let bank = j
         .accounts
         .iter()
-        .find(|d| d.name.as_str() == "assets:bank")
+        .find(|d| d.name.0 == "assets:bank")
         .unwrap();
     assert_eq!(bank.aliases, ["bk", "checking"]);
     assert_eq!(bank.comment_lines, 1);
@@ -117,10 +117,7 @@ fn a_hash_star_subdirective_or_column_zero_line_ends_the_comment() {
         ]
     );
     // `bk` reaches the account through the indented `alias:` tag.
-    assert_eq!(
-        j.transactions[0].postings[1].account.as_str(),
-        "assets:bank"
-    );
+    assert_eq!(j.transactions[0].postings[1].account.0, "assets:bank");
 }
 
 #[test]
@@ -153,7 +150,7 @@ fn the_comment_text_is_hledger_s_followingcomment() {
     let comment = |name: &str| {
         j.accounts
             .iter()
-            .find(|d| d.name.as_str() == name)
+            .find(|d| d.name.0 == name)
             .unwrap()
             .comment
             .clone()
@@ -220,14 +217,11 @@ fn hledger_agrees_on_every_account_tag() {
             if hledger1 && name == "alias" {
                 continue;
             }
-            by_name
-                .entry(name)
-                .or_default()
-                .insert(decl.name.to_string());
+            by_name.entry(name).or_default().insert(decl.name.0.clone());
             by_value
                 .entry((name, value))
                 .or_default()
-                .insert(decl.name.to_string());
+                .insert(decl.name.0.clone());
         }
     }
     // The journal's transactions carry no tags, so `tags` lists exactly the
@@ -268,7 +262,7 @@ fn hledger_agrees_on_every_account_tag() {
         .iter()
         .filter_map(|d| {
             let (_, kind) = d.tags.iter().find(|(n, _)| n == "type")?;
-            Some((d.name.to_string(), kind.clone()))
+            Some((d.name.0.clone(), kind.clone()))
         })
         .collect();
     // hledger also lists the types it infers from names; compare the

@@ -36,7 +36,7 @@ fn scope(value_in: Option<&str>) -> HoldingsScope {
         mode: ScopeMode::Include,
         as_of: AS_OF.to_string(),
         gain_since: None,
-        value_in: value_in.map(|symbol| Commodity::from(symbol.to_string())),
+        value_in: value_in.map(|symbol| Commodity(symbol.to_string())),
         selection: Default::default(),
         return_income: Default::default(),
     }
@@ -67,7 +67,7 @@ fn travel_cross_rates_no_longer_zero_a_dollar_portfolio() {
     // intact and it is the CHOICE built on top of it that changed.
     assert_eq!(
         PriceDb::build(&journal.prices).base_commodity(),
-        Some(&Commodity::from("EUR"))
+        Some(&Commodity("EUR".to_string()))
     );
 
     let report = report(&journal, None);
@@ -137,7 +137,7 @@ fn the_declared_default_commodity_settles_the_tie() {
     let journal = journal("fx-cross-rates-declared.journal");
     assert_eq!(
         journal.default_commodity,
-        Some(Commodity::from("$")),
+        Some(Commodity("$".to_string())),
         "the `D $1,000.00` directive is what the HTTP layer reads"
     );
     let report = report(&journal, journal.default_commodity.as_ref().map(|c| &*c.0));
@@ -168,7 +168,7 @@ fn valuation_base_agrees_with_the_report_it_predicts() {
             &scope(None),
         )
         .expect("base resolution succeeds");
-        assert_eq!(base.as_str(), expected, "{name}");
+        assert_eq!(base.0, expected, "{name}");
         assert_eq!(report(&journal, None).base, expected, "{name}");
     }
 }

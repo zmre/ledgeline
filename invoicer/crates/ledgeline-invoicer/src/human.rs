@@ -740,9 +740,9 @@ fn journal_styled(transaction: &str, money: &Money) -> String {
                     _ => None,
                 })
                 .and_then(|amount| {
-                    let style = money.style(Some(amount.commodity.as_str()));
+                    let style = money.style(Some(&amount.commodity.0));
                     let shown = format_amount(
-                        amount.commodity.as_str(),
+                        &amount.commodity.0,
                         amount.quantity,
                         style.style(),
                         style.precision().max(amount.quantity.places),

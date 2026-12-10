@@ -770,10 +770,7 @@ pub fn read_doc(path: &std::path::Path) -> std::io::Result<AccountDoc> {
 /// rather than re-deriving set membership over `journal.accounts` each time.
 #[must_use]
 pub fn is_declared(journal: &Journal, account: &str) -> bool {
-    journal
-        .accounts
-        .iter()
-        .any(|decl| decl.name.as_str() == account)
+    journal.accounts.iter().any(|decl| decl.name.0 == account)
 }
 
 #[cfg(test)]

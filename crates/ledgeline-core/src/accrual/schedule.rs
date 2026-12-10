@@ -359,8 +359,7 @@ fn check_spec(spec: &ScheduleSpec) -> Result<(), ScheduleError> {
         if line.total.quantity.is_zero() {
             return invalid(format!("the line on {} is zero", line.source_account));
         }
-        if line.total.commodity.0.contains([';', '#'])
-            || has_ascii_control(line.total.commodity.as_str())
+        if line.total.commodity.0.contains([';', '#']) || has_ascii_control(&line.total.commodity.0)
         {
             return invalid("a commodity may not contain `;`, `#` or control characters");
         }
@@ -879,7 +878,7 @@ pub fn periods_of(
             for posting in &rule.postings {
                 let Some(at) = source_accounts
                     .iter()
-                    .position(|account| *account == posting.account.as_str())
+                    .position(|account| *account == posting.account.0)
                 else {
                     continue;
                 };
@@ -905,7 +904,7 @@ mod tests {
     fn usd(mantissa: i128, places: u32) -> Amount {
         Amount {
             commodity_as_written: None,
-            commodity: Commodity::from("$"),
+            commodity: Commodity("$".into()),
             quantity: Dec::new(mantissa, places),
             style: AmountStyle {
                 side: CommoditySide::Left,

@@ -812,7 +812,7 @@ fn wire_line(
         unbalanced: line.ptype == PostingType::Virtual,
         amount: written.map(|amount| wire_mixed(&single(amount))),
         entry: entry.as_ref().map(|(commodity, value)| WireEntry {
-            commodity: commodity.to_string(),
+            commodity: commodity.0.clone(),
             value: WireDec::from(*value),
         }),
         inverted: flip,
@@ -1039,7 +1039,7 @@ fn confirm_written_goal(
         .iter()
         .filter(|rule| period.is_none() || rule.period.interval() == period)
         .flat_map(|rule| &rule.postings)
-        .filter(|posting| posting.account.as_str() == account)
+        .filter(|posting| posting.account.0 == account)
         .any(|posting| {
             posting
                 .amounts
@@ -1203,7 +1203,7 @@ fn amount_for(
     let commodity = requested
         .map(str::trim)
         .filter(|symbol| !symbol.is_empty())
-        .map(|symbol| Commodity::from(symbol.to_string()))
+        .map(|symbol| Commodity(symbol.to_string()))
         .or_else(|| {
             // The rule being joined: a new grocery goal in a EUR rule is a EUR
             // goal, whatever the rest of the journal is denominated in.
@@ -1252,7 +1252,7 @@ fn journal_commodity(journal: &Journal) -> Commodity {
         )
     {
         for amount in &posting.amounts {
-            *tally.entry(amount.commodity.as_str()).or_default() += 1;
+            *tally.entry(amount.commodity.0.as_str()).or_default() += 1;
         }
     }
     // Largest count wins; ties break lexically, so the answer does not depend on
@@ -1261,8 +1261,8 @@ fn journal_commodity(journal: &Journal) -> Commodity {
         .into_iter()
         .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0)))
         .map_or_else(
-            || Commodity::from("$"),
-            |(sym, _)| Commodity::from(sym.to_string()),
+            || Commodity("$".to_string()),
+            |(sym, _)| Commodity(sym.to_string()),
         )
 }
 

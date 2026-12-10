@@ -148,7 +148,7 @@ fn run(body: &str, interval: Interval, count: usize) -> Projection {
 
 /// Whole cents of `$`.
 fn cents(ma: &MixedAmount) -> i128 {
-    ma.get(&Commodity::from("$"))
+    ma.get(&Commodity("$".into()))
         .map_or(0, |dec| dec.rounded(2).expect("cents fit").mantissa)
 }
 

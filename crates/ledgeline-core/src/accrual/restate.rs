@@ -137,7 +137,7 @@ fn on_lines(postings: &[Posting], lines: &[ScheduleLine]) -> Vec<Dec> {
         .map(|line| {
             postings
                 .iter()
-                .filter(|posting| posting.account.as_str() == line.target_account)
+                .filter(|posting| posting.account.0 == line.target_account)
                 .flat_map(|posting| &posting.amounts)
                 .filter(|amount| amount.commodity == line.total.commodity)
                 .try_fold(Dec::zero(), |sum, amount| sum.add(amount.quantity))
@@ -188,10 +188,10 @@ fn same_entry(a: &Transaction, b: &Transaction) -> bool {
                 .iter()
                 .map(|p| {
                     (
-                        p.account.to_string(),
+                        p.account.0.clone(),
                         p.amounts
                             .iter()
-                            .map(|a| (a.commodity.to_string(), a.quantity.normalized()))
+                            .map(|a| (a.commodity.0.clone(), a.quantity.normalized()))
                             .collect::<Vec<_>>(),
                         p.tags.clone(),
                     )
@@ -223,7 +223,7 @@ fn adjustment_postings(
             account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
-            account: crate::model::AccountName::from(account.to_string()),
+            account: crate::model::AccountName(account.to_string()),
             amounts: vec![amount_in(&line.total.commodity, &style, quantity)],
             balance_assertion: None,
             date: None,

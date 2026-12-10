@@ -238,7 +238,7 @@ mod tests {
     use super::*;
 
     fn aapl() -> Commodity {
-        Commodity::from("AAPL")
+        Commodity("AAPL".to_string())
     }
 
     fn edit(text: &str, method: Option<&str>) -> Option<String> {
@@ -303,7 +303,7 @@ mod tests {
         );
         assert_eq!(plan("commodity AAPL\n", &aapl(), None), Plan::Untagged);
         assert_eq!(
-            new_directive(&Commodity::from("VTI2"), "FIFO"),
+            new_directive(&Commodity("VTI2".to_string()), "FIFO"),
             "commodity \"VTI2\"  ; lots: FIFO"
         );
         assert_eq!(method_name("averageall"), Some("AVERAGEALL"));

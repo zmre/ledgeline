@@ -248,14 +248,14 @@ impl Trackers {
         let mut aliases: HashMap<&str, Vec<String>> = HashMap::new();
         for declaration in &journal.accounts {
             aliases
-                .entry(declaration.name.as_str())
+                .entry(declaration.name.0.as_str())
                 .or_default()
                 .extend(declaration.aliases.iter().cloned());
         }
         let mut names: Vec<&str> = journal
             .accounts
             .iter()
-            .map(|d| d.name.as_str())
+            .map(|d| d.name.0.as_str())
             .chain(seen.keys().map(String::as_str))
             .collect();
         names.sort_unstable();
@@ -357,7 +357,7 @@ pub(crate) fn effective_tags<'a>(
     map: &HashMap<&'a str, &'a [(String, String)]>,
 ) -> BTreeMap<String, (String, String)> {
     let mut out: BTreeMap<String, (String, String)> = BTreeMap::new();
-    let name = AccountName::from(account.to_string());
+    let name = AccountName(account.to_string());
     // Most specific first; the first value of each name wins.
     for carrier in name.self_and_ancestors() {
         for (tag, value) in map.get(carrier.as_str()).copied().unwrap_or_default() {
@@ -458,7 +458,7 @@ fn tracker(
             journal
                 .commodity_aliases
                 .iter()
-                .filter(|alias| alias.commodity.as_str() == unit && alias.quantity.is_none())
+                .filter(|alias| alias.commodity.0 == unit && alias.quantity.is_none())
                 .map(|alias| alias.symbol.clone())
                 .collect()
         })
@@ -496,7 +496,7 @@ fn seen_accounts(journal: &Journal) -> HashMap<String, Seen> {
     for (txn, time) in all {
         for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
             let entry = seen
-                .entry(posting.account.to_string())
+                .entry(posting.account.0.clone())
                 .or_insert_with(|| Seen {
                     all_one: true,
                     one_or_dot: true,
@@ -514,12 +514,12 @@ fn seen_accounts(journal: &Journal) -> HashMap<String, Seen> {
             let commodity = posting
                 .amounts
                 .first()
-                .map(|a| a.commodity.to_string())
+                .map(|a| a.commodity.0.clone())
                 .or_else(|| {
                     posting
                         .balance_assertion
                         .as_ref()
-                        .map(|b| b.amount.commodity.to_string())
+                        .map(|b| b.amount.commodity.0.clone())
                 });
             if let Some(commodity) = commodity
                 && entry

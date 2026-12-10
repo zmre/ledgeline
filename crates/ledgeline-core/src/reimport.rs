@@ -453,8 +453,8 @@ fn diff(existing: &Transaction, proposed: &Transaction) -> Vec<FieldDiff> {
         let n = nth + 1;
         compare(
             &format!("posting {n} account"),
-            was.account.as_str(),
-            now.account.as_str(),
+            &was.account.0,
+            &now.account.0,
         );
         compare(&format!("posting {n} amount"), &amounts(was), &amounts(now));
         compare(

@@ -189,7 +189,7 @@ impl Query {
             patterns.is_empty() || patterns.iter().any(|p| p.is_match(text))
         };
         any(&compiled.descriptions, &txn.description)
-            && any(&compiled.accounts, posting.account.as_str())
+            && any(&compiled.accounts, &posting.account.0)
             && (compiled.statuses.is_empty()
                 || compiled.statuses.contains(&effective_status(txn, posting)))
             && compiled
@@ -215,7 +215,7 @@ fn term_matches(
     inherited: &[(String, String)],
 ) -> bool {
     match term {
-        Term::Acct(pattern) => pattern.is_match(posting.account.as_str()),
+        Term::Acct(pattern) => pattern.is_match(&posting.account.0),
         Term::Desc(pattern) => pattern.is_match(&txn.description),
         Term::Payee(pattern) => pattern.is_match(payee(&txn.description)),
         Term::Note(pattern) => pattern.is_match(note(&txn.description)),
@@ -237,7 +237,7 @@ fn term_matches(
         Term::Cur(pattern) => posting
             .amounts
             .iter()
-            .any(|amount| pattern.is_match(amount.commodity.as_str())),
+            .any(|amount| pattern.is_match(&amount.commodity.0)),
         Term::Status(status) => effective_status(txn, posting) == *status,
         Term::Real(real) => (posting.ptype == PostingType::Regular) == *real,
         Term::Depth(depth) => posting.account.0.split(':').count() <= *depth,
@@ -732,7 +732,7 @@ mod tests {
             txn.postings
                 .iter()
                 .filter(|posting| query.matches(txn, posting, &[]))
-                .map(|posting| posting.account.as_str())
+                .map(|posting| posting.account.0.as_str())
                 .collect()
         };
         assert_eq!(

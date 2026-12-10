@@ -747,7 +747,7 @@ mod tests {
     use crate::model::Commodity;
 
     fn usd(mantissa: i128, places: u32) -> MixedAmount {
-        MixedAmount::single(Commodity::from("$"), Dec::new(mantissa, places))
+        MixedAmount::single(Commodity("$".into()), Dec::new(mantissa, places))
     }
 
     fn line(account: &str, actual: MixedAmount, goal: Option<MixedAmount>) -> BudgetLine {
@@ -884,7 +884,7 @@ mod tests {
     #[test]
     fn a_multi_commodity_bar_has_no_verdict() {
         let mut goal = usd(10, 0);
-        goal.accumulate(&Commodity::from("EUR"), Dec::new(5, 0))
+        goal.accumulate(&Commodity("EUR".into()), Dec::new(5, 0))
             .unwrap();
         let bar = budget_bar("expenses:mixed", &usd(3, 0), &goal, Elapsed::WHOLE).unwrap();
         assert_eq!(bar.health, None);
@@ -927,7 +927,7 @@ mod tests {
     }
 
     fn eur(mantissa: i128, places: u32) -> MixedAmount {
-        MixedAmount::single(Commodity::from("EUR"), Dec::new(mantissa, places))
+        MixedAmount::single(Commodity("EUR".into()), Dec::new(mantissa, places))
     }
 
     const VALUED: &str = "\
@@ -981,7 +981,7 @@ P 2026-02-15 EUR $1.20
         let summary = summary_of(VALUED, "2026-01-31", 1);
         let gifts = bar_for(&summary, "expenses:gifts");
         let mut both = usd(500, 2);
-        both.accumulate(&Commodity::from("CHF"), Dec::new(10, 0))
+        both.accumulate(&Commodity("CHF".into()), Dec::new(10, 0))
             .unwrap();
         assert_eq!(gifts.actual, both);
         assert_eq!(gifts.health, None);
@@ -989,7 +989,10 @@ P 2026-02-15 EUR $1.20
             gifts.label,
             BarLabel {
                 kind: LabelKind::Unpriced,
-                amount: Some(MixedAmount::single(Commodity::from("CHF"), Dec::new(10, 0)))
+                amount: Some(MixedAmount::single(
+                    Commodity("CHF".into()),
+                    Dec::new(10, 0)
+                ))
             }
         );
         // The section total carries the unpriced CHF too, so it has no bar.
@@ -1005,7 +1008,7 @@ P 2026-02-15 EUR $1.20
         let abroad = bar_for(&summary, "expenses:abroad");
         assert_eq!(abroad.goal, eur(100, 0));
         assert_eq!(abroad.actual.iter().count(), 1);
-        assert!(abroad.actual.get(&Commodity::from("EUR")).is_some());
+        assert!(abroad.actual.get(&Commodity("EUR".into())).is_some());
         assert!(abroad.health.is_some());
     }
 
@@ -1019,7 +1022,7 @@ P 2026-02-15 EUR $1.20
         );
         // A goal in several commodities has no one commodity to value into.
         let mut goal = usd(10, 0);
-        goal.accumulate(&Commodity::from("EUR"), Dec::new(5, 0))
+        goal.accumulate(&Commodity("EUR".into()), Dec::new(5, 0))
             .unwrap();
         assert_eq!(
             value_in_goal_commodity(&eur(3, 0), &goal, &db, "2026-01-31").unwrap(),
@@ -1036,10 +1039,10 @@ P 2026-02-15 EUR $1.20
         );
         let mut actual = eur(10, 0);
         actual
-            .accumulate(&Commodity::from("CHF"), Dec::new(4, 0))
+            .accumulate(&Commodity("CHF".into()), Dec::new(4, 0))
             .unwrap();
         let mut want = usd(1100, 2);
-        want.accumulate(&Commodity::from("CHF"), Dec::new(4, 0))
+        want.accumulate(&Commodity("CHF".into()), Dec::new(4, 0))
             .unwrap();
         assert_eq!(
             value_in_goal_commodity(&actual, &MixedAmount::new(), &db, "2026-01-31").unwrap(),

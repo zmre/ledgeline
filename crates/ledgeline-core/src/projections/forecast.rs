@@ -310,7 +310,7 @@ impl ForecastDefaults {
                 .map(|(group, lines)| {
                     let accounts = lines
                         .iter()
-                        .map(|line| (line.account.as_str(), &line.amount.commodity));
+                        .map(|line| (line.account.0.as_str(), &line.amount.commodity));
                     (
                         group.to_string(),
                         defaults.for_lines_under(accounts, header),
@@ -329,7 +329,7 @@ impl ForecastDefaults {
                 })
                 .collect(),
             cash: defaults.cash_fallback(),
-            gains: AccountName::from(DEFAULT_GAINS_ACCOUNT.to_string()),
+            gains: AccountName(DEFAULT_GAINS_ACCOUNT.to_string()),
         }
     }
 }
@@ -376,7 +376,7 @@ fn event_lines(event: &ScenarioEvent) -> impl Iterator<Item = (&str, &Commodity)
         posting
             .amounts
             .iter()
-            .map(|amount| (posting.account.as_str(), &amount.commodity))
+            .map(|amount| (posting.account.0.as_str(), &amount.commodity))
     })
 }
 
@@ -476,13 +476,17 @@ pub fn known_accounts(journal: &crate::Journal, forecast: &Forecast) -> Vec<Stri
     journal
         .accounts
         .iter()
-        .map(|decl| decl.name.as_str())
+        .map(|decl| decl.name.0.as_str())
         .chain(
             journal
                 .transactions
                 .iter()
                 .chain(&forecast.txns)
-                .flat_map(|txn| txn.postings.iter().map(|posting| posting.account.as_str())),
+                .flat_map(|txn| {
+                    txn.postings
+                        .iter()
+                        .map(|posting| posting.account.0.as_str())
+                }),
         )
         .collect::<BTreeSet<&str>>()
         .into_iter()
@@ -615,7 +619,7 @@ impl CounterDefaults {
             for posting in &txn.postings {
                 for amount in &posting.amounts {
                     let slot = net
-                        .entry((posting.account.as_str(), &amount.commodity))
+                        .entry((posting.account.0.as_str(), &amount.commodity))
                         .or_insert_with(Dec::zero);
                     *slot = slot.add(amount.quantity)?;
                 }
@@ -755,10 +759,10 @@ impl CounterDefaults {
             if let Some(settled) = self.vote(&[best], &commodities, Some(true))
                 && self.cash.contains(settled)
             {
-                return AccountName::from(settled.to_string());
+                return AccountName(settled.to_string());
             }
         }
-        AccountName::from(best.to_string())
+        AccountName(best.to_string())
     }
 
     /// The header-less fallback in the valuation commodity: what the wire's
@@ -830,17 +834,15 @@ impl CounterDefaults {
         // the user's word and stands; one KNOWN to hold only other commodities
         // is passed over.
         header
-            .filter(|header| ok(header) || !self.holdings.contains_key(header.as_str()))
-            .cloned()
-            .or_else(|| self.by_size.iter().find(|a| ok(a)).map(AccountName::from))
-            .or_else(|| {
-                self.declared_cash
-                    .iter()
-                    .find(|a| ok(a))
-                    .map(AccountName::from)
-            })
-            .or_else(|| self.holdings.keys().find(|a| ok(a)).map(AccountName::from))
-            .unwrap_or_else(|| AccountName::from(FALLBACK_CASH_ACCOUNT))
+            .filter(|header| ok(&header.0) || !self.holdings.contains_key(&header.0))
+            .map(|header| header.0.clone())
+            .or_else(|| self.by_size.iter().find(|a| ok(a)).cloned())
+            .or_else(|| self.declared_cash.iter().find(|a| ok(a)).cloned())
+            .or_else(|| self.holdings.keys().find(|a| ok(a)).cloned())
+            .map_or_else(
+                || AccountName(FALLBACK_CASH_ACCOUNT.to_string()),
+                AccountName,
+            )
     }
 }
 
@@ -882,7 +884,7 @@ pub fn upgrade_legacy_counters(scenario: &Scenario, defaults: &CounterDefaults) 
         let counter = defaults.for_lines(
             lines
                 .iter()
-                .map(|line| (line.account.as_str(), &line.amount.commodity)),
+                .map(|line| (line.account.0.as_str(), &line.amount.commodity)),
         );
         for &index in members {
             out.lines[index].counter = Some(counter.clone());
@@ -1340,7 +1342,7 @@ impl<'a> Expansion<'a> {
             legs.comment = line.rule_comment.clone();
         }
         legs.postings.push((
-            line.account.to_string(),
+            line.account.0.clone(),
             amount.clone(),
             line.amount.style.clone(),
             line.comment.clone(),
@@ -1348,13 +1350,13 @@ impl<'a> Expansion<'a> {
         match &line.counter {
             Some(counter) => legs
                 .counters
-                .entry(counter.to_string())
+                .entry(counter.0.clone())
                 .or_default()
                 .ma_add_assign(&amount.ma_neg()?)?,
             None => {
                 legs.unbalanced.ma_add_assign(amount)?;
                 legs.unbalanced_accounts
-                    .insert((line.account.to_string(), line.amount.commodity.clone()));
+                    .insert((line.account.0.clone(), line.amount.commodity.clone()));
             }
         }
         Ok(())
@@ -1451,15 +1453,12 @@ impl<'a> Expansion<'a> {
     /// postings on the unpriced part and price trends on the priced part.
     fn place_asset(&mut self, line: &ScenarioLine, label: &str) -> Result<(), ReportError> {
         // Liabilities are out of scope (plan 23 decision 8).
-        if !self
-            .types
-            .is_type(line.account.as_str(), AccountType::Asset)
-        {
+        if !self.types.is_type(&line.account.0, AccountType::Asset) {
             self.warnings.push(format!(
                 "{label}: an asset row needs an account of type asset, and '{}' is {}, \
                  so the row contributes nothing (liabilities are out of scope)",
                 line.account.0,
-                describe_type(self.types.resolve(line.account.as_str())),
+                describe_type(self.types.resolve(&line.account.0)),
             ));
             return Ok(());
         }
@@ -1470,12 +1469,12 @@ impl<'a> Expansion<'a> {
             .assets
             .iter()
             .find(|placed| {
-                in_subtree(line.account.as_str(), &placed.account)
-                    || in_subtree(&placed.account, line.account.as_str())
+                in_subtree(&line.account.0, &placed.account)
+                    || in_subtree(&placed.account, &line.account.0)
             })
             .map(|placed| placed.account.clone());
         if let Some(placed) = clash {
-            let detail = if placed == line.account.as_str() {
+            let detail = if placed == line.account.0 {
                 format!(
                     "an earlier asset row already models '{}', so the row contributes \
                      nothing (one asset row per account; both would compound the same \
@@ -1498,9 +1497,9 @@ impl<'a> Expansion<'a> {
         let gains = line
             .gains
             .as_ref()
-            .map_or(DEFAULT_GAINS_ACCOUNT, |gains| gains.as_str())
+            .map_or(DEFAULT_GAINS_ACCOUNT, |gains| gains.0.as_str())
             .to_string();
-        let raw = subtree_balance(self.balances, line.account.as_str())?;
+        let raw = subtree_balance(self.balances, &line.account.0)?;
         let journal_opening = valued(&raw, self.target, self.db, self.as_of, None)?;
         // A backtest starts every account from its real balance at the cutoff
         // (plan 34 D2): an override states TODAY's balance, so it is not a
@@ -1552,7 +1551,7 @@ impl<'a> Expansion<'a> {
             self.gains_txn(
                 &start,
                 &line.group,
-                line.account.as_str(),
+                &line.account.0,
                 &gains,
                 &adjustment,
                 &line.amount.style,
@@ -1611,7 +1610,7 @@ impl<'a> Expansion<'a> {
                         self.gains_txn(
                             &date,
                             &line.group,
-                            line.account.as_str(),
+                            &line.account.0,
                             &gains,
                             &step,
                             &line.amount.style,
@@ -1653,7 +1652,7 @@ impl<'a> Expansion<'a> {
         }
         self.assets.push(AssetRow {
             group: line.group.clone(),
-            account: line.account.to_string(),
+            account: line.account.0.clone(),
             journal_opening,
             opening,
             growth: appreciation,
@@ -1888,7 +1887,7 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
-        account: AccountName::from(account.to_string()),
+        account: AccountName(account.to_string()),
         amounts,
         balance_assertion: None,
         date: None,
@@ -1918,7 +1917,7 @@ mod tests {
             id: group.to_string(),
             group: group.to_string(),
             role: LineRole::Flow,
-            account: AccountName::from(account.to_string()),
+            account: AccountName(account.to_string()),
             amount: money,
             period: parse_period_spec(period),
             growth: None,
@@ -1931,7 +1930,7 @@ mod tests {
     }
 
     fn countered(mut line: ScenarioLine, counter: &str) -> ScenarioLine {
-        line.counter = Some(AccountName::from(counter.to_string()));
+        line.counter = Some(AccountName(counter.to_string()));
         line
     }
 
@@ -1961,10 +1960,10 @@ mod tests {
             postings: postings
                 .iter()
                 .map(|(account, money)| {
-                    virtual_posting(AccountName::from((*account).to_string()), money.clone())
+                    virtual_posting(AccountName((*account).to_string()), money.clone())
                 })
                 .collect(),
-            counter: counter.map(|counter| AccountName::from(counter.to_string())),
+            counter: counter.map(|counter| AccountName(counter.to_string())),
         }
     }
 
@@ -2104,12 +2103,12 @@ mod tests {
     }
 
     fn dollar() -> Commodity {
-        Commodity::from("$")
+        Commodity("$".to_string())
     }
 
     fn defaults_over(txns: &[Transaction], header: Option<&str>) -> CounterDefaults {
         let types = AccountTypes::from_declared(BTreeMap::new());
-        let header = header.map(|account| AccountName::from(account.to_string()));
+        let header = header.map(|account| AccountName(account.to_string()));
         CounterDefaults::new(
             &History { txns, prices: &[] },
             &types,
@@ -2127,7 +2126,7 @@ mod tests {
             .flat_map(|posting| {
                 posting.amounts.iter().map(|amount| {
                     (
-                        posting.account.to_string(),
+                        posting.account.0.clone(),
                         amount.quantity.rounded(2).expect("cents").mantissa,
                     )
                 })
@@ -2192,23 +2191,21 @@ mod tests {
         let defaults = defaults_over(&journal(), Some("assets:header"));
         // Salary always landed in checking — and a parent line pools its children.
         assert_eq!(
-            defaults.for_account("revenues:salary", &dollar()).as_str(),
+            defaults.for_account("revenues:salary", &dollar()).0,
             "assets:checking"
         );
         assert_eq!(
-            defaults
-                .for_account("revenues:salary:base", &dollar())
-                .as_str(),
+            defaults.for_account("revenues:salary:base", &dollar()).0,
             "assets:checking"
         );
         // Rent was always paid from savings.
         assert_eq!(
-            defaults.for_account("expenses:rent", &dollar()).as_str(),
+            defaults.for_account("expenses:rent", &dollar()).0,
             "assets:savings"
         );
         // No history: the scenario header's `; cash:`.
         assert_eq!(
-            defaults.for_account("expenses:travel", &dollar()).as_str(),
+            defaults.for_account("expenses:travel", &dollar()).0,
             "assets:header"
         );
         // A group pools its lines: two salary pairings beat one rent pairing? No —
@@ -2216,7 +2213,7 @@ mod tests {
         assert_eq!(
             defaults
                 .for_lines([("revenues:salary", &dollar()), ("expenses:rent", &dollar())])
-                .as_str(),
+                .0,
             "assets:checking"
         );
     }
@@ -2226,14 +2223,14 @@ mod tests {
         let defaults = defaults_over(&journal(), None);
         // Savings ends September at $17,000, checking at $14,000.
         assert_eq!(
-            defaults.for_account("expenses:travel", &dollar()).as_str(),
+            defaults.for_account("expenses:travel", &dollar()).0,
             "assets:savings"
         );
         // A journal with no cash account at all falls back to `assets:cash`,
         // which hledger's own heuristic reads as Cash.
         let none = defaults_over(&[], None);
         assert_eq!(
-            none.for_account("expenses:travel", &dollar()).as_str(),
+            none.for_account("expenses:travel", &dollar()).0,
             FALLBACK_CASH_ACCOUNT
         );
         // A declared cash account wins over the fallback even with no balance.
@@ -2254,7 +2251,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            declared.for_account("gastos:viaje", &dollar()).as_str(),
+            declared.for_account("gastos:viaje", &dollar()).0,
             "activo:banco"
         );
     }
@@ -2291,7 +2288,7 @@ mod tests {
         assert_eq!(
             defaults_over(&txns, None)
                 .for_account("expenses:gym", &dollar())
-                .as_str(),
+                .0,
             "assets:savings"
         );
     }
@@ -2389,7 +2386,7 @@ mod tests {
 
     fn household_defaults(header: Option<&str>) -> CounterDefaults {
         let (txns, types) = household();
-        let header = header.map(|account| AccountName::from(account.to_string()));
+        let header = header.map(|account| AccountName(account.to_string()));
         CounterDefaults::new(
             &History {
                 txns: &txns,
@@ -2407,9 +2404,7 @@ mod tests {
     fn depreciation_pairs_with_its_contra_asset_and_never_with_cash() {
         let defaults = household_defaults(None);
         assert_eq!(
-            defaults
-                .for_account("expenses:depreciation", &dollar())
-                .as_str(),
+            defaults.for_account("expenses:depreciation", &dollar()).0,
             "assets:vehicles:car:depreciation"
         );
     }
@@ -2420,15 +2415,13 @@ mod tests {
         // Groceries were only ever on the visa, and the visa is paid from
         // checking: one hop, to checking.
         assert_eq!(
-            defaults
-                .for_account("expenses:food:groceries", &dollar())
-                .as_str(),
+            defaults.for_account("expenses:food:groceries", &dollar()).0,
             "assets:bank:checking"
         );
         // The parent pools: $720 on the card, so `$` food is
         // checking too — never the EUR-only wise account the trip used.
         assert_eq!(
-            defaults.for_account("expenses:food", &dollar()).as_str(),
+            defaults.for_account("expenses:food", &dollar()).0,
             "assets:bank:checking"
         );
     }
@@ -2440,11 +2433,11 @@ mod tests {
         txns.retain(|txn| {
             !txn.postings
                 .iter()
-                .any(|p| p.account.as_str() == "liabilities:cc:visa")
+                .any(|p| p.account.0 == "liabilities:cc:visa")
                 || txn
                     .postings
                     .iter()
-                    .all(|p| p.account.as_str() != "assets:bank:checking")
+                    .all(|p| p.account.0 != "assets:bank:checking")
         });
         let defaults = CounterDefaults::new(
             &History {
@@ -2458,9 +2451,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            defaults
-                .for_account("expenses:food:groceries", &dollar())
-                .as_str(),
+            defaults.for_account("expenses:food:groceries", &dollar()).0,
             "liabilities:cc:visa"
         );
     }
@@ -2470,7 +2461,7 @@ mod tests {
         let defaults = household_defaults(None);
         // Net pay is the payslip's only balance-sheet counterparty.
         assert_eq!(
-            defaults.for_account("income:salary", &dollar()).as_str(),
+            defaults.for_account("income:salary", &dollar()).0,
             "assets:bank:checking"
         );
         // The tax withheld pairs only with the salary — revenue, which is no
@@ -2478,7 +2469,7 @@ mod tests {
         // Paired with the salary it would leave cash untouched while the gross
         // landed in checking.
         assert_eq!(
-            defaults.for_account("expenses:taxes", &dollar()).as_str(),
+            defaults.for_account("expenses:taxes", &dollar()).0,
             "assets:bank:checking"
         );
     }
@@ -2489,27 +2480,27 @@ mod tests {
         // EUR food: the trip, from wise.
         assert_eq!(
             defaults
-                .for_account("expenses:food", &Commodity::from("EUR"))
-                .as_str(),
+                .for_account("expenses:food", &Commodity("EUR".to_string()))
+                .0,
             "assets:bank:wise:eur"
         );
         // `$` travel has no `$` history at all (the trip was EUR), so it falls
         // back — to a cash account that holds `$`, never to wise.
         assert_eq!(
-            defaults.for_account("expenses:travel", &dollar()).as_str(),
+            defaults.for_account("expenses:travel", &dollar()).0,
             "assets:bank:checking"
         );
         // Even a header naming the EUR-only account is passed over for `$`…
         let headed = household_defaults(Some("assets:bank:wise:eur"));
         assert_eq!(
-            headed.for_account("expenses:gifts", &dollar()).as_str(),
+            headed.for_account("expenses:gifts", &dollar()).0,
             "assets:bank:checking"
         );
         // …and honoured for EUR.
         assert_eq!(
             headed
-                .for_account("expenses:gifts", &Commodity::from("EUR"))
-                .as_str(),
+                .for_account("expenses:gifts", &Commodity("EUR".to_string()))
+                .0,
             "assets:bank:wise:eur"
         );
     }
@@ -2520,19 +2511,19 @@ mod tests {
         // No account ever held CHF: the unfiltered chain, largest cash first.
         assert_eq!(
             defaults
-                .for_account("expenses:ski", &Commodity::from("CHF"))
-                .as_str(),
+                .for_account("expenses:ski", &Commodity("CHF".to_string()))
+                .0,
             "assets:bank:checking"
         );
         // A header is honoured when nothing holds the commodity either.
         let headed = household_defaults(Some("assets:bank:wise:eur"));
         assert_eq!(
             headed
-                .for_account("expenses:ski", &Commodity::from("CHF"))
-                .as_str(),
+                .for_account("expenses:ski", &Commodity("CHF".to_string()))
+                .0,
             "assets:bank:wise:eur"
         );
-        assert_eq!(defaults.cash_fallback().as_str(), "assets:bank:checking");
+        assert_eq!(defaults.cash_fallback().0, "assets:bank:checking");
     }
 
     /// The expansion books projected depreciation against the contra-asset, so
@@ -2557,15 +2548,13 @@ mod tests {
         assert_balanced(&forecast);
         for txn in &forecast.txns {
             assert!(
-                txn.postings
-                    .iter()
-                    .all(|p| !types.is_cash(p.account.as_str())),
+                txn.postings.iter().all(|p| !types.is_cash(&p.account.0)),
                 "{:?}",
                 legs(txn)
             );
         }
         assert_eq!(
-            forecast.defaults.lines["dep"].as_str(),
+            forecast.defaults.lines["dep"].0,
             "assets:vehicles:car:depreciation"
         );
     }
@@ -2676,25 +2665,25 @@ mod tests {
         };
         let cash_delta = |projection: &crate::projections::Projection| {
             projection.cash.values[0]
-                .get(&crate::model::Commodity::from("$"))
+                .get(&crate::model::Commodity("$".into()))
                 .unwrap()
                 .mantissa
                 - projection
                     .cash
                     .opening
-                    .get(&crate::model::Commodity::from("$"))
+                    .get(&crate::model::Commodity("$".into()))
                     .unwrap()
                     .mantissa
         };
         let worth_delta = |projection: &crate::projections::Projection| {
             projection.net_worth.values[0]
-                .get(&crate::model::Commodity::from("$"))
+                .get(&crate::model::Commodity("$".into()))
                 .unwrap()
                 .mantissa
                 - projection
                     .net_worth
                     .opening
-                    .get(&crate::model::Commodity::from("$"))
+                    .get(&crate::model::Commodity("$".into()))
                     .unwrap()
                     .mantissa
         };
@@ -2784,12 +2773,9 @@ mod tests {
         assert!(forecast.prices.is_empty());
 
         // A named gains account is used instead.
-        house.gains = Some(AccountName::from("revenues:appreciation"));
+        house.gains = Some(AccountName("revenues:appreciation".to_string()));
         let named = expand_over(&scenario(vec![house], Vec::new()), &txns, &[], 13);
-        assert_eq!(
-            named.txns[0].postings[1].account.as_str(),
-            "revenues:appreciation"
-        );
+        assert_eq!(named.txns[0].postings[1].account.0, "revenues:appreciation");
     }
 
     /// A row on an account holding PRICED shares grows their prices, in memory,
@@ -2832,7 +2818,7 @@ mod tests {
         assert_eq!(
             forecast.assets[0]
                 .growth
-                .get(&crate::model::Commodity::from("$"))
+                .get(&crate::model::Commodity("$".into()))
                 .unwrap()
                 .rounded(2)
                 .unwrap()
@@ -2894,7 +2880,7 @@ mod tests {
         )
         .unwrap();
         let dollars = |ma: &MixedAmount| {
-            ma.get(&crate::model::Commodity::from("$"))
+            ma.get(&crate::model::Commodity("$".into()))
                 .unwrap()
                 .rounded(2)
                 .unwrap()
@@ -2945,7 +2931,7 @@ mod tests {
         let counters: Vec<Option<&str>> = upgraded
             .lines
             .iter()
-            .map(|line| line.counter.as_ref().map(|c| c.as_str()))
+            .map(|line| line.counter.as_ref().map(|c| c.0.as_str()))
             .collect();
         assert_eq!(
             counters,
@@ -2959,7 +2945,7 @@ mod tests {
         // No history pairs `expenses:legal` and there is no header, so it is
         // the largest cash balance.
         assert_eq!(
-            upgraded.events[0].counter.as_ref().map(|c| c.as_str()),
+            upgraded.events[0].counter.as_ref().map(|c| c.0.as_str()),
             Some("assets:savings")
         );
         assert_eq!(upgraded.events[1].counter, None);
@@ -2997,7 +2983,7 @@ mod tests {
             &defaults,
         );
         assert_eq!(shown.lines.keys().collect::<Vec<_>>(), ["rent"]);
-        assert_eq!(shown.lines["rent"].as_str(), "assets:savings");
+        assert_eq!(shown.lines["rent"].0, "assets:savings");
         assert_eq!(shown.events.keys().collect::<Vec<_>>(), ["legal"]);
     }
 

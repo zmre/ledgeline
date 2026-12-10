@@ -78,7 +78,7 @@ fn row_name(by: &str, depth: Option<u32>, txn: &Transaction, posting: &Posting) 
                 .take(depth.max(1) as usize)
                 .collect::<Vec<_>>()
                 .join(":"),
-            None => posting.account.to_string(),
+            None => posting.account.0.clone(),
         },
     }
 }
@@ -88,7 +88,7 @@ fn posting_sum(posting: &Posting) -> Option<Mixed> {
         .amounts
         .iter()
         .try_fold(Mixed::default(), |sum, amount| {
-            sum.add(&Mixed::single(amount.commodity.as_str(), amount.quantity))
+            sum.add(&Mixed::single(&amount.commodity.0, amount.quantity))
         })
 }
 
@@ -138,7 +138,7 @@ pub(super) fn totals(
         })
         .filter_map(|txn| day(&txn.date).map(|date| (txn, date)))
         .flat_map(|(txn, date)| txn.postings.iter().map(move |posting| (txn, posting, date)))
-        .filter(|(_, posting, _)| selection.includes(posting.account.as_str()))
+        .filter(|(_, posting, _)| selection.includes(&posting.account.0))
         .filter(|(txn, posting, _)| {
             plan.tag
                 .as_ref()

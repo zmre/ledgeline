@@ -121,7 +121,7 @@ pub fn split(
             let amounts: Vec<(Dec, String)> = txn
                 .postings
                 .iter()
-                .filter(|posting| posting.account.as_str() == journal_account)
+                .filter(|posting| posting.account.0 == journal_account)
                 .filter_map(single_amount)
                 .collect();
             (!amounts.is_empty()).then(|| Candidate {

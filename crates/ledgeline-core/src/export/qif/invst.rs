@@ -78,7 +78,7 @@ impl Investments {
         let currencies = Currencies::from_journal(&applied.transactions, |a| types.resolve(a));
         let classes = declared_holdings_classes(&journal.accounts);
         let override_for = |account: &str| -> Option<(String, QifAccountType)> {
-            AccountName::from(account.to_string())
+            AccountName(account.to_string())
                 .self_and_ancestors()
                 .into_iter()
                 .find_map(|name| overrides.get(&name).map(|ty| (name.clone(), *ty)))
@@ -92,9 +92,9 @@ impl Investments {
             .flat_map(|txn| &txn.postings)
             .filter(|p| p.ptype != PostingType::Virtual)
         {
-            held.entry(posting.account.as_str())
+            held.entry(posting.account.0.as_str())
                 .or_default()
-                .extend(posting.amounts.iter().map(|a| a.commodity.as_str()));
+                .extend(posting.amounts.iter().map(|a| a.commodity.0.as_str()));
         }
 
         let mut registers: BTreeMap<String, String> = BTreeMap::new();
@@ -260,18 +260,18 @@ fn security_currencies(
         .flat_map(|p| &p.amounts)
     {
         if let Some(cost) = amount.effective_cost()
-            && securities.contains(amount.commodity.as_str())
-            && currencies.is_currency(cost.amount.commodity.as_str())
+            && securities.contains(amount.commodity.0.as_str())
+            && currencies.is_currency(&cost.amount.commodity.0)
         {
-            out.entry(amount.commodity.to_string())
+            out.entry(amount.commodity.0.clone())
                 .or_insert_with(|| cost.amount.commodity.clone());
         }
     }
     for price in &applied.prices {
-        if securities.contains(price.commodity.as_str())
-            && currencies.is_currency(price.price.commodity.as_str())
+        if securities.contains(price.commodity.0.as_str())
+            && currencies.is_currency(&price.price.commodity.0)
         {
-            out.entry(price.commodity.to_string())
+            out.entry(price.commodity.0.clone())
                 .or_insert_with(|| price.price.commodity.clone());
         }
     }
@@ -286,14 +286,17 @@ fn most_used_currency(applied: &Journal, currencies: &Currencies) -> Commodity {
         .iter()
         .flat_map(|txn| &txn.postings)
         .flat_map(|p| &p.amounts)
-        .filter(|a| currencies.is_currency(a.commodity.as_str()))
+        .filter(|a| currencies.is_currency(&a.commodity.0))
     {
-        *counts.entry(amount.commodity.as_str()).or_default() += 1;
+        *counts.entry(amount.commodity.0.as_str()).or_default() += 1;
     }
     counts
         .into_iter()
         .max_by(|(a_name, a), (b_name, b)| a.cmp(b).then_with(|| b_name.cmp(a_name)))
-        .map_or_else(Commodity::default, |(c, _)| Commodity::from(c.to_string()))
+        .map_or_else(
+            || Commodity(String::new()),
+            |(c, _)| Commodity(c.to_string()),
+        )
 }
 
 /// Name every security: the `commodity` directive's `name:` tag (the
@@ -305,7 +308,7 @@ fn name_securities(applied: &Journal, securities: &BTreeSet<&str>) -> BTreeMap<S
         applied
             .commodity_tags
             .iter()
-            .filter(|(commodity, _)| commodity.as_str() == symbol)
+            .filter(|(commodity, _)| commodity.0 == symbol)
             .flat_map(|(_, tags)| tags)
             .find(|(name, value)| name == tag && !value.trim().is_empty())
             .map(|(_, value)| value.trim().to_string())
@@ -314,7 +317,7 @@ fn name_securities(applied: &Journal, securities: &BTreeSet<&str>) -> BTreeMap<S
         super::print_order(applied)
             .into_iter()
             .flat_map(|txn| &txn.postings)
-            .filter(|p| p.amounts.iter().any(|a| a.commodity.as_str() == symbol))
+            .filter(|p| p.amounts.iter().any(|a| a.commodity.0 == symbol))
             .flat_map(|p| &p.tags)
             .find(|(name, value)| name == "name" && !value.trim().is_empty())
             .map(|(_, value)| value.trim().to_string())
@@ -642,19 +645,15 @@ pub(super) fn plan(txn: &Transaction, c: &Classifier) -> Result<Planned, DecErro
         .iter()
         .filter(|p| p.ptype != PostingType::Virtual)
     {
-        let account = posting.account.as_str();
+        let account = posting.account.0.as_str();
         for amount in &posting.amounts {
-            let symbol = amount.commodity.as_str();
+            let symbol = amount.commodity.0.as_str();
             let cost = amount.effective_cost();
             match (invest.register(account), invest.is_security(symbol)) {
                 (Some(register), true) => {
                     let cost = match cost {
                         None => None,
-                        Some(cost)
-                            if invest
-                                .currencies
-                                .is_currency(cost.amount.commodity.as_str()) =>
-                        {
+                        Some(cost) if invest.currencies.is_currency(&cost.amount.commodity.0) => {
                             let unit =
                                 (cost.kind == CostKind::Unit).then_some(cost.amount.quantity);
                             Some((&cost.amount.commodity, amount.at_cost()?.1, unit))
@@ -677,10 +676,10 @@ pub(super) fn plan(txn: &Transaction, c: &Classifier) -> Result<Planned, DecErro
                 _ => match cost {
                     // The other side of a costed security leg, written from
                     // this end (`$-1,000 @ 0.005 GLD`): units from outside.
-                    Some(cost) if invest.is_security(cost.amount.commodity.as_str()) => {
+                    Some(cost) if invest.is_security(&cost.amount.commodity.0) => {
                         let (commodity, quantity) = amount.at_cost()?;
                         parts.push(Part::Source {
-                            symbol: commodity.as_str(),
+                            symbol: commodity.0.as_str(),
                             quantity,
                         });
                     }

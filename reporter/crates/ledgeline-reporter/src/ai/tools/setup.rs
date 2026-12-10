@@ -60,7 +60,7 @@ fn declared_tag<'j>(journal: &'j Journal, account: &str, name: &str) -> Option<&
         if let Some(value) = journal
             .accounts
             .iter()
-            .filter(|d| d.name.as_str() == here)
+            .filter(|d| d.name.0 == here)
             .flat_map(|d| d.tags.iter())
             .find(|(tag, _)| tag == name)
             .map(|(_, value)| value.as_str())
@@ -85,7 +85,7 @@ fn wanted(account: &str, wanted: &[String]) -> bool {
 
 /// Every finding for the accounts `filter` picks, in account order.
 pub(crate) fn findings(journal: &Journal, today: &str, filter: &[String]) -> Vec<Finding> {
-    let declared = |name: &str| journal.accounts.iter().any(|d| d.name.as_str() == name);
+    let declared = |name: &str| journal.accounts.iter().any(|d| d.name.0 == name);
     let accounts: BTreeMap<String, AccountOverview> = overview(journal, today)
         .into_iter()
         .map(|a| (a.name.clone(), a))

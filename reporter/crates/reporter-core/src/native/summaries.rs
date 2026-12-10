@@ -276,7 +276,7 @@ pub(super) fn subscriptions(ctx: &Ctx<'_>) -> Result<DataTable, String> {
         },
     )
     .map_err(|e| e.to_string())?;
-    let base = report.base.as_str();
+    let base = report.base.0.as_str();
     let line = |s: &Subscription| Row {
         fields: vec![
             match s.cadence {

@@ -69,7 +69,7 @@ fn receivable_posting(journal: &Journal, description: &str) -> PostingRef {
     let posting = txn
         .postings
         .iter()
-        .position(|p| roles.role(p.account.as_str()) == Some(AccrualRole::Receivable))
+        .position(|p| roles.role(&p.account.0) == Some(AccrualRole::Receivable))
         .expect("a receivable posting");
     PostingRef {
         position,
@@ -256,7 +256,7 @@ fn an_invoicing_app_walks_the_whole_flow() {
     assert!(
         paid.postings
             .iter()
-            .any(|p| p.account.as_str() == "expenses:payment fees")
+            .any(|p| p.account.0 == "expenses:payment fees")
     );
 
     // The schedule is still whole, and every entry carries its id.
@@ -916,7 +916,7 @@ fn cash_books_apply_payment_keeps_the_bank_leg_and_undoes_exactly() {
         .iter()
         .map(|p| {
             (
-                p.account.as_str(),
+                p.account.0.as_str(),
                 p.amounts[0].quantity,
                 tag_value(&p.tags, "customer"),
             )
@@ -1610,9 +1610,7 @@ fn our_balances(
     let mut sums: std::collections::BTreeMap<String, Dec> = std::collections::BTreeMap::new();
     for txn in journal.transactions.iter().filter(|t| keep(t)) {
         for posting in &txn.postings {
-            let sum = sums
-                .entry(posting.account.to_string())
-                .or_insert(Dec::zero());
+            let sum = sums.entry(posting.account.0.clone()).or_insert(Dec::zero());
             *sum = sum.add(posting.amounts[0].quantity).expect("sums");
         }
     }

@@ -160,7 +160,7 @@ pub fn resolve_balance_assignments(
         {
             let posting = &transaction.postings[next.posting as usize];
             remember_styles(&mut styles, &posting.amounts);
-            post(&mut balances, posting.account.as_str(), &posting.amounts)?;
+            post(&mut balances, &posting.account.0, &posting.amounts)?;
             at += 1;
             continue;
         }
@@ -194,7 +194,7 @@ fn resolve_transaction(
             if posting.date.is_some() {
                 return Err(refused(transaction, posting, assertion, DATED_ASSIGNMENT));
             }
-            if auto_posted.contains(posting.account.as_str()) {
+            if auto_posted.contains(&posting.account.0) {
                 return Err(refused(
                     transaction,
                     posting,
@@ -202,12 +202,12 @@ fn resolve_transaction(
                     AUTO_POSTED_ASSIGNMENT,
                 ));
             }
-            let amounts = assigned_amounts(balances, posting.account.as_str(), assertion, styles)?;
+            let amounts = assigned_amounts(balances, &posting.account.0, assertion, styles)?;
             transaction.postings[index].amounts = amounts;
         }
         let posting = &transaction.postings[index];
         remember_styles(styles, &posting.amounts);
-        post(balances, posting.account.as_str(), &posting.amounts)?;
+        post(balances, &posting.account.0, &posting.amounts)?;
     }
     // Only now, with the assignments known, can the elided leg be inferred;
     // hledger adds it last.
@@ -217,7 +217,7 @@ fn resolve_transaction(
         .iter()
         .filter(|posting| pending(posting))
     {
-        post(balances, posting.account.as_str(), &posting.amounts)?;
+        post(balances, &posting.account.0, &posting.amounts)?;
     }
     Ok(())
 }

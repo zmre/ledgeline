@@ -66,11 +66,11 @@ fn printed(journal: &Journal) -> Printed {
                         let amount = posting
                             .amounts
                             .iter()
-                            .map(|a| format!("{}{}", a.commodity.as_str(), show(a.quantity)))
+                            .map(|a| format!("{}{}", a.commodity.0, show(a.quantity)))
                             .collect::<Vec<_>>()
                             .join("+");
                         (
-                            posting.account.to_string(),
+                            posting.account.0.clone(),
                             amount,
                             posting
                                 .generated
@@ -205,7 +205,7 @@ fn balances_match_hledger_bal_auto_at_the_written_precision() {
     for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
         for amount in &posting.amounts {
             let slot = totals
-                .entry(posting.account.to_string())
+                .entry(posting.account.0.clone())
                 .or_insert_with(Dec::zero);
             *slot = slot.add(amount.quantity).expect("adds");
         }
@@ -231,7 +231,7 @@ fn balances_match_hledger_bal_auto_at_the_written_precision() {
     .collect();
     assert_eq!(shown, want);
     let styles = journal_meta::report_styles(&journal);
-    assert_eq!(styles[&Commodity::from("$")].precision, 2);
+    assert_eq!(styles[&Commodity("$".into())].precision, 2);
 
     if let Some(hledger) = hledger_bal() {
         // hledger rounds to the report style: so do we, half away from zero.
@@ -294,7 +294,7 @@ fn budget_actuals_include_auto_postings_and_goals_do_not() {
         },
     )
     .expect("budget");
-    let dollars = Commodity::from("$");
+    let dollars = Commodity("$".into());
     let tax = report
         .rows
         .iter()
@@ -525,7 +525,7 @@ fn hledger_print_auto_agrees() {
         .map(|posting| {
             let quantity = posting.amounts[0].quantity;
             let text = show(quantity);
-            (posting.account.to_string(), text)
+            (posting.account.0.clone(), text)
         })
         .collect();
     // hledger prints its own way (`5000.00`, `-1.20`): compare as numbers.

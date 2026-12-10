@@ -343,7 +343,7 @@ impl Opts {
             mode: ScopeMode::Include,
             as_of: as_of.to_string(),
             gain_since,
-            value_in: self.value_in.clone().map(Commodity::from),
+            value_in: self.value_in.clone().map(Commodity),
             selection: self.commodities.iter().cloned().collect(),
             return_income: ReturnIncome::default(),
         }
@@ -443,7 +443,7 @@ fn shown(value: &Value, journal: &Journal) -> Option<Vec<(String, Dec)>> {
             .amounts
             .first()?
             .clone();
-        Some((amount.commodity.to_string(), amount.quantity))
+        Some((amount.commodity.0, amount.quantity))
     };
     let amounts: Option<Vec<_>> = parts.iter().map(|part| read(part)).collect();
     amounts.or_else(|| read(text).map(|one| vec![one]))
@@ -551,7 +551,7 @@ fn row_lots<'a>(
     commodity: &str,
 ) -> Vec<&'a HeldLot> {
     held.iter()
-        .filter(|lot| lot.commodity.as_str() == commodity && opts.in_scope(&lot.account, commodity))
+        .filter(|lot| lot.commodity.0 == commodity && opts.in_scope(&lot.account, commodity))
         .filter(|lot| {
             if opts.lots {
                 lot.lot_account == account
@@ -590,7 +590,7 @@ fn single_date(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), String
     let converted = |lots: &[&HeldLot]| {
         opts.value_in
             .as_ref()
-            .is_some_and(|v| lots.iter().any(|lot| lot.unit_cost.commodity.as_str() != v))
+            .is_some_and(|v| lots.iter().any(|lot| &lot.unit_cost.commodity.0 != v))
     };
 
     for row in &rows {
@@ -611,7 +611,7 @@ fn single_date(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), String
         let mut costs: BTreeMap<String, Dec> = BTreeMap::new();
         for lot in &lots {
             let slot = costs
-                .entry(lot.unit_cost.commodity.to_string())
+                .entry(lot.unit_cost.commodity.0.clone())
                 .or_insert_with(Dec::zero);
             *slot = slot.add(lot.cost).expect("cost");
         }
@@ -641,17 +641,17 @@ fn single_date(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), String
         } else if opts.lots {
             lots.iter()
                 .filter_map(|lot| lot.realised.as_ref())
-                .map(|gain| (gain.commodity.to_string(), gain.quantity))
+                .map(|gain| (gain.commodity.0.clone(), gain.quantity))
                 .collect()
         } else {
             let mut by: BTreeMap<String, Dec> = BTreeMap::new();
             for gain in realised.iter().filter(|gain| {
-                gain.commodity.as_str() == commodity
+                gain.commodity.0 == commodity
                     && clip(&gain.account, opts.depth) == account
                     && opts.in_scope(&gain.account, commodity)
             }) {
                 let slot = by
-                    .entry(gain.gain.commodity.to_string())
+                    .entry(gain.gain.commodity.0.clone())
                     .or_insert_with(Dec::zero);
                 *slot = slot.add(gain.gain.quantity).expect("realised");
             }
@@ -757,10 +757,10 @@ fn single_date(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), String
             let mut ours: BTreeMap<String, Dec> = BTreeMap::new();
             for gain in realised
                 .iter()
-                .filter(|g| g.account == account && g.commodity.as_str() == commodity)
+                .filter(|g| g.account == account && g.commodity.0 == commodity)
             {
                 let slot = ours
-                    .entry(gain.gain.commodity.to_string())
+                    .entry(gain.gain.commodity.0.clone())
                     .or_insert_with(Dec::zero);
                 *slot = slot.add(gain.gain.quantity).expect("realised");
             }
@@ -1077,10 +1077,10 @@ fn interval(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), String> {
         let mut ours_realised: BTreeMap<String, Dec> = BTreeMap::new();
         for gain in realised
             .iter()
-            .filter(|g| opts.in_scope(&g.account, g.commodity.as_str()))
+            .filter(|g| opts.in_scope(&g.account, &g.commodity.0))
         {
             let slot = ours_realised
-                .entry(gain.gain.commodity.to_string())
+                .entry(gain.gain.commodity.0.clone())
                 .or_insert_with(Dec::zero);
             *slot = slot.add(gain.gain.quantity).expect("realised");
         }
@@ -1145,7 +1145,7 @@ fn balance_gain(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), Strin
         let gain_on = |date: &str, commodity: &str| -> Option<Dec> {
             let scope = HoldingsScope {
                 accounts: BTreeSet::from([account.to_string()]),
-                value_in: Some(Commodity::from(commodity.to_string())),
+                value_in: Some(Commodity(commodity.to_string())),
                 ..opts.scope(date, None)
             };
             let report = report(journal, &scope);
@@ -1335,7 +1335,7 @@ P 2026-03-31 AAPL $72
     )
     .expect("totals");
     let balance_at_cost = at_cost["assets:stocks"]
-        .get(&Commodity::from("$"))
+        .get(&Commodity("$".to_string()))
         .expect("a $ balance");
     assert_eq!(balance_at_cost.normalized(), dollars(750));
 
@@ -1405,7 +1405,7 @@ fn gain_test_8_and_9_are_value_minus_balance_at_cost() {
             },
         )
         .expect("totals");
-        let usd = Commodity::from("USD");
+        let usd = Commodity("USD".to_string());
         let balance = at_cost
             .get("assets:stock")
             .and_then(|m| m.get(&usd))
@@ -1550,7 +1550,7 @@ fn balance_at_cost_of_a_lot_book_is_the_basis_still_held() {
         },
     )
     .expect("totals");
-    let dollars = Commodity::from("$");
+    let dollars = Commodity("$".to_string());
     assert_eq!(
         at_cost["assets:broker"].get(&dollars).map(Dec::normalized),
         Some(Dec::new(100, 0))

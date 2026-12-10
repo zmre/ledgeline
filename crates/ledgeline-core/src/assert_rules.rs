@@ -336,7 +336,7 @@ fn row_test(prefix: &str, value: &str) -> Result<RowTest, String> {
         accept,
         signed: negative || amount.contains('+') || number.is_zero(),
         number,
-        commodity: (!symbol.is_empty()).then_some(Commodity::from(symbol)),
+        commodity: (!symbol.is_empty()).then_some(Commodity(symbol)),
     })
 }
 
@@ -512,7 +512,7 @@ fn select<'j>(plan: &Plan, context: &Context<'j>) -> Vec<Selected<'j>> {
         })
         .filter(|(_, posting)| {
             plan.types.iter().all(|(negated, letters)| {
-                let ty = resolve_account_type(posting.account.as_str(), &context.declared);
+                let ty = resolve_account_type(&posting.account.0, &context.declared);
                 type_matches(ty, letters) != *negated
             })
         })
@@ -520,7 +520,7 @@ fn select<'j>(plan: &Plan, context: &Context<'j>) -> Vec<Selected<'j>> {
             date: posting.date.as_deref().unwrap_or(&txn.date),
             txn,
             posting,
-            account: clip(posting.account.as_str(), plan.depth),
+            account: clip(&posting.account.0, plan.depth),
         })
         .collect();
     selected.sort_by(|a, b| a.date.cmp(b.date));
@@ -611,7 +611,7 @@ fn rows(
                 vec![
                     s.date.to_string(),
                     s.txn.description.clone(),
-                    s.posting.account.to_string(),
+                    s.posting.account.0.clone(),
                     context.render(&nonzero(amounts)),
                 ]
             })

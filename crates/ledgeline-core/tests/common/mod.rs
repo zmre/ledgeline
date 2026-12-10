@@ -240,7 +240,7 @@ pub fn grouping_json(journal: &Journal) -> std::collections::HashMap<String, Val
             let json = groups.map_or(Value::Null, |groups| {
                 serde_json::json!([groups.mark.to_string(), groups.sizes])
             });
-            (commodity.to_string(), json)
+            (commodity.0, json)
         })
         .collect()
 }

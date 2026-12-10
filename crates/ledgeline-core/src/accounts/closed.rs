@@ -31,7 +31,7 @@ pub fn declared_closed(accounts: &[AccountDeclaration]) -> BTreeMap<String, Stri
                 .find(|(name, _)| name == CLOSED_TAG)
                 .map(|(_, value)| value.trim())
                 .filter(|value| is_iso_date(value))
-                .map(|value| (decl.name.to_string(), value.to_string()))
+                .map(|value| (decl.name.0.clone(), value.to_string()))
         })
         .collect()
 }

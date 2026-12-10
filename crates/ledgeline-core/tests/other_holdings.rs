@@ -196,7 +196,7 @@ fn a_revalued_house_shows_its_gain_over_cost() {
     assert_eq!(
         house
             .commodities
-            .get(&ledgeline_core::model::Commodity::from("HOUSE")),
+            .get(&ledgeline_core::model::Commodity("HOUSE".into())),
         Some(Dec::new(1, 0))
     );
 }

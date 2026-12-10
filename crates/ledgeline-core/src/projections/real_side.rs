@@ -101,12 +101,12 @@ impl JournalFacts {
             known: journal
                 .accounts
                 .iter()
-                .map(|decl| decl.name.to_string())
-                .chain(journal.transactions.iter().flat_map(|txn| {
-                    txn.postings
-                        .iter()
-                        .map(|posting| posting.account.to_string())
-                }))
+                .map(|decl| decl.name.0.clone())
+                .chain(
+                    journal.transactions.iter().flat_map(|txn| {
+                        txn.postings.iter().map(|posting| posting.account.0.clone())
+                    }),
+                )
                 .collect(),
             shape: StatementShape::of(journal),
             cf_tags: CfTags::from_journal(journal),
@@ -772,7 +772,11 @@ pub(super) fn known_with(journal: &BTreeSet<String>, forecast: &Forecast) -> Vec
     let generated: BTreeSet<&str> = forecast
         .txns
         .iter()
-        .flat_map(|txn| txn.postings.iter().map(|posting| posting.account.as_str()))
+        .flat_map(|txn| {
+            txn.postings
+                .iter()
+                .map(|posting| posting.account.0.as_str())
+        })
         .collect();
     journal
         .iter()
@@ -966,10 +970,7 @@ P 2026-08-01 AAPL $120
         let real = RealSide::build(&journal, &facts, &key).unwrap();
         assert_eq!(real.late.len(), 1);
         assert_eq!(real.late[0].txn.postings.len(), 1);
-        assert_eq!(
-            real.late[0].txn.postings[0].account.as_str(),
-            "liabilities:card"
-        );
+        assert_eq!(real.late[0].txn.postings[0].account.0, "liabilities:card");
     }
 
     #[test]

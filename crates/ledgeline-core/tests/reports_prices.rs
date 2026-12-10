@@ -54,7 +54,7 @@ fn valued_assets(text: &str, target: &str, as_of: &str) -> (Dec, Vec<Commodity>)
     let mut meta = ValuationMeta::default();
     let value = value_at(
         &assets(&journal, as_of),
-        &Commodity::from(target.to_string()),
+        &Commodity(target.to_string()),
         &db,
         as_of,
         Some(&mut meta),
@@ -98,13 +98,13 @@ fn net_worth_values_the_chained_commodity() {
             interval: Interval::Monthly,
             count: 1,
             depth: 1,
-            value_in: Some(Commodity::from("$")),
+            value_in: Some(Commodity("$".to_string())),
             declared: &declared_types(&account_decls(&journal)),
         },
     )
     .expect("net worth computes");
     assert_eq!(
-        report.totals[0].get(&Commodity::from("$")),
+        report.totals[0].get(&Commodity("$".to_string())),
         Some(Dec::new(13200, 2))
     );
     assert_eq!(report.meta, None);
@@ -206,7 +206,7 @@ P 2026-01-01 C 5 A
         "2026-02-28",
     );
     assert_eq!(value, Dec::zero());
-    assert_eq!(unpriced, vec![Commodity::from("A")]);
+    assert_eq!(unpriced, vec![Commodity("A".to_string())]);
 }
 
 /// Two equal-length chains, `X>M>Z` = 10 and `X>N>Z` = 21. hledger orders its
@@ -318,5 +318,5 @@ P 2026-01-01 EUR $1.10
         "2026-02-28",
     );
     assert_eq!(value, Dec::new(11000, 2));
-    assert_eq!(unpriced, vec![Commodity::from("DOGE")]);
+    assert_eq!(unpriced, vec![Commodity("DOGE".to_string())]);
 }

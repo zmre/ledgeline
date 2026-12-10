@@ -65,7 +65,7 @@ fn report(
 }
 
 fn usd(mantissa: i128, places: u32) -> MixedAmount {
-    MixedAmount::single(Commodity::from("$"), Dec::new(mantissa, places))
+    MixedAmount::single(Commodity("$".into()), Dec::new(mantissa, places))
 }
 
 fn commodity(symbol: &str) -> Commodity {

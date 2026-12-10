@@ -3109,9 +3109,9 @@ fn balance_on(journal: &Journal, account: &str, to: &str) -> Dec {
         .iter()
         .filter(|txn| txn.date.as_str() <= to)
         .flat_map(|txn| &txn.postings)
-        .filter(|posting| posting.account.as_str() == account)
+        .filter(|posting| posting.account.0 == account)
         .flat_map(|posting| &posting.amounts)
-        .filter(|amount| amount.commodity.as_str() == "$")
+        .filter(|amount| amount.commodity.0 == "$")
         .fold(Dec::zero(), |acc, amount| {
             acc.add(amount.quantity).expect("no overflow")
         })

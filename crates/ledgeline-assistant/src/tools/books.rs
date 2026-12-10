@@ -774,13 +774,13 @@ impl Tool for Accounts {
             let names: std::collections::BTreeSet<&str> = journal
                 .accounts
                 .iter()
-                .map(|decl| decl.name.as_str())
+                .map(|decl| decl.name.0.as_str())
                 .chain(
                     journal
                         .transactions
                         .iter()
                         .flat_map(|t| t.postings.iter())
-                        .map(|p| p.account.as_str()),
+                        .map(|p| p.account.0.as_str()),
                 )
                 .filter(|name| name.starts_with(prefix.trim()))
                 .collect();

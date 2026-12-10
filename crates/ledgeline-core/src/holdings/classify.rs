@@ -94,7 +94,7 @@ pub fn declared_holdings_classes(
                 .map(|(_, value)| value.trim())
                 .filter(|value| !value.is_empty())
                 .and_then(parse_holdings_tag)
-                .map(|class| (decl.name.to_string(), class))
+                .map(|class| (decl.name.0.clone(), class))
         })
         .collect()
 }
@@ -179,7 +179,7 @@ pub fn declared_valuation_roles(
                 .map(|(_, value)| value.trim())
                 .filter(|value| !value.is_empty())
                 .and_then(parse_valuation_tag)
-                .map(|role| (decl.name.to_string(), role))
+                .map(|role| (decl.name.0.clone(), role))
         })
         .collect()
 }
@@ -234,7 +234,7 @@ mod tests {
 
     fn decl(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
         AccountDeclaration {
-            name: AccountName::from(name.to_string()),
+            name: AccountName(name.to_string()),
             tags: tags
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

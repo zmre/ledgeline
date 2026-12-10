@@ -335,7 +335,7 @@ impl BookStates {
             let settlement_role = |role: AccrualRole| {
                 txn.postings
                     .iter()
-                    .any(|p| roles.role(p.account.as_str()) == Some(role))
+                    .any(|p| roles.role(&p.account.0) == Some(role))
             };
             if settlement_role(AccrualRole::Payable) {
                 // A vendor's bill (or its payment): its own namespace.
@@ -411,11 +411,8 @@ impl BookStates {
                     let mut commodity: Option<String> = None;
                     for posting in receipt_postings(txn, &types, None) {
                         for a in &posting.amounts {
-                            if commodity
-                                .as_deref()
-                                .is_none_or(|c| c == a.commodity.as_str())
-                            {
-                                commodity = Some(a.commodity.to_string());
+                            if commodity.as_deref().is_none_or(|c| c == a.commodity.0) {
+                                commodity = Some(a.commodity.0.clone());
                                 amount = amount.sub(a.quantity).unwrap_or(amount);
                             }
                         }

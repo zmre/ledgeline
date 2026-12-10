@@ -1447,7 +1447,7 @@ fn count_fallback(entries: &str, fallback: &str) -> usize {
             journal
                 .transactions
                 .iter()
-                .filter(|txn| txn.postings.iter().any(|p| p.account.as_str() == fallback))
+                .filter(|txn| txn.postings.iter().any(|p| p.account.0 == fallback))
                 .count()
         })
         .unwrap_or(0)
@@ -1465,7 +1465,7 @@ pub(crate) fn ledger_balance(
     let mut sums: BTreeMap<String, (Dec, Amount)> = BTreeMap::new();
     for txn in journal.transactions.iter() {
         for posting in &txn.postings {
-            let name = posting.account.as_str();
+            let name = &posting.account.0;
             if name != account && !name.starts_with(&prefix) {
                 continue;
             }
@@ -1475,7 +1475,7 @@ pub(crate) fn ledger_balance(
             }
             for amount in &posting.amounts {
                 let entry = sums
-                    .entry(amount.commodity.to_string())
+                    .entry(amount.commodity.0.clone())
                     .or_insert_with(|| (Dec::zero(), amount.clone()));
                 entry.0 = entry.0.add(amount.quantity).ok()?;
             }
@@ -1487,7 +1487,7 @@ pub(crate) fn ledger_balance(
             .transactions
             .iter()
             .flat_map(|txn| &txn.postings)
-            .find(|p| p.account.as_str() == account || p.account.0.starts_with(&prefix))
+            .find(|p| p.account.0 == account || p.account.0.starts_with(&prefix))
             .and_then(|p| p.amounts.first())
             .map(|sample| (Dec::zero(), sample.clone())),
         1 => sums.into_values().next(),
@@ -1506,7 +1506,7 @@ pub(crate) fn render_like(journal: &Journal, quantity: Dec, sample: &Amount) -> 
         .find(|(commodity, _)| *commodity == sample.commodity)
         .map_or_else(|| sample.style.clone(), |(_, style)| style.clone());
     ledgeline_core::display::format_amount(
-        sample.commodity.as_str(),
+        &sample.commodity.0,
         quantity,
         &style,
         ledgeline_core::display::MAX_DISPLAY_DECIMALS,

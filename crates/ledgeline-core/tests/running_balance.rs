@@ -125,7 +125,7 @@ fn every_posting_matches_hledger_reg() {
             let (txn, posting) = entry.at.resolve(&journal);
             let what = format!("{commodity} {} {}", line.tindex, line.account);
             assert_eq!(txn.index.0, line.tindex, "{what}: transaction");
-            assert_eq!(posting.account.as_str(), line.account, "{what}: account");
+            assert_eq!(posting.account.0, line.account, "{what}: account");
             assert_eq!(entry.at.date(&journal), line.date, "{what}: date");
             assert_eq!(
                 entry.after.sub(before).expect("no overflow"),
@@ -179,21 +179,21 @@ fn commodities_are_ranked_by_postings_and_zeroed_ones_remain() {
     let running = build(&journal, ROOT);
     let ranked: Vec<(String, usize)> = running
         .commodities()
-        .map(|(commodity, postings)| (commodity.to_string(), postings))
+        .map(|(commodity, postings)| (commodity.0.clone(), postings))
         .collect();
     // EUR nets to exactly zero by the end and is still listed.
     assert_eq!(ranked, [("$".to_string(), 19), ("EUR".to_string(), 3)]);
     assert_eq!(
-        running.resolve_commodity(None).map(|c| c.as_str()),
+        running.resolve_commodity(None).map(|c| c.0.as_str()),
         Some("$")
     );
     assert_eq!(
-        running.resolve_commodity(Some("EUR")).map(|c| c.as_str()),
+        running.resolve_commodity(Some("EUR")).map(|c| c.0.as_str()),
         Some("EUR")
     );
     // A commodity the subtree never posts falls back to the default.
     assert_eq!(
-        running.resolve_commodity(Some("GBP")).map(|c| c.as_str()),
+        running.resolve_commodity(Some("GBP")).map(|c| c.0.as_str()),
         Some("$")
     );
     let eur = running.entries("EUR");
@@ -428,7 +428,7 @@ fn assertion_marks_follow_the_checker_in_stream_order() {
     let journal = fixture();
     let running = build(&journal, ROOT);
     let marks = marks(&journal, &running);
-    let usd = summarize(&journal, &marks[&Commodity::from("$")]);
+    let usd = summarize(&journal, &marks[&Commodity("$".into())]);
     let s = String::from;
     assert_eq!(
         usd,
@@ -490,7 +490,7 @@ fn assertion_marks_follow_the_checker_in_stream_order() {
             ),
         ]
     );
-    let eur = summarize(&journal, &marks[&Commodity::from("EUR")]);
+    let eur = summarize(&journal, &marks[&Commodity("EUR".into())]);
     assert_eq!(
         eur,
         [
@@ -523,7 +523,7 @@ fn assertions_outside_the_subtree_are_not_marked() {
     let running = build(&journal, "assets:bank:savings");
     let marks = marks(&journal, &running);
     assert_eq!(marks.len(), 1);
-    let usd = summarize(&journal, &marks[&Commodity::from("$")]);
+    let usd = summarize(&journal, &marks[&Commodity("$".into())]);
     assert_eq!(usd.len(), 1);
     assert_eq!(usd[0].1, "assets:bank:savings");
 }
@@ -534,7 +534,7 @@ fn assertions_outside_the_subtree_are_not_marked() {
 fn a_passing_inclusive_assertion_on_the_root_equals_the_column() {
     let journal = fixture();
     let running = build(&journal, ROOT);
-    for mark in &marks(&journal, &running)[&Commodity::from("$")] {
+    for mark in &marks(&journal, &running)[&Commodity("$".into())] {
         if mark.ok && mark.account == ROOT && mark.operator == "=*" {
             let cell = running
                 .cell(&journal, "$", mark.at.position)
@@ -748,7 +748,7 @@ fn failing_assertions_sit_in_their_period_with_the_gap_from_the_line() {
     let marks = marks(&journal, &running);
     let january = window("2026-01-01", "2026-02-28", Interval::Monthly);
     let usd = running
-        .series(&journal, "$", &january, &marks[&Commodity::from("$")])
+        .series(&journal, "$", &january, &marks[&Commodity("$".into())])
         .expect("a series");
     // Only the failure is placed; the five passing $ assertions are not.
     let jan: Vec<(u32, Dec, Dec)> = usd[0]
@@ -771,7 +771,7 @@ fn failing_assertions_sit_in_their_period_with_the_gap_from_the_line() {
     // The `==` zero-check failure in EUR: 150 EUR found where 0 was asserted,
     // so the line (150 EUR) should have been at zero.
     let eur = running
-        .series(&journal, "EUR", &january, &marks[&Commodity::from("EUR")])
+        .series(&journal, "EUR", &january, &marks[&Commodity("EUR".into())])
         .expect("a series");
     assert_eq!(eur[0].balance, dec("150.00"));
     assert_eq!(eur[0].failures.len(), 1);
@@ -780,7 +780,7 @@ fn failing_assertions_sit_in_their_period_with_the_gap_from_the_line() {
     let february = window("2026-02-01", "2026-02-28", Interval::Monthly);
     assert!(
         running
-            .series(&journal, "$", &february, &marks[&Commodity::from("$")])
+            .series(&journal, "$", &february, &marks[&Commodity("$".into())])
             .expect("a series")
             .iter()
             .all(|point| point.failures.is_empty())

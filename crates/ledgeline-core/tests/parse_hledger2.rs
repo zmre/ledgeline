@@ -84,7 +84,7 @@ fn a_lot_subaccount_becomes_the_parent_and_a_lot() {
         "2026-01-15 buy\n    assets:stocks:{2026-01-15, $50}  10 AAPL\n    assets:cash  $-500\n",
     );
     let posting = &txn(&journal, 0).postings[0];
-    assert_eq!(posting.account.as_str(), "assets:stocks");
+    assert_eq!(posting.account.0, "assets:stocks");
     let lot = posting.amounts[0].lot.as_deref().unwrap();
     assert_eq!(lot.notation, LotNotation::Subaccount);
     assert_eq!(lot.date.as_deref(), Some("2026-01-15"));
@@ -92,7 +92,7 @@ fn a_lot_subaccount_becomes_the_parent_and_a_lot() {
     let journal =
         parse("2026-01-15 buy\n    assets:stocks:{$50}  10 AAPL\n    assets:cash  $-500\n");
     assert_eq!(
-        txn(&journal, 0).postings[0].account.as_str(),
+        txn(&journal, 0).postings[0].account.0,
         "assets:stocks:{$50}"
     );
     assert_eq!(journal.findings.len(), 1);
@@ -139,7 +139,7 @@ fn expressions_round_to_the_entrys_places() {
 fn a_plain_number_expression_takes_the_d_commodity() {
     let journal = parse("D $1,000.00\n\n2026-01-20 t\n    a  5 / 2\n    b\n");
     let amount = &txn(&journal, 0).postings[0].amounts[0];
-    assert_eq!(amount.commodity.as_str(), "$");
+    assert_eq!(amount.commodity.0, "$");
     assert_eq!(
         (amount.quantity, amount.style.precision),
         (Dec::new(25, 1), 2)
@@ -204,7 +204,7 @@ fn apply_year_and_account_are_scoped() {
     let accounts: Vec<&str> = txn(&journal, 2)
         .postings
         .iter()
-        .map(|p| p.account.as_str())
+        .map(|p| p.account.0.as_str())
         .collect();
     assert_eq!(
         accounts,
@@ -215,8 +215,8 @@ fn apply_year_and_account_are_scoped() {
             "home:sub:cash"
         ]
     );
-    assert_eq!(journal.accounts[0].name.as_str(), "home:sub:food");
-    assert_eq!(txn(&journal, 3).postings[0].account.as_str(), "food");
+    assert_eq!(journal.accounts[0].name.0, "home:sub:food");
+    assert_eq!(txn(&journal, 3).postings[0].account.0, "food");
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn account_and_commodity_aliases_are_recorded() {
     let aliases: Vec<(&str, &str, Option<Dec>)> = journal
         .commodity_aliases
         .iter()
-        .map(|a| (a.commodity.as_str(), a.symbol.as_str(), a.quantity))
+        .map(|a| (a.commodity.0.as_str(), a.symbol.as_str(), a.quantity))
         .collect();
     assert_eq!(
         aliases,
@@ -305,10 +305,7 @@ fn strict_syntax_is_read_the_hledger_1_way() {
     assert_eq!(journal.findings[0].line, 4);
 
     let journal = parse("2026-01-01 a\n    a  (A) 10\n    b\n");
-    assert_eq!(
-        txn(&journal, 0).postings[0].amounts[0].commodity.as_str(),
-        "(A)"
-    );
+    assert_eq!(txn(&journal, 0).postings[0].amounts[0].commodity.0, "(A)");
     assert_eq!(journal.findings.len(), 1);
 }
 

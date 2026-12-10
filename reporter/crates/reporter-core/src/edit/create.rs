@@ -132,7 +132,7 @@ impl Found {
             .chain(&journal.time_transactions)
             .flat_map(|t| &t.postings)
         {
-            let name = posting.account.as_str();
+            let name = posting.account.0.as_str();
             let top = name.split(':').next().unwrap_or(name).to_string();
             if posting.ptype == PostingType::Regular {
                 money = true;
@@ -196,10 +196,10 @@ impl Books {
         let mut commodities: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
         for declared in &journal.accounts {
-            counts.entry(declared.name.to_string()).or_default();
+            counts.entry(declared.name.0.clone()).or_default();
         }
         for (commodity, _) in &journal.commodity_styles {
-            commodities.entry(commodity.to_string()).or_default();
+            commodities.entry(commodity.0.clone()).or_default();
         }
         for posting in journal
             .transactions
@@ -207,9 +207,9 @@ impl Books {
             .chain(&journal.time_transactions)
             .flat_map(|t| &t.postings)
         {
-            *counts.entry(posting.account.to_string()).or_default() += 1;
+            *counts.entry(posting.account.0.clone()).or_default() += 1;
             for amount in &posting.amounts {
-                *commodities.entry(amount.commodity.to_string()).or_default() += 1;
+                *commodities.entry(amount.commodity.0.clone()).or_default() += 1;
             }
         }
         // Parents of every account, so the tree is whole.

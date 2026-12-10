@@ -32,7 +32,7 @@ pub fn account_hints<'a>(
     let mut own: BTreeMap<&str, Tags> = BTreeMap::new();
     let mut warnings = Vec::new();
     for declaration in declarations {
-        let account = declaration.name.as_str();
+        let account = declaration.name.0.as_str();
         for (key, value) in &declaration.tags {
             let value = value.trim();
             match key.as_str() {
@@ -107,7 +107,7 @@ mod tests {
 
     fn declare(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
         AccountDeclaration {
-            name: AccountName::from(name.to_string()),
+            name: AccountName(name.to_string()),
             tags: tags
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

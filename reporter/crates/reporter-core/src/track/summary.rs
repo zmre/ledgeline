@@ -224,7 +224,7 @@ struct Days {
 }
 
 fn counts(tracker: &Tracker, posting: &Posting) -> bool {
-    let account = posting.account.as_str();
+    let account = posting.account.0.as_str();
     posting.generated.is_none()
         && account
             .strip_prefix(tracker.account.as_str())
@@ -258,7 +258,7 @@ fn quantity(tracker: &Tracker, posting: &Posting) -> Option<Dec> {
     posting
         .amounts
         .iter()
-        .filter(|a| a.commodity.0.is_empty() || unit.is_empty() || a.commodity.as_str() == unit)
+        .filter(|a| a.commodity.0.is_empty() || unit.is_empty() || a.commodity.0 == unit)
         .try_fold(None::<Dec>, |acc, a| {
             Some(Some(acc.unwrap_or(Dec::zero()).add(a.quantity).ok()?))
         })
@@ -504,12 +504,12 @@ pub fn recent(journal: &Journal, tracker: &Tracker, limit: usize) -> Vec<Entry> 
             let unit = posting
                 .amounts
                 .first()
-                .map(|a| a.commodity.to_string())
+                .map(|a| a.commodity.0.clone())
                 .or_else(|| {
                     posting
                         .balance_assertion
                         .as_ref()
-                        .map(|b| b.amount.commodity.to_string())
+                        .map(|b| b.amount.commodity.0.clone())
                 })
                 .unwrap_or_default();
             let mut tags: Vec<(String, String)> = Vec::new();

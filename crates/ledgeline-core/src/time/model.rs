@@ -466,7 +466,7 @@ fn resolve_accounts(
     // directive's do in hledger.
     let declared: BTreeMap<&str, &Vec<(String, String)>> = declarations
         .iter()
-        .map(|decl| (decl.name.as_str(), &decl.tags))
+        .map(|decl| (decl.name.0.as_str(), &decl.tags))
         .collect();
     let used: BTreeSet<&str> = entries.iter().map(|entry| entry.account.as_str()).collect();
     let all: BTreeSet<String> = declared
@@ -529,7 +529,7 @@ mod tests {
 
     fn decl(name: &str, tags: &[(&str, &str)]) -> AccountDeclaration {
         AccountDeclaration {
-            name: AccountName::from(name.to_string()),
+            name: AccountName(name.to_string()),
             tags: tags
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

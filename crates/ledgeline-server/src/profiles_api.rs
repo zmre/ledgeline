@@ -316,12 +316,12 @@ fn plan(journal: &Journal, symbols: &[&str]) -> Vec<Planned> {
     let known: BTreeSet<&str> = journal
         .commodity_styles
         .iter()
-        .map(|(commodity, _)| commodity.as_str())
+        .map(|(commodity, _)| commodity.0.as_str())
         .chain(
             journal
                 .commodity_tags
                 .iter()
-                .map(|(commodity, _)| commodity.as_str()),
+                .map(|(commodity, _)| commodity.0.as_str()),
         )
         .collect();
     symbols
@@ -331,7 +331,7 @@ fn plan(journal: &Journal, symbols: &[&str]) -> Vec<Planned> {
             let tags: Vec<(String, String)> = journal
                 .commodity_tags
                 .iter()
-                .filter(|(commodity, _)| commodity.as_str() == symbol)
+                .filter(|(commodity, _)| commodity.0 == symbol)
                 .flat_map(|(_, tags)| tags.iter().cloned())
                 .collect();
             Planned {

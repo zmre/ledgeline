@@ -308,7 +308,7 @@ fn source_line(at: PostingRef, txn: &Transaction, posting: &Posting) -> Option<S
     };
     Some(SourceLine {
         at,
-        account: posting.account.to_string(),
+        account: posting.account.0.clone(),
         amount,
         date: txn.date.clone(),
         service_start,
@@ -328,13 +328,13 @@ fn recognized_by(postings: &[Posting], accounts: &[&str]) -> Vec<BTreeMap<String
         .map(|account| {
             postings
                 .iter()
-                .filter(|posting| posting.account.as_str() == *account)
+                .filter(|posting| posting.account.0 == *account)
                 .flat_map(|posting| &posting.amounts)
                 .fold(
                     BTreeMap::new(),
                     |mut sums: BTreeMap<String, Dec>, amount| {
                         let sum = sums
-                            .entry(amount.commodity.to_string())
+                            .entry(amount.commodity.0.clone())
                             .or_insert(Dec::zero());
                         *sum = sum.sub(amount.quantity).unwrap_or(*sum);
                         sums
@@ -393,12 +393,12 @@ impl<'a> Cells<'a> {
     /// they post to each.
     fn recognize(&mut self, postings: &'a [Posting], accounts: &[&str]) {
         for posting in postings {
-            let Some(at) = accounts.iter().position(|a| *a == posting.account.as_str()) else {
+            let Some(at) = accounts.iter().position(|a| *a == posting.account.0) else {
                 continue;
             };
             for amount in &posting.amounts {
                 let value = amount.quantity.neg().unwrap_or(amount.quantity);
-                self.add(at, amount.commodity.as_str(), value);
+                self.add(at, &amount.commodity.0, value);
             }
         }
     }
@@ -479,7 +479,7 @@ fn scan<'j>(
     let mut out = Scan::default();
     let record = |out: &mut Scan<'j>, position: usize, txn: &Transaction| {
         for (at, posting) in txn.postings.iter().enumerate() {
-            if deferral_role(posting.account.as_str()).is_some() {
+            if deferral_role(&posting.account.0).is_some() {
                 out.deferral_postings.push((position, at));
             }
         }
@@ -531,7 +531,7 @@ fn scan<'j>(
         let mut txn_party: Option<Option<(PartyKind, &str)>> = None;
         let mut party_here: Option<(PartyKind, &str)> = None;
         for (at, posting) in txn.postings.iter().enumerate() {
-            let role = deferral_role(posting.account.as_str());
+            let role = deferral_role(&posting.account.0);
             if role.is_some() {
                 out.deferral_postings.push((position, at));
             }
@@ -784,7 +784,7 @@ impl RecognitionIndex {
         let declared: BTreeSet<&str> = journal
             .accounts
             .iter()
-            .map(|decl| decl.name.as_str())
+            .map(|decl| decl.name.0.as_str())
             .collect();
         let mut issues = Vec::new();
         let mut duplicates: Vec<(&(u32, i32), &[usize])> = self
@@ -831,7 +831,7 @@ impl RecognitionIndex {
                     .rules
                     .iter()
                     .flat_map(|&rule| &book.rules[rule].postings)
-                    .map(|posting| posting.account.as_str())
+                    .map(|posting| posting.account.0.as_str())
                     .filter(|account| !declared.contains(account))
                     .collect();
                 issues.extend(undeclared.into_iter().map(|account| Issue::RuleAccount {
@@ -919,7 +919,7 @@ impl RecognitionIndex {
                 .iter()
                 .position(|a| *a == source.account)
                 .unwrap_or(0);
-            sources.add(at, source.amount.commodity.as_str(), source.amount.quantity);
+            sources.add(at, &source.amount.commodity.0, source.amount.quantity);
         }
         if !schedule.sources.is_empty() && !scheduled.same(&sources) {
             issues.push(Issue::SumMismatch {
@@ -1097,7 +1097,7 @@ impl RecognitionIndex {
         let targets: Vec<&str> = main
             .postings
             .iter()
-            .map(|p| p.account.as_str())
+            .map(|p| p.account.0.as_str())
             .filter(|account| !sources.contains(account))
             .collect();
         Some(ScheduleSpec {
@@ -1338,7 +1338,7 @@ account assets:bank  ; type: C
                 .position(|a| *a == source.account)
                 .unwrap_or(0);
             let sum = sources[at]
-                .entry(source.amount.commodity.to_string())
+                .entry(source.amount.commodity.0.clone())
                 .or_insert(Dec::zero());
             *sum = sum.sub(source.amount.quantity).unwrap_or(*sum);
         }

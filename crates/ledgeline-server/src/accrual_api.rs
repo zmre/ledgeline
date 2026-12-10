@@ -356,7 +356,7 @@ impl WireMoney {
     }
 
     fn amount(amount: &Amount) -> Self {
-        Self::of(amount.commodity.as_str(), amount.quantity)
+        Self::of(&amount.commodity.0, amount.quantity)
     }
 }
 
@@ -407,7 +407,7 @@ struct WirePosting {
 impl WirePosting {
     fn of(posting: &Posting) -> Self {
         Self {
-            account: posting.account.to_string(),
+            account: posting.account.0.clone(),
             amounts: posting.amounts.iter().map(WireMoney::amount).collect(),
         }
     }
@@ -1247,7 +1247,7 @@ fn totals(book: &RecognitionBook, entries: &[&DueEntry]) -> Vec<WireMoney> {
             for amount in rule.postings.iter().flat_map(|p| &p.amounts) {
                 if amount.quantity.mantissa > 0 {
                     let sum = sums
-                        .entry(amount.commodity.to_string())
+                        .entry(amount.commodity.0.clone())
                         .or_insert(Dec::zero());
                     *sum = sum.add(amount.quantity).unwrap_or(*sum);
                 }
@@ -1996,7 +1996,7 @@ fn wire_side(journal: &Journal, at: PostingRef, fingerprint: Option<String>) -> 
         fingerprint,
         date: posting.date.clone().unwrap_or_else(|| txn.date.clone()),
         description: txn.description.clone(),
-        account: posting.account.to_string(),
+        account: posting.account.0.clone(),
         amount: posting
             .amounts
             .first()

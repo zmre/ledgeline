@@ -66,7 +66,7 @@ fn a_fifo_sale_takes_the_oldest_lots_and_infers_the_gain() {
     );
     // 10 × $30 + 5 × $20 realised: hledger's `revenues:gain  $-400`.
     let gain = sale.postings.last().expect("a gain leg");
-    assert_eq!(gain.account.as_str(), "revenues:gain");
+    assert_eq!(gain.account.0, "revenues:gain");
     assert_eq!(gain.amounts[0].quantity, Dec::new(-400, 0));
     assert!(matches!(gain.generated.as_deref(), Some(Generated::Lots)));
     assert_eq!(gain.lot.as_deref().map(|lot| lot.role), Some(LotRole::Gain));
@@ -180,11 +180,7 @@ fn a_balance_sheet_at_cost_balances_through_a_disposal() {
     let mut sum = Dec::zero();
     for amounts in totals.values() {
         for (commodity, quantity) in amounts.iter() {
-            assert_eq!(
-                commodity.as_str(),
-                "$",
-                "everything values in dollars at cost"
-            );
+            assert_eq!(commodity.0, "$", "everything values in dollars at cost");
             sum = sum.add(*quantity).expect("no overflow");
         }
     }
@@ -211,17 +207,8 @@ fn auto_rules_keep_the_gain_leg_and_never_fire_on_it() {
     let text = format!("{FIFO}\n= revenues\n    (budget:gains)  *1\n");
     let applied = ledgeline_core::auto::apply_journal(&served(&text));
     let sale = &applied.transactions[3];
-    assert!(
-        sale.postings
-            .iter()
-            .any(|p| p.account.as_str() == "revenues:gain")
-    );
-    assert!(
-        !sale
-            .postings
-            .iter()
-            .any(|p| p.account.as_str() == "budget:gains")
-    );
+    assert!(sale.postings.iter().any(|p| p.account.0 == "revenues:gain"));
+    assert!(!sale.postings.iter().any(|p| p.account.0 == "budget:gains"));
     // Applying again changes nothing.
     assert_eq!(ledgeline_core::auto::apply_journal(&applied), applied);
 }

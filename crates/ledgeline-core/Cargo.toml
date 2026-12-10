@@ -55,9 +55,6 @@ chardetng = { workspace = true }
 toml_edit = "0.25"
 base64 = "0.23"
 url = "2"
-# Plan: shared account/commodity names (`intern`). FxHash for the per-parse
-# name pool; already in Cargo.lock through other dependencies.
-rustc-hash = "2"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true }

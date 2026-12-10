@@ -353,7 +353,7 @@ fn negated_sum(values: &[Dec]) -> Result<Dec, FormError> {
 /// A number exactly as written, no commodity, with the mark `styles` reads a
 /// bare number with: `-0.035`, or `-0,035`.
 fn plain(value: Dec, styles: &JournalStyles<'_>) -> String {
-    let commodity = Commodity::default();
+    let commodity = Commodity(String::new());
     let mark = styles.decimal_mark_for(&commodity);
     crate::edit::render_amount(&Amount {
         commodity_as_written: None,
@@ -393,7 +393,7 @@ fn fixed_text(
              symbol or word"
         ));
     }
-    let commodity = Commodity::from(commodity.to_string());
+    let commodity = Commodity(commodity.to_string());
     let mark = styles.decimal_mark_for(&commodity);
     let style = match styles.declared_style(&commodity) {
         Some(declared) => AmountStyle {
@@ -589,7 +589,7 @@ pub fn form_from_rule(rule: &AutoPostingRule, types: &AccountTypes) -> Option<Au
                     signed(percent_of(*factor)?, match_negative != target_negative).ok()?,
                 ),
                 AutoAmount::Fixed(amount) if !amount.is_annotated() => FormAmount::Fixed {
-                    commodity: amount.commodity.to_string(),
+                    commodity: amount.commodity.0.clone(),
                     quantity: signed(amount.quantity, target_negative).ok()?,
                 },
                 _ => return None,
@@ -901,7 +901,7 @@ mod tests {
         let amounts: Vec<(String, Dec)> = txn
             .postings
             .iter()
-            .map(|p| (p.account.to_string(), p.amounts[0].quantity))
+            .map(|p| (p.account.0.clone(), p.amounts[0].quantity))
             .collect();
         assert_eq!(
             amounts[1],

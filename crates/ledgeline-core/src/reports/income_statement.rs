@@ -462,7 +462,7 @@ pub fn account_sections_from(accounts: &[AccountDeclaration]) -> BTreeMap<String
                 .map(|(_, value)| value.trim())
                 .filter(|value| !value.is_empty())
                 .and_then(parse_is_section_tag)
-                .map(|kind| (decl.name.to_string(), kind))
+                .map(|kind| (decl.name.0.clone(), kind))
         })
         .collect()
 }
@@ -1668,7 +1668,7 @@ mod tests {
     /// [`window_totals`] values them.
     #[test]
     fn prices_any_on_statement_measures_the_statements_own_rows_and_windows() {
-        let c = |symbol: &str| Commodity::from(symbol.to_string());
+        let c = |symbol: &str| Commodity(symbol.to_string());
         // One EUR expense in the current window, one GBP expense in the prior
         // one, and an asset-only commodity (STK) the statement never shows.
         let txns = vec![

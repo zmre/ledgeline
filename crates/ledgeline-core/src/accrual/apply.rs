@@ -120,7 +120,7 @@ fn income_side<'t>(
         .filter(|(_, p)| p.generated.is_none())
         .collect();
     if !written.iter().any(|(_, p)| {
-        types.is_cash(p.account.as_str()) && p.amounts.iter().any(|a| a.quantity.mantissa > 0)
+        types.is_cash(&p.account.0) && p.amounts.iter().any(|a| a.quantity.mantissa > 0)
     }) {
         return Err("it has no cash deposit leg".into());
     }
@@ -128,7 +128,7 @@ fn income_side<'t>(
     let mut total = Dec::zero();
     let mut first: Option<&Amount> = None;
     for (at, posting) in written {
-        if types.is_cash(posting.account.as_str()) {
+        if types.is_cash(&posting.account.0) {
             continue;
         }
         let [amount] = posting.amounts.as_slice() else {
@@ -141,7 +141,7 @@ fn income_side<'t>(
             continue;
         }
         if roles
-            .role(posting.account.as_str())
+            .role(&posting.account.0)
             .is_some_and(|r| r.is_settlement())
         {
             return Err(format!(
@@ -277,7 +277,7 @@ pub fn plan(
                 .map_err(|_| OpsError::Document(DocumentError::Overflow))?;
             // In the journal's own style for the commodity (an elided leg's
             // inferred amount carries no grouping of its own).
-            let styled = super::invoice::money(journal, like.commodity.as_str(), quantity);
+            let styled = super::invoice::money(journal, &like.commodity.0, quantity);
             let amount = Amount {
                 style: AmountStyle {
                     precision: styled.style.precision.max(quantity.places),
@@ -343,11 +343,10 @@ fn learned_customers(journal: &Journal, roles: &AccrualRoles) -> HashMap<String,
     let mut counts: HashMap<String, BTreeMap<String, usize>> = HashMap::new();
     for txn in &journal.transactions {
         if tag_value(&txn.tags, INVOICE_TAG).is_none()
-            || txn.postings.iter().any(|p| {
-                roles
-                    .role(p.account.as_str())
-                    .is_some_and(|r| r.is_settlement())
-            })
+            || txn
+                .postings
+                .iter()
+                .any(|p| roles.role(&p.account.0).is_some_and(|r| r.is_settlement()))
         {
             continue;
         }

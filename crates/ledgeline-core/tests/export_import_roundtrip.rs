@@ -56,7 +56,7 @@ fn journal_totals(journal: &Journal) -> Totals {
             .filter(|posting| posting.ptype == PostingType::Regular)
         {
             for amount in &posting.amounts {
-                add(&mut totals, posting.account.as_str(), amount.quantity);
+                add(&mut totals, &posting.account.0, amount.quantity);
             }
         }
     }
@@ -147,9 +147,9 @@ fn journal_units(journal: &Journal, wanted: &[&str]) -> Totals {
         for amount in posting
             .amounts
             .iter()
-            .filter(|amount| wanted.contains(&amount.commodity.as_str()))
+            .filter(|amount| wanted.contains(&amount.commodity.0.as_str()))
         {
-            add(&mut totals, amount.commodity.as_str(), amount.quantity);
+            add(&mut totals, &amount.commodity.0, amount.quantity);
         }
     }
     totals.retain(|_, total| !total.is_zero());

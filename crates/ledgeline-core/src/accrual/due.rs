@@ -381,7 +381,7 @@ impl<'a> Balances<'a> {
 
     fn add_posting(&mut self, day: i32, account: &'a str, posting: &'a Posting) {
         for amount in &posting.amounts {
-            let key = self.key(account, amount.commodity.as_str());
+            let key = self.key(account, &amount.commodity.0);
             self.add(key, day, amount.quantity);
         }
     }
@@ -434,7 +434,7 @@ pub fn ties<'a>(
     let accounts: Vec<&str> = accounts.into_iter().collect();
     // The few accounts, compared by length first.
     let wanted = |posting: &Posting| -> Option<&str> {
-        let name = posting.account.as_str();
+        let name = posting.account.0.as_str();
         accounts
             .iter()
             .find(|account| account.len() == name.len() && **account == name)
@@ -492,8 +492,8 @@ pub fn ties<'a>(
                 if let Some(account) = wanted(posting) {
                     for amount in &posting.amounts {
                         found.push((
-                            scheduled.key(account, amount.commodity.as_str()),
-                            pending.key(account, amount.commodity.as_str()),
+                            scheduled.key(account, &amount.commodity.0),
+                            pending.key(account, &amount.commodity.0),
                             amount.quantity,
                         ));
                     }
@@ -512,7 +512,7 @@ pub fn ties<'a>(
     }
     for schedule in index.schedules() {
         for source in &schedule.sources {
-            let key = scheduled.key(&source.account, source.amount.commodity.as_str());
+            let key = scheduled.key(&source.account, &source.amount.commodity.0);
             scheduled.add(key, day_of(&source.date), source.amount.quantity);
         }
         for &(day, rule) in schedule.occurrences.iter().flatten() {
@@ -559,7 +559,7 @@ pub fn ties<'a>(
 pub fn amounts_on(txn: &Transaction, account: &str) -> Vec<Amount> {
     txn.postings
         .iter()
-        .filter(|posting| posting.account.as_str() == account)
+        .filter(|posting| posting.account.0 == account)
         .flat_map(|posting| posting.amounts.iter().cloned())
         .collect()
 }
@@ -841,7 +841,7 @@ account assets:bank  ; type: C
     fn ref_add_posting(series: &mut BTreeMap<RefKey, RefSeries>, date: &str, posting: &Posting) {
         for amount in &posting.amounts {
             series
-                .entry((posting.account.to_string(), amount.commodity.to_string()))
+                .entry((posting.account.0.clone(), amount.commodity.0.clone()))
                 .or_default()
                 .push(date, amount.quantity);
         }
@@ -869,7 +869,7 @@ account assets:bank  ; type: C
         if accounts.is_empty() || due.open.is_empty() {
             return Vec::new();
         }
-        let wanted = |posting: &Posting| accounts.contains(posting.account.as_str());
+        let wanted = |posting: &Posting| accounts.contains(posting.account.0.as_str());
         let mut actual: BTreeMap<RefKey, RefSeries> = BTreeMap::new();
         for txn in &journal.transactions {
             for posting in txn.postings.iter().filter(|p| wanted(p)) {
@@ -888,7 +888,7 @@ account assets:bank  ; type: C
         for schedule in index.schedules() {
             for source in &schedule.sources {
                 scheduled
-                    .entry((source.account.clone(), source.amount.commodity.to_string()))
+                    .entry((source.account.clone(), source.amount.commodity.0.clone()))
                     .or_default()
                     .push(&source.date, source.amount.quantity);
             }

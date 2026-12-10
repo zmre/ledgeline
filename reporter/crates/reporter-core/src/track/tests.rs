@@ -320,7 +320,7 @@ fn money_is_balanced_with_its_from_leg() {
         .transactions
         .iter()
         .flat_map(|t| &t.postings)
-        .filter(|p| p.account.as_str() == "assets:cash")
+        .filter(|p| p.account.0 == "assets:cash")
         .flat_map(|p| &p.amounts)
         .map(|a| a.quantity)
         .collect();
@@ -344,7 +344,7 @@ fn duration_goes_to_its_timedot_file() {
         .iter()
         .filter(|t| t.date == "2026-12-02")
         .flat_map(|t| &t.postings)
-        .filter(|p| p.account.as_str() == "projects:writing")
+        .filter(|p| p.account.0 == "projects:writing")
         .flat_map(|p| &p.amounts)
         .map(|a| a.quantity)
         .collect();

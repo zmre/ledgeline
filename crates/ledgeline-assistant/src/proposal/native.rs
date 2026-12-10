@@ -93,7 +93,7 @@ fn totals(
             } else {
                 String::new()
             };
-            let account = rolled_up(posting.account.as_str(), depth);
+            let account = rolled_up(&posting.account.0, depth);
             posting
                 .amounts
                 .iter()
@@ -103,10 +103,10 @@ fn totals(
             let (commodity, quantity) = if at_cost {
                 amount
                     .at_cost()
-                    .map(|(commodity, quantity)| (commodity.to_string(), quantity))
+                    .map(|(commodity, quantity)| (commodity.0.clone(), quantity))
                     .map_err(overflow)?
             } else {
-                (amount.commodity.to_string(), amount.quantity)
+                (amount.commodity.0.clone(), amount.quantity)
             };
             let slot = totals
                 .entry((account, month, commodity))
@@ -177,7 +177,7 @@ fn register_rows(journal: &Journal, query: &Query, styles: &Styles) -> HashMap<S
             let amount = posting
                 .amounts
                 .iter()
-                .map(|amount| styles.amount(amount.commodity.as_str(), amount.quantity))
+                .map(|amount| styles.amount(&amount.commodity.0, amount.quantity))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(

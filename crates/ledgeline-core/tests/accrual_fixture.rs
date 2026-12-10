@@ -277,7 +277,7 @@ fn captured(id: &str, source: &str) -> Vec<(String, Dec)> {
             let sum = txn
                 .postings
                 .iter()
-                .filter(|p| p.account.as_str() == source)
+                .filter(|p| p.account.0 == source)
                 .flat_map(|p| &p.amounts)
                 .try_fold(Dec::zero(), |s, a| s.add(a.quantity))
                 .expect("sums");
@@ -343,9 +343,7 @@ fn posted_totals_match_hledger() {
     for txn in journal.transactions.iter().filter(|t| is_posted_entry(t)) {
         for posting in &txn.postings {
             for amount in &posting.amounts {
-                let sum = ours
-                    .entry(posting.account.to_string())
-                    .or_insert(Dec::zero());
+                let sum = ours.entry(posting.account.0.clone()).or_insert(Dec::zero());
                 *sum = sum.add(amount.quantity).expect("adds");
             }
         }

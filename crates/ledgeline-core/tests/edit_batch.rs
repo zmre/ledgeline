@@ -659,7 +659,7 @@ fn a_replace_then_a_tag_rerenders_once_and_keeps_the_elision() {
     // What the review card sends: the elided leg left blank (plan 32 D35).
     body.postings[1].amounts.clear();
     body.status = Status::Cleared;
-    body.postings[0].account = "expenses:food:groceries".into();
+    body.postings[0].account.0 = "expenses:food:groceries".to_string();
     let fingerprint = editor.transaction_fingerprint(Tindex(1)).expect("exists");
     editor
         .apply_batch(&[(

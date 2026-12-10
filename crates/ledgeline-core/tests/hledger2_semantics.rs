@@ -15,7 +15,7 @@ fn accounts(journal: &Journal) -> Vec<&str> {
     journal
         .accounts
         .iter()
-        .map(|decl| decl.name.as_str())
+        .map(|decl| decl.name.0.as_str())
         .collect()
 }
 
@@ -34,7 +34,7 @@ fn aliases_rename_account_directives_and_periodic_and_auto_postings() {
     let periodic: Vec<&str> = j.periodic_transactions[0]
         .postings
         .iter()
-        .map(|p| p.account.as_str())
+        .map(|p| p.account.0.as_str())
         .collect();
     assert_eq!(periodic, ["assets:q", "Q"]);
     let rule = &j.auto_rules[0].postings;
@@ -59,7 +59,7 @@ fn an_account_tag_alias_names_the_account_as_written_inside_apply_account() {
         j.transactions[at]
             .postings
             .iter()
-            .map(|p| p.account.as_str())
+            .map(|p| p.account.0.as_str())
             .collect()
     };
     assert_eq!(names(0), ["p:x", "p:x"]);
@@ -73,11 +73,8 @@ fn a_tag_alias_applies_only_after_its_directive() {
         "account assets:checking  ; alias: chk\n",
         "2026-01-02 after\n    chk  $1\n    b\n",
     ));
-    assert_eq!(j.transactions[0].postings[0].account.as_str(), "chk");
-    assert_eq!(
-        j.transactions[1].postings[0].account.as_str(),
-        "assets:checking"
-    );
+    assert_eq!(j.transactions[0].postings[0].account.0, "chk");
+    assert_eq!(j.transactions[1].postings[0].account.0, "assets:checking");
 }
 
 #[test]
@@ -103,7 +100,7 @@ fn an_unreadable_alias_regex_is_a_finding_not_a_failure() {
     let names: Vec<&str> = j.transactions[0]
         .postings
         .iter()
-        .map(|p| p.account.as_str())
+        .map(|p| p.account.0.as_str())
         .collect();
     assert_eq!(names, ["b", "c"]);
     // Every alias directive is still recorded, for import forwarding.

@@ -944,10 +944,10 @@ impl<'a> Pin<'a> {
     ) -> Result<WireRunning<'a>, AppError> {
         let balance = &self.running.balance;
         let cell = balance
-            .cell(journal, self.commodity.as_str(), position)
+            .cell(journal, &self.commodity.0, position)
             .ok_or_else(|| AppError::Internal(format!("no row at position {position}")))?;
         let style = balance
-            .style(self.commodity.as_str())
+            .style(&self.commodity.0)
             .ok_or_else(|| AppError::Internal("the pinned commodity has no stream".into()))?;
         let marks = self
             .marks
@@ -1241,7 +1241,7 @@ pub(crate) async fn running_series_route(
         reports_api::check_range(&window.from, &window.to, Some(window.interval))?;
         let marks = running.marks.get(commodity).map_or(&[][..], Vec::as_slice);
         let points = balance
-            .series(journal, commodity.as_str(), &window, marks)
+            .series(journal, &commodity.0, &window, marks)
             .map_err(|error| {
                 AppError::Internal(format!("the balance series of {root:?} failed: {error}"))
             })?;

@@ -397,7 +397,7 @@ fn prices_status(state: &AppState, editable: bool) -> Result<WirePricesStatus, A
 
     Ok(WirePricesStatus {
         editable,
-        quote_commodity: quote.to_string(),
+        quote_commodity: quote.0,
         symbols,
         default_target,
         can_create_file: editable
@@ -437,7 +437,7 @@ pub(crate) fn symbols_to_price(
         &journal.commodity_tags,
         &scope,
     )?;
-    let quote = Commodity::from(report.base.clone());
+    let quote = Commodity(report.base.clone());
     let tickers = Tickers::with_base(journal, &report.base);
     let symbols = report
         .holdings
@@ -1283,10 +1283,10 @@ mod tests {
         use ledgeline_core::model::{Amount, AmountStyle, CommoditySide};
         PriceDirective {
             date: date.to_string(),
-            commodity: CoreCommodity::from(commodity),
+            commodity: CoreCommodity(commodity.to_string()),
             price: Amount {
                 commodity_as_written: None,
-                commodity: CoreCommodity::from("$"),
+                commodity: CoreCommodity("$".to_string()),
                 quantity: Dec::new(100, 2),
                 style: AmountStyle {
                     side: CommoditySide::Left,
@@ -1338,7 +1338,7 @@ mod tests {
         let quantity = fetched_quantity(Dec::parse(text, '.').unwrap(), floor);
         ledgeline_core::edit::render_amount(&Amount {
             commodity_as_written: None,
-            commodity: CoreCommodity::from("$"),
+            commodity: CoreCommodity("$".to_string()),
             quantity,
             style: ledgeline_core::model::AmountStyle {
                 precision: floor,
@@ -1352,7 +1352,7 @@ mod tests {
     fn default_dollar_style() -> ledgeline_core::model::AmountStyle {
         crate::edit_api::infer_style(
             &ledgeline_core::parse::parse_journal("", "t").unwrap(),
-            &CoreCommodity::from("$"),
+            &CoreCommodity("$".to_string()),
             2,
         )
     }

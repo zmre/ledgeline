@@ -233,12 +233,12 @@ fn shape(txn: &Transaction) -> Shape {
             .filter(|p| p.generated.is_none())
             .map(|p| {
                 (
-                    p.account.to_string(),
+                    p.account.0.clone(),
                     p.amounts
                         .iter()
                         .map(|a| {
                             (
-                                a.commodity.to_string(),
+                                a.commodity.0.clone(),
                                 ledgeline_core::edit::render_dec(a.quantity.normalized(), '.'),
                             )
                         })
@@ -291,11 +291,10 @@ fn is_settled_booking(txn: &Transaction, number: &str, roles: &AccrualRoles) -> 
         && tag_value(&txn.tags, DOCUMENT_TAG).is_some()
         && tag_value(&txn.tags, VOID_TAG).is_none()
         && !is_posted_entry(txn)
-        && !txn.postings.iter().any(|p| {
-            roles
-                .role(p.account.as_str())
-                .is_some_and(|r| r.is_settlement())
-        })
+        && !txn
+            .postings
+            .iter()
+            .any(|p| roles.role(&p.account.0).is_some_and(|r| r.is_settlement()))
 }
 
 /// The one transaction booked under `number`, if any: Ledgeline's document
@@ -393,7 +392,7 @@ pub(crate) fn receipt_postings<'t>(
 ) -> impl Iterator<Item = &'t Posting> + 't {
     txn.postings.iter().filter(move |posting| {
         posting.generated.is_none()
-            && !types.is_cash(posting.account.as_str())
+            && !types.is_cash(&posting.account.0)
             && tag_value(&posting.tags, CUSTOMER_TAG)
                 .is_some_and(|tagged| customer.is_none_or(|c| c == tagged))
     })
@@ -415,12 +414,12 @@ pub(super) fn received_by_account(
             for amount in posting
                 .amounts
                 .iter()
-                .filter(|a| a.commodity.as_str() == commodity)
+                .filter(|a| a.commodity.0 == commodity)
             {
                 let credit = amount.quantity.neg().map_err(|_| BooksError::Overflow)?;
-                match out.iter_mut().find(|(a, _)| *a == posting.account.as_str()) {
+                match out.iter_mut().find(|(a, _)| *a == posting.account.0) {
                     Some((_, sum)) => *sum = sum.add(credit).map_err(|_| BooksError::Overflow)?,
-                    None => out.push((posting.account.to_string(), credit)),
+                    None => out.push((posting.account.0.clone(), credit)),
                 }
             }
         }

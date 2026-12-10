@@ -397,7 +397,7 @@ async fn holdings_value_in_that_prices_nothing_is_rejected() {
 async fn holdings_falls_back_to_the_d_directive() {
     let declared = reports_fixture("fx-cross-rates-declared.journal");
     assert_eq!(
-        declared.default_commodity.as_ref().map(|c| c.as_str()),
+        declared.default_commodity.as_ref().map(|c| c.0.as_str()),
         Some("$")
     );
     let body = body_ok(&declared, &format!("/api/holdings?{FX_AS_OF}")).await;
@@ -439,7 +439,7 @@ async fn an_unusable_d_directive_falls_through_to_the_engine() {
     let journal = ledgeline_core::parse_journal(&format!("D 1,00 EUR\n{text}"), "<inline>")
         .expect("journal parses");
     assert_eq!(
-        journal.default_commodity.as_ref().map(|c| c.as_str()),
+        journal.default_commodity.as_ref().map(|c| c.0.as_str()),
         Some("EUR")
     );
     let body = body_ok(&journal, &format!("/api/holdings?{FX_AS_OF}")).await;

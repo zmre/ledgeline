@@ -245,7 +245,7 @@ impl Styles {
             journal
                 .commodity_styles
                 .iter()
-                .map(|(commodity, style)| (commodity.to_string(), style.clone()))
+                .map(|(commodity, style)| (commodity.0.clone(), style.clone()))
                 .collect(),
         )
     }
@@ -259,7 +259,7 @@ impl Styles {
         match self.0.get(commodity) {
             Some(style) => ledgeline_core::edit::render_amount(&Amount {
                 commodity_as_written: None,
-                commodity: Commodity::from(commodity.to_string()),
+                commodity: Commodity(commodity.to_string()),
                 quantity,
                 style: style.clone(),
                 cost: None,

@@ -90,7 +90,6 @@ pub mod grouped_csv;
 pub mod hledger;
 pub mod hledger_conf;
 pub mod holdings;
-pub(crate) mod intern;
 pub mod journal_meta;
 pub mod journals;
 pub mod ledger_file;

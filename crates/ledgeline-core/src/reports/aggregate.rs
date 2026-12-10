@@ -78,9 +78,7 @@ pub fn account_totals(
                 }
             }
             if let Some(sel) = selected
-                && !sel
-                    .iter()
-                    .any(|s| account_matches(s, posting.account.as_str()))
+                && !sel.iter().any(|s| account_matches(s, &posting.account.0))
             {
                 continue;
             }
@@ -111,10 +109,10 @@ pub(crate) fn add_posting(
     // Look the slot up before creating it: `entry` wants an owned key, and
     // cloning the account name for every posting was one heap allocation per
     // posting on a slot that almost always exists already.
-    match totals.get_mut(posting.account.as_str()) {
+    match totals.get_mut(&posting.account.0) {
         Some(entry) => accumulate_posting(entry, posting, at_cost),
         None => accumulate_posting(
-            totals.entry(posting.account.to_string()).or_default(),
+            totals.entry(posting.account.0.clone()).or_default(),
             posting,
             at_cost,
         ),
@@ -195,7 +193,7 @@ mod tests {
         let mut totals = BTreeMap::new();
         totals.insert(
             "assets:bank:checking".to_string(),
-            MixedAmount::single(Commodity::from("$"), Dec::new(1000, 2)),
+            MixedAmount::single(Commodity("$".into()), Dec::new(1000, 2)),
         );
         roll_up(&totals).unwrap()
     }

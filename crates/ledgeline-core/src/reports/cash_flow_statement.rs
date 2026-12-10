@@ -114,7 +114,7 @@ pub fn declared_cf_sections(accounts: &[AccountDeclaration]) -> BTreeMap<String,
                 .iter()
                 .find(|(key, _)| key == CF_SECTION_TAG)
                 .and_then(|(_, value)| parse_cf_section_tag(value))
-                .map(|kind| (decl.name.to_string(), kind))
+                .map(|kind| (decl.name.0.clone(), kind))
         })
         .collect()
 }
@@ -250,7 +250,7 @@ pub fn is_closing_entry(txn: &Transaction, types: &AccountTypes) -> bool {
     let mut pnl = false;
     let mut equity = false;
     for posting in &txn.postings {
-        let account = posting.account.as_str();
+        let account = posting.account.0.as_str();
         if types.is_type(account, AccountType::Revenue)
             || types.is_type(account, AccountType::Expense)
         {
@@ -598,7 +598,7 @@ impl CfAccumulator {
             if date > self.to.as_str() {
                 continue;
             }
-            let account = posting.account.as_str();
+            let account = posting.account.0.as_str();
             if let Some(base) = &self.base
                 && !self.investments.contains(account)
                 && posting

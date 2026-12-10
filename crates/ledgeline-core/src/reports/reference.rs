@@ -194,7 +194,7 @@ mod tests {
     fn eur(cents: i128) -> crate::model::Amount {
         crate::model::Amount {
             commodity_as_written: None,
-            commodity: Commodity::from("EUR"),
+            commodity: Commodity("EUR".into()),
             quantity: Dec::new(cents, 2),
             style: crate::model::AmountStyle {
                 side: crate::model::CommoditySide::Right,
@@ -210,7 +210,7 @@ mod tests {
 
     /// A `MixedAmount` of `cents` USD.
     fn usd_ma(cents: i128) -> MixedAmount {
-        MixedAmount::single(Commodity::from("$"), Dec::new(cents, 2))
+        MixedAmount::single(Commodity("$".into()), Dec::new(cents, 2))
     }
 
     fn ledger() -> Vec<Transaction> {
@@ -468,11 +468,11 @@ mod tests {
         // $580 as before; €300 over the SAME two months, not over the one it
         // appeared in.
         assert_eq!(
-            history.average.get(&Commodity::from("$")),
+            history.average.get(&Commodity("$".into())),
             Some(Dec::new(58_000, 2))
         );
         assert_eq!(
-            history.average.get(&Commodity::from("EUR")),
+            history.average.get(&Commodity("EUR".into())),
             Some(Dec::new(15_000, 2))
         );
     }

@@ -151,7 +151,7 @@ fn multi_currency_writes_one_file_per_commodity() {
     assert_eq!(loss.price_directives, 0);
     // Opening balances in both currencies.
     assert_eq!(loss.opening_balances, 2);
-    assert!(!out.files.iter().any(|f| f.commodity.as_str() == "AAPL"));
+    assert!(!out.files.iter().any(|f| f.commodity.0 == "AAPL"));
     let text = loss.render();
     assert!(
         text.contains("1 extra commodity written to a file of its own"),
@@ -222,7 +222,7 @@ fn sample_investments_are_one_invst_register() {
     assert_eq!(loss.cost_postings, 1);
     assert!(!text.contains("SHOME\n"), "{text}");
     // Securities no longer get files of their own.
-    let commodities: Vec<&str> = out.files.iter().map(|f| f.commodity.as_str()).collect();
+    let commodities: Vec<&str> = out.files.iter().map(|f| f.commodity.0.as_str()).collect();
     assert_eq!(commodities, ["$", "EUR"]);
     // 26 P directives: 7 security prices, 16 EUR rates, 3 for the house.
     assert_eq!(loss.prices_written, 7);

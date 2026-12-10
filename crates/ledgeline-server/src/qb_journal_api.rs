@@ -452,13 +452,13 @@ fn journal_accounts(journal: &Journal) -> Vec<String> {
     journal
         .accounts
         .iter()
-        .map(|decl| decl.name.to_string())
+        .map(|decl| decl.name.0.clone())
         .chain(
             journal
                 .transactions
                 .iter()
                 .flat_map(|txn| &txn.postings)
-                .map(|posting| posting.account.to_string()),
+                .map(|posting| posting.account.0.clone()),
         )
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -750,7 +750,7 @@ fn commodity_for(journal: &Journal) -> Commodity {
     }
     match &journal.commodity_styles[..] {
         [(commodity, _)] => commodity.clone(),
-        _ => Commodity::default(),
+        _ => Commodity(String::new()),
     }
 }
 
@@ -942,7 +942,7 @@ fn build_posting(
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
-        account: AccountName::from(account),
+        account: AccountName(account),
         amounts: vec![amount],
         balance_assertion: None,
         date: None,
@@ -965,7 +965,7 @@ fn is_plain_money(posting: &Posting) -> bool {
 /// exactly the posting's amount, else `40 ACME @@ $2004.95` (the total, as a
 /// positive amount, which is how hledger writes a total cost).
 fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
-    let commodity = Commodity::from(units.commodity.clone());
+    let commodity = Commodity(units.commodity.clone());
     let style = infer_style(journal, &commodity, units.quantity.places);
     let exact_price = units.price.filter(|price| {
         price
@@ -1490,7 +1490,7 @@ mod tests {
             "2026-01-01 opening balances\n    assets:bank:checking  $1000.00\n    equity:opening\n",
         );
         assert_eq!(journal.default_commodity, None);
-        assert_eq!(commodity_for(&journal), Commodity::from("$"));
+        assert_eq!(commodity_for(&journal), Commodity("$".to_string()));
     }
 
     #[test]
@@ -1503,7 +1503,7 @@ mod tests {
         );
         assert_eq!(
             commodity_for(&journal),
-            Commodity::from("EUR"),
+            Commodity("EUR".to_string()),
             "the declared default outranks a commodity used more often"
         );
     }
@@ -1511,7 +1511,7 @@ mod tests {
     #[test]
     fn with_no_default_and_no_amounts_anywhere_there_is_no_commodity_to_prefer() {
         let journal = journal("2026-01-01 a\n    x  1\n    y  -1\n");
-        assert_eq!(commodity_for(&journal), Commodity::default());
+        assert_eq!(commodity_for(&journal), Commodity(String::new()));
     }
 
     #[test]
@@ -1522,7 +1522,7 @@ mod tests {
         );
         assert_eq!(
             commodity_for(&journal),
-            Commodity::from("$"),
+            Commodity("$".to_string()),
             "both commodities appear once; the one seen first wins"
         );
     }
@@ -1538,7 +1538,7 @@ mod tests {
         assert!(journal.transactions.is_empty());
         assert_eq!(
             commodity_for(&journal),
-            Commodity::from("$"),
+            Commodity("$".to_string()),
             "one declared commodity, with nothing else to prefer, is unambiguous"
         );
     }
@@ -1549,7 +1549,7 @@ mod tests {
         assert!(journal.transactions.is_empty());
         assert_eq!(
             commodity_for(&journal),
-            Commodity::default(),
+            Commodity(String::new()),
             "two declared commodities is genuine ambiguity, not a signal to guess from"
         );
     }
@@ -1573,10 +1573,10 @@ mod tests {
             account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Regular,
-            account: AccountName::from(account),
+            account: AccountName(account.to_string()),
             amounts: vec![Amount {
                 commodity_as_written: None,
-                commodity: Commodity::from("$"),
+                commodity: Commodity("$".to_string()),
                 quantity: ledgeline_core::Dec::new(cents, 2),
                 style: dollar_style(),
                 cost: None,
@@ -1654,7 +1654,7 @@ mod tests {
             posting("expenses:benefits", "", 13451),
         ];
         let merged = merge_same_account_postings("913", postings).expect("no overflow");
-        let accounts: Vec<&str> = merged.iter().map(|p| p.account.as_str()).collect();
+        let accounts: Vec<&str> = merged.iter().map(|p| p.account.0.as_str()).collect();
         assert_eq!(
             accounts,
             [
@@ -1667,7 +1667,7 @@ mod tests {
         );
         let by_account: std::collections::HashMap<&str, i128> = merged
             .iter()
-            .map(|p| (p.account.as_str(), cents_of(p)))
+            .map(|p| (p.account.0.as_str(), cents_of(p)))
             .collect();
         assert_eq!(by_account["assets:checking"], -3639330);
         assert_eq!(by_account["expenses:wages"], 2709939 + 90443);
@@ -1841,7 +1841,7 @@ mod tests {
         let written: Vec<(&str, i128, &str)> = built
             .postings
             .iter()
-            .map(|p| (p.account.as_str(), cents_of(p), p.comment.as_str()))
+            .map(|p| (p.account.0.as_str(), cents_of(p), p.comment.as_str()))
             .collect();
         assert_eq!(
             written,
@@ -1906,7 +1906,7 @@ mod tests {
         let written: Vec<(&str, i128, &str)> = built
             .postings
             .iter()
-            .map(|p| (p.account.as_str(), cents_of(p), p.comment.as_str()))
+            .map(|p| (p.account.0.as_str(), cents_of(p), p.comment.as_str()))
             .collect();
         assert_eq!(
             written,

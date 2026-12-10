@@ -121,7 +121,7 @@ pub fn filter_positions(
                     || txn
                         .postings
                         .iter()
-                        .any(|posting| filter.includes_account(posting.account.as_str())))
+                        .any(|posting| filter.includes_account(&posting.account.0)))
                 && (query.is_empty()
                     || haystacks
                         .and_then(|all| all.get(*position as usize))

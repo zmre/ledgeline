@@ -569,7 +569,7 @@ fn accumulate_goal(
 ) -> Result<(), ReportError> {
     for posting in postings {
         let entry = goals
-            .entry(clip(posting.account.as_str(), depth).to_string())
+            .entry(clip(&posting.account.0, depth).to_string())
             .or_default();
         for amount in &posting.amounts {
             entry.accumulate(&amount.commodity, amount.quantity)?;
@@ -691,7 +691,7 @@ pub fn budget_report(
                 continue; // before the report span
             }
             let entry = per_bucket_direct[index]
-                .entry(posting.account.as_str())
+                .entry(posting.account.0.as_str())
                 .or_default();
             for amount in &posting.amounts {
                 entry.accumulate(&amount.commodity, amount.quantity)?;
@@ -852,7 +852,7 @@ fn goal_accounts(rules: &[PeriodicTransaction]) -> BTreeSet<String> {
     rules
         .iter()
         .flat_map(|rule| &rule.postings)
-        .map(|posting| posting.account.to_string())
+        .map(|posting| posting.account.0.clone())
         .collect()
 }
 
@@ -987,7 +987,7 @@ pub fn budget_gaps(
             {
                 continue;
             }
-            let entry = direct.entry(posting.account.as_str()).or_default();
+            let entry = direct.entry(posting.account.0.as_str()).or_default();
             for amount in &posting.amounts {
                 entry.accumulate(&amount.commodity, amount.quantity)?;
             }
@@ -1037,7 +1037,7 @@ mod tests {
 
     /// A `MixedAmount` of `cents` USD (2 places).
     fn usd_ma(cents: i128) -> MixedAmount {
-        MixedAmount::single(Commodity::from("$"), Dec::new(cents, 2))
+        MixedAmount::single(Commodity("$".into()), Dec::new(cents, 2))
     }
 
     /// A whole-dollar unbalanced-virtual (`(account)`) posting, mirroring how
@@ -1047,10 +1047,10 @@ mod tests {
             account_as_written: None,
             status: Status::Unmarked,
             ptype: PostingType::Virtual,
-            account: AccountName::from(account.to_string()),
+            account: AccountName(account.to_string()),
             amounts: vec![Amount {
                 commodity_as_written: None,
-                commodity: Commodity::from("$"),
+                commodity: Commodity("$".into()),
                 quantity: Dec::new(dollars, 0),
                 style: AmountStyle {
                     side: CommoditySide::Left,

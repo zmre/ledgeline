@@ -32,7 +32,7 @@ pub fn facts(journal: &ledgeline_core::Journal, main_file: Option<&str>) -> Stri
     let commodities: Vec<&str> = journal
         .commodity_styles
         .iter()
-        .map(|(c, _)| c.as_str())
+        .map(|(c, _)| c.0.as_str())
         .filter(|c| !c.is_empty())
         .take(20)
         .collect();

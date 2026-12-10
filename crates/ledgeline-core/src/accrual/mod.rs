@@ -389,13 +389,12 @@ fn account_names(journal: &Journal) -> FxHashSet<&str> {
     journal
         .accounts
         .iter()
-        .map(|decl| decl.name.as_str())
-        .chain(
-            journal
-                .transactions
+        .map(|decl| decl.name.0.as_str())
+        .chain(journal.transactions.iter().flat_map(|txn| {
+            txn.postings
                 .iter()
-                .flat_map(|txn| txn.postings.iter().map(|posting| posting.account.as_str())),
-        )
+                .map(|posting| posting.account.0.as_str())
+        }))
         .collect()
 }
 

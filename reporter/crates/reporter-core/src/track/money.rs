@@ -107,13 +107,13 @@ pub fn money_accounts(journal: &Journal, trackers: &Trackers) -> Vec<String> {
         .filter(|t| t.kind != Kind::Money)
         .map(|t| t.account.as_str())
         .collect();
-    let declared = journal.accounts.iter().map(|d| d.name.as_str());
+    let declared = journal.accounts.iter().map(|d| d.name.0.as_str());
     let posted = journal
         .transactions
         .iter()
         .flat_map(|t| &t.postings)
         .filter(|p| p.ptype == PostingType::Regular && p.generated.is_none())
-        .map(|p| p.account.as_str());
+        .map(|p| p.account.0.as_str());
     let set: BTreeSet<&str> = declared
         .chain(posted)
         .filter(|a| !non_money.contains(a))
@@ -218,14 +218,14 @@ fn known_commodities(journal: &Journal) -> BTreeSet<String> {
     journal
         .commodity_styles
         .iter()
-        .map(|(c, _)| c.to_string())
+        .map(|(c, _)| c.0.clone())
         .chain(
             journal
                 .transactions
                 .iter()
                 .flat_map(|t| &t.postings)
                 .flat_map(|p| &p.amounts)
-                .map(|a| a.commodity.to_string()),
+                .map(|a| a.commodity.0.clone()),
         )
         .filter(|c| !c.is_empty())
         .collect()
@@ -369,11 +369,11 @@ fn latest_commodity(journal: &Journal, account: &str) -> Option<String> {
         .transactions
         .iter()
         .flat_map(|t| t.postings.iter().map(move |p| (t.date.as_str(), p)))
-        .filter(|(_, p)| p.account.as_str() == account && p.generated.is_none())
+        .filter(|(_, p)| p.account.0 == account && p.generated.is_none())
         .flat_map(|(date, p)| p.amounts.iter().map(move |a| (date, a)))
         .filter(|(_, a)| !a.commodity.0.is_empty())
         .max_by(|x, y| x.0.cmp(y.0))
-        .map(|(_, a)| a.commodity.to_string())
+        .map(|(_, a)| a.commodity.0.clone())
 }
 
 /// Read `line` as a money entry against `journal` (and its `trackers`, for

@@ -174,7 +174,7 @@ fn lot_tracking_never_edits_a_directive_outside_the_folder() {
     both(|reach| {
         let books = Books::new("lots", reach);
         let mut editor = books.editor();
-        let refused = editor.set_commodity_lots(&Commodity::from("AAPL"), Some("fifo"));
+        let refused = editor.set_commodity_lots(&Commodity("AAPL".to_string()), Some("fifo"));
         assert!(
             matches!(refused, Err(EditError::OutsideFolder { .. })),
             "{reach:?}: {refused:?}"

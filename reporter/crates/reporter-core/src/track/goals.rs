@@ -144,7 +144,7 @@ pub fn goals(journal: &Journal, tracker: &Tracker) -> Goals {
         .flat_map(|rule| {
             rule.postings
                 .iter()
-                .filter(|p| p.account.as_str() == tracker.account)
+                .filter(|p| p.account.0 == tracker.account)
                 .filter_map(move |p| {
                     let amount = p.amounts.first()?;
                     Some(Goal {
@@ -152,7 +152,7 @@ pub fn goals(journal: &Journal, tracker: &Tracker) -> Goals {
                         period: GoalPeriod::of(rule),
                         description: rule.description.clone(),
                         amount: amount.quantity,
-                        unit: Some(amount.commodity.to_string()).filter(|c| !c.is_empty()),
+                        unit: Some(amount.commodity.0.clone()).filter(|c| !c.is_empty()),
                         source_file: rule.source_file.clone(),
                     })
                 })
@@ -211,10 +211,7 @@ pub fn set_goal(
         .iter()
         .find(|rule| {
             GoalPeriod::of(rule) == Some(period)
-                && rule
-                    .postings
-                    .iter()
-                    .any(|p| p.account.as_str() == tracker.account)
+                && rule.postings.iter().any(|p| p.account.0 == tracker.account)
         })
         .map(|rule| rule.source_file.clone());
     let key = match (&existing, quantity) {
@@ -259,7 +256,7 @@ pub fn set_goal(
             let at = rule
                 .postings
                 .iter()
-                .position(|p| p.account.as_str() == tracker.account)?;
+                .position(|p| p.account.0 == tracker.account)?;
             doc.blocks().get(block)?.lines.get(at).copied()
         });
     let new_text = match (period, line, &amount) {
@@ -316,11 +313,10 @@ pub fn set_goal(
 /// The file a tracker's new goal goes into: the one holding its other
 /// goals, else the first holding any `~` rule, else the main journal.
 fn goal_file(journal: &Journal, tracker: &Tracker, editor: &JournalEditor) -> PathBuf {
-    let own = journal.periodic_transactions.iter().find(|rule| {
-        rule.postings
-            .iter()
-            .any(|p| p.account.as_str() == tracker.account)
-    });
+    let own = journal
+        .periodic_transactions
+        .iter()
+        .find(|rule| rule.postings.iter().any(|p| p.account.0 == tracker.account));
     own.or_else(|| journal.periodic_transactions.first())
         .map(|rule| rule.source_file.clone())
         .filter(|key| editor.source_path(key).is_some())
@@ -400,7 +396,7 @@ fn confirm(
         .iter()
         .filter(|rule| rule.source_file == key && GoalPeriod::of(rule) == Some(period))
         .flat_map(|rule| &rule.postings)
-        .filter(|p| p.account.as_str() == tracker.account)
+        .filter(|p| p.account.0 == tracker.account)
         .filter_map(|p| p.amounts.first().map(|a| a.quantity))
         .collect();
     let ok = match quantity {

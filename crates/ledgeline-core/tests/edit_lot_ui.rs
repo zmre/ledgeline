@@ -48,7 +48,7 @@ fn as_sent(mut txn: Transaction) -> Transaction {
 fn dollars(mantissa: i128, places: u32) -> Amount {
     Amount {
         commodity_as_written: None,
-        commodity: Commodity::from("$"),
+        commodity: Commodity("$".into()),
         quantity: Dec::new(mantissa, places),
         style: AmountStyle {
             side: CommoditySide::Left,
@@ -268,14 +268,14 @@ commodity VTI  ; sector: funds
 fn tracked(editor: &JournalEditor, symbol: &str) -> Option<&'static str> {
     ledgeline_core::lots::tracked_commodities(editor.journal())
         .into_iter()
-        .find(|(commodity, _)| commodity.as_str() == symbol)
+        .find(|(commodity, _)| commodity.0 == symbol)
         .map(|(_, method)| method)
 }
 
 #[test]
 fn track_lots_tags_an_existing_directive() {
     let mut editor = editor(PLAIN);
-    let vti = Commodity::from("VTI");
+    let vti = Commodity("VTI".into());
     assert!(
         editor
             .set_commodity_lots(&vti, Some("fifo"))
@@ -309,7 +309,7 @@ fn track_lots_tags_an_existing_directive() {
 #[test]
 fn track_lots_declares_a_commodity_with_no_directive() {
     let mut editor = editor(PLAIN);
-    let bnd = Commodity::from("BND");
+    let bnd = Commodity("BND".into());
     assert!(
         editor
             .set_commodity_lots(&bnd, Some("AVERAGE"))
@@ -320,7 +320,7 @@ fn track_lots_declares_a_commodity_with_no_directive() {
     assert!(editor.set_commodity_lots(&bnd, Some("NOPE")).is_err());
     assert!(
         !editor
-            .set_commodity_lots(&Commodity::from("XYZ"), None)
+            .set_commodity_lots(&Commodity("XYZ".into()), None)
             .expect("nothing to remove")
     );
 }
@@ -349,7 +349,7 @@ commodity BTC  ; lots: FIFO
     let wallet1: Vec<_> = moved
         .postings
         .iter()
-        .filter(|p| p.account.as_str() == "assets:wallet1")
+        .filter(|p| p.account.0 == "assets:wallet1")
         .collect();
     assert_eq!(
         wallet1.len(),
