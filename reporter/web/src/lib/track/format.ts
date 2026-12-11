@@ -6,8 +6,10 @@ import type {Card, Chip, DayDot, Tracker} from "./types.js";
 /** How far toward the goal, 0–1 (a ring never draws past full); null without a goal. */
 export function ringFraction(card: Card | null, better: Tracker["better"] = null): number | null {
     if (card === null || card.goal === null) return null;
-    const goal = Number(card.goal);
-    const value = Number(card.value ?? "0");
+    // A negative goal (income, a liability) is reached below zero: read both the other way up.
+    const flip = Number(card.goal) < 0 ? -1 : 1;
+    const goal = flip * Number(card.goal);
+    const value = flip * Number(card.value ?? "0");
     if (!Number.isFinite(goal) || !Number.isFinite(value) || goal <= 0) return null;
     // A level (or a down-goal): how close the reading is to the target, from below or above.
     if (card.span === null || better === "down") {
