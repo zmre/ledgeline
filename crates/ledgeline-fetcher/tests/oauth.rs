@@ -1,0 +1,477 @@
+//! OAuth client credentials against a fake token endpoint and API on
+//! 127.0.0.1: the token fetch, bearer calls, expiry, the 401 retry, both
+//! client authentication styles, refused token URLs, and errors that never
+//! show the secret. Profiles live in a `MemoryStore`, never the keychain.
+
+mod common;
+
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use chrono::TimeDelta;
+use common::FakeClock;
+use ledgeline_fetcher::auth::{Credential, MemoryStore, Profile, Profiles, SecretStore};
+use ledgeline_fetcher::config::ProfileName;
+use ledgeline_fetcher::http::{Client, PreparedRequest, RetryPolicy};
+use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials};
+use ledgeline_fetcher::{Fetcher, Recipe, RunOptions};
+use serde_json::json;
+use url::Url;
+
+const CLIENT_ID: &str = "client 1";
+const SECRET: &str = "s3cr3t/x";
+/// base64 of the form-encoded `client+1:s3cr3t%2Fx` (RFC 6749 §2.3.1).
+const BASIC: &str = "Basic Y2xpZW50KzE6czNjcjN0JTJGeA==";
+
+#[derive(Default)]
+struct Server {
+    addr: String,
+    /// Tokens handed out; token N is `tok-N`.
+    fetches: AtomicUsize,
+    /// `expires_in` to answer with; negative leaves it out.
+    expires_in: AtomicI64,
+    /// Each token request's `Authorization` header and form body.
+    token_requests: Mutex<Vec<(Option<String>, String)>>,
+    /// Answer token requests with this status and body instead.
+    token_error: Mutex<Option<(StatusCode, String)>>,
+    /// Every API request's `Authorization` header.
+    api_auth: Mutex<Vec<String>>,
+    /// Tokens the API refuses with 401.
+    revoked: Mutex<HashSet<String>>,
+    /// Refuse every API call with 401.
+    always_401: AtomicBool,
+}
+
+impl Server {
+    fn fetches(&self) -> usize {
+        self.fetches.load(Ordering::SeqCst)
+    }
+
+    fn api_auth(&self) -> Vec<String> {
+        self.api_auth.lock().expect("lock").clone()
+    }
+
+    fn token_requests(&self) -> Vec<(Option<String>, String)> {
+        self.token_requests.lock().expect("lock").clone()
+    }
+}
+
+fn header(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+}
+
+async fn token(
+    State(s): State<Arc<Server>>,
+    headers: HeaderMap,
+    body: String,
+) -> impl IntoResponse {
+    s.token_requests
+        .lock()
+        .expect("lock")
+        .push((header(&headers, "authorization"), body));
+    if let Some((status, body)) = s.token_error.lock().expect("lock").clone() {
+        return (status, body);
+    }
+    let n = s.fetches.fetch_add(1, Ordering::SeqCst) + 1;
+    let expires_in = s.expires_in.load(Ordering::SeqCst);
+    let body = if expires_in < 0 {
+        json!({"access_token": format!("tok-{n}"), "token_type": "Bearer"})
+    } else {
+        json!({"access_token": format!("tok-{n}"), "token_type": "Bearer", "expires_in": expires_in})
+    };
+    (StatusCode::OK, body.to_string())
+}
+
+/// Any API route: 401 unless a live bearer token came with it.
+async fn api(State(s): State<Arc<Server>>, headers: HeaderMap) -> (StatusCode, String) {
+    let auth = header(&headers, "authorization").unwrap_or_default();
+    s.api_auth.lock().expect("lock").push(auth.clone());
+    let token = auth.strip_prefix("Bearer ").unwrap_or_default();
+    let refused = s.always_401.load(Ordering::SeqCst)
+        || token.is_empty()
+        || s.revoked.lock().expect("lock").contains(token);
+    if refused {
+        (StatusCode::UNAUTHORIZED, "{}".to_string())
+    } else {
+        (StatusCode::OK, json!({"ok": true}).to_string())
+    }
+}
+
+async fn list(State(s): State<Arc<Server>>, headers: HeaderMap) -> (StatusCode, String) {
+    let (status, _) = api(State(Arc::clone(&s)), headers).await;
+    let body = json!({"items": [
+        {"id": "a", "date": "2026-01-05"},
+        {"id": "b", "date": "2026-01-06"}
+    ]});
+    (status, body.to_string())
+}
+
+async fn serve() -> Arc<Server> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let server = Arc::new(Server {
+        addr: listener.local_addr().expect("addr").to_string(),
+        expires_in: AtomicI64::new(3600),
+        ..Server::default()
+    });
+    let app = Router::new()
+        .route("/oauth/token", post(token))
+        .route("/api", get(api))
+        .route("/list", get(list))
+        .route("/detail/{id}", get(api))
+        .with_state(Arc::clone(&server));
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    server
+}
+
+fn creds(token_server: &Server, client_auth: ClientAuth) -> ClientCredentials {
+    ClientCredentials {
+        client_id: CLIENT_ID.into(),
+        client_secret: ledgeline_fetcher::auth::Secret::new(SECRET),
+        token_url: format!("http://{}/oauth/token", token_server.addr),
+        scope: Some("read write".into()),
+        client_auth,
+        token_host: None,
+    }
+}
+
+fn profile(api: &Server, creds: ClientCredentials) -> Profile {
+    Profile::new(api.addr.clone(), Credential::ClientCredentials(creds))
+}
+
+fn client(clock: &Arc<FakeClock>, profile: Profile) -> Client {
+    Client::new(None)
+        .expect("client")
+        .with_clock(Arc::clone(clock) as Arc<dyn ledgeline_fetcher::http::Clock>)
+        .with_retry(RetryPolicy {
+            max_attempts: 2,
+            ..RetryPolicy::default()
+        })
+        .with_profile(profile)
+}
+
+fn clock() -> Arc<FakeClock> {
+    FakeClock::at("2026-01-10T12:00:00Z")
+}
+
+fn get_api(server: &Server) -> PreparedRequest {
+    PreparedRequest::get(Url::parse(&format!("http://{}/api", server.addr)).expect("url"))
+}
+
+// -------------------------------------------------------------------- tests
+
+#[tokio::test]
+async fn a_token_is_fetched_with_basic_auth_then_sent_as_bearer() {
+    let s = serve().await;
+    let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Basic)));
+    c.send(get_api(&s)).await.expect("first");
+    c.send(get_api(&s)).await.expect("second");
+    assert_eq!(s.fetches(), 1, "the token is reused within its life");
+    assert_eq!(s.api_auth(), ["Bearer tok-1", "Bearer tok-1"]);
+    let requests = s.token_requests();
+    assert_eq!(requests.len(), 1);
+    let (auth, body) = &requests[0];
+    assert_eq!(auth.as_deref(), Some(BASIC));
+    assert_eq!(body, "grant_type=client_credentials&scope=read+write");
+}
+
+#[tokio::test]
+async fn body_style_puts_the_client_in_the_form() {
+    let s = serve().await;
+    let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Body)));
+    c.send(get_api(&s)).await.expect("call");
+    let requests = s.token_requests();
+    let (auth, body) = &requests[0];
+    assert_eq!(auth, &None, "no Basic header");
+    assert_eq!(
+        body,
+        "grant_type=client_credentials&scope=read+write&client_id=client+1&client_secret=s3cr3t%2Fx"
+    );
+    assert_eq!(s.api_auth(), ["Bearer tok-1"]);
+}
+
+#[tokio::test]
+async fn an_expiring_token_is_replaced_a_minute_early() {
+    let s = serve().await;
+    s.expires_in.store(120, Ordering::SeqCst);
+    let clock = clock();
+    let c = client(&clock, profile(&s, creds(&s, ClientAuth::Basic)));
+    c.send(get_api(&s)).await.expect("first");
+    clock.advance(TimeDelta::seconds(59));
+    c.send(get_api(&s)).await.expect("still fresh");
+    clock.advance(TimeDelta::seconds(2));
+    c.send(get_api(&s)).await.expect("refreshed");
+    assert_eq!(s.fetches(), 2);
+    assert_eq!(
+        s.api_auth(),
+        ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2"]
+    );
+}
+
+#[tokio::test]
+async fn a_token_without_expiry_lasts_until_a_401() {
+    let s = serve().await;
+    s.expires_in.store(-1, Ordering::SeqCst);
+    let clock = clock();
+    let c = client(&clock, profile(&s, creds(&s, ClientAuth::Basic)));
+    c.send(get_api(&s)).await.expect("first");
+    clock.advance(TimeDelta::days(30));
+    c.send(get_api(&s)).await.expect("second");
+    assert_eq!(s.fetches(), 1);
+}
+
+#[tokio::test]
+async fn a_401_is_retried_once_with_a_new_token() {
+    let s = serve().await;
+    let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Basic)));
+    c.send(get_api(&s)).await.expect("first");
+    s.revoked.lock().expect("lock").insert("tok-1".into());
+    c.send(get_api(&s)).await.expect("retried");
+    assert_eq!(s.fetches(), 2);
+    assert_eq!(
+        s.api_auth(),
+        ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2"]
+    );
+}
+
+#[tokio::test]
+async fn a_second_401_is_final() {
+    let s = serve().await;
+    s.always_401.store(true, Ordering::SeqCst);
+    let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Basic)));
+    let response = c.send_raw(get_api(&s)).await.expect("raw");
+    assert_eq!(response.status, 401);
+    assert_eq!(s.fetches(), 2, "one fresh token, no more");
+    assert_eq!(s.api_auth().len(), 2);
+    let err = c.send(get_api(&s)).await.expect_err("401");
+    assert!(err.to_string().contains("401"), "{err}");
+}
+
+#[tokio::test]
+async fn a_refused_token_request_shows_only_error_fields() {
+    let s = serve().await;
+    *s.token_error.lock().expect("lock") = Some((
+        StatusCode::UNAUTHORIZED,
+        json!({
+            "error": "invalid_client",
+            "error_description": format!("client secret {SECRET} is wrong"),
+            "request": format!("grant_type=client_credentials&client_secret={SECRET}")
+        })
+        .to_string(),
+    ));
+    let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Body)));
+    let err = c.send(get_api(&s)).await.expect_err("refused");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("401") && msg.contains("invalid_client"),
+        "{msg}"
+    );
+    assert!(msg.contains("client secret [redacted] is wrong"), "{msg}");
+    assert!(
+        !msg.contains(SECRET) && !msg.contains("grant_type"),
+        "{msg}"
+    );
+    assert!(!format!("{err:?}").contains(SECRET));
+    assert!(s.api_auth().is_empty(), "no API call without a token");
+}
+
+#[tokio::test]
+async fn a_failing_token_endpoint_never_echoes_its_body() {
+    let s = serve().await;
+    *s.token_error.lock().expect("lock") = Some((
+        StatusCode::SERVICE_UNAVAILABLE,
+        format!("<html>you sent client_secret={SECRET}</html>"),
+    ));
+    let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Body)));
+    let err = c.send(get_api(&s)).await.expect_err("down");
+    let msg = err.to_string();
+    assert!(msg.contains("503"), "{msg}");
+    assert!(!msg.contains(SECRET) && !msg.contains("html"), "{msg}");
+    // Not JSON and not retryable: the status alone.
+    *s.token_error.lock().expect("lock") =
+        Some((StatusCode::BAD_REQUEST, format!("bad request {SECRET}")));
+    let err = c.send(get_api(&s)).await.expect_err("bad");
+    let msg = err.to_string();
+    assert!(msg.contains("400") && !msg.contains(SECRET), "{msg}");
+}
+
+#[tokio::test]
+async fn an_unusable_token_response_is_refused() {
+    let s = serve().await;
+    for body in [
+        json!({"token_type": "Bearer"}).to_string(),
+        json!({"access_token": "t", "token_type": "mac"}).to_string(),
+        "not json".to_string(),
+    ] {
+        *s.token_error.lock().expect("lock") = Some((StatusCode::OK, body.clone()));
+        let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Basic)));
+        let err = c.send(get_api(&s)).await.expect_err("unusable");
+        assert!(err.to_string().contains("token response"), "{body}: {err}");
+    }
+    assert!(s.api_auth().is_empty());
+}
+
+#[tokio::test]
+async fn a_plain_http_token_url_off_loopback_is_refused() {
+    let creds = ClientCredentials {
+        token_url: "http://api.example.test/oauth/token".into(),
+        ..creds(&Server::default(), ClientAuth::Basic)
+    };
+    let p = Profile::new("api.example.test", Credential::ClientCredentials(creds));
+    let err = p.validate().expect_err("http");
+    assert!(err.to_string().contains("https"), "{err}");
+    // Nothing is stored...
+    let store = Arc::new(MemoryStore::new());
+    let profiles = Profiles::new(Arc::clone(&store) as Arc<dyn SecretStore>).with_env(|_| None);
+    assert!(profiles.add(&ProfileName("x".into()), &p).await.is_err());
+    assert_eq!(store.raw("x"), None);
+    // ...and a profile that got in some other way never sends the secret.
+    let req = PreparedRequest::get(Url::parse("https://api.example.test/x").expect("url"));
+    let err = client(&clock(), p).send(req).await.expect_err("refused");
+    assert!(err.to_string().contains("https"), "{err}");
+}
+
+#[tokio::test]
+async fn a_token_url_on_another_host_needs_naming() {
+    let home = serve().await;
+    let away = serve().await;
+    let p = profile(&home, creds(&away, ClientAuth::Basic));
+    let err = p.validate().expect_err("other host");
+    assert!(err.to_string().contains("--token-host"), "{err}");
+    let err = client(&clock(), p)
+        .send(get_api(&home))
+        .await
+        .expect_err("refused");
+    assert!(err.to_string().contains(&away.addr), "{err}");
+    assert!(away.token_requests().is_empty(), "the secret never left");
+    assert!(home.api_auth().is_empty());
+
+    // Named when the profile was added, it is allowed.
+    let named = ClientCredentials {
+        token_host: Some(away.addr.clone()),
+        ..creds(&away, ClientAuth::Basic)
+    };
+    let p = profile(&home, named);
+    p.validate().expect("named host");
+    client(&clock(), p)
+        .send(get_api(&home))
+        .await
+        .expect("call");
+    assert_eq!(away.fetches(), 1);
+    assert_eq!(home.api_auth(), ["Bearer tok-1"]);
+}
+
+#[tokio::test]
+async fn profiles_store_client_credentials_as_json() {
+    let s = serve().await;
+    let store = Arc::new(MemoryStore::new());
+    let profiles = Profiles::new(Arc::clone(&store) as Arc<dyn SecretStore>).with_env(|_| None);
+    let p = profile(&s, creds(&s, ClientAuth::Basic));
+    let name = ProfileName("ramp".into());
+    profiles.add(&name, &p).await.expect("add");
+    let raw: serde_json::Value =
+        serde_json::from_str(&store.raw("ramp").expect("item")).expect("json");
+    assert_eq!(
+        raw,
+        json!({
+            "host": s.addr,
+            "kind": "client_credentials",
+            "client_id": CLIENT_ID,
+            "client_secret": SECRET,
+            "token_url": format!("http://{}/oauth/token", s.addr),
+            "scope": "read write",
+            "client_auth": "basic"
+        })
+    );
+    assert_eq!(profiles.get(&name).await.expect("get"), Some(p.clone()));
+    // Older fields stay optional.
+    store
+        .set(
+            "min",
+            &json!({"host": "h.test", "kind": "client_credentials", "client_id": "i",
+                    "client_secret": "s", "token_url": "https://h.test/t"})
+            .to_string(),
+        )
+        .expect("set");
+    let min = profiles
+        .get(&ProfileName("min".into()))
+        .await
+        .expect("get")
+        .expect("some");
+    assert!(matches!(
+        min.credential,
+        Credential::ClientCredentials(ClientCredentials {
+            client_auth: ClientAuth::Basic,
+            scope: None,
+            token_host: None,
+            ..
+        })
+    ));
+    assert!(!format!("{p:?}").contains(SECRET));
+}
+
+#[tokio::test]
+async fn debug_output_never_shows_the_token_or_secret() {
+    let s = serve().await;
+    let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Basic)));
+    c.send(get_api(&s)).await.expect("call");
+    let shown = format!("{c:?}");
+    assert!(
+        !shown.contains(SECRET) && !shown.contains("tok-1"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn a_run_shares_one_token_between_list_and_detail_calls() {
+    let s = serve().await;
+    let store = Arc::new(MemoryStore::new());
+    let profiles = Profiles::new(Arc::clone(&store) as Arc<dyn SecretStore>).with_env(|_| None);
+    profiles
+        .add(
+            &ProfileName("acme".into()),
+            &profile(&s, creds(&s, ClientAuth::Basic)),
+        )
+        .await
+        .expect("add");
+    let args: Vec<String> = [
+        format!("--url=http://{}/list", s.addr),
+        format!("--detail-url=http://{}/detail/${{id}}", s.addr),
+        // Its own pace, so detail calls go through a second client.
+        "--detail-rate=100/s".to_string(),
+        "--auth=acme".to_string(),
+        "--records=items".to_string(),
+        "--date=date".to_string(),
+        "--id=id".to_string(),
+        "--since=2026-01-01".to_string(),
+        "--until=2026-01-31".to_string(),
+        "--no-cache".to_string(),
+        "--columns=date,id,ok=detail.ok".to_string(),
+    ]
+    .into();
+    let recipe = Recipe::from_args(&args, &std::env::temp_dir()).expect("recipe");
+    let out = tokio::time::timeout(
+        Duration::from_secs(30),
+        Fetcher::new(profiles)
+            .with_clock(clock())
+            .run(&recipe, &RunOptions::default()),
+    )
+    .await
+    .expect("in time")
+    .expect("run");
+    assert_eq!(out.rows.len(), 2);
+    assert!(out.rows.iter().all(|r| r[2] == "true"), "{:?}", out.rows);
+    assert_eq!(s.fetches(), 1);
+    assert_eq!(s.api_auth(), ["Bearer tok-1"; 3]);
+}

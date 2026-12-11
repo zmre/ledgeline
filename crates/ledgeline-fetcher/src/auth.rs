@@ -28,7 +28,8 @@ use tokio::sync::OnceCell;
 
 use crate::config::ProfileName;
 use crate::error::{Error, Result};
-use crate::http::PreparedRequest;
+use crate::http::{Client, PreparedRequest};
+use crate::oauth::{AccessToken, ClientCredentials};
 
 /// The keychain service every profile is stored under.
 pub const SERVICE: &str = "ledgeline.fetcher";
@@ -69,9 +70,8 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// How a profile authenticates. OAuth client credentials and the browser
-/// sign-in will be further variants; `non_exhaustive` keeps matches on it
-/// ready for them.
+/// How a profile authenticates. A browser sign-in will be a further
+/// variant; `non_exhaustive` keeps matches on it ready for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
@@ -86,6 +86,9 @@ pub enum Credential {
     /// token, once per process: `["gh", "auth", "token"]`. Only ever set from
     /// profile storage, never from a recipe, since it runs a command.
     Command { argv: Vec<String> },
+    /// OAuth 2.0 client credentials: the id and secret buy an access token,
+    /// sent as `Authorization: Bearer`. See [`crate::oauth`].
+    ClientCredentials(ClientCredentials),
 }
 
 /// A stored credential and the host it is bound to.
@@ -108,6 +111,18 @@ impl Profile {
         }
     }
 
+    /// Whether the profile can be used at all: for client credentials, a
+    /// token URL on an allowed host, over https.
+    ///
+    /// # Errors
+    /// [`Error::Auth`] saying what is wrong.
+    pub fn validate(&self) -> Result<()> {
+        match &self.credential {
+            Credential::ClientCredentials(c) => c.checked_token_url(&self.host).map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+
     /// Whether this profile may be sent with `req`.
     ///
     /// # Errors
@@ -126,10 +141,7 @@ impl Profile {
                 }
             )));
         }
-        let loopback = matches!(url.host(), Some(url::Host::Domain("localhost")))
-            || matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
-            || matches!(url.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback());
-        if url.scheme() != "https" && !loopback {
+        if url.scheme() != "https" && !is_loopback(&url) {
             return Err(Error::Auth(format!(
                 "refusing to send credentials for {bound} over {}; use https",
                 url.scheme()
@@ -139,11 +151,24 @@ impl Profile {
     }
 }
 
+/// Whether a URL's host never leaves the machine.
+pub(crate) fn is_loopback(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
 /// Add `profile`'s credential to `req`, after checking the host. A command
 /// profile runs its command the first time it's needed in this process.
+/// Client credentials need a token from the network, so they go through a
+/// [`Login`] instead.
 ///
 /// # Errors
-/// [`Error::Auth`] on a host mismatch or a failing command.
+/// [`Error::Auth`] on a host mismatch, a failing command, or a
+/// client-credentials profile.
 pub async fn apply(profile: &Profile, req: &mut PreparedRequest) -> Result<()> {
     profile.check_host(req)?;
     let (name, value) = match &profile.credential {
@@ -163,9 +188,86 @@ pub async fn apply(profile: &Profile, req: &mut PreparedRequest) -> Result<()> {
             "Authorization".to_string(),
             format!("Bearer {}", command_token(argv).await?.expose()),
         ),
+        Credential::ClientCredentials(_) => {
+            return Err(Error::Auth(
+                "a client-credentials profile needs a token first; send through an \
+                 http::Client with this profile"
+                    .to_string(),
+            ));
+        }
     };
     req.set_secret_header(&name, value);
     Ok(())
+}
+
+/// A profile in use: the profile, and for client credentials the access
+/// token it bought, shared by every client of one run.
+pub struct Login {
+    profile: Profile,
+    token: tokio::sync::Mutex<Option<AccessToken>>,
+}
+
+impl fmt::Debug for Login {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Login")
+            .field("profile", &self.profile)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Login {
+    #[must_use]
+    pub fn new(profile: Profile) -> Self {
+        Self {
+            profile,
+            token: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    #[must_use]
+    pub fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
+    /// Add the credential to `req`, fetching an access token through
+    /// `client` when there's no fresh one. Returns the access token used,
+    /// so a 401 can [`Login::forget`] it.
+    ///
+    /// # Errors
+    /// As [`apply`], plus a failed token request.
+    pub(crate) async fn apply(
+        &self,
+        client: &Client,
+        req: &mut PreparedRequest,
+    ) -> Result<Option<Secret>> {
+        let Credential::ClientCredentials(creds) = &self.profile.credential else {
+            return apply(&self.profile, req).await.map(|()| None);
+        };
+        self.profile.check_host(req)?;
+        // Held across the fetch, so concurrent requests wait for one token
+        // rather than each asking for their own.
+        let mut slot = self.token.lock().await;
+        let token = match slot.as_ref() {
+            Some(t) if t.is_fresh(client.now()) => t.token.clone(),
+            _ => {
+                let fresh = creds.fetch(client, &self.profile.host).await?;
+                let token = fresh.token.clone();
+                *slot = Some(fresh);
+                token
+            }
+        };
+        req.set_secret_header("Authorization", format!("Bearer {}", token.expose()));
+        Ok(Some(token))
+    }
+
+    /// Drop `used` if it is still the current token, so the next request
+    /// fetches another.
+    pub(crate) async fn forget(&self, used: &Secret) {
+        let mut slot = self.token.lock().await;
+        if slot.as_ref().is_some_and(|t| t.token == *used) {
+            *slot = None;
+        }
+    }
 }
 
 type TokenCell = Arc<OnceCell<Secret>>;
@@ -225,7 +327,7 @@ async fn run_token_command(argv: &[String]) -> Result<Secret> {
 
 /// Standard base64 with padding, for Basic auth (one call; not worth a
 /// dependency).
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     bytes
         .chunks(3)
@@ -565,9 +667,11 @@ impl Profiles {
     /// Store (or replace) a profile.
     ///
     /// # Errors
-    /// [`Error::Auth`] for a bad name or a store failure.
+    /// [`Error::Auth`] for a bad name, an unusable profile ([`Profile::validate`])
+    /// or a store failure.
     pub async fn add(&self, name: &ProfileName, profile: &Profile) -> Result<()> {
         validate_name(name)?;
+        profile.validate()?;
         let json = serde_json::to_string(profile)?;
         let account = name.0.clone();
         self.blocking(move |store| store.set(&account, &json))

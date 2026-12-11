@@ -17,7 +17,7 @@ use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use serde_json::Value;
 use url::Url;
 
-use crate::auth::{self, Profile};
+use crate::auth::{Login, Profile, Secret};
 use crate::config::Rate;
 use crate::error::{Error, Result};
 
@@ -50,10 +50,13 @@ pub struct PreparedRequest {
     /// A JSON body. `Content-Type: application/json` is added unless a header
     /// says otherwise.
     pub body: Option<Vec<u8>>,
-    /// Credential headers, set only by [`auth::apply`]. Kept apart so they
-    /// can be redacted and so nothing else (paging, caching) copies them by
-    /// accident into something printable.
+    /// Credential headers, set only by [`crate::auth::apply`] and the token
+    /// request. Kept apart so they can be redacted and so nothing else
+    /// (paging, caching) copies them by accident into something printable.
     secret_headers: Vec<(String, String)>,
+    /// The body holds a secret (a token request's form): `Debug` hides it,
+    /// and errors leave out the response body, which might echo it.
+    sensitive: bool,
 }
 
 impl PreparedRequest {
@@ -66,6 +69,16 @@ impl PreparedRequest {
             headers: Vec::new(),
             body: None,
             secret_headers: Vec::new(),
+            sensitive: false,
+        }
+    }
+
+    /// Mark the body as secret.
+    #[must_use]
+    pub(crate) fn sensitive(self) -> Self {
+        Self {
+            sensitive: true,
+            ..self
         }
     }
 
@@ -163,10 +176,7 @@ impl PreparedRequest {
     /// to.
     #[must_use]
     pub fn host(&self) -> Option<String> {
-        self.url.host_str().map(|h| match self.url.port() {
-            Some(port) => format!("{h}:{port}"),
-            None => h.to_string(),
-        })
+        host_of(&self.url)
     }
 
     /// Whether credentials have been attached.
@@ -175,8 +185,8 @@ impl PreparedRequest {
         !self.secret_headers.is_empty()
     }
 
-    /// Attach a credential header. Only [`auth::apply`] calls this, after
-    /// checking the host.
+    /// Attach a credential header. Only [`crate::auth`] and the token
+    /// request call this, after checking the host.
     pub(crate) fn set_secret_header(&mut self, name: &str, value: String) {
         self.secret_headers
             .retain(|(n, _)| !n.eq_ignore_ascii_case(name));
@@ -223,10 +233,13 @@ impl fmt::Debug for PreparedRequest {
             .field("headers", &headers)
             .field(
                 "body",
-                &self
-                    .body
-                    .as_ref()
-                    .map(|b| String::from_utf8_lossy(b).into_owned()),
+                &self.body.as_ref().map(|b| {
+                    if self.sensitive {
+                        "[redacted]".to_string()
+                    } else {
+                        String::from_utf8_lossy(b).into_owned()
+                    }
+                }),
             )
             .finish()
     }
@@ -275,6 +288,15 @@ impl Response {
     pub fn is_not_modified(&self) -> bool {
         self.status == 304
     }
+}
+
+/// The host (and port, when not the scheme's default) of a URL.
+#[must_use]
+pub fn host_of(url: &Url) -> Option<String> {
+    url.host_str().map(|h| match url.port() {
+        Some(port) => format!("{h}:{port}"),
+        None => h.to_string(),
+    })
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -389,7 +411,7 @@ pub struct Client {
     pacer: Pacer,
     retry: RetryPolicy,
     clock: Arc<dyn Clock>,
-    profile: Option<Arc<Profile>>,
+    login: Option<Arc<Login>>,
 }
 
 impl fmt::Debug for Client {
@@ -397,7 +419,7 @@ impl fmt::Debug for Client {
         f.debug_struct("Client")
             .field("interval", &self.pacer.interval)
             .field("retry", &self.retry)
-            .field("profile", &self.profile)
+            .field("login", &self.login)
             .finish_non_exhaustive()
     }
 }
@@ -433,7 +455,7 @@ impl Client {
             pacer: Pacer::new(rate),
             retry: RetryPolicy::default(),
             clock: Arc::new(SystemClock),
-            profile: None,
+            login: None,
         })
     }
 
@@ -451,10 +473,22 @@ impl Client {
     /// other host fail rather than go out without them or with them.
     #[must_use]
     pub fn with_profile(self, profile: Profile) -> Self {
+        self.with_login(Arc::new(Login::new(profile)))
+    }
+
+    /// As [`Client::with_profile`], sharing a login (and the access token
+    /// it holds) with other clients.
+    #[must_use]
+    pub fn with_login(self, login: Arc<Login>) -> Self {
         Self {
-            profile: Some(Arc::new(profile)),
+            login: Some(login),
             ..self
         }
+    }
+
+    /// The client's clock's time.
+    pub(crate) fn now(&self) -> DateTime<Utc> {
+        self.clock.now()
     }
 
     /// Send, retrying as needed, and fail unless the final status is 2xx or
@@ -476,19 +510,38 @@ impl Client {
 
     /// Like [`Client::send`] but any final status is returned, so a caller
     /// can treat, say, a 404 detail as "no detail". Retryable statuses that
-    /// never cleared are still an error.
+    /// never cleared are still an error. A 401 to a request that carried an
+    /// OAuth access token is retried once with a new token.
     ///
     /// # Errors
     /// As [`Client::send`], minus the status check.
     pub async fn send_raw(&self, req: PreparedRequest) -> Result<Response> {
-        let req = match &self.profile {
-            Some(profile) => {
-                let mut req = req;
-                auth::apply(profile, &mut req).await?;
-                req
-            }
-            None => req,
+        let Some(login) = &self.login else {
+            return self.exchange(req).await;
         };
+        let (authed, used) = self.authorize(login, req.clone()).await?;
+        let response = self.exchange(authed).await?;
+        match used {
+            Some(token) if response.status == 401 => {
+                login.forget(&token).await;
+                let (authed, _) = self.authorize(login, req).await?;
+                self.exchange(authed).await
+            }
+            _ => Ok(response),
+        }
+    }
+
+    async fn authorize(
+        &self,
+        login: &Login,
+        mut req: PreparedRequest,
+    ) -> Result<(PreparedRequest, Option<Secret>)> {
+        let used = login.apply(self, &mut req).await?;
+        Ok((req, used))
+    }
+
+    /// Send `req` as it is, with pacing and retries but no login.
+    pub(crate) async fn exchange(&self, req: PreparedRequest) -> Result<Response> {
         let described = req.describe();
         let headers = req
             .headers
@@ -535,6 +588,9 @@ impl Client {
             };
             if let Some(note) = give_up {
                 return Err(match outcome {
+                    Ok(response) if req.sensitive => {
+                        Error::Http(format!("{described} returned {}{note}", response.status))
+                    }
                     Ok(response) => status_error(&described, &response, &note),
                     Err(e) => Error::Http(format!("{described}: {}{note}", transport_message(&e))),
                 });

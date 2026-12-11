@@ -14,6 +14,7 @@ pub mod engine;
 pub mod error;
 pub mod http;
 pub mod jsonpath;
+pub mod oauth;
 pub mod paging;
 pub mod recipe;
 pub mod shape;

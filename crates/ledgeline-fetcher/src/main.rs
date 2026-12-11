@@ -19,6 +19,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use ledgeline_fetcher::auth::{self, Credential, Profile, Profiles, Secret};
 use ledgeline_fetcher::cache::Cache;
 use ledgeline_fetcher::config::{CacheSettings, ProfileName};
+use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials};
 use ledgeline_fetcher::{Error, Fetcher, Recipe, Result, RunOptions, since};
 
 const NAME: &str = "ledgeline-fetcher";
@@ -75,6 +76,8 @@ enum AuthCommand {
         /// on whitespace and run without a shell (`gh auth token`).
         #[arg(long)]
         command: Option<String>,
+        #[command(flatten)]
+        oauth: Box<OAuthArgs>,
     },
     /// List profile names with their kind and host.
     List,
@@ -88,6 +91,37 @@ enum Kind {
     Header,
     Basic,
     Command,
+    /// OAuth 2.0 client credentials; the client secret is prompted for.
+    ClientCredentials,
+}
+
+/// The `--kind client-credentials` flags.
+#[derive(Debug, clap::Args)]
+struct OAuthArgs {
+    /// The OAuth client id.
+    #[arg(long)]
+    client_id: Option<String>,
+    /// Where access tokens come from. Must be https, and on --host unless
+    /// --token-host names its host.
+    #[arg(long)]
+    token_url: Option<String>,
+    /// The scopes to ask for, space-separated, as the API names them.
+    #[arg(long)]
+    scope: Option<String>,
+    /// How the client id and secret are sent: an HTTP Basic header (the
+    /// default) or the form body.
+    #[arg(long, value_enum, default_value_t = TokenAuth::Basic)]
+    token_auth: TokenAuth,
+    /// The token URL's host, when it isn't --host. The client secret is
+    /// sent there; nothing else is.
+    #[arg(long)]
+    token_host: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum TokenAuth {
+    Basic,
+    Body,
 }
 
 /// What a command produced, written by `main` after the runtime is done.
@@ -172,9 +206,11 @@ fn run(args: Vec<String>) -> std::result::Result<Done, Exit> {
             header_name,
             username,
             command,
+            oauth,
         }) => {
+            precheck(kind, &host, &oauth)?;
             // Prompting blocks, so it happens before the runtime starts.
-            let credential = credential(kind, &name, header_name, username, command)?;
+            let credential = credential(kind, &name, header_name, username, command, &oauth)?;
             let profile = Profile::new(host, credential);
             Ok(runtime()?.block_on(async move {
                 profiles()
@@ -269,17 +305,61 @@ fn one_line(s: &str) -> String {
     }
 }
 
+/// `need("flag", value)`: the value, or an error naming the flag `kind`
+/// needs.
+fn need(kind: Kind, flag: &str, value: Option<String>) -> Result<String> {
+    let kind = kind
+        .to_possible_value()
+        .map(|v| v.get_name().to_string())
+        .unwrap_or_default();
+    value
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| Error::Auth(format!("--kind {kind} needs --{flag}")))
+}
+
+/// Check the client-credentials flags before prompting, so a typo in the
+/// token URL doesn't cost a paste of the secret.
+fn precheck(kind: Kind, host: &str, oauth: &OAuthArgs) -> Result<()> {
+    if kind != Kind::ClientCredentials {
+        return Ok(());
+    }
+    let creds = oauth_credentials(
+        oauth,
+        need(kind, "client-id", oauth.client_id.clone())?,
+        need(kind, "token-url", oauth.token_url.clone())?,
+        Secret::new(""),
+    );
+    Profile::new(host, Credential::ClientCredentials(creds)).validate()
+}
+
+fn oauth_credentials(
+    oauth: &OAuthArgs,
+    client_id: String,
+    token_url: String,
+    client_secret: Secret,
+) -> ClientCredentials {
+    ClientCredentials {
+        client_id,
+        client_secret,
+        token_url,
+        scope: oauth.scope.clone().filter(|s| !s.trim().is_empty()),
+        client_auth: match oauth.token_auth {
+            TokenAuth::Basic => ClientAuth::Basic,
+            TokenAuth::Body => ClientAuth::Body,
+        },
+        token_host: oauth.token_host.clone().map(|h| h.to_ascii_lowercase()),
+    }
+}
+
 fn credential(
     kind: Kind,
     name: &str,
     header_name: Option<String>,
     username: Option<String>,
     command: Option<String>,
+    oauth: &OAuthArgs,
 ) -> Result<Credential> {
-    let need = |flag: &str, v: Option<String>| {
-        v.filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| Error::Auth(format!("--kind {kind:?} needs --{flag}").to_lowercase()))
-    };
+    let need = |flag: &str, v: Option<String>| need(kind, flag, v);
     match kind {
         Kind::Bearer => Ok(Credential::Bearer {
             token: read_secret(&format!("Token for {name}: "))?,
@@ -298,6 +378,14 @@ fn credential(
                 .map(str::to_string)
                 .collect(),
         }),
+        Kind::ClientCredentials => {
+            let client_id = need("client-id", oauth.client_id.clone())?;
+            let token_url = need("token-url", oauth.token_url.clone())?;
+            let secret = read_secret(&format!("Client secret for {name}: "))?;
+            Ok(Credential::ClientCredentials(oauth_credentials(
+                oauth, client_id, token_url, secret,
+            )))
+        }
     }
 }
 
@@ -342,6 +430,7 @@ fn kind_of(c: &Credential) -> &'static str {
         Credential::Header { .. } => "header",
         Credential::Basic { .. } => "basic",
         Credential::Command { .. } => "command",
+        Credential::ClientCredentials(_) => "client-credentials",
         _ => "other",
     }
 }

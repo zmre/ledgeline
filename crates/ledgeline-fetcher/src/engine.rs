@@ -39,7 +39,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use serde_json::Value;
 use url::Url;
 
-use crate::auth::Profiles;
+use crate::auth::{Login, Profiles};
 use crate::cache::{Cache, CacheKey, Entry, Lookup};
 use crate::config::{JsonPath, Paging, Recipe, RequestSpec, Since, Template, Ttl};
 use crate::csv_out::{self, SortKeys};
@@ -322,13 +322,18 @@ enum WindowResult {
 
 impl<'a> Session<'a> {
     async fn open(fetcher: &Fetcher, recipe: &'a Recipe) -> Result<Session<'a>> {
-        let profile = match &recipe.auth {
-            Some(name) => Some((name, fetcher.profiles.resolve(name).await?)),
+        // One login for the run, so the list and detail clients share an
+        // OAuth access token.
+        let login = match &recipe.auth {
+            Some(name) => Some((
+                name,
+                Arc::new(Login::new(fetcher.profiles.resolve(name).await?)),
+            )),
             None => None,
         };
-        let bound = profile.as_ref().map(|(name, profile)| BoundHost {
+        let bound = login.as_ref().map(|(name, login)| BoundHost {
             profile: name.0.clone(),
-            host: profile.host.to_ascii_lowercase(),
+            host: login.profile().host.to_ascii_lowercase(),
         });
         // One client per pace: APIs often meter listing (GitHub search, 30 a
         // minute) apart from plain reads (5,000 an hour), and each client's
@@ -339,8 +344,8 @@ impl<'a> Session<'a> {
                 Some(retry) => client.with_retry(*retry),
                 None => client,
             };
-            Ok(match &profile {
-                Some((_, profile)) => client.with_profile(profile.clone()),
+            Ok(match &login {
+                Some((_, login)) => client.with_login(Arc::clone(login)),
                 None => client,
             })
         };

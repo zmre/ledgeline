@@ -10,7 +10,7 @@ readme = "README.md"
 keywords = ["hledger", "rest-api", "csv", "accounting", "plaintext-accounting"]
 categories = ["finance", "command-line-utilities"]
 # An allowlist, as the other published crates use: `recipes/` holds the
-# shipped GitHub recipes the README points to, and `tests/` stays out
+# shipped recipes the README points to, and `tests/` stays out
 # because its suites read fixtures a crates.io copy has no use for.
 include = ["src/**/*", "recipes/**/*", "README.md", "Cargo.toml"]
 

@@ -184,6 +184,9 @@ ledgeline-fetcher @RECIPE.largs [RECIPE FLAGS...]       CSV to stdout
 ledgeline-fetcher columns @RECIPE.largs [RECIPE FLAGS...]
 ledgeline-fetcher auth add NAME --kind bearer|header|basic|command --host HOST
                   [--header-name H] [--username U] [--command 'PROGRAM ARGS']
+ledgeline-fetcher auth add NAME --kind client-credentials --host HOST
+                  --client-id ID --token-url URL [--scope 'S1 S2']
+                  [--token-auth basic|body] [--token-host HOST]
 ledgeline-fetcher auth list
 ledgeline-fetcher auth remove NAME
 ```
@@ -376,6 +379,42 @@ The `--spec` download is the one exception: it may come from anywhere, and
 it is never sent with credentials. A recipe without `--auth` can contact any
 host.
 
+## OAuth client credentials
+
+Some APIs (Ramp, BILL) give a program a client id and secret, which it
+trades for a short-lived access token (OAuth 2.0 client credentials). A
+`client-credentials` profile keeps the id, the secret and the token URL
+in the keychain; the secret is read from a hidden prompt, or from stdin
+when piped, never from the command line:
+
+```sh
+ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
+  --client-id YOUR_CLIENT_ID --token-url https://api.ramp.com/developer/v1/token \
+  --scope transactions:read
+```
+
+- The token request is a form POST of `grant_type=client_credentials`,
+  plus `scope` when `--scope` is set. The client id and secret go in an
+  HTTP Basic header (`--token-auth basic`, the default, as RFC 6749
+  §2.3.1 asks every server to accept), or in the form body
+  (`--token-auth body`) for servers that want them there.
+- The token URL must use https (plain http only to a loopback address)
+  and be on `--host`. A token endpoint on another host, as BILL's is,
+  needs that host named with `--token-host`: the secret is sent there and
+  nowhere else. Both are checked before the secret is asked for, and again
+  before every token request.
+- The access token is sent as `Authorization: Bearer`, under the same
+  [one-host rule](#one-host-per-login) as every other credential. It is
+  kept in memory for the run, shared by the list and detail calls, and
+  never written to disk. It is replaced 60 s before its `expires_in` runs
+  out (or at half its life, if that is shorter). A 401 from the API drops
+  it, and the request is retried once with a new one.
+- When the token endpoint refuses, the error shows its status and the
+  `error` and `error_description` it sent back, and nothing else: not the
+  request, and not the rest of the response.
+- `auth list` shows the kind (`client-credentials`) and host, never the
+  secret or a token.
+
 ## Personal data
 
 Only the columns you list are written, and the columns you list are written
@@ -397,8 +436,7 @@ files as you would the journal.
 
 ## Not done yet
 
-- Other login methods: OAuth client credentials, browser sign-in, session
-  login.
+- Other login methods: browser sign-in, session login.
 - `--zip` where the names sit outside each record, as in GA4's response
   headers.
 - `dedup uid %id` in the rules files: hledger 2.0 doesn't parse it yet.
