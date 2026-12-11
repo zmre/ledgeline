@@ -24,7 +24,7 @@ const customers = (qs: string) => parseCustomerQuery(new URLSearchParams(qs));
 
 describe("UNIT invoice list URL", () => {
     it("reads every parameter of the contract and writes it back in a fixed order", () => {
-        const q = invoices("dir=asc&sort=total&q=%20PO%20&aged=31-60&to=2026-10-31&from=2026-10-01&customer=Customer%20X&status=overdue");
+        const q = invoices("dir=asc&sort=total&q=%20PO%20&commodity=%E2%82%AC&aged=31-60&to=2026-10-31&from=2026-10-01&customer=Customer%20X&status=overdue");
         expect(q).toEqual({
             status: "overdue",
             customer: "Customer X",
@@ -33,11 +33,14 @@ describe("UNIT invoice list URL", () => {
             aged: "31-60",
             paidFrom: "",
             paidTo: "",
+            commodity: "€",
             q: " PO ",
             sort: "total",
             dir: "asc",
         });
-        expect(invoiceQueryString(q)).toBe("status=overdue&customer=Customer+X&from=2026-10-01&to=2026-10-31&aged=31-60&q=PO&sort=total&dir=asc");
+        expect(invoiceQueryString(q)).toBe(
+            "status=overdue&customer=Customer+X&from=2026-10-01&to=2026-10-31&aged=31-60&q=PO&commodity=%E2%82%AC&sort=total&dir=asc"
+        );
         expect(invoiceQueryString(invoices(invoiceQueryString(q)))).toBe(invoiceQueryString(q));
     });
 

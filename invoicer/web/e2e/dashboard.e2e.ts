@@ -193,16 +193,14 @@ test.describe("the dashboard over the accrual fixture (:5199)", () => {
 
     test("every figure opens the invoice list, filtered", async ({page}) => {
         const cases: [string, RegExp][] = [
-            ["dashboard-total", /\/app\/invoices\?status=open$/],
-            ["bar-overdue", /\/app\/invoices\?status=overdue$/],
-            ["dashboard-not-due", /\/app\/invoices\?aged=current$/],
-            ["tile-dso", /\/app\/invoices\?status=open$/],
+            ["dashboard-total", /\/app\/invoices\?status=open&commodity=%24$/],
+            ["bar-overdue", /\/app\/invoices\?status=overdue&commodity=%24$/],
+            ["dashboard-not-due", /\/app\/invoices\?aged=current&commodity=%24$/],
+            ["tile-dso", /\/app\/invoices\?status=open&commodity=%24$/],
             ["tile-days-to-pay", /\/app\/invoices\?status=paid$/],
             ["funnel-drafts", /\/app\/invoices\?status=draft$/],
-            ["funnel-outstanding", /\/app\/invoices\?status=open$/],
-            ["funnel-paid", /\/app\/invoices\?paid_from=2026-10-19&paid_to=2026-11-17$/],
-            // 2001 has no invoice file: its customer's overdue invoices.
-            ["tile-oldest-overdue", /\/app\/invoices\?status=overdue&customer=Tailspin$/],
+            ["funnel-outstanding", /\/app\/invoices\?status=open&commodity=%24$/],
+            ["funnel-paid", /\/app\/invoices\?paid_from=2026-10-19&paid_to=2026-11-17&commodity=%24$/],
         ];
         for (const [testid, url] of cases) {
             await open(page);
@@ -210,13 +208,21 @@ test.describe("the dashboard over the accrual fixture (:5199)", () => {
             await expect(page).toHaveURL(url);
             await expect(page.getByRole("heading", {name: "Invoices", exact: true})).toBeVisible();
         }
-        await open(page);
-        await page.getByRole("link", {name: "31–60 days past due: $1,500.00, 1 item", exact: true}).click();
-        // (31–60 is an item booked without an invoice file: the list has nothing for it.)
-        await expect(page).toHaveURL(/\/app\/invoices\?aged=31-60$/);
-        await open(page);
-        await page.getByRole("link", {name: "91+ days past due: $3,000.00, 1 item", exact: true}).click();
-        await expect(page).toHaveURL(/\/app\/invoices\?aged=91%2B$/);
+        // What the list can't show (booked without an invoice file: 31–60,
+        // 91+, and 2001, the oldest overdue) opens the explanation instead of
+        // an empty list.
+        const unfiled: [string, {name: string; exact: true} | null][] = [
+            ["31–60", {name: "31–60 days past due: $1,500.00, 1 item; 1 item not in the invoice list", exact: true}],
+            ["91+", {name: "91+ days past due: $3,000.00, 1 item; 1 item not in the invoice list", exact: true}],
+            ["oldest", null],
+        ];
+        for (const [, link] of unfiled) {
+            await open(page);
+            await (link === null ? page.getByTestId("tile-oldest-overdue") : page.getByRole("link", link)).click();
+            await expect(page).toHaveURL(/\/app\/#unfiled-%24$/);
+            await expect(page.getByTestId("dashboard-unfiled")).toHaveAttribute("open", "");
+            await expect(page.getByTestId("dashboard-unfiled").locator("summary")).toBeFocused();
+        }
     });
 
     test("its figures filter the list to those invoices (5b's parser)", async ({page}) => {
@@ -237,30 +243,22 @@ test.describe("the dashboard over the accrual fixture (:5199)", () => {
         await open(page);
         await page.getByTestId("bar-overdue").click();
         await expect.poll(numbers).toEqual(["107", "106"]);
+        await expect(page.getByTestId("invoice-filter-commodity")).toContainText("In $");
         await expect(page.getByTestId("invoice-filter-status")).toHaveValue("overdue");
         await open(page);
         await page.getByTestId("dashboard-not-due").click();
         await expect.poll(numbers).toEqual(["105"]);
-        // The last bucket's link (91+): only an item without a file, so nothing matches.
-        await open(page);
-        await page.getByRole("link", {name: /^91\+ days past due:/}).click();
-        await expect(page.getByTestId("invoice-list-no-match")).toBeVisible();
-        await expect(page.getByTestId("invoice-filter-aged")).toHaveValue("91+");
-        // Tailspin's overdue: by the books' name; its one overdue item has no file either.
-        await open(page);
-        await page.getByTestId("tile-oldest-overdue").click();
-        await expect(page.getByTestId("invoice-list-no-match")).toBeVisible();
     });
 
     test("the paid figure lists the invoices money came in for, by payment date (R14)", async ({page}) => {
         await open(page);
         await page.getByTestId("funnel-paid").click();
-        await expect(page).toHaveURL(/\/app\/invoices\?paid_from=2026-10-19&paid_to=2026-11-17$/);
+        await expect(page).toHaveURL(/\/app\/invoices\?paid_from=2026-10-19&paid_to=2026-11-17&commodity=%24$/);
         await expect.poll(() => listed(page)).toEqual(["107", "102"]);
-        // The range shows as a chip that removes itself.
+        // The range shows as a chip that removes itself (the commodity stays).
         await expect(page.getByTestId("invoice-filter-paid")).toContainText("Paid 2026-10-19 – 2026-11-17");
         await page.getByTestId("invoice-filter-paid-remove").click();
-        await expect(page).toHaveURL(/\/app\/invoices$/);
+        await expect(page).toHaveURL(/\/app\/invoices\?commodity=%24$/);
         await expect(page.getByTestId("invoice-filter-paid")).toHaveCount(0);
     });
 
@@ -271,7 +269,7 @@ test.describe("the dashboard over the accrual fixture (:5199)", () => {
         await expect(page).toHaveURL(/\/app\/\?paid_days=365$/);
         await expect(page.getByTestId("funnel-paid-amount")).toHaveText("$16,250.00");
         await expect(page.getByTestId("funnel-paid-count")).toHaveText("4 paid");
-        await expect(page.getByTestId("funnel-paid")).toHaveAttribute("href", /paid_from=2025-11-18&paid_to=2026-11-17$/);
+        await expect(page.getByTestId("funnel-paid")).toHaveAttribute("href", /paid_from=2025-11-18&paid_to=2026-11-17&commodity=%24$/);
         await select.selectOption("7");
         await expect(page).toHaveURL(/\/app\/\?paid_days=7$/);
         await expect(page.getByTestId("funnel-paid-amount")).toHaveText("Nothing yet");
@@ -318,7 +316,7 @@ test.describe("the dashboard over the accrual fixture (:5199)", () => {
         await page.keyboard.press("Tab");
         await expect(page.getByTestId("bar-not-due")).toBeFocused();
         await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(/\/app\/invoices\?aged=current$/);
+        await expect(page).toHaveURL(/\/app\/invoices\?aged=current&commodity=%24$/);
         // The period selector is reachable by Tab from the page's heading.
         await open(page);
         await page.getByRole("heading", {name: "Home", exact: true}).click();

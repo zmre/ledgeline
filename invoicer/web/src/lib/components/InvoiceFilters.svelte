@@ -195,6 +195,21 @@
             </button>
         </span>
     {/if}
+    {#if query.commodity !== ""}
+        <!-- The dashboard's figures are per commodity: shown so it can be seen and removed. -->
+        <span class="flex items-center gap-1 self-end" data-testid="invoice-filter-commodity">
+            <span class="badge gap-1 badge-outline text-sm badge-lg whitespace-nowrap">In {query.commodity}</span>
+            <button
+                type="button"
+                class="btn btn-square btn-ghost btn-xs"
+                aria-label="Remove the filter: in {query.commodity}"
+                onclick={() => set({commodity: ""})}
+                data-testid="invoice-filter-commodity-remove"
+            >
+                ✕
+            </button>
+        </span>
+    {/if}
     {#if filtered}
         <button type="button" class="btn btn-ghost btn-sm" onclick={onClear} data-testid="invoice-filters-clear">Clear filters</button>
     {/if}
