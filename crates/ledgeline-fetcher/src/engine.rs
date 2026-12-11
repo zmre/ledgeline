@@ -10,6 +10,8 @@
 //!    outside the range.
 //! 5. Run the detail call per record, at most [`DETAIL_CONCURRENCY`] at a
 //!    time, through the detail cache; the response sits under `detail`.
+//!    Detail calls are paced by `--detail-rate` when given, else they share
+//!    `--rate` with the list call.
 //! 6. Compute `date` (in `--tz`) and `id`, shape, and sort.
 //!
 //! The engine writes nothing but the detail cache (and the spec download
@@ -47,8 +49,8 @@ use crate::spec::{self, LoadOptions, Operation, Spec};
 use crate::template::{self, DateVars};
 use crate::window::{self, DateWindow, Refine, ResultCount};
 
-/// Detail calls in flight at once. The client's `--rate` pacing still
-/// applies; this only overlaps the waiting.
+/// Detail calls in flight at once. Pacing (`--detail-rate`, else `--rate`)
+/// still applies; this only overlaps the waiting.
 pub const DETAIL_CONCURRENCY: usize = 4;
 
 /// Where "fetch everything" starts when the recipe has no `--epoch`.
@@ -270,7 +272,10 @@ fn push_unique(acc: Vec<String>, w: String) -> Vec<String> {
 struct Session<'a> {
     recipe: &'a Recipe,
     clock: Arc<dyn Clock>,
+    /// Paced by `--rate`: the list call and its pages, and detail calls too
+    /// unless `--detail-rate` gives them their own pace.
     client: Client,
+    detail_client: Option<Client>,
     /// Set when the recipe logs in: the only host it may contact.
     bound: Option<BoundHost>,
     spec: Option<Spec>,
@@ -317,22 +322,30 @@ enum WindowResult {
 
 impl<'a> Session<'a> {
     async fn open(fetcher: &Fetcher, recipe: &'a Recipe) -> Result<Session<'a>> {
-        let client = Client::new(recipe.rate)?.with_clock(Arc::clone(&fetcher.clock));
-        let client = match &fetcher.retry {
-            Some(retry) => client.with_retry(*retry),
-            None => client,
+        let profile = match &recipe.auth {
+            Some(name) => Some((name, fetcher.profiles.resolve(name).await?)),
+            None => None,
         };
-        let (client, bound) = match &recipe.auth {
-            Some(name) => {
-                let profile = fetcher.profiles.resolve(name).await?;
-                let bound = BoundHost {
-                    profile: name.0.clone(),
-                    host: profile.host.to_ascii_lowercase(),
-                };
-                (client.with_profile(profile), Some(bound))
-            }
-            None => (client, None),
+        let bound = profile.as_ref().map(|(name, profile)| BoundHost {
+            profile: name.0.clone(),
+            host: profile.host.to_ascii_lowercase(),
+        });
+        // One client per pace: APIs often meter listing (GitHub search, 30 a
+        // minute) apart from plain reads (5,000 an hour), and each client's
+        // pacer also holds back only its own calls when a quota runs out.
+        let client_at = |rate| -> Result<Client> {
+            let client = Client::new(rate)?.with_clock(Arc::clone(&fetcher.clock));
+            let client = match &fetcher.retry {
+                Some(retry) => client.with_retry(*retry),
+                None => client,
+            };
+            Ok(match &profile {
+                Some((_, profile)) => client.with_profile(profile.clone()),
+                None => client,
+            })
         };
+        let client = client_at(recipe.rate)?;
+        let detail_client = recipe.detail_rate.map(|r| client_at(Some(r))).transpose()?;
         // Allowed whatever the login: the spec is fetched by its own client,
         // without credentials, and no response data goes into its URL.
         let spec = match &recipe.spec {
@@ -391,6 +404,7 @@ impl<'a> Session<'a> {
             recipe,
             clock: Arc::clone(&fetcher.clock),
             client,
+            detail_client,
             bound,
             spec,
             list_op,
@@ -600,7 +614,7 @@ impl<'a> Session<'a> {
     /// ETag when stale.
     async fn fetch_cached(&self, req: PreparedRequest, ttl: Ttl) -> Result<Value> {
         let Some(cache) = &self.cache else {
-            return self.send(DETAIL, req).await?.json();
+            return self.send_detail(req).await?.json();
         };
         let key = CacheKey::for_request(&req, self.recipe.auth.as_ref());
         let now = self.clock.now();
@@ -609,7 +623,7 @@ impl<'a> Session<'a> {
             Lookup::Revalidate(entry) => {
                 let etag = entry.etag.clone().unwrap_or_default();
                 let response = self
-                    .send(DETAIL, req.with_header("If-None-Match", etag))
+                    .send_detail(req.with_header("If-None-Match", etag))
                     .await?;
                 if response.is_not_modified() {
                     cache.put(&key, &entry.clone().refreshed(now)).await?;
@@ -619,19 +633,29 @@ impl<'a> Session<'a> {
                 }
             }
             Lookup::Miss => {
-                let response = self.send(DETAIL, req).await?;
+                let response = self.send_detail(req).await?;
                 store(cache, &key, &response, now).await
             }
         }
     }
 
-    /// Send through the client, after checking a logged-in recipe's host.
-    /// `what` names the call in the refusal.
+    /// Send a list or next-page request, after checking a logged-in
+    /// recipe's host. `what` names the call in the refusal.
     async fn send(&self, what: &str, req: PreparedRequest) -> Result<Response> {
+        self.send_on(&self.client, what, req).await
+    }
+
+    /// Send a detail request at the detail pace.
+    async fn send_detail(&self, req: PreparedRequest) -> Result<Response> {
+        let client = self.detail_client.as_ref().unwrap_or(&self.client);
+        self.send_on(client, DETAIL, req).await
+    }
+
+    async fn send_on(&self, client: &Client, what: &str, req: PreparedRequest) -> Result<Response> {
         if let Some(bound) = &self.bound {
             bound.check(what, req.host())?;
         }
-        self.client.send(req).await
+        client.send(req).await
     }
 
     /// Render a request spec: a `--url` as given, or a spec operation with

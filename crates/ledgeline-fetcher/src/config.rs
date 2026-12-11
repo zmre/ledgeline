@@ -19,6 +19,11 @@ pub struct Recipe {
     pub paging: Paging,
     /// `--rate=30/min`: at most this many requests per period.
     pub rate: Option<Rate>,
+    /// `--detail-rate=80/min`: paces detail calls on their own, so `--rate`
+    /// only paces the list call and its pages. `None`: detail calls share
+    /// `--rate`. Kept outside [`DetailSpec`] so a shared args file can set
+    /// it for recipes with and without a detail call.
+    pub detail_rate: Option<Rate>,
     /// Where the records sit in the summary response (`--records=$.items`).
     /// `None` means the response body itself is the list.
     pub records: Option<JsonPath>,

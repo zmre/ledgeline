@@ -36,6 +36,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("auth", true),
     ("paginate", true),
     ("rate", true),
+    ("detail-rate", true),
     ("records", true),
     ("date", true),
     ("tz", true),
@@ -152,6 +153,9 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
             bad("expected none, link-header, next-url:PATH, cursor:PATH:PARAM, page:PARAM[:START] or offset:PARAM")
         })?,
         "rate" => r.rate = Some(rate(&v).ok_or_else(|| bad("expected e.g. 30/min, 5000/hour, 200/10s"))?),
+        "detail-rate" => {
+            r.detail_rate = Some(rate(&v).ok_or_else(|| bad("expected e.g. 80/min, 5000/hour, 200/10s"))?)
+        }
         "records" => r.records = Some(JsonPath(v)),
         "date" => r.date = Some(JsonPath(v)),
         "tz" => r.tz = Some(tz(&v).ok_or_else(|| bad("expected local, utc or an offset like -07:00"))?),
@@ -766,6 +770,7 @@ mod tests {
                 "not both",
             ),
             (&["--url=u", "--rate=fast"], "--rate=fast"),
+            (&["--url=u", "--detail-rate=0/min"], "--detail-rate=0/min"),
             (&["--url=u", "--window=0d"], "--window=0d"),
             (&["--url=u", "--param=novalue"], "name=value"),
             (&["--url=u", "--header=NoColon"], "Name: value"),
@@ -820,6 +825,7 @@ mod tests {
             "--detail-op=repos/get-commit",
             "--detail-param=owner=${repository.owner.login}",
             "--detail-ttl=1d",
+            "--detail-rate=80/min",
             "--detail-records=$.data",
             "--detail-method=get",
             "--detail-header=X-A: b",
@@ -842,6 +848,13 @@ mod tests {
         let d = r.detail.clone().unwrap();
         assert_eq!(d.request.op.as_deref(), Some("repos/get-commit"));
         assert_eq!(d.ttl, Ttl::Seconds(86_400));
+        assert_eq!(
+            r.detail_rate,
+            Some(Rate {
+                requests: 80,
+                per_seconds: 60
+            })
+        );
         assert_eq!(d.records, Some(JsonPath("$.data".into())));
         assert_eq!(d.request.method.as_deref(), Some("GET"));
         assert_eq!(d.request.headers.len(), 1);

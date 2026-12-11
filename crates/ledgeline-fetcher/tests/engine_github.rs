@@ -461,6 +461,44 @@ async fn details_come_from_the_cache_then_revalidate_with_etags() {
     }
 }
 
+/// How long a run takes on the fake clock, which only moves when the
+/// client waits for its pace.
+async fn paced(addr: &str, extra: &[&str], shared_pace: bool) -> TimeDelta {
+    let cache = tempfile::tempdir().expect("tempdir");
+    let clock = FakeClock::at("2026-12-10T20:00:00Z");
+    let start = clock.now();
+    let recipe = Recipe::from_args(&args(addr, cache.path(), extra), &crate_dir()).expect("recipe");
+    let recipe = if shared_pace {
+        Recipe {
+            detail_rate: None,
+            ..recipe
+        }
+    } else {
+        recipe
+    };
+    let out = fetcher(addr, &clock)
+        .run(&recipe, &RunOptions::default())
+        .await
+        .expect("run");
+    assert_eq!(csv(&out), EXPECTED_CSV);
+    clock.now() - start
+}
+
+#[tokio::test]
+async fn detail_calls_have_their_own_pace() {
+    let (_fake, addr) = serve().await;
+    // 12 search calls a minute apart; the 8 detail calls at their own fast
+    // pace add almost nothing.
+    let own = paced(&addr, &["--rate=1/min", "--detail-rate=1000/s"], false).await;
+    assert!(
+        own >= TimeDelta::minutes(11) && own < TimeDelta::minutes(12),
+        "{own}"
+    );
+    // Without --detail-rate all 20 calls share the one pace.
+    let shared = paced(&addr, &["--rate=1/min"], true).await;
+    assert!(shared >= TimeDelta::minutes(19), "{shared}");
+}
+
 #[tokio::test]
 async fn a_one_day_window_over_the_cap_warns() {
     let (_fake, addr) = serve().await;

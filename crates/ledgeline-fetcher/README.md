@@ -151,7 +151,8 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--body=@file.json` | A request body, with placeholders. |
 | `--auth=PROFILE` | The credential profile. A recipe names a profile; it never holds a secret. |
 | `--paginate=KIND` | `none`, `link-header`, `next-url:PATH`, `cursor:PATH:PARAM`, `page:PARAM[:START]` or `offset:PARAM`. |
-| `--rate=N/PERIOD` | Request pacing, for example `30/min` or `200/10s`. |
+| `--rate=N/PERIOD` | Request pacing, for example `30/min` or `200/10s`. With `--detail-rate`, it only paces the list call and its pages. |
+| `--detail-rate=N/PERIOD` | Paces detail calls on their own. Without it they share `--rate`. |
 | `--records=PATH` | Where the records are in the response, for example `items`. |
 | `--date=PATH` | The record's date. Timestamps are converted to `--tz`. |
 | `--tz=ZONE` | `local` (the default), `utc` or an offset such as `-07:00`. |
@@ -233,10 +234,6 @@ files as you would the journal.
 
 ## Not done yet
 
-- A separate rate for detail calls. `--rate` paces every call, so GitHub
-  details go at search's 30 a minute, though the limit for them is about
-  80 a minute. The first run over a busy year takes a while; later runs
-  read the cache.
 - Paging inside a detail response (commits with over 300 files).
 - Issues and pull requests per person (`github-issues.largs`,
   `github-prs.largs`).
