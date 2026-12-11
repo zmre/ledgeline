@@ -111,17 +111,28 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live running 
         }
     });
 
-    it("no filter changes the numbers: a filtered row has the same cell as unfiltered", async () => {
+    it("dates and accounts don't change the numbers: a filtered row has the same cell as unfiltered", async () => {
         const pin = {account: CHECKING, commodity: null};
         const byIndex = new Map((await rows(ALL, pin)).map((row) => [row.txn.index, cell(row)]));
         for (const filter of [
             {...ALL, from: "2026-01-01", to: "2026-03-31"},
             {...ALL, accounts: new Set(["income:salary"])},
-            {...ALL, query: "rent"},
         ]) {
             const shown = await rows(filter, pin);
             expect(shown.length).toBeGreaterThan(0);
             for (const row of shown) expect(cell(row)).toEqual(byIndex.get(row.txn.index));
+        }
+    });
+
+    it("a search runs the balance over the matching transactions only, like hledger reg -H", async () => {
+        const shown = await rows({...ALL, query: "rent"}, {account: CHECKING, commodity: null});
+        expect(shown.length).toBeGreaterThan(0);
+        let previous: Dec = dec(0, 0);
+        for (const row of shown) {
+            const c = cell(row);
+            const expected = c.change === null ? previous : add(previous, c.change.qty);
+            expect(sameQty(c.balance.qty, expected), `row ${row.txn.index} ${row.txn.date}`).toBe(true);
+            previous = c.balance.qty;
         }
     });
 
