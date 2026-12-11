@@ -15,9 +15,17 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 - **A `stable` ref for Nix.** `github:zmre/ledgeline/stable` now follows the newest release, so `nix profile install` and `nix run` can track releases instead of `main`. See [Install](index.md#install).
 
+- **Errors you can read and report.** A page that fails shows the error's real message, the page and **Retry** and **Copy details** buttons, instead of "500 Internal Error". A Settings tab that fails shows its message in place of the tab, and the other tabs keep working. Errors in the app's pages and on the server are printed in the terminal Ledgeline was started from, and `-v`, `-vv` and `--debug` print more. See [Seeing what went wrong](headless.md#seeing-what-went-wrong). Ledgeline Invoicer and Reporter show the same error page and print to their terminal too; `LEDGELINE_LOG=debug` prints more there.
+
 ### Changed
 
 - **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
+
+### Fixed
+
+- **Long import errors are shown, not replaced.** An import that failed with a long hledger message showed only "responded 400". The message now shows, with the last 15 lines of hledger's output.
+- **Failed refreshes say so.** When a screen that is already showing figures fails to refresh, it now says it couldn't refresh and offers **Retry**, instead of quietly keeping the old figures. This covers the Holdings lots view, the classification pie, the benchmark list, a budget goal's recent activity, the Update prices button after a failed load, and the Invoicer's home, time pages and tracker.
+- **A newer settings file or engine no longer breaks a screen.** An account type, an automatic posting problem or an accrual reason that this version does not know is shown as unknown instead of failing the Accounts, Automatic postings or Books screen. A bank sync time that can't be shown appears as a dash.
 
 ## 0.5.0
 
