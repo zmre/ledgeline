@@ -127,17 +127,25 @@ pub(super) fn totals(
 ) -> Result<Summed, ToolError> {
     let interval = plan.interval;
     let tags = account_tags(journal);
+    // Each posting is filtered and bucketed by ITS date — its own `date:`
+    // tag, else the transaction's — as hledger (and so the desktop) does.
     let kept: Vec<(&Transaction, &Posting, NaiveDate)> = journal
         .transactions
         .iter()
-        .filter(|txn| plan.span.contains(&txn.date))
         .filter(|txn| {
             plan.description
                 .as_ref()
                 .is_none_or(|want| txn.description.to_lowercase().contains(want))
         })
-        .filter_map(|txn| day(&txn.date).map(|date| (txn, date)))
-        .flat_map(|(txn, date)| txn.postings.iter().map(move |posting| (txn, posting, date)))
+        .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
+        .filter_map(|(txn, posting)| {
+            let date = super::posting_date(txn, posting);
+            plan.span
+                .contains(date)
+                .then(|| day(date))
+                .flatten()
+                .map(|date| (txn, posting, date))
+        })
         .filter(|(_, posting, _)| selection.includes(&posting.account.0))
         .filter(|(txn, posting, _)| {
             plan.tag
@@ -282,7 +290,11 @@ account expenses:food  ; essential: yes
 ";
 
     fn run(arguments: serde_json::Value) -> Summed {
-        let journal = ledgeline_core::parse_journal(BOOKS, "main.journal").expect("parses");
+        run_on(BOOKS, arguments)
+    }
+
+    fn run_on(books: &str, arguments: serde_json::Value) -> Summed {
+        let journal = ledgeline_core::parse_journal(books, "main.journal").expect("parses");
         let request: TotalsArgs = serde_json::from_value(arguments).expect("args");
         let today = NaiveDate::from_ymd_opt(2026, 6, 1).expect("date");
         let plan = request.check(today).expect("plan");
@@ -311,6 +323,25 @@ account expenses:food  ; essential: yes
                 other => format!("{other:?}"),
             })
             .collect()
+    }
+
+    /// A posting dated with `date:` lands in ITS month, as hledger (and the
+    /// desktop's reports) bucket it — not the transaction's.
+    #[test]
+    fn a_posting_date_decides_the_bucket() {
+        let books = "\
+2026-01-30 Card payment
+    liabilities:card           $50.00  ; date: 2026-02-02
+    assets:checking
+";
+        let (columns, rows, _) = run_on(
+            books,
+            serde_json::json!({"accounts": ["liabilities"], "interval": "monthly"}),
+        );
+        let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["account", "2026-02"], "February only, not January");
+        let rows: Vec<Vec<String>> = rows.iter().map(|row| text(row)).collect();
+        assert_eq!(rows[0], ["liabilities:card", "$50"]);
     }
 
     #[test]
