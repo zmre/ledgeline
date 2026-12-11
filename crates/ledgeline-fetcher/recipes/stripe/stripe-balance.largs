@@ -1,0 +1,62 @@
+# UNTESTED: written from Stripe's public API reference (December 2026),
+# without running it against a live Stripe account. Try it with a sandbox
+# key first, and compare with Stripe's balance report before trusting it.
+#
+# Stripe balance transactions, one row per transaction, for
+# stripe-balance.rules: every charge, refund, Stripe fee, dispute and
+# payout that moved your Stripe balance, with its gross amount, fee and
+# net.
+#
+# Add the profile first, with a restricted key (rk_…) rather than your
+# secret key (sk_…): in the Dashboard's API keys page, create a restricted
+# key with Read on the balance (the permission that covers balance
+# transactions; its exact name in the Dashboard is unchecked) and None for
+# everything else. The key is read from a hidden prompt, or from stdin,
+# never from the command line:
+#   ledgeline-fetcher auth add stripe --kind bearer --host api.stripe.com
+# Stripe takes the key as a bearer token.
+--url=https://api.stripe.com/v1/balance_transactions
+--auth=stripe
+--header=Accept: application/json
+# The response shape of the API version this recipe was written against.
+--header=Stripe-Version: 2026-11-18.endive
+--param=limit=100
+# Transactions created on or after the start date (unix seconds, at
+# midnight UTC of the day before, which covers every --tz).
+--param=created[gte]=${since:unix}
+# The next page starts after the last item's id, while `has_more` says
+# there is one.
+--paginate=cursor:data[-1].id:starting_after:has_more
+# Stripe allows 100 reads a second in live mode and 25 in a sandbox.
+--rate=20/s
+--records=data
+# `created` is unix seconds; the date is taken in --tz (local by default).
+--date=created
+--id=id
+--lookback=3d
+# Stripe started in 2011: a first run (`--since=all`) starts there.
+--epoch=2011-01-01
+#
+# Accounts, written into every row for the rules file. Change them here, or
+# on the rules file's source line (`--var=bank=assets:bank:operating`),
+# which wins:
+#   balance   the Stripe balance (gets each transaction's net)
+#   bank      where payouts go
+#   revenue   gross charges and payments
+#   refunds   refunds (and failed refunds, partial-capture reversals)
+#   fees      Stripe's fees, on charges and on their own
+#   disputes  disputes and dispute reversals
+#   other     anything else (transfers, top-ups, adjustments…), to sort out
+--var=balance=assets:stripe
+--var=bank=assets:bank:checking
+--var=revenue=income:sales
+--var=refunds=income:sales:refunds
+--var=fees=expenses:fees:stripe
+--var=disputes=expenses:stripe:disputes
+--var=other=expenses:unknown
+# Amounts are integers in the currency's smallest unit; minor() turns them
+# into decimals with Stripe's places per currency (cents for usd, none for
+# jpy), as `gross`, `fee` and `net` (hledger reads columns named amount,
+# currency, status, code, balance or description itself, so these have other
+# names). `source` is the id of the charge, refund or payout behind it.
+--columns=date,id,type,category=reporting_category,gross=minor(amount, currency, stripe),fee=minor(fee, currency, stripe),net=minor(net, currency, stripe),cur=currency,state=status,memo=replace(description, ";", ","),source,acct_balance=${balance},acct_bank=${bank},acct_revenue=${revenue},acct_refunds=${refunds},acct_fees=${fees},acct_disputes=${disputes},acct_other=${other}

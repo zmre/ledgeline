@@ -293,7 +293,7 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
     Ok(r)
 }
 
-const PAGING_FORMS: &str = "expected none, link-header, next-url:PATH, cursor:PATH:PARAM, page:PARAM[:START] or offset:PARAM";
+const PAGING_FORMS: &str = "expected none, link-header, next-url:PATH, cursor:PATH:PARAM[:MORE], page:PARAM[:START] or offset:PARAM";
 
 fn detail(r: &mut Recipe) -> &mut DetailSpec {
     r.detail.get_or_insert_with(DetailSpec::default)
@@ -381,13 +381,24 @@ fn paging(v: &str) -> Option<Paging> {
         ("none", "") => Some(Paging::None),
         ("link-header", "") => Some(Paging::LinkHeader),
         ("next-url", p) if !p.is_empty() => Some(Paging::NextUrl(JsonPath(p.to_string()))),
-        ("cursor", r) => r
-            .rsplit_once(':')
-            .filter(|(p, q)| !p.is_empty() && !q.is_empty())
-            .map(|(p, q)| Paging::Cursor {
-                path: JsonPath(p.to_string()),
-                param: q.to_string(),
-            }),
+        ("cursor", r) => {
+            let parts: Vec<&str> = r.split(':').collect();
+            match parts.as_slice() {
+                [path, param, more @ ..]
+                    if !path.is_empty()
+                        && !param.is_empty()
+                        && more.len() <= 1
+                        && more.iter().all(|m| !m.is_empty()) =>
+                {
+                    Some(Paging::Cursor {
+                        path: JsonPath((*path).to_string()),
+                        param: (*param).to_string(),
+                        more: more.first().map(|m| JsonPath((*m).to_string())),
+                    })
+                }
+                _ => None,
+            }
+        }
         ("page", r) if !r.is_empty() => {
             let (param, start) = match r.split_once(':') {
                 Some((p, s)) => (p, s.parse().ok()?),
@@ -694,6 +705,15 @@ mod tests {
                 Paging::Cursor {
                     path: JsonPath("$.meta.next".into()),
                     param: "start_after".into(),
+                    more: None,
+                },
+            ),
+            (
+                "cursor:data[-1].id:starting_after:has_more",
+                Paging::Cursor {
+                    path: JsonPath("data[-1].id".into()),
+                    param: "starting_after".into(),
+                    more: Some(JsonPath("has_more".into())),
                 },
             ),
             (
@@ -720,7 +740,16 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(paging(text), Some(want), "{text}");
         }
-        for bad in ["", "link", "cursor:x", "page:", "page:p:x", "next-url:"] {
+        for bad in [
+            "",
+            "link",
+            "cursor:x",
+            "cursor:x:p:",
+            "cursor:x:p:m:n",
+            "page:",
+            "page:p:x",
+            "next-url:",
+        ] {
             assert_eq!(paging(bad), None, "{bad}");
         }
     }

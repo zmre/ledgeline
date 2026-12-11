@@ -1,7 +1,7 @@
-//! The shipped Ramp and BILL recipes against fakes that answer as their
-//! public docs describe, then through their rules files with hledger. This
-//! checks the recipes and rules hang together; it can't check the real
-//! APIs, which nobody here has an account for.
+//! The shipped Ramp, BILL and Stripe recipes against fakes that answer as
+//! their public docs describe, then through their rules files with hledger.
+//! This checks the recipes and rules hang together; it can't check the real
+//! APIs, which haven't been run against.
 
 mod common;
 
@@ -54,7 +54,7 @@ async fn ramp_transactions(
         return json!({
             "data": [{
                 "id": "t3", "state": "CLEARED", "user_transaction_time": "2026-01-07T19:30:00+00:00",
-                "merchant_name": "Cafe; Bar", "amount": -12.5, "currency_code": "USD",
+                "merchant_name": "Cafe; Bar", "entity_amount": {"value": -1250, "currency": "USD"},
                 "sk_category_name": "Restaurants", "memo": "Refund; lunch", "card_holder": holder
             }],
             "page": {"next": null}
@@ -65,12 +65,12 @@ async fn ramp_transactions(
         "data": [
             {
                 "id": "t1", "state": "CLEARED", "user_transaction_time": "2026-01-05T15:00:00+00:00",
-                "merchant_name": "Vanta", "amount": 90, "currency_code": "USD",
+                "merchant_name": "Vanta", "entity_amount": {"value": 9000, "currency": "USD"},
                 "sk_category_name": "SaaS / Software", "memo": null, "card_holder": holder
             },
             {
                 "id": "t2", "state": "PENDING", "user_transaction_time": "2026-01-06T10:00:00+00:00",
-                "merchant_name": "Fuel Co", "amount": 40, "currency_code": "USD",
+                "merchant_name": "Fuel Co", "entity_amount": {"value": 4000, "currency": "USD"},
                 "sk_category_name": "Fuel and gas", "memo": null, "card_holder": holder
             }
         ],
@@ -102,6 +102,64 @@ async fn bill_bills(
             "createdTime": "2026-01-03T17:00:00.000+00:00", "archived": false
         }],
         "nextPage": "p2"
+    })
+    .to_string()
+}
+
+/// Stripe's list: newest first, `has_more`, and the next page after the
+/// last item's id.
+async fn stripe_balance(
+    State(f): State<Arc<Fake>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> String {
+    let version = headers
+        .get("stripe-version")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let query = note(&f, query, &headers);
+    f.seen
+        .lock()
+        .expect("lock")
+        .push((format!("version={version}"), String::new()));
+    let txn = |id: &str,
+               created: i64,
+               kind: &str,
+               category: &str,
+               amounts: (i64, i64, i64),
+               currency: &str,
+               description: Option<&str>,
+               source: &str| {
+        json!({
+            "id": id, "object": "balance_transaction", "amount": amounts.0, "fee": amounts.1,
+            "net": amounts.2, "currency": currency, "created": created, "available_on": created + 172_800,
+            "description": description, "exchange_rate": null, "fee_details": [],
+            "reporting_category": category, "source": source, "status": "available", "type": kind
+        })
+    };
+    if query.contains("starting_after=txn_3") {
+        return json!({
+            "object": "list", "url": "/v1/balance_transactions", "has_more": false,
+            "data": [
+                // 2026-01-05 15:00 UTC: a card charge, gross 1,000.00.
+                txn("txn_2", 1_767_625_200, "charge", "charge", (100_000, 2_930, 97_070), "usd", Some("Invoice 7; January"), "ch_1"),
+                // 2026-01-04 09:00 UTC: a zero-decimal charge.
+                txn("txn_1", 1_767_517_200, "charge", "charge", (5_000, 180, 4_820), "jpy", None, "ch_0")
+            ]
+        })
+        .to_string();
+    }
+    json!({
+        "object": "list", "url": "/v1/balance_transactions", "has_more": true,
+        "data": [
+            // 2026-01-08 00:30 UTC: the payout of the charge's net.
+            txn("txn_5", 1_767_832_200, "payout", "payout", (-97_070, 0, -97_070), "usd", Some("STRIPE PAYOUT"), "po_1"),
+            // 2026-01-07: a Stripe fee on its own (amount negative, fee 0).
+            txn("txn_4", 1_767_772_800, "stripe_fee", "fee", (-500, 0, -500), "usd", Some("Billing - Usage Fee"), "fee_1"),
+            // 2026-01-06: a partial refund.
+            txn("txn_3", 1_767_686_400, "refund", "refund", (-2_000, 0, -2_000), "usd", Some("REFUND FOR CHARGE"), "re_1")
+        ]
     })
     .to_string()
 }
@@ -210,12 +268,12 @@ async fn ramp_transactions_recipe_and_rules() {
         normalized(
             "\
 2026-01-05 Vanta ; ramp:t1, category:SaaS / Software, cardholder:Ann Lee
-expenses:unknown 90 USD
-liabilities:ramp -90 USD
+expenses:unknown 90.00 USD
+liabilities:ramp -90.00 USD
 
 2026-01-07 Cafe, Bar | Refund, lunch ; ramp:t3, category:Restaurants, cardholder:Ann Lee
-expenses:unknown -12.5 USD
-liabilities:ramp 12.5 USD"
+expenses:unknown -12.50 USD
+liabilities:ramp 12.50 USD"
         )
     );
 }
@@ -275,6 +333,7 @@ fn shipped_oauth_recipes_parse() {
     for (path, host) in [
         ("recipes/ramp/ramp-transactions.largs", "api.ramp.com"),
         ("recipes/bill/bill-bills.largs", "gateway.prod.bill.com"),
+        ("recipes/stripe/stripe-balance.largs", "api.stripe.com"),
     ] {
         let args = vec![format!("@{}", crate_dir().join(path).display())];
         let recipe = Recipe::from_args(&args, &crate_dir()).expect(path);
@@ -282,4 +341,80 @@ fn shipped_oauth_recipes_parse() {
         assert!(url.starts_with(&format!("https://{host}/")), "{url}");
         assert!(recipe.auth.is_some(), "{path}");
     }
+}
+
+#[tokio::test]
+async fn stripe_balance_recipe_and_rules() {
+    let stripe = serve(|r| r.route("/v1/balance_transactions", get(stripe_balance))).await;
+    let profile = Profile::new(
+        stripe.addr.clone(),
+        Credential::Bearer {
+            token: Secret::new("rk_test_fake"),
+        },
+    );
+    let dir = crate_dir().join("recipes/stripe");
+    let out = run(
+        &dir.join("stripe-balance.largs"),
+        ("stripe", profile),
+        format!("http://{}/v1/balance_transactions", stripe.addr),
+    )
+    .await;
+    let seen = stripe.seen.lock().expect("lock").clone();
+    // Two pages, each noted with its query and then its Stripe-Version.
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    // 2026-01-01 less a day, at midnight UTC.
+    assert!(
+        seen[0].0.contains("created%5Bgte%5D=1767139200") && seen[0].0.contains("limit=100"),
+        "{seen:?}"
+    );
+    assert!(!seen[0].0.contains("starting_after"), "{seen:?}");
+    assert!(seen[2].0.contains("starting_after=txn_3"), "{seen:?}");
+    assert_eq!(seen[1].0, "version=2026-11-18.endive");
+    assert_eq!(seen[0].1, "Bearer rk_test_fake");
+    assert_eq!(seen[2].1, "Bearer rk_test_fake");
+    let csv = String::from_utf8(out.to_csv().expect("csv")).expect("utf8");
+    let accounts = "assets:stripe,assets:bank:checking,income:sales,income:sales:refunds,\
+                    expenses:fees:stripe,expenses:stripe:disputes,expenses:unknown";
+    assert_eq!(
+        csv,
+        format!(
+            "date,id,type,category,gross,fee,net,cur,state,memo,source,acct_balance,acct_bank,\
+             acct_revenue,acct_refunds,acct_fees,acct_disputes,acct_other\n\
+             2026-01-04,txn_1,charge,charge,5000,180,4820,jpy,available,,ch_0,{accounts}\n\
+             2026-01-05,txn_2,charge,charge,1000.00,29.30,970.70,usd,available,\"Invoice 7, January\",ch_1,{accounts}\n\
+             2026-01-06,txn_3,refund,refund,-20.00,0.00,-20.00,usd,available,REFUND FOR CHARGE,re_1,{accounts}\n\
+             2026-01-07,txn_4,stripe_fee,fee,-5.00,0.00,-5.00,usd,available,Billing - Usage Fee,fee_1,{accounts}\n\
+             2026-01-08,txn_5,payout,payout,-970.70,0.00,-970.70,usd,available,STRIPE PAYOUT,po_1,{accounts}\n"
+        )
+    );
+    let Some(journal) = printed(&out, &dir.join("stripe-balance.rules")).await else {
+        return;
+    };
+    assert_eq!(
+        journal,
+        normalized(
+            "\
+2026-01-04 Stripe | charge ; stripe:txn_1, type:charge, source:ch_0, status:available
+assets:stripe 4820 jpy
+income:sales
+expenses:fees:stripe 180 jpy
+
+2026-01-05 Stripe | Invoice 7, January ; stripe:txn_2, type:charge, source:ch_1, status:available
+assets:stripe 970.70 USD
+income:sales
+expenses:fees:stripe 29.30 USD
+
+2026-01-06 Stripe | REFUND FOR CHARGE ; stripe:txn_3, type:refund, source:re_1, status:available
+assets:stripe -20.00 USD
+income:sales:refunds
+
+2026-01-07 Stripe | Billing - Usage Fee ; stripe:txn_4, type:stripe_fee, source:fee_1, status:available
+assets:stripe -5.00 USD
+expenses:fees:stripe
+
+2026-01-08 Stripe | STRIPE PAYOUT ; stripe:txn_5, type:payout, source:po_1, status:available
+assets:stripe -970.70 USD
+assets:bank:checking"
+        )
+    );
 }

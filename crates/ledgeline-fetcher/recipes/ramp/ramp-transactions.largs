@@ -31,6 +31,11 @@
 # Pending transactions are skipped by the rules file; looking back a week
 # picks them up once they clear.
 --lookback=7d
-# `amount` is in dollars but deprecated; `entity_amount.value` replaces it,
-# in cents, which a rules file can't divide.
---columns=date,id,state,merchant=replace(merchant_name, ";", ","),amount,currency=currency_code,category=sk_category_name,memo=replace(memo, ";", ","),first=card_holder.first_name,last=card_holder.last_name,department=card_holder.department_name
+# `entity_amount` is what settled to your business: `value` in the
+# currency's smallest unit (cents for USD; negative for refunds) and its
+# ISO currency code. minor() turns the value into a decimal, with the
+# currency's own places (ISO 4217). It replaces the deprecated `amount`
+# (dollars) and `currency_code`. Ramp leaves it null when a transaction
+# has no settlement currency; such a row has no amount, and hledger stops
+# on it.
+--columns=date,id,state,merchant=replace(merchant_name, ";", ","),amount=minor(entity_amount.value, entity_amount.currency),currency=entity_amount.currency,category=sk_category_name,memo=replace(memo, ";", ","),first=card_holder.first_name,last=card_holder.last_name,department=card_holder.department_name

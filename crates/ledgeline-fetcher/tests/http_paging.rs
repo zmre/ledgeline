@@ -121,6 +121,7 @@ async fn cursor_in_a_post_body() {
     let paging = Paging::Cursor {
         path: JsonPath("paging.next.after".into()),
         param: "after".into(),
+        more: None,
     };
     let bodies = collect(&client, paging, first, "results")
         .await
@@ -197,6 +198,7 @@ async fn a_cursor_that_never_moves_is_an_error() {
         Paging::Cursor {
             path: JsonPath("next".into()),
             param: "cursor".into(),
+            more: None,
         },
         PreparedRequest::get(base.join("stuck").expect("join")),
         "items",

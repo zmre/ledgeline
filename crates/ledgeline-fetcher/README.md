@@ -260,6 +260,9 @@ Relative paths resolve against the file that wrote them. Placeholders are
 
 - The list call can use `${since}` and `${until}`, optionally with a format:
   `${since:%Y-%m-%d}`, `${since:unix}`, `${since:unix_ms}` or `${since:iso}`.
+  `unix` and `iso` are midnight UTC. The fetch range is already widened by
+  a day at each end (and records outside it dropped), so a filter such as
+  Stripe's `created[gte]=${since:unix}` is right in any `--tz`.
 - Every template can use `--var` names (see [Variables](#variables)).
 - Detail calls, `--id` and `--group` can use fields of the record, such as
   `${sha}` or `${repository.name}`.
@@ -275,11 +278,11 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--header=Name: value` | Repeatable. A later header of the same name replaces an earlier one, so a recipe can change what an included file set. |
 | `--body=@file.json` | A request body, with placeholders. |
 | `--auth=PROFILE` | The credential profile. A recipe names a profile; it never holds a secret. |
-| `--paginate=KIND` | `none`, `link-header`, `next-url:PATH`, `cursor:PATH:PARAM`, `page:PARAM[:START]` or `offset:PARAM`. |
+| `--paginate=KIND` | `none`, `link-header`, `next-url:PATH`, `cursor:PATH:PARAM[:MORE]`, `page:PARAM[:START]` or `offset:PARAM`. A cursor is the value at PATH, sent back as PARAM; with MORE, paging goes on only while the boolean at MORE is `true`. Stripe's is `cursor:data[-1].id:starting_after:has_more` (a negative index counts from the end). |
 | `--rate=N/PERIOD` | Request pacing, for example `30/min` or `200/10s`. With `--detail-rate`, it only paces the list call and its pages. |
 | `--detail-rate=N/PERIOD` | Paces detail calls on their own. Without it they share `--rate`. |
 | `--records=PATH` | Where the records are in the response, for example `items`. |
-| `--date=PATH` | The record's date. Timestamps are converted to `--tz`. |
+| `--date=PATH` | The record's date. Timestamps (RFC 3339, or unix seconds or milliseconds as numbers) are converted to `--tz`. |
 | `--tz=ZONE` | `local` (the default), `utc` or an offset such as `-07:00`. |
 | `--id=PATH\|TEMPLATE` | The stable `id` column, also used to drop repeats. |
 | `--since=WHEN` | `latest` (the default), `latest:RULESFILE`, `all` or a date. |
@@ -297,7 +300,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)` and `tag(ARG)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)`, `tag(ARG)` and `minor(PATH,PLACES)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -348,6 +351,20 @@ inside `join`:
 ```
 
 A label `area, ui [beta]` becomes the one tag `label:area- ui beta`.
+
+`minor(PATH, N)` turns an integer amount in minor units (cents) into a
+decimal with N places, since a rules file can't divide: `-1234` with 2
+places is `-12.34`. `minor(PATH, CURRENCY_PATH)` takes the places from the
+record's ISO 4217 currency code (any case): none for JPY or KRW, three for
+KWD or BHD, two for anything it doesn't list. `minor(PATH, CURRENCY_PATH,
+stripe)` uses Stripe's list instead, which differs from ISO for ISK and
+UGX (sent as two-decimal values) and MGA (zero-decimal). A value that
+isn't a whole number, or a missing currency, gives an empty cell.
+
+```
+--columns=…,amount=minor(amount, currency, stripe),currency
+--columns=…,amount=minor(entity_amount.value, entity_amount.currency)
+```
 
 A function argument can be double-quoted, to keep its commas, parentheses
 and edge spaces. Inside the quotes, `\"` is a quote and `\\` a backslash.
@@ -442,13 +459,14 @@ ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
 - `auth list` shows the kind (`client-credentials`) and host, never the
   secret or a token.
 
-Two example recipes use it. **Neither has been run against the real
-service**: they are written from the public docs and checked only against
+Two example recipes use it (Stripe's uses a plain key; see
+[Stripe](#stripe)). **Neither has been run against the real service**: they are written from the public docs and checked only against
 fakes that answer the way those docs describe. Try them on a sandbox first.
 
 - `recipes/ramp/` (`ramp-transactions`): Ramp card transactions, from
   `from_date`, following `page.next`, paced under Ramp's 200 requests per
-  10 seconds. Ramp gives a token no scopes unless asked, so the profile
+  10 seconds. Amounts are `entity_amount` (what settled to your business,
+  in minor units) through `minor()`, not the deprecated dollar `amount`. Ramp gives a token no scopes unless asked, so the profile
   needs `--scope transactions:read`. Its tokens last 10 days, so one
   token serves runs for 10 days.
 - `recipes/bill/` (`bill-bills`): BILL accounts-payable bills. Create the
@@ -458,6 +476,45 @@ fakes that answer the way those docs describe. Try them on a sandbox first.
   `--token-host auth.bill.com --token-auth body`. Unchecked: BILL says to
   send the next-page cursor without the `filters` the first page had, and
   the recipe sends both.
+
+## Stripe
+
+`recipes/stripe/` (`stripe-balance`) imports Stripe balance transactions:
+every charge, refund, Stripe fee, dispute and payout that moved your Stripe
+balance. **It hasn't been run against a live Stripe account**: it is
+written from Stripe's API reference and checked only against a fake that
+answers the way those docs describe. Try it with a sandbox key first.
+
+Stripe takes an API key as a bearer token, so the profile is a plain
+`bearer` one. Use a restricted key (`rk_live_…`) with read access to
+balance transactions and nothing else, not your secret key (`sk_live_…`),
+which can do anything to the account. The key is read from a hidden prompt
+or stdin:
+
+```sh
+ledgeline-fetcher auth add stripe --kind bearer --host api.stripe.com
+```
+
+- It lists `/v1/balance_transactions` from `created[gte]=${since:unix}`,
+  100 to a page, following `starting_after` with the last item's id while
+  `has_more` is true, at 20 requests a second (Stripe allows 100 in live
+  mode and 25 in a sandbox). It sends a fixed `Stripe-Version`, so the
+  response keeps its shape whatever the account's default version is.
+- Amounts come in the currency's smallest unit; `minor(…, stripe)` writes
+  them as decimals, `gross`, `fee` and `net`. The rules post the net to the
+  Stripe balance, the fee to a fee account, and the gross (left for
+  hledger to balance) by Stripe's `reporting_category`: charges to
+  revenue, refunds to refunds, disputes to disputes, Stripe's own fees to
+  fees, payouts to the bank, and anything else to `expenses:unknown` to
+  sort out. So a payout moves money from the Stripe balance to the bank.
+- The accounts are `--var`s in the recipe (`balance`, `bank`, `revenue`,
+  `refunds`, `fees`, `disputes`, `other`), written into every row; set
+  them on the rules file's source line to change them:
+  `source | ledgeline-fetcher @stripe-balance.largs --var=bank=assets:bank:operating`.
+- Stripe writes currency codes in lower case. The rules write `usd` as
+  `USD`; add a line for any other currency you hold.
+- `source` (the charge, refund or payout id) is a tag, not expanded: no
+  customer names or emails reach the CSV.
 
 ## Personal data
 

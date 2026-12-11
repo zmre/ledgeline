@@ -82,9 +82,15 @@ impl Pager {
                 .filter(|s| !s.is_empty())
                 .map(|link| follow(&self.current, &link))
                 .transpose()?,
-            Paging::Cursor { path, param } => body_value(response, path)
-                .filter(|v| !is_blank(v))
-                .map(|cursor| set_param(&self.current, param, &cursor)),
+            Paging::Cursor { path, param, more } => {
+                let more = more.as_ref().is_none_or(|m| {
+                    body_value(response, m)
+                        .is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true"))
+                });
+                body_value(response, path)
+                    .filter(|v| more && !is_blank(v))
+                    .map(|cursor| set_param(&self.current, param, &cursor))
+            }
             Paging::PageNumber { param, .. } => (records > 0).then(|| {
                 self.position += 1;
                 set_param(&self.current, param, &Value::from(self.position))
@@ -416,6 +422,7 @@ mod tests {
         let paging = Paging::Cursor {
             path: JsonPath("paging.next.after".into()),
             param: "after".into(),
+            more: None,
         };
         let mut pager = Pager::new(paging.clone(), get("https://a.test/l?after=old&n=5"));
         let next = pager
@@ -444,10 +451,49 @@ mod tests {
     }
 
     #[test]
+    fn last_item_cursor_stops_when_there_is_no_more() {
+        let paging = Paging::Cursor {
+            path: JsonPath("data[-1].id".into()),
+            param: "starting_after".into(),
+            more: Some(JsonPath("has_more".into())),
+        };
+        let mut pager = Pager::new(paging, get("https://a.test/l?limit=2"));
+        let page = |more: Value| {
+            response(
+                &json!({"data": [{"id": "txn_1"}, {"id": "txn_2"}], "has_more": more}),
+                &[],
+            )
+        };
+        let next = pager
+            .next(&page(json!(true)), 2)
+            .expect("ok")
+            .expect("next");
+        assert_eq!(
+            next.full_url().as_str(),
+            "https://a.test/l?limit=2&starting_after=txn_2"
+        );
+        assert!(pager.next(&page(json!(false)), 2).expect("ok").is_none());
+        assert!(pager.next(&page(Value::Null), 2).expect("ok").is_none());
+        // Without `more`, an empty page has no last item: done.
+        let mut plain = Pager::new(
+            Paging::Cursor {
+                path: JsonPath("data[-1].id".into()),
+                param: "starting_after".into(),
+                more: None,
+            },
+            get("https://a.test/l"),
+        );
+        assert!(plain.next(&page(json!(false)), 2).expect("ok").is_some());
+        let empty = response(&json!({"data": [], "has_more": false}), &[]);
+        assert!(plain.next(&empty, 0).expect("ok").is_none());
+    }
+
+    #[test]
     fn repeated_cursor_is_an_error() {
         let paging = Paging::Cursor {
             path: JsonPath("next".into()),
             param: "c".into(),
+            more: None,
         };
         let mut pager = Pager::new(paging, get("https://a.test/l"));
         let r = response(&json!({"next": "same"}), &[]);

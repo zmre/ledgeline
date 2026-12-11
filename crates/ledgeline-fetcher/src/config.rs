@@ -124,8 +124,14 @@ pub enum Paging {
     /// `page.next`).
     NextUrl(JsonPath),
     /// An opaque cursor at `path` in the body is sent back as query
-    /// parameter `param` (or the body field of that name for POST).
-    Cursor { path: JsonPath, param: String },
+    /// parameter `param` (or the body field of that name for POST). With
+    /// `more`, paging goes on only while the boolean there is `true`
+    /// (Stripe: `cursor:data[-1].id:starting_after:has_more`).
+    Cursor {
+        path: JsonPath,
+        param: String,
+        more: Option<JsonPath>,
+    },
     /// Page numbers: `param` starting at `start`, stopping on an empty page.
     PageNumber { param: String, start: u64 },
     /// Offsets: `param` advanced by the number of records received.

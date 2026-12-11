@@ -1,0 +1,55 @@
+# UNTESTED against a real Stripe account; see stripe-balance.largs.
+#
+# hledger CSV rules for Stripe balance transactions:
+#   hledger import stripe-balance.rules
+# One entry per transaction. The net goes to the Stripe balance, the fee to
+# the fee account, and the gross (amount) to an account chosen by Stripe's
+# reporting category, left without an amount so hledger balances it (it
+# is the gross, `net + fee`):
+#   charge   1 000.00 gross, 29.30 fee: balance +970.70, fees +29.30, revenue −1 000.00
+#   payout   −970.70: balance −970.70, bank +970.70
+# The accounts come from the recipe's --var lines (or the source line), as the acct_ columns.
+source | ledgeline-fetcher @stripe-balance.largs
+
+skip 1
+fields date, id, type, category, gross, fee, net, cur, state, memo, source, acct_balance, acct_bank, acct_revenue, acct_refunds, acct_fees, acct_disputes, acct_other
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+description Stripe | %type
+comment stripe:%id, type:%type, source:%source, status:%state
+
+if %memo .
+ description Stripe | %memo
+
+account1 %acct_balance
+amount1 %net %cur
+# The gross, by reporting category; anything not listed goes to `other`.
+account2 %acct_other
+
+if %category ^charge$
+ account2 %acct_revenue
+if %category ^(refund|refund_failure|partial_capture_reversal)$
+ account2 %acct_refunds
+if %category ^(dispute|dispute_reversal)$
+ account2 %acct_disputes
+if %category ^fee$
+ account2 %acct_fees
+if %category ^(payout|payout_reversal)$
+ account2 %acct_bank
+
+# The fee, when there is one ([1-9] matches any non-zero amount).
+if %fee [1-9]
+ account3 %acct_fees
+ amount3 %fee %cur
+
+# Stripe writes currency codes in lower case. Name the commodities you use
+# here; others stay as Stripe writes them (`12.34 eur`).
+if %cur ^usd$
+ amount1 %net USD
+if %cur ^usd$
+& %fee [1-9]
+ amount3 %fee USD

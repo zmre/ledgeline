@@ -46,6 +46,14 @@
 //!   would end the tag) and `[`/`]` are dropped (hledger reads `[…]` in a
 //!   comment as a date), trimmed. A list has each item cleaned, so
 //!   `join(tag(labels[].name), ", label:")` gives one tag per label.
+//! - `minor(PATH, N)`: an integer amount in minor units (cents) as a
+//!   decimal with N places: `minor(amount, 2)` turns `-1234` into
+//!   `-12.34`, since a rules file can't divide.
+//!   `minor(PATH, CURRENCY_PATH)` takes the places from the ISO 4217
+//!   currency code at CURRENCY_PATH (any case; JPY 0, KWD 3, unknown codes
+//!   2), and `minor(PATH, CURRENCY_PATH, stripe)` from Stripe's list,
+//!   which differs for ISK and UGX (two places) and MGA (none). Anything
+//!   but an integer, or a missing currency, gives an empty cell.
 //!
 //! An argument may be double-quoted, to keep `,`, `(`, `)` and its edge
 //! spaces: inside the quotes `\"` is a quote and `\\` a backslash. Quoting
@@ -146,6 +154,8 @@ enum Expr {
     Replace(Box<Expr>, String, String),
     /// `tag(ARG)`: [`tag_value`] of each text.
     Tag(Box<Expr>),
+    /// `minor(PATH, PLACES)`: minor units as a decimal.
+    Minor(String, Places),
     /// Rendered per record before the row is built; see [`rows_with_vars`].
     Template(Template),
 }
@@ -193,12 +203,22 @@ impl Expr {
                     ("tag", [Arg::Bare(arg)]) if !arg.is_empty() => {
                         Expr::parse(arg).map(|inner| Expr::Tag(Box::new(inner)))
                     }
-                    ("ext" | "sub" | "first_line" | "join" | "trailers" | "replace" | "tag", _) => {
-                        Err(bad())
-                    }
+                    ("minor", [Arg::Bare(a), Arg::Bare(places)]) => path(a)
+                        .zip(Places::parse(places, None))
+                        .map(|(a, p)| Expr::Minor(a, p))
+                        .ok_or_else(bad),
+                    ("minor", [Arg::Bare(a), Arg::Bare(currency), Arg::Bare(table)]) => path(a)
+                        .zip(Places::parse(currency, Some(table)))
+                        .map(|(a, p)| Expr::Minor(a, p))
+                        .ok_or_else(bad),
+                    (
+                        "ext" | "sub" | "first_line" | "join" | "trailers" | "replace" | "tag"
+                        | "minor",
+                        _,
+                    ) => Err(bad()),
                     _ => Err(Error::Recipe(format!(
                         "`{text}`: unknown function {func}() \
-                         (known: ext, sub, first_line, join, trailers, replace, tag)"
+                         (known: ext, sub, first_line, join, trailers, replace, tag, minor)"
                     ))),
                 }
             }
@@ -209,7 +229,8 @@ impl Expr {
     fn paths(&self) -> Vec<&str> {
         match self {
             Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) | Expr::Trailers(p, _) => vec![p],
-            Expr::Sub(a, b) => vec![a, b],
+            Expr::Sub(a, b) | Expr::Minor(a, Places::Currency { path: b, .. }) => vec![a, b],
+            Expr::Minor(a, Places::Fixed(_)) => vec![a],
             Expr::Join(inner, _) | Expr::Replace(inner, _, _) | Expr::Tag(inner) => inner.paths(),
             Expr::Template(_) => Vec::new(),
         }
@@ -714,6 +735,18 @@ impl Ctx<'_> {
             Expr::Tag(inner) => self
                 .eval_expr(inner, element)
                 .map(|v| map_text(v, |t| tag_value(&t))),
+            Expr::Minor(p, places) => {
+                let places = match places {
+                    Places::Fixed(n) => Some(*n),
+                    Places::Currency { path, table } => read(path)
+                        .map(|v| template::value_text(&v))
+                        .filter(|c| !c.trim().is_empty())
+                        .map(|c| currency_places(&c, *table)),
+                };
+                places
+                    .zip(read(p).as_ref().and_then(integer_of))
+                    .map(|(places, units)| Value::String(decimal(units, places)))
+            }
             Expr::Trailers(p, key) => read(p).map(|v| {
                 Value::Array(
                     trailers(&template::value_text(&v), key)
@@ -909,6 +942,91 @@ impl Ctx<'_> {
                 .unwrap_or_default(),
         })
     }
+}
+
+/// How many decimal places `minor()` gives an amount.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Places {
+    Fixed(u32),
+    /// From the currency code at `path`.
+    Currency {
+        path: String,
+        table: CurrencyTable,
+    },
+}
+
+/// Whose minor units a currency code means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CurrencyTable {
+    /// ISO 4217 (Ramp, and most APIs).
+    Iso,
+    /// Stripe's, which keeps ISK and UGX at two places and MGA at none.
+    Stripe,
+}
+
+/// The most places `minor(PATH, N)` takes.
+const MAX_PLACES: u32 = 18;
+
+impl Places {
+    /// `N`, or a currency path with an optional table name.
+    fn parse(arg: &str, table: Option<&str>) -> Option<Places> {
+        let table = match table {
+            None => CurrencyTable::Iso,
+            Some("iso") => CurrencyTable::Iso,
+            Some("stripe") => CurrencyTable::Stripe,
+            Some(_) => return None,
+        };
+        match arg.parse::<u32>() {
+            Ok(n) if n <= MAX_PLACES && table == CurrencyTable::Iso => Some(Places::Fixed(n)),
+            Ok(_) => None,
+            Err(_) if !arg.is_empty() => Some(Places::Currency {
+                path: norm(arg).to_string(),
+                table,
+            }),
+            Err(_) => None,
+        }
+    }
+}
+
+/// Decimal places of a currency's minor unit. ISO 4217's list, which
+/// Ramp follows; Stripe's differs for three codes (its currency docs:
+/// ISK and UGX are sent as two-decimal values ending in `00`, MGA is
+/// zero-decimal). Anything not listed has two.
+fn currency_places(code: &str, table: CurrencyTable) -> u32 {
+    let code = code.trim().to_ascii_uppercase();
+    match (table, code.as_str()) {
+        (CurrencyTable::Stripe, "ISK" | "UGX") => 2,
+        (CurrencyTable::Stripe, "MGA") => 0,
+        (
+            _,
+            "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
+            | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF",
+        ) => 0,
+        (_, "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND") => 3,
+        (_, "CLF" | "UYW") => 4,
+        _ => 2,
+    }
+}
+
+/// A whole number of minor units, from a JSON integer or integer text.
+fn integer_of(v: &Value) -> Option<i64> {
+    match v {
+        Value::Number(n) => n.as_i64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// `units` with `places` decimals: `decimal(-1234, 2)` is `-12.34`.
+fn decimal(units: i64, places: u32) -> String {
+    if places == 0 {
+        return units.to_string();
+    }
+    let sign = if units < 0 { "-" } else { "" };
+    let abs = u128::from(units.unsigned_abs());
+    let scale = 10u128.pow(places);
+    let width = places as usize;
+    format!("{sign}{}.{:0width$}", abs / scale, abs % scale)
 }
 
 /// `f` over a value's text; a list has each scalar item mapped and stays a
@@ -1902,6 +2020,64 @@ mod tests {
             )))
         );
         for bad in ["tag()", "tag(a, b)", r#"tag("a")"#] {
+            assert!(Expr::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn minor_units_become_decimals() {
+        assert_eq!(decimal(-1234, 2), "-12.34");
+        assert_eq!(decimal(5, 2), "0.05");
+        assert_eq!(decimal(-5, 2), "-0.05");
+        assert_eq!(decimal(0, 2), "0.00");
+        assert_eq!(decimal(1234, 0), "1234");
+        assert_eq!(decimal(1230, 3), "1.230");
+        assert_eq!(decimal(i64::MIN, 2), "-92233720368547758.08");
+        assert_eq!(currency_places("usd", CurrencyTable::Iso), 2);
+        assert_eq!(currency_places("JPY", CurrencyTable::Stripe), 0);
+        assert_eq!(currency_places("kwd", CurrencyTable::Stripe), 3);
+        assert_eq!(currency_places("isk", CurrencyTable::Iso), 0);
+        assert_eq!(currency_places("isk", CurrencyTable::Stripe), 2);
+        assert_eq!(currency_places("ugx", CurrencyTable::Stripe), 2);
+        assert_eq!(currency_places("MGA", CurrencyTable::Iso), 2);
+        assert_eq!(currency_places("mga", CurrencyTable::Stripe), 0);
+        assert_eq!(currency_places("xyz", CurrencyTable::Iso), 2);
+
+        let s = shape(&[
+            "usd=minor(amount, currency, stripe)",
+            "jpy=minor(yen, yen_currency, stripe)",
+            "fixed=minor(amount, 2)",
+            "three=minor(amount, 3)",
+            "ramp=minor(entity_amount.value, entity_amount.currency)",
+            "text=minor(text_amount, 2)",
+            "float=minor(float_amount, 2)",
+            "nocur=minor(amount, missing)",
+            "gone=minor(missing, 2)",
+        ]);
+        let rec = json!({
+            "amount": -1234,
+            "currency": "usd",
+            "yen": 500,
+            "yen_currency": "jpy",
+            "entity_amount": {"value": 120_034, "currency": "USD"},
+            "text_amount": " 99 ",
+            "float_amount": 12.5
+        });
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&[
+                "-12.34", "500", "-12.34", "-1.234", "1200.34", "0.99", "", "", ""
+            ])]
+        );
+        for bad in [
+            "minor(a)",
+            "minor(a, 19)",
+            "minor(a, 2, stripe)",
+            "minor(a, c, ledger)",
+            "minor(, 2)",
+            r#"minor(a, "c")"#,
+            "minor(a, c, stripe, x)",
+        ] {
             assert!(Expr::parse(bad).is_err(), "{bad}");
         }
     }
