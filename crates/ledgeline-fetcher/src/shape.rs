@@ -34,10 +34,17 @@
 //!   ignored) in the commit message at PATH, in order, as a list for
 //!   `join`. A `Name <email>` value gives the name (the address when there
 //!   is no name), as repo-journal tags co-authors.
+//! - `replace(ARG, FROM, TO)`: every FROM in ARG's text becomes TO; ARG is
+//!   a path or another function, as for `join`.
+//!   `subject=replace(first_line(commit.message), ";", ",")` keeps hledger
+//!   from ending a description at a `;`. Missing stays missing and other
+//!   scalars are read as text, as `first_line` does; a list has each scalar
+//!   item replaced and stays a list, so `join` can follow.
 //!
 //! An argument may be double-quoted, to keep `,`, `(`, `)` and its edge
 //! spaces: inside the quotes `\"` is a quote and `\\` a backslash. Quoting
-//! is the only escape, and only SEP and KEY take a quoted argument.
+//! is the only escape, and only SEP, KEY, FROM and TO take a quoted
+//! argument.
 //!
 //! `--drop-empty` drops list elements whose numeric element columns are all
 //! zero or missing before anything else, so files with no line counts
@@ -129,6 +136,8 @@ enum Expr {
     FirstLine(String),
     Join(Box<Expr>, String),
     Trailers(String, String),
+    /// `replace(ARG, FROM, TO)`; FROM is never empty.
+    Replace(Box<Expr>, String, String),
     /// Rendered per record before the row is built; see [`rows_with_vars`].
     Template(Template),
 }
@@ -162,10 +171,23 @@ impl Expr {
                     ("trailers", [Arg::Bare(a), key]) if !key.text().is_empty() => path(a)
                         .map(|a| Expr::Trailers(a, key.text().to_string()))
                         .ok_or_else(bad),
-                    ("ext" | "sub" | "first_line" | "join" | "trailers", _) => Err(bad()),
+                    ("replace", [Arg::Bare(arg), from, to])
+                        if !arg.is_empty() && !from.text().is_empty() =>
+                    {
+                        Expr::parse(arg).map(|inner| {
+                            Expr::Replace(
+                                Box::new(inner),
+                                from.text().to_string(),
+                                to.text().to_string(),
+                            )
+                        })
+                    }
+                    ("ext" | "sub" | "first_line" | "join" | "trailers" | "replace", _) => {
+                        Err(bad())
+                    }
                     _ => Err(Error::Recipe(format!(
                         "`{text}`: unknown function {func}() \
-                         (known: ext, sub, first_line, join, trailers)"
+                         (known: ext, sub, first_line, join, trailers, replace)"
                     ))),
                 }
             }
@@ -177,7 +199,7 @@ impl Expr {
         match self {
             Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) | Expr::Trailers(p, _) => vec![p],
             Expr::Sub(a, b) => vec![a, b],
-            Expr::Join(inner, _) => inner.paths(),
+            Expr::Join(inner, _) | Expr::Replace(inner, _, _) => inner.paths(),
             Expr::Template(_) => Vec::new(),
         }
     }
@@ -674,6 +696,18 @@ impl Ctx<'_> {
                         .collect::<Vec<_>>()
                         .join(sep),
                 )
+            }),
+            Expr::Replace(inner, from, to) => self.eval_expr(inner, element).map(|v| {
+                let one = |v: &Value| Value::String(template::value_text(v).replace(from, to));
+                match v {
+                    Value::Array(items) => Value::Array(
+                        items
+                            .iter()
+                            .map(|i| if is_scalar(i) { one(i) } else { i.clone() })
+                            .collect(),
+                    ),
+                    other => one(&other),
+                }
             }),
             Expr::Trailers(p, key) => read(p).map(|v| {
                 Value::Array(
@@ -1721,6 +1755,79 @@ mod tests {
         ] {
             assert!(Expr::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn replace_text_and_nested() {
+        let s = shape(&[
+            r#"subject=replace(first_line(m), ";", ",")"#,
+            r#"title=replace(title, ";", ",")"#,
+            r#"quoted=replace(title, "\"", "\\")"#,
+            "num=replace(n, 1, 9)",
+            r#"gone=replace(nope, ";", ",")"#,
+            r#"tags=join(replace(tags, ",", -), ", label:")"#,
+            r#"twice=replace(replace(title, a, b), b, "c d")"#,
+        ]);
+        let rec = json!({
+            "m": "Fix a; b;c\n\nbody; more",
+            "title": "a\";b;",
+            "n": 101,
+            "tags": ["x,y", null, "z"]
+        });
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&[
+                "Fix a, b,c",
+                "a\",b,",
+                r#"a\;b;"#,
+                "909",
+                "",
+                "x-y, label:z",
+                r#"c d";c d;"#,
+            ])]
+        );
+        // A present null is empty, as for first_line.
+        let rec = json!({"m": null, "title": null, "n": null, "tags": null});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["", "", "", "", "", "", ""])]
+        );
+    }
+
+    #[test]
+    fn replace_arguments() {
+        assert_eq!(
+            Expr::parse(r#"replace(first_line(commit.message), ";", ",")"#).unwrap(),
+            Expr::Replace(
+                Box::new(Expr::FirstLine("commit.message".into())),
+                ";".into(),
+                ",".into()
+            )
+        );
+        assert_eq!(
+            Expr::parse(r#"replace(a, x, "")"#).unwrap(),
+            Expr::Replace(Box::new(Expr::Path("a".into())), "x".into(), String::new())
+        );
+        for bad in [
+            r#"replace(a, "", x)"#,
+            "replace(a, , x)",
+            "replace(a, x)",
+            r#"replace("a", x, y)"#,
+            "replace(, x, y)",
+            "replace(a, x, y, z)",
+        ] {
+            assert!(Expr::parse(bad).is_err(), "{bad}");
+        }
+        // Element columns see through it.
+        let s = Shape {
+            explode: Some(p("files")),
+            ..shape(&["n=replace(files.filename, ., _)"])
+        };
+        let rec = json!({"files": [{"filename": "a.rs"}, {"filename": "b.md"}]});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["a_rs"]), row(&["b_md"])]
+        );
     }
 
     #[test]

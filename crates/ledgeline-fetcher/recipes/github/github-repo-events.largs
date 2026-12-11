@@ -12,4 +12,4 @@
 # `merged` is set on every event of a merged pull request; `reason` is the
 # issue's close reason now, not at the time of each close, and `labels` its
 # labels now (`a, label:b`, for the rules file's `label:%labels`).
---columns=date,id,event,user=actor.login,number=issue.number,title=issue.title,pr=issue.pull_request.url,merged=issue.pull_request.merged_at,reason=issue.state_reason,owner=${owner},repo=${repo},labels=join(issue.labels[].name, ", label:")
+--columns=date,id,event,user=actor.login,number=issue.number,title=replace(issue.title, ";", ","),pr=issue.pull_request.url,merged=issue.pull_request.merged_at,reason=issue.state_reason,owner=${owner},repo=${repo},labels=join(issue.labels[].name, ", label:")

@@ -120,11 +120,11 @@ all:
 
 | What | Compared | Identical entries | The rest |
 | --- | --- | --- | --- |
-| Issues and PRs opened, closed, merged | 2026-07-08 to 12-07 | 309 of 331 | 22 titles containing `;` (see below); postings and tags all match, the 24 with `label:` tags too |
+| Issues and PRs opened, closed, merged | 2026-07-08 to 12-07 | 309 of 331 | 22 titles containing `;` (now written with `,` as repo-journal does, not rechecked live); postings and tags all match, the 24 with `label:` tags too |
 | Stars | to 12-07 | 11 of 11 | |
 | Forks | to 12-07 | 0 of 0 | none yet |
 | Views and clones | 11-26 to 12-07 (GitHub's 14 days) | 24 of 24 | |
-| Commits by `zmre` | 2026-11-07 to 12-06 | 740 of 881 | 87 subjects containing `;`, and 58 with other postings (4 are both): 47 where GitHub's diff pairs lines differently (same net), 10 with more than 8 file types, 1 PDF GitHub treats as binary. Tags all match, the 98 `coauthor:` tags too. A dependabot commit isn't in a per-person search. |
+| Commits by `zmre` | 2026-11-07 to 12-06 | 740 of 881 | 87 subjects containing `;` (now written with `,`, not rechecked live), and 58 with other postings (4 are both): 47 where GitHub's diff pairs lines differently (same net), 10 with more than 8 file types, 1 PDF GitHub treats as binary. Tags all match, the 98 `coauthor:` tags too. A dependabot commit isn't in a per-person search. |
 
 What differs, and why:
 
@@ -151,7 +151,9 @@ What differs, and why:
   out), in order and not deduplicated, as repo-journal reads them; neither
   resolves them to GitHub logins.
 - **Titles and subjects with `;`.** hledger replaces `;` in a description
-  with `.,` (it warns); repo-journal writes `,`.
+  with `.,` (it warns), so the recipes write `,` as repo-journal does, with
+  `replace(…, ";", ",")`. repo-journal also collapses runs of whitespace;
+  the recipes don't.
 - **Close reasons are the issue's current one.** GitHub's event list gives
   the issue as it is now, so an issue closed twice for different reasons
   gets the later reason on both, and a close followed by a reopen counts
@@ -284,7 +286,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)` and `trailers(PATH,KEY)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)` and `replace(ARG,FROM,TO)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -307,6 +309,20 @@ repeated tags:
 - `trailers(PATH, KEY)` is the list of `KEY:` trailer values in a commit
   message (key case ignored), found where git finds them. A
   `Name <email>` value gives the name.
+
+`replace(ARG, FROM, TO)` replaces every FROM in a text with TO. Like
+`join`, ARG is a path or another function, so they nest. hledger ends a
+description at `;` (and rewrites it as `.,`), so the shipped recipes turn
+it into `,`:
+
+```
+--columns=…,subject=replace(first_line(commit.message), ";", ",")
+```
+
+A missing value stays empty, and numbers and booleans are read as text,
+as for `first_line`. On a list, each item is replaced and the result is
+still a list, so `join(replace(labels[].name, ",", "-"), ", label:")`
+works. FROM can't be empty; TO can (`""` deletes FROM).
 
 A function argument can be double-quoted, to keep its commas, parentheses
 and edge spaces. Inside the quotes, `\"` is a quote and `\\` a backslash.

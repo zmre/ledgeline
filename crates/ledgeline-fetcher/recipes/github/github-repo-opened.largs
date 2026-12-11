@@ -15,4 +15,4 @@
 # `pr` is non-empty for pull requests, which GitHub lists as issues too.
 # `labels` holds `a, label:b`, so the rules file's `label:%labels` writes one
 # tag per label.
---columns=date,id,user=user.login,title,pr=pull_request.url,owner=${owner},repo=${repo},labels=join(labels[].name, ", label:")
+--columns=date,id,user=user.login,title=replace(title, ";", ","),pr=pull_request.url,owner=${owner},repo=${repo},labels=join(labels[].name, ", label:")

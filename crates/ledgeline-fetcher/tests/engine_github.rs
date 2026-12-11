@@ -102,7 +102,7 @@ fn commits() -> Vec<FakeCommit> {
             "c4dddd",
             "2026-12-02T03:00:00Z",
             "widgets",
-            "Bump flake",
+            "Bump flake; nix",
             false,
             vec![
                 ("flake.lock", 9, 9),
@@ -399,9 +399,9 @@ nrows,group,date,id,user,owner,repo,parent2,subject,coauthors,ext,added,removed,
 2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,\"Claude, coauthor:Bob Smith\",noext,4,0,4
 1,c2bbbb,2026-11-05,c2bbbb,ann,acme,widgets,,Docs,,md,3,0,3
 1,c3cccc,2026-11-20,c3cccc,ann,acme,widgets,,Logo,,,,,
-3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,,lock,9,9,0
-3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,,nix,3,2,1
-3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,,gitignore,0,2,-2
+3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,\"Bump flake, nix\",,lock,9,9,0
+3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,\"Bump flake, nix\",,nix,3,2,1
+3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,\"Bump flake, nix\",,gitignore,0,2,-2
 1,c5eeee,2026-12-03,c5eeee,ann,acme,widgets,p2,Merge pull request #1 from acme/x,dee@x.test,rs,100,0,100
 1,c6ffff,2026-12-04,c6ffff,ann,acme,gadgets,,One,,rs,1,0,1
 1,c7gggg,2026-12-05,c7gggg,ann,acme,widgets,,Two,,rs,0,1,-1
@@ -677,7 +677,7 @@ const EXPECTED_JOURNAL: &str = "\
 2026-11-20 ann | Logo ; hash:c3cccc, user:ann
 (github:acme:widgets:commits) 1 commit
 
-2026-12-01 ann | Bump flake ; hash:c4dddd, user:ann
+2026-12-01 ann | Bump flake, nix ; hash:c4dddd, user:ann
 (github:acme:widgets:commits) 1 commit
 (github:acme:widgets:loc:added:lock) 9 line
 (github:acme:widgets:loc:removed:lock) 9 line

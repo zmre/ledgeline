@@ -417,7 +417,7 @@ async fn opened_lists_issues_and_prs_created_in_the_range() {
         csv(&out),
         format!(
             "date,id,user,title,pr,owner,repo,labels\n\
-             2026-11-30,1,alice,Crash; on empty,,acme,widgets,bug\n\
+             2026-11-30,1,alice,\"Crash, on empty\",,acme,widgets,bug\n\
              2026-12-01,2,bob,Add parser,{},acme,widgets,\n\
              2026-12-03,3,dependabot[bot],Bump serde,{},acme,widgets,\"dependencies, label:rust\"\n",
             pr(2),
@@ -467,7 +467,7 @@ const EXPECTED: &[(&str, &str)] = &[
     (
         "github-repo-opened",
         "\
-2026-11-30 alice | Opened issue #1: Crash., on empty ; issue:1, event:opened, user:alice, label:bug
+2026-11-30 alice | Opened issue #1: Crash, on empty ; issue:1, event:opened, user:alice, label:bug
 (github:acme:widgets:issues:opened) 1 issue
 (github:acme:widgets:issues:open) 1 issue
 
@@ -490,11 +490,11 @@ const EXPECTED: &[(&str, &str)] = &[
 (github:acme:widgets:issues:closed:not-planned) 1 issue
 (github:acme:widgets:issues:open) -1 issue
 
-2026-12-04 carol | Closed issue #1: Crash., on empty ; issue:1, event:closed, user:carol, label:bug
+2026-12-04 carol | Closed issue #1: Crash, on empty ; issue:1, event:closed, user:carol, label:bug
 (github:acme:widgets:issues:closed:completed) 1 issue
 (github:acme:widgets:issues:open) -1 issue
 
-2026-12-06 alice | Reopened issue #1: Crash., on empty ; issue:1, event:reopened, user:alice, label:bug
+2026-12-06 alice | Reopened issue #1: Crash, on empty ; issue:1, event:reopened, user:alice, label:bug
 (github:acme:widgets:issues:opened) 1 issue
 (github:acme:widgets:issues:open) 1 issue
 
