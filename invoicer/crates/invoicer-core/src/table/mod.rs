@@ -665,11 +665,13 @@ impl BillTable {
         };
         let at = || self.row_ref(index);
         let warning = match (&evaluated, bold_label) {
-            (EvaluatedRow { kind, .. }, Some(_))
-                if matches!(kind, RowKind::Item | RowKind::FixedAdjustment) =>
-            {
-                Some(RowWarning::LooksLikeTotal { at: at() })
-            }
+            (
+                EvaluatedRow {
+                    kind: RowKind::Item | RowKind::FixedAdjustment,
+                    ..
+                },
+                Some(_),
+            ) => Some(RowWarning::LooksLikeTotal { at: at() }),
             (
                 EvaluatedRow {
                     kind: RowKind::Item,

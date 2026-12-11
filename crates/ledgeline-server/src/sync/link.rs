@@ -1522,10 +1522,13 @@ fn write_link(
         };
         let planned = manual.path().read_text().unwrap_or_default();
         if before != planned.as_bytes() {
-            return Err(rollback(undo, WireProblem::setup(format!(
-                "{} changed while sharing; try again.",
-                share.manual_id
-            ))));
+            return Err(rollback(
+                undo,
+                WireProblem::setup(format!(
+                    "{} changed while sharing; try again.",
+                    share.manual_id
+                )),
+            ));
         }
         match vault.replace(&path, share.plan.manual_new_text.as_bytes(), &pin) {
             Ok(written) => undo.push(undo_write(&vault, &path, before, written)),
@@ -1562,10 +1565,10 @@ fn write_link(
             let rules = match discovery.resolve_new(&checked.rules_id) {
                 Ok(rules) => rules,
                 Err(_) => {
-                    return Err(rollback(undo, WireProblem::setup(format!(
-                        "{} already exists.",
-                        checked.rules_id
-                    ))));
+                    return Err(rollback(
+                        undo,
+                        WireProblem::setup(format!("{} already exists.", checked.rules_id)),
+                    ));
                 }
             };
             if let Err(error) =
@@ -1577,7 +1580,10 @@ fn write_link(
         }
         RulesChoice::Existing { id } if checked.share.is_some() => {
             let Some(found) = discovery.resolve(id) else {
-                return Err(rollback(undo, WireProblem::setup(format!("{id} went away."))));
+                return Err(rollback(
+                    undo,
+                    WireProblem::setup(format!("{id} went away.")),
+                ));
             };
             let path = found.path().vault_path().clone();
             match vault.read_pinned(&path, None) {
@@ -1652,7 +1658,12 @@ fn undo_create(vault: &Arc<dyn Vault>, path: &VaultPath) -> Undo {
 /// An [`Undo`] putting `before` back at `path`, only if it is still exactly
 /// what this link wrote (`written`): a change made since is never
 /// overwritten, only reported.
-fn undo_write(vault: &Arc<dyn Vault>, path: &VaultPath, before: Vec<u8>, written: Revision) -> Undo {
+fn undo_write(
+    vault: &Arc<dyn Vault>,
+    path: &VaultPath,
+    before: Vec<u8>,
+    written: Revision,
+) -> Undo {
     let (vault, path) = (Arc::clone(vault), path.clone());
     Box::new(move || match vault.replace(&path, &before, &written) {
         Ok(_) => None,
@@ -1726,7 +1737,9 @@ fn declare_account(
     let mut guard = crate::edit_api::lock_editor(state)
         .map_err(|error| WireProblem::setup(error.to_string()))?;
     let Some(editor) = guard.as_mut() else {
-        return Err(WireProblem::setup("Editing is turned off for this journal."));
+        return Err(WireProblem::setup(
+            "Editing is turned off for this journal.",
+        ));
     };
     let edited = (|| {
         if let Some(text) = &declaration {
@@ -1734,7 +1747,11 @@ fn declare_account(
         }
         if let Some(quantity) = opening {
             let (currency, _) = pick_currency(editor.journal(), account, None);
-            let rendered = render_in(editor.journal(), currency.as_deref().unwrap_or(""), quantity);
+            let rendered = render_in(
+                editor.journal(),
+                currency.as_deref().unwrap_or(""),
+                quantity,
+            );
             let text = format!(
                 "{} Opening balance\n    {account}  {rendered}\n    equity:opening balances\n",
                 new.opening_date
@@ -2301,15 +2318,26 @@ mod tests {
             Box::new(|| None),
         ];
         let problem = rollback(steps, WireProblem::setup("Couldn't write ledgeline.toml."));
-        assert!(problem.message.starts_with("Couldn't write ledgeline.toml."));
-        assert!(problem.message.contains("a.rules (it changed since)"), "{}", problem.message);
+        assert!(
+            problem
+                .message
+                .starts_with("Couldn't write ledgeline.toml.")
+        );
+        assert!(
+            problem.message.contains("a.rules (it changed since)"),
+            "{}",
+            problem.message
+        );
         let quiet = rollback(vec![Box::new(|| None)], WireProblem::setup("x"));
         assert_eq!(quiet.message, "x");
     }
 
     #[test]
     fn plain_decimals_have_two_places() {
-        assert_eq!(plain(Dec::parse("20000", '.').expect("dec"), '.'), "20000.00");
+        assert_eq!(
+            plain(Dec::parse("20000", '.').expect("dec"), '.'),
+            "20000.00"
+        );
         assert_eq!(plain(Dec::parse("-4.5", '.').expect("dec"), '.'), "-4.50");
         assert_eq!(plain(Dec::parse("0.125", '.').expect("dec"), '.'), "0.125");
         assert_eq!(plain(Dec::parse("-4.5", '.').expect("dec"), ','), "-4,50");
