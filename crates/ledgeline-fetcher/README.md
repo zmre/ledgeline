@@ -490,8 +490,8 @@ ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
 - `auth list` shows the kind (`client-credentials`) and host, never the
   secret or a token.
 
-Two example recipes use it (Stripe's uses a plain key; see
-[Stripe](#stripe)). **Neither has been run against the real service**: they are written from the public docs and checked only against
+Two example recipes use it (Stripe's and Mercury's use a plain key; see
+[Stripe](#stripe) and [Mercury](#mercury)). **Neither has been run against the real service**: they are written from the public docs and checked only against
 fakes that answer the way those docs describe. Try them on a sandbox first.
 
 - `recipes/ramp/` (`ramp-transactions`): Ramp card transactions, from
@@ -546,6 +546,38 @@ ledgeline-fetcher auth add stripe --kind bearer --host api.stripe.com
   upper case with `upper(currency)`, so amounts are `USD`, `EUR` and so on.
 - `source` (the charge, refund or payout id) is a tag, not expanded: no
   customer names or emails reach the CSV.
+
+## Mercury
+
+`recipes/mercury/` (`mercury-transactions`) imports Mercury bank
+transactions, from every account the token can see, in one call. **It
+hasn't been run against a live Mercury account**: it is written from
+Mercury's API reference and checked only against a fake that answers the
+way those docs describe. Compare its first run with Mercury's CSV export.
+
+Mercury takes its API token as a bearer token, `secret-token:` prefix and
+all, so the profile is a plain `bearer` one. Use a Read Only token: it can
+move no money, and needs no IP whitelist. The token is read from a hidden
+prompt or stdin:
+
+```sh
+ledgeline-fetcher auth add mercury --kind bearer --host api.mercury.com
+```
+
+- It lists `/api/v1/transactions` by posted date (`postedStart` and
+  `postedEnd`), 1000 to a page, following `start_after` with
+  `page.nextPage` until it is null. Mercury has no updated-since filter, so
+  it looks back 7 days and leaves the repeats to hledger.
+- Entries are dated by `postedAt`. Pending, failed, cancelled and blocked
+  transactions are skipped.
+- Amounts are decimal dollars, negative for money out (Mercury's docs don't
+  say so; check it). The other side is `expenses:unknown` for money out
+  and `income:unknown` for money in.
+- The accounts are `--var`s (`bank`, `expenses`, `income`). Each row's
+  `account` column holds Mercury's account id, so with several accounts the
+  rules can tell them apart. The card id, the bank's description and the
+  Mercury category come through as columns too; the cardholder's name
+  isn't in the transaction.
 
 ## Personal data
 

@@ -1,0 +1,60 @@
+# UNTESTED: written from Mercury's public API reference (December 2026),
+# without running it against a live Mercury account. Compare the first run
+# with Mercury's own CSV export before trusting it.
+#
+# Mercury bank transactions, one row per transaction, for
+# mercury-transactions.rules: every account the token can see (checking,
+# savings and credit card) in one call, each row naming its account.
+#
+# Add the profile first, with a Read Only token (Settings, API tokens):
+# it can read everything and move nothing, and unlike a Read and Write
+# token it needs no IP whitelist. The token is read from a hidden prompt,
+# or from stdin, never from the command line:
+#   ledgeline-fetcher auth add mercury --kind bearer --host api.mercury.com
+# Paste the whole token, `secret-token:` prefix included: Mercury takes the
+# full string as the bearer token.
+--url=https://api.mercury.com/api/v1/transactions
+--auth=mercury
+--header=Accept: application/json
+--param=limit=1000
+# Transactions posted in the range (`start` and `end` would filter on the
+# creation time instead). Pending ones aren't posted yet, so they don't
+# come back.
+--param=postedStart=${since:%Y-%m-%d}
+--param=postedEnd=${until:%Y-%m-%d}
+# page.nextPage is the id to start after, and null on the last page.
+--paginate=cursor:page.nextPage:start_after
+# Mercury doesn't publish a rate limit; a 1000-row page makes this a few
+# requests a run anyway.
+--rate=5/s
+--records=transactions
+# `postedAt` is when the money moved, the date on the statement. There is
+# no fallback to `createdAt`: a record without a postedAt is skipped with a
+# warning, which the postedStart filter should make rare.
+--date=postedAt
+--id=id
+# Mercury has no updated-since filter. Looking back a week brings in what
+# posted late; hledger drops what it has already imported.
+--lookback=7d
+# Mercury opened in 2017: a first run (`--since=all`) starts there.
+--epoch=2017-01-01
+#
+# Accounts, written into every row for the rules file. Change them here, or
+# on the rules file's source line (`--var=bank=assets:bank:mercury:savings`),
+# which wins:
+#   bank      the Mercury account
+#   expenses  money out, to sort out
+#   income    money in, to sort out
+# With several Mercury accounts, the `account` column says which one each
+# row is from; rules can send each to its own bank account.
+--var=bank=assets:bank:mercury
+--var=expenses=expenses:unknown
+--var=income=income:unknown
+# `amount` is decimal dollars, negative for money out (not stated in the
+# docs; check it on the first run). It is written as `amt`, since hledger
+# reads a column named amount (or status) itself. Free text has `;` turned into `,`, and
+# `bank` (Mercury's copy of the bank's description, which goes into a
+# tag) is cleaned with tag(). `card` is the card's id on card
+# transactions, empty otherwise; the cardholder's name isn't in the
+# transaction.
+--columns=date,id,state=status,kind,amt=amount,counterparty=replace(counterpartyName, ";", ","),note=replace(note, ";", ","),memo=replace(externalMemo, ";", ","),bank=tag(bankDescription),category=mercuryCategory,card=cardId,account=accountId,acct_bank=${bank},acct_expenses=${expenses},acct_income=${income}

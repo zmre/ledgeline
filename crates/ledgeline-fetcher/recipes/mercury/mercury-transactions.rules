@@ -1,0 +1,43 @@
+# UNTESTED against a real Mercury account; see mercury-transactions.largs.
+#
+# hledger CSV rules for Mercury bank transactions:
+#   hledger import mercury-transactions.rules
+# One entry per posted transaction: the amount on the Mercury account, and
+# the other side in expenses (money out) or income (money in), to
+# categorise with your own rules below.
+# The accounts come from the recipe's --var lines (or the source line), as the acct_ columns.
+source | ledgeline-fetcher @mercury-transactions.largs
+
+skip 1
+fields date, id, state, kind, amt, counterparty, note, memo, bank, category, card, account, acct_bank, acct_expenses, acct_income
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Only money that moved. Pending ones can still change; failed, cancelled
+# and blocked ones never moved. (`reversed` is kept: whether Mercury also
+# writes the reversal as its own transaction is unchecked.)
+if %state ^(pending|failed|cancelled|blocked)$
+ skip
+
+description %counterparty
+comment mercury:%id, kind:%kind, status:%state, account:%account, bank:%bank
+
+if %card .
+ comment mercury:%id, kind:%kind, status:%state, account:%account, card:%card, bank:%bank
+
+# The note (yours, in Mercury) wins over the memo sent with a payment.
+if %memo .
+ description %counterparty | %memo
+if %note .
+ description %counterparty | %note
+
+account1 %acct_bank
+amount1 %amt USD
+account2 %acct_expenses
+
+# Money in (no minus sign) comes from income.
+if %amt ^[0-9]
+ account2 %acct_income

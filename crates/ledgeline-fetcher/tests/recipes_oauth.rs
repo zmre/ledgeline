@@ -1,4 +1,4 @@
-//! The shipped Ramp, BILL and Stripe recipes against fakes that answer as
+//! The shipped Ramp, BILL, Stripe and Mercury recipes against fakes that answer as
 //! their public docs describe, then through their rules files with hledger.
 //! This checks the recipes and rules hang together; it can't check the real
 //! APIs, which haven't been run against.
@@ -160,6 +160,57 @@ async fn stripe_balance(
             // 2026-01-06: a partial refund.
             txn("txn_3", 1_767_686_400, "refund", "refund", (-2_000, 0, -2_000), "usd", Some("REFUND FOR CHARGE"), "re_1")
         ]
+    })
+    .to_string()
+}
+
+async fn mercury_transactions(
+    State(f): State<Arc<Fake>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> String {
+    let txn = |id: &str, status: &str, kind: &str, amount: serde_json::Value, posted: &str| {
+        json!({
+            "id": id, "amount": amount, "createdAt": "2026-01-04T12:00:00Z", "postedAt": posted,
+            "estimatedDeliveryDate": posted, "status": status, "kind": kind,
+            "counterpartyId": "cp", "counterpartyName": "Acme; Co", "counterpartyNickname": null,
+            "note": null, "externalMemo": null, "bankDescription": "ACME CO, INV 7",
+            "mercuryCategory": null, "cardId": null, "details": null,
+            "accountId": "acc-1", "dashboardLink": "https://app.mercury.com/x",
+            "compliantWithReceiptPolicy": true, "hasGeneratedReceipt": false,
+            "glAllocations": [], "attachments": [], "relatedTransactions": []
+        })
+    };
+    if note(&f, query, &headers).contains("start_after=m2") {
+        let mut card = txn(
+            "m3",
+            "sent",
+            "debitCardTransaction",
+            json!(-12.5),
+            "2026-01-07T19:30:00Z",
+        );
+        card["counterpartyName"] = json!("Cafe");
+        card["note"] = json!("Team; lunch");
+        card["cardId"] = json!("card-9");
+        card["mercuryCategory"] = json!("Restaurants");
+        card["details"] = json!({"debitCardInfo": {"id": "card-9"}});
+        return json!({"transactions": [card], "page": {"nextPage": null, "previousPage": "m2"}})
+            .to_string();
+    }
+    let mut wire = txn(
+        "m1",
+        "sent",
+        "incomingDomesticWire",
+        json!(2500),
+        "2026-01-05T15:00:00Z",
+    );
+    wire["externalMemo"] = json!("Invoice 7");
+    json!({
+        "transactions": [
+            wire,
+            txn("m2", "failed", "externalTransfer", json!(-40), "2026-01-06T10:00:00Z")
+        ],
+        "page": {"nextPage": "m2", "previousPage": null}
     })
     .to_string()
 }
@@ -327,13 +378,17 @@ liabilities:accounts-payable $-250.75"
     );
 }
 
-/// Both recipes parse as shipped, with the hosts their docs give.
+/// The recipes parse as shipped, with the hosts their docs give.
 #[test]
 fn shipped_oauth_recipes_parse() {
     for (path, host) in [
         ("recipes/ramp/ramp-transactions.largs", "api.ramp.com"),
         ("recipes/bill/bill-bills.largs", "gateway.prod.bill.com"),
         ("recipes/stripe/stripe-balance.largs", "api.stripe.com"),
+        (
+            "recipes/mercury/mercury-transactions.largs",
+            "api.mercury.com",
+        ),
     ] {
         let args = vec![format!("@{}", crate_dir().join(path).display())];
         let recipe = Recipe::from_args(&args, &crate_dir()).expect(path);
@@ -415,6 +470,56 @@ expenses:fees:stripe
 2026-01-08 Stripe | STRIPE PAYOUT ; stripe:txn_5, type:payout, source:po_1, status:available
 assets:stripe -970.70 USD
 assets:bank:checking"
+        )
+    );
+}
+
+#[tokio::test]
+async fn mercury_transactions_recipe_and_rules() {
+    let mercury = serve(|r| r.route("/api/v1/transactions", get(mercury_transactions))).await;
+    let profile = Profile::new(
+        mercury.addr.clone(),
+        Credential::Bearer {
+            token: Secret::new("secret-token:mercury_test_fake"),
+        },
+    );
+    let dir = crate_dir().join("recipes/mercury");
+    let out = run(
+        &dir.join("mercury-transactions.largs"),
+        ("mercury", profile),
+        format!("http://{}/api/v1/transactions", mercury.addr),
+    )
+    .await;
+    let seen = mercury.seen.lock().expect("lock").clone();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    // The range, widened by a day at each end.
+    assert!(
+        seen[0].0.contains("postedStart=2025-12-31")
+            && seen[0].0.contains("postedEnd=2026-02-01")
+            && seen[0].0.contains("limit=1000"),
+        "{seen:?}"
+    );
+    assert!(!seen[0].0.contains("start_after"), "{seen:?}");
+    assert!(seen[1].0.contains("start_after=m2"), "{seen:?}");
+    assert!(
+        seen.iter()
+            .all(|(_, auth)| auth == "Bearer secret-token:mercury_test_fake"),
+        "{seen:?}"
+    );
+    let Some(journal) = printed(&out, &dir.join("mercury-transactions.rules")).await else {
+        return;
+    };
+    assert_eq!(
+        journal,
+        normalized(
+            "\
+2026-01-05 Acme, Co | Invoice 7 ; mercury:m1, kind:incomingDomesticWire, status:sent, account:acc-1, bank:ACME CO- INV 7
+assets:bank:mercury 2500 USD
+income:unknown
+
+2026-01-07 Cafe | Team, lunch ; mercury:m3, kind:debitCardTransaction, status:sent, account:acc-1, card:card-9, bank:ACME CO- INV 7
+assets:bank:mercury -12.5 USD
+expenses:unknown"
         )
     );
 }
