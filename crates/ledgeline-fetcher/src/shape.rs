@@ -46,6 +46,10 @@
 //!   would end the tag) and `[`/`]` are dropped (hledger reads `[…]` in a
 //!   comment as a date), trimmed. A list has each item cleaned, so
 //!   `join(tag(labels[].name), ", label:")` gives one tag per label.
+//! - `upper(ARG)`, `lower(ARG)`: ARG's text in upper or lower case (all
+//!   of Unicode, not just ASCII). ARG, missing values, other scalars and
+//!   lists are as for `replace`: `currency=upper(currency)` turns Stripe's
+//!   `usd` into `USD`.
 //! - `minor(PATH, N)`: an integer amount in minor units (cents) as a
 //!   decimal with N places: `minor(amount, 2)` turns `-1234` into
 //!   `-12.34`, since a rules file can't divide.
@@ -154,6 +158,8 @@ enum Expr {
     Replace(Box<Expr>, String, String),
     /// `tag(ARG)`: [`tag_value`] of each text.
     Tag(Box<Expr>),
+    /// `upper(ARG)` or `lower(ARG)`.
+    Case(Box<Expr>, Case),
     /// `minor(PATH, PLACES)`: minor units as a decimal.
     Minor(String, Places),
     /// Rendered per record before the row is built; see [`rows_with_vars`].
@@ -203,6 +209,14 @@ impl Expr {
                     ("tag", [Arg::Bare(arg)]) if !arg.is_empty() => {
                         Expr::parse(arg).map(|inner| Expr::Tag(Box::new(inner)))
                     }
+                    ("upper" | "lower", [Arg::Bare(arg)]) if !arg.is_empty() => {
+                        let case = if func == "upper" {
+                            Case::Upper
+                        } else {
+                            Case::Lower
+                        };
+                        Expr::parse(arg).map(|inner| Expr::Case(Box::new(inner), case))
+                    }
                     ("minor", [Arg::Bare(a), Arg::Bare(places)]) => path(a)
                         .zip(Places::parse(places, None))
                         .map(|(a, p)| Expr::Minor(a, p))
@@ -213,12 +227,13 @@ impl Expr {
                         .ok_or_else(bad),
                     (
                         "ext" | "sub" | "first_line" | "join" | "trailers" | "replace" | "tag"
-                        | "minor",
+                        | "upper" | "lower" | "minor",
                         _,
                     ) => Err(bad()),
                     _ => Err(Error::Recipe(format!(
                         "`{text}`: unknown function {func}() \
-                         (known: ext, sub, first_line, join, trailers, replace, tag, minor)"
+                         (known: ext, sub, first_line, join, trailers, replace, tag, upper, lower, \
+                         minor)"
                     ))),
                 }
             }
@@ -231,7 +246,10 @@ impl Expr {
             Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) | Expr::Trailers(p, _) => vec![p],
             Expr::Sub(a, b) | Expr::Minor(a, Places::Currency { path: b, .. }) => vec![a, b],
             Expr::Minor(a, Places::Fixed(_)) => vec![a],
-            Expr::Join(inner, _) | Expr::Replace(inner, _, _) | Expr::Tag(inner) => inner.paths(),
+            Expr::Join(inner, _)
+            | Expr::Replace(inner, _, _)
+            | Expr::Tag(inner)
+            | Expr::Case(inner, _) => inner.paths(),
             Expr::Template(_) => Vec::new(),
         }
     }
@@ -239,6 +257,13 @@ impl Expr {
     fn is_function(&self) -> bool {
         !matches!(self, Expr::Path(_))
     }
+}
+
+/// Which way `upper()`/`lower()` turns a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Upper,
+    Lower,
 }
 
 /// A function argument: bare (trimmed) or double-quoted (kept exactly).
@@ -735,6 +760,12 @@ impl Ctx<'_> {
             Expr::Tag(inner) => self
                 .eval_expr(inner, element)
                 .map(|v| map_text(v, |t| tag_value(&t))),
+            Expr::Case(inner, case) => self.eval_expr(inner, element).map(|v| {
+                map_text(v, |t| match case {
+                    Case::Upper => t.to_uppercase(),
+                    Case::Lower => t.to_lowercase(),
+                })
+            }),
             Expr::Minor(p, places) => {
                 let places = match places {
                     Places::Fixed(n) => Some(*n),
@@ -2020,6 +2051,47 @@ mod tests {
             )))
         );
         for bad in ["tag()", "tag(a, b)", r#"tag("a")"#] {
+            assert!(Expr::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn upper_and_lower_case() {
+        let s = shape(&[
+            "cur=upper(currency)",
+            "low=lower(title)",
+            "n=upper(n)",
+            "gone=upper(nope)",
+            "null=lower(nothing)",
+            r#"tags=join(upper(tags), ", ")"#,
+            r#"nested=lower(replace(upper(title), É, e))"#,
+        ]);
+        let rec = json!({
+            "currency": "usd",
+            "title": "Café Ü",
+            "n": 1.5,
+            "nothing": null,
+            "tags": ["a", null, "ß", {"x": 1}]
+        });
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["USD", "café ü", "1.5", "", "", "A, SS", "cafe ü"])]
+        );
+        // Element columns see through it.
+        let s = Shape {
+            explode: Some(p("files")),
+            ..shape(&["n=upper(files.filename)"])
+        };
+        let rec = json!({"files": [{"filename": "a.rs"}, {"filename": "b.md"}]});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["A.RS"]), row(&["B.MD"])]
+        );
+        assert_eq!(
+            Expr::parse("lower(first_line(m))").unwrap(),
+            Expr::Case(Box::new(Expr::FirstLine("m".into())), Case::Lower)
+        );
+        for bad in ["upper()", "lower(a, b)", r#"upper("a")"#, "upper(, a)"] {
             assert!(Expr::parse(bad).is_err(), "{bad}");
         }
     }

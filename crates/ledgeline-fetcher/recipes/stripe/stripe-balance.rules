@@ -46,10 +46,3 @@ if %fee [1-9]
  account3 %acct_fees
  amount3 %fee %cur
 
-# Stripe writes currency codes in lower case. Name the commodities you use
-# here; others stay as Stripe writes them (`12.34 eur`).
-if %cur ^usd$
- amount1 %net USD
-if %cur ^usd$
-& %fee [1-9]
- amount3 %fee USD

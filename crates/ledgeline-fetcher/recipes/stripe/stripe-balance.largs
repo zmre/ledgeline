@@ -58,5 +58,7 @@
 # into decimals with Stripe's places per currency (cents for usd, none for
 # jpy), as `gross`, `fee` and `net` (hledger reads columns named amount,
 # currency, status, code, balance or description itself, so these have other
-# names). `source` is the id of the charge, refund or payout behind it.
---columns=date,id,type,category=reporting_category,gross=minor(amount, currency, stripe),fee=minor(fee, currency, stripe),net=minor(net, currency, stripe),cur=currency,state=status,memo=replace(description, ";", ","),source,acct_balance=${balance},acct_bank=${bank},acct_revenue=${revenue},acct_refunds=${refunds},acct_fees=${fees},acct_disputes=${disputes},acct_other=${other}
+# names). Stripe writes currency codes in lower case; `cur` is upper-cased
+# (`USD`), the commodity the rules file writes. `source` is the id of the
+# charge, refund or payout behind it.
+--columns=date,id,type,category=reporting_category,gross=minor(amount, currency, stripe),fee=minor(fee, currency, stripe),net=minor(net, currency, stripe),cur=upper(currency),state=status,memo=replace(description, ";", ","),source,acct_balance=${balance},acct_bank=${bank},acct_revenue=${revenue},acct_refunds=${refunds},acct_fees=${fees},acct_disputes=${disputes},acct_other=${other}

@@ -316,7 +316,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)`, `tag(ARG)` and `minor(PATH,PLACES)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)`, `tag(ARG)`, `upper(ARG)`, `lower(ARG)` and `minor(PATH,PLACES)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -367,6 +367,16 @@ inside `join`:
 ```
 
 A label `area, ui [beta]` becomes the one tag `label:area- ui beta`.
+
+`upper(ARG)` and `lower(ARG)` change a text's case (all of Unicode, not
+just ASCII: `ß` becomes `SS`). ARG, missing values, numbers, booleans and
+lists work as for `replace`, so they nest and go inside `join`. Stripe
+writes currency codes in lower case, which hledger would take as the
+commodities `usd` and `jpy`:
+
+```
+--columns=…,cur=upper(currency)
+```
 
 `minor(PATH, N)` turns an integer amount in minor units (cents) into a
 decimal with N places, since a rules file can't divide: `-1234` with 2
@@ -527,8 +537,8 @@ ledgeline-fetcher auth add stripe --kind bearer --host api.stripe.com
   `refunds`, `fees`, `disputes`, `other`), written into every row; set
   them on the rules file's source line to change them:
   `source | ledgeline-fetcher @stripe-balance.largs --var=bank=assets:bank:operating`.
-- Stripe writes currency codes in lower case. The rules write `usd` as
-  `USD`; add a line for any other currency you hold.
+- Stripe writes currency codes in lower case; the recipe writes them in
+  upper case with `upper(currency)`, so amounts are `USD`, `EUR` and so on.
 - `source` (the charge, refund or payout id) is a tag, not expanded: no
   customer names or emails reach the CSV.
 

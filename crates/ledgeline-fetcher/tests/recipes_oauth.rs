@@ -380,11 +380,11 @@ async fn stripe_balance_recipe_and_rules() {
         format!(
             "date,id,type,category,gross,fee,net,cur,state,memo,source,acct_balance,acct_bank,\
              acct_revenue,acct_refunds,acct_fees,acct_disputes,acct_other\n\
-             2026-01-04,txn_1,charge,charge,5000,180,4820,jpy,available,,ch_0,{accounts}\n\
-             2026-01-05,txn_2,charge,charge,1000.00,29.30,970.70,usd,available,\"Invoice 7, January\",ch_1,{accounts}\n\
-             2026-01-06,txn_3,refund,refund,-20.00,0.00,-20.00,usd,available,REFUND FOR CHARGE,re_1,{accounts}\n\
-             2026-01-07,txn_4,stripe_fee,fee,-5.00,0.00,-5.00,usd,available,Billing - Usage Fee,fee_1,{accounts}\n\
-             2026-01-08,txn_5,payout,payout,-970.70,0.00,-970.70,usd,available,STRIPE PAYOUT,po_1,{accounts}\n"
+             2026-01-04,txn_1,charge,charge,5000,180,4820,JPY,available,,ch_0,{accounts}\n\
+             2026-01-05,txn_2,charge,charge,1000.00,29.30,970.70,USD,available,\"Invoice 7, January\",ch_1,{accounts}\n\
+             2026-01-06,txn_3,refund,refund,-20.00,0.00,-20.00,USD,available,REFUND FOR CHARGE,re_1,{accounts}\n\
+             2026-01-07,txn_4,stripe_fee,fee,-5.00,0.00,-5.00,USD,available,Billing - Usage Fee,fee_1,{accounts}\n\
+             2026-01-08,txn_5,payout,payout,-970.70,0.00,-970.70,USD,available,STRIPE PAYOUT,po_1,{accounts}\n"
         )
     );
     let Some(journal) = printed(&out, &dir.join("stripe-balance.rules")).await else {
@@ -395,9 +395,9 @@ async fn stripe_balance_recipe_and_rules() {
         normalized(
             "\
 2026-01-04 Stripe | charge ; stripe:txn_1, type:charge, source:ch_0, status:available
-assets:stripe 4820 jpy
+assets:stripe 4820 JPY
 income:sales
-expenses:fees:stripe 180 jpy
+expenses:fees:stripe 180 JPY
 
 2026-01-05 Stripe | Invoice 7, January ; stripe:txn_2, type:charge, source:ch_1, status:available
 assets:stripe 970.70 USD
