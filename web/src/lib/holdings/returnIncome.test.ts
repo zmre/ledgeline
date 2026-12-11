@@ -25,4 +25,12 @@ describe("UNIT returnIncome", () => {
             asNewMoney: ["income:rsu"],
         });
     });
+
+    it("counts a gain-typed account as income, as the engine does", () => {
+        const classes = new Map([
+            ["trading:dividends", cls("gain")],
+            ["trading:fx", cls("gain")],
+        ]);
+        expect(splitIncomeAccounts(classes, ["dividend"])).toEqual({asReturn: ["trading:dividends"], asNewMoney: ["trading:fx"]});
+    });
 });

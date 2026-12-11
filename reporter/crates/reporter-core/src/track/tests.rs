@@ -174,6 +174,57 @@ fn level_inferred_from_assignments_and_subaccounts_inherit_track() {
 }
 
 #[test]
+fn a_tracker_counts_in_its_usual_commodity_and_names_the_others() {
+    let journal = ledgeline_core::parse_journal(
+        "D $1,000.00\n\n\
+         account run  ; track: sum\naccount tips  ; track: sum\n\n\
+         2026-01-01\n    (run)  4 mi\n\n\
+         2026-01-02\n    (run)  5 mi\n\n\
+         2026-01-03\n    (run)  10 km\n\n\
+         2026-01-04\n    (tips)  $2\n\n\
+         2026-01-05\n    (tips)  2 EUR\n\n\
+         2026-01-06\n    (scale)  = 80 kg\n",
+        "x.journal",
+    )
+    .expect("parses");
+    let trackers = Trackers::read(&journal);
+    let unit = |name: &str| trackers.get(name).and_then(|t| t.unit.clone());
+    assert_eq!(
+        unit("run").as_deref(),
+        Some("mi"),
+        "one later km run doesn't flip it"
+    );
+    assert_eq!(
+        unit("tips").as_deref(),
+        Some("$"),
+        "a tie goes to the default commodity"
+    );
+    assert_eq!(
+        unit("scale").as_deref(),
+        Some("kg"),
+        "assertions carry one too"
+    );
+    let messages: Vec<&str> = trackers
+        .warnings
+        .iter()
+        .map(|w| w.message.as_str())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("account run") && m.contains("km") && m.contains("counts mi")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("account tips") && m.contains("EUR")),
+        "{messages:?}"
+    );
+    assert_eq!(messages.len(), 2, "{messages:?}");
+}
+
+#[test]
 fn unreadable_tags_warn_and_are_ignored() {
     let journal = ledgeline_core::parse_journal(
         "account a  ; track: tally\naccount b  ; track: score, scale: five, better: sideways\n",

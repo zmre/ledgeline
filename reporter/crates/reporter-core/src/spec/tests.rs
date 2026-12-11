@@ -511,6 +511,49 @@ fn messages_escape_and_shorten_words() {
     assert!(message.len() < 300, "{message}");
 }
 
+// A historical report's balances include everything before its start, so
+// Show entries drops `-b` and says so; a period stays, with its own note.
+#[test]
+fn entries_of_a_historical_report_start_at_the_beginning() {
+    let spec =
+        |source: &str| DataSpec::from_words(&shlex::split(source).expect("words")).expect("valid");
+    let listed = |source: &str| {
+        spec(source)
+            .entries()
+            .expect("hledger")
+            .expect("allowed")
+            .to_source_string()
+    };
+    assert_eq!(
+        listed("bal -H -M -b 2026-01 assets"),
+        spec("print assets").to_source_string()
+    );
+    assert_eq!(
+        listed("bs -b 2026-12 -e 2027-01"),
+        spec("print --end=2027-01 type:ALE").to_source_string()
+    );
+    assert!(spec("bs -b 2026-12").entries_note().is_some());
+    // --change makes a balance sheet a flow: its start date stands.
+    assert_eq!(
+        listed("bs --change -b 2026-12"),
+        spec("print --begin=2026-12 type:ALE").to_source_string()
+    );
+    assert!(spec("bs --change -b 2026-12").entries_note().is_none());
+    // The last of -H/--cumulative wins.
+    assert!(
+        spec("bal -H --cumulative -b 2026-01")
+            .entries_note()
+            .is_none()
+    );
+    // A period can't be cut to its end: it stays, and the note says so.
+    let period = spec("bs -p 2026");
+    assert!(period.entries_note().is_some_and(|n| n.contains("period")));
+    assert!(listed("bs -p 2026").contains("2026"));
+    // No start date, nothing to say.
+    assert!(spec("bs").entries_note().is_none());
+    assert!(spec("bal -b 2026-01").entries_note().is_none());
+}
+
 // Show entries runs `print` with the block's query and period.
 #[test]
 fn entries_keep_the_query_and_period_and_drop_the_layout() {

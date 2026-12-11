@@ -121,10 +121,15 @@
                         <p class="text-error" role="alert">{entriesError}</p>
                     {:else if entries === null}
                         <p class="text-base-content/60">Listing the entries…</p>
-                    {:else if entries.grid.rows.length === 0}
-                        <p class="text-base-content/60">No entries in this period.</p>
-                    {:else if shownGrid !== null}
-                        {@render table(shownGrid, "expand-entries-table")}
+                    {:else}
+                        {#if entries.note}
+                            <p class="mb-2 text-sm text-base-content/70" data-testid="expand-entries-note">{entries.note}</p>
+                        {/if}
+                        {#if entries.grid.rows.length === 0}
+                            <p class="text-base-content/60">No entries in this period.</p>
+                        {:else if shownGrid !== null}
+                            {@render table(shownGrid, "expand-entries-table")}
+                        {/if}
                     {/if}
                 </div>
             {:else if grid !== null}

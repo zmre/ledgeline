@@ -1301,6 +1301,14 @@ describe("UNIT export/xlsx — buildSaasWorkbook", () => {
         expect(ws.getCell(rowOf(ws, "Deferred revenue"), 4).value).toBe(10400);
     });
 
+    it("Metrics: no gross margin over negative revenue, as the engine", async () => {
+        const report = startupReport();
+        const months = [report.months[0], report.months[1], {...report.months[2], revenue: dollars(-200)}];
+        const ws = sheet(await loaded(startupReport({months})), SAAS_SHEETS.metrics);
+        expect(ws.getCell(rowOf(ws, "Gross margin %"), 4).value).toBeNull();
+        expect(ws.getCell(rowOf(ws, "Gross margin %"), 3).value).not.toBeNull();
+    });
+
     it("Metrics: a household's rows are tier A only", async () => {
         const ws = sheet(await loaded(householdReport()), SAAS_SHEETS.metrics);
         const labels = column(ws, 5, 20).filter((label) => label !== null);

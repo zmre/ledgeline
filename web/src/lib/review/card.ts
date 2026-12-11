@@ -14,7 +14,7 @@ import {
     type CardChange,
     type PostingForm,
 } from "#lib/api/editMapping.js";
-import {accountTypeOf, type AccountClasses} from "#lib/domain/accountClass.js";
+import {accountTypeOf, typeIsA, type AccountClasses} from "#lib/domain/accountClass.js";
 import {add, neg, type Dec} from "#lib/domain/money.js";
 import type {Amount, ISODate, Posting, Transaction} from "#lib/domain/types.js";
 import {txnFlowAmounts, writtenPostings} from "#lib/journal/rowModel.js";
@@ -40,7 +40,7 @@ export function isUncategorized(account: string, classes: AccountClasses): boole
     if (last === "unknown" || last === "uncategorized") return true;
     if (segments.length !== 1) return false;
     const type = accountTypeOf(name, classes);
-    return type === "expense" || type === "revenue";
+    return typeIsA(type, "expense") || typeIsA(type, "revenue");
 }
 
 /** Whether the card still has an unknown posting: one of its rows, or one an `=` rule generated (which only the rule can fix). */
@@ -68,7 +68,7 @@ export interface Hero {
     funding: {preposition: "from" | "to"; account: string} | null;
 }
 
-const BALANCE_SHEET: ReadonlySet<string> = new Set(["asset", "cash", "liability", "equity"]);
+const BALANCE_SHEET: ReadonlySet<string> = new Set(["asset", "cash", "liability", "equity", "conversion"]);
 
 /** Split `payee | note` the way hledger does (the first `|`). */
 export function splitDescription(description: string): {payee: string; note: string} {
@@ -94,8 +94,8 @@ export function heroOf(txn: Transaction, classes: AccountClasses): Hero {
     const {payee, note} = splitDescription(txn.description);
     const sheet = typed.filter(({type}) => type !== null && BALANCE_SHEET.has(type)).map(({posting}) => posting);
     if (sheet.length === 0) {
-        const isRevenue = typed.some(({type}) => type === "revenue");
-        const isExpense = typed.some(({type}) => type === "expense");
+        const isRevenue = typed.some(({type}) => typeIsA(type, "revenue"));
+        const isExpense = typed.some(({type}) => typeIsA(type, "expense"));
         return {payee, note, amounts: txnFlowAmounts(txn), tone: isRevenue && !isExpense ? "in" : "out", funding: null};
     }
     const priced = (posting: Posting): boolean => posting.amounts.length > 0 && posting.amounts.every((amount) => amount.cost !== undefined);
@@ -261,7 +261,7 @@ export function chipsFor(item: QueueItem, original: ReviewForm, classes: Account
     }
     const categoryRow = rows.findIndex((row) => {
         const type = accountTypeOf(row.account, classes);
-        return type === "expense" || type === "revenue";
+        return typeIsA(type, "expense") || typeIsA(type, "revenue");
     });
     const top = item.suggestions[0];
     if (categoryRow < 0 || top === undefined || !top.strong || rows.some((row) => row.account === top.account)) return NO_CHIPS;

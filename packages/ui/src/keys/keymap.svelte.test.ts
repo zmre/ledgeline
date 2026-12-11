@@ -113,6 +113,31 @@ describe("COMPONENT keymap guards", () => {
         expect(fired).toBe(0);
     });
 
+    it("fires a `once` binding on the first press of a held key, not on its repeats", () => {
+        let once = 0;
+        let held = 0;
+        render(KeysProbe, {
+            props: {
+                layerOf: () => ({
+                    id: "probe",
+                    bindings: [
+                        {keys: " ", label: "write", group: "Journal", once: true, run: () => (once += 1)},
+                        {keys: "j", label: "move", group: "Journal", run: () => (held += 1)},
+                    ],
+                }),
+            },
+        });
+
+        press(" ");
+        const repeat = press(" ", document.body, {repeat: true});
+        press("j");
+        press("j", document.body, {repeat: true});
+
+        expect(once).toBe(1);
+        expect(repeat.defaultPrevented).toBe(true);
+        expect(held).toBe(2);
+    });
+
     it("preventDefaults a key it claims, so `/` does not type into the field it focuses", () => {
         render(KeysProbe, {props: {layerOf: () => layer("probe", "/", () => {})}});
 

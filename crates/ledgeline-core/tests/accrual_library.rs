@@ -397,6 +397,72 @@ fn an_external_write_between_load_and_save_writes_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A recognition file edited elsewhere between load and save refuses the
+/// save BEFORE the journal is written: otherwise the journal would land, the
+/// rules would not, and a retry of an unnumbered document would book it twice.
+#[test]
+fn an_external_write_to_the_recognition_file_writes_no_journal_either() {
+    let dir = scratch("rules-race");
+    let main = dir.join("books.journal");
+    let books = Books::open(&main).expect("opens");
+    let rules = books
+        .load()
+        .expect("loads")
+        .create_recognition_file()
+        .expect("creates");
+    let rules = dir.join(rules.as_str());
+    let journal_before = std::fs::read_to_string(&main).expect("reads");
+
+    let mut loaded = books.load().expect("loads");
+    let usd = money(loaded.journal(), "$", Dec::new(120_000, 2));
+    let external = format!(
+        "{}\n; edited elsewhere\n",
+        std::fs::read_to_string(&rules).expect("reads rules")
+    );
+    std::fs::write(&rules, &external).expect("writes");
+    let result = loaded.write_document(
+        &DocumentSpec {
+            direction: Direction::Expense,
+            date: "2026-01-01".into(),
+            description: "Northwind Insurance".into(),
+            // Unnumbered: nothing else would stop a retry booking it twice.
+            number: None,
+            party: Some(Party {
+                kind: PartyKind::Vendor,
+                name: "Northwind Insurance".into(),
+            }),
+            settlement_account: "liabilities:accounts payable".into(),
+            lines: vec![DocumentLine {
+                account: "assets:prepaid".into(),
+                amount: usd,
+                deferral: Some(Deferral {
+                    target_account: "expenses:insurance:d-and-o".into(),
+                    service_start: None,
+                    term: Term::Months(12),
+                    proration: Proration::Anniversary,
+                    contract: None,
+                }),
+                tags: vec![],
+            }],
+            tags: vec![],
+        },
+        "2026-01-01",
+        false,
+        None,
+    );
+    assert!(
+        matches!(result, Err(OpsError::ExternalChange)),
+        "{result:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&main).expect("reads"),
+        journal_before,
+        "the journal is untouched"
+    );
+    assert_eq!(std::fs::read_to_string(&rules).expect("reads"), external);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `pairs` exact invoice ↔ payment pairs (each its own amount, so none is
 /// ambiguous), plus one invoice paid $30 short: a synthetic receivables book.
 fn receivables_book(pairs: usize) -> String {

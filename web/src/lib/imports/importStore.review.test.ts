@@ -27,6 +27,9 @@ function dryRunWire(txns: Record<string, unknown>[], overrides = 0): Record<stri
         records: {aligned: false, header: null, fields: null, rows: []},
         overrides,
         cliNote: overrides === 0 ? null : `plus ${overrides} reviewed edits`,
+        idMatchingUnavailable: null,
+        reviewUnavailable: null,
+        skippedByRules: null,
     };
 }
 

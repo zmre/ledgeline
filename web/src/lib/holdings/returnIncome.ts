@@ -4,7 +4,7 @@
 //
 // Relative imports only: lib/holdings/ is held to the purity test.
 
-import type {AccountClasses} from "../domain/accountClass";
+import {typeIsA, type AccountClasses} from "../domain/accountClass";
 
 /** Whether `account`'s name contains any of `filters`, ignoring case (the engine's `ReturnIncome::matches`). */
 export function matchesReturnIncome(account: string, filters: readonly string[]): boolean {
@@ -17,7 +17,8 @@ export function matchesReturnIncome(account: string, filters: readonly string[])
 
 /** The journal's income accounts, split by whether `filters` make their credits return. Sorted by name. */
 export function splitIncomeAccounts(classes: AccountClasses, filters: readonly string[]): {asReturn: string[]; asNewMoney: string[]} {
-    const income = [...classes].filter(([, cls]) => cls.type === "revenue").map(([name]) => name);
+    // `gain` folds into revenue, as the engine's `is_return_income` folds it.
+    const income = [...classes].filter(([, cls]) => typeIsA(cls.type, "revenue")).map(([name]) => name);
     income.sort();
     return {
         asReturn: income.filter((name) => matchesReturnIncome(name, filters)),

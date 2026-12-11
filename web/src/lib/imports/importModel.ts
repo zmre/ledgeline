@@ -620,9 +620,37 @@ export function idMatchesSummary(idMatches: IdMatches | null): string | null {
     return parts.length === 0 ? null : parts.join(" ");
 }
 
-/** Whether `Write changes` may be offered at all. A failed dry run blocks it. */
+/**
+ * Whether `Write changes` may be offered at all. A failed dry run blocks it, and
+ * so does one whose rows carry an id the engine could not match on: the commit
+ * would be refused, because it could not keep rows the journal already holds out.
+ */
 export function canWrite(dryRun: DryRunResult | null): boolean {
-    return dryRun !== null && dryRun.ok;
+    return dryRun !== null && dryRun.ok && dryRun.idMatchingUnavailable === null;
+}
+
+/** The note for CSV rows the rules file's own `skip`/`end` dropped, or null when none were. */
+export function skippedByRulesNote(count: number | null): string | null {
+    if (count === null || count === 0) return null;
+    return `${count} row${count === 1 ? "" : "s"} of this file ${count === 1 ? "was" : "were"} skipped by a rule in the rules file (a skip or end rule), so ${count === 1 ? "it is" : "they are"} not in this import.`;
+}
+
+/**
+ * Why the engine could not do part of its job on this proposal, one sentence
+ * each, or an empty list. Both happen only when its parser cannot read what
+ * hledger proposed; the import itself may still be fine.
+ */
+export function unavailableNotes(run: {readonly idMatchingUnavailable: string | null; readonly reviewUnavailable: string | null}): readonly string[] {
+    const notes: string[] = [];
+    if (run.idMatchingUnavailable !== null) {
+        notes.push(
+            `These rows carry an id, but Ledgeline could not read hledger's proposal to check which of them your journal already holds, so writing is blocked to avoid duplicates. ${run.idMatchingUnavailable}`
+        );
+    }
+    if (run.reviewUnavailable !== null) {
+        notes.push(`These transactions can't be reviewed row by row, because Ledgeline could not read them back: ${run.reviewUnavailable}`);
+    }
+    return notes;
 }
 
 /**

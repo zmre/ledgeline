@@ -61,6 +61,9 @@ function dryRunWire(overrides: unknown[] | undefined): Record<string, unknown> {
         },
         overrides: n,
         cliNote: n === 0 ? null : `plus ${n} reviewed edit`,
+        idMatchingUnavailable: null,
+        reviewUnavailable: null,
+        skippedByRules: null,
     };
 }
 

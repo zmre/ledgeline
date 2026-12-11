@@ -20,6 +20,25 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Export as an hledger journal.** The journal's **Export** menu can save the filtered transactions as a plain `.journal` file that hledger reads as the same books, as well as the Excel workbook. See [Export](journal/export.md#as-an-hledger-journal).
 - **Errors you can read and report.** A page that fails shows the error's real message, the page and **Retry** and **Copy details** buttons, instead of "500 Internal Error". A Settings tab that fails shows its message in place of the tab, and the other tabs keep working. Errors in the app's pages and on the server are printed in the terminal Ledgeline was started from, and `-v`, `-vv` and `--debug` print more. See [Seeing what went wrong](headless.md#seeing-what-went-wrong). Ledgeline Invoicer and Reporter show the same error page and print to their terminal too; `LEDGELINE_LOG=debug` prints more there.
 
+### Fixed
+
+- **Imports with an `id:` line no longer duplicate rows when Ledgeline can't read hledger's proposal.** The dry run explains why id matching is off, and **Write changes** is refused instead of importing every row again. The review queue says why it is empty in the same case.
+- **The dry run's skipped-rows warning counts the right rows.** It used to count rows your journal already holds by id as missing as well. Rows a `skip` rule drops are now counted separately, and the review still lines up each transaction with its CSV row.
+- **A rule whose output can't be read** shows the reason in the rule preview instead of a server error.
+- **A save that spans several files is all or nothing.** If writing one file fails, the files already written are put back. If one can't be put back, the error names it instead of saying nothing was saved.
+- **Recording an invoice or bill no longer books it twice on a retry** after the recognition file was edited elsewhere. The save now stops before writing anything.
+- **Account types guessed from names now match hledger 2.** A top-level name has to be the whole word, so `incometax:federal` is no longer income. `debts` is a liability, `assets:check` and `assets:cheque` are Cash, and `equity:trading` and `income:gains` get hledger's Conversion and Gain types. See [Account types](settings/accounts.md#account-types).
+- **Gain (`G`) and Conversion (`V`) accounts are classified everywhere.** Insights' revenue changes, subscriptions, holdings and the review and accrual cards treated them as unknown.
+- **The assistant dates a posting by its own `date:` tag**, as the desktop reports do, when it totals or lists transactions by period.
+- **A bank sync no longer evicts a statement you are reviewing**, and opening an iCloud journal that isn't downloaded yet asks you to retry instead of failing.
+- **Insights shows "new" for a category with nothing to compare against**, instead of a 0.0% change.
+- **The startup metrics Excel export leaves gross margin blank in a month with negative revenue**, as the screen does.
+- **Reporter: flat tables no longer show negative "(other)" rows.** A parent's own share is only worked out in a tree, where its children are listed under it.
+- **Reporter: Show entries on a balance sheet or a `-H` report lists entries from the beginning**, since those figures include everything before the period. The sheet says so.
+- **Reporter: a tracker without a `unit:` counts in the commodity most of its entries use.** One entry in another commodity used to switch the tracker to it and hide everything else. Amounts left out are now named in a warning.
+- **Reporter: holding Space on a check tracker logs it once.** Key repeat (and a second press before the first entry was saved) could write the entry twice.
+- **Reporter: income and liability goals work.** A negative goal, as hledger writes them, is reached by going further below zero, and the card's ring fills toward it.
+
 ### Changed
 
 - **"Metrics through" in the startup metrics.** The heading's note on the last month with recurring revenue said "Closed through", which read like the books' closing date. It now says "Metrics through".

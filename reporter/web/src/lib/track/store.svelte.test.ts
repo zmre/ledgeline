@@ -72,6 +72,18 @@ describe("per-card state", () => {
         expect(store.busy[cardKey(home)]).toBe(false);
     });
 
+    it("writes once while a card's log is still in flight", async () => {
+        let finish!: (value: Logged) => void;
+        vi.mocked(api.logEntry).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+        const first = store.log(home, undefined);
+        expect(await store.log(home, undefined)).toBe(false);
+        expect(vi.mocked(api.logEntry)).toHaveBeenCalledTimes(1);
+
+        finish(logged);
+        expect(await first).toBe(true);
+    });
+
     it("logs the other journal's card with its own value and no chips", async () => {
         store.typed = {[cardKey(home)]: "80", [cardKey(work)]: "81"};
         store.chosen = {[cardKey(home)]: {mood: "good"}};

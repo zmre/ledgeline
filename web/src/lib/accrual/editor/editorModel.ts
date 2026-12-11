@@ -4,7 +4,7 @@
 // engine computes the schedules themselves.
 
 import {decToInput, parseAmountInput, type PostingForm} from "#lib/api/editMapping.js";
-import {accountTypeOf, type AccountClasses, type AccountType} from "#lib/domain/accountClass.js";
+import {accountTypeOf, typeIsA, type AccountClasses, type AccountType} from "#lib/domain/accountClass.js";
 import type {Dec} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {ReviewForm} from "#lib/review/types.js";
@@ -117,7 +117,8 @@ export function classifyCard(form: ReviewForm, roleOf: RoleOf, classes: AccountC
         else if (role === "prepaid") kind = s > 0 ? (id !== null && id !== "" ? "scheduled" : "unscheduled") : s < 0 ? "credit" : null;
         else if (role === "receivable") kind = s > 0 ? "invoice" : s < 0 && hasCash ? "payment" : null;
         else if (role === "payable") kind = s < 0 ? "invoice" : s > 0 && hasCash ? "payment" : null;
-        else if (!hasDeferral && !isPayment && (hasCash || hasSettlement) && ((type === "revenue" && s < 0) || (type === "expense" && s > 0))) kind = "earned";
+        else if (!hasDeferral && !isPayment && (hasCash || hasSettlement) && ((typeIsA(type, "revenue") && s < 0) || (typeIsA(type, "expense") && s > 0)))
+            kind = "earned";
         if (kind === null) return;
         lines.push({
             kind,
@@ -137,7 +138,7 @@ export function classifyCard(form: ReviewForm, roleOf: RoleOf, classes: AccountC
 
 /** The deferral role an earned line would move to: deferred revenue for revenue, prepaid for an expense. */
 export function deferralRoleFor(line: AccrualLine, classes: AccountClasses): "deferred-revenue" | "prepaid" {
-    return accountTypeOf(line.account, classes) === "expense" ? "prepaid" : "deferred-revenue";
+    return typeIsA(accountTypeOf(line.account, classes), "expense") ? "prepaid" : "deferred-revenue";
 }
 
 /** The accounts that have `role`, sorted. */
@@ -163,7 +164,7 @@ export function declarationHint(role: "deferred-revenue" | "prepaid"): string {
 export function defaultTarget(form: ReviewForm, line: AccrualLine, classes: AccountClasses, prefillTarget: string | null): string {
     if (prefillTarget !== null && prefillTarget !== "") return prefillTarget;
     const want: AccountType = line.role === "prepaid" ? "expense" : "revenue";
-    const other = form.postings.find((posting, at) => at !== line.posting && accountTypeOf(posting.account.trim(), classes) === want);
+    const other = form.postings.find((posting, at) => at !== line.posting && typeIsA(accountTypeOf(posting.account.trim(), classes), want));
     return other?.account.trim() ?? "";
 }
 

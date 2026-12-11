@@ -39,7 +39,7 @@ use crate::model::{
     AccountDeclaration, Commodity, Cost, CostKind, PriceDirective, Tindex, Transaction,
 };
 use crate::reports::account_types::{
-    AccountTypes, account_decls_from, declared_types, resolve_account_type,
+    AccountTypes, account_decls_from, declared_types, is_account_type,
 };
 use crate::reports::prices::{div_round_half_even, mul_raw, per_unit_from_total, pow10};
 use crate::reports::{
@@ -90,11 +90,17 @@ fn reduce_basis(basis: Dec, shares_after: Dec, shares_before: Dec) -> Result<Dec
 /// later sale would drive the per-symbol net negative — even though the balance
 /// sheet, which sums only asset + liability accounts, shows it non-negative. This
 /// keeps holdings' net shares equal to the balance-sheet net for the symbol.
+///
+/// Subtypes fold into their parents: a `type: V` conversion account is equity
+/// and a `type: G` gain account is revenue, so neither holds shares either.
 fn is_holding_account(account: &str, declared: &BTreeMap<String, AccountType>) -> bool {
-    !matches!(
-        resolve_account_type(account, declared),
-        Some(AccountType::Equity | AccountType::Revenue | AccountType::Expense)
-    )
+    ![
+        AccountType::Equity,
+        AccountType::Revenue,
+        AccountType::Expense,
+    ]
+    .into_iter()
+    .any(|category| is_account_type(account, declared, category))
 }
 
 /// The magnitude of a share count rendered to exactly two decimal places,
@@ -566,7 +572,7 @@ impl IncomeFunding {
 ///
 /// Money a holding EARNS is return, not new money in, and a
 /// quantity a holding PAYS AWAY to an expense is a loss, not money taken out.
-/// Classified by account TYPE ([`resolve_account_type`]: the declared type, the
+/// Classified by account TYPE ([`resolve_account_type`](crate::reports::account_types::resolve_account_type): the declared type, the
 /// name only as its inference fallback), and, for income, by NAME too: only an
 /// income account matching `return_income` ([`ReturnIncome`], the
 /// `returnIncomeAccounts` setting, `dividend`/`staking` by default) funds
@@ -713,10 +719,9 @@ fn all_symbol_legs_costless(txn: &Transaction, symbol: &str) -> bool {
 /// or leave, so the transaction is never a pure re-denomination.
 fn touches_income_or_expense(txn: &Transaction, declared: &BTreeMap<String, AccountType>) -> bool {
     txn.postings.iter().any(|posting| {
-        matches!(
-            resolve_account_type(&posting.account.0, declared),
-            Some(AccountType::Revenue | AccountType::Expense)
-        )
+        let account = &posting.account.0;
+        is_account_type(account, declared, AccountType::Revenue)
+            || is_account_type(account, declared, AccountType::Expense)
     })
 }
 
@@ -737,8 +742,7 @@ fn is_return_income(
     declared: &BTreeMap<String, AccountType>,
     return_income: &ReturnIncome,
 ) -> bool {
-    resolve_account_type(account, declared) == Some(AccountType::Revenue)
-        && return_income.matches(account)
+    is_account_type(account, declared, AccountType::Revenue) && return_income.matches(account)
 }
 
 /// Signed total of `symbol` legs posted to RETURN income accounts in `txn`
@@ -772,7 +776,7 @@ fn typed_symbol_total(
 ) -> Result<Dec, ReportError> {
     let mut total = Dec::zero();
     for posting in &txn.postings {
-        if resolve_account_type(&posting.account.0, declared) != Some(ty) {
+        if !is_account_type(&posting.account.0, declared, ty) {
             continue;
         }
         for amount in &posting.amounts {

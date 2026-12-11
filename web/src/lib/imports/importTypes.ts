@@ -407,6 +407,17 @@ export interface DryRunOk {
     readonly overrides: number;
     /** "plus 2 reviewed edits" beside the equivalent command line, or null when there are none. */
     readonly cliNote: string | null;
+    /**
+     * Why id matching is off although the rows carry an `id:` tag: the engine's
+     * parser could not read hledger's proposal (its error). A commit of this
+     * import is refused, since it could not keep already-held rows out. Null
+     * otherwise.
+     */
+    readonly idMatchingUnavailable: string | null;
+    /** Why `txns` is empty although there are entries: the proposal could not be read back for review. Null otherwise. */
+    readonly reviewUnavailable: string | null;
+    /** CSV records the rules file itself dropped (an `if … skip`, an `end`), or null when none were. */
+    readonly skippedByRules: number | null;
 }
 
 /** One account rewrite an alias performed on this import. */

@@ -4247,6 +4247,15 @@ async fn re_importing_the_same_statement_reports_every_row_unchanged() {
         "",
         "nothing left to propose: {preview}"
     );
+    // `.latest` hides both rows too, but the journal holds them by id: they
+    // are `unchanged` above, and NOT also "rows missing from this import".
+    assert_eq!(
+        preview["skipped"],
+        Value::Null,
+        "rows the journal holds are not counted twice: {preview}"
+    );
+    assert_eq!(preview["idMatchingUnavailable"], Value::Null);
+    assert_eq!(preview["reviewUnavailable"], Value::Null);
 }
 
 /// The same statement, imported to a **different destination**, does not
@@ -4837,11 +4846,11 @@ async fn records_line_up_through_a_skipped_preamble_and_a_newest_first_file() {
     }
 }
 
-/// When records and transactions cannot be lined up — a `skip` rule drops a
-/// row — the dry run says so, and the rule builder falls back to whole-record
-/// matching.
+/// A `skip` rule that drops a row no longer breaks the alignment: hledger 2
+/// reports each transaction's physical CSV line, so the surviving records are
+/// still named, and the dropped one is counted as `skippedByRules`.
 #[tokio::test]
-async fn a_skip_rule_breaks_the_alignment_and_says_so() {
+async fn a_skip_rule_keeps_the_alignment_and_counts_the_dropped_row() {
     require_hledger!();
     let tree = Tree::with_rules();
     let mut rules = std::fs::read_to_string(tree.path("import/bank.csv.rules")).expect("rules");
@@ -4849,13 +4858,25 @@ async fn a_skip_rule_breaks_the_alignment_and_says_so() {
     std::fs::write(tree.path("import/bank.csv.rules"), rules).expect("write rules");
     let (_, dry) = review_dry_run(&tree, REVIEW_STATEMENT).await;
     assert_eq!(dry["count"], json!(3));
-    assert_eq!(dry["txns"].as_array().map(Vec::len), Some(3));
-    assert_eq!(dry["records"]["aligned"], json!(false));
-    assert_eq!(dry["records"]["rows"], json!([]));
+    let txns = dry["txns"].as_array().expect("txns");
+    assert_eq!(txns.len(), 3);
+    assert_eq!(dry["records"]["skippedByRules"], json!(1));
     assert_eq!(
         dry["records"]["header"],
         json!(["Date", "Description", "Withdrawal", "Deposit"])
     );
+    // hledger 1.52 numbers transactions 1..N, which cannot say which record
+    // was dropped: there the honest answer is still no alignment.
+    if dry["records"]["aligned"] == json!(true) {
+        let rows = dry["records"]["rows"].as_array().expect("rows");
+        assert_eq!(rows.len(), 3);
+        for (row, txn) in rows.iter().zip(txns) {
+            assert_eq!(row[1], txn["description"]);
+            assert_ne!(row[1], json!("STARBUCKS"));
+        }
+    } else {
+        assert_eq!(dry["records"]["rows"], json!([]));
+    }
 }
 
 /// A rules file edited during the import ("Remember as a rule") is what
