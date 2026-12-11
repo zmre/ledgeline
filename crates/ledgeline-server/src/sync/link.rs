@@ -38,6 +38,7 @@ use ledgeline_core::reports::periods::{days_from_iso, iso_from_days};
 use ledgeline_core::rules::generate::{DEFAULT_ACCOUNT2, FeedRulesParams, feed_rules};
 use ledgeline_core::rules::share::{self, SharePlan, plan_share};
 use ledgeline_core::rules::{DiscoveredRules, Discovery};
+use ledgeline_core::vault::{Revision, Vault, VaultError, VaultPath};
 use serde::Deserialize;
 
 use super::auto::{self, Mode};
@@ -1490,8 +1491,7 @@ fn write_link(
     let failed = |what: &str, error: &dyn std::fmt::Display| {
         WireProblem::setup(format!("Couldn't write {what}: {error}."))
     };
-    let mut undo: Vec<Box<dyn FnOnce()>> = Vec::new();
-    let rollback = |undo: Vec<Box<dyn FnOnce()>>| undo.into_iter().rev().for_each(|step| step());
+    let mut undo: Vec<Undo> = Vec::new();
 
     // 1. The share: categories first (new), then the manual file (pinned).
     if let Some(share) = &checked.share {
@@ -1509,11 +1509,7 @@ fn write_link(
                 share.plan.categories_text.as_bytes(),
             )
             .map_err(|error| failed(&share.categories_id, &error.kind()))?;
-        let created = categories.vault_path().clone();
-        let v = Arc::clone(&vault);
-        undo.push(Box::new(move || {
-            let _ = v.remove_file(&created);
-        }));
+        undo.push(undo_create(&vault, categories.vault_path()));
         let manual = discovery
             .resolve(&share.manual_id)
             .ok_or_else(|| WireProblem::setup("The manual rules file went away."))?;
@@ -1521,26 +1517,20 @@ fn write_link(
         let (before, pin) = match vault.read_pinned(&path, None) {
             Ok(read) => read,
             Err(error) => {
-                rollback(undo);
-                return Err(failed(&share.manual_id, &error.kind()));
+                return Err(rollback(undo, failed(&share.manual_id, &error.kind())));
             }
         };
         let planned = manual.path().read_text().unwrap_or_default();
         if before != planned.as_bytes() {
-            rollback(undo);
-            return Err(WireProblem::setup(format!(
+            return Err(rollback(undo, WireProblem::setup(format!(
                 "{} changed while sharing; try again.",
                 share.manual_id
-            )));
+            ))));
         }
-        if let Err(error) = vault.replace(&path, share.plan.manual_new_text.as_bytes(), &pin) {
-            rollback(undo);
-            return Err(failed(&share.manual_id, &error.kind()));
+        match vault.replace(&path, share.plan.manual_new_text.as_bytes(), &pin) {
+            Ok(written) => undo.push(undo_write(&vault, &path, before, written)),
+            Err(error) => return Err(rollback(undo, failed(&share.manual_id, &error.kind()))),
         }
-        let v = Arc::clone(&vault);
-        undo.push(Box::new(move || {
-            let _ = v.write_atomic(&path, &before);
-        }));
     }
 
     // 2. The sync rules file.
@@ -1549,14 +1539,12 @@ fn write_link(
             match new_rules_folder(ctx, discovery, &checked.rules_id) {
                 Ok(Some(folder)) => {
                     if let Err(error) = vault.create_dir_all(&folder) {
-                        rollback(undo);
-                        return Err(failed(&checked.rules_id, &error.kind()));
+                        return Err(rollback(undo, failed(&checked.rules_id, &error.kind())));
                     }
                 }
                 Ok(None) => {}
                 Err(problem) => {
-                    rollback(undo);
-                    return Err(problem);
+                    return Err(rollback(undo, problem));
                 }
             }
             // A new folder: scan again so `resolve_new` sees it.
@@ -1574,45 +1562,33 @@ fn write_link(
             let rules = match discovery.resolve_new(&checked.rules_id) {
                 Ok(rules) => rules,
                 Err(_) => {
-                    rollback(undo);
-                    return Err(WireProblem::setup(format!(
+                    return Err(rollback(undo, WireProblem::setup(format!(
                         "{} already exists.",
                         checked.rules_id
-                    )));
+                    ))));
                 }
             };
             if let Err(error) =
                 vault.create_new_shared(rules.vault_path(), checked.rules_text.as_bytes())
             {
-                rollback(undo);
-                return Err(failed(&checked.rules_id, &error.kind()));
+                return Err(rollback(undo, failed(&checked.rules_id, &error.kind())));
             }
-            let created = rules.vault_path().clone();
-            let v = Arc::clone(&vault);
-            undo.push(Box::new(move || {
-                let _ = v.remove_file(&created);
-            }));
+            undo.push(undo_create(&vault, rules.vault_path()));
         }
         RulesChoice::Existing { id } if checked.share.is_some() => {
             let Some(found) = discovery.resolve(id) else {
-                rollback(undo);
-                return Err(WireProblem::setup(format!("{id} went away.")));
+                return Err(rollback(undo, WireProblem::setup(format!("{id} went away."))));
             };
             let path = found.path().vault_path().clone();
             match vault.read_pinned(&path, None) {
                 Ok((before, pin)) => {
-                    if let Err(error) = vault.replace(&path, checked.rules_text.as_bytes(), &pin) {
-                        rollback(undo);
-                        return Err(failed(id, &error.kind()));
+                    match vault.replace(&path, checked.rules_text.as_bytes(), &pin) {
+                        Ok(written) => undo.push(undo_write(&vault, &path, before, written)),
+                        Err(error) => return Err(rollback(undo, failed(id, &error.kind()))),
                     }
-                    let v = Arc::clone(&vault);
-                    undo.push(Box::new(move || {
-                        let _ = v.write_atomic(&path, &before);
-                    }));
                 }
                 Err(error) => {
-                    rollback(undo);
-                    return Err(failed(id, &error.kind()));
+                    return Err(rollback(undo, failed(id, &error.kind())));
                 }
             }
         }
@@ -1620,11 +1596,16 @@ fn write_link(
     }
 
     // 3. A new account's declaration and opening balance, in the target.
-    if let Some(new) = &request.new_account
-        && let Err(problem) = declare_account(state, ctx, request, new)
-    {
-        rollback(undo);
-        return Err(problem);
+    let mut journal_written = false;
+    if let Some(new) = &request.new_account {
+        match declare_account(state, ctx, request, new) {
+            Ok(Some(step)) => {
+                undo.push(step);
+                journal_written = true;
+            }
+            Ok(None) => {}
+            Err(problem) => return Err(rollback(undo, problem)),
+        }
     }
 
     // 4. `[sync]`.
@@ -1640,21 +1621,83 @@ fn write_link(
         enabled: true,
     };
     if let Err(error) = write_config(state, |text| feed_config::upsert_account(text, &link)) {
-        rollback(undo);
-        return Err(WireProblem::setup(error.to_string()));
+        let problem = rollback(undo, WireProblem::setup(error.to_string()));
+        // The journal went back on disk behind the editor: re-read it.
+        if journal_written && let Some(Err(error)) = state.reopen_editor() {
+            return Err(with_note(
+                problem,
+                &format!("The journal didn't read back afterwards: {error}."),
+            ));
+        }
+        return Err(problem);
     }
     Ok((link.key(), link.connection, checked.currency_warning))
 }
 
-/// Append `account NAME  ; type:X` and, for a non-zero opening balance, an
-/// opening-balance transaction to the link's target file, then re-read the
-/// journal. Skips the declaration when the journal already declares it.
+/// One step undoing a write [`write_link`] made, run if a later step fails.
+/// It returns what it could not put back, for the message.
+type Undo = Box<dyn FnOnce() -> Option<String>>;
+
+/// An [`Undo`] removing the file `path` this link created.
+fn undo_create(vault: &Arc<dyn Vault>, path: &VaultPath) -> Undo {
+    let (vault, path) = (Arc::clone(vault), path.clone());
+    Box::new(move || {
+        vault
+            .remove_file(&path)
+            .err()
+            .map(|error| format!("{path} (created; {})", error.kind()))
+    })
+}
+
+/// An [`Undo`] putting `before` back at `path`, only if it is still exactly
+/// what this link wrote (`written`): a change made since is never
+/// overwritten, only reported.
+fn undo_write(vault: &Arc<dyn Vault>, path: &VaultPath, before: Vec<u8>, written: Revision) -> Undo {
+    let (vault, path) = (Arc::clone(vault), path.clone());
+    Box::new(move || match vault.replace(&path, &before, &written) {
+        Ok(_) => None,
+        Err(VaultError::Changed { .. }) => Some(format!("{path} (it changed since)")),
+        Err(error) => Some(format!("{path} ({})", error.kind())),
+    })
+}
+
+/// Run the `undo` steps, last first, and return `problem`, noting any file
+/// that couldn't be put back.
+fn rollback(undo: Vec<Undo>, problem: WireProblem) -> WireProblem {
+    let failures: Vec<String> = undo.into_iter().rev().filter_map(|step| step()).collect();
+    if failures.is_empty() {
+        return problem;
+    }
+    with_note(
+        problem,
+        &format!(
+            "Some changes couldn't be undone, so check these files: {}.",
+            failures.join(", ")
+        ),
+    )
+}
+
+/// `problem` with `note` added to its message.
+fn with_note(mut problem: WireProblem, note: &str) -> WireProblem {
+    problem.message = super::wire::clip(&format!("{} {note}", problem.message));
+    problem
+}
+
+/// Declare the link's new account (`account NAME  ; type:X`) and, for a
+/// non-zero opening balance, add an opening-balance transaction, in the
+/// link's target file, through the journal editor: the text is read in the
+/// journal's own styles, written in the file's own line ending, checked like
+/// every edit, and saved against the revision the editor read. Skips the
+/// declaration when the journal already declares the account.
+///
+/// Returns the step that puts the file back if a later step of the link
+/// fails, or `None` when nothing was written.
 fn declare_account(
     state: &AppState,
     ctx: &Context,
     request: &LinkRequest,
     new: &NewAccount,
-) -> Result<(), WireProblem> {
+) -> Result<Option<Undo>, WireProblem> {
     let location = ctx
         .location
         .as_ref()
@@ -1663,49 +1706,81 @@ fn declare_account(
         .source_path(&ctx.raw, &request.target)
         .ok_or_else(|| WireProblem::target(&request.target, ""))?;
     let account = &request.journal_account;
-    let mut text = String::new();
-    if !ctx.raw.accounts.iter().any(|decl| &decl.name.0 == account) {
-        text.push_str(&format!("\naccount {account}  ; type:{}\n", new.kind));
-    }
+    let declaration = (!ctx.raw.accounts.iter().any(|decl| &decl.name.0 == account))
+        .then(|| format!("account {account}  ; type:{}\n", new.kind));
+    // Checked by `is_decimal_text` when the request was read: plain digits
+    // with `.`, whatever the journal's own mark.
     let opening = Dec::parse(&new.opening_balance, '.')
         .ok()
         .filter(|d| !d.is_zero());
-    if let Some(quantity) = opening {
-        let (currency, _) = pick_currency(&ctx.journal, account, None);
-        let rendered = render_in(&ctx.journal, currency.as_deref().unwrap_or(""), quantity);
-        text.push_str(&format!(
-            "\n{} Opening balance\n    {account}  {rendered}\n    equity:opening balances\n",
-            new.opening_date
+    if declaration.is_none() && opening.is_none() {
+        return Ok(None);
+    }
+    let unwritable = |error: &dyn std::fmt::Display| {
+        WireProblem::target(&request.target, "").detail(error.to_string())
+    };
+    let vault = Arc::clone(location.vault());
+    let (before, _) = vault
+        .read_pinned(&path, None)
+        .map_err(|error| unwritable(&error.kind()))?;
+    let mut guard = crate::edit_api::lock_editor(state)
+        .map_err(|error| WireProblem::setup(error.to_string()))?;
+    let Some(editor) = guard.as_mut() else {
+        return Err(WireProblem::setup("Editing is turned off for this journal."));
+    };
+    let edited = (|| {
+        if let Some(text) = &declaration {
+            editor.append_directives_to(text, &path)?;
+        }
+        if let Some(quantity) = opening {
+            let (currency, _) = pick_currency(editor.journal(), account, None);
+            let rendered = render_in(editor.journal(), currency.as_deref().unwrap_or(""), quantity);
+            let text = format!(
+                "{} Opening balance\n    {account}  {rendered}\n    equity:opening balances\n",
+                new.opening_date
+            );
+            let styles = ledgeline_core::parse::JournalStyles::of(editor.journal());
+            let parsed = ledgeline_core::parse::parse_journal_under(&text, "opening", &styles)
+                .map_err(|error| ledgeline_core::edit::EditError::Unsupported(error.to_string()))?;
+            let [transaction] = parsed.transactions.as_slice() else {
+                return Err(ledgeline_core::edit::EditError::Unsupported(
+                    "the opening balance isn't one transaction".to_string(),
+                ));
+            };
+            editor.add_transaction_to(transaction, &path)?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = edited {
+        let resynced = crate::edit_api::resync_from_disk(state, &mut guard);
+        let problem = WireProblem::setup(format!(
+            "The new account couldn't be added to {}: {error}",
+            request.target
         ));
+        return Err(match resynced {
+            Ok(()) => problem,
+            Err(error) => with_note(problem, &format!("The journal didn't read back: {error}.")),
+        });
     }
-    if text.is_empty() {
-        return Ok(());
-    }
-    ledgeline_core::parse_journal(&text, "opening.journal")
-        .map_err(|_| WireProblem::setup("The new account's lines wouldn't parse."))?;
-    let vault = location.vault();
-    let (before, pin) = vault.read_pinned(&path, None).map_err(|error| {
-        WireProblem::target(&request.target, "").detail(error.kind().to_string())
+    crate::edit_api::save_and_publish(state, &mut guard).map_err(|error| {
+        WireProblem::setup(format!(
+            "The new account couldn't be saved to {}: {error}",
+            request.target
+        ))
     })?;
-    let mut after = before.clone();
-    if !after.is_empty() && !after.ends_with(b"\n") {
-        after.push(b'\n');
-    }
-    after.extend_from_slice(text.as_bytes());
-    vault.replace(&path, &after, &pin).map_err(|error| {
-        WireProblem::target(&request.target, "").detail(error.kind().to_string())
-    })?;
-    if let Some(Err(error)) = state.reopen_editor() {
-        let _ = vault.write_atomic(&path, &before);
-        let _ = state.reopen_editor();
-        return Err(WireProblem::setup(format!(
-            "The journal didn't read back after adding the account: {error}"
-        )));
-    }
-    Ok(())
+    drop(guard);
+    // The bytes just saved, pinned, so undoing them never overwrites a
+    // later change.
+    let written = vault
+        .read_pinned(&path, None)
+        .map(|(_, revision)| revision)
+        .map_err(|error| unwritable(&error.kind()))?;
+    Ok(Some(undo_write(&vault, &path, before, written)))
 }
 
-/// `quantity` in `commodity`, styled like the journal writes it.
+/// `quantity` in `commodity`, styled like the journal writes it: like an
+/// amount already in it, else in the commodity's declared decimal mark (or
+/// the journal's `decimal-mark`), never through a float.
 fn render_in(journal: &Journal, commodity: &str, quantity: Dec) -> String {
     let sample: Option<&Amount> = journal
         .transactions
@@ -1713,29 +1788,33 @@ fn render_in(journal: &Journal, commodity: &str, quantity: Dec) -> String {
         .flat_map(|txn| &txn.postings)
         .flat_map(|p| &p.amounts)
         .find(|a| a.commodity.0 == commodity);
-    match sample {
+    if let Some(sample) = sample {
         // Journal text, so the editor's renderer (no digit groups).
-        Some(sample) => ledgeline_core::edit::render_amount(&Amount {
+        return ledgeline_core::edit::render_amount(&Amount {
             quantity,
             cost: None,
             ..sample.clone()
-        }),
-        None if commodity.is_empty() => format!("{}", quantity.floating_point()),
-        None if commodity.chars().count() == 1 => format!("{commodity}{}", plain(quantity)),
-        None => format!("{} {commodity}", plain(quantity)),
+        });
+    }
+    let mark = journal
+        .commodity_styles
+        .iter()
+        .find(|(declared, _)| declared.0 == commodity)
+        .and_then(|(_, style)| style.decimal_mark)
+        .or(journal.decimal_mark)
+        .unwrap_or('.');
+    let number = plain(quantity, mark);
+    match commodity.chars().count() {
+        0 => number,
+        1 => format!("{commodity}{number}"),
+        _ => format!("{number} {commodity}"),
     }
 }
 
-/// A decimal as plain text with at least two places.
-fn plain(quantity: Dec) -> String {
-    let places = quantity.places.max(2);
-    let scaled = quantity.rounded(places).unwrap_or(quantity);
-    let negative = scaled.mantissa < 0;
-    let digits = scaled.mantissa.unsigned_abs().to_string();
-    let places = scaled.places as usize;
-    let padded = format!("{digits:0>width$}", width = places + 1);
-    let (whole, fraction) = padded.split_at(padded.len() - places);
-    format!("{}{whole}.{fraction}", if negative { "-" } else { "" })
+/// A decimal as plain text with at least two places, in `mark`.
+fn plain(quantity: Dec, mark: char) -> String {
+    let scaled = quantity.rounded(quantity.places.max(2)).unwrap_or(quantity);
+    ledgeline_core::edit::render_dec(scaled, mark)
 }
 
 // ===========================================================================
@@ -2200,9 +2279,39 @@ mod tests {
     }
 
     #[test]
+    fn a_new_commodity_renders_in_the_journals_decimal_mark_never_a_float() {
+        let journal = ledgeline_core::parse_journal(
+            "decimal-mark ,\ncommodity 1.000,00 EUR\n",
+            "books.journal",
+        )
+        .expect("parses");
+        let amount = Dec::new(2_000_005, 2);
+        assert_eq!(render_in(&journal, "EUR", amount), "20000,05 EUR");
+        assert_eq!(render_in(&journal, "", amount), "20000,05");
+        assert_eq!(render_in(&journal, "€", Dec::new(1, 1)), "€0,10");
+        let dotted = ledgeline_core::parse_journal("", "books.journal").expect("parses");
+        // 0.1 + 0.2 as a float would print 0.30000000000000004.
+        assert_eq!(render_in(&dotted, "", Dec::new(3, 1)), "0.30");
+    }
+
+    #[test]
+    fn a_rollback_names_what_it_could_not_put_back() {
+        let steps: Vec<Undo> = vec![
+            Box::new(|| Some("a.rules (it changed since)".to_string())),
+            Box::new(|| None),
+        ];
+        let problem = rollback(steps, WireProblem::setup("Couldn't write ledgeline.toml."));
+        assert!(problem.message.starts_with("Couldn't write ledgeline.toml."));
+        assert!(problem.message.contains("a.rules (it changed since)"), "{}", problem.message);
+        let quiet = rollback(vec![Box::new(|| None)], WireProblem::setup("x"));
+        assert_eq!(quiet.message, "x");
+    }
+
+    #[test]
     fn plain_decimals_have_two_places() {
-        assert_eq!(plain(Dec::parse("20000", '.').expect("dec")), "20000.00");
-        assert_eq!(plain(Dec::parse("-4.5", '.').expect("dec")), "-4.50");
-        assert_eq!(plain(Dec::parse("0.125", '.').expect("dec")), "0.125");
+        assert_eq!(plain(Dec::parse("20000", '.').expect("dec"), '.'), "20000.00");
+        assert_eq!(plain(Dec::parse("-4.5", '.').expect("dec"), '.'), "-4.50");
+        assert_eq!(plain(Dec::parse("0.125", '.').expect("dec"), '.'), "0.125");
+        assert_eq!(plain(Dec::parse("-4.5", '.').expect("dec"), ','), "-4,50");
     }
 }

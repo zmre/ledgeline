@@ -1325,6 +1325,25 @@ impl JournalEditor {
     /// [`EditError::ParseInvalidAfterEdit`] when the journal would not parse.
     /// On any error `self` is unchanged.
     pub fn append_directives(&mut self, text: &str) -> Result<(), EditError> {
+        let key = self.main_key.clone();
+        self.append_directives_at(key, text)
+    }
+
+    /// [`append_directives`](Self::append_directives) to the end of the
+    /// journal's source file `file` instead of the main file, in that file's
+    /// own line ending. For a linked bank account's declaration, written to
+    /// the file its transactions go to.
+    ///
+    /// # Errors
+    /// As [`append_directives`](Self::append_directives);
+    /// [`EditError::Internal`] when `file` isn't one of the journal's files;
+    /// [`EditError::ExternalChange`] when it changed since the parse.
+    pub fn append_directives_to(&mut self, text: &str, file: &VaultPath) -> Result<(), EditError> {
+        let key = self.buffer(file)?;
+        self.append_directives_at(key, text)
+    }
+
+    fn append_directives_at(&mut self, key: PathBuf, text: &str) -> Result<(), EditError> {
         let text = text.trim_matches('\n');
         if text.trim().is_empty() {
             return Ok(());
@@ -1345,7 +1364,6 @@ impl JournalEditor {
                 "only account, commodity and price directives can be added this way".to_string(),
             ));
         }
-        let key = self.main_key.clone();
         let mut candidate = self.rope_for(&key)?.clone();
         let current = candidate.to_string();
         let separator = match (
