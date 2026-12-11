@@ -131,6 +131,14 @@ fn with_context<T>(
     f(&ctx)
 }
 
+/// The shared `receivableMatching` preference (the global file; a books
+/// folder's own pin is read by the pre-flight from its `ledgeline.toml`).
+pub(crate) fn receivable_matching(
+    state: &AppState,
+) -> ledgeline_core::accrual::receivables::Matching {
+    core::receivable_matching(with_context(state, false, core::current).prefs())
+}
+
 /// The effective preferences. Reads only.
 pub(crate) fn current(state: &AppState) -> WireUiPrefs {
     with_context(state, true, core::current)

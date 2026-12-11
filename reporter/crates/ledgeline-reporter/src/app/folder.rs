@@ -325,6 +325,15 @@ impl OpenFolder {
         let _ = self.changes.send(Changed { paths });
     }
 
+    /// Match payments as the shared `receivableMatching` preference says
+    /// when the folder doesn't say (see `ReportRoot::set_receivable_matching`).
+    pub(crate) fn set_receivable_matching(
+        &self,
+        matching: ledgeline_core::accrual::receivables::Matching,
+    ) {
+        self.report_root.set_receivable_matching(matching);
+    }
+
     /// `journals` pre-flighted, from the cache when nothing changed since.
     ///
     /// # Errors
