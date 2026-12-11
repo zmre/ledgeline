@@ -31,7 +31,6 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 ### Fixed
 
 - **Problems drawer stuck loading.** When the list of findings failed to load, the drawer showed its spinner forever. It now says what went wrong and offers **Retry**.
-
 - **The journal no longer shows "Loading transactions" forever when loading fails.** The error is shown with a **Retry** button.
 
 ## 0.5.0
