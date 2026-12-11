@@ -1101,6 +1101,10 @@ pub struct ReceivedView {
     pub file: String,
     /// Its first line in that file.
     pub line: u32,
+    /// How it was matched to the invoice: `link` (a `match:` link),
+    /// `number` (the invoice number it names) or `fifo` (the customer's
+    /// oldest open invoice), as the books' receivable matching reads them.
+    pub matched_by: &'static str,
 }
 
 /// Where an invoice stands with the books, in one line: what the Books
@@ -1231,6 +1235,7 @@ fn received_view(
             .map(|t| journal_file(session, &t.source_file))
             .unwrap_or_default(),
         line: txn.map_or(0, |t| t.source_span.0.line),
+        matched_by: settled.source.as_str(),
     }
 }
 

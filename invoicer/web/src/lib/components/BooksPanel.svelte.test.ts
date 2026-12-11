@@ -45,6 +45,7 @@ describe("COMPONENT BooksPanel", () => {
                             from: ["assets:bank:checking"],
                             file: "books.journal",
                             line: 387,
+                            matched_by: "number",
                         },
                         {
                             date: "2026-10-05",
@@ -54,6 +55,7 @@ describe("COMPONENT BooksPanel", () => {
                             from: ["revenue:discounts"],
                             file: "books.journal",
                             line: 399,
+                            matched_by: "link",
                         },
                     ],
                 },
@@ -71,6 +73,9 @@ describe("COMPONENT BooksPanel", () => {
         expect(rows[0].textContent).toContain("$1,000.00");
         expect(rows[1].textContent).toContain("credit");
         expect(rows[1].textContent).toContain("revenue:discounts");
+        // Matched without a link: it says how; a linked one needs no word.
+        expect(rows[0].querySelector("[data-testid=books-payment-matched]")?.textContent?.trim()).toBe("by invoice number");
+        expect(rows[1].querySelector("[data-testid=books-payment-matched]")).toBeNull();
     });
 
     it("says, in plain words, when the file's paid: line disagrees with the books", () => {
