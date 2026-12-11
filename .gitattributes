@@ -10,3 +10,6 @@ fixtures/import/ofx/bank-v1.ofx -text
 fixtures/import/ofx/web-connect-accounts.qbo -text
 fixtures/import/sort/crlf.journal -text
 fixtures/rules/edge/crlf.rules -text
+# Apple receipt emails are CRLF on the wire, like the real ones.
+crates/ledgeline-apple-email-import/tests/fixtures/**/*.eml -text
+crates/ledgeline-apple-email-import/tests/fixtures/**/*.mbox -text

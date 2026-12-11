@@ -1456,3 +1456,140 @@ mod account_labels {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Order groups: one receipt booked one transaction per item, each item's
+// clearing posting tagged `order:`, against the one card charge
+// ---------------------------------------------------------------------------
+
+/// The card charge: `amount` moves into `transfers:apple`.
+fn charge(date: &str, amount: &str) -> String {
+    half(
+        date,
+        "APPLE.COM/BILL",
+        "liabilities:amex",
+        "transfers:apple",
+        amount,
+    )
+}
+
+/// One receipt item: `amount` leaves `transfers:apple`, its clearing posting
+/// tagged `order:ORDER`.
+fn item(date: &str, description: &str, amount: &str, order: &str) -> String {
+    format!(
+        "{date} {description}\n    transfers:apple  $-{amount}  ; order:{order}\n    expenses:food\n\n"
+    )
+}
+
+#[test]
+fn an_order_group_has_no_size_limit_and_links_validly() {
+    // Seven items: far past a suggested combination's four.
+    let amounts = ["1.07", "2.07", "5.18", "10.38", "20.76", "43.13", "0.99"];
+    let body = charge("2026-12-02", "$83.58")
+        + &amounts
+            .iter()
+            .enumerate()
+            .map(|(n, amount)| item("2026-12-01", &format!("item {n}"), amount, "A100"))
+            .collect::<String>();
+    let text = format!("{ACCOUNTS}\n{body}");
+    let j = parse_journal(&text, "inline.journal").expect("parses");
+    let proposals = propose(&j, &settings(), TODAY);
+    assert_eq!(combos(&proposals), vec![(1, vec![2, 3, 4, 5, 6, 7, 8])]);
+    let group = &proposals[0];
+    assert_eq!(group.gap_days, 1);
+    assert!(!group.clear && !group.ambiguous);
+
+    let members: Vec<PostingRef> = group.postings().collect();
+    let ops = matching::link_group_ops(&j, &members, "ord001").expect("legal");
+    let linked = parse_journal(&apply(&text, &ops), "inline.journal").expect("parses");
+    let index = links(&linked);
+    assert!(index.broken().is_empty(), "{:?}", index.broken());
+    assert_eq!(index.members("ord001").map(|m| m.len()), Some(8));
+    assert!(propose(&linked, &settings(), TODAY).is_empty());
+}
+
+#[test]
+fn an_order_group_takes_its_charge_before_a_one_to_one_pair() {
+    // Item #3 ($2.07) equals charge #1 and is a day nearer to it than to its
+    // own order's charge #2. The tag wins: #3 and #4 go with #2, and #1 is
+    // left alone.
+    let body = charge("2026-12-02", "$2.07")
+        + &charge("2026-12-03", "$7.25")
+        + &item("2026-12-02", "Normal Pack", "2.07", "A1")
+        + &item("2026-12-02", "Daily Deal", "5.18", "A1");
+    let j = journal(&body);
+    let proposals = propose(&j, &settings(), TODAY);
+    assert_eq!(combos(&proposals), vec![(2, vec![3, 4])]);
+    assert_eq!(proposals.len(), 1, "{:?}", pairs(&proposals));
+}
+
+#[test]
+fn two_equally_near_charges_leave_an_order_group_to_the_combination_search() {
+    // The order pass won't pick between #1 and #2. What's left is exactly
+    // what the same items would get with no tag at all.
+    let body = charge("2026-12-01", "$7.25")
+        + &charge("2026-12-03", "$7.25")
+        + &item("2026-12-02", "a", "2.07", "A1")
+        + &item("2026-12-02", "b", "5.18", "A1");
+    let untagged = body.replace("  ; order:A1", "");
+    assert_ne!(body, untagged);
+    assert_eq!(
+        propose(&journal(&body), &settings(), TODAY),
+        propose(&journal(&untagged), &settings(), TODAY)
+    );
+    // A nearer one wins.
+    let body = charge("2026-12-01", "$7.25")
+        + &charge("2026-12-02", "$7.25")
+        + &item("2026-12-02", "a", "2.07", "A1")
+        + &item("2026-12-02", "b", "5.18", "A1");
+    assert_eq!(
+        combos(&propose(&journal(&body), &settings(), TODAY)),
+        vec![(2, vec![3, 4])]
+    );
+}
+
+#[test]
+fn an_order_tag_on_the_transaction_counts() {
+    let body = charge("2026-12-02", "$7.25")
+        + "2026-12-02 a  ; order:A1\n    transfers:apple  $-2.07\n    expenses:food\n\n"
+        + "2026-12-02 b  ; order:A1\n    transfers:apple  $-5.18\n    expenses:food\n\n";
+    assert_eq!(
+        combos(&propose(&journal(&body), &settings(), TODAY)),
+        vec![(1, vec![2, 3])]
+    );
+}
+
+#[test]
+fn different_orders_are_separate_groups() {
+    // Each order sums to its own charge; merged they would sum to neither.
+    let body = charge("2026-12-02", "$7.25")
+        + &charge("2026-12-02", "$30.00")
+        + &item("2026-12-01", "a", "2.07", "A1")
+        + &item("2026-12-01", "b", "5.18", "A1")
+        + &item("2026-12-01", "c", "10.00", "B2")
+        + &item("2026-12-01", "d", "20.00", "B2");
+    let mut found = combos(&propose(&journal(&body), &settings(), TODAY));
+    found.sort();
+    assert_eq!(found, vec![(1, vec![3, 4]), (2, vec![5, 6])]);
+}
+
+#[test]
+fn an_order_group_is_refused_outside_the_window_or_in_one_transaction() {
+    // Charge 30 days after the items: out of the 10-day window.
+    let body = charge("2026-12-31", "$7.25")
+        + &item("2026-12-01", "a", "2.07", "A1")
+        + &item("2026-12-01", "b", "5.18", "A1");
+    assert!(combos(&propose(&journal(&body), &settings(), TODAY)).is_empty());
+    // Both items in one transaction: one link can't hold two of its postings.
+    let body = charge("2026-12-02", "$7.25")
+        + "2026-12-02 both\n    transfers:apple  $-2.07  ; order:A1\n    transfers:apple  $-5.18  ; order:A1\n    expenses:food\n\n";
+    assert!(combos(&propose(&journal(&body), &settings(), TODAY)).is_empty());
+}
+
+#[test]
+fn a_one_item_order_pairs_as_usual() {
+    let body = charge("2026-12-02", "$2.07") + &item("2026-12-01", "a", "2.07", "A1");
+    let proposals = propose(&journal(&body), &settings(), TODAY);
+    assert_eq!(pairs(&proposals), vec![(2, 1)]);
+    assert!(combos(&proposals).is_empty());
+}

@@ -1,0 +1,76 @@
+[package]
+name = "ledgeline-apple-email-import"
+description = "Turns Apple's \"Your receipt from Apple.\" emails (from IMAP, .eml files or an mbox) into a CSV with one row per line item, for hledger CSV rules and a clearing account."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+# A side tool; not published until its CSV shape has settled.
+publish = false
+
+[lib]
+bench = false
+
+[[bin]]
+name = "ledgeline-apple-email-import"
+path = "src/main.rs"
+bench = false
+
+[dependencies]
+thiserror = { workspace = true }
+serde = { workspace = true }
+csv = { workspace = true }
+# All of these are already in Cargo.lock (server, shell, assistant, invoicer),
+# so the crate adds little to the graph.
+clap = { version = "4", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+toml = "1"
+dirs = "7"
+# `AppDirs`: the same config directory as every other Ledgeline app
+# (`$LEDGELINE_CONFIG_DIR`, else the OS config dir, portable mode on Windows).
+ledgeline-shell = { workspace = true }
+# MIME, quoted-printable and encoded headers; mbox splitting.
+mail-parser = "1.0.2"
+# The receipt HTML as a DOM (html5ever), walked by Apple's semantic classes.
+scraper = "0.29"
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time"] }
+futures = "0.3"
+
+# IMAP. async-imap 0.12 runs on tokio and takes any AsyncRead + AsyncWrite
+# stream, so STARTTLS is: plain TcpStream → `STARTTLS` → `into_inner()` →
+# tokio-rustls handshake → a new `Client` over the TLS stream. New to the lock.
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+# rustls, never native-tls. The workspace already enables both `ring` and
+# `aws_lc_rs` on rustls, so there is no single process default provider: the
+# client config names aws-lc-rs explicitly (rustls' default, with post-quantum
+# key exchange; `ring::default_provider` is deprecated since 0.23.48). PEM
+# reading comes from `rustls::pki_types::pem` (rustls-pemfile is unmaintained).
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+# Mozilla's roots, compiled in, for imap.gmail.com and other public servers.
+webpki-roots = "1"
+# `auth set`: the hidden password prompt. New to the lock.
+rpassword = "7"
+
+# The IMAP password lives in the OS keychain: the same keyring 4 shape and
+# versions as ledgeline-server's bank sync (see its Cargo.toml for why), with
+# no plaintext fallback. Service `ledgeline.apple-email-import`.
+keyring-core = "1.1"
+
+[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
+features = ["keychain"]
+
+[target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
+version = "1.0.1"
+features = ["rt-async-io-crypto-rust"]
+
+[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
+version = "1.1"
+default-features = false
+
+[dev-dependencies]
+tempfile = "3"
+proptest = { workspace = true }
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "sync"] }

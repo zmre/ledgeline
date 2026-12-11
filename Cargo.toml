@@ -10,6 +10,9 @@ members = [
     "crates/ledgeline-assistant",
     # A git + GitHub activity journal of this repo. Never published.
     "crates/ledgeline-repo-journal",
+    # Apple "Your receipt from Apple." emails (IMAP or .eml/mbox) to a CSV of
+    # line items for hledger rules. A standalone CLI; never published yet.
+    "crates/ledgeline-apple-email-import",
     "invoicer/crates/invoicer-core",
     "invoicer/crates/ledgeline-invoicer",
     "invoicer/crates/invoicer-ffi",

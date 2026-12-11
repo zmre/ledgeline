@@ -10,9 +10,12 @@
 //! - **proposes** pairs: same clearing account, same commodity,
 //!   exactly opposite amounts, effective dates within the window, not
 //!   rejected; assigned by smallest date gap across the whole set, with the
-//!   score breaking ties; then **suggested combinations** for what is left:
-//!   one posting and the unique 2–4 opposite postings that
-//!   sum to its negation;
+//!   score breaking ties — after **order groups** have taken theirs: the
+//!   clearing postings sharing an `order:` tag (one receipt booked one
+//!   transaction per item), any number of them, against the one opposite
+//!   posting equal to their sum; then **suggested combinations** for what is
+//!   left: one posting and the unique 2–4 opposite postings that sum to its
+//!   negation;
 //! - lists what one transaction's clearing postings could link to
 //!   ([`partners_for`]);
 //! - indexes existing **links** (`match:ID` on two or more postings) and
@@ -54,6 +57,11 @@ use thiserror::Error;
 pub const CLEARING_TAG: &str = "clearing";
 /// The posting tag that links two halves.
 pub const MATCH_TAG: &str = "match";
+/// The tag (on a clearing posting, else its transaction) that says postings
+/// belong to one order, such as one Apple receipt booked one transaction per
+/// item: they're proposed together against the one charge that equals their
+/// sum, with no size limit.
+pub const ORDER_TAG: &str = "order";
 /// The posting tag that remembers a rejected pair.
 pub const NOMATCH_TAG: &str = "nomatch";
 /// The `match` value that takes a posting out of matching for good.
@@ -147,9 +155,11 @@ pub struct Proposal {
     pub alternatives: Vec<Alternative>,
     /// Each half's real (non-clearing) account, `[a, b]`, for display.
     pub real_accounts: [Option<String>; 2],
-    /// Empty for a pair. For a **suggested combination**: the
-    /// many side, 2–4 postings in different transactions whose amounts sum
-    /// to exactly `a`'s negation, nearest first. Then `a` is the single
+    /// Empty for a pair. For a **suggested combination** or an **order
+    /// group**: the many side, postings in different transactions whose
+    /// amounts sum to exactly `a`'s negation, nearest first: 2–4 for a
+    /// combination, any number (to [`MAX_LINK_MEMBERS`]) sharing an
+    /// [`ORDER_TAG`] value for an order group. Then `a` is the single
     /// posting (not necessarily the earlier), `b` is `group[0]`, `gap_days`
     /// the widest gap between `a` and a member, and the proposal is never
     /// `clear` (so never in "Link all").
@@ -1127,6 +1137,12 @@ fn combinations(
             });
         }
     }
+    disjoint(found, candidates)
+}
+
+/// `found` taken by widest gap, smallest first (then the single's file
+/// position), skipping any that shares a posting with one already taken.
+fn disjoint(mut found: Vec<Combination>, candidates: &[Candidate<'_>]) -> Vec<Combination> {
     found.sort_by_key(|combination| {
         (
             combination.gap,
@@ -1134,17 +1150,131 @@ fn combinations(
         )
     });
     let mut used = vec![false; candidates.len()];
+    found.retain(|combination| {
+        let all = || std::iter::once(&combination.single).chain(&combination.members);
+        if all().any(|&index| used[index]) {
+            return false;
+        }
+        all().for_each(|&index| used[index] = true);
+        true
+    });
     found
-        .into_iter()
-        .filter(|combination| {
-            let all = || std::iter::once(&combination.single).chain(&combination.members);
-            if all().any(|&index| used[index]) {
-                return false;
-            }
-            all().for_each(|&index| used[index] = true);
-            true
+}
+
+/// Each candidate's [`ORDER_TAG`] value: the posting's own, else its
+/// transaction's. `None` when neither has one, or it is empty.
+fn order_values<'j>(journal: &'j Journal, candidates: &[Candidate<'j>]) -> Vec<Option<&'j str>> {
+    candidates
+        .iter()
+        .map(|c| {
+            let txn = &journal.transactions[c.at.position];
+            let own = tag_values(&txn.postings[c.at.posting], ORDER_TAG).next();
+            own.or_else(|| {
+                txn.tags
+                    .iter()
+                    .find(|(tag, _)| tag == ORDER_TAG)
+                    .map(|(_, value)| value.as_str())
+            })
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
         })
         .collect()
+}
+
+/// **Order groups**, taken before any pair: the candidates sharing an
+/// [`ORDER_TAG`] value on one account and commodity, all of one sign, two or
+/// more, each in its own transaction (one receipt's items, booked one
+/// transaction per item), and the one opposite-sign candidate whose amount is
+/// exactly the negation of their sum, within the window of every member.
+///
+/// There's no size limit short of [`MAX_LINK_MEMBERS`]: the tag, not a subset
+/// search, says which postings belong together. When two opposite candidates fit equally well (same
+/// widest gap) the group gets none, since picking would be a guess. The
+/// survivors are taken by widest gap, smallest first, so no posting is in two.
+fn order_groups(
+    candidates: &[Candidate<'_>],
+    days: &[i64],
+    nomatch: &[Vec<&str>],
+    order: &[Option<&str>],
+    window_days: u32,
+) -> Vec<Combination> {
+    let mut groups: BTreeMap<(&str, &str, bool, &str), Vec<usize>> = BTreeMap::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        if let Some(value) = order[index] {
+            groups
+                .entry((
+                    candidate.account,
+                    &candidate.amount.commodity.0,
+                    candidate.amount.quantity.mantissa > 0,
+                    value,
+                ))
+                .or_default()
+                .push(index);
+        }
+    }
+    let window = u64::from(window_days);
+    let gap = |x: usize, y: usize| (days[x] - days[y]).unsigned_abs();
+    let found: Vec<Combination> = groups
+        .into_iter()
+        // One link holds the charge and every member.
+        .filter(|(_, members)| (2..MAX_LINK_MEMBERS).contains(&members.len()))
+        .filter_map(|((account, commodity, positive, value), members)| {
+            let positions: HashSet<usize> =
+                members.iter().map(|&m| candidates[m].at.position).collect();
+            if positions.len() != members.len() {
+                // Two in one transaction can't be one link.
+                return None;
+            }
+            let opposite: Vec<usize> = (0..candidates.len())
+                .filter(|&index| {
+                    let c = &candidates[index];
+                    c.account == account
+                        && c.amount.commodity.0 == commodity
+                        && (c.amount.quantity.mantissa > 0) != positive
+                        && order[index] != Some(value)
+                        && !positions.contains(&c.at.position)
+                        && members.iter().all(|&m| {
+                            gap(index, m) <= window && !shares_a_value(&nomatch[index], &nomatch[m])
+                        })
+                })
+                .collect();
+            let places = members
+                .iter()
+                .chain(&opposite)
+                .map(|&index| candidates[index].amount.quantity.places)
+                .max()
+                .unwrap_or(0);
+            let sum = members.iter().try_fold(0_i128, |sum, &m| {
+                scaled(candidates[m].amount.quantity, places).and_then(|v| sum.checked_add(v))
+            })?;
+            let widest = |single: usize| members.iter().map(|&m| gap(single, m)).max().unwrap_or(0);
+            let mut fits: Vec<(u64, usize)> = opposite
+                .into_iter()
+                .filter(|&index| {
+                    scaled(candidates[index].amount.quantity, places)
+                        .and_then(|v| v.checked_add(sum))
+                        == Some(0)
+                })
+                .map(|index| (widest(index), index))
+                .collect();
+            fits.sort_by_key(|&(gap, index)| (gap, candidates[index].at.sort_key()));
+            let &(best_gap, single) = fits.first()?;
+            if fits
+                .get(1)
+                .is_some_and(|&(next_gap, _)| next_gap == best_gap)
+            {
+                return None;
+            }
+            let mut members = members;
+            members.sort_by_key(|&m| (gap(single, m), candidates[m].at.sort_key()));
+            Some(Combination {
+                single,
+                members,
+                gap: u32::try_from(best_gap).unwrap_or(u32::MAX),
+            })
+        })
+        .collect();
+    disjoint(found, candidates)
 }
 
 fn assign<'j>(
@@ -1161,8 +1291,17 @@ fn assign<'j>(
     let at = |index: usize| candidates[index].at.sort_key();
     pairs.sort_by_key(|pair| (pair.gap, -pair.score, at(pair.a), at(pair.b)));
 
-    // Smallest gap first, score breaking ties; first come, first served.
+    // Order groups first: the tag says which postings belong together, so
+    // none of them is offered to a pair or a guessed combination.
+    let order = order_values(journal, &candidates);
+    let grouped = order_groups(&candidates, &days, &nomatch, &order, settings.window_days);
     let mut taken: Vec<bool> = vec![false; candidates.len()];
+    for group in &grouped {
+        std::iter::once(&group.single)
+            .chain(&group.members)
+            .for_each(|&index| taken[index] = true);
+    }
+    // Smallest gap first, score breaking ties; first come, first served.
     let mut chosen: Vec<usize> = Vec::new();
     let mut touching: Vec<Vec<usize>> = vec![Vec::new(); candidates.len()];
     for (index, pair) in pairs.iter().enumerate() {
@@ -1174,7 +1313,16 @@ fn assign<'j>(
             chosen.push(index);
         }
     }
-    let combinations = combinations(&candidates, &days, &nomatch, &taken, settings.window_days);
+    let combinations = grouped
+        .into_iter()
+        .chain(combinations(
+            &candidates,
+            &days,
+            &nomatch,
+            &taken,
+            settings.window_days,
+        ))
+        .collect();
     Assignment {
         candidates,
         pairs,
@@ -1890,9 +2038,10 @@ fn matchable<'j>(
     }
 }
 
-/// The most postings one link may hold: far more than a bill-pay debit
-/// covers, it only bounds a hostile request.
-pub const MAX_LINK_MEMBERS: usize = 16;
+/// The most postings one link may hold: far more than a bill-pay debit or an
+/// itemized receipt (an order group, one transaction per item) covers; it
+/// only bounds a hostile request.
+pub const MAX_LINK_MEMBERS: usize = 256;
 
 /// Every member matchable, in its own transaction, on one clearing account,
 /// summing to exactly zero in one commodity (less the window and

@@ -152,9 +152,10 @@ struct WireProposal<'a> {
     from: WireEnd<'a>,
     to: WireEnd<'a>,
     alternatives: Vec<WireAlternative<'a>>,
-    /// Empty for a pair. For a suggested combination: the many side,
-    /// 2–4 halves summing to exactly `a`'s negation, nearest first; `a` is
-    /// the single posting and `b` is `group[0]`. Never `clear`.
+    /// Empty for a pair. For a suggested combination (2–4 halves) or an
+    /// order group (any number sharing an `order:` tag): the many side,
+    /// summing to exactly `a`'s negation, nearest first; `a` is the single
+    /// posting and `b` is `group[0]`. Never `clear`.
     group: Vec<WireHalf<'a>>,
 }
 

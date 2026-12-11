@@ -13,7 +13,7 @@
     // ends on a tally.
     //
     // A suggested combination is a card too: the single posting
-    // on the left, its group (2–4 postings) on the right. Link writes one id
+    // on the left, its group (2–4 postings, or an order group of any size) on the right. Link writes one id
     // on every member; it has no Not a match (rejections are pairwise), and
     // Ignore this side is for the single. It is never "clear", so never in
     // Link all. When the lookback hides older pairs, the first screen
