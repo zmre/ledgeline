@@ -14,10 +14,19 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 ### New
 
 - **A `stable` ref for Nix.** `github:zmre/ledgeline/stable` now follows the newest release, so `nix profile install` and `nix run` can track releases instead of `main`. See [Install](index.md#install).
+- **Running balance for one account, automatically.** With one account selected, the journal shows its running balance without pinning it first. Turn it on under **View → Running balance for one account** or under **Settings → Journal**; it can be pinned per ledger. The chip says "(auto)", and its ✕ turns the setting off. See [Running balances](journal/running-balances.md#showing-it-automatically).
+- **Debit and credit totals.** When the journal shows Debit and Credit columns, the totals footer adds each commodity's debit and credit totals for the selected accounts, at cost, and the net when they differ. See [The journal](journal/index.md#debit-and-credit-totals).
+- **Export as an hledger journal.** The journal's **Export** menu can save the filtered transactions as a plain `.journal` file that hledger reads as the same books, as well as the Excel workbook. See [Export](journal/export.md#as-an-hledger-journal).
 
 ### Changed
 
+- **A running balance with a search counts matching transactions only.** The balance runs over the transactions the search finds, as `hledger register -H` does, and a date range opens with the matching balance before it. The Balance column's tooltip says so. See [Running balances](journal/running-balances.md#with-a-search).
+- **The Excel export marks each transaction by its `id:`.** A transaction with one unique `id:` tag (from a bank sync or an import) is marked by it instead of its number, so importing your own export back through the QuickBooks importer recognises transactions already there. See [Export](journal/export.md#the-transaction-marker).
 - **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
+
+### Fixed
+
+- **The journal no longer shows "Loading transactions" forever when loading fails.** The error is shown with a **Retry** button.
 
 ## 0.5.0
 

@@ -129,7 +129,6 @@ fn directives_carry_commodity_styles_and_account_types() {
     let journal = load("main.journal");
     let text = export(&journal, &all(&journal), Vec::new());
     assert!(text.contains("\ncommodity $1,000.00\n"), "{text}");
-    // ACME is undeclared: its report style.
     // ACME is undeclared: its report style, ending in its decimal mark so
     // hledger cannot read `1,000` as one and a decimal.
     assert!(text.contains("\ncommodity 1,000. ACME\n"), "{text}");
