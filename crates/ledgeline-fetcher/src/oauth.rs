@@ -2,8 +2,9 @@
 //! BILL that hand a program a client id and secret instead of a token.
 //!
 //! - The client id and secret live in the profile, in the keychain, like
-//!   every other credential. The access token they buy is kept in memory
-//!   for one run and never written anywhere.
+//!   every other credential. The access token they buy is kept in the same
+//!   store, as its own item (see [`crate::auth::Login`]), and never in a
+//!   file.
 //! - The token URL is part of the profile, never the recipe. It must be on
 //!   the profile's host, or on a `token_host` named when the profile was
 //!   added, and over https (plain http only to loopback).

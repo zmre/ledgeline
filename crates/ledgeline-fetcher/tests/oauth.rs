@@ -475,3 +475,226 @@ async fn a_run_shares_one_token_between_list_and_detail_calls() {
     assert_eq!(s.fetches(), 1);
     assert_eq!(s.api_auth(), ["Bearer tok-1"; 3]);
 }
+
+// ------------------------------------------------- tokens kept in the store
+
+const TOKEN_ACCOUNT: &str = ".token.acme";
+
+async fn stored_profiles(s: &Server) -> (Arc<MemoryStore>, Profiles) {
+    let store = Arc::new(MemoryStore::new());
+    let profiles = Profiles::new(Arc::clone(&store) as Arc<dyn SecretStore>).with_env(|_| None);
+    profiles
+        .add(
+            &ProfileName("acme".into()),
+            &profile(s, creds(s, ClientAuth::Basic)),
+        )
+        .await
+        .expect("add");
+    (store, profiles)
+}
+
+/// One run of a list recipe logged in as `acme`.
+async fn run_list(
+    s: &Server,
+    profiles: &Profiles,
+    clock: &Arc<FakeClock>,
+) -> ledgeline_fetcher::Output {
+    let args: Vec<String> = [
+        format!("--url=http://{}/list", s.addr),
+        "--auth=acme".to_string(),
+        "--records=items".to_string(),
+        "--date=date".to_string(),
+        "--id=id".to_string(),
+        "--since=2026-01-01".to_string(),
+        "--until=2026-01-31".to_string(),
+        "--no-cache".to_string(),
+        "--columns=date,id".to_string(),
+    ]
+    .into();
+    let recipe = Recipe::from_args(&args, &std::env::temp_dir()).expect("recipe");
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        Fetcher::new(profiles.clone())
+            .with_clock(Arc::clone(clock) as Arc<dyn ledgeline_fetcher::http::Clock>)
+            .run(&recipe, &RunOptions::default()),
+    )
+    .await
+    .expect("in time")
+    .expect("run")
+}
+
+fn stored(store: &MemoryStore) -> Option<serde_json::Value> {
+    store
+        .raw(TOKEN_ACCOUNT)
+        .map(|raw| serde_json::from_str(&raw).expect("json"))
+}
+
+#[tokio::test]
+async fn a_stored_token_is_reused_across_runs_until_a_minute_before_expiry() {
+    let s = serve().await;
+    let (store, profiles) = stored_profiles(&s).await;
+    let clock = clock();
+    let first = run_list(&s, &profiles, &clock).await;
+    assert!(first.warnings.is_empty(), "{:?}", first.warnings);
+    assert_eq!(s.fetches(), 1);
+    let item = stored(&store).expect("kept");
+    assert_eq!(item["access_token"], "tok-1");
+    // 12:00 plus an hour, less the minute's margin.
+    let use_until = item["use_until"].as_i64().expect("use_until");
+    assert_eq!(
+        chrono::DateTime::from_timestamp(use_until, 0)
+            .expect("time")
+            .to_rfc3339(),
+        "2026-01-10T12:59:00+00:00"
+    );
+    assert!(item["profile"].as_str().is_some_and(|p| p.len() == 64));
+
+    // A later run, a new Fetcher and Login: the stored token is used.
+    clock.advance(TimeDelta::seconds(3539));
+    run_list(&s, &profiles, &clock).await;
+    assert_eq!(s.fetches(), 1);
+    assert_eq!(s.api_auth(), ["Bearer tok-1"; 2]);
+
+    // Past 12:59: a new token, which replaces the stored one.
+    clock.advance(TimeDelta::seconds(2));
+    run_list(&s, &profiles, &clock).await;
+    assert_eq!(s.fetches(), 2);
+    assert_eq!(stored(&store).expect("kept")["access_token"], "tok-2");
+}
+
+#[tokio::test]
+async fn a_401_replaces_the_stored_token() {
+    let s = serve().await;
+    let (store, profiles) = stored_profiles(&s).await;
+    let clock = clock();
+    run_list(&s, &profiles, &clock).await;
+    s.revoked.lock().expect("lock").insert("tok-1".into());
+    run_list(&s, &profiles, &clock).await;
+    assert_eq!(s.fetches(), 2);
+    assert_eq!(
+        s.api_auth(),
+        ["Bearer tok-1", "Bearer tok-1", "Bearer tok-2"]
+    );
+    assert_eq!(stored(&store).expect("kept")["access_token"], "tok-2");
+
+    // Both refused: the run fails and the refused token isn't kept.
+    s.always_401.store(true, Ordering::SeqCst);
+    let args: Vec<String> = [
+        format!("--url=http://{}/list", s.addr),
+        "--auth=acme".to_string(),
+        "--records=items".to_string(),
+        "--since=2026-01-01".to_string(),
+        "--columns=id".to_string(),
+    ]
+    .into();
+    let recipe = Recipe::from_args(&args, &std::env::temp_dir()).expect("recipe");
+    let err = Fetcher::new(profiles.clone())
+        .with_clock(Arc::clone(&clock) as Arc<dyn ledgeline_fetcher::http::Clock>)
+        .run(&recipe, &RunOptions::default())
+        .await
+        .expect_err("401");
+    assert!(err.to_string().contains("401"), "{err}");
+    assert!(!err.to_string().contains("tok-"), "{err}");
+    assert_eq!(s.fetches(), 3);
+    assert_eq!(stored(&store), None, "tok-3 was refused, so it's dropped");
+}
+
+#[tokio::test]
+async fn a_token_without_expiry_is_kept_until_a_401() {
+    let s = serve().await;
+    s.expires_in.store(-1, Ordering::SeqCst);
+    let (store, profiles) = stored_profiles(&s).await;
+    let clock = clock();
+    run_list(&s, &profiles, &clock).await;
+    let item = stored(&store).expect("kept");
+    assert_eq!(item.get("use_until"), None);
+    clock.advance(TimeDelta::days(400));
+    run_list(&s, &profiles, &clock).await;
+    assert_eq!(s.fetches(), 1);
+}
+
+#[tokio::test]
+async fn replacing_or_removing_a_profile_deletes_its_token() {
+    let s = serve().await;
+    let (store, profiles) = stored_profiles(&s).await;
+    let clock = clock();
+    let name = ProfileName("acme".into());
+    run_list(&s, &profiles, &clock).await;
+    assert!(stored(&store).is_some());
+    // The index lists profiles only.
+    assert_eq!(
+        profiles.list().await.expect("list"),
+        std::slice::from_ref(&name)
+    );
+
+    profiles
+        .add(&name, &profile(&s, creds(&s, ClientAuth::Body)))
+        .await
+        .expect("replace");
+    assert_eq!(stored(&store), None);
+
+    run_list(&s, &profiles, &clock).await;
+    assert_eq!(s.fetches(), 2);
+    assert!(stored(&store).is_some());
+    profiles.remove(&name).await.expect("remove");
+    assert_eq!(stored(&store), None);
+    assert_eq!(store.raw("acme"), None);
+}
+
+#[tokio::test]
+async fn a_token_stored_for_other_credentials_is_ignored() {
+    let s = serve().await;
+    let (store, profiles) = stored_profiles(&s).await;
+    // Same account, but bought with something else (or damaged).
+    for planted in [
+        json!({"access_token": "planted", "profile": "0".repeat(64)}).to_string(),
+        "not json".to_string(),
+    ] {
+        store.set(TOKEN_ACCOUNT, &planted).expect("set");
+        run_list(&s, &profiles, &clock()).await;
+    }
+    assert_eq!(s.fetches(), 2);
+    assert!(s.api_auth().iter().all(|a| a != "Bearer planted"));
+}
+
+#[tokio::test]
+async fn a_failing_token_store_is_a_warning_not_an_error() {
+    struct ReadOnly(MemoryStore);
+    impl SecretStore for ReadOnly {
+        fn check(&self) -> Result<(), ledgeline_fetcher::auth::SecretError> {
+            Ok(())
+        }
+        fn get(&self, a: &str) -> Result<Option<String>, ledgeline_fetcher::auth::SecretError> {
+            self.0.get(a)
+        }
+        fn set(&self, a: &str, v: &str) -> Result<(), ledgeline_fetcher::auth::SecretError> {
+            if a.starts_with(".token.") {
+                Err(ledgeline_fetcher::auth::SecretError::Failed(
+                    "the keychain refused: locked".into(),
+                ))
+            } else {
+                self.0.set(a, v)
+            }
+        }
+        fn delete(&self, a: &str) -> Result<(), ledgeline_fetcher::auth::SecretError> {
+            self.0.delete(a)
+        }
+    }
+    let s = serve().await;
+    let profiles = Profiles::new(Arc::new(ReadOnly(MemoryStore::new())) as Arc<dyn SecretStore>)
+        .with_env(|_| None);
+    profiles
+        .add(
+            &ProfileName("acme".into()),
+            &profile(&s, creds(&s, ClientAuth::Basic)),
+        )
+        .await
+        .expect("add");
+    let out = run_list(&s, &profiles, &clock()).await;
+    assert_eq!(out.rows.len(), 2);
+    assert_eq!(
+        out.warnings,
+        ["could not keep the access token in the keychain: auth: the keychain refused: locked"]
+    );
+    assert!(!out.warnings.concat().contains("tok-1"));
+}

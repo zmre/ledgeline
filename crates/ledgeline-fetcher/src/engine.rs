@@ -196,6 +196,7 @@ impl Fetcher {
             header,
             rows,
             warnings: [
+                session.login_warnings(),
                 session.warnings,
                 range.warnings,
                 listed.warnings,
@@ -253,7 +254,7 @@ impl Fetcher {
             });
         Ok(Columns {
             fields: from_spec.chain(extra).collect(),
-            warnings: [session.warnings, warnings].concat(),
+            warnings: [session.login_warnings(), session.warnings, warnings].concat(),
         })
     }
 }
@@ -276,6 +277,8 @@ struct Session<'a> {
     /// unless `--detail-rate` gives them their own pace.
     client: Client,
     detail_client: Option<Client>,
+    /// The run's login, shared by both clients.
+    login: Option<Arc<Login>>,
     /// Set when the recipe logs in: the only host it may contact.
     bound: Option<BoundHost>,
     spec: Option<Spec>,
@@ -325,10 +328,7 @@ impl<'a> Session<'a> {
         // One login for the run, so the list and detail clients share an
         // OAuth access token.
         let login = match &recipe.auth {
-            Some(name) => Some((
-                name,
-                Arc::new(Login::new(fetcher.profiles.resolve(name).await?)),
-            )),
+            Some(name) => Some((name, Arc::new(fetcher.profiles.login(name).await?))),
             None => None,
         };
         let bound = login.as_ref().map(|(name, login)| BoundHost {
@@ -410,6 +410,7 @@ impl<'a> Session<'a> {
             clock: Arc::clone(&fetcher.clock),
             client,
             detail_client,
+            login: login.map(|(_, login)| login),
             bound,
             spec,
             list_op,
@@ -418,6 +419,14 @@ impl<'a> Session<'a> {
             zone: Zone::parse(recipe.tz.as_deref())?,
             warnings,
         })
+    }
+
+    /// Token-store trouble the login met (the run went on without it).
+    fn login_warnings(&self) -> Vec<String> {
+        self.login
+            .as_ref()
+            .map(|l| l.warnings())
+            .unwrap_or_default()
     }
 
     async fn range(&self, opts: &RunOptions) -> Result<Range> {

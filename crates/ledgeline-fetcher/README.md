@@ -427,10 +427,15 @@ ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
   before every token request.
 - The access token is sent as `Authorization: Bearer`, under the same
   [one-host rule](#one-host-per-login) as every other credential. It is
-  kept in memory for the run, shared by the list and detail calls, and
-  never written to disk. It is replaced 60 s before its `expires_in` runs
-  out (or at half its life, if that is shorter). A 401 from the API drops
-  it, and the request is retried once with a new one.
+  shared by the list and detail calls, and kept in the keychain as its
+  own item beside the profile's (account `.token.NAME`), never in a
+  file, so later runs reuse it. It is replaced 60 s before its
+  `expires_in` runs out (or at half its life, if that is shorter). A 401
+  from the API drops it, and the request is retried once with a new one;
+  a token refused twice isn't kept. The stored token is tied to the
+  profile it was bought with: `auth add` over the profile and `auth
+  remove` delete it, and one stored for other credentials is ignored. If
+  the keychain won't keep it, the run goes on with a warning.
 - When the token endpoint refuses, the error shows its status and the
   `error` and `error_description` it sent back, and nothing else: not the
   request, and not the rest of the response.
@@ -444,7 +449,8 @@ fakes that answer the way those docs describe. Try them on a sandbox first.
 - `recipes/ramp/` (`ramp-transactions`): Ramp card transactions, from
   `from_date`, following `page.next`, paced under Ramp's 200 requests per
   10 seconds. Ramp gives a token no scopes unless asked, so the profile
-  needs `--scope transactions:read`. Its tokens last 10 days.
+  needs `--scope transactions:read`. Its tokens last 10 days, so one
+  token serves runs for 10 days.
 - `recipes/bill/` (`bill-bills`): BILL accounts-payable bills. Create the
   developer app with the read-only "Accounting data access" scope; BILL
   takes the scope from the app, so the profile sends none. The token

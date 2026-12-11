@@ -193,6 +193,20 @@ impl PreparedRequest {
         self.secret_headers.push((name.to_string(), value));
     }
 
+    /// The credential values this request carries, and for `Scheme value`
+    /// headers the value alone, so an error message can blank them out if a
+    /// server echoes them back.
+    fn secret_values(&self) -> Vec<String> {
+        self.secret_headers
+            .iter()
+            .flat_map(|(_, v)| {
+                let bare = v.split_once(' ').map(|(_, rest)| rest.trim().to_string());
+                std::iter::once(v.clone()).chain(bare)
+            })
+            .filter(|v| v.len() >= 4)
+            .collect()
+    }
+
     /// The request without any credentials (for caching keys, recording,
     /// following a link elsewhere).
     #[must_use]
@@ -500,11 +514,11 @@ impl Client {
     /// statuses (with the status and the start of the body).
     pub async fn send(&self, req: PreparedRequest) -> Result<Response> {
         let described = req.describe();
-        let response = self.send_raw(req).await?;
+        let (response, secrets) = self.send_logged_in(req).await?;
         if response.is_success() || response.is_not_modified() {
             Ok(response)
         } else {
-            Err(status_error(&described, &response, ""))
+            Err(status_error(&described, &response, "", &secrets))
         }
     }
 
@@ -517,18 +531,31 @@ impl Client {
     /// # Errors
     /// As [`Client::send`], minus the status check.
     pub async fn send_raw(&self, req: PreparedRequest) -> Result<Response> {
+        self.send_logged_in(req).await.map(|(response, _)| response)
+    }
+
+    /// [`Client::send_raw`], plus the credential values the final request
+    /// carried, for [`status_error`] to blank out.
+    async fn send_logged_in(&self, req: PreparedRequest) -> Result<(Response, Vec<String>)> {
         let Some(login) = &self.login else {
-            return self.exchange(req).await;
+            return self.exchange(req).await.map(|r| (r, Vec::new()));
         };
         let (authed, used) = self.authorize(login, req.clone()).await?;
+        let secrets = authed.secret_values();
         let response = self.exchange(authed).await?;
         match used {
             Some(token) if response.status == 401 => {
                 login.forget(&token).await;
-                let (authed, _) = self.authorize(login, req).await?;
-                self.exchange(authed).await
+                let (authed, retried) = self.authorize(login, req).await?;
+                let secrets = [secrets, authed.secret_values()].concat();
+                let response = self.exchange(authed).await?;
+                // Refused too: not retried, but not kept for later either.
+                if let Some(token) = retried.filter(|_| response.status == 401) {
+                    login.forget(&token).await;
+                }
+                Ok((response, secrets))
             }
-            _ => Ok(response),
+            _ => Ok((response, secrets)),
         }
     }
 
@@ -592,7 +619,9 @@ impl Client {
                     Ok(response) if req.sensitive => {
                         Error::Http(format!("{described} returned {}{note}", response.status))
                     }
-                    Ok(response) => status_error(&described, &response, &note),
+                    Ok(response) => {
+                        status_error(&described, &response, &note, &req.secret_values())
+                    }
                     Err(e) => Error::Http(format!("{described}: {}{note}", transport_message(&e))),
                 });
             }
@@ -728,8 +757,13 @@ fn quota_reset(headers: &HeaderMap, now: DateTime<Utc>) -> Option<Duration> {
         .map(|at| (at - now).to_std().unwrap_or(Duration::ZERO) + Duration::from_secs(1))
 }
 
-fn status_error(described: &str, response: &Response, note: &str) -> Error {
-    let text = String::from_utf8_lossy(&response.body);
+/// The status and the start of the body, with any of `secrets` the server
+/// echoed back blanked out.
+fn status_error(described: &str, response: &Response, note: &str, secrets: &[String]) -> Error {
+    let text = secrets.iter().fold(
+        String::from_utf8_lossy(&response.body).into_owned(),
+        |text, secret| text.replace(secret.as_str(), "[redacted]"),
+    );
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let body: String = flat.chars().take(ERROR_BODY_CHARS).collect();
     let ellipsis = if flat.chars().count() > ERROR_BODY_CHARS {

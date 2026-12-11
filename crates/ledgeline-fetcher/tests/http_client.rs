@@ -283,6 +283,45 @@ async fn long_error_bodies_are_truncated_and_never_show_credentials() {
 }
 
 #[tokio::test]
+async fn an_error_body_that_echoes_the_credential_is_redacted() {
+    let app = Router::new().route(
+        "/r",
+        get(|headers: HeaderMap| async move {
+            let auth = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            let token = auth.strip_prefix("Bearer ").unwrap_or_default().to_string();
+            (
+                StatusCode::BAD_REQUEST,
+                format!("bad request; you sent {auth} (token {token})"),
+            )
+        }),
+    );
+    let base = serve(app).await;
+    let clock = Arc::new(FakeClock::default());
+    let profile = Profile::new(
+        bound(&base),
+        Credential::Bearer {
+            token: Secret::new("tok-echoed"),
+        },
+    );
+    let err = client(&clock)
+        .with_profile(profile)
+        .send(get_req(&base, "r"))
+        .await
+        .expect_err("400");
+    let msg = err.to_string();
+    assert!(msg.contains("400") && msg.contains("bad request"), "{msg}");
+    assert!(!msg.contains("tok-echoed"), "{msg}");
+    assert!(
+        msg.contains("you sent [redacted] (token [redacted])"),
+        "{msg}"
+    );
+}
+
+#[tokio::test]
 async fn send_raw_returns_other_statuses() {
     let app = Router::new().route("/r", get(|| async { (StatusCode::NOT_FOUND, "nope") }));
     let base = serve(app).await;

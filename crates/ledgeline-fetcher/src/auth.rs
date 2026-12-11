@@ -10,6 +10,12 @@
 //! The keychain can't list items, so an index item (account
 //! [`INDEX_ACCOUNT`]) keeps the profile names.
 //!
+//! A client-credentials profile's access token is kept in the same store,
+//! as its own item beside the profile's (account [`token_account`]), so
+//! later runs reuse it until shortly before it expires. It is bound to the
+//! profile it was bought with: replacing or removing the profile deletes
+//! it, and a token stored for different credentials is ignored.
+//!
 //! For CI and tests, `LEDGELINE_FETCHER_TOKEN_<NAME>` supplies a bearer
 //! token for profile `<NAME>` (upper-cased, anything not alphanumeric as
 //! `_`). It is only used with `LEDGELINE_FETCHER_HOST_<NAME>` set too, for
@@ -24,6 +30,7 @@ use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 
 use crate::config::ProfileName;
@@ -202,32 +209,162 @@ pub async fn apply(profile: &Profile, req: &mut PreparedRequest) -> Result<()> {
 }
 
 /// A profile in use: the profile, and for client credentials the access
-/// token it bought, shared by every client of one run.
+/// token it bought, shared by every client of one run (and, through the
+/// secret store, by later runs).
 pub struct Login {
     profile: Profile,
-    token: tokio::sync::Mutex<Option<AccessToken>>,
+    token: tokio::sync::Mutex<TokenSlot>,
+    /// Where the access token is kept between runs, if anywhere.
+    stored: Option<StoredSlot>,
+    /// Token-store trouble that didn't stop the run.
+    warnings: Mutex<Vec<String>>,
+}
+
+/// The access token in memory, and whether the store was read yet.
+#[derive(Default)]
+struct TokenSlot {
+    current: Option<AccessToken>,
+    store_read: bool,
+}
+
+/// A profile's access-token item in a secret store.
+struct StoredSlot {
+    store: Arc<dyn SecretStore>,
+    account: String,
+    /// [`fingerprint`] of the profile the token is bought with.
+    profile: String,
+}
+
+/// An access token as kept in the secret store.
+#[derive(Serialize, Deserialize)]
+struct StoredToken {
+    access_token: Secret,
+    /// Unix seconds after which it isn't used (the margin already taken);
+    /// absent: until a 401.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    use_until: Option<i64>,
+    /// [`fingerprint`] of the profile it was bought with.
+    profile: String,
+}
+
+/// A digest of the whole profile, secret included, so a token bought with
+/// other credentials (or for another host) never matches. Only ever stored
+/// in the secret store, next to the profile itself.
+fn fingerprint(profile: &Profile) -> String {
+    let json = serde_json::to_string(profile).unwrap_or_default();
+    crate::cache::hex(&Sha256::digest(json.as_bytes()))
 }
 
 impl fmt::Debug for Login {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Login")
             .field("profile", &self.profile)
+            .field("stored", &self.stored.as_ref().map(|s| &s.account))
             .finish_non_exhaustive()
     }
 }
 
 impl Login {
+    /// A login whose access token (if any) is kept in memory only.
     #[must_use]
     pub fn new(profile: Profile) -> Self {
         Self {
             profile,
-            token: tokio::sync::Mutex::new(None),
+            token: tokio::sync::Mutex::new(TokenSlot::default()),
+            stored: None,
+            warnings: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// A login that keeps a client-credentials access token in `store`
+    /// under [`token_account`] for `name`, and reuses one kept there.
+    #[must_use]
+    pub fn with_token_store(
+        profile: Profile,
+        name: &ProfileName,
+        store: Arc<dyn SecretStore>,
+    ) -> Self {
+        let stored =
+            matches!(profile.credential, Credential::ClientCredentials(_)).then(|| StoredSlot {
+                store,
+                account: token_account(name),
+                profile: fingerprint(&profile),
+            });
+        Self {
+            stored,
+            ..Self::new(profile)
         }
     }
 
     #[must_use]
     pub fn profile(&self) -> &Profile {
         &self.profile
+    }
+
+    /// Token-store trouble so far (the run went on without it).
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        self.warnings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn warn(&self, what: &str, e: &Error) {
+        self.warnings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(format!("{what} the access token in the keychain: {e}"));
+    }
+
+    /// The stored token, if it was bought with this profile. Not checked
+    /// for freshness here.
+    async fn load_stored(&self) -> Option<AccessToken> {
+        let slot = self.stored.as_ref()?;
+        let account = slot.account.clone();
+        let raw = match blocking(&slot.store, move |s| s.get(&account)).await {
+            Ok(raw) => raw?,
+            Err(e) => {
+                self.warn("could not read", &e);
+                return None;
+            }
+        };
+        // A damaged item is just a miss; the next token replaces it.
+        let stored: StoredToken = serde_json::from_str(&raw).ok()?;
+        (stored.profile == slot.profile).then(|| AccessToken {
+            token: stored.access_token,
+            stale_at: stored
+                .use_until
+                .and_then(|t| chrono::DateTime::from_timestamp(t, 0)),
+        })
+    }
+
+    async fn save(&self, token: &AccessToken) {
+        let Some(slot) = &self.stored else { return };
+        let item = StoredToken {
+            access_token: token.token.clone(),
+            use_until: token.stale_at.map(|t| t.timestamp()),
+            profile: slot.profile.clone(),
+        };
+        let Ok(json) = serde_json::to_string(&item) else {
+            return;
+        };
+        let account = slot.account.clone();
+        if let Err(e) = blocking(&slot.store, move |s| s.set(&account, &json)).await {
+            self.warn("could not keep", &e);
+        }
+    }
+
+    /// Delete the stored token if it is `used`.
+    async fn drop_stored(&self, used: &Secret) {
+        let Some(slot) = &self.stored else { return };
+        let is_used = self.load_stored().await.is_some_and(|t| t.token == *used);
+        if is_used {
+            let account = slot.account.clone();
+            if let Err(e) = blocking(&slot.store, move |s| s.delete(&account)).await {
+                self.warn("could not delete", &e);
+            }
+        }
     }
 
     /// Add the credential to `req`, fetching an access token through
@@ -256,12 +393,19 @@ impl Login {
         // Held across the fetch, so concurrent requests wait for one token
         // rather than each asking for their own.
         let mut slot = self.token.lock().await;
-        let token = match slot.as_ref() {
+        if !slot.store_read {
+            slot.store_read = true;
+            if slot.current.is_none() {
+                slot.current = self.load_stored().await;
+            }
+        }
+        let token = match slot.current.as_ref() {
             Some(t) if t.is_fresh(client.now()) => t.token.clone(),
             _ => {
                 let fresh = creds.fetch(client, &self.profile.host).await?;
+                self.save(&fresh).await;
                 let token = fresh.token.clone();
-                *slot = Some(fresh);
+                slot.current = Some(fresh);
                 token
             }
         };
@@ -277,8 +421,9 @@ impl Login {
             return;
         }
         let mut slot = self.token.lock().await;
-        if slot.as_ref().is_some_and(|t| t.token == *used) {
-            *slot = None;
+        if slot.current.as_ref().is_some_and(|t| t.token == *used) {
+            slot.current = None;
+            self.drop_stored(used).await;
         }
     }
 }
@@ -322,7 +467,18 @@ async fn run_token_command(argv: &[String]) -> Result<Secret> {
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| Error::Auth("the profile's token command is empty".to_string()))?;
-    let output = tokio::process::Command::new(program)
+    // Other profiles' environment tokens stay out of the child's
+    // environment.
+    let others: Vec<String> = std::env::vars_os()
+        .filter_map(|(k, _)| k.into_string().ok())
+        .filter(|k| k.starts_with(ENV_TOKEN))
+        .collect();
+    let output = others
+        .iter()
+        .fold(tokio::process::Command::new(program), |mut c, k| {
+            c.env_remove(k);
+            c
+        })
         .args(args)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true)
@@ -396,6 +552,13 @@ pub fn validate_name(name: &ProfileName) -> Result<()> {
              letter or digit"
         )))
     }
+}
+
+/// The secret-store account holding a profile's OAuth access token:
+/// `.token.NAME`. It starts with `.`, so no profile can be named that.
+#[must_use]
+pub fn token_account(name: &ProfileName) -> String {
+    format!(".token.{}", name.0)
 }
 
 /// The environment variable suffix for a profile: `my-gh` → `MY_GH`.
@@ -704,6 +867,9 @@ impl Profiles {
         let account = name.0.clone();
         self.blocking(move |store| store.set(&account, &json))
             .await?;
+        // A token bought with the old credentials is no use now.
+        let token = token_account(name);
+        self.blocking(move |store| store.delete(&token)).await?;
         let names = self.list().await?;
         if !names.contains(name) {
             let updated: Vec<ProfileName> = names
@@ -733,7 +899,8 @@ impl Profiles {
         Ok(sorted)
     }
 
-    /// Remove a profile; removing an absent one is fine.
+    /// Remove a profile and its stored access token; removing an absent
+    /// one is fine.
     ///
     /// # Errors
     /// [`Error::Auth`] when the store fails.
@@ -741,6 +908,8 @@ impl Profiles {
         validate_name(name)?;
         let account = name.0.clone();
         self.blocking(move |store| store.delete(&account)).await?;
+        let token = token_account(name);
+        self.blocking(move |store| store.delete(&token)).await?;
         let names = self.list().await?;
         if names.contains(name) {
             self.write_index(names.into_iter().filter(|n| n != name).collect())
@@ -752,14 +921,22 @@ impl Profiles {
     /// The stored profile, ignoring the environment.
     ///
     /// # Errors
-    /// [`Error::Auth`] when the store fails; [`Error::Json`] for a damaged
-    /// item.
+    /// [`Error::Auth`] when the store fails or the item is damaged.
     pub async fn get(&self, name: &ProfileName) -> Result<Option<Profile>> {
         validate_name(name)?;
         let account = name.0.clone();
         let raw = self.blocking(move |store| store.get(&account)).await?;
-        raw.map(|json| serde_json::from_str(&json).map_err(Error::from))
-            .transpose()
+        // serde's message can quote part of the item, which holds the
+        // secret, so it isn't passed on.
+        raw.map(|json| {
+            serde_json::from_str(&json).map_err(|_| {
+                Error::Auth(format!(
+                    "the keychain item for profile {:?} is damaged; add the profile again",
+                    name.0
+                ))
+            })
+        })
+        .transpose()
     }
 
     /// The profile a recipe's `--auth=NAME` means: the environment override
@@ -779,6 +956,20 @@ impl Profiles {
                 name.0, name.0
             ))
         })
+    }
+
+    /// The login a recipe's `--auth=NAME` uses: [`Profiles::resolve`],
+    /// keeping a client-credentials access token in this store between runs.
+    ///
+    /// # Errors
+    /// As [`Profiles::resolve`].
+    pub async fn login(&self, name: &ProfileName) -> Result<Login> {
+        let profile = self.resolve(name).await?;
+        Ok(Login::with_token_store(
+            profile,
+            name,
+            Arc::clone(&self.store),
+        ))
     }
 
     fn env_profile(&self, name: &ProfileName) -> Result<Option<Profile>> {
@@ -816,12 +1007,21 @@ impl Profiles {
         &self,
         op: impl FnOnce(&dyn SecretStore) -> std::result::Result<T, SecretError> + Send + 'static,
     ) -> Result<T> {
-        let store = Arc::clone(&self.store);
-        tokio::task::spawn_blocking(move || op(store.as_ref()))
-            .await
-            .map_err(|e| Error::Auth(format!("keychain task failed: {e}")))?
-            .map_err(Error::from)
+        blocking(&self.store, op).await
     }
+}
+
+/// Run a store call on the blocking pool: keychain calls may wait on an
+/// unlock prompt.
+async fn blocking<T: Send + 'static>(
+    store: &Arc<dyn SecretStore>,
+    op: impl FnOnce(&dyn SecretStore) -> std::result::Result<T, SecretError> + Send + 'static,
+) -> Result<T> {
+    let store = Arc::clone(store);
+    tokio::task::spawn_blocking(move || op(store.as_ref()))
+        .await
+        .map_err(|e| Error::Auth(format!("keychain task failed: {e}")))?
+        .map_err(Error::from)
 }
 
 #[cfg(test)]

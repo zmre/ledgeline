@@ -12,7 +12,8 @@
 #     --client-id YOUR_CLIENT_ID --token-url https://api.ramp.com/developer/v1/token \
 #     --scope transactions:read
 # Ramp gives no scopes unless they are asked for, hence --scope. Its
-# tokens last 10 days; the fetcher gets one per run and keeps it in memory.
+# tokens last 10 days; the fetcher keeps one in the keychain and reuses it
+# until a minute before it expires.
 --url=https://api.ramp.com/developer/v1/transactions
 --auth=ramp
 --header=Accept: application/json
