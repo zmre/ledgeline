@@ -14,7 +14,7 @@ use crate::{AppState, if_none_match_hits};
 use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use ledgeline_core::export::journal::{JournalExport, hledger_journal};
 use ledgeline_core::title::journal_title;
 use ledgeline_core::view::filter::JournalFilter;
@@ -94,5 +94,5 @@ pub(crate) async fn export_hledger(
             HeaderValue::from_static("text/plain; charset=utf-8"),
         )
         .body(Body::from(Bytes::from(body)))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error)))
 }
