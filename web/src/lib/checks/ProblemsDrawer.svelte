@@ -9,6 +9,12 @@
     // (Find Matches focused on that transaction, over the journal), and
     // "broken match" offers Unlink (asks first; removes every broken `match:`
     // id the transaction carries, from every posting carrying it).
+    //
+    // Any warning or info on a transaction can be hidden with "Ignore…": this
+    // check there, or every check on that entry, written as a `problems:` tag
+    // on its header (merged server-side). Errors can't be hidden. Hidden
+    // findings are counted in the footer ("N hidden · Show"), beside the
+    // cutoff that hides everything dated through a day (ProblemsCutoff).
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
@@ -23,6 +29,7 @@
     import {hledger1Warning} from "#lib/holdings/lots.js";
     import {lotsStatus} from "#lib/stores/lots.svelte.js";
     import LotsProblemsGroup from "./LotsProblemsGroup.svelte";
+    import ProblemsCutoff from "./ProblemsCutoff.svelte";
 
     const RULE_LABELS: Record<string, string> = {
         unbalanced: "Unbalanced",
@@ -84,6 +91,40 @@
     /** The broken-match finding whose Unlink is armed (by transaction), and the last fix that failed. */
     let armedUnlink = $state<number | null>(null);
     let fixFailure = $state<{txnIndex: number; message: string} | null>(null);
+
+    /** The finding whose Ignore choices are open (by `problemKey`), and the last ignore that failed. */
+    let ignoring = $state<string | null>(null);
+    let ignoreFailure = $state<{key: string; message: string} | null>(null);
+    let ignoreBusy = $state(false);
+
+    /** Hideable here: a transaction's warning or info, not already hidden, on an editable journal. */
+    const canIgnore = (problem: Problem): boolean =>
+        editing.canEdit && problem.txnIndex !== null && problem.severity !== "error" && problem.hidden === undefined;
+
+    /** Hide `rule` (or, with null, every rule) on the problem's transaction. */
+    async function ignore(problem: Problem, rule: string | null): Promise<void> {
+        const tindex = problem.txnIndex;
+        const generation = problems.generation;
+        if (tindex === null || generation === null || ignoreBusy) return;
+        const key = problemKey(problem);
+        ignoreBusy = true;
+        ignoreFailure = null;
+        const result = await editing.write((api) => api.ignoreProblem({tindex, rule, generation}));
+        ignoreBusy = false;
+        if (result.ok) ignoring = null;
+        else ignoreFailure = {key, message: result.failure.message};
+    }
+
+    /** Escape closes the Ignore choices without closing the drawer. */
+    function ignoreKeydown(event: KeyboardEvent): void {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        ignoring = null;
+    }
+
+    const focus = (node: HTMLElement): void => node.focus();
+
+    const HIDDEN_LABEL: Record<"tag" | "date", string> = {tag: "hidden by a problems: tag", date: "hidden by the cutoff date"};
 
     const lotsWarnings = $derived(hledger1Warning(lotsStatus.value) === null ? 0 : 1);
     const total = $derived(problems.count + syncStore.problems.length + lotsWarnings);
@@ -196,6 +237,75 @@
     </div>
 {/snippet}
 
+{#snippet ignoreAction(problem: Problem)}
+    {@const key = problemKey(problem)}
+    <div class="flex flex-wrap items-center gap-2 px-2 pb-2" data-testid="problem-ignore">
+        {#if ignoring === key}
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Ignore this problem" onkeydown={ignoreKeydown}>
+                <button
+                    type="button"
+                    class="btn btn-xs"
+                    disabled={ignoreBusy}
+                    onclick={() => void ignore(problem, problem.rule)}
+                    {@attach focus}
+                    data-testid="problem-ignore-rule"
+                >
+                    This check here
+                </button>
+                <button type="button" class="btn btn-xs" disabled={ignoreBusy} onclick={() => void ignore(problem, null)} data-testid="problem-ignore-all">
+                    All checks on this entry
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs" onclick={() => (ignoring = null)}>Cancel</button>
+            </div>
+        {:else}
+            <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                aria-expanded="false"
+                onclick={() => {
+                    ignoreFailure = null;
+                    ignoring = key;
+                }}
+                data-testid="problem-ignore-open"
+            >
+                Ignore…
+            </button>
+        {/if}
+        {#if ignoreFailure !== null && ignoreFailure.key === key}
+            <span class="text-xs text-error-text" role="alert">{ignoreFailure.message}</span>
+        {/if}
+    </div>
+{/snippet}
+
+{#snippet hiddenMark(problem: Problem)}
+    {#if problem.hidden !== undefined}
+        <span class="block text-xs text-muted italic" data-testid="problem-hidden">{HIDDEN_LABEL[problem.hidden]}</span>
+    {/if}
+{/snippet}
+
+<!-- "N hidden · Show", then the cutoff. -->
+{#snippet footer()}
+    <footer class="flex flex-col gap-2 border-t border-base-300 pt-2" data-testid="problems-footer">
+        {#if problems.hidden.count > 0 || problems.showHidden}
+            <p class="flex items-center gap-1 text-xs text-muted">
+                <span data-testid="problems-hidden-count">{problems.hidden.count} hidden</span>
+                <span aria-hidden="true">·</span>
+                <button
+                    type="button"
+                    class="link link-hover"
+                    aria-pressed={problems.showHidden}
+                    onclick={() => (problems.showHidden = !problems.showHidden)}
+                    data-testid="problems-show-hidden"
+                >
+                    {problems.showHidden ? "Hide" : "Show"}
+                </button>
+            </p>
+        {/if}
+        <ProblemsCutoff />
+    </footer>
+{/snippet}
+
 <!-- The `{#if problems.drawerOpen}` is load-bearing, not tidiness. daisyUI hides a
      closed drawer with `visibility: hidden`, NOT `display: none`, and the panel
      sits under a permanent `will-change: transform` layer — so without the guard
@@ -218,10 +328,17 @@
             <!-- hledger 1.x on a book with lots. -->
             <LotsProblemsGroup />
 
-            {#if problems.count === 0 && (syncStore.problems.length > 0 || lotsWarnings > 0)}
+            {#if problems.count === 0 && !(problems.showHidden && problems.all.length > 0) && (syncStore.problems.length > 0 || lotsWarnings > 0)}
                 <!-- Only bank sync has something: no "all checks pass" under it. -->
-            {:else if problems.count === 0}
-                <p class="text-sm text-muted">No problems found. All checks pass.</p>
+            {:else if problems.count === 0 && !(problems.showHidden && problems.all.length > 0)}
+                <p class="text-sm text-muted">
+                    {problems.hidden.count > 0 ? "No problems to show." : "No problems found. All checks pass."}
+                </p>
+            {:else if problems.listError !== null && problems.all.length === 0}
+                <div class="flex flex-col items-start gap-2 text-sm" role="alert" data-testid="problems-list-error">
+                    <span class="text-error-text">Couldn't load the findings: {problems.listError}</span>
+                    <button type="button" class="btn btn-xs" onclick={() => void problems.retry()} data-testid="problems-retry">Retry</button>
+                </div>
             {:else if problems.listLoading && problems.all.length === 0}
                 <p class="flex items-center gap-2 text-sm text-muted" role="status">
                     <span class="loading loading-xs loading-spinner"></span> Loading findings…
@@ -243,14 +360,19 @@
                                          arbitrary) would be worse than none. The account name takes the slot
                                          the date/description occupies for a transaction finding, so the
                                          column still answers "what is this about?". -->
-                                        <div class="w-full rounded-lg p-2 text-left">
+                                        <div class={["w-full rounded-lg p-2 text-left", problem.hidden !== undefined && "opacity-70"]}>
                                             <span class="flex items-baseline gap-2">
                                                 <span class="truncate font-mono text-xs text-muted" title={problem.account}>{problem.account ?? "—"}</span>
                                             </span>
                                             {@render messageBody(problem)}
+                                            {@render hiddenMark(problem)}
                                         </div>
                                     {:else}
-                                        <button type="button" class="w-full rounded-lg p-2 text-left hover:bg-base-300" onclick={() => void jumpTo(problem)}>
+                                        <button
+                                            type="button"
+                                            class={["w-full rounded-lg p-2 text-left hover:bg-base-300", problem.hidden !== undefined && "opacity-70"]}
+                                            onclick={() => void jumpTo(problem)}
+                                        >
                                             <span class="flex items-baseline gap-2">
                                                 <span class="shrink-0 font-mono text-xs text-muted">{problem.date ?? "—"}</span>
                                                 <span class="truncate text-sm" title={problem.description}>
@@ -258,9 +380,13 @@
                                                 </span>
                                             </span>
                                             {@render messageBody(problem)}
+                                            {@render hiddenMark(problem)}
                                         </button>
-                                        {#if editing.canEdit && FIXES[problem.rule] !== undefined}
+                                        {#if editing.canEdit && FIXES[problem.rule] !== undefined && problem.hidden === undefined}
                                             {@render fix(problem, FIXES[problem.rule])}
+                                        {/if}
+                                        {#if canIgnore(problem)}
+                                            {@render ignoreAction(problem)}
                                         {/if}
                                     {/if}
                                 </li>
@@ -268,6 +394,9 @@
                         </ul>
                     </section>
                 {/each}
+            {/if}
+            {#if problems.count > 0 || problems.hidden.count > 0 || problems.hidden.through !== null}
+                {@render footer()}
             {/if}
         {/if}
     </aside>
