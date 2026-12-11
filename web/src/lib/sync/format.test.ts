@@ -48,6 +48,6 @@ describe("UNIT sync format", () => {
             expect(when(FIXTURE_NOW, bad, "en-US")).toBe(UNKNOWN_TIME);
             expect(localIso(bad)).toBe("");
         }
-        expect(shortDate("9999-99-99", "2026-11-14", "en-US")).not.toBe("");
+        expect(shortDate("9999-99-99", "2026-11-14")).not.toBe("");
     });
 });
