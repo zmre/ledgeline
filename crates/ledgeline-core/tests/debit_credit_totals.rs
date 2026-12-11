@@ -43,11 +43,16 @@ fn totals(journal: &Journal, accounts: &[&str]) -> Value {
         accounts.iter().map(|account| (*account).to_string()),
         "",
     );
-    let positions: Vec<u32> = (0..u32::try_from(journal.transactions.len()).expect("small")).collect();
+    let positions: Vec<u32> =
+        (0..u32::try_from(journal.transactions.len()).expect("small")).collect();
     let totals = debit_credit_totals(journal, &positions, &filter, &report_styles(journal));
     // Just the figures, as `commodity: [debit, credit]`.
     let mut out = serde_json::Map::new();
-    for entry in serde_json::to_value(totals).expect("serializes").as_array().expect("array") {
+    for entry in serde_json::to_value(totals)
+        .expect("serializes")
+        .as_array()
+        .expect("array")
+    {
         let figure = |key: &str| {
             let qty = &entry[key];
             format!("{}e-{}", qty["m"].as_str().expect("mantissa"), qty["p"])

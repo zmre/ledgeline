@@ -56,7 +56,12 @@ pub(crate) async fn export_hledger(
     Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    let filter = journal_filter(query.from, query.to, query.accounts.as_deref(), query.q.as_deref())?;
+    let filter = journal_filter(
+        query.from,
+        query.to,
+        query.accounts.as_deref(),
+        query.q.as_deref(),
+    )?;
     let today = parse_date("today", query.today, today_utc)?;
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);

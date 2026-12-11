@@ -367,8 +367,7 @@ impl ViewCache {
                     "no posting is in the account {root:?} or under it"
                 )));
             }
-            let marks =
-                balance.assertion_marks(journal, &self.engine(journal).assertion_failures);
+            let marks = balance.assertion_marks(journal, &self.engine(journal).assertion_failures);
             Ok(Running { balance, marks })
         })
     }
@@ -396,13 +395,11 @@ impl ViewCache {
         self.cached_running(key, || {
             let haystacks = self.haystacks(journal);
             let keep = kept_mask(journal, Some(&haystacks), &matching);
-            let balance = RunningBalance::build_matching(
-                journal,
-                &self.posting_order(journal),
-                root,
-                |at| keep.get(at as usize).copied().unwrap_or(false),
-            )
-            .map_err(|error| overflowed(root, &error))?;
+            let balance =
+                RunningBalance::build_matching(journal, &self.posting_order(journal), root, |at| {
+                    keep.get(at as usize).copied().unwrap_or(false)
+                })
+                .map_err(|error| overflowed(root, &error))?;
             Ok(Running {
                 balance,
                 marks: BTreeMap::new(),

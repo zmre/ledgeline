@@ -2569,11 +2569,11 @@ mod tests {
                 "journalRows": "auto",
                 "journalDetail": false,
                 "journalAmounts": "signed",
-                "journalAutoRunning": false,
                 "lotsNoticeSeen": false,
         });
-        // Past `json!`'s recursion limit, so added on its own.
+        // Past `json!`'s recursion limit, so added on their own.
         expected["dismissedSuggestions"] = json!([]);
+        expected["journalAutoRunning"] = json!(false);
         assert_eq!(prefs, expected);
     }
 

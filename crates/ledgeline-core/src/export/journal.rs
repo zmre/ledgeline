@@ -37,12 +37,14 @@
 //! - Price (`P`), periodic (`~`) and auto-posting (`=`) directives, and the
 //!   comment lines above a transaction.
 
+use crate::Dec;
 use crate::display::format_dec;
 use crate::edit::{format_transaction, render_commodity};
 use crate::journal_meta::report_styles;
-use crate::model::{AccountDeclaration, AmountStyle, Commodity, CommoditySide, Journal, Transaction};
+use crate::model::{
+    AccountDeclaration, AmountStyle, Commodity, CommoditySide, Journal, Transaction,
+};
 use crate::reports::account_matches;
-use crate::Dec;
 use std::collections::BTreeSet;
 
 /// What the header says about an export, and whether it is the whole journal.
@@ -119,17 +121,31 @@ fn exported(txn: &Transaction, keep_assertions: bool) -> Transaction {
 fn header(export: &JournalExport<'_>, count: usize) -> String {
     let mut lines = vec![match export.title {
         Some(title) if !title.trim().is_empty() => {
-            format!("Exported from Ledgeline ({}) on {}", one_line(title), export.exported_on)
+            format!(
+                "Exported from Ledgeline ({}) on {}",
+                one_line(title),
+                export.exported_on
+            )
         }
         _ => format!("Exported from Ledgeline on {}", export.exported_on),
     }];
-    let noun = if count == 1 { "transaction" } else { "transactions" };
+    let noun = if count == 1 {
+        "transaction"
+    } else {
+        "transactions"
+    };
     if export.complete() {
         lines.push(format!("Every transaction in the journal: {count} {noun}."));
     } else {
         lines.push(format!("{count} {noun} matching:"));
-        lines.extend(export.filters.iter().map(|filter| format!("  {}", one_line(filter))));
-        lines.push("Balance assertions are left out: a partial journal cannot satisfy them.".into());
+        lines.extend(
+            export
+                .filters
+                .iter()
+                .map(|filter| format!("  {}", one_line(filter))),
+        );
+        lines
+            .push("Balance assertions are left out: a partial journal cannot satisfy them.".into());
     }
     lines.push(
         "Names are canonical (aliases and apply account resolved). Postings from = rules".into(),

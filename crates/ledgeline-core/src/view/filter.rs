@@ -132,7 +132,14 @@ pub fn kept_mask(
     filter: &JournalFilter,
 ) -> Vec<bool> {
     (0..journal.transactions.len())
-        .map(|at| keeps(journal, haystacks, filter, u32::try_from(at).unwrap_or(u32::MAX)))
+        .map(|at| {
+            keeps(
+                journal,
+                haystacks,
+                filter,
+                u32::try_from(at).unwrap_or(u32::MAX),
+            )
+        })
         .collect()
 }
 

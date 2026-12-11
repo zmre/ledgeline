@@ -214,11 +214,19 @@ fn a_searched_stream_matches_hledger_reg_with_a_description_query() {
         let running = build_searched(&journal, ROOT, query);
         let lines = reg(file, commodity);
         let entries = running.entries(commodity);
-        assert_eq!(entries.len(), lines.len(), "{query} {commodity}: posting count");
+        assert_eq!(
+            entries.len(),
+            lines.len(),
+            "{query} {commodity}: posting count"
+        );
         for (entry, line) in entries.iter().zip(&lines) {
             let (txn, _) = entry.at.resolve(&journal);
             assert_eq!(txn.index.0, line.tindex, "{query} {commodity}: transaction");
-            assert_eq!(entry.after, line.total, "{query} {commodity} {}: total", line.tindex);
+            assert_eq!(
+                entry.after, line.total,
+                "{query} {commodity} {}: total",
+                line.tindex
+            );
         }
     }
 }

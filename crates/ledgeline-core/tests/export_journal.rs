@@ -56,15 +56,28 @@ fn shape(txn: &Transaction) -> String {
         txn.description,
         txn.comment.trim()
     );
-    for posting in txn.postings.iter().filter(|posting| posting.generated.is_none()) {
+    for posting in txn
+        .postings
+        .iter()
+        .filter(|posting| posting.generated.is_none())
+    {
         let amounts: Vec<String> = posting
             .amounts
             .iter()
             .map(|amount| {
                 let cost = amount.cost.as_deref().map_or(String::new(), |cost| {
-                    format!(" @{:?} {:?} {}", cost.kind, cost.amount.quantity.normalized(), cost.amount.commodity.0)
+                    format!(
+                        " @{:?} {:?} {}",
+                        cost.kind,
+                        cost.amount.quantity.normalized(),
+                        cost.amount.commodity.0
+                    )
                 });
-                format!("{:?} {}{cost}", amount.quantity.normalized(), amount.commodity.0)
+                format!(
+                    "{:?} {}{cost}",
+                    amount.quantity.normalized(),
+                    amount.commodity.0
+                )
             })
             .collect();
         out.push_str(&format!(
@@ -120,8 +133,15 @@ fn the_header_says_what_was_exported() {
     assert!(text.starts_with(
         "; Exported from Ledgeline (Fixture books) on 2026-12-11\n; Every transaction in the journal: 7 transactions.\n"
     ));
-    let filtered = export(&journal, &[0, 1], vec!["Dates: 2026-01-01 to 2026-01-03".into()]);
-    assert!(filtered.contains("; 2 transactions matching:\n;   Dates: 2026-01-01 to 2026-01-03\n"), "{filtered}");
+    let filtered = export(
+        &journal,
+        &[0, 1],
+        vec!["Dates: 2026-01-01 to 2026-01-03".into()],
+    );
+    assert!(
+        filtered.contains("; 2 transactions matching:\n;   Dates: 2026-01-01 to 2026-01-03\n"),
+        "{filtered}"
+    );
 }
 
 #[test]
@@ -133,11 +153,16 @@ fn directives_carry_commodity_styles_and_account_types() {
     // hledger cannot read `1,000` as one and a decimal.
     assert!(text.contains("\ncommodity 1,000. ACME\n"), "{text}");
     assert!(text.contains("\naccount assets  ; type: A\n"), "{text}");
-    assert!(text.contains("\naccount assets:bank:checking  ; type: C, note: everyday account\n"), "{text}");
+    assert!(
+        text.contains("\naccount assets:bank:checking  ; type: C, note: everyday account\n"),
+        "{text}"
+    );
     // Declarations nothing exported posts under are left out: `income` and
     // `liabilities` here, since `apply account` moved the invoice under
     // `business:`. Every one written keeps its type.
-    let back = declared_types(&account_decls(&parse_journal(&text, "export.journal").expect("parses")));
+    let back = declared_types(&account_decls(
+        &parse_journal(&text, "export.journal").expect("parses"),
+    ));
     let original = declared_types(&account_decls(&journal));
     assert_eq!(
         back.keys().collect::<Vec<_>>(),
@@ -218,7 +243,8 @@ fn hledger_balances_the_export_like_the_original() {
         eprintln!("skipped; set {OPT_IN}=1 to run it");
         return;
     }
-    let scratch = std::env::temp_dir().join(format!("ledgeline-export-journal-{}", std::process::id()));
+    let scratch =
+        std::env::temp_dir().join(format!("ledgeline-export-journal-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).expect("scratch dir");
     for name in ["main.journal", "comma.journal"] {

@@ -593,8 +593,14 @@ async fn rows_with_a_search_sum_only_the_matching_transactions() {
     )
     .await;
     assert_eq!(tindexes(&eur), vec![14, 8, 5]);
-    assert_eq!(qty(&row_of(&eur, 5)["running"]["balance"]), ("10000".into(), 2));
-    assert_eq!(qty(&row_of(&eur, 8)["running"]["balance"]), ("15000".into(), 2));
+    assert_eq!(
+        qty(&row_of(&eur, 5)["running"]["balance"]),
+        ("10000".into(), 2)
+    );
+    assert_eq!(
+        qty(&row_of(&eur, 8)["running"]["balance"]),
+        ("15000".into(), 2)
+    );
 
     // In $, only the euro purchase's $-55.00 matched: not the $5,983.25 the
     // whole journal holds at that point.
@@ -614,11 +620,21 @@ async fn rows_with_a_search_sum_only_the_matching_transactions() {
     )
     .await;
     assert_eq!(tindexes(&from), vec![14, 8]);
-    assert_eq!(qty(&row_of(&from, 8)["running"]["balance"]), ("15000".into(), 2));
+    assert_eq!(
+        qty(&row_of(&from, 8)["running"]["balance"]),
+        ("15000".into(), 2)
+    );
 
     // Without a search, a date range changes nothing about the balance.
-    let whole = json(&state, &format!("{ALL_ROWS}&balance=assets%3Abank&from=2026-01-12")).await;
-    assert_eq!(qty(&row_of(&whole, 8)["running"]["balance"]), ("591925".into(), 2));
+    let whole = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&from=2026-01-12"),
+    )
+    .await;
+    assert_eq!(
+        qty(&row_of(&whole, 8)["running"]["balance"]),
+        ("591925".into(), 2)
+    );
 }
 
 /// A search nothing in the pinned commodity matches still draws the column:
@@ -626,7 +642,11 @@ async fn rows_with_a_search_sum_only_the_matching_transactions() {
 #[tokio::test]
 async fn rows_with_a_search_that_misses_the_commodity_read_zero() {
     let state = running_state();
-    let body = json(&state, &format!("{ALL_ROWS}&balance=assets%3Abank&q=same%20day&balanceCommodity=EUR")).await;
+    let body = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&q=same%20day&balanceCommodity=EUR"),
+    )
+    .await;
     for row in body["rows"].as_array().expect("rows") {
         assert_eq!(row["running"]["touches"], false);
         assert!(row["running"]["balance"]["qty"]["m"] == "0");
@@ -662,7 +682,9 @@ async fn summary_totals_debits_and_credits_of_the_selected_accounts() {
         .expect("a $ total")
         .clone();
     let (debit, credit) = (qty_of(&usd["debit"]), qty_of(&usd["credit"]));
-    let cents = |(m, p): (String, u64)| m.parse::<i64>().expect("int") * 10_i64.pow(2 - u32::try_from(p).expect("small"));
+    let cents = |(m, p): (String, u64)| {
+        m.parse::<i64>().expect("int") * 10_i64.pow(2 - u32::try_from(p).expect("small"))
+    };
     assert_eq!(cents(debit) - cents(credit), 100);
 }
 
@@ -686,15 +708,24 @@ async fn the_hledger_export_writes_the_filtered_transactions() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
-        headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
         Some("text/plain; charset=utf-8")
     );
     let text = String::from_utf8(body).expect("utf-8");
     assert!(text.contains("on 2026-12-11"), "{text}");
-    assert!(text.contains(";   Dates: 2026-01-12 to the end\n"), "{text}");
+    assert!(
+        text.contains(";   Dates: 2026-01-12 to the end\n"),
+        "{text}"
+    );
     assert!(text.contains(";   Search: \"euro\"\n"), "{text}");
     let back = parse_journal(&text, "export.journal").expect("the export parses");
-    let descriptions: Vec<&str> = back.transactions.iter().map(|txn| txn.description.as_str()).collect();
+    let descriptions: Vec<&str> = back
+        .transactions
+        .iter()
+        .map(|txn| txn.description.as_str())
+        .collect();
     assert_eq!(descriptions, ["buy euros at a cost", "euros back out"]);
     // Partial: no assertion survives to fail.
     assert!(!text.contains("= 0"), "{text}");
@@ -702,7 +733,10 @@ async fn the_hledger_export_writes_the_filtered_transactions() {
     // The whole journal keeps its assertions.
     let (_, _, whole) = get_with(&state, "/api/journal/export/hledger?today=2026-12-11", &[]).await;
     let whole = String::from_utf8(whole).expect("utf-8");
-    assert!(whole.contains("Every transaction in the journal: 16 transactions."), "{whole}");
+    assert!(
+        whole.contains("Every transaction in the journal: 16 transactions."),
+        "{whole}"
+    );
     assert!(whole.contains("= $220.25"), "{whole}");
 
     let (bad, _, _) = get_with(&state, "/api/journal/export/hledger?from=yesterday", &[]).await;
