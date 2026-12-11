@@ -11,6 +11,7 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import type {ComboOption} from "#ui/ui/comboMatch.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -166,6 +167,7 @@
             testid="accounts-not-set-up"
         />
     {:else}
+        <RefreshFailed error={store.refreshError} onRetry={() => void store.load()} testid="accounts-refresh-failed" />
         <AsyncSection
             view={store.state}
             value={view}

@@ -34,6 +34,8 @@ export class Tracker {
     state = $state<TrackState | null>(null);
     /** Why the state couldn't be read; null when it could. */
     loadError = $state<string | null>(null);
+    /** A re-read that failed while the older state stays on screen. */
+    refreshError = $state<Error | null>(null);
     /** Why the last write didn't go through, in words; cleared by the next. */
     message = $state<string | null>(null);
     /** The clock, in ms, ticking each second while a timer runs. */
@@ -116,10 +118,11 @@ export class Tracker {
             if (mine !== this.#reading || version !== this.#version || this.#pending > 0) return;
             this.#adopt(state);
             this.loadError = null;
+            this.refreshError = null;
         } catch (error) {
             if (mine !== this.#reading) return;
             if (this.state === null) this.loadError = failureText(error);
-            else console.warn("time:", error);
+            else this.refreshError = new Error(failureText(error));
         }
     }
 
