@@ -14,8 +14,8 @@
 use std::sync::Arc;
 
 use ledgeline_core::ui_prefs::{
-    self as core, Kind, LedgerSlot, Patch, Schema, Spec, THEME, UI_SCALE, UiPrefsError,
-    UiPrefsSession, WireUiPrefs,
+    self as core, Kind, LedgerSlot, Patch, RECEIVABLE_MATCHING, Schema, Spec, THEME, UI_SCALE,
+    UiPrefsError, UiPrefsSession, WireUiPrefs,
 };
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 
@@ -81,6 +81,10 @@ pub(crate) static SCHEMA: Schema = Schema {
         // MERGE SEAM (metrics): the quick logger's favourites, per folder.
         FAVOURITES,
         LAST_REPORT,
+        // Ledgeline's and the invoicer's: how `aging` and `balances` match
+        // unlinked payments when the folder's `[reporter] aging-match`
+        // doesn't say.
+        RECEIVABLE_MATCHING,
     ],
     pinnable: &[],
     per_ledger: &[FAVOURITES.key, LAST_REPORT.key],
