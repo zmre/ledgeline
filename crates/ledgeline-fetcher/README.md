@@ -215,6 +215,11 @@ ledgeline-fetcher auth list
 ledgeline-fetcher auth remove NAME
 ```
 
+`auth list` shows each profile's name, kind and host, never a secret. A
+keychain item it can't read is listed as `damaged`, with none of its
+contents; a run that uses it fails until you `auth remove` the profile and
+add it again.
+
 The first argument is a subcommand only if it is exactly `columns` or
 `auth`. Anything else is a recipe. Flags after `@x.largs` add to the recipe
 or override it, as in `@x.largs --since=2026-01-01`. `--since=latest` reads

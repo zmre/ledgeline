@@ -946,8 +946,21 @@ type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileSummary {
     pub name: ProfileName,
-    pub kind: Option<CredentialKind>,
-    pub host: Option<String>,
+    pub status: ProfileStatus,
+}
+
+/// What the store holds for a listed profile name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProfileStatus {
+    /// A usable profile: its kind and the host it is bound to.
+    Stored { kind: CredentialKind, host: String },
+    /// The index lists the name, but its item is gone.
+    Missing,
+    /// The item is there but can't be read as a profile. Using it fails;
+    /// removing it and adding it again fixes it. Nothing of the item's
+    /// contents is kept, since it may hold the secret.
+    Damaged,
 }
 
 /// Profiles over a store, plus the environment override.
@@ -1027,22 +1040,28 @@ impl Profiles {
         Ok(sorted)
     }
 
-    /// Every stored profile's name, kind and host, never a secret, sorted by
-    /// name. `kind` and `host` are `None` for a name the index lists but
-    /// whose item is gone.
+    /// Every stored profile's name and [`ProfileStatus`] (kind and host),
+    /// never a secret, sorted by name. A missing or damaged item is listed
+    /// as such rather than failing the list.
     ///
     /// # Errors
-    /// As [`Profiles::list`] and [`Profiles::get`].
+    /// As [`Profiles::list`], or when the store fails to read an item.
     pub async fn summaries(&self) -> Result<Vec<ProfileSummary>> {
         let names = self.list().await?;
-        let found = futures::future::try_join_all(names.iter().map(|n| self.get(n))).await?;
+        let found = futures::future::try_join_all(names.iter().map(|n| self.get_raw(n))).await?;
         Ok(names
             .into_iter()
             .zip(found)
-            .map(|(name, profile)| ProfileSummary {
-                name,
-                kind: profile.as_ref().map(|p| p.credential.kind()),
-                host: profile.map(|p| p.host),
+            .map(|(name, raw)| {
+                let status = match raw.as_deref().map(parse_profile) {
+                    None => ProfileStatus::Missing,
+                    Some(None) => ProfileStatus::Damaged,
+                    Some(Some(p)) => ProfileStatus::Stored {
+                        kind: p.credential.kind(),
+                        host: p.host,
+                    },
+                };
+                ProfileSummary { name, status }
             })
             .collect())
     }
@@ -1071,20 +1090,25 @@ impl Profiles {
     /// # Errors
     /// [`Error::Auth`] when the store fails or the item is damaged.
     pub async fn get(&self, name: &ProfileName) -> Result<Option<Profile>> {
+        self.get_raw(name)
+            .await?
+            .map(|json| {
+                parse_profile(&json).ok_or_else(|| {
+                    Error::Auth(format!(
+                        "the keychain item for profile {:?} is damaged; remove the profile and \
+                         add it again",
+                        name.0
+                    ))
+                })
+            })
+            .transpose()
+    }
+
+    /// The stored item, unparsed.
+    async fn get_raw(&self, name: &ProfileName) -> Result<Option<String>> {
         validate_name(name)?;
         let account = name.0.clone();
-        let raw = self.blocking(move |store| store.get(&account)).await?;
-        // serde's message can quote part of the item, which holds the
-        // secret, so it isn't passed on.
-        raw.map(|json| {
-            serde_json::from_str(&json).map_err(|_| {
-                Error::Auth(format!(
-                    "the keychain item for profile {:?} is damaged; add the profile again",
-                    name.0
-                ))
-            })
-        })
-        .transpose()
+        self.blocking(move |store| store.get(&account)).await
     }
 
     /// The profile a recipe's `--auth=NAME` means: the environment override
@@ -1157,6 +1181,13 @@ impl Profiles {
     ) -> Result<T> {
         blocking(&self.store, op).await
     }
+}
+
+/// A stored item as a profile, or `None` when it is damaged. serde's
+/// message can quote part of the item, which holds the secret, so it is
+/// dropped here and never reaches an error.
+fn parse_profile(json: &str) -> Option<Profile> {
+    serde_json::from_str(json).ok()
 }
 
 /// Run a store call on the blocking pool: keychain calls may wait on an

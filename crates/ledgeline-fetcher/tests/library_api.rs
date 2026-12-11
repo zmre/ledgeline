@@ -18,7 +18,8 @@ use axum::routing::get;
 use chrono::NaiveDate;
 use common::FakeClock;
 use ledgeline_fetcher::auth::{
-    Credential, CredentialKind, LoginCheck, MemoryStore, Profile, Profiles, Secret, SecretStore,
+    Credential, CredentialKind, LoginCheck, MemoryStore, Profile, ProfileStatus, Profiles, Secret,
+    SecretStore,
 };
 use ledgeline_fetcher::config::{ProfileName, Since};
 use ledgeline_fetcher::http::{Clock, RetryPolicy};
@@ -381,26 +382,20 @@ async fn profiles_are_managed_with_secrets_as_values() {
         .set(".profiles", &json!(["gh", "stripe", "gone"]).to_string())
         .expect("set");
     let summaries = profiles.summaries().await.expect("summaries");
-    let shown: Vec<(String, Option<&str>, Option<String>)> = summaries
+    let shown: Vec<(&str, &ProfileStatus)> = summaries
         .iter()
-        .map(|s| {
-            (
-                s.name.0.clone(),
-                s.kind.map(CredentialKind::as_str),
-                s.host.clone(),
-            )
-        })
+        .map(|s| (s.name.0.as_str(), &s.status))
         .collect();
+    let stored = |kind, host: &str| ProfileStatus::Stored {
+        kind,
+        host: host.into(),
+    };
     assert_eq!(
         shown,
         [
-            ("gh".into(), Some("command"), Some("api.github.com".into())),
-            ("gone".into(), None, None),
-            (
-                "stripe".into(),
-                Some("bearer"),
-                Some("api.stripe.com".into())
-            ),
+            ("gh", &stored(CredentialKind::Command, "api.github.com")),
+            ("gone", &ProfileStatus::Missing),
+            ("stripe", &stored(CredentialKind::Bearer, "api.stripe.com")),
         ]
     );
     assert!(!format!("{summaries:?}").contains("rk_test_value"));

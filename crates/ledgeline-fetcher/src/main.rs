@@ -16,7 +16,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use ledgeline_fetcher::auth::{self, Credential, Profile, Profiles, Secret};
+use ledgeline_fetcher::auth::{
+    self, Credential, Profile, ProfileStatus, ProfileSummary, Profiles, Secret,
+};
 use ledgeline_fetcher::config::ProfileName;
 use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials};
 use ledgeline_fetcher::{Error, Fetcher, Recipe, Result, RunOptions, since};
@@ -398,16 +400,26 @@ async fn list_profiles() -> Result<Done> {
     let text: String = profiles()
         .summaries()
         .await?
-        .into_iter()
-        .map(|s| match (s.kind, s.host) {
-            (Some(kind), Some(host)) => format!("{}\t{kind}\t{host}\n", s.name.0),
-            _ => format!("{}\t(missing)\n", s.name.0),
-        })
+        .iter()
+        .map(summary_line)
         .collect();
     Ok(Done {
         stdout: text.into_bytes(),
         ..Done::default()
     })
+}
+
+/// One `auth list` line: name, kind and host, never a secret.
+fn summary_line(s: &ProfileSummary) -> String {
+    let name = &s.name.0;
+    match &s.status {
+        ProfileStatus::Stored { kind, host } => format!("{name}\t{kind}\t{host}\n"),
+        ProfileStatus::Missing => format!("{name}\t(missing)\n"),
+        ProfileStatus::Damaged => {
+            format!("{name}\tdamaged — run `auth remove {name}` and add it again\n")
+        }
+        _ => format!("{name}\t(unknown)\n"),
+    }
 }
 
 async fn remove_profile(name: ProfileName) -> Result<Done> {
@@ -416,4 +428,35 @@ async fn remove_profile(name: ProfileName) -> Result<Done> {
         stdout: format!("removed profile {}\n", name.0).into_bytes(),
         ..Done::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ledgeline_fetcher::auth::CredentialKind;
+
+    #[test]
+    fn auth_list_lines() {
+        let line = |name: &str, status| {
+            summary_line(&ProfileSummary {
+                name: ProfileName(name.into()),
+                status,
+            })
+        };
+        assert_eq!(
+            line(
+                "gh",
+                ProfileStatus::Stored {
+                    kind: CredentialKind::Command,
+                    host: "api.github.com".into()
+                }
+            ),
+            "gh\tcommand\tapi.github.com\n"
+        );
+        assert_eq!(line("gone", ProfileStatus::Missing), "gone\t(missing)\n");
+        assert_eq!(
+            line("stripe", ProfileStatus::Damaged),
+            "stripe\tdamaged — run `auth remove stripe` and add it again\n"
+        );
+    }
 }

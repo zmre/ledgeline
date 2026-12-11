@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use ledgeline_fetcher::Error;
 use ledgeline_fetcher::auth::{
-    self, Credential, INDEX_ACCOUNT, MemoryStore, Profile, Profiles, Secret, SecretStore,
-    UnavailableStore,
+    self, Credential, CredentialKind, INDEX_ACCOUNT, MemoryStore, Profile, ProfileStatus,
+    ProfileSummary, Profiles, Secret, SecretStore, UnavailableStore,
 };
 use ledgeline_fetcher::config::ProfileName;
 use ledgeline_fetcher::http::PreparedRequest;
@@ -82,6 +82,101 @@ async fn add_list_get_remove() {
     assert_eq!(profiles.list().await.expect("list"), vec![name("github")]);
     assert_eq!(profiles.get(&name("work")).await.expect("get"), None);
     assert!(store.raw("work").is_none());
+}
+
+#[tokio::test]
+async fn a_damaged_item_is_listed_and_refused_without_its_contents() {
+    let store = Arc::new(MemoryStore::new());
+    let profiles = no_env(Arc::clone(&store));
+    profiles
+        .add(&name("good"), &bearer("api.example.test", "t1"))
+        .await
+        .expect("add");
+    profiles
+        .add(&name("broken"), &bearer("api.example.test", "t2"))
+        .await
+        .expect("add");
+    profiles
+        .add(&name("unknown"), &bearer("api.example.test", "t3"))
+        .await
+        .expect("add");
+    // Cut off mid-secret, not JSON at all, and a kind this build doesn't know:
+    // serde's messages for these quote the item.
+    let leaky = "sk_live_LEAKY";
+    store
+        .set(
+            "broken",
+            &format!(r#"{{"host":"api.example.test","kind":"bearer","token":"{leaky}"#),
+        )
+        .expect("set");
+    store
+        .set(
+            "unknown",
+            &format!(r#"{{"host":"h.test","kind":"{leaky}","token":"x"}}"#),
+        )
+        .expect("set");
+    store.set("garbage", leaky).expect("set");
+    store
+        .set(
+            INDEX_ACCOUNT,
+            r#"["good","broken","unknown","garbage","gone"]"#,
+        )
+        .expect("set");
+
+    let summaries = profiles.summaries().await.expect("summaries");
+    let summary = |n: &str, status| ProfileSummary {
+        name: name(n),
+        status,
+    };
+    assert_eq!(
+        summaries,
+        vec![
+            summary("broken", ProfileStatus::Damaged),
+            summary("garbage", ProfileStatus::Damaged),
+            summary("gone", ProfileStatus::Missing),
+            summary(
+                "good",
+                ProfileStatus::Stored {
+                    kind: CredentialKind::Bearer,
+                    host: "api.example.test".into()
+                }
+            ),
+            summary("unknown", ProfileStatus::Damaged),
+        ]
+    );
+    assert!(!format!("{summaries:?}").contains("LEAKY"));
+
+    for n in ["broken", "unknown", "garbage"] {
+        for err in [
+            profiles.get(&name(n)).await.expect_err("get"),
+            profiles.resolve(&name(n)).await.expect_err("resolve"),
+            profiles.login(&name(n)).await.expect_err("login"),
+        ] {
+            assert!(matches!(err, Error::Auth(_)), "{n}: {err}");
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "auth: the keychain item for profile \"{n}\" is damaged; remove \
+                     the profile and add it again"
+                )
+            );
+        }
+    }
+
+    // Removing it and adding it again fixes it; the others are untouched.
+    profiles.remove(&name("broken")).await.expect("remove");
+    profiles
+        .add(&name("broken"), &bearer("api.example.test", "t4"))
+        .await
+        .expect("add");
+    assert_eq!(
+        profiles.get(&name("broken")).await.expect("get"),
+        Some(bearer("api.example.test", "t4"))
+    );
+    assert_eq!(
+        profiles.get(&name("good")).await.expect("get"),
+        Some(bearer("api.example.test", "t1"))
+    );
 }
 
 #[tokio::test]
