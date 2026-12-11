@@ -37,15 +37,15 @@ use ledgeline_core::view::cash::cash_balances_view;
 use ledgeline_core::view::checks::{
     Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks, local_findings,
 };
-use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions};
+use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions, kept_mask};
 use ledgeline_core::view::legs::{self, LegRow, Run, Shape};
 use ledgeline_core::view::rows::{
     GroupedRows, RecognitionGroup, RecognitionMode, RowContext, RowSlot, Transfer, TransferEnd,
     Transfers, haystack,
 };
 use ledgeline_core::view::running::{
-    AssertionMark, BalanceWindow, PostingRef, RunningBalance, WireBalanceSeries, WireMark,
-    WireRunning, WireRunningSummary, posting_order,
+    AssertionMark, BalanceWindow, PostingRef, RunningBalance, RunningCell, WireBalanceSeries,
+    WireMark, WireRunning, WireRunningSummary, posting_order,
 };
 use ledgeline_core::view::series::{
     ChartMode, ChartSpec, JournalView, SignTable, chart, parse_category, sign_table, summary,
@@ -103,8 +103,9 @@ pub(crate) struct ViewCache {
     posting_order: OnceLock<Arc<Vec<PostingRef>>>,
     /// Recent pinned subtrees' running balances, most recently used last
     /// ([`RUNNING_CACHE`]). One build covers every commodity, so switching the
-    /// commodity picker costs nothing.
-    running: Mutex<Vec<(String, Arc<Running>)>>,
+    /// commodity picker costs nothing. Keyed on the root and, for a balance
+    /// over a search, the filter without its dates (see [`RunningKey`]).
+    running: Mutex<Vec<(RunningKey, Arc<Running>)>>,
     /// Where the journal lives, for the review index's "can this file be
     /// written?" question. `None` for a journal with no backing file, whose
     /// transactions are then all "not editable".
@@ -135,6 +136,12 @@ pub(crate) struct Filtered {
     pub(crate) rows: Vec<u32>,
 }
 
+fn overflowed(root: &str, error: &impl std::fmt::Display) -> AppError {
+    AppError::Internal(format!(
+        "the running balance of {root:?} overflowed: {error}"
+    ))
+}
+
 /// How many filter results each snapshot keeps. Scrolling one view asks for
 /// the same filter block after block, and the summary, chart and position
 /// routes ask for it again; a handful covers flipping between recent filters.
@@ -143,7 +150,20 @@ const FILTER_CACHE: usize = 8;
 /// How many pinned roots each snapshot keeps a running balance for.
 const RUNNING_CACHE: usize = 4;
 
+/// What a cached running balance was built for: the pinned root, and the
+/// undated filter whose matching transactions it sums — `None` for the whole
+/// journal. Only a search narrows the sum, so a filter without one is never
+/// part of a key: changing the dates or the account selection alone reuses
+/// the whole-journal build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RunningKey {
+    root: String,
+    matching: Option<JournalFilter>,
+}
+
 /// A pinned subtree's running balance and its assertion marks, built together.
+/// A balance over a search carries no marks: the marks are the whole
+/// journal's verdicts, read from the whole-journal build.
 pub(crate) struct Running {
     balance: RunningBalance,
     marks: BTreeMap<Commodity, Vec<AssertionMark>>,
@@ -330,38 +350,87 @@ impl ViewCache {
     /// request pinned the same root. `400` when no posting is in the subtree:
     /// an empty column would read as a zero balance, which it is not.
     fn running(&self, journal: &Journal, root: &str) -> Result<Arc<Running>, AppError> {
+        let key = RunningKey {
+            root: root.to_string(),
+            matching: None,
+        };
+        self.cached_running(key, || {
+            let balance = RunningBalance::build(journal, &self.posting_order(journal), root)
+                .map_err(|error| overflowed(root, &error))?;
+            if balance.is_empty() {
+                return Err(AppError::BadRequest(format!(
+                    "no posting is in the account {root:?} or under it"
+                )));
+            }
+            let marks =
+                balance.assertion_marks(journal, &self.engine(journal).assertion_failures);
+            Ok(Running { balance, marks })
+        })
+    }
+
+    /// The running balance the rows of `filter` show for `root`, when it is
+    /// not the whole journal's: with a search, only the transactions `filter`
+    /// keeps (its dates aside) are summed — `hledger reg -H ROOT QUERY`, so
+    /// the first row in range opens at the matching balance before it. `None`
+    /// without a search. An empty result is fine: nothing matched, and every
+    /// row carries a zero balance.
+    fn searched_running(
+        &self,
+        journal: &Journal,
+        root: &str,
+        filter: &JournalFilter,
+    ) -> Result<Option<Arc<Running>>, AppError> {
+        if filter.query().is_empty() {
+            return Ok(None);
+        }
+        let matching = filter.undated();
+        let key = RunningKey {
+            root: root.to_string(),
+            matching: Some(matching.clone()),
+        };
+        self.cached_running(key, || {
+            let haystacks = self.haystacks(journal);
+            let keep = kept_mask(journal, Some(&haystacks), &matching);
+            let balance = RunningBalance::build_matching(
+                journal,
+                &self.posting_order(journal),
+                root,
+                |at| keep.get(at as usize).copied().unwrap_or(false),
+            )
+            .map_err(|error| overflowed(root, &error))?;
+            Ok(Running {
+                balance,
+                marks: BTreeMap::new(),
+            })
+        })
+        .map(Some)
+    }
+
+    /// `key`'s running balance from the cache, or built by `build` and cached.
+    fn cached_running(
+        &self,
+        key: RunningKey,
+        build: impl FnOnce() -> Result<Running, AppError>,
+    ) -> Result<Arc<Running>, AppError> {
         {
             let mut cache = self.lock_running();
-            if let Some(at) = cache.iter().position(|(key, _)| key == root) {
+            if let Some(at) = cache.iter().position(|(held, _)| *held == key) {
                 let hit = cache.remove(at);
                 let running = Arc::clone(&hit.1);
                 cache.push(hit);
                 return Ok(running);
             }
         }
-        let balance = RunningBalance::build(journal, &self.posting_order(journal), root).map_err(
-            |error| {
-                AppError::Internal(format!(
-                    "the running balance of {root:?} overflowed: {error}"
-                ))
-            },
-        )?;
-        if balance.is_empty() {
-            return Err(AppError::BadRequest(format!(
-                "no posting is in the account {root:?} or under it"
-            )));
-        }
-        let marks = balance.assertion_marks(journal, &self.engine(journal).assertion_failures);
-        let running = Arc::new(Running { balance, marks });
+        let running = Arc::new(build()?);
         let mut cache = self.lock_running();
         if cache.len() == RUNNING_CACHE {
             cache.remove(0);
         }
-        cache.push((root.to_string(), Arc::clone(&running)));
+        cache.push((key, Arc::clone(&running)));
         Ok(running)
     }
 
-    fn lock_running(&self) -> std::sync::MutexGuard<'_, Vec<(String, Arc<Running>)>> {
+    fn lock_running(&self) -> std::sync::MutexGuard<'_, Vec<(RunningKey, Arc<Running>)>> {
         // Entries are pushed and removed whole; a poisoned lock is still sound.
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -906,7 +975,11 @@ impl<'a> WireTransferEnd<'a> {
 /// The pinned column for one request: the cached balance, the commodity
 /// drawn, and its marks by transaction position.
 struct Pin<'a> {
+    /// The whole journal's running balance: the commodity, the style and the
+    /// marks come from it, whatever the cells are summed over.
     running: &'a Running,
+    /// What the cells are summed over: `running`, or a search's balance.
+    cells: &'a RunningBalance,
     commodity: &'a Commodity,
     /// Marks shown on a row: those in `commodity`, plus every zero-check
     /// failure whatever its commodity.
@@ -914,7 +987,11 @@ struct Pin<'a> {
 }
 
 impl<'a> Pin<'a> {
-    fn new(running: &'a Running, requested: Option<&str>) -> Result<Self, AppError> {
+    fn new(
+        running: &'a Running,
+        searched: Option<&'a Running>,
+        requested: Option<&str>,
+    ) -> Result<Self, AppError> {
         let commodity = running
             .balance
             .resolve_commodity(requested)
@@ -930,6 +1007,7 @@ impl<'a> Pin<'a> {
         }
         Ok(Self {
             running,
+            cells: searched.map_or(&running.balance, |searched| &searched.balance),
             commodity,
             marks,
         })
@@ -941,11 +1019,23 @@ impl<'a> Pin<'a> {
         context: &RowContext<'_>,
         position: u32,
     ) -> Result<WireRunning<'a>, AppError> {
-        let balance = &self.running.balance;
-        let cell = balance
+        if journal.transactions.get(position as usize).is_none() {
+            return Err(AppError::Internal(format!("no row at position {position}")));
+        }
+        // A search's balance may never post the pinned commodity: then
+        // nothing matching moved it, and every row reads zero.
+        let cell = self
+            .cells
             .cell(journal, &self.commodity.0, position)
-            .ok_or_else(|| AppError::Internal(format!("no row at position {position}")))?;
-        let style = balance
+            .unwrap_or(RunningCell {
+                change: None,
+                balance: ledgeline_core::Dec::zero(),
+                touches: false,
+                posted_on: None,
+            });
+        let style = self
+            .running
+            .balance
             .style(&self.commodity.0)
             .ok_or_else(|| AppError::Internal("the pinned commodity has no stream".into()))?;
         let marks = self
@@ -1000,8 +1090,11 @@ pub(crate) fn flags_of(diagnostics: &Diagnostics, position: usize) -> Vec<WireFl
 ///
 /// With `balance=<account>` every row also carries `running`: the
 /// subtree's change and balance in `balanceCommodity` (or the default) and
-/// the assertion marks on it. Neither the balance nor the marks depend on the
-/// filter. An account with no posting in its subtree is a `400`. Without
+/// the assertion marks on it. The marks never depend on the filter, nor does
+/// the balance unless there is a search (`q`): then it sums only the
+/// transactions the filter keeps, dates aside, as `hledger reg -H ACCT QUERY`
+/// does — a date range still only hides rows. An account with no posting in
+/// its subtree is a `400`. Without
 /// `balance` (or with it empty) there is no `running`.
 pub(crate) async fn rows(
     State(state): State<AppState>,
@@ -1023,9 +1116,15 @@ pub(crate) async fn rows(
             .as_deref()
             .map(|root| view.running(journal, root))
             .transpose()?;
+        // With a search the cells sum only the matching transactions; the
+        // commodity, style and marks stay the whole journal's.
+        let searched = match (selection.pin.as_deref(), &running) {
+            (Some(root), Some(_)) => view.searched_running(journal, root, &selection.filter)?,
+            _ => None,
+        };
         let pin = running
             .as_deref()
-            .map(|running| Pin::new(running, pin_commodity.as_deref()))
+            .map(|running| Pin::new(running, searched.as_deref(), pin_commodity.as_deref()))
             .transpose()?;
         let filtered = view.filtered(journal, &selection.filter);
         let entry = view.diagnostics(journal, &today);

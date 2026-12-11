@@ -580,6 +580,59 @@ async fn rows_honour_a_balance_commodity_and_fall_back_from_a_stale_one() {
     assert_eq!(stale, default, "an unknown commodity draws the default");
 }
 
+/// With a search the balance sums the matching transactions only, as
+/// `hledger reg -H assets:bank desc:euro` does (pinned against that register in
+/// core's `running_balance.rs`); a date range then only hides rows, and the
+/// first one in range opens at the matching balance before it.
+#[tokio::test]
+async fn rows_with_a_search_sum_only_the_matching_transactions() {
+    let state = running_state();
+    let eur = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&balanceCommodity=EUR&q=euro"),
+    )
+    .await;
+    assert_eq!(tindexes(&eur), vec![14, 8, 5]);
+    assert_eq!(qty(&row_of(&eur, 5)["running"]["balance"]), ("10000".into(), 2));
+    assert_eq!(qty(&row_of(&eur, 8)["running"]["balance"]), ("15000".into(), 2));
+
+    // In $, only the euro purchase's $-55.00 matched: not the $5,983.25 the
+    // whole journal holds at that point.
+    let usd = json(&state, &format!("{ALL_ROWS}&balance=assets%3Abank&q=euro")).await;
+    let buy = &row_of(&usd, 8)["running"];
+    assert_eq!(qty(&buy["change"]), ("-5500".into(), 2));
+    assert_eq!(qty(&buy["balance"]), ("-5500".into(), 2));
+    // Before it, nothing matching has moved the balance.
+    let deposit = &row_of(&usd, 5)["running"];
+    assert_eq!(deposit["touches"], false);
+    assert_eq!(qty(&deposit["balance"]), ("0".into(), 0));
+
+    // A date range hides the deposit; the purchase still opens at 100 EUR.
+    let from = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&balanceCommodity=EUR&q=euro&from=2026-01-12"),
+    )
+    .await;
+    assert_eq!(tindexes(&from), vec![14, 8]);
+    assert_eq!(qty(&row_of(&from, 8)["running"]["balance"]), ("15000".into(), 2));
+
+    // Without a search, a date range changes nothing about the balance.
+    let whole = json(&state, &format!("{ALL_ROWS}&balance=assets%3Abank&from=2026-01-12")).await;
+    assert_eq!(qty(&row_of(&whole, 8)["running"]["balance"]), ("591925".into(), 2));
+}
+
+/// A search nothing in the pinned commodity matches still draws the column:
+/// every row at zero, never an error.
+#[tokio::test]
+async fn rows_with_a_search_that_misses_the_commodity_read_zero() {
+    let state = running_state();
+    let body = json(&state, &format!("{ALL_ROWS}&balance=assets%3Abank&q=same%20day&balanceCommodity=EUR")).await;
+    for row in body["rows"].as_array().expect("rows") {
+        assert_eq!(row["running"]["touches"], false);
+        assert!(row["running"]["balance"]["qty"]["m"] == "0");
+    }
+}
+
 #[tokio::test]
 async fn rows_refuse_a_pin_on_an_account_with_no_postings() {
     let state = running_state();

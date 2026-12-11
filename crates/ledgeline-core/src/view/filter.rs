@@ -64,6 +64,17 @@ impl JournalFilter {
         &self.query
     }
 
+    /// This filter without its date range: the transactions that match it,
+    /// whenever they are. What a running balance over a search sums.
+    #[must_use]
+    pub fn undated(&self) -> Self {
+        Self {
+            from: None,
+            to: None,
+            ..self.clone()
+        }
+    }
+
     /// Whether a posting on `account` counts under the account selection —
     /// the SPA's `postingIncluded` with no category.
     #[must_use]
@@ -103,29 +114,51 @@ pub fn filter_positions(
     haystacks: Option<&[Box<str>]>,
     filter: &JournalFilter,
 ) -> Vec<u32> {
-    let query = filter.query();
     order
         .iter()
         .copied()
-        .filter(|position| {
-            let txn = &journal.transactions[*position as usize];
-            filter
-                .from
-                .as_deref()
-                .is_none_or(|from| txn.date.as_str() >= from)
-                && filter
-                    .to
-                    .as_deref()
-                    .is_none_or(|to| txn.date.as_str() <= to)
-                && (filter.accounts.is_empty()
-                    || txn
-                        .postings
-                        .iter()
-                        .any(|posting| filter.includes_account(&posting.account.0)))
-                && (query.is_empty()
-                    || haystacks
-                        .and_then(|all| all.get(*position as usize))
-                        .is_some_and(|text| text.contains(query)))
-        })
+        .filter(|position| keeps(journal, haystacks, filter, *position))
         .collect()
+}
+
+/// Whether each transaction, by position, is kept by `filter` — the
+/// predicate [`filter_positions`] applies, as a lookup table.
+///
+/// `haystacks` as for [`filter_positions`].
+#[must_use]
+pub fn kept_mask(
+    journal: &Journal,
+    haystacks: Option<&[Box<str>]>,
+    filter: &JournalFilter,
+) -> Vec<bool> {
+    (0..journal.transactions.len())
+        .map(|at| keeps(journal, haystacks, filter, u32::try_from(at).unwrap_or(u32::MAX)))
+        .collect()
+}
+
+fn keeps(
+    journal: &Journal,
+    haystacks: Option<&[Box<str>]>,
+    filter: &JournalFilter,
+    position: u32,
+) -> bool {
+    let txn = &journal.transactions[position as usize];
+    let query = filter.query();
+    filter
+        .from
+        .as_deref()
+        .is_none_or(|from| txn.date.as_str() >= from)
+        && filter
+            .to
+            .as_deref()
+            .is_none_or(|to| txn.date.as_str() <= to)
+        && (filter.accounts.is_empty()
+            || txn
+                .postings
+                .iter()
+                .any(|posting| filter.includes_account(&posting.account.0)))
+        && (query.is_empty()
+            || haystacks
+                .and_then(|all| all.get(position as usize))
+                .is_some_and(|text| text.contains(query)))
 }
