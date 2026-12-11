@@ -104,6 +104,8 @@ On or before that date:
 - [Ledgeline Invoicer](../invoicer/booking.md) won't send, re-book or void an invoice dated in the closed period.
 - [Problems](../journal/problems.md#due-in-a-closed-period) lists recognition entries that fell due there and were never posted.
 
+Closing a period doesn't hide its Problems findings. To stop seeing warnings about old entries, set the separate [Ignore problems through](../journal/problems.md#everything-before-a-date) date in the Problems drawer, where **Use closing date** copies the closed-through date in one click.
+
 A closed period doesn't lock the journal. You can still edit or delete a transaction dated in it, in the Journal or in a text editor, and Ledgeline doesn't warn you. To catch a change to a reconciled month, put a [balance assertion](#balance-assertions-recording-a-reconciled-balance-in-hledger) on its last day.
 
 Settings → Books appears only when the [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) are on. On other books you can add `closed-through` to `ledgeline.toml` by hand, and the invoicer still honours it.

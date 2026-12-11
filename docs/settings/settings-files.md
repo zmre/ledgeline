@@ -150,7 +150,7 @@ status = false   # nobody here uses ! and *
 Every key you list there overrides `ui-prefs.toml` in this ledger, and changes you make to those keys in the app are saved back to this file. Ledgeline edits values in place and keeps your comments, the order of the keys, and keys it doesn't know. Besides `[ui]`, it reads and writes two more tables:
 
 - `[sync]` holds [bank sync](../imports/bank-sync.md#where-things-are-kept) connections and account links. Linking an account writes there, and creates the file if the ledger has none.
-- `[books]` holds the [revenue and expense recognition](../journal/accrual-recognition.md) settings described below.
+- `[books]` holds the [revenue and expense recognition](../journal/accrual-recognition.md) settings and the [Problems](../journal/problems.md#everything-before-a-date) cutoff described below.
 
 Ledgeline Invoicer adds a third, `[invoicer]`, described [below](#invoicer). Ledgeline also reads an `[ai]` table, described [below](#choosing-the-assistant-for-one-ledger), but never writes it. Ledgeline reserves the rest of the file for future per-ledger settings.
 
@@ -158,7 +158,7 @@ To stop overriding a key, delete its line. The ledger then follows `ui-prefs.tom
 
 ### `[books]`
 
-These settings describe the books themselves, so they only ever live in the ledger's `ledgeline.toml`:
+These settings describe the books themselves, so they only ever live in the ledger's `ledgeline.toml`. `ignore-problems-through` works on any ledger; the others are about [revenue and expense recognition](../journal/accrual-recognition.md):
 
 ```toml
 [books]
@@ -168,6 +168,8 @@ basis = "accrual"
 recognition-file = "books/recognition.journal"
 # Entries on or before this date are never rewritten.
 closed-through = "2026-09-30"
+# Problems hides warnings and info on transactions on or before this date.
+ignore-problems-through = "2025-12-31"
 ```
 
 | Key | Allowed values | Written by |
@@ -175,6 +177,7 @@ closed-through = "2026-09-30"
 | `basis` | `"cash"` turns the [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) off; `"accrual"` turns them on. Absent, they follow the accounts. | You, by hand |
 | `recognition-file` | A path inside the journal's folder. It can't be the main journal, the budget file or a file the journal includes. | You, by hand |
 | `closed-through` | A date, `YYYY-MM-DD` | **Close books through…** in Settings → Books, which creates the file if needed. Or you, by hand. |
+| `ignore-problems-through` | A date, `YYYY-MM-DD`. [Problems](../journal/problems.md#everything-before-a-date) hides every warning and info on a transaction dated on or before it. Separate from `closed-through`. | **Ignore problems through** in the Problems drawer, which creates the file if needed. Or you, by hand. |
 
 Ledgeline checks each value the way it checks `[ui]`. It ignores a date that isn't one, a `basis` that isn't `cash` or `accrual`, or a path outside the folder, and a notice says why. None of these keys runs anything.
 

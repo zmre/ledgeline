@@ -13,11 +13,17 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 ### New
 
+- **Hide problems you've accepted.** In the Problems drawer, **Ignore…** hides one check, or every check, on a transaction by writing a `problems:` tag on it, and the same tag on an `account` directive hides that account's findings. **Ignore problems through** hides every warning and info on entries up to a date, with a one-click **Use closing date**. Errors always show, the drawer says how many findings are hidden and can show them, and Review Unknowns leaves out what Problems hides. See [Ignoring problems](journal/problems.md#ignoring-problems).
 - **A `stable` ref for Nix.** `github:zmre/ledgeline/stable` now follows the newest release, so `nix profile install` and `nix run` can track releases instead of `main`. See [Install](index.md#install).
 
 ### Changed
 
+- **"Metrics through" in the startup metrics.** The heading's note on the last month with recurring revenue said "Closed through", which read like the books' closing date. It now says "Metrics through".
 - **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
+
+### Fixed
+
+- **Problems drawer stuck loading.** When the list of findings failed to load, the drawer showed its spinner forever. It now says what went wrong and offers **Retry**.
 
 ## 0.5.0
 
