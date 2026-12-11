@@ -320,3 +320,27 @@ fn the_deposit_account_and_inferred_revenue() {
         Some("revenue:b")
     );
 }
+
+/// With no due date and no terms the invoice is due on receipt, and the
+/// books say so: `due:` is its date, so the books and the invoice list
+/// agree on when it is overdue (left out, the books would read date + 30).
+#[test]
+fn an_invoice_without_terms_is_booked_due_on_its_date() {
+    let table = "\
+| Description | Qty | Rate   | Amount    |
+|:------------|----:|-------:|----------:|
+| Design      | 1   | $1,000 | $1,000.00 |
+|             |     | **Total due** | **$1,000.00** |
+";
+    let text = invoice("108", "Acme", "", table).replace("terms: 15\n", "");
+    let (books, index) = books(&[("invoices/108.md", &text)], JOURNAL);
+    let preview = books.preview(&index, "108").expect("previews");
+    assert!(
+        preview
+            .booking
+            .tags
+            .contains(&("due".to_string(), "2026-11-17".to_string())),
+        "{:?}",
+        preview.booking.tags
+    );
+}
