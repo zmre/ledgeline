@@ -221,6 +221,10 @@ const PROBLEMS: u8 = 1;
 const USAGE: u8 = 2;
 
 fn main() -> ExitCode {
+    // The stderr log and panic hook every app's server shares: errors and
+    // panics by default, more with `$LEDGELINE_LOG` / `$RUST_LOG`.
+    #[cfg(feature = "server-core")]
+    ledgeline_shell::logging::init(ledgeline_shell::logging::LogOptions::default());
     let cli = Cli::parse();
     match cli.command {
         Some(Command::Query(args)) => query::run(&args),

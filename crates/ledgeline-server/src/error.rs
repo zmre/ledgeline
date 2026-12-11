@@ -142,6 +142,16 @@ impl AppError {
     }
 }
 
+/// The `500` for a response that could not be assembled (`Response::builder`
+/// refusing a header). Unreachable with the constant headers every caller
+/// passes, but never a bodyless `500`: the client shows the sentence.
+pub(crate) fn response_build_failed(error: &axum::http::Error) -> Response {
+    AppError::Internal(format!(
+        "Internal error: the server could not assemble its response ({error})."
+    ))
+    .into_response()
+}
+
 /// Seconds a client should wait before retrying a [`AppError::NotDownloaded`].
 /// Short: a journal is small, and the download was already asked for.
 const NOT_DOWNLOADED_RETRY_SECS: &str = "2";
@@ -151,9 +161,22 @@ impl IntoResponse for AppError {
     /// the status, `Content-Type: text/plain; charset=utf-8`, and the message
     /// as the body. See the module docs for why it is not JSON. A
     /// [`AppError::NotDownloaded`] adds a `Retry-After`.
+    ///
+    /// An [`AppError::Internal`] also carries its message in the response's
+    /// extensions, where the shell's logging layer
+    /// (`ledgeline_shell::security::log_server_errors`) finds it and logs it
+    /// with the request's method and path: a `500` is our bug, and its sentence
+    /// is the one thing a bug report needs.
     fn into_response(self) -> Response {
         let retry = matches!(self, Self::NotDownloaded(_));
-        let mut response = (self.status(), self.to_string()).into_response();
+        let internal = matches!(self, Self::Internal(_));
+        let message = self.to_string();
+        let mut response = (self.status(), message.clone()).into_response();
+        if internal {
+            response
+                .extensions_mut()
+                .insert(ledgeline_shell::logging::ErrorMessage(message));
+        }
         if retry {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
@@ -304,6 +327,27 @@ mod tests {
     use super::*;
     use ledgeline_core::decimal::DecError;
     use ledgeline_core::rules::ItemId;
+
+    /// An internal error carries its sentence twice: as the body the SPA
+    /// shows, and as the extension the shell's log line reads.
+    #[test]
+    fn an_internal_error_carries_its_message_for_the_log() {
+        let response = AppError::Internal("Internal error: kaboom".into()).into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let logged = response
+            .extensions()
+            .get::<ledgeline_shell::logging::ErrorMessage>()
+            .map(|message| message.0.clone());
+        assert_eq!(logged.as_deref(), Some("Internal error: kaboom"));
+        let client = AppError::BadRequest("nope".into()).into_response();
+        assert!(
+            client
+                .extensions()
+                .get::<ledgeline_shell::logging::ErrorMessage>()
+                .is_none(),
+            "a client error is the request's fault and is not logged as ours"
+        );
+    }
 
     /// The status table in full. It used to live in two private functions in
     /// two modules; this is the test neither of them had.

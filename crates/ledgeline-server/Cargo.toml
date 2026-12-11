@@ -245,6 +245,10 @@ tempfile = "3"
 # of `ledgeline-shell`, which owns the production ones. Same version, so no new
 # crate.
 sha2 = "0.11"
+# `tests/error_surface.rs` captures the server-error log lines. The same
+# versions `ledgeline-shell` logs through, so no new crate.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
 # `tests/ai_eval/` (`just ai-eval`) reads its tasks as TOML.
 # Already in the tree (0.9, via other crates), so no new crate.
 toml = "1"
