@@ -8,7 +8,7 @@
      unsaved changes; below `lg`, the same links as a wrapping row. In accrual
      books the cash-books choices fold into one line. A read-only page (an
      unusable or invalid settings file) says why and disables every control.
-     The two payment-matching settings are shared with Ledgeline, each with
+     The three payment-matching settings are shared with Ledgeline, each with
      "Use for these books only". -->
 <script lang="ts">
     import AccountInput from "#ui/components/AccountInput.svelte";
@@ -17,7 +17,7 @@
     import {openBooksFile} from "#lib/customers.js";
     import {localToday, nextNumberReason} from "#lib/invoices.js";
     import {COMING_LATER, COMING_LATER_CHOICE, errorText, settingLabel, settingsMessage} from "#lib/labels.js";
-    import {MATCHING_SPEC, type MatchingKey} from "#lib/matching.js";
+    import {MATCHING_SPEC, type Matching, type MatchingKey} from "#lib/matching.js";
     import type {ComingLater, SettingKey, SettingName} from "#lib/settings.js";
     import {SETTINGS_FILE} from "#lib/settingsApi.js";
     import type {SettingsEditor} from "#lib/settingsEditor.svelte.js";
@@ -54,7 +54,7 @@
         const v = value(key);
         return v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : String(v);
     };
-    const matching = (key: MatchingKey): number => (form === null ? prefs.matching[key] : matchingValue(form, prefs.matching, key));
+    const matching = <K extends MatchingKey>(key: K): Matching[K] => (form === null ? prefs.matching[key] : matchingValue(form, prefs.matching, key));
 
     /** The row's state, for SettingRow. */
     function row(key: string) {
@@ -221,7 +221,24 @@
     {/if}
 {/snippet}
 
-{#snippet matchingInput(key: MatchingKey, id: string)}
+{#snippet receivableMatchingInput(id: string)}
+    {@const choices = CHOICES.receivableMatching}
+    {@const hint = choices.find((c) => c.value === matching("receivableMatching"))?.hint ?? ""}
+    <select
+        {id}
+        class="select w-full max-w-md select-sm"
+        value={matching("receivableMatching")}
+        disabled={readOnly}
+        aria-describedby="{id}-hint"
+        onchange={(e) => editor.set("receivableMatching", e.currentTarget.value)}
+        data-testid="input-receivableMatching"
+    >
+        {#each choices as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
+    </select>
+    <p class="text-sm text-base-content/70" id="{id}-hint" data-testid="hint-receivableMatching">{hint}</p>
+{/snippet}
+
+{#snippet matchingInput(key: Exclude<MatchingKey, "receivableMatching">, id: string)}
     {@const spec = MATCHING_SPEC[key]}
     <span class="flex items-center gap-2">
         <input
@@ -249,7 +266,9 @@
     {@const r = row(key)}
     {#if isMatchingKey(key)}
         <SettingRow {...r}>
-            {#snippet control(id)}{@render matchingInput(key, id)}{/snippet}
+            {#snippet control(id)}
+                {#if key === "receivableMatching"}{@render receivableMatchingInput(id)}{:else}{@render matchingInput(key, id)}{/if}
+            {/snippet}
             {#snippet extra()}{@render matchingPin(key)}{/snippet}
         </SettingRow>
     {:else if key === "company"}
@@ -481,7 +500,7 @@
                             </div>
                             {#if section.id === "payments"}
                                 <p class="mt-2 text-xs text-base-content/60" data-testid="settings-matching-shared">
-                                    How far back to look and payment before invoice are shared with Ledgeline{prefs.canPin
+                                    Matching payments without a link, how far back to look and payment before invoice are shared with Ledgeline{prefs.canPin
                                         ? ", unless kept for these books only"
                                         : ""}.
                                 </p>

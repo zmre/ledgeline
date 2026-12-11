@@ -1,7 +1,7 @@
 // The Settings form's model: what Save sends, the
 // Default / Use the default states, the file name's chips, and the numbers.
 import {describe, expect, it} from "vitest";
-import {clampMatching, defaultMatching} from "./matching.js";
+import {clampMatching, cleanMatching, defaultMatching} from "./matching.js";
 import {
     agingBuckets,
     baselineOf,
@@ -101,6 +101,23 @@ describe("UNIT settingsForm", () => {
         // Saved as 365 meanwhile: nothing left to send.
         expect(isEmpty(changesOf(base, form, {...saved, settlementLookbackDays: 365}))).toBe(true);
         expect(withDefault(form, base, "settlementLookbackDays").matching.settlementLookbackDays).toBe(180);
+    });
+
+    it("keeps the matching choice apart too, defaulting to invoice numbers", () => {
+        const base = baselineOf(settingsPage());
+        const form = withValue(formOf(base), "receivableMatching", "links");
+        expect(changesOf(base, form, saved)).toEqual({set: {}, unset: [], matching: {receivableMatching: "links"}});
+        expect(showsDefault(base, form, "receivableMatching", saved)).toBe(false);
+        expect(showsDefault(base, formOf(base), "receivableMatching", saved)).toBe(true);
+        expect(withDefault(form, base, "receivableMatching").matching.receivableMatching).toBe("invoice-tag");
+    });
+
+    it("reads the matching choice from its list, else the default", () => {
+        expect(defaultMatching().receivableMatching).toBe("invoice-tag");
+        expect(cleanMatching("receivableMatching", "fifo")).toBe("fifo");
+        expect(cleanMatching("receivableMatching", "FIFO")).toBe("invoice-tag");
+        expect(cleanMatching("receivableMatching", 3)).toBe("invoice-tag");
+        expect(cleanMatching("settlementLeadDays", 99)).toBe(60);
     });
 
     it("keeps the matching settings whole and in range", () => {

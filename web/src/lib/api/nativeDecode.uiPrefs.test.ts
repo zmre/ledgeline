@@ -69,6 +69,15 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         expect(decodeUiPrefsState({...body, prefs: older}).prefs).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed"});
     });
 
+    it("decodes receivable matching, and defaults it from an older engine", () => {
+        const body = golden("ui-prefs");
+        const prefs = body.prefs as Record<string, unknown>;
+        expect(decodeUiPrefsState({...body, prefs: {...prefs, receivableMatching: "links"}}).prefs.receivableMatching).toBe("links");
+        const older = {...prefs};
+        delete older.receivableMatching;
+        expect(decodeUiPrefsState({...body, prefs: older}).prefs.receivableMatching).toBe("invoice-tag");
+    });
+
     describe("refuses a body it cannot trust", () => {
         const withPrefs = (prefs: Record<string, unknown>) => {
             const body = golden("ui-prefs");
@@ -92,6 +101,7 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
             ["an unknown journal row mode", withPrefs({journalRows: "detail"})],
             ["a mistyped journal detail flag", withPrefs({journalDetail: "yes"})],
             ["an unknown amounts style", withPrefs({journalAmounts: "drcr"})],
+            ["an unknown receivable matching", withPrefs({receivableMatching: "newest"})],
             ["an absent theme", prefsWithout("theme")],
             ["a fractional scale", withPrefs({uiScale: 1.5})],
             ["a string scale", withPrefs({uiScale: "100"})],

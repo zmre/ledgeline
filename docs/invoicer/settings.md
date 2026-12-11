@@ -334,12 +334,13 @@ See [Dashboard](dashboard.md#settings).
 
 ### Payment-matching keys
 
-The two payment-matching settings aren't under `[invoicer]`. They are view settings shared with Ledgeline, kept in `ui-prefs.toml`, or under `[ui]` in `ledgeline.toml` for books that keep their own. See [Settings files](../settings/settings-files.md#the-keys).
+The three payment-matching settings aren't under `[invoicer]`. They are view settings shared with Ledgeline, kept in `ui-prefs.toml`, or under `[ui]` in `ledgeline.toml` for books that keep their own. See [Settings files](../settings/settings-files.md#the-keys).
 
-| Setting                  | On the page                       | Default | Allowed values                   |
-|--------------------------|-----------------------------------|---------|----------------------------------|
-| `settlementLookbackDays` | How far back to look for payments | `180`   | 0 to 3650 days. 0 means no limit |
-| `settlementLeadDays`     | Payment before invoice            | `4`     | 0 to 60 days                     |
+| Setting                  | On the page                       | Default         | Allowed values                                                                                                                                                                                           |
+|--------------------------|-----------------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `receivableMatching`     | Matching payments without a link  | `"invoice-tag"` | `"invoice-tag"`: a payment's `match:` link, else the invoice number it names, else the customer's oldest open invoice. `"links"`: only links settle invoices. `"fifo"`: always the oldest open invoice.  |
+| `settlementLookbackDays` | How far back to look for payments | `180`           | 0 to 3650 days. 0 means no limit                                                                                                                                                                         |
+| `settlementLeadDays`     | Payment before invoice            | `4`             | 0 to 60 days                                                                                                                                                                                             |
 
 ```toml
 [ui]

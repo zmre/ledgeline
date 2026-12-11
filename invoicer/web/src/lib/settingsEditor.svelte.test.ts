@@ -56,6 +56,17 @@ describe("COMPONENT SettingsEditor", () => {
         expect(editor.dirty).toBe(false);
     });
 
+    it("saves how unlinked payments are matched with the shared prefs, not the settings file", async () => {
+        const {api, editor} = harness();
+        await editor.load();
+        editor.set("receivableMatching", "fifo");
+        expect([...editor.changed]).toEqual(["receivableMatching"]);
+        expect(await editor.save()).toBe("saved");
+        expect(api.saveMatching).toHaveBeenCalledWith({receivableMatching: "fifo"});
+        expect(api.save).not.toHaveBeenCalled();
+        expect(editor.dirty).toBe(false);
+    });
+
     it("confirms a change that affects new bookings with each effect, then saves it confirmed", async () => {
         const {api, editor} = harness();
         await editor.load();

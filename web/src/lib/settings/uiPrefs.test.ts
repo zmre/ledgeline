@@ -31,7 +31,7 @@ describe("UNIT uiPrefs", () => {
 
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(42);
+        expect(UI_PREF_KEYS).toHaveLength(43);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });
@@ -78,6 +78,7 @@ describe("UNIT uiPrefs", () => {
             "settlementLookbackDays",
             "settlementToleranceBps",
             "settlementLeadDays",
+            "receivableMatching",
             "returnIncomeAccounts",
             "autoSortJournal",
             "journalRows",
@@ -123,6 +124,15 @@ describe("UNIT uiPrefs", () => {
         expect(cleanUiPrefs({autoRecognize: "yes", recognitionRows: "collapse"})).toMatchObject({autoRecognize: false, recognitionRows: "group"});
         expect(cleanUiPrefs({settlementLeadDays: 99}).settlementLeadDays).toBe(60);
         expect(cleanUiPrefs({settlementLeadDays: "x"}).settlementLeadDays).toBe(4);
+    });
+
+    it("defaults receivable matching to invoice numbers, keeps it pinnable, and cleans hand edits", () => {
+        expect(defaultUiPrefs().receivableMatching).toBe("invoice-tag");
+        expect(PINNABLE_UI_PREF_KEYS).toContain("receivableMatching");
+        expect(cleanUiPrefs({receivableMatching: "links"}).receivableMatching).toBe("links");
+        expect(cleanUiPrefs({receivableMatching: "fifo"}).receivableMatching).toBe("fifo");
+        expect(cleanUiPrefs({receivableMatching: "FIFO"}).receivableMatching).toBe("invoice-tag");
+        expect(cleanUiPrefs({receivableMatching: 1}).receivableMatching).toBe("invoice-tag");
     });
 
     it("defaults the journal to auto rows, detail off and signed amounts, and cleans hand edits", () => {
