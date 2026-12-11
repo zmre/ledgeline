@@ -1205,7 +1205,7 @@ const DEFINITIONS: [string, string, string, "recurring" | "customers" | "busines
         "recurring",
     ],
     [
-        "Closed through",
+        "Metrics through",
         "The last month with any recurring revenue recorded on or before the span's end; later months are marked (open) and no metric uses them",
         "kpi: recurring",
         "recurring",

@@ -1330,7 +1330,7 @@ describe("UNIT export/xlsx — buildSaasWorkbook", () => {
         const ws = sheet(await loaded(startupReport({months})), SAAS_SHEETS.metrics);
         expect([2, 3, 4].map((col) => ws.getCell(4, col).value)).toEqual(["2026-04", "2026-05 (partial)", "2026-06 (open)"]);
         const defs = sheet(await loaded(report), SAAS_SHEETS.definitions);
-        expect(String(defs.getCell(rowOf(defs, "Closed through"), 2).value)).toContain("(open)");
+        expect(String(defs.getCell(rowOf(defs, "Metrics through"), 2).value)).toContain("(open)");
         expect(String(defs.getCell(rowOf(defs, "Burn multiple"), 2).value)).toContain("adjusted for prepayments");
     });
 

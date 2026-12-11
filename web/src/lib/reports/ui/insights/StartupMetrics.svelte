@@ -60,7 +60,7 @@
         <h2 class="text-sm font-semibold tracking-wide text-muted uppercase">Startup metrics</h2>
         {#if closedThrough !== null}
             <span class="flex items-center gap-1 text-xs text-muted" data-testid="startup-closed-through">
-                Closed through {closedThrough}<InfoTip {...METRIC_HELP["closed-through"]} placement="bottom-start" />
+                Metrics through {closedThrough}<InfoTip {...METRIC_HELP["closed-through"]} placement="bottom-start" />
             </span>
         {/if}
         <div class="h-px flex-1 bg-base-content/10"></div>
