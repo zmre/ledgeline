@@ -14,7 +14,8 @@
 //!
 //! Element columns: under `--explode=LIST` or `--slots=LIST:…`, a column
 //! whose path is `LIST` or starts with `LIST.` reads the current element
-//! (`files.filename`); every other column reads the record.
+//! (`files.filename`); every other column reads the record. An element's
+//! own list projects too: `line_items.tags[].name`.
 //!
 //! A column whose source has a `${...}` placeholder is a template over the
 //! recipe's `--var`s only (`repo=${repo}`), the same in every row: record
@@ -26,6 +27,9 @@
 //! - `sub(A,B)`: `A − B`, integers when both are (missing counts as 0).
 //! - `first_line(PATH)`: the text up to the first line break, trimmed
 //!   (a commit subject from its message).
+//! - `day(PATH)`: the `YYYY-MM-DD` a date or timestamp starts with, as
+//!   written, with no time zone applied (Ramp's invoice and due dates are
+//!   midnight UTC timestamps); empty when it doesn't start with a date.
 //! - `join(ARG, SEP)`: a list's non-empty items joined with SEP; ARG is a
 //!   path or another function. `labels=join(labels[].name, ", label:")`
 //!   gives `bug, label:ui`, which a rules file writes as `label:%labels`:
@@ -73,7 +77,9 @@
 //!   columns, so a deletion-heavy file counts as much as an addition-heavy
 //!   one.
 //! - Rows folded together sum their numeric element columns; every other
-//!   element column reads `other`. Record columns are unchanged.
+//!   element column reads `other`. Record columns are unchanged. A
+//!   `minor()` column counts as numeric: its decimals sum exactly, at the
+//!   most places any of them has.
 //! - Aggregating by the slots KEY sums numeric element columns of elements
 //!   with the same key; other element columns keep their value when all
 //!   agree and are empty otherwise.
@@ -152,6 +158,8 @@ enum Expr {
     Ext(String),
     Sub(String, String),
     FirstLine(String),
+    /// `day(PATH)`: the calendar date a date or timestamp starts with.
+    Day(String),
     Join(Box<Expr>, String),
     Trailers(String, String),
     /// `replace(ARG, FROM, TO)`; FROM is never empty.
@@ -184,6 +192,7 @@ impl Expr {
                 match (func, args.as_slice()) {
                     ("ext", [Arg::Bare(a)]) => path(a).map(Expr::Ext).ok_or_else(bad),
                     ("first_line", [Arg::Bare(a)]) => path(a).map(Expr::FirstLine).ok_or_else(bad),
+                    ("day", [Arg::Bare(a)]) => path(a).map(Expr::Day).ok_or_else(bad),
                     ("sub", [Arg::Bare(a), Arg::Bare(b)]) => path(a)
                         .zip(path(b))
                         .map(|(a, b)| Expr::Sub(a, b))
@@ -226,14 +235,14 @@ impl Expr {
                         .map(|(a, p)| Expr::Minor(a, p))
                         .ok_or_else(bad),
                     (
-                        "ext" | "sub" | "first_line" | "join" | "trailers" | "replace" | "tag"
-                        | "upper" | "lower" | "minor",
+                        "ext" | "sub" | "first_line" | "day" | "join" | "trailers" | "replace"
+                        | "tag" | "upper" | "lower" | "minor",
                         _,
                     ) => Err(bad()),
                     _ => Err(Error::Recipe(format!(
                         "`{text}`: unknown function {func}() \
-                         (known: ext, sub, first_line, join, trailers, replace, tag, upper, lower, \
-                         minor)"
+                         (known: ext, sub, first_line, day, join, trailers, replace, tag, upper, \
+                         lower, minor)"
                     ))),
                 }
             }
@@ -243,7 +252,11 @@ impl Expr {
 
     fn paths(&self) -> Vec<&str> {
         match self {
-            Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) | Expr::Trailers(p, _) => vec![p],
+            Expr::Path(p)
+            | Expr::Ext(p)
+            | Expr::FirstLine(p)
+            | Expr::Day(p)
+            | Expr::Trailers(p, _) => vec![p],
             Expr::Sub(a, b) | Expr::Minor(a, Places::Currency { path: b, .. }) => vec![a, b],
             Expr::Minor(a, Places::Fixed(_)) => vec![a],
             Expr::Join(inner, _)
@@ -739,6 +752,10 @@ impl Ctx<'_> {
                         .to_string(),
                 )
             }),
+            Expr::Day(p) => read(p)
+                .map(|v| template::value_text(&v))
+                .and_then(|t| day_of(&t))
+                .map(Value::String),
             Expr::Join(inner, sep) => self.eval_expr(inner, element).map(|v| {
                 let items = match v {
                     Value::Array(items) => items,
@@ -794,8 +811,18 @@ impl Ctx<'_> {
         match (element, list) {
             (Some(el), Some(list)) if is_element_path(path, list) => {
                 let rest = &path[list.len()..];
-                el.and_then(|e| jsonpath::get(e, &JsonPath(rest.to_string())))
-                    .cloned()
+                match projection(rest) {
+                    // `LIST.inner[].FIELD`: each FIELD of the element's list.
+                    Some((inner, field)) => el.and_then(|e| {
+                        project(e, inner, |item| {
+                            jsonpath::get(item, &JsonPath(field.to_string()))
+                        })
+                        .map(Value::Array)
+                    }),
+                    None => el
+                        .and_then(|e| jsonpath::get(e, &JsonPath(rest.to_string())))
+                        .cloned(),
+                }
             }
             _ => match projection(path) {
                 Some((list, field)) => project(self.record, list, |item| {
@@ -849,9 +876,20 @@ impl Ctx<'_> {
     fn size(&self, row: &[Cell]) -> f64 {
         self.element_indexes()
             .iter()
-            .filter_map(|&i| row[i].as_ref().and_then(Value::as_f64))
+            .filter_map(|&i| match &row[i] {
+                Some(Value::String(t)) if self.is_decimal(i) => {
+                    parse_decimal(t).map(|(units, places)| units as f64 / 10f64.powi(places as i32))
+                }
+                cell => cell.as_ref().and_then(Value::as_f64),
+            })
             .map(f64::abs)
             .sum()
+    }
+
+    /// Whether column `i` is a `minor()` amount, whose decimal text counts
+    /// and sums as a number.
+    fn is_decimal(&self, i: usize) -> bool {
+        matches!(self.plan.cols[i].expr, Expr::Minor(..))
     }
 
     /// Merge rows with the same key cell, ordered largest first, ties by key.
@@ -889,7 +927,12 @@ impl Ctx<'_> {
                     return cell.clone();
                 }
                 let column: Vec<&Cell> = rows.iter().map(|r| &r[i]).collect();
-                match (sum(&column), other_text) {
+                let total = if self.is_decimal(i) {
+                    sum_decimal(&column)
+                } else {
+                    sum(&column)
+                };
+                match (total, other_text) {
                     (Some(total), _) => Some(total),
                     (None, Some(other)) => Some(Value::String(other.to_string())),
                     (None, None) if column.iter().all(|c| *c == cell) => cell.clone(),
@@ -1118,6 +1161,50 @@ fn sum(cells: &[&Cell]) -> Option<Value> {
         Some(n) => Value::from(n),
         None => float(present.iter().filter_map(|v| v.as_f64()).sum()),
     })
+}
+
+/// The exact sum of `minor()` amounts (decimal text such as `-12.30`), at
+/// the most places any of them has, when every present cell is one.
+fn sum_decimal(cells: &[&Cell]) -> Option<Value> {
+    let parsed: Vec<(i128, u32)> = cells
+        .iter()
+        .filter_map(|c| c.as_ref())
+        .filter(|v| !v.is_null())
+        .map(|v| v.as_str().and_then(parse_decimal))
+        .collect::<Option<_>>()?;
+    let places = parsed.iter().map(|(_, p)| *p).max()?;
+    let units = parsed.iter().try_fold(0i128, |acc, (u, p)| {
+        acc.checked_add(u.checked_mul(10i128.checked_pow(places - p)?)?)
+    })?;
+    Some(Value::String(decimal(i64::try_from(units).ok()?, places)))
+}
+
+/// `-12.30` as (−1230, 2); `5000` as (5000, 0). Anything else is `None`.
+fn parse_decimal(text: &str) -> Option<(i128, u32)> {
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, text),
+    };
+    let (whole, frac) = digits.split_once('.').unwrap_or((digits, ""));
+    let ok = |d: &str| d.chars().all(|c| c.is_ascii_digit());
+    if whole.is_empty() || !ok(whole) || !ok(frac) || (digits.contains('.') && frac.is_empty()) {
+        return None;
+    }
+    let places = u32::try_from(frac.len())
+        .ok()
+        .filter(|p| *p <= MAX_PLACES)?;
+    let units: i128 = format!("{whole}{frac}").parse().ok()?;
+    Some((sign * units, places))
+}
+
+/// The `YYYY-MM-DD` a date or timestamp starts with, as written (no time
+/// zone is applied: Ramp sends an invoice date as midnight UTC, and
+/// converting it would move it a day back in the Americas).
+fn day_of(text: &str) -> Option<String> {
+    let day = text.trim().get(..10)?;
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .ok()
+        .map(|_| day.to_string())
 }
 
 fn float(x: f64) -> Value {
@@ -2195,6 +2282,55 @@ mod tests {
             vec![row(&[
                 "Claude, coauthor:Bob Smith, coauthor:only@mail, coauthor:Claude"
             ])]
+        );
+    }
+
+    #[test]
+    fn minor_amounts_fold_as_numbers() {
+        let s = Shape {
+            explode: Some(p("lines")),
+            group: Some(Template("id".to_string())),
+            group_max: Some(2),
+            ..shape(&[
+                "id",
+                "memo=lines.memo",
+                "amt=minor(lines.amount, cur)",
+                "tags=join(lines.tags[].name, \"|\")",
+            ])
+        };
+        let rec = json!({
+            "id": "b1", "cur": "USD",
+            "lines": [
+                {"memo": "small", "amount": 105, "tags": [{"name": "x"}]},
+                {"memo": "big", "amount": 90000, "tags": [{"name": "a"}, {"name": "b"}]},
+                {"memo": "tiny", "amount": -5, "tags": []}
+            ]
+        });
+        // The largest line is kept; the two others fold, summed exactly.
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![
+                row(&["2", "b1", "b1", "big", "900.00", "a|b"]),
+                row(&["2", "b1", "b1", "other", "1.00", "other"]),
+            ]
+        );
+        assert_eq!(parse_decimal("-12.30"), Some((-1230, 2)));
+        assert_eq!(parse_decimal("5000"), Some((5000, 0)));
+        assert_eq!(parse_decimal("1."), None);
+        assert_eq!(parse_decimal("rs"), None);
+        let a = Some(json!("1.5"));
+        let b = Some(json!("-0.25"));
+        assert_eq!(sum_decimal(&[&a, &b, &None]), Some(json!("1.25")));
+        assert_eq!(sum_decimal(&[&a, &Some(json!("x"))]), None);
+    }
+
+    #[test]
+    fn day_is_the_date_as_written() {
+        let s = shape(&["a=day(a)", "b=day(b)", "c=day(c)", "d=day(d)"]);
+        let rec = json!({"a": "2026-01-03T00:00:00+00:00", "b": "2026-02-10", "c": "soon"});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["2026-01-03", "2026-02-10", "", ""])]
         );
     }
 }
