@@ -27,9 +27,15 @@
 //! Order is the TypeScript's: engine findings first (they are authoritative,
 //! and the drawer groups by first appearance), then the local rules in the
 //! table's order.
+//!
+//! What the user chose to hide (a `problems:` tag, the
+//! `ignore-problems-through` cutoff) is a layer on top, [`super::suppress`]:
+//! [`Diagnostics::filtered`] moves it aside, and [`engine_checks_with`] keeps
+//! hidden transactions out of the two grouped rules.
 
 use super::Classes;
 use super::cash::{BalanceKind, cash_balances};
+use super::suppress::{HiddenWhy, Suppression};
 use super::wire::{js_trim, plain_decimal};
 use crate::assertions::{AssertionFailure, check_balance_assertions};
 use crate::edit::render_amount;
@@ -123,6 +129,15 @@ pub struct EngineChecks {
 /// [`engine_findings`], keeping the assertion failures from the same run.
 #[must_use]
 pub fn engine_checks(journal: &Journal) -> EngineChecks {
+    engine_checks_with(journal, &Suppression::none())
+}
+
+/// [`engine_checks`], with the grouped startup-metrics rules leaving out the
+/// transactions (and recurring accounts) `suppression` hides before they
+/// group them ([`wire::journal_to_saas_diagnostics_with`]). Everything else is
+/// exactly [`engine_checks`]: hiding the rest is [`Diagnostics::filtered`]'s.
+#[must_use]
+pub fn engine_checks_with(journal: &Journal, suppression: &Suppression) -> EngineChecks {
     let count = journal.transactions.len();
     let failures = check_balance_assertions(journal).unwrap_or_default();
     let all = std::thread::scope(|scope| {
@@ -130,7 +145,7 @@ pub fn engine_checks(journal: &Journal) -> EngineChecks {
         let mut all = wire::diagnostics_with_assertions(journal, &failures);
         all.extend(wire::journal_to_auto_diagnostics(journal));
         all.extend(wire::journal_to_tag_diagnostics(journal));
-        all.extend(wire::journal_to_saas_diagnostics(journal));
+        all.extend(wire::journal_to_saas_diagnostics_with(journal, suppression));
         // A join fails only on a panic in the pass, which would have failed
         // the request anyway; resume it here so it surfaces as one.
         all.extend(
@@ -438,10 +453,44 @@ pub fn local_findings(journal: &Journal, classes: &Classes, today: &str) -> Vec<
 /// flag dot).
 #[derive(Debug, Clone, Default)]
 pub struct Diagnostics {
-    /// Engine findings first, then the local rules.
+    /// Engine findings first, then the local rules — the visible ones only,
+    /// once [`filtered`](Self::filtered).
     pub findings: Vec<Finding>,
     /// Transaction position → indices into `findings`, in list order.
     by_position: HashMap<usize, Vec<usize>>,
+    /// What [`filtered`](Self::filtered) moved aside.
+    pub hidden: Hidden,
+}
+
+/// The findings a [`Suppression`] hid, and how many for each reason.
+#[derive(Debug, Clone, Default)]
+pub struct Hidden {
+    /// Hidden by a `problems:` tag (or `reviewed:ignore`).
+    pub by_tag: usize,
+    /// Hidden by the `ignore-problems-through` cutoff.
+    pub by_date: usize,
+    /// Each hidden finding, in list order.
+    pub list: Vec<HiddenFinding>,
+}
+
+impl Hidden {
+    /// How many findings are hidden.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.list.len()
+    }
+}
+
+/// One hidden finding.
+#[derive(Debug, Clone)]
+pub struct HiddenFinding {
+    /// The finding.
+    pub finding: Finding,
+    /// Why it is hidden.
+    pub why: HiddenWhy,
+    /// How many VISIBLE findings came before it in the full list, so the two
+    /// lists can be merged back into the original order.
+    pub after: usize,
 }
 
 impl Diagnostics {
@@ -449,7 +498,13 @@ impl Diagnostics {
     /// ones (once per journal per `today`).
     #[must_use]
     pub fn new(engine: &[Finding], local: Vec<Finding>) -> Self {
-        let findings: Vec<Finding> = engine.iter().cloned().chain(local).collect();
+        Self::indexed(
+            engine.iter().cloned().chain(local).collect(),
+            Hidden::default(),
+        )
+    }
+
+    fn indexed(findings: Vec<Finding>, hidden: Hidden) -> Self {
         let mut by_position: HashMap<usize, Vec<usize>> = HashMap::new();
         for (index, finding) in findings.iter().enumerate() {
             if let Some(position) = finding.position {
@@ -459,7 +514,37 @@ impl Diagnostics {
         Self {
             findings,
             by_position,
+            hidden,
         }
+    }
+
+    /// These findings with what `suppression` hides moved into
+    /// [`hidden`](Self::hidden): the count, the worst severity and every row's
+    /// flags then describe the visible ones only.
+    #[must_use]
+    pub fn filtered(self, journal: &Journal, suppression: &Suppression) -> Self {
+        if suppression.is_empty() {
+            return self;
+        }
+        let mut visible = Vec::with_capacity(self.findings.len());
+        let mut hidden = self.hidden;
+        for finding in self.findings {
+            match suppression.hides(journal, &finding) {
+                Some(why) => {
+                    match why {
+                        HiddenWhy::Tag => hidden.by_tag += 1,
+                        HiddenWhy::Date => hidden.by_date += 1,
+                    }
+                    hidden.list.push(HiddenFinding {
+                        finding,
+                        why,
+                        after: visible.len(),
+                    });
+                }
+                None => visible.push(finding),
+            }
+        }
+        Self::indexed(visible, hidden)
     }
 
     /// The worst severity present, or `None` when clean.
@@ -499,6 +584,9 @@ pub struct WireFinding<'a> {
     rule: &'static str,
     severity: Severity,
     message: &'a str,
+    /// Why it is hidden; present only in a list that includes hidden ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hidden: Option<HiddenWhy>,
 }
 
 /// A row's embedded flag: the finding without its anchor (the row is the anchor).
@@ -519,48 +607,99 @@ impl<'a> From<&'a Finding> for WireFlag<'a> {
     }
 }
 
-/// The `/api/diagnostics` payload: `{count, maxSeverity, diagnostics}`.
-/// `count` and `maxSeverity` always describe the WHOLE list, even when
-/// `diagnostics` is truncated by a `limit` (the badge asks for none).
+/// The `/api/diagnostics` payload: `{count, maxSeverity, diagnostics,
+/// hidden}`. `count` and `maxSeverity` always describe the WHOLE visible list,
+/// even when `diagnostics` is truncated by a `limit` (the badge asks for none)
+/// or carries the hidden findings too.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticsBody<'a> {
     count: usize,
     max_severity: Option<Severity>,
     diagnostics: Vec<WireFinding<'a>>,
+    hidden: WireHidden<'a>,
 }
 
-/// Shape `diagnostics` for the wire, keeping at most `limit` entries.
+/// `hidden`: how many findings are hidden and why, the cutoff in force, and
+/// `[books] closed-through` (what "use the closing date" would set it to).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireHidden<'a> {
+    count: usize,
+    by_tag: usize,
+    by_date: usize,
+    through: Option<&'a str>,
+    closed_through: Option<&'a str>,
+}
+
+/// The dates a [`DiagnosticsBody`] reports beside the hidden counts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BodyDates<'a> {
+    /// `[books] ignore-problems-through`.
+    pub through: Option<&'a str>,
+    /// `[books] closed-through`.
+    pub closed_through: Option<&'a str>,
+}
+
+/// Shape `diagnostics` for the wire, keeping at most `limit` entries; with
+/// `show_hidden` the hidden findings are listed too, each in its original
+/// place and marked with why it is hidden.
 #[must_use]
 pub fn diagnostics_body<'a>(
     journal: &'a Journal,
     diagnostics: &'a Diagnostics,
     limit: Option<usize>,
+    show_hidden: bool,
+    dates: BodyDates<'a>,
 ) -> DiagnosticsBody<'a> {
-    let entries = diagnostics
-        .findings
-        .iter()
-        .take(limit.unwrap_or(usize::MAX))
-        .map(|finding| {
-            let txn = finding
-                .position
-                .and_then(|position| journal.transactions.get(position));
-            WireFinding {
-                txn_index: finding.position,
-                tindex: txn.map(|txn| txn.index.0),
-                date: txn.map(|txn| txn.date.as_str()),
-                description: txn.map(|txn| txn.description.as_str()),
-                account: finding.account.as_deref(),
-                rule: finding.rule,
-                severity: finding.severity,
-                message: &finding.message,
+    let wire = |finding: &'a Finding, hidden: Option<HiddenWhy>| {
+        let txn = finding
+            .position
+            .and_then(|position| journal.transactions.get(position));
+        WireFinding {
+            txn_index: finding.position,
+            tindex: txn.map(|txn| txn.index.0),
+            date: txn.map(|txn| txn.date.as_str()),
+            description: txn.map(|txn| txn.description.as_str()),
+            account: finding.account.as_deref(),
+            rule: finding.rule,
+            severity: finding.severity,
+            message: &finding.message,
+            hidden,
+        }
+    };
+    let limit = limit.unwrap_or(usize::MAX);
+    let entries: Vec<WireFinding<'a>> = if show_hidden {
+        let mut hidden = diagnostics.hidden.list.iter().peekable();
+        let mut merged = Vec::new();
+        for (at, finding) in diagnostics.findings.iter().enumerate() {
+            while let Some(entry) = hidden.next_if(|entry| entry.after == at) {
+                merged.push(wire(&entry.finding, Some(entry.why)));
             }
-        })
-        .collect();
+            merged.push(wire(finding, None));
+        }
+        merged.extend(hidden.map(|entry| wire(&entry.finding, Some(entry.why))));
+        merged.truncate(limit);
+        merged
+    } else {
+        diagnostics
+            .findings
+            .iter()
+            .take(limit)
+            .map(|finding| wire(finding, None))
+            .collect()
+    };
     DiagnosticsBody {
         count: diagnostics.findings.len(),
         max_severity: diagnostics.max_severity(),
         diagnostics: entries,
+        hidden: WireHidden {
+            count: diagnostics.hidden.count(),
+            by_tag: diagnostics.hidden.by_tag,
+            by_date: diagnostics.hidden.by_date,
+            through: dates.through,
+            closed_through: dates.closed_through,
+        },
     }
 }
 

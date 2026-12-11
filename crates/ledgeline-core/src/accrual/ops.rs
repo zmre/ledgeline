@@ -280,6 +280,19 @@ impl Books {
             date,
         )?)
     }
+
+    /// Set or clear `[books] ignore-problems-through`, the Problems cutoff
+    /// (creates `ledgeline.toml` if missing).
+    ///
+    /// # Errors
+    /// [`OpsError::Books`].
+    pub fn set_ignore_problems_through(&self, date: Option<&str>) -> Result<(), OpsError> {
+        Ok(books_config::set_ignore_problems_through(
+            &*self.vault,
+            &self.main,
+            date,
+        )?)
+    }
 }
 
 /// What a save writes for its source transaction.
