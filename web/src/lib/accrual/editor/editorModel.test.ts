@@ -19,6 +19,7 @@ const ROLES: Record<string, AccrualRole> = {
 const TYPES: Record<string, AccountType> = {
     "assets:checking": "cash",
     "revenue:sales": "revenue",
+    "trading:realised": "gain",
     "expenses:insurance": "expense",
     "expenses:fees": "expense",
     "liabilities:deferred-revenue": "liability",
@@ -53,6 +54,8 @@ describe("UNIT accrual editorModel classifyCard (the accrual line table)", () =>
     it("offers earned-at-once-or-over-a-term for revenue beside cash with no deferral", () => {
         expect(kinds(card(leg("assets:checking", "500"), leg("revenue:sales", "-500")))).toEqual(["1:earned"]);
         expect(kinds(card(leg("liabilities:payable", "-300"), leg("expenses:insurance", "300")))).toEqual(["0:invoice", "1:earned"]);
+        // A gain-typed account is revenue too.
+        expect(kinds(card(leg("assets:checking", "500"), leg("trading:realised", "-500")))).toEqual(["1:earned"]);
     });
 
     it("reads AR debits and AP credits as invoices, and their opposites from cash as payments", () => {

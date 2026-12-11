@@ -536,3 +536,33 @@ account assets:cash
 ";
     assert_eq!(holding_name(journal, "WMT"), "WMT");
 }
+
+// ---- subtype folding ----
+
+/// A share leg posted to a `type: V` conversion account is the funding side
+/// of the movement, like any equity account: V is a subtype of equity, so the
+/// shares still enter the pool instead of netting the transfer to zero.
+#[test]
+fn a_conversion_typed_counter_leg_is_not_a_holding() {
+    let journal = parse_journal(
+        "account trading:conversion  ; type: V\n\n\
+         2024-03-01 Transfer in\n    assets:brokerage  10 ACME\n    trading:conversion  -10 ACME\n",
+        "conversion.journal",
+    )
+    .expect("journal parses");
+    let scope = HoldingsScope {
+        as_of: "2024-12-31".to_string(),
+        ..all_accounts_scope()
+    };
+    let report = compute_holdings(
+        &journal.transactions,
+        &journal.prices,
+        &journal.accounts,
+        &journal.commodity_tags,
+        &scope,
+    )
+    .expect("holdings compute succeeds");
+    let acme = holding(&report, "ACME");
+    assert_eq!(acme.shares, Dec::new(10, 0));
+    assert_eq!(acme.accounts, ["assets:brokerage"]);
+}

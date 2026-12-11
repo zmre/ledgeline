@@ -93,7 +93,11 @@ export function accountTypeOf(account: string, classes: AccountClasses): Account
  * ABOUT a subtype ("is this Cash").
  */
 export function isAccountType(account: string, classes: AccountClasses, category: AccountType): boolean {
-    const resolved = accountTypeOf(account, classes);
+    return typeIsA(accountTypeOf(account, classes), category);
+}
+
+/** {@link isAccountType} for a type already resolved: `gain` is a `revenue`, `cash` an `asset`, `conversion` an `equity`. */
+export function typeIsA(resolved: AccountType | null, category: AccountType): boolean {
     if (resolved === null) return false;
     return resolved === category || PARENT[resolved] === category;
 }

@@ -97,6 +97,8 @@ describe("UNIT isUncategorized", () => {
         expect(isUncategorized("Expenses:Uncategorized", CLASSES)).toBe(true);
         expect(isUncategorized("expenses", CLASSES)).toBe(true);
         expect(isUncategorized("income", CLASSES)).toBe(true);
+        // A bare gain-typed root is revenue, as `checks.rs` folds it.
+        expect(isUncategorized("gains", new Map([["gains", cls("gain")]]))).toBe(true);
         expect(isUncategorized("expenses:food:coffee", CLASSES)).toBe(false);
         expect(isUncategorized("assets", CLASSES)).toBe(false);
         expect(isUncategorized("", CLASSES)).toBe(false);
