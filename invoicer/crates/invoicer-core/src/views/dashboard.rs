@@ -881,6 +881,15 @@ pub fn dashboard(
             }
         }
     }
+    if view.basis == Basis::Accrual {
+        // Nothing owed, credited or unitemised: the balance is zero.
+        for c in commodities.iter_mut().filter(|c| c.balance.is_none()) {
+            c.balance = Some(AmountView {
+                amount: Dec::zero(),
+                text: index.money().style(Some(&c.commodity)).format(Dec::zero()),
+            });
+        }
+    }
     let default = index.money().style(None).commodity().to_string();
     commodities.sort_by(|a, b| {
         (b.commodity == default)
