@@ -31,21 +31,25 @@
 //! exception: it carries no response data and never carries credentials.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chrono::{DateTime, Days, FixedOffset, Local, NaiveDate, NaiveDateTime, Utc};
 use futures::{StreamExt, TryStreamExt, stream};
 use serde_json::Value;
 use url::Url;
 
-use crate::auth::{Login, Profiles};
+use crate::auth::{Login, LoginCheck, Profiles};
 use crate::cache::{Cache, CacheKey, Entry, Lookup};
-use crate::config::{JsonPath, Paging, Recipe, RequestSpec, Since, Template, Ttl};
+use crate::config::{
+    CacheSettings, JsonPath, Paging, ProfileName, Recipe, RequestSpec, Since, Template, Ttl,
+};
 use crate::csv_out::{self, SortKeys};
 use crate::error::{Error, Result};
 use crate::http::{Client, Clock, Method, PreparedRequest, Response, RetryPolicy, SystemClock};
 use crate::paging::{self, Pager};
+use crate::progress::{Progress, ProgressSink};
 use crate::shape::{self, Row};
 use crate::since;
 use crate::spec::{self, LoadOptions, Operation, Spec};
@@ -89,6 +93,43 @@ pub struct RunOptions {
     pub since: Option<Since>,
     /// Replaces the recipe's `--until`.
     pub until: Option<NaiveDate>,
+    /// Where progress goes (pages, details, waits); see [`crate::progress`].
+    pub progress: Option<ProgressSink>,
+}
+
+impl RunOptions {
+    /// Options for the recipe file at `path`: `--since=latest` reads
+    /// hledger's progress for the rules file beside it (`x.largs` →
+    /// `x.rules`).
+    #[must_use]
+    pub fn for_recipe_file(path: &Path) -> Self {
+        Self {
+            rules_file: Some(since::rules_file_for(path)),
+            ..Self::default()
+        }
+    }
+
+    /// Report progress to `f`.
+    #[must_use]
+    pub fn with_progress(self, f: impl Fn(&Progress) + Send + Sync + 'static) -> Self {
+        Self {
+            progress: Some(ProgressSink::new(f)),
+            ..self
+        }
+    }
+}
+
+/// The dates a run would fetch, worked out without fetching anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DateRange {
+    /// The first day (after `--lookback`); `None` fetches everything from
+    /// `--epoch`.
+    pub start: Option<NaiveDate>,
+    /// The last day.
+    pub until: NaiveDate,
+    /// Anything odd met on the way (unreadable progress lines, no rules
+    /// file for `--since=latest`).
+    pub warnings: Vec<String>,
 }
 
 /// A run's result: the pinned header, the rows sorted by date then id
@@ -107,8 +148,16 @@ impl Output {
     /// [`Error::Csv`] or [`Error::Io`] from the writer.
     pub fn to_csv(&self) -> Result<Vec<u8>> {
         let mut out = Vec::new();
-        csv_out::write(&mut out, &self.header, &self.rows)?;
+        self.write_csv(&mut out)?;
         Ok(out)
+    }
+
+    /// Write the CSV to `out` (a file, a pipe to hledger, a buffer).
+    ///
+    /// # Errors
+    /// [`Error::Csv`] or [`Error::Io`] from the writer.
+    pub fn write_csv<W: std::io::Write>(&self, out: W) -> Result<()> {
+        csv_out::write(out, &self.header, &self.rows)
     }
 }
 
@@ -176,6 +225,70 @@ impl Fetcher {
         }
     }
 
+    /// The profiles this fetcher logs in with.
+    #[must_use]
+    pub fn profiles(&self) -> &Profiles {
+        &self.profiles
+    }
+
+    /// The dates [`Fetcher::run`] would fetch: `--since` (hledger's progress
+    /// for `opts.rules_file`, by default) less `--lookback`, to `--until` or
+    /// today in `--tz`. Reads hledger's state files; sends nothing.
+    ///
+    /// # Errors
+    /// A bad `--tz`, or a state file that exists but can't be read.
+    pub async fn date_range(&self, recipe: &Recipe, opts: &RunOptions) -> Result<DateRange> {
+        let zone = Zone::parse(recipe.tz.as_deref())?;
+        let since = opts.since.clone().unwrap_or_else(|| recipe.since.clone());
+        let resolved = since::resolve(
+            &since,
+            opts.rules_file.as_deref(),
+            &recipe.base_dir,
+            recipe.lookback_days,
+        )
+        .await?;
+        Ok(DateRange {
+            start: resolved.start,
+            until: until_of(recipe, opts, zone, self.clock.now()),
+            warnings: resolved.warnings,
+        })
+    }
+
+    /// Remove a profile, its stored access token, and its detail cache
+    /// (in [`Fetcher::with_cache_root`]'s folder, else the OS cache
+    /// folder), as `auth remove` does.
+    ///
+    /// # Errors
+    /// The secret store failing, or a cache folder that can't be removed.
+    pub async fn remove_profile(&self, name: &ProfileName) -> Result<()> {
+        self.profiles.remove(name).await?;
+        let cache = self
+            .cache_root
+            .clone()
+            .map(Cache::at)
+            .or_else(|| Cache::from_settings(&CacheSettings::default()));
+        match cache {
+            Some(cache) => cache.remove_profile(name).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Check that a profile can log in without calling its API: client
+    /// credentials get an access token (kept for later runs), a command
+    /// runs. See [`Login::check`].
+    ///
+    /// # Errors
+    /// No such profile, or the token request or command failing.
+    pub async fn check_login(&self, name: &ProfileName) -> Result<LoginCheck> {
+        let login = self.profiles.login(name).await?;
+        let client = Client::new(None)?.with_clock(Arc::clone(&self.clock));
+        let client = match &self.retry {
+            Some(retry) => client.with_retry(*retry),
+            None => client,
+        };
+        login.check(&client).await
+    }
+
     /// Fetch, shape and sort everything the recipe describes.
     ///
     /// Rows are collected in memory: hledger reads the whole CSV before
@@ -184,10 +297,14 @@ impl Fetcher {
     /// # Errors
     /// Any recipe, auth, HTTP, spec or shape failure. Nothing partial is
     /// returned.
+    /// The future is `Send`, so it can run on a multi-thread runtime.
+    /// Dropping it cancels the run: nothing more is sent, no partial output
+    /// exists, and the detail cache holds only whole entries (each is
+    /// written to a temporary file and renamed into place).
     pub async fn run(&self, recipe: &Recipe, opts: &RunOptions) -> Result<Output> {
         let header = shape::header(&recipe.shape)?;
-        let session = Session::open(self, recipe).await?;
-        let range = session.range(opts).await?;
+        let session = Session::open(self, recipe, opts).await?;
+        let range = session.range(self, opts).await?;
         let listed = session.list(&range).await?;
         let records = session.details(listed.records).await?;
         let shaped = session.shape_all(records, &range)?;
@@ -214,7 +331,7 @@ impl Fetcher {
     /// # Errors
     /// As [`Fetcher::run`].
     pub async fn columns(&self, recipe: &Recipe, opts: &RunOptions) -> Result<Columns> {
-        let session = Session::open(self, recipe).await?;
+        let session = Session::open(self, recipe, opts).await?;
         let spec_fields = session.spec_fields()?;
         let until = session.until(opts);
         let days = u64::from(recipe.window_days.unwrap_or(30).max(1));
@@ -287,6 +404,13 @@ struct Session<'a> {
     cache: Option<Cache>,
     zone: Zone,
     warnings: Vec<String>,
+    progress: Option<ProgressSink>,
+    /// List pages and records so far, for progress.
+    pages: AtomicUsize,
+    listed: AtomicUsize,
+    /// Detail calls done, and how many of them the cache answered.
+    details_done: AtomicUsize,
+    details_cached: AtomicUsize,
 }
 
 /// The fetch's date range.
@@ -324,7 +448,7 @@ enum WindowResult {
 }
 
 impl<'a> Session<'a> {
-    async fn open(fetcher: &Fetcher, recipe: &'a Recipe) -> Result<Session<'a>> {
+    async fn open(fetcher: &Fetcher, recipe: &'a Recipe, opts: &RunOptions) -> Result<Session<'a>> {
         // One login for the run, so the list and detail clients share an
         // OAuth access token.
         let login = match &recipe.auth {
@@ -342,6 +466,10 @@ impl<'a> Session<'a> {
             let client = Client::new(rate)?.with_clock(Arc::clone(&fetcher.clock));
             let client = match &fetcher.retry {
                 Some(retry) => client.with_retry(*retry),
+                None => client,
+            };
+            let client = match &opts.progress {
+                Some(sink) => client.with_progress(sink.clone()),
                 None => client,
             };
             Ok(match &login {
@@ -418,7 +546,18 @@ impl<'a> Session<'a> {
             cache,
             zone: Zone::parse(recipe.tz.as_deref())?,
             warnings,
+            progress: opts.progress.clone(),
+            pages: AtomicUsize::new(0),
+            listed: AtomicUsize::new(0),
+            details_done: AtomicUsize::new(0),
+            details_cached: AtomicUsize::new(0),
         })
+    }
+
+    fn report(&self, progress: impl FnOnce() -> Progress) {
+        if let Some(sink) = &self.progress {
+            sink.emit(progress());
+        }
     }
 
     /// Token-store trouble the login met (the run went on without it).
@@ -429,17 +568,10 @@ impl<'a> Session<'a> {
             .unwrap_or_default()
     }
 
-    async fn range(&self, opts: &RunOptions) -> Result<Range> {
+    async fn range(&self, fetcher: &Fetcher, opts: &RunOptions) -> Result<Range> {
         let recipe = self.recipe;
-        let since = opts.since.clone().unwrap_or_else(|| recipe.since.clone());
-        let resolved = since::resolve(
-            &since,
-            opts.rules_file.as_deref(),
-            &recipe.base_dir,
-            recipe.lookback_days,
-        )
-        .await?;
-        let until = self.until(opts);
+        let resolved = fetcher.date_range(recipe, opts).await?;
+        let until = resolved.until;
         let epoch = recipe.epoch.unwrap_or_else(default_epoch);
         let windows = match resolved.start {
             Some(start) => window::split(start, until, recipe.window_days.unwrap_or(0)),
@@ -463,10 +595,7 @@ impl<'a> Session<'a> {
 
     /// The last day to fetch: the run's, else the recipe's, else today.
     fn until(&self, opts: &RunOptions) -> NaiveDate {
-        let today = self.zone.today(self.clock.now());
-        opts.until
-            .or(self.recipe.until.map(|u| u.on(today)))
-            .unwrap_or(today)
+        until_of(self.recipe, opts, self.zone, self.clock.now())
     }
 
     /// Every record of every window, without repeats by id.
@@ -560,6 +689,12 @@ impl<'a> Session<'a> {
             } else {
                 pager.next(&response, page.len())?
             };
+            let pages = self.pages.fetch_add(1, Ordering::Relaxed) + 1;
+            let listed = self.listed.fetch_add(page.len(), Ordering::Relaxed) + page.len();
+            self.report(|| Progress::Page {
+                pages,
+                records: listed,
+            });
             records.extend(page);
         }
         Ok(WindowResult::Records(records, warnings))
@@ -605,8 +740,21 @@ impl<'a> Session<'a> {
 
     /// Each record with its detail merged under `detail`, in order.
     async fn details(&self, records: Vec<Value>) -> Result<Vec<Value>> {
+        if self.recipe.detail.is_none() {
+            return Ok(records);
+        }
+        let total = records.len();
         stream::iter(records)
-            .map(|r| self.with_detail(r))
+            .map(|r| async move {
+                let merged = self.with_detail(r).await?;
+                let done = self.details_done.fetch_add(1, Ordering::Relaxed) + 1;
+                self.report(|| Progress::Detail {
+                    done,
+                    total,
+                    cached: self.details_cached.load(Ordering::Relaxed),
+                });
+                Ok::<_, Error>(merged)
+            })
             .buffered(DETAIL_CONCURRENCY)
             .try_collect()
             .await
@@ -664,7 +812,10 @@ impl<'a> Session<'a> {
         let key = CacheKey::for_request(&req, self.recipe.auth.as_ref());
         let now = self.clock.now();
         let fetched = match cache.get_at(&key, ttl, now).await {
-            Lookup::Fresh(entry) => return Ok(entry.body),
+            Lookup::Fresh(entry) => {
+                self.details_cached.fetch_add(1, Ordering::Relaxed);
+                return Ok(entry.body);
+            }
             Lookup::Revalidate(entry) => {
                 let etag = entry.etag.clone().unwrap_or_default();
                 let response = self
@@ -672,6 +823,7 @@ impl<'a> Session<'a> {
                     .await?;
                 if response.is_not_modified() {
                     cache.put(&key, &entry.clone().refreshed(now)).await?;
+                    self.details_cached.fetch_add(1, Ordering::Relaxed);
                     return Ok(entry.body);
                 }
                 response
@@ -932,6 +1084,15 @@ fn static_origin(template: &str) -> Option<Url> {
     let whole = fixed.len() == template.len();
     let host_ends = whole || rest.contains(['/', '?', '#']);
     host_ends.then(|| Url::parse(fixed).ok()).flatten()
+}
+
+/// The last day to fetch: the run's, else the recipe's, else today in the
+/// zone.
+fn until_of(recipe: &Recipe, opts: &RunOptions, zone: Zone, now: DateTime<Utc>) -> NaiveDate {
+    let today = zone.today(now);
+    opts.until
+        .or(recipe.until.map(|u| u.on(today)))
+        .unwrap_or(today)
 }
 
 fn default_epoch() -> NaiveDate {

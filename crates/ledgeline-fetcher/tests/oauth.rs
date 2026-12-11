@@ -698,3 +698,36 @@ async fn a_failing_token_store_is_a_warning_not_an_error() {
     );
     assert!(!out.warnings.concat().contains("tok-1"));
 }
+
+#[tokio::test]
+async fn checking_a_login_fetches_and_keeps_a_token() {
+    let s = serve().await;
+    let (store, profiles) = stored_profiles(&s).await;
+    let clock = clock();
+    let fetcher = Fetcher::new(profiles.clone())
+        .with_clock(Arc::clone(&clock) as Arc<dyn ledgeline_fetcher::http::Clock>);
+    let check = fetcher
+        .check_login(&ProfileName("acme".into()))
+        .await
+        .expect("check");
+    assert_eq!(check, ledgeline_fetcher::auth::LoginCheck::TokenReady);
+    assert_eq!(s.fetches(), 1);
+    assert!(s.api_auth().is_empty(), "the API wasn't called");
+    assert_eq!(stored(&store).expect("kept")["access_token"], "tok-1");
+    // The run after it uses that token.
+    run_list(&s, &profiles, &clock).await;
+    assert_eq!(s.fetches(), 1);
+
+    s.token_error.lock().expect("lock").replace((
+        StatusCode::UNAUTHORIZED,
+        json!({"error": "invalid_client"}).to_string(),
+    ));
+    store.delete(TOKEN_ACCOUNT).expect("delete");
+    let err = Fetcher::new(profiles)
+        .with_clock(clock as Arc<dyn ledgeline_fetcher::http::Clock>)
+        .check_login(&ProfileName("acme".into()))
+        .await
+        .expect_err("refused");
+    assert!(err.to_string().contains("invalid_client"), "{err}");
+    assert!(!err.to_string().contains(SECRET), "{err}");
+}

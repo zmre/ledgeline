@@ -20,6 +20,7 @@ use url::Url;
 use crate::auth::{Login, Profile, Secret};
 use crate::config::Rate;
 use crate::error::{Error, Result};
+use crate::progress::{MIN_REPORTED_WAIT, Progress, ProgressSink, WaitReason};
 
 /// Sent with every request. Deliberately nothing about the user or machine.
 pub const USER_AGENT: &str = concat!("ledgeline-fetcher/", env!("CARGO_PKG_VERSION"));
@@ -426,6 +427,7 @@ pub struct Client {
     retry: RetryPolicy,
     clock: Arc<dyn Clock>,
     login: Option<Arc<Login>>,
+    progress: Option<ProgressSink>,
 }
 
 impl fmt::Debug for Client {
@@ -470,7 +472,28 @@ impl Client {
             retry: RetryPolicy::default(),
             clock: Arc::new(SystemClock),
             login: None,
+            progress: None,
         })
+    }
+
+    /// Report waits (rate limits of a second or more, and every retry) to
+    /// `sink`.
+    #[must_use]
+    pub fn with_progress(self, sink: ProgressSink) -> Self {
+        Self {
+            progress: Some(sink),
+            ..self
+        }
+    }
+
+    /// Sleep `duration`, telling the progress sink when it's worth telling.
+    async fn wait(&self, duration: Duration, reason: WaitReason) {
+        if let Some(sink) = &self.progress
+            && (reason == WaitReason::Retry || duration >= MIN_REPORTED_WAIT)
+        {
+            sink.emit(Progress::Waiting { duration, reason });
+        }
+        self.clock.sleep(duration).await;
     }
 
     #[must_use]
@@ -587,7 +610,7 @@ impl Client {
         loop {
             let pace = self.pacer.claim(self.clock.now());
             if !pace.is_zero() {
-                self.clock.sleep(pace).await;
+                self.wait(pace, WaitReason::RateLimit).await;
             }
             let outcome = self.once(&req, &headers).await;
             let now = self.clock.now();
@@ -625,7 +648,7 @@ impl Client {
                     Err(e) => Error::Http(format!("{described}: {}{note}", transport_message(&e))),
                 });
             }
-            self.clock.sleep(wait).await;
+            self.wait(wait, WaitReason::Retry).await;
             waited += wait;
             attempt += 1;
         }

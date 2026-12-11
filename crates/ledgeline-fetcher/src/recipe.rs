@@ -91,16 +91,56 @@ struct Flag {
 }
 
 impl Recipe {
-    /// Expand `@file` arguments, parse the flags and validate the result.
+    /// Expand `@file` arguments, parse the flags and validate the result:
+    /// the CLI's `ledgeline-fetcher @x.largs --since=…` form. Relative paths
+    /// resolve against `cwd`.
+    ///
+    /// Reads the args files with blocking I/O; an async caller can run it
+    /// on the blocking pool.
+    ///
+    /// # Errors
+    /// [`Error::Recipe`] for anything wrong in the recipe, [`Error::Io`]
+    /// for an args file that can't be read.
     pub fn from_args(args: &[String], cwd: &Path) -> Result<Recipe> {
         let expanded = args::expand(args, cwd)?;
+        Self::from_expanded(&expanded.args, expanded.base_dir)
+    }
+
+    /// The recipe file at `path` with `extra` flags after it, which add to
+    /// or override it, as `@path EXTRA…` on the command line. Pair it with
+    /// [`crate::RunOptions::for_recipe_file`].
+    ///
+    /// # Errors
+    /// As [`Recipe::from_args`].
+    pub fn from_file(path: &Path, extra: &[String]) -> Result<Recipe> {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        let args: Vec<String> = std::iter::once(format!("@{}", path.display()))
+            .chain(extra.iter().cloned())
+            .collect();
+        Self::from_args(&args, dir)
+    }
+
+    /// An args file's text held in memory (an editor's unsaved buffer),
+    /// read as if it were a file in `base_dir`: its `@includes`, `--spec`
+    /// and `--body` paths resolve there. `extra` flags follow it.
+    ///
+    /// # Errors
+    /// As [`Recipe::from_args`].
+    pub fn from_text(text: &str, base_dir: &Path, extra: &[String]) -> Result<Recipe> {
+        let args: Vec<String> = args::parse_lines(text)
+            .into_iter()
+            .chain(extra.iter().cloned())
+            .collect();
+        let expanded = args::expand(&args, base_dir)?;
+        Self::from_expanded(&expanded.args, base_dir.to_path_buf())
+    }
+
+    fn from_expanded(args: &[Arg], base_dir: PathBuf) -> Result<Recipe> {
         let start = Recipe {
-            base_dir: expanded.base_dir.clone(),
+            base_dir,
             ..Recipe::default()
         };
-        let recipe = split_flags(&expanded.args)?
-            .into_iter()
-            .try_fold(start, apply)?;
+        let recipe = split_flags(args)?.into_iter().try_fold(start, apply)?;
         validate(&recipe)?;
         Ok(recipe)
     }

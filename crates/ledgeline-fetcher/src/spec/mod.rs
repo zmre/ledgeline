@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+
+use crate::cache::TempFile;
 use url::Url;
 
 use crate::error::{Error, Result};
@@ -223,24 +225,20 @@ async fn write_private_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<(
     builder.create(dir).await?;
 
     let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("spec");
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let tmp = TempFile::new(dir.join(format!(".{name}.{}.tmp", std::process::id())));
     let mut open = tokio::fs::OpenOptions::new();
     open.write(true).create(true).truncate(true);
     #[cfg(unix)]
     open.mode(0o600);
-    let written = async {
+    {
         use tokio::io::AsyncWriteExt;
-        let mut out = open.open(&tmp).await?;
+        let mut out = open.open(tmp.path()).await?;
         out.write_all(bytes).await?;
         out.sync_all().await?;
-        tokio::fs::rename(&tmp, file).await
     }
-    .await;
-    if written.is_err() {
-        // Best effort: the error being reported matters more.
-        let _ = tokio::fs::remove_file(&tmp).await;
-    }
-    Ok(written?)
+    tokio::fs::rename(tmp.path(), file).await?;
+    tmp.keep();
+    Ok(())
 }
 
 #[cfg(test)]

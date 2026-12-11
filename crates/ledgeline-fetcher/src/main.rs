@@ -12,13 +12,12 @@
 //! for hledger to import.
 
 use std::io::{IsTerminal, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use ledgeline_fetcher::auth::{self, Credential, Profile, Profiles, Secret};
-use ledgeline_fetcher::cache::Cache;
-use ledgeline_fetcher::config::{CacheSettings, ProfileName};
+use ledgeline_fetcher::config::ProfileName;
 use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials};
 use ledgeline_fetcher::{Error, Fetcher, Recipe, Result, RunOptions, since};
 
@@ -244,19 +243,11 @@ fn cwd() -> Result<PathBuf> {
     std::env::current_dir().map_err(Error::from)
 }
 
-/// The rules file of the first `@file` argument: `x.largs` → `x.rules`.
-fn rules_file(args: &[String], cwd: &Path) -> Option<PathBuf> {
-    args.iter()
-        .find_map(|a| a.strip_prefix('@'))
-        .filter(|p| !p.is_empty())
-        .map(|p| since::rules_file_for(&cwd.join(p)))
-}
-
 async fn fetch(args: Vec<String>) -> Result<Done> {
     let cwd = cwd()?;
     let recipe = Recipe::from_args(&args, &cwd)?;
     let opts = RunOptions {
-        rules_file: rules_file(&args, &cwd),
+        rules_file: since::rules_file_for_args(&args, &cwd),
         ..RunOptions::default()
     };
     let output = Fetcher::new(profiles()).run(&recipe, &opts).await?;
@@ -270,7 +261,7 @@ async fn columns(args: Vec<String>) -> Result<Done> {
     let cwd = cwd()?;
     let recipe = Recipe::from_args(&args, &cwd)?;
     let opts = RunOptions {
-        rules_file: rules_file(&args, &cwd),
+        rules_file: since::rules_file_for_args(&args, &cwd),
         ..RunOptions::default()
     };
     let found = Fetcher::new(profiles()).columns(&recipe, &opts).await?;
@@ -329,7 +320,9 @@ fn precheck(kind: Kind, host: &str, oauth: &OAuthArgs) -> Result<()> {
         need(kind, "token-url", oauth.token_url.clone())?,
         Secret::new(""),
     );
-    Profile::new(host, Credential::ClientCredentials(creds)).validate()
+    creds
+        .checked_token_url(&host.to_ascii_lowercase())
+        .map(|_| ())
 }
 
 fn oauth_credentials(
@@ -372,12 +365,7 @@ fn credential(
             username: need("username", username)?,
             password: read_secret(&format!("Password for {name}: "))?,
         }),
-        Kind::Command => Ok(Credential::Command {
-            argv: need("command", command)?
-                .split_whitespace()
-                .map(str::to_string)
-                .collect(),
-        }),
+        Kind::Command => Ok(Credential::command(&need("command", command)?)),
         Kind::ClientCredentials => {
             let client_id = need("client-id", oauth.client_id.clone())?;
             let token_url = need("token-url", oauth.token_url.clone())?;
@@ -407,15 +395,13 @@ fn read_secret(prompt: &str) -> Result<Secret> {
 }
 
 async fn list_profiles() -> Result<Done> {
-    let store = profiles();
-    let names = store.list().await?;
-    let lines = futures::future::try_join_all(names.iter().map(|n| store.get(n))).await?;
-    let text: String = names
-        .iter()
-        .zip(lines)
-        .map(|(n, p)| match p {
-            Some(p) => format!("{}\t{}\t{}\n", n.0, kind_of(&p.credential), p.host),
-            None => format!("{}\t(missing)\n", n.0),
+    let text: String = profiles()
+        .summaries()
+        .await?
+        .into_iter()
+        .map(|s| match (s.kind, s.host) {
+            (Some(kind), Some(host)) => format!("{}\t{kind}\t{host}\n", s.name.0),
+            _ => format!("{}\t(missing)\n", s.name.0),
         })
         .collect();
     Ok(Done {
@@ -424,22 +410,8 @@ async fn list_profiles() -> Result<Done> {
     })
 }
 
-fn kind_of(c: &Credential) -> &'static str {
-    match c {
-        Credential::Bearer { .. } => "bearer",
-        Credential::Header { .. } => "header",
-        Credential::Basic { .. } => "basic",
-        Credential::Command { .. } => "command",
-        Credential::ClientCredentials(_) => "client-credentials",
-        _ => "other",
-    }
-}
-
 async fn remove_profile(name: ProfileName) -> Result<Done> {
-    profiles().remove(&name).await?;
-    if let Some(cache) = Cache::from_settings(&CacheSettings::default()) {
-        cache.remove_profile(&name).await?;
-    }
+    Fetcher::new(profiles()).remove_profile(&name).await?;
     Ok(Done {
         stdout: format!("removed profile {}\n", name.0).into_bytes(),
         ..Done::default()

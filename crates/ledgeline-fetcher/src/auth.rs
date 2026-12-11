@@ -99,6 +99,59 @@ pub enum Credential {
     ClientCredentials(ClientCredentials),
 }
 
+/// A credential's kind, as `auth add --kind` and `auth list` name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CredentialKind {
+    Bearer,
+    Header,
+    Basic,
+    Command,
+    ClientCredentials,
+}
+
+impl CredentialKind {
+    /// `bearer`, `header`, `basic`, `command` or `client-credentials`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CredentialKind::Bearer => "bearer",
+            CredentialKind::Header => "header",
+            CredentialKind::Basic => "basic",
+            CredentialKind::Command => "command",
+            CredentialKind::ClientCredentials => "client-credentials",
+        }
+    }
+}
+
+impl fmt::Display for CredentialKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Credential {
+    #[must_use]
+    pub fn kind(&self) -> CredentialKind {
+        match self {
+            Credential::Bearer { .. } => CredentialKind::Bearer,
+            Credential::Header { .. } => CredentialKind::Header,
+            Credential::Basic { .. } => CredentialKind::Basic,
+            Credential::Command { .. } => CredentialKind::Command,
+            Credential::ClientCredentials(_) => CredentialKind::ClientCredentials,
+        }
+    }
+
+    /// A command profile from one line (`gh auth token`), split on
+    /// whitespace; it is run without a shell.
+    #[must_use]
+    pub fn command(line: &str) -> Self {
+        Credential::Command {
+            argv: line.split_whitespace().map(str::to_string).collect(),
+        }
+    }
+}
+
 /// A stored credential and the host it is bound to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
@@ -119,14 +172,43 @@ impl Profile {
         }
     }
 
-    /// Whether the profile can be used at all: for client credentials, a
-    /// token URL on an allowed host, over https.
+    /// Whether the profile can be used at all: a plain host (`host` or
+    /// `host:port`), no empty secret or name, a valid header name, a
+    /// command to run, and for client credentials a token URL on an allowed
+    /// host, over https. [`Profiles::add`] checks this; a host app can call
+    /// it first to point at the field that's wrong.
     ///
     /// # Errors
-    /// [`Error::Auth`] saying what is wrong.
+    /// [`Error::Auth`] saying what is wrong, never with the secret.
     pub fn validate(&self) -> Result<()> {
+        let bad = |what: &str| Err(Error::Auth(what.to_string()));
+        let host = &self.host;
+        if host.is_empty() || host.contains(|c: char| c.is_whitespace() || "/?#@".contains(c)) {
+            return Err(Error::Auth(format!(
+                "the host {host:?} isn't a plain host name (like api.example.com or \
+                 localhost:8080)"
+            )));
+        }
+        let blank = |s: &Secret| s.expose().trim().is_empty();
         match &self.credential {
-            Credential::ClientCredentials(c) => c.checked_token_url(&self.host).map(|_| ()),
+            Credential::Bearer { token } if blank(token) => bad("the token is empty"),
+            Credential::Header { name, .. }
+                if reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err() =>
+            {
+                bad("the header name isn't a valid HTTP header name")
+            }
+            Credential::Header { value, .. } if blank(value) => bad("the header value is empty"),
+            Credential::Basic { username, .. } if username.trim().is_empty() => {
+                bad("the user name is empty")
+            }
+            Credential::Basic { password, .. } if blank(password) => bad("the password is empty"),
+            Credential::Command { argv } if argv.first().is_none_or(|p| p.trim().is_empty()) => {
+                bad("the token command is empty")
+            }
+            Credential::ClientCredentials(c) if blank(&c.client_secret) => {
+                bad("the client secret is empty")
+            }
+            Credential::ClientCredentials(c) => c.checked_token_url(host).map(|_| ()),
             _ => Ok(()),
         }
     }
@@ -218,6 +300,19 @@ pub struct Login {
     stored: Option<StoredSlot>,
     /// Token-store trouble that didn't stop the run.
     warnings: Mutex<Vec<String>>,
+}
+
+/// What [`Login::check`] could confirm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LoginCheck {
+    /// Client credentials: the token endpoint gave an access token (or a
+    /// stored one is still fresh).
+    TokenReady,
+    /// The token command ran and printed a token.
+    CommandRan,
+    /// A stored secret, which only a real request can check.
+    Stored,
 }
 
 /// The access token in memory, and whether the store was read yet.
@@ -379,17 +474,43 @@ impl Login {
         client: &Client,
         req: &mut PreparedRequest,
     ) -> Result<Option<Secret>> {
-        let creds = match &self.profile.credential {
-            Credential::ClientCredentials(creds) => creds,
+        let token = match &self.profile.credential {
+            Credential::ClientCredentials(creds) => {
+                self.profile.check_host(req)?;
+                self.access_token(client, creds).await?
+            }
             Credential::Command { argv } => {
                 self.profile.check_host(req)?;
-                let token = command_token(argv).await?;
-                req.set_secret_header("Authorization", format!("Bearer {}", token.expose()));
-                return Ok(Some(token));
+                command_token(argv).await?
             }
             _ => return apply(&self.profile, req).await.map(|()| None),
         };
-        self.profile.check_host(req)?;
+        req.set_secret_header("Authorization", format!("Bearer {}", token.expose()));
+        Ok(Some(token))
+    }
+
+    /// Whether the login can get what it sends, without calling the API:
+    /// client credentials fetch (or reuse) an access token, a command runs.
+    /// A static secret has nothing to check short of a real request.
+    ///
+    /// # Errors
+    /// The failed token request or command, as a run would report it.
+    pub async fn check(&self, client: &Client) -> Result<LoginCheck> {
+        match &self.profile.credential {
+            Credential::ClientCredentials(creds) => self
+                .access_token(client, creds)
+                .await
+                .map(|_| LoginCheck::TokenReady),
+            Credential::Command { argv } => {
+                command_token(argv).await.map(|_| LoginCheck::CommandRan)
+            }
+            _ => Ok(LoginCheck::Stored),
+        }
+    }
+
+    /// A fresh access token: the one in memory, else the stored one, else a
+    /// new one from the token endpoint (which is then stored).
+    async fn access_token(&self, client: &Client, creds: &ClientCredentials) -> Result<Secret> {
         // Held across the fetch, so concurrent requests wait for one token
         // rather than each asking for their own.
         let mut slot = self.token.lock().await;
@@ -409,8 +530,7 @@ impl Login {
                 token
             }
         };
-        req.set_secret_header("Authorization", format!("Bearer {}", token.expose()));
-        Ok(Some(token))
+        Ok(token)
     }
 
     /// Drop `used` if it is still the current token, so the next request
@@ -822,6 +942,14 @@ pub fn default_store() -> Arc<dyn SecretStore> {
 
 type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+/// A profile as `auth list` shows it: no secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileSummary {
+    pub name: ProfileName,
+    pub kind: Option<CredentialKind>,
+    pub host: Option<String>,
+}
+
 /// Profiles over a store, plus the environment override.
 #[derive(Clone)]
 pub struct Profiles {
@@ -897,6 +1025,26 @@ impl Profiles {
         sorted.sort_by(|a, b| a.0.cmp(&b.0));
         sorted.dedup();
         Ok(sorted)
+    }
+
+    /// Every stored profile's name, kind and host, never a secret, sorted by
+    /// name. `kind` and `host` are `None` for a name the index lists but
+    /// whose item is gone.
+    ///
+    /// # Errors
+    /// As [`Profiles::list`] and [`Profiles::get`].
+    pub async fn summaries(&self) -> Result<Vec<ProfileSummary>> {
+        let names = self.list().await?;
+        let found = futures::future::try_join_all(names.iter().map(|n| self.get(n))).await?;
+        Ok(names
+            .into_iter()
+            .zip(found)
+            .map(|(name, profile)| ProfileSummary {
+                name,
+                kind: profile.as_ref().map(|p| p.credential.kind()),
+                host: profile.map(|p| p.host),
+            })
+            .collect())
     }
 
     /// Remove a profile and its stored access token; removing an absent

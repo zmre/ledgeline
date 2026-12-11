@@ -13,7 +13,12 @@ to write. The fetcher works out the date range, fetches, and writes the CSV
 to stdout, sorted by date. Warnings go to stderr. On any error it exits 1 and
 writes nothing to stdout, so hledger never imports a partial file.
 
-It is also a library (`Fetcher::run`), so Ledgeline can call it directly.
+It is also a library, so Ledgeline can run recipes itself: everything the
+CLI does (loading a recipe from a file or an editor's text, runs with
+progress events and cancellation, `columns`, the date range from hledger's
+progress files, adding, listing, checking and removing logins with the
+secret passed as a value) is public, and the library never prints, prompts
+or exits. See the crate documentation for an example.
 
 ## Quick start: your GitHub commits
 

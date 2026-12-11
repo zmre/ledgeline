@@ -34,6 +34,16 @@ pub fn rules_file_for(args_file: &Path) -> PathBuf {
     args_file.with_extension("rules")
 }
 
+/// The rules file for a command line's recipe: the first `@file`
+/// argument's (resolved against `cwd`), as [`rules_file_for`].
+#[must_use]
+pub fn rules_file_for_args(args: &[String], cwd: &Path) -> Option<PathBuf> {
+    args.iter()
+        .find_map(|a| a.strip_prefix('@'))
+        .filter(|p| !p.is_empty())
+        .map(|p| rules_file_for(&cwd.join(p)))
+}
+
 /// hledger's `.seen` file for `rules_file` (`dir/.seen.NAME`).
 #[must_use]
 pub fn seen_file(rules_file: &Path) -> Option<PathBuf> {

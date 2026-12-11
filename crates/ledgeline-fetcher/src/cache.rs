@@ -223,18 +223,11 @@ impl Cache {
             .map_or_else(|| self.root.clone(), Path::to_path_buf);
         create_private_dir(&dir).await?;
         let bytes = serde_json::to_vec(entry)?;
-        let tmp = dir.join(format!(".{}.{}", key.hash, temp_suffix()));
-        let written = write_private(&tmp, &bytes).await;
-        let renamed = match written {
-            Ok(()) => tokio::fs::rename(&tmp, &path).await,
-            Err(e) => Err(e),
-        };
-        if renamed.is_err() {
-            // Best effort: a stray temp file is harmless, but don't leave it
-            // if we can help it.
-            let _ = tokio::fs::remove_file(&tmp).await;
-        }
-        Ok(renamed?)
+        let tmp = TempFile::new(dir.join(format!(".{}.{}", key.hash, temp_suffix())));
+        write_private(tmp.path(), &bytes).await?;
+        tokio::fs::rename(tmp.path(), &path).await?;
+        tmp.keep();
+        Ok(())
     }
 
     /// Remove everything cached for a profile (`auth remove`).
@@ -250,6 +243,35 @@ impl Cache {
 }
 
 /// Unique enough for temp names within one folder: pid, time, counter.
+/// A temporary file that is deleted when dropped, unless [`TempFile::keep`]
+/// says it was renamed into place. A run dropped mid-write (a cancelled
+/// import) leaves neither a half-written entry nor a stray temp file.
+pub(crate) struct TempFile(Option<PathBuf>);
+
+impl TempFile {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        self.0.as_deref().unwrap_or(Path::new(""))
+    }
+
+    /// It has been renamed away: nothing to delete.
+    pub(crate) fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            // Best effort, and quick: a missing file is fine.
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 fn temp_suffix() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     format!(
