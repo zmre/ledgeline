@@ -62,7 +62,7 @@
 </script>
 
 <details bind:this={root} bind:open class="dropdown dropdown-top">
-    <summary class={["btn btn-sm btn-primary", busy && "btn-disabled"]} aria-label="Export the journal" data-testid="journal-export-menu">
+    <summary class={["btn btn-primary btn-sm", busy && "btn-disabled"]} aria-label="Export the journal" data-testid="journal-export-menu">
         {#if busy}
             <span class="loading loading-xs loading-spinner"></span>
         {/if}

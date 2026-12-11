@@ -20,9 +20,7 @@ describe("UNIT downloadBlob", () => {
         });
         vi.stubGlobal("document", {documentElement: {classList: {contains: () => false}}});
         downloadBlob("books.journal", "text/plain", "; café\n");
-        expect(posted).toEqual([
-            {type: "share", filename: "books.journal", mime: "text/plain", base64: toBase64(new TextEncoder().encode("; café\n"))},
-        ]);
+        expect(posted).toEqual([{type: "share", filename: "books.journal", mime: "text/plain", base64: toBase64(new TextEncoder().encode("; café\n"))}]);
     });
 
     it("downloads through an anchor in a browser", () => {
