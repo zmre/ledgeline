@@ -142,29 +142,65 @@ aren't available, use the Mail.app route below.
   `.eml`.
 - **Mailbox → Export Mailbox…** writes a `Name.mbox` folder. Pass the folder
   and the `mbox` file inside is read.
-- To keep receipts flowing in, add a **Mail rule** (Mail → Settings → Rules):
-  *From* contains `no_reply@email.apple.com`, *Subject* begins with
-  `Your receipt from Apple`, then *Run AppleScript*. Put this script in
-  `~/Library/Application Scripts/com.apple.mail/` (compile it to `.scpt` with
-  Script Editor or `osacompile`). This route is not yet tested on a real Mac;
-  dragging messages into a folder is the dependable fallback:
+- To keep receipts flowing in, use a **Mail rule**:
+
+  1. Save the script below as `save-apple-receipts.applescript`, then compile
+     it into Mail's scripts folder:
+
+     ```sh
+     mkdir -p ~/Library/Application\ Scripts/com.apple.mail
+     osacompile -o ~/Library/Application\ Scripts/com.apple.mail/Save\ Apple\ Receipts.scpt \
+       save-apple-receipts.applescript
+     ```
+
+  2. In Mail → Settings → Rules, add a rule. If **all** of these hold:
+     *From* contains `no_reply@email.apple.com` and *Subject* begins with
+     `Your receipt from Apple`. Then *Run AppleScript* → **Save Apple
+     Receipts**.
+  3. Rules only see new mail. For older receipts, select them and choose
+     Message → Apply Rules (⌥⌘L).
 
   ```applescript
   using terms from application "Mail"
       on perform mail action with messages theMessages for rule theRule
-          set dest to (POSIX path of (path to home folder)) & "Receipts/Apple/"
+          set dest to (POSIX path of (path to home folder)) & "Documents/Receipts/Apple/"
           do shell script "mkdir -p " & quoted form of dest
           repeat with m in theMessages
-              set f to open for access (POSIX file (dest & (id of m as text) & ".eml")) with write permission
-              write (source of m) to f as «class utf8»
-              close access f
+              set msgId to ""
+              set src to ""
+              try
+                  tell application "Mail"
+                      set msgId to (id of m) as text
+                      set src to (source of m) as text
+                  end tell
+                  if src is "" then error "empty source (message not downloaded yet?)"
+                  set f to open for access (POSIX file (dest & msgId & ".eml")) with write permission
+                  try
+                      set eof f to 0
+                      write src to f as «class utf8»
+                      close access f
+                  on error e
+                      close access f
+                      error e
+                  end try
+              on error e number n
+                  do shell script "echo " & quoted form of ((current date) as text & " message " & msgId & ": " & e & " (" & n & ")") & " >> " & quoted form of (dest & "_errors.log")
+              end try
           end repeat
       end perform mail action with messages
   end using terms from
   ```
 
-  Then `parse ~/Receipts/Apple`. Saving the same message twice is harmless:
-  duplicates are written once.
+  Each message is saved as `~/Documents/Receipts/Apple/<id>.eml`. Then run
+  `parse ~/Documents/Receipts/Apple`. Saving the same message twice is
+  harmless: duplicates are written once. Mail runs rule scripts silently, so
+  the script logs failures to `_errors.log` in the same folder. "empty
+  source" there means Mail had only the headers. Open the message once, or
+  let the account download full messages.
+
+  The script reads the source inside `tell application "Mail"` on purpose.
+  Passing `source of m` straight to `write` can hand it an unresolved
+  reference, which leaves an empty file.
 
 ## The clearing-account workflow
 
