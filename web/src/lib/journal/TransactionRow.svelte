@@ -410,7 +410,7 @@
 {#snippet partnerDate()}
     {#if partner !== null && partner.date !== txn.date}
         <span class="shrink-0 text-xs whitespace-nowrap text-muted" title="The other half is dated {partner.date}" data-testid="transfer-partner-date">
-            → {shortDate(partner.date)}
+            → {shortDate(partner.date, today)}
         </span>
     {/if}
 {/snippet}

@@ -13,6 +13,7 @@ import type {Amount, AmountStyle, ISODate, Posting, Transaction, TxnStatus} from
 import type {JournalAmounts, JournalRows} from "#lib/settings/uiPrefs.js";
 import type {ColumnConfig} from "#lib/stores/settings.svelte.js";
 import {buildLineLayout, lineGeometry, type DisplaySlot, type LineGeometry, type RowsMode, type RowWindow} from "./lineGeometry";
+import {shortDay} from "#lib/format/dates.js";
 
 export type {DisplaySlot, RowWindow};
 
@@ -156,18 +157,13 @@ export function formatTotals(totals: MixedAmount, styles: ReadonlyMap<string, Am
         });
 }
 
-/** Human label for the footer's period, e.g. "2026-07-01 – 2026-07-31" or "all dates". */
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /**
- * A journal card's date: "Jun 20" in the current year, "Jun 20 '25"
- * in any other, so a card stays short without a year ever going missing in an
- * all-dates list. The table keeps the ISO date.
+ * A journal card's date: "Jun 20" in the current year, "Jun 20, 2025"
+ * in any other, so a year never goes missing in an all-dates list. The table
+ * keeps the ISO date.
  */
 export function cardDate(date: ISODate, today: ISODate): string {
-    const [year, month, day] = date.split("-");
-    const short = `${MONTHS[Number(month) - 1] ?? month} ${Number(day)}`;
-    return year === today.slice(0, 4) ? short : `${short} '${year.slice(2)}`;
+    return shortDay(date, today);
 }
 
 /**

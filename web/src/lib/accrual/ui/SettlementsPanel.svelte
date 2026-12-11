@@ -14,7 +14,9 @@
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {fmt} from "#lib/format/amounts.js";
-    import {shortDate} from "#lib/review/card.js";
+    import YearBar from "#lib/components/YearBar.svelte";
+    import {dayMonth, shortDay, yearRuns} from "#lib/format/dates.js";
+    import {localToday} from "#lib/stores/filters.svelte.js";
     import ReviewIcon from "#lib/review/ui/ReviewIcon.svelte";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {SETTLEMENT_LEAD_RANGE} from "#lib/settings/uiPrefs.js";
@@ -178,7 +180,9 @@
             {@render disclosure(key, item.description || label)}
         </span>
         <span class="truncate font-medium" title={item.description}>{item.description || "(no description)"}</span>
-        <span class="text-sm text-muted"><span class="font-mono">{shortDate(item.date)}</span> · <span class="truncate">{item.account}</span></span>
+        <span class="text-sm text-muted">
+            <span class="font-mono">{shortDay(item.date, localToday())}</span> · <span class="truncate">{item.account}</span>
+        </span>
         <span class="font-mono text-sm tabular-nums">{money(item.amount)}</span>
         {#if item.invoice !== null || item.party !== null}
             <span class="flex flex-wrap gap-1 text-xs">
@@ -198,23 +202,27 @@
         {#if items.length === 0}
             <p class="text-sm text-muted">None.</p>
         {:else}
-            <ul class="divide-y divide-base-content/10 text-sm">
-                {#each items as item (`${item.index}:${item.posting}`)}
-                    {@const key = `open:${item.index}:${item.posting}`}
-                    <li class="py-1" data-testid="settlements-open-row">
-                        <div class="flex items-center gap-3">
-                            <span class="w-16 shrink-0 font-mono text-muted">{shortDate(item.date)}</span>
-                            <span class="min-w-0 grow truncate">{item.description || "(no description)"}</span>
-                            {#if item.invoice !== null}<span class="badge badge-ghost badge-sm">INV {item.invoice}</span>{/if}
-                            <span class="shrink-0 font-mono tabular-nums">{money(item.amount)}</span>
-                            {@render disclosure(key, item.description || "this transaction")}
-                        </div>
-                        {#if isOpen(key)}
-                            <TxnDetails index={item.index} highlight={item.posting} {onEdit} />
-                        {/if}
-                    </li>
-                {/each}
-            </ul>
+            <!-- Date-sorted: a year bar above each year once any row is not this year's. -->
+            {#each yearRuns(items, (item) => item.date, localToday()) as run (run.year ?? "current")}
+                {#if run.year !== null}<YearBar year={run.year} />{/if}
+                <ul class="divide-y divide-base-content/10 text-sm">
+                    {#each run.items as item (`${item.index}:${item.posting}`)}
+                        {@const key = `open:${item.index}:${item.posting}`}
+                        <li class="py-1" data-testid="settlements-open-row">
+                            <div class="flex items-center gap-3">
+                                <span class="w-16 shrink-0 font-mono text-muted">{dayMonth(item.date)}</span>
+                                <span class="min-w-0 grow truncate">{item.description || "(no description)"}</span>
+                                {#if item.invoice !== null}<span class="badge badge-ghost badge-sm">INV {item.invoice}</span>{/if}
+                                <span class="shrink-0 font-mono tabular-nums">{money(item.amount)}</span>
+                                {@render disclosure(key, item.description || "this transaction")}
+                            </div>
+                            {#if isOpen(key)}
+                                <TxnDetails index={item.index} highlight={item.posting} {onEdit} />
+                            {/if}
+                        </li>
+                    {/each}
+                </ul>
+            {/each}
         {/if}
     </section>
 {/snippet}

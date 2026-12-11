@@ -8,6 +8,7 @@ import {accountTypeOf, type AccountClasses} from "#lib/domain/accountClass.js";
 import {add, neg, type Dec} from "#lib/domain/money.js";
 import type {Amount, ISODate, Posting, Transaction} from "#lib/domain/types.js";
 import {txnFlowAmounts, writtenPostings} from "#lib/journal/rowModel.js";
+import {dayMonthYear, shortDay} from "#lib/format/dates.js";
 import {isIsoDate} from "#lib/url/params.js";
 import type {QueueItem, ReviewForm, ReviewTxn, Suggestion} from "./types";
 
@@ -123,12 +124,12 @@ function utcDay(date: ISODate): Date {
 
 /** `2026-10-12` → "Oct 12, 2026", read as a calendar date (never shifted by the zone). */
 export function longDate(date: ISODate): string {
-    return new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", year: "numeric", timeZone: "UTC"}).format(utcDay(date));
+    return dayMonthYear(date);
 }
 
-/** `2026-10-12` → "Oct 12". */
-export function shortDate(date: ISODate): string {
-    return new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"}).format(utcDay(date));
+/** `2026-10-12` → "Oct 12" in `today`'s year, else "Oct 12, 2025". */
+export function shortDate(date: ISODate, today: ISODate): string {
+    return shortDay(date, today);
 }
 
 // ---------------------------------------------------------------------------
@@ -354,13 +355,13 @@ export function changeSummary(change: CardChange | null): string {
 
 export type ReviewBadge = {kind: "reviewed"; on: ISODate | null; label: string} | {kind: "ignored"; label: string} | {kind: "unreviewed"; label: string};
 
-/** The modal's badge: "Reviewed Oct 30", "Ignored" or "Unreviewed". Header tags only. */
-export function reviewBadge(tags: readonly (readonly [string, string])[]): ReviewBadge {
+/** The modal's badge: "Reviewed Oct 30" ("Reviewed Oct 30, 2025" in another year), "Ignored" or "Unreviewed". Header tags only. */
+export function reviewBadge(tags: readonly (readonly [string, string])[], today: ISODate): ReviewBadge {
     const tag = tags.find(([name]) => name === REVIEWED_TAG);
     if (tag === undefined) return {kind: "unreviewed", label: "Unreviewed"};
     const value = tag[1].trim();
     if (value === "ignore") return {kind: "ignored", label: "Ignored"};
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return {kind: "reviewed", on: value, label: `Reviewed ${shortDate(value)}`};
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return {kind: "reviewed", on: value, label: `Reviewed ${shortDay(value, today)}`};
     return {kind: "reviewed", on: null, label: "Reviewed"};
 }
 

@@ -72,6 +72,6 @@ describe("UNIT sync statusLine", () => {
     });
 
     it("says where data stops", () => {
-        expect(dataThroughLine("2026-11-11", "2026-11-14", "en-US")).toBe("Data stops at Nov 11");
+        expect(dataThroughLine("2026-11-11", "2026-11-14")).toBe("Data stops at Nov 11");
     });
 });
