@@ -82,7 +82,10 @@ fn hledger_reads_it_with_the_example_rules() {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        String::from_utf8(out.stdout).expect("utf-8")
+        // hledger on Windows ends lines with CRLF; the golden is LF.
+        String::from_utf8(out.stdout)
+            .expect("utf-8")
+            .replace("\r\n", "\n")
     };
 
     let journal = run(&["print"]);
