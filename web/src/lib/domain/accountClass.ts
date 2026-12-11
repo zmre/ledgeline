@@ -54,16 +54,26 @@ export const NO_ACCOUNT_CLASSES: AccountClasses = new Map();
 const PARENT: Partial<Record<AccountType, AccountType>> = {cash: "asset", gain: "revenue", conversion: "equity"};
 
 // hledger's Cash-account name heuristic — exactly the engine's
-// `matches_cash_name` (`account_types.rs` CASH_SEGMENTS). `che(ck|qu)ing` is
-// `checking`/`chequing`; the `u` flag gives JS Unicode case folding, as the
-// engine's lowercasing does.
-const CASH_RE = /^assets?(:.+)?:(cash|bank|che(ck|qu)ing|savings?|current)(:|$)/iu;
+// `matches_cash_name` (`account_types.rs` CASH_SEGMENTS). `che(ck|que?)(ing)?`
+// is `check`/`checking`/`chequ`/`cheque`/`chequing`/`chequeing`, as hledger 2.0
+// reads them; the `u` flag gives JS Unicode case folding, as the engine's
+// lowercasing does.
+const CASH_RE = /^assets?(:.+)?:(cash|bank|che(ck|que?)(ing)?|savings?|current)(:|$)/iu;
+
+// hledger's subtype regexes on the second segment — the engine's
+// `lots::config::infer_type`: Conversion under equity, Gain under revenue.
+const CONVERSION_RE = /^(trades?|trading|conversion)$/u;
+const GAIN_RE = /^(capital[- ]?)?(gains?|loss(es)?)$/u;
 
 /** hledger's name inference — the engine's `infer_account_type`. Only consulted for names the engine never classified. */
 function inferAccountType(account: string): AccountType | null {
     if (CASH_RE.test(account)) return "cash";
     const root = categorize(account);
-    return root === "other" ? null : root;
+    if (root === "other") return null;
+    const second = account.split(":")[1]?.toLowerCase();
+    if (second !== undefined && root === "equity" && CONVERSION_RE.test(second)) return "conversion";
+    if (second !== undefined && root === "revenue" && GAIN_RE.test(second)) return "gain";
+    return root;
 }
 
 /**

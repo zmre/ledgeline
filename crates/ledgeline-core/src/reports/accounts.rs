@@ -4,41 +4,42 @@
 /// The hledger-convention root category of an account, by its first segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RootCategory {
-    /// `assets*`
+    /// `asset`, `assets`
     Asset,
-    /// `liabilit*`
+    /// `liability`, `liabilities`, `debt`, `debts`
     Liability,
-    /// `equity*`
+    /// `equity`
     Equity,
-    /// `revenue*` / `income*`
+    /// `income`, `incomes`, `revenue`, `revenues`
     Revenue,
-    /// `expense*`
+    /// `expense`, `expenses`
     Expense,
     /// Anything else.
     Other,
 }
 
-/// Categorize by hledger-convention root account name
-/// (`assets*`, `liabilities*`, `equity*`, `revenues|income*`, `expenses*`).
+/// Categorize by hledger's root account name, matched as a WHOLE segment and
+/// case-insensitively, the way hledger 2.0's `accountNameInferType` reads it:
+/// `debts:card` is a liability, while `assetsx` and `incometax:federal` are
+/// nothing at all (verified with `hledger accounts --types`). The one root
+/// matcher behind every name inference, [`infer_account_type`] and the lots
+/// engine's included.
+///
+/// [`infer_account_type`]: super::account_types::infer_account_type
 #[must_use]
 pub fn categorize(account: &str) -> RootCategory {
     let root = account.split(':').next().unwrap_or("");
     let lowered = ascii_or_lowercased(root);
-    let has_root = |prefix: &str| {
-        lowered
-            .as_bytes()
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
-    };
-    if has_root("asset") {
+    let is = |names: &[&str]| names.iter().any(|name| lowered.eq_ignore_ascii_case(name));
+    if is(&["asset", "assets"]) {
         RootCategory::Asset
-    } else if has_root("liabilit") {
+    } else if is(&["liability", "liabilities", "debt", "debts"]) {
         RootCategory::Liability
-    } else if has_root("equity") {
+    } else if is(&["equity"]) {
         RootCategory::Equity
-    } else if has_root("revenue") || has_root("income") {
+    } else if is(&["income", "incomes", "revenue", "revenues"]) {
         RootCategory::Revenue
-    } else if has_root("expense") {
+    } else if is(&["expense", "expenses"]) {
         RootCategory::Expense
     } else {
         RootCategory::Other
@@ -120,14 +121,30 @@ mod tests {
         assert!(account_matches("assets", "assets:bank:checking"));
     }
 
+    /// A root is a whole segment: what hledger 2.0's `accounts --types`
+    /// answers for each of these names.
+    #[test]
+    fn categorizes_whole_root_segments_as_hledger_does() {
+        assert_eq!(categorize("debts:card"), RootCategory::Liability);
+        assert_eq!(categorize("Debt"), RootCategory::Liability);
+        assert_eq!(categorize("liability"), RootCategory::Liability);
+        assert_eq!(categorize("incomes"), RootCategory::Revenue);
+        assert_eq!(categorize("incometax:federal"), RootCategory::Other);
+        assert_eq!(categorize("assetsx"), RootCategory::Other);
+        assert_eq!(categorize("debtsx"), RootCategory::Other);
+        assert_eq!(categorize("equityx"), RootCategory::Other);
+        assert_eq!(categorize("revenuex"), RootCategory::Other);
+        assert_eq!(categorize("expensesx"), RootCategory::Other);
+        assert_eq!(categorize("EXPENSES:Food"), RootCategory::Expense);
+    }
+
     /// Root categorization stays Unicode-correct on the non-ASCII path, where
-    /// `to_lowercase` can do something `eq_ignore_ascii_case` cannot: U+212A
-    /// KELVIN SIGN folds to a plain `k`.
+    /// `to_lowercase` can do something `eq_ignore_ascii_case` cannot.
     #[test]
     fn categorizes_non_ascii_roots_by_unicode_lowering() {
-        assert_eq!(categorize("ASSETSÜ:banco"), RootCategory::Asset);
+        assert_eq!(categorize("ASSETSÜ:banco"), RootCategory::Other);
         assert_eq!(categorize("ЕQUITY:opening"), RootCategory::Other);
-        assert_eq!(categorize("IN\u{212A}OME"), RootCategory::Other);
-        assert_eq!(categorize("INCOME\u{212A}:salary"), RootCategory::Revenue);
+        assert_eq!(categorize("ÉQUITY"), RootCategory::Other);
+        assert_eq!(categorize("EXPENSEŞ"), RootCategory::Other);
     }
 }

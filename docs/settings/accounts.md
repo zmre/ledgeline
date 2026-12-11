@@ -188,7 +188,7 @@ Reports use hledger's account types to decide whether an account is an asset, a 
 
 1. The account's own `type:` tag.
 2. The `type:` tag of its nearest declared parent. A `type: L` on `liabilities` covers `liabilities:visa`.
-3. A guess from the name, the same convention hledger uses. A top-level name starting with `asset`, `liabilit`, `equity`, `revenue` or `income`, or `expense` gives that type. An asset account with a segment named `cash`, `bank`, `checking`, `chequing`, `savings`, `saving` or `current` is treated as Cash.
+3. A guess from the name, the same one hledger 2 makes. The top-level name must be one of these words exactly, in any case: `asset` or `assets`; `liability`, `liabilities`, `debt` or `debts`; `equity`; `income`, `incomes`, `revenue` or `revenues`; `expense` or `expenses`. So `debts:visa` is a liability, but `incometax:federal` gets no type. An asset account with a segment named `cash`, `bank`, `check`, `checking`, `cheque`, `chequing`, `savings`, `saving` or `current` is treated as Cash. Under `equity`, a second segment of `trading`, `trade(s)` or `conversion` is Conversion. Under an income root, a second segment such as `gains`, `losses` or `capital gains` is Gain.
 4. For a parent row that a depth limit creates, the type its declared children agree on.
 
 If none of these steps gives an account a type, the type-based reports leave it out. If a report shows zero where you expect money, check the account's type here first. This matters most for charts of accounts that don't use English root names, such as `activo` or `gastos`. Those get nothing from step 3 and need a `type:` tag.
