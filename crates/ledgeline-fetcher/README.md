@@ -1,0 +1,248 @@
+# ledgeline-fetcher
+
+Turns REST API calls into a CSV that an hledger rules file can read. A rules
+file runs it as a source command:
+
+```
+source | ledgeline-fetcher @github-commits.largs
+```
+
+A recipe (a `.largs` file) says which call to make, how to page through it,
+where the records are, an optional detail call per record, and which columns
+to write. The fetcher works out the date range, fetches, and writes the CSV
+to stdout, sorted by date. Warnings go to stderr. On any error it exits 1 and
+writes nothing to stdout, so hledger never imports a partial file.
+
+It is also a library (`Fetcher::run`), so Ledgeline can call it directly.
+
+## Quick start: your GitHub commits
+
+1. Store a credential. A profile is bound to one host: it is never sent
+   anywhere else, and a recipe that uses it may only contact that host (see
+   [One host per login](#one-host-per-login)). Using the GitHub CLI's token:
+
+   ```sh
+   ledgeline-fetcher auth add github --kind command --host api.github.com --command 'gh auth token'
+   ```
+
+   Or store a token. It is read from a hidden prompt, or from stdin when
+   piped, and never from the command line:
+
+   ```sh
+   gh auth token | ledgeline-fetcher auth add github --kind bearer --host api.github.com
+   ```
+
+2. Copy `recipes/github/` (`github.largs`, `github-commits.largs`,
+   `github-commits.rules`) next to your journal. In `github-commits.largs`,
+   change `USER` to your GitHub login.
+
+3. Preview, then import:
+
+   ```sh
+   hledger -f github-commits.rules print
+   hledger import --dry-run github-commits.rules
+   hledger import github-commits.rules
+   ```
+
+Each commit becomes one entry with the same accounts as
+`ledgeline-repo-journal`:
+
+```
+2026-12-01 zmre | Bump flake inputs  ; hash:c4d…, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:lock)        9 line
+    (github:zmre:ledgeline:loc:removed:lock)      9 line
+    (github:zmre:ledgeline:loc:added:nix)         3 line
+    (github:zmre:ledgeline:loc:removed:nix)       2 line
+    (github:zmre:ledgeline:loc:total:nix)         1 line
+```
+
+The first run fetches everything from `--epoch`. After that, `--since=latest`
+(the default) starts from the last date hledger imported. It reads
+`.latest.github-commits.rules` and steps back by `--lookback`. The fetcher
+reads hledger's state files but never writes them.
+
+To see which fields a recipe could use, with sample values from one live
+page:
+
+```sh
+ledgeline-fetcher columns @github-commits.largs
+```
+
+### Differences from ledgeline-repo-journal
+
+- Commit search only covers each repository's default branch, as
+  repo-journal does. It also only covers repositories the token can see,
+  without any error for the rest.
+- Files without line counts are dropped (`--drop-empty`). GitHub reports
+  binary files with 0 added and 0 removed, while git's numstat leaves them
+  out. A pure rename is 0/0 on both sides, so neither writes a posting for
+  it. A text file that really has 0/0 is also dropped, which makes no
+  difference to the balances.
+- GitHub's diff sometimes pairs lines differently from git's, so a file's
+  added and removed counts can both be a few lines off. The net is the same.
+- Where git and GitHub disagree on whether a file is binary (a small PDF,
+  say), one side counts its lines and the other doesn't.
+- repo-journal leaves its own journal file out of the counts; the fetcher
+  can't know which file that is.
+- A commit touching more than 8 file types folds the smallest into
+  `loc:*:other`, because the rules file's merge ladder has a fixed length.
+- Postings within an entry are ordered largest file type first, not by name.
+- There are no `coauthor:` tags, no line-count true-ups and no balance
+  assertions. Issues, PRs, stars and traffic belong to a repo rather than a
+  person, so they stay in repo-journal.
+- A commit's detail lists its files 300 to a page, and the fetcher reads
+  only the first page, so larger commits are undercounted.
+
+## Commands
+
+```
+ledgeline-fetcher @RECIPE.largs [RECIPE FLAGS...]       CSV to stdout
+ledgeline-fetcher columns @RECIPE.largs [RECIPE FLAGS...]
+ledgeline-fetcher auth add NAME --kind bearer|header|basic|command --host HOST
+                  [--header-name H] [--username U] [--command 'PROGRAM ARGS']
+ledgeline-fetcher auth list
+ledgeline-fetcher auth remove NAME
+```
+
+The first argument is a subcommand only if it is exactly `columns` or
+`auth`. Anything else is a recipe. Flags after `@x.largs` add to the recipe
+or override it, as in `@x.largs --since=2026-01-01`. `--since=latest` reads
+progress for `x.rules` beside `x.largs`. Any other extension works the same
+way (`x.args` pairs with `x.rules`), but `.largs` keeps recipes apart from
+hledger's own args files.
+
+On a command line, single-quote any flag with a `${...}` placeholder, so the
+shell leaves it alone:
+
+```sh
+ledgeline-fetcher @github.largs --op=search/commits \
+  '--param=q=author:USER committer-date:${since}..${until}' --records=items \
+  --date=commit.committer.date --id=sha --columns=date,id,repo=repository.name
+```
+
+Inside a `.largs` file no quoting is needed (or allowed).
+
+For CI, `LEDGELINE_FETCHER_TOKEN_<PROFILE>` and
+`LEDGELINE_FETCHER_HOST_<PROFILE>` together supply a bearer token for a
+profile. The token is ignored unless the host is also set.
+
+## Recipes
+
+Recipes follow hledger's args-file rules: one argument per line, `#`
+comments, `--flag=value`, no quotes. `@other.largs` includes another file.
+Relative paths resolve against the file that wrote them. Placeholders are
+`${...}`:
+
+- The list call can use `${since}` and `${until}`, optionally with a format:
+  `${since:%Y-%m-%d}`, `${since:unix}`, `${since:unix_ms}` or `${since:iso}`.
+- Detail calls and `--id` can use fields of the record, such as `${sha}` or
+  `${repository.name}`.
+
+| Flag | Meaning |
+| --- | --- |
+| `--url=URL` | The list call's URL. Use either this or `--op`. |
+| `--op=ID` | An operationId in `--spec`. |
+| `--spec=PATH\|URL` | OpenAPI 3.x JSON. URLs are downloaded once and cached. |
+| `--server=URL` | Replaces the spec's server, for GitHub Enterprise for example. |
+| `--method=M` | HTTP method. The default is the operation's method, or GET. |
+| `--param=NAME=VALUE` | Repeatable. Spec path parameters are filled from these; anything else goes in the query. |
+| `--header=Name: value` | Repeatable. |
+| `--body=@file.json` | A request body, with placeholders. |
+| `--auth=PROFILE` | The credential profile. A recipe names a profile; it never holds a secret. |
+| `--paginate=KIND` | `none`, `link-header`, `next-url:PATH`, `cursor:PATH:PARAM`, `page:PARAM[:START]` or `offset:PARAM`. |
+| `--rate=N/PERIOD` | Request pacing, for example `30/min` or `200/10s`. |
+| `--records=PATH` | Where the records are in the response, for example `items`. |
+| `--date=PATH` | The record's date. Timestamps are converted to `--tz`. |
+| `--tz=ZONE` | `local` (the default), `utc` or an offset such as `-07:00`. |
+| `--id=PATH\|TEMPLATE` | The stable `id` column, also used to drop repeats. |
+| `--since=WHEN` | `latest` (the default), `latest:RULESFILE`, `all` or a date. |
+| `--until=DATE` | The default is today. |
+| `--lookback=Nd` | Start this many days before the `latest` date. |
+| `--epoch=DATE` | Where `all` starts. The default is 1970-01-01. |
+| `--window=Nd` | Fetch the range in windows of this many days. |
+| `--cap=N` | The most results the API returns per query. Windows over it are halved. |
+| `--total=PATH` | Where the first page reports the match count. Needed by `--cap`. |
+| `--incomplete=PATH` | A boolean meaning "partial results". The window is halved as for `--cap`. |
+| `--detail-op=ID`, `--detail-url=URL` | One more call per record. Its response is under `detail.`. |
+| `--detail-param`, `--detail-header`, `--detail-method` | As for the list call, with record placeholders. |
+| `--detail-records=PATH` | The part of the detail response to keep. |
+| `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)` and `first_line(PATH)`. |
+| `--explode=LIST` | One row per element of a list. |
+| `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
+| `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
+| `--group-max=K` | At most K rows per group. The rest fold into an `other` row. |
+| `--drop-empty` | Drop list elements whose numeric columns are all zero. |
+| `--json=PATH` | Repeatable. The raw JSON of PATH in one cell. |
+| `--zip=NAMES:VALUES` | Pairs two parallel lists into named columns. |
+| `--cache-dir=PATH`, `--no-cache` | Detail cache location, or no cache. |
+
+The header always comes from `--columns`, never from the data, because
+hledger's `fields` line is positional.
+
+## The detail cache
+
+Detail responses are cached per profile and host in the OS cache folder,
+never beside the rules file. That folder is often a git repository or
+synced, and these are full API responses:
+
+- macOS: `~/Library/Caches/ledgeline-fetcher/`
+- Linux: `$XDG_CACHE_HOME/ledgeline-fetcher/` (else `~/.cache/ledgeline-fetcher/`)
+- Windows: `%LOCALAPPDATA%\ledgeline-fetcher\`
+
+Folders are user-only. Deleting the cache is always safe. Stale entries are
+checked with their ETag, and an unchanged answer (304) doesn't count against
+GitHub's rate limit. `auth remove` deletes the profile's folder too.
+Downloaded specs are kept under `specs/` in the same place.
+
+## One host per login
+
+A recipe with `--auth=PROFILE` may only contact the host that profile is
+bound to: the list call, every page (including `next` URLs from a `Link`
+header or the response body) and every detail call. Otherwise a hostile
+recipe could fetch your private data with your login and put fields of it
+into a request to another server. A URL known from the recipe alone (the
+list call, a spec operation's server, the start of `--detail-url`) is
+checked before anything is sent; a URL built from a response is checked
+before its request goes out. Either way the run fails, naming the host it
+refused.
+
+The `--spec` download is the one exception: it may come from anywhere, and
+it is never sent with credentials. A recipe without `--auth` can contact any
+host.
+
+## Personal data
+
+Only the columns you list are written, and the columns you list are written
+whatever they hold, full account numbers included.
+
+Some names look like secrets or account numbers (`token`, `secret`,
+`password`, `access_token`, `refresh_token`, `api_key`, `account_number`,
+`routing_number`, `ssn`, `card_number`, `pan`, `cvv`; case, `_` and `-`
+ignored). They are only written when you name them. Where you didn't:
+
+- such keys are removed from inside `--json` cells;
+- `--zip` names like that are dropped unless a column asks for them;
+- `columns` lists such fields with the sample `[hidden]`, so you can find
+  them and name them yourself.
+
+The CSV still holds whatever you do list: names, emails, commit messages. If
+your import folder is in git, treat the CSV and hledger's `.latest`/`.seen`
+files as you would the journal.
+
+## Not done yet
+
+- A separate rate for detail calls. `--rate` paces every call, so GitHub
+  details go at search's 30 a minute, though the limit for them is about
+  80 a minute. The first run over a busy year takes a while; later runs
+  read the cache.
+- Paging inside a detail response (commits with over 300 files).
+- Issues and pull requests per person (`github-issues.largs`,
+  `github-prs.largs`).
+- Other login methods: OAuth client credentials, browser sign-in, session
+  login.
+- `--zip` where the names sit outside each record, as in GA4's response
+  headers.
+- `dedup uid %id` in the rules file: hledger 2.0 doesn't parse it yet. The
+  line is in `github-commits.rules`, commented out.

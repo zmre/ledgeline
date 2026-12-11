@@ -1,0 +1,1371 @@
+//! Records to rows.
+//!
+//! - Nested objects are dotted paths (`card_holder.department_name`).
+//! - Lists of scalars are joined with `;`; lists of objects are dropped
+//!   unless `--explode`, `--group`, `--slots` or `--json` says otherwise.
+//! - `null` and missing values are empty; numbers print as JSON prints them;
+//!   booleans are `true`/`false`.
+//! - The header comes from `--columns` (plus any `--json` path no column
+//!   names), never from the data, because hledger's `fields` is positional.
+//! - A path that misses on the record is tried again under `detail`, so a
+//!   recipe can name detail fields without the prefix.
+//!
+//! Element columns: under `--explode=LIST` or `--slots=LIST:…`, a column
+//! whose path is `LIST` or starts with `LIST.` reads the current element
+//! (`files.filename`); every other column reads the record.
+//!
+//! Column functions, kept deliberately tiny:
+//! - `ext(PATH)`: the file extension, matching repo-journal's rules
+//!   (lower-case, `noext` without one, `.gitignore` → `gitignore`).
+//! - `sub(A,B)`: `A − B`, integers when both are (missing counts as 0).
+//! - `first_line(PATH)`: the text up to the first line break, trimmed
+//!   (a commit subject from its message).
+//!
+//! `--drop-empty` drops list elements whose numeric element columns are all
+//! zero or missing before anything else, so files with no line counts
+//! (binary files, pure renames) take no row or slot.
+//!
+//! Folding, used by `--group-max`, `--slots` and `--group` with `--slots`:
+//! - A row's size is the sum of the absolute values of its numeric element
+//!   columns, so a deletion-heavy file counts as much as an addition-heavy
+//!   one.
+//! - Rows folded together sum their numeric element columns; every other
+//!   element column reads `other`. Record columns are unchanged.
+//! - Aggregating by the slots KEY sums numeric element columns of elements
+//!   with the same key; other element columns keep their value when all
+//!   agree and are empty otherwise.
+//!
+//! Modes:
+//! - neither: one row per record.
+//! - `--explode`: one row per element, in list order.
+//! - `--explode` + `--group`: as explode, with `nrows,group` first; with
+//!   `--group-max=K` a group over K rows keeps its K−1 largest rows (in list
+//!   order) and folds the rest into a last `other` row.
+//! - `--slots=LIST:KEY:N`: one row per record; element columns repeat N
+//!   times (`ext1,added1,…,ext2,…`) at the first element column's place.
+//!   Elements are aggregated by KEY and ordered by size (largest first, ties
+//!   by key); past N, slot N becomes `other`.
+//! - `--slots` + `--group`: one row per KEY (aggregated and ordered as for
+//!   slots) with `nrows,group` first, capped at `--group-max` if given,
+//!   else N, with an `other` row past the cap.
+//!
+//! An empty or missing list still yields one row with empty element
+//! columns, so a record is never silently dropped.
+//!
+//! Personal-data guard, for data the recipe didn't name: keys whose name
+//! looks like a secret or account number (`token`, `api_key`, `ssn`, …;
+//! case, `_` and `-` ignored) are stripped from `--json` cells, zipped names
+//! like that are dropped unless a column asks for them, and `flatten` shows
+//! their samples as [`HIDDEN`]. Anything the recipe names itself (a column,
+//! a `--json` path, `--id`, `--group`) is written: the user gets what they
+//! ask for.
+
+use std::cmp::Ordering;
+
+use serde_json::{Number, Value};
+
+use crate::config::{Column, JsonPath, Shape, Template};
+use crate::error::{Error, Result};
+use crate::jsonpath;
+use crate::template;
+
+/// One CSV row, in header order.
+pub type Row = Vec<String>;
+
+/// Header names that group mode puts first.
+pub const NROWS: &str = "nrows";
+pub const GROUP: &str = "group";
+
+/// Last path segments that are only written when the recipe names them,
+/// compared with case, `_` and `-` ignored.
+const BLOCKED: &[&str] = &[
+    "token",
+    "secret",
+    "password",
+    "access_token",
+    "refresh_token",
+    "api_key",
+    "apikey",
+    "account_number",
+    "routing_number",
+    "ssn",
+    "card_number",
+    "pan",
+    "cvv",
+];
+
+const OTHER: &str = "other";
+
+/// The sample `flatten` shows for a blocked field, so it can still be found
+/// and asked for by name.
+pub const HIDDEN: &str = "[hidden]";
+
+/// A missing value is `None`; `Some(Null)` is a present JSON null.
+type Cell = Option<Value>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Expr {
+    Path(String),
+    Ext(String),
+    Sub(String, String),
+    FirstLine(String),
+}
+
+impl Expr {
+    fn parse(text: &str) -> Result<Expr> {
+        let text = text.trim();
+        match text.split_once('(') {
+            Some((func, rest)) if text.ends_with(')') && is_ident(func) => {
+                let args: Vec<String> = rest[..rest.len() - 1]
+                    .split(',')
+                    .map(|a| norm(a.trim()).to_string())
+                    .collect();
+                let bad = || Error::Recipe(format!("`{text}`: wrong arguments for {func}()"));
+                match (func, args.as_slice()) {
+                    ("ext", [a]) if !a.is_empty() => Ok(Expr::Ext(a.clone())),
+                    ("first_line", [a]) if !a.is_empty() => Ok(Expr::FirstLine(a.clone())),
+                    ("sub", [a, b]) if !a.is_empty() && !b.is_empty() => {
+                        Ok(Expr::Sub(a.clone(), b.clone()))
+                    }
+                    ("ext" | "sub" | "first_line", _) => Err(bad()),
+                    _ => Err(Error::Recipe(format!(
+                        "`{text}`: unknown function {func}() (known: ext, sub, first_line)"
+                    ))),
+                }
+            }
+            _ => Ok(Expr::Path(norm(text).to_string())),
+        }
+    }
+
+    fn paths(&self) -> Vec<&str> {
+        match self {
+            Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) => vec![p],
+            Expr::Sub(a, b) => vec![a, b],
+        }
+    }
+
+    fn is_function(&self) -> bool {
+        !matches!(self, Expr::Path(_))
+    }
+}
+
+fn is_ident(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A path without its optional `$.`/`$` root.
+fn norm(path: &str) -> &str {
+    let p = path.strip_prefix('$').unwrap_or(path);
+    p.strip_prefix('.').unwrap_or(p)
+}
+
+/// True when the path's last segment is a secret-looking name.
+pub fn is_blocked(path: &str) -> bool {
+    let last = norm(path).rsplit('.').next().unwrap_or("");
+    let last = last.split('[').next().unwrap_or(last);
+    is_blocked_key(last)
+}
+
+fn is_blocked_key(key: &str) -> bool {
+    let squash = |s: &str| {
+        s.chars()
+            .filter(|c| *c != '_' && *c != '-')
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let key = squash(key);
+    BLOCKED.iter().any(|b| squash(b) == key)
+}
+
+/// The account-safe extension of a file path, as repo-journal derives it:
+/// the lower-cased extension of the final name, a pure dot-file's own name,
+/// `noext` otherwise; characters other than ASCII alphanumerics, `-` and `_`
+/// are dropped.
+pub fn ext_of(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let bare = name.trim_start_matches('.');
+    let raw = match bare.rsplit_once('.') {
+        Some((_, ext)) => ext,
+        None if bare.len() < name.len() => bare,
+        None => "",
+    };
+    let ext: String = raw
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if ext.is_empty() {
+        "noext".to_string()
+    } else {
+        ext
+    }
+}
+
+// ---------------------------------------------------------------- planning
+
+#[derive(Debug, Clone)]
+struct Col {
+    name: String,
+    expr: Expr,
+    /// `--json`: the raw compact JSON instead of the flattened text.
+    raw: bool,
+    /// Reads the current list element rather than the record.
+    element: bool,
+}
+
+#[derive(Debug, Clone)]
+enum Mode {
+    Flat,
+    Explode {
+        list: String,
+    },
+    Slots {
+        list: String,
+        key: usize,
+        count: usize,
+    },
+    GroupExplode {
+        list: String,
+        max: Option<usize>,
+    },
+    GroupSlots {
+        list: String,
+        key: usize,
+        cap: usize,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct Plan<'a> {
+    cols: Vec<Col>,
+    mode: Mode,
+    group: Option<&'a Template>,
+    drop_empty: bool,
+}
+
+/// `LIST` or `LIST.field`; `LIST[0].field` still reads the record's list.
+fn is_element_path(path: &str, list: &str) -> bool {
+    path.strip_prefix(list)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+fn list_path(shape: &Shape) -> Option<String> {
+    shape
+        .explode
+        .as_ref()
+        .or(shape.slots.as_ref().map(|s| &s.list))
+        .map(|p| norm(&p.0).to_string())
+}
+
+fn plan(shape: &Shape) -> Result<Plan<'_>> {
+    if shape.explode.is_some() && shape.slots.is_some() {
+        return Err(Error::Recipe(
+            "--explode and --slots both name a list; use one".to_string(),
+        ));
+    }
+    if shape.group.is_some() && shape.explode.is_none() && shape.slots.is_none() {
+        return Err(Error::Recipe(
+            "--group needs --explode or --slots to name the list it expands".to_string(),
+        ));
+    }
+    if shape.group_max.is_some() && shape.group.is_none() {
+        return Err(Error::Recipe("--group-max needs --group".to_string()));
+    }
+    if shape.group_max == Some(0) {
+        return Err(Error::Recipe("--group-max must be at least 1".to_string()));
+    }
+    let list = list_path(shape);
+    let named = shape
+        .columns
+        .iter()
+        .map(|c| column(c, list.as_deref()))
+        .collect::<Result<Vec<_>>>()?;
+    let json_paths: Vec<String> = shape.json.iter().map(|p| norm(&p.0).to_string()).collect();
+    // A `--json` path some column already reads makes that column raw; any
+    // other is appended under its own path.
+    let marked: Vec<Col> = named
+        .into_iter()
+        .map(|c| {
+            let raw = matches!(&c.expr, Expr::Path(p) if json_paths.contains(p));
+            Col { raw, ..c }
+        })
+        .collect();
+    let extra: Vec<Col> = json_paths
+        .iter()
+        .filter(|p| !marked.iter().any(|c| c.expr == Expr::Path((*p).clone())))
+        .map(|p| Col {
+            name: p.clone(),
+            expr: Expr::Path(p.clone()),
+            raw: true,
+            element: list.as_deref().is_some_and(|l| is_element_path(p, l)),
+        })
+        .collect();
+    let cols: Vec<Col> = marked.into_iter().chain(extra).collect();
+    check_names(&cols, shape.group.is_some())?;
+    let mode = mode(shape, &cols, list)?;
+    Ok(Plan {
+        cols,
+        mode,
+        group: shape.group.as_ref(),
+        drop_empty: shape.drop_empty,
+    })
+}
+
+fn column(c: &Column, list: Option<&str>) -> Result<Col> {
+    let expr = Expr::parse(&c.path.0)?;
+    if expr.is_function() && c.name.trim() == c.path.0.trim() {
+        return Err(Error::Recipe(format!(
+            "column `{}` needs a name, as in `name={}`",
+            c.path.0, c.path.0
+        )));
+    }
+    let element = list.is_some_and(|l| expr.paths().iter().any(|p| is_element_path(p, l)));
+    Ok(Col {
+        name: c.name.clone(),
+        expr,
+        raw: false,
+        element,
+    })
+}
+
+fn check_names(cols: &[Col], grouped: bool) -> Result<()> {
+    let reserved: &[&str] = if grouped { &[NROWS, GROUP] } else { &[] };
+    let names: Vec<&str> = reserved
+        .iter()
+        .copied()
+        .chain(cols.iter().map(|c| c.name.as_str()))
+        .collect();
+    match names
+        .iter()
+        .enumerate()
+        .find(|(i, n)| n.is_empty() || names[..*i].contains(n))
+    {
+        Some((_, &"")) => Err(Error::Recipe("a column has no name".to_string())),
+        Some((_, n)) => Err(Error::Recipe(format!("column `{n}` appears twice"))),
+        None => Ok(()),
+    }
+}
+
+fn mode(shape: &Shape, cols: &[Col], list: Option<String>) -> Result<Mode> {
+    let key_index = |key: &str| {
+        cols.iter()
+            .position(|c| c.name == key && c.element)
+            .ok_or_else(|| {
+                Error::Recipe(format!(
+                    "--slots key `{key}` must name a --columns entry read from the list"
+                ))
+            })
+    };
+    match (&shape.slots, &shape.group, list) {
+        (Some(s), _, _) if s.count == 0 => Err(Error::Recipe(
+            "--slots needs a count of at least 1".to_string(),
+        )),
+        (Some(s), Some(_), Some(list)) => Ok(Mode::GroupSlots {
+            list,
+            key: key_index(&s.key)?,
+            cap: shape.group_max.unwrap_or(s.count) as usize,
+        }),
+        (Some(s), None, Some(list)) => Ok(Mode::Slots {
+            list,
+            key: key_index(&s.key)?,
+            count: s.count as usize,
+        }),
+        (None, Some(_), Some(list)) => Ok(Mode::GroupExplode {
+            list,
+            max: shape.group_max.map(|m| m as usize),
+        }),
+        (None, None, Some(list)) => Ok(Mode::Explode { list }),
+        _ => Ok(Mode::Flat),
+    }
+}
+
+/// Check a shape without data: column syntax, names and how the list
+/// options combine.
+pub fn validate(shape: &Shape) -> Result<()> {
+    plan(shape).map(|_| ())
+}
+
+// ------------------------------------------------------------------ header
+
+/// The CSV header for a shape.
+pub fn header(shape: &Shape) -> Result<Vec<String>> {
+    plan(shape).map(|p| header_of(&p))
+}
+
+fn header_of(plan: &Plan) -> Vec<String> {
+    let prefix: Vec<String> = match plan.mode {
+        Mode::GroupExplode { .. } | Mode::GroupSlots { .. } => {
+            vec![NROWS.to_string(), GROUP.to_string()]
+        }
+        _ => Vec::new(),
+    };
+    let body: Vec<String> = match plan.mode {
+        Mode::Slots { count, .. } => slot_layout(&plan.cols, count, |i, slot| {
+            let name = &plan.cols[i].name;
+            slot.map_or_else(|| name.clone(), |s| format!("{name}{s}"))
+        }),
+        _ => plan.cols.iter().map(|c| c.name.clone()).collect(),
+    };
+    prefix.into_iter().chain(body).collect()
+}
+
+/// Record columns in place; the element columns repeated `count` times at
+/// the first element column's position. `f` gets the column's index and,
+/// for element columns, the slot number (1-based).
+fn slot_layout<T>(cols: &[Col], count: usize, f: impl Fn(usize, Option<usize>) -> T) -> Vec<T> {
+    let elements: Vec<usize> = (0..cols.len()).filter(|&i| cols[i].element).collect();
+    let first = elements.first().copied();
+    (0..cols.len())
+        .flat_map(|i| -> Vec<T> {
+            match (cols[i].element, Some(i) == first) {
+                (false, _) => vec![f(i, None)],
+                (true, false) => Vec::new(),
+                (true, true) => (1..=count)
+                    .flat_map(|slot| {
+                        elements
+                            .iter()
+                            .map(|&e| f(e, Some(slot)))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+// -------------------------------------------------------------------- rows
+
+/// The rows for one record. `extra` holds values the engine computes
+/// (`date` already converted, `id`); a column with that name takes the
+/// value instead of reading its path, and `--group` templates can use them.
+pub fn rows(shape: &Shape, record: &Value, extra: &[(String, String)]) -> Result<Vec<Row>> {
+    if shape.columns.is_empty() && shape.json.is_empty() {
+        return Err(Error::Shape(
+            "no --columns: the CSV header must be pinned (see the `columns` command)".to_string(),
+        ));
+    }
+    let plan = plan(shape)?;
+    let record = with_zip(shape, &plan, record);
+    let ctx = Ctx {
+        plan: &plan,
+        record: &record,
+        extra,
+    };
+    match &plan.mode {
+        Mode::Flat => Ok(vec![ctx.render(&ctx.eval(None))]),
+        Mode::Explode { list } => Ok(ctx
+            .element_rows(list)
+            .iter()
+            .map(|r| ctx.render(r))
+            .collect()),
+        Mode::GroupExplode { list, max } => {
+            let rows = ctx.element_rows(list);
+            let rows = match max {
+                Some(cap) => ctx.fold(rows, *cap, true),
+                None => rows,
+            };
+            ctx.grouped(&rows)
+        }
+        Mode::GroupSlots { list, key, cap } => {
+            let rows = ctx.aggregate(ctx.element_rows(list), *key);
+            ctx.grouped(&ctx.fold(rows, *cap, false))
+        }
+        Mode::Slots { list, key, count } => {
+            let rows = ctx.fold(ctx.aggregate(ctx.element_rows(list), *key), *count, false);
+            Ok(vec![ctx.slotted(&rows, *count)])
+        }
+    }
+}
+
+struct Ctx<'a> {
+    plan: &'a Plan<'a>,
+    record: &'a Value,
+    extra: &'a [(String, String)],
+}
+
+impl Ctx<'_> {
+    /// Every column's cell, reading `element` for element columns.
+    fn eval(&self, element: Option<&Value>) -> Vec<Cell> {
+        self.plan
+            .cols
+            .iter()
+            .map(|c| {
+                self.extra
+                    .iter()
+                    .find(|(n, _)| *n == c.name)
+                    .map(|(_, v)| Some(Value::String(v.clone())))
+                    .unwrap_or_else(|| self.eval_expr(&c.expr, c.element.then_some(element)))
+            })
+            .collect()
+    }
+
+    /// `element` is `Some` for element columns (itself `None` when the list
+    /// is empty).
+    fn eval_expr(&self, expr: &Expr, element: Option<Option<&Value>>) -> Cell {
+        let read = |p: &str| self.read(p, element);
+        match expr {
+            Expr::Path(p) => read(p),
+            Expr::Ext(p) => read(p)
+                .map(|v| template::value_text(&v))
+                .filter(|t| !t.is_empty())
+                .map(|t| Value::String(ext_of(&t))),
+            Expr::Sub(a, b) => sub(read(a), read(b)),
+            Expr::FirstLine(p) => read(p).map(|v| {
+                Value::String(
+                    template::value_text(&v)
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
+                )
+            }),
+        }
+    }
+
+    fn read(&self, path: &str, element: Option<Option<&Value>>) -> Cell {
+        let list = self.list();
+        match (element, list) {
+            (Some(el), Some(list)) if is_element_path(path, list) => {
+                let rest = &path[list.len()..];
+                el.and_then(|e| jsonpath::get(e, &JsonPath(rest.to_string())))
+                    .cloned()
+            }
+            _ => resolve(self.record, path).cloned(),
+        }
+    }
+
+    fn list(&self) -> Option<&str> {
+        match &self.plan.mode {
+            Mode::Flat => None,
+            Mode::Explode { list }
+            | Mode::Slots { list, .. }
+            | Mode::GroupExplode { list, .. }
+            | Mode::GroupSlots { list, .. } => Some(list),
+        }
+    }
+
+    /// One cell row per element; one row of empty element cells when the
+    /// list is empty or missing.
+    fn element_rows(&self, list: &str) -> Vec<Vec<Cell>> {
+        let items: Vec<&Value> = resolve(self.record, list)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().collect())
+            .unwrap_or_default();
+        let rows: Vec<Vec<Cell>> = items
+            .into_iter()
+            .map(|e| self.eval(Some(e)))
+            .filter(|row| !self.plan.drop_empty || self.size(row) > 0.0)
+            .collect();
+        if rows.is_empty() {
+            vec![self.eval(None)]
+        } else {
+            rows
+        }
+    }
+
+    fn element_indexes(&self) -> Vec<usize> {
+        self.plan
+            .cols
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.element)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    fn size(&self, row: &[Cell]) -> f64 {
+        self.element_indexes()
+            .iter()
+            .filter_map(|&i| row[i].as_ref().and_then(Value::as_f64))
+            .map(f64::abs)
+            .sum()
+    }
+
+    /// Merge rows with the same key cell, ordered largest first, ties by key.
+    fn aggregate(&self, rows: Vec<Vec<Cell>>, key: usize) -> Vec<Vec<Cell>> {
+        let keyed: Vec<(String, Vec<Vec<Cell>>)> = rows.into_iter().fold(Vec::new(), |acc, row| {
+            let k = cell_text(&row[key], false);
+            let (mut hit, miss): (Vec<_>, Vec<_>) =
+                acc.into_iter().partition(|(name, _)| *name == k);
+            match hit.pop() {
+                Some((name, members)) => miss
+                    .into_iter()
+                    .chain([(name, members.into_iter().chain([row]).collect())])
+                    .collect(),
+                None => miss.into_iter().chain([(k, vec![row])]).collect(),
+            }
+        });
+        let merged: Vec<(String, Vec<Cell>)> = keyed
+            .into_iter()
+            .map(|(k, members)| (k, self.merge(&members, None)))
+            .collect();
+        let sorted = sort_by_size(merged, |(_, r)| self.size(r), |(a, _), (b, _)| a.cmp(b));
+        sorted.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// Combine rows: numeric element columns summed; other element columns
+    /// become `other_text` when given, else keep a value all rows agree on.
+    fn merge(&self, rows: &[Vec<Cell>], other_text: Option<&str>) -> Vec<Cell> {
+        let elements = self.element_indexes();
+        let first = rows.first().cloned().unwrap_or_default();
+        first
+            .iter()
+            .enumerate()
+            .map(|(i, cell)| {
+                if !elements.contains(&i) {
+                    return cell.clone();
+                }
+                let column: Vec<&Cell> = rows.iter().map(|r| &r[i]).collect();
+                match (sum(&column), other_text) {
+                    (Some(total), _) => Some(total),
+                    (None, Some(other)) => Some(Value::String(other.to_string())),
+                    (None, None) if column.iter().all(|c| *c == cell) => cell.clone(),
+                    (None, None) => None,
+                }
+            })
+            .collect()
+    }
+
+    /// At most `cap` rows: the `cap − 1` largest, then one `other` row.
+    /// `keep_order` keeps the survivors in their original order; otherwise
+    /// the input is assumed already ordered by size.
+    fn fold(&self, rows: Vec<Vec<Cell>>, cap: usize, keep_order: bool) -> Vec<Vec<Cell>> {
+        if rows.len() <= cap {
+            return rows;
+        }
+        let keep = cap.saturating_sub(1);
+        let ranked: Vec<usize> = if keep_order {
+            sort_by_size(
+                (0..rows.len()).collect(),
+                |i| self.size(&rows[*i]),
+                |a, b| a.cmp(b),
+            )
+        } else {
+            (0..rows.len()).collect()
+        };
+        let kept: Vec<usize> = {
+            let top: Vec<usize> = ranked.iter().take(keep).copied().collect();
+            if keep_order {
+                (0..rows.len()).filter(|i| top.contains(i)).collect()
+            } else {
+                top
+            }
+        };
+        let rest: Vec<Vec<Cell>> = ranked.iter().skip(keep).map(|&i| rows[i].clone()).collect();
+        let other = self.merge(&rest, Some(OTHER));
+        kept.into_iter()
+            .map(|i| rows[i].clone())
+            .chain([other])
+            .collect()
+    }
+
+    fn render(&self, row: &[Cell]) -> Row {
+        row.iter()
+            .zip(&self.plan.cols)
+            .map(|(cell, col)| cell_text(cell, col.raw))
+            .collect()
+    }
+
+    fn grouped(&self, rows: &[Vec<Cell>]) -> Result<Vec<Row>> {
+        let key = self.group_key()?;
+        let n = rows.len().to_string();
+        Ok(rows
+            .iter()
+            .map(|r| {
+                [n.clone(), key.clone()]
+                    .into_iter()
+                    .chain(self.render(r))
+                    .collect()
+            })
+            .collect())
+    }
+
+    fn group_key(&self) -> Result<String> {
+        let lookup = template::lookup(None, self.extra, Some(self.record));
+        match self.plan.group {
+            Some(t) if t.is_plain()? => Template(format!("${{{}}}", t.0.trim())).render(&lookup),
+            Some(t) => t.render(&lookup),
+            None => Ok(String::new()),
+        }
+    }
+
+    fn slotted(&self, rows: &[Vec<Cell>], count: usize) -> Row {
+        let base = rows.first().cloned().unwrap_or_else(|| self.eval(None));
+        let cols = &self.plan.cols;
+        slot_layout(cols, count, |i, slot| match slot {
+            None => cell_text(&base[i], cols[i].raw),
+            Some(s) => rows
+                .get(s - 1)
+                .map(|r| cell_text(&r[i], cols[i].raw))
+                .unwrap_or_default(),
+        })
+    }
+}
+
+/// Stable sort, largest first, ties broken by `tie`.
+fn sort_by_size<T>(
+    items: Vec<T>,
+    size: impl Fn(&T) -> f64,
+    tie: impl Fn(&T, &T) -> Ordering,
+) -> Vec<T> {
+    let mut sized: Vec<(f64, T)> = items.into_iter().map(|t| (size(&t), t)).collect();
+    sized.sort_by(|(sa, a), (sb, b)| sb.total_cmp(sa).then_with(|| tie(a, b)));
+    sized.into_iter().map(|(_, t)| t).collect()
+}
+
+/// The sum when every present cell is a number (at least one); integers
+/// stay integers.
+fn sum(cells: &[&Cell]) -> Option<Value> {
+    let present: Vec<&Value> = cells
+        .iter()
+        .filter_map(|c| c.as_ref())
+        .filter(|v| !v.is_null())
+        .collect();
+    if present.is_empty() || !present.iter().all(|v| v.is_number()) {
+        return None;
+    }
+    let ints: Option<i64> = present
+        .iter()
+        .try_fold(0i64, |acc, v| v.as_i64().and_then(|n| acc.checked_add(n)));
+    Some(match ints {
+        Some(n) => Value::from(n),
+        None => float(present.iter().filter_map(|v| v.as_f64()).sum()),
+    })
+}
+
+fn float(x: f64) -> Value {
+    Number::from_f64(x).map_or(Value::Null, Value::Number)
+}
+
+fn number_of(cell: &Cell) -> Option<Value> {
+    match cell {
+        Some(Value::Number(n)) => Some(Value::Number(n.clone())),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<i64>()
+            .map(Value::from)
+            .ok()
+            .or_else(|| s.trim().parse::<f64>().ok().map(float)),
+        _ => None,
+    }
+}
+
+fn sub(a: Cell, b: Cell) -> Cell {
+    match (number_of(&a), number_of(&b)) {
+        (None, None) => None,
+        (x, y) => {
+            let x = x.unwrap_or(Value::from(0));
+            let y = y.unwrap_or(Value::from(0));
+            match (x.as_i64(), y.as_i64()) {
+                (Some(i), Some(j)) => i.checked_sub(j).map(Value::from),
+                _ => Some(float(
+                    x.as_f64().unwrap_or_default() - y.as_f64().unwrap_or_default(),
+                )),
+            }
+        }
+    }
+}
+
+/// The value at `path`, falling back to the merged `detail` object.
+pub(crate) fn resolve<'v>(record: &'v Value, path: &str) -> Option<&'v Value> {
+    let p = JsonPath(path.to_string());
+    jsonpath::get(record, &p).or_else(|| record.get("detail").and_then(|d| jsonpath::get(d, &p)))
+}
+
+/// The CSV text of a cell.
+fn cell_text(cell: &Cell, raw: bool) -> String {
+    match (cell, raw) {
+        (None, _) => String::new(),
+        (Some(v), true) => scrub(v).to_string(),
+        (Some(Value::Array(items)), false) if items.iter().all(is_scalar) => items
+            .iter()
+            .map(template::value_text)
+            .collect::<Vec<_>>()
+            .join(";"),
+        (Some(Value::Array(_) | Value::Object(_)), false) => String::new(),
+        (Some(v), false) => template::value_text(v),
+    }
+}
+
+fn is_scalar(v: &Value) -> bool {
+    !matches!(v, Value::Array(_) | Value::Object(_))
+}
+
+/// A copy without secret-looking keys, at any depth.
+fn scrub(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(k, _)| !is_blocked_key(k))
+                .map(|(k, v)| (k.clone(), scrub(v)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(scrub).collect()),
+        other => other.clone(),
+    }
+}
+
+// --------------------------------------------------------------------- zip
+
+/// The record with `--zip` pairs added as top-level fields (zipped names
+/// win over fields of the same name). A secret-looking name is only added
+/// when a column reads it.
+fn with_zip(shape: &Shape, plan: &Plan<'_>, record: &Value) -> Value {
+    match (&shape.zip, record) {
+        (Some((names, values)), Value::Object(map)) => {
+            let names = zip_items(record, &names.0, "name");
+            let values = zip_items(record, &values.0, "value");
+            let mut out = map.clone();
+            names
+                .into_iter()
+                .zip(values)
+                .filter_map(|(n, v)| match n {
+                    Value::String(s)
+                        if !s.is_empty() && (!is_blocked_key(&s) || reads_field(plan, &s)) =>
+                    {
+                        Some((s, v))
+                    }
+                    _ => None,
+                })
+                .for_each(|(n, v)| {
+                    out.insert(n, v);
+                });
+            Value::Object(out)
+        }
+        _ => record.clone(),
+    }
+}
+
+/// Whether some column reads the top-level field `name` or a path under it.
+fn reads_field(plan: &Plan<'_>, name: &str) -> bool {
+    plan.cols
+        .iter()
+        .flat_map(|c| c.expr.paths())
+        .any(|p| p.split(['.', '[']).next() == Some(name))
+}
+
+/// The items of a zip list. `list[].field` (GA4's `metricHeaders[].name`)
+/// takes `field` of each element; a plain path takes the elements, using
+/// `default_field` of any that are objects.
+fn zip_items(record: &Value, spec: &str, default_field: &str) -> Vec<Value> {
+    let spec = norm(spec);
+    let (list, field) = spec
+        .split_once("[]")
+        .map(|(l, f)| (l, norm(f)))
+        .unwrap_or((spec, ""));
+    resolve(record, list)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    let picked = if field.is_empty() {
+                        match item {
+                            Value::Object(_) => item.get(default_field),
+                            _ => Some(item),
+                        }
+                    } else {
+                        jsonpath::get(item, &JsonPath(field.to_string()))
+                    };
+                    picked.cloned().unwrap_or(Value::Null)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// ----------------------------------------------------------------- flatten
+
+/// Every scalar path in a record with a sample value, for choosing
+/// `--columns`. Lists of scalars are one path (joined with `;`); fields of
+/// objects inside a list are listed as `list.field`, the form element
+/// columns use, sampled from the first element that has them. Secret-looking
+/// keys are listed with the sample [`HIDDEN`].
+pub fn flatten(record: &Value) -> Vec<(String, String)> {
+    walk("", record, false).into_iter().fold(
+        Vec::new(),
+        |acc: Vec<(String, String)>, (path, sample)| match acc.iter().position(|(p, _)| *p == path)
+        {
+            Some(i) if acc[i].1.is_empty() && !sample.is_empty() => acc
+                .into_iter()
+                .enumerate()
+                .map(|(j, e)| {
+                    if j == i {
+                        (path.clone(), sample.clone())
+                    } else {
+                        e
+                    }
+                })
+                .collect(),
+            Some(_) => acc,
+            None => acc.into_iter().chain([(path, sample)]).collect(),
+        },
+    )
+}
+
+/// `hidden`: under a secret-looking key, so samples show as [`HIDDEN`].
+fn walk(prefix: &str, value: &Value, hidden: bool) -> Vec<(String, String)> {
+    let join = |k: &str| {
+        if prefix.is_empty() {
+            k.to_string()
+        } else {
+            format!("{prefix}.{k}")
+        }
+    };
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .flat_map(|(k, v)| walk(&join(k), v, hidden || is_blocked_key(k)))
+            .collect(),
+        Value::Array(items) if items.iter().all(is_scalar) => {
+            vec![(
+                prefix.to_string(),
+                sample(hidden, || cell_text(&Some(value.clone()), false)),
+            )]
+        }
+        Value::Array(items) => items
+            .iter()
+            .filter(|i| i.is_object())
+            .flat_map(|i| walk(prefix, i, hidden))
+            .collect(),
+        scalar => vec![(
+            prefix.to_string(),
+            sample(hidden, || template::value_text(scalar)),
+        )],
+    }
+}
+
+/// A sample, or [`HIDDEN`] for a non-empty one under a secret-looking key
+/// (an empty one stays empty, so `columns` shows no sample at all).
+fn sample(hidden: bool, text: impl FnOnce() -> String) -> String {
+    match (hidden, text()) {
+        (true, t) if !t.is_empty() => HIDDEN.to_string(),
+        (_, t) => t,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Slots;
+    use serde_json::json;
+
+    fn cols(spec: &[&str]) -> Vec<Column> {
+        spec.iter()
+            .map(|s| match s.split_once('=') {
+                Some((n, p)) => Column {
+                    name: n.to_string(),
+                    path: JsonPath(p.to_string()),
+                },
+                None => Column {
+                    name: s.to_string(),
+                    path: JsonPath(s.to_string()),
+                },
+            })
+            .collect()
+    }
+
+    fn shape(spec: &[&str]) -> Shape {
+        Shape {
+            columns: cols(spec),
+            ..Shape::default()
+        }
+    }
+
+    fn p(s: &str) -> JsonPath {
+        JsonPath(s.to_string())
+    }
+
+    fn row(xs: &[&str]) -> Row {
+        xs.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn extensions_match_repo_journal() {
+        assert_eq!(ext_of("src/main.rs"), "rs");
+        assert_eq!(ext_of("web/App.SVELTE"), "svelte");
+        assert_eq!(ext_of("archive.tar.gz"), "gz");
+        assert_eq!(ext_of("Makefile"), "noext");
+        assert_eq!(ext_of("bin/run"), "noext");
+        assert_eq!(ext_of(".gitignore"), "gitignore");
+        assert_eq!(ext_of("web/.prettierrc"), "prettierrc");
+        assert_eq!(ext_of(".eslintrc.json"), "json");
+        assert_eq!(ext_of("trailing."), "noext");
+        assert_eq!(ext_of("odd.c++"), "c");
+        assert_eq!(ext_of("odd.a b"), "ab");
+        assert_eq!(ext_of("x.ü"), "noext");
+        assert_eq!(ext_of("dir.d/file"), "noext");
+    }
+
+    #[test]
+    fn blocklist() {
+        for bad in [
+            "token",
+            "user.access_token",
+            "accessToken",
+            "x.API-KEY",
+            "cards[0].card_number",
+            "$.ssn",
+            "pan",
+            "CVV",
+            "auth.refreshToken",
+        ] {
+            assert!(is_blocked(bad), "{bad}");
+        }
+        for ok in ["next_page_token", "tokens", "pane", "user.name", "panel"] {
+            assert!(!is_blocked(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn flat_rows_format_scalars() {
+        let s = shape(&[
+            "id",
+            "who=card_holder.department_name",
+            "amount",
+            "big",
+            "ok",
+            "gone",
+            "missing",
+            "tags",
+            "items",
+            "obj",
+        ]);
+        let rec = json!({
+            "id": "t1",
+            "card_holder": {"department_name": "Ops"},
+            "amount": 12.50, "big": 12345678901234i64, "ok": false, "gone": null,
+            "tags": ["a", 2, null, true], "items": [{"x": 1}], "obj": {"a": 1}
+        });
+        assert_eq!(
+            header(&s).unwrap(),
+            row(&[
+                "id", "who", "amount", "big", "ok", "gone", "missing", "tags", "items", "obj"
+            ])
+        );
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&[
+                "t1",
+                "Ops",
+                "12.5",
+                "12345678901234",
+                "false",
+                "",
+                "",
+                "a;2;;true",
+                "",
+                ""
+            ])]
+        );
+    }
+
+    #[test]
+    fn extras_override_and_detail_fallback() {
+        let s = shape(&["date", "id", "msg=commit.message", "n=stats.total"]);
+        let rec = json!({
+            "date": "2026-12-07T03:00:00Z",
+            "commit": {"message": "hi"},
+            "detail": {"stats": {"total": 4}}
+        });
+        let extra = vec![
+            ("date".to_string(), "2026-12-06".to_string()),
+            ("id".to_string(), "abc".to_string()),
+        ];
+        assert_eq!(
+            rows(&s, &rec, &extra).unwrap(),
+            vec![row(&["2026-12-06", "abc", "hi", "4"])]
+        );
+    }
+
+    #[test]
+    fn explode_repeats_parent() {
+        let s = Shape {
+            explode: Some(p("$.line_items")),
+            ..shape(&[
+                "id",
+                "sku=line_items.sku",
+                "amt=line_items.amount",
+                "first=line_items[0].sku",
+            ])
+        };
+        let rec = json!({"id": "b1", "line_items": [{"sku": "A", "amount": 1}, {"sku": "B", "amount": 2.5}]});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["b1", "A", "1", "A"]), row(&["b1", "B", "2.5", "A"])]
+        );
+        let empty = json!({"id": "b2", "line_items": []});
+        assert_eq!(
+            rows(&s, &empty, &[]).unwrap(),
+            vec![row(&["b2", "", "", ""])]
+        );
+        let missing = json!({"id": "b3"});
+        assert_eq!(
+            rows(&s, &missing, &[]).unwrap(),
+            vec![row(&["b3", "", "", ""])]
+        );
+    }
+
+    #[test]
+    fn explode_scalar_list() {
+        let s = Shape {
+            explode: Some(p("labels")),
+            ..shape(&["id", "label=labels"])
+        };
+        let rec = json!({"id": 7, "labels": ["x", "y"]});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["7", "x"]), row(&["7", "y"])]
+        );
+    }
+
+    fn files_record() -> Value {
+        json!({
+            "sha": "fbe5a8",
+            "files": [
+                {"filename": "a.rs", "additions": 10, "deletions": 1},
+                {"filename": "b.ts", "additions": 1, "deletions": 1},
+                {"filename": "c.md", "additions": 3, "deletions": 0},
+                {"filename": "d.nix", "additions": 0, "deletions": 9},
+                {"filename": "e.rs", "additions": 2, "deletions": 2}
+            ]
+        })
+    }
+
+    #[test]
+    fn group_explode_with_max_keeps_order_and_folds() {
+        let s = Shape {
+            explode: Some(p("files")),
+            group: Some(Template("sha".to_string())),
+            group_max: Some(3),
+            ..shape(&[
+                "sha",
+                "f=files.filename",
+                "add=files.additions",
+                "del=files.deletions",
+            ])
+        };
+        assert_eq!(
+            header(&s).unwrap(),
+            row(&["nrows", "group", "sha", "f", "add", "del"])
+        );
+        // Sizes: a=11, b=2, c=3, d=9, e=4 → keep a and d, in list order.
+        assert_eq!(
+            rows(&s, &files_record(), &[]).unwrap(),
+            vec![
+                row(&["3", "fbe5a8", "fbe5a8", "a.rs", "10", "1"]),
+                row(&["3", "fbe5a8", "fbe5a8", "d.nix", "0", "9"]),
+                row(&["3", "fbe5a8", "fbe5a8", "other", "6", "3"]),
+            ]
+        );
+        let unfolded = Shape {
+            group_max: None,
+            group: Some(Template("${sha}-x".to_string())),
+            ..s
+        };
+        let got = rows(&unfolded, &files_record(), &[]).unwrap();
+        assert_eq!(got.len(), 5);
+        assert!(got.iter().all(|r| r[0] == "5" && r[1] == "fbe5a8-x"));
+    }
+
+    #[test]
+    fn slots_aggregate_and_overflow() {
+        let s = Shape {
+            slots: Some(Slots {
+                list: p("files"),
+                key: "ext".to_string(),
+                count: 2,
+            }),
+            ..shape(&[
+                "sha",
+                "ext=ext(files.filename)",
+                "added=files.additions",
+                "net=sub(files.additions,files.deletions)",
+                "n=files.missing",
+            ])
+        };
+        assert_eq!(
+            header(&s).unwrap(),
+            row(&[
+                "sha", "ext1", "added1", "net1", "n1", "ext2", "added2", "net2", "n2"
+            ])
+        );
+        // rs: 12 added, net 9 (size 21+3=... largest); then other.
+        assert_eq!(
+            rows(&s, &files_record(), &[]).unwrap(),
+            vec![row(&[
+                "fbe5a8", "rs", "12", "9", "", "other", "4", "-6", "other"
+            ])]
+        );
+        let roomy = Shape {
+            slots: Some(Slots {
+                list: p("files"),
+                key: "ext".to_string(),
+                count: 6,
+            }),
+            ..s.clone()
+        };
+        let got = rows(&roomy, &files_record(), &[]).unwrap();
+        assert_eq!(got[0].len(), 1 + 4 * 6);
+        assert_eq!(got[0][1..5], row(&["rs", "12", "9", ""])[..]);
+        assert_eq!(got[0][5..9], row(&["nix", "0", "-9", ""])[..]);
+        assert_eq!(got[0][17..], row(&["", "", "", "", "", "", "", ""])[..]);
+    }
+
+    #[test]
+    fn named_columns_are_written_even_when_blocked() {
+        let s = shape(&["id", "key=user.api_key", "token"]);
+        let rec = json!({"id": 1, "user": {"api_key": "k"}, "token": "t"});
+        assert_eq!(rows(&s, &rec, &[]).unwrap(), vec![row(&["1", "k", "t"])]);
+    }
+
+    #[test]
+    fn json_cells_are_raw_and_scrubbed() {
+        let s = Shape {
+            json: vec![p("meta"), p("$.user")],
+            ..shape(&["id", "user"])
+        };
+        assert_eq!(header(&s).unwrap(), row(&["id", "user", "meta"]));
+        let rec = json!({"id": 1, "user": {"name": "a", "api_key": "k", "x": [{"token": "t"}]},
+                          "meta": [1, "b"]});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["1", r#"{"name":"a","x":[{}]}"#, r#"[1,"b"]"#])]
+        );
+    }
+
+    #[test]
+    fn zip_pairs_lists() {
+        let s = Shape {
+            zip: Some((p("metricHeaders[].name"), p("metricValues[].value"))),
+            ..shape(&[
+                "day=dimensionValues[0].value",
+                "sessions",
+                "activeUsers",
+                "absent",
+            ])
+        };
+        let rec = json!({
+            "dimensionValues": [{"value": "20261201"}],
+            "metricHeaders": [{"name": "sessions"}, {"name": "activeUsers"}],
+            "metricValues": [{"value": "12"}, {"value": "5"}]
+        });
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["20261201", "12", "5", ""])]
+        );
+        // A secret-looking zipped name is written when a column asks for
+        // it, and left out of the record otherwise.
+        let asked = Shape {
+            zip: Some((p("names"), p("values"))),
+            ..shape(&["a", "b", "token"])
+        };
+        let rec = json!({"names": ["a", "b", "token"], "values": [1, 2, "s"]});
+        assert_eq!(
+            rows(&asked, &rec, &[]).unwrap(),
+            vec![row(&["1", "2", "s"])]
+        );
+        let plain = Shape {
+            zip: Some((p("names"), p("values"))),
+            ..shape(&["a", "b"])
+        };
+        let zipped = with_zip(&plain, &plan(&plain).unwrap(), &rec);
+        assert_eq!(zipped.get("a"), Some(&json!(1)));
+        assert_eq!(zipped.get("token"), None);
+    }
+
+    #[test]
+    fn validation_errors() {
+        let bad = |s: Shape, needle: &str| {
+            let err = validate(&s).unwrap_err().to_string();
+            assert!(err.contains(needle), "{err} lacks {needle}");
+        };
+        bad(shape(&["ext(files.filename)"]), "needs a name");
+        bad(shape(&["e=extension(f)"]), "unknown function");
+        bad(shape(&["e=sub(a)"]), "wrong arguments");
+        bad(shape(&["a", "a"]), "appears twice");
+        bad(
+            Shape {
+                group: Some(Template("sha".to_string())),
+                ..shape(&["a"])
+            },
+            "--group needs",
+        );
+        bad(
+            Shape {
+                group_max: Some(3),
+                explode: Some(p("x")),
+                ..shape(&["a"])
+            },
+            "--group-max needs --group",
+        );
+        bad(
+            Shape {
+                explode: Some(p("files")),
+                group: Some(Template("sha".to_string())),
+                ..shape(&["nrows"])
+            },
+            "appears twice",
+        );
+        bad(
+            Shape {
+                slots: Some(Slots {
+                    list: p("files"),
+                    key: "sha".to_string(),
+                    count: 3,
+                }),
+                ..shape(&["sha", "f=files.filename"])
+            },
+            "--slots key",
+        );
+        bad(
+            Shape {
+                explode: Some(p("a")),
+                slots: Some(Slots {
+                    list: p("files"),
+                    key: "f".to_string(),
+                    count: 3,
+                }),
+                ..shape(&["f=files.filename"])
+            },
+            "use one",
+        );
+        assert!(rows(&Shape::default(), &json!({}), &[]).is_err());
+    }
+
+    #[test]
+    fn flatten_lists_paths() {
+        let rec = json!({
+            "sha": "abc",
+            "commit": {"author": {"date": "2026-12-01"}, "message": "m"},
+            "author": {"login": "zmre"},
+            "parents": [],
+            "labels": ["a", "b"],
+            "token": "nope",
+            "files": [
+                {"filename": "a.rs", "patch": null},
+                {"filename": "b.rs", "patch": "@@", "secret": "x"}
+            ]
+        });
+        let got = flatten(&rec);
+        let get = |k: &str| got.iter().find(|(p, _)| p == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("sha"), Some("abc"));
+        assert_eq!(get("commit.author.date"), Some("2026-12-01"));
+        assert_eq!(get("labels"), Some("a;b"));
+        assert_eq!(get("parents"), Some(""));
+        assert_eq!(get("files.filename"), Some("a.rs"));
+        assert_eq!(get("files.patch"), Some("@@"));
+        assert_eq!(get("token"), Some(HIDDEN));
+        assert_eq!(get("files.secret"), Some(HIDDEN));
+        assert_eq!(got.iter().filter(|(p, _)| p == "files.filename").count(), 1);
+    }
+
+    #[test]
+    fn sub_handles_missing_and_floats() {
+        assert_eq!(sub(Some(json!(5)), Some(json!(7))), Some(json!(-2)));
+        assert_eq!(sub(Some(json!(5)), None), Some(json!(5)));
+        assert_eq!(sub(None, None), None);
+        assert_eq!(sub(Some(json!("2.5")), Some(json!(1))), Some(json!(1.5)));
+    }
+}

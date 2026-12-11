@@ -425,7 +425,7 @@ version-check:
 version-set version:
     ./scripts/release.sh set {{version}}
 
-# Builds the three SPAs, packages the eight published crates, and proves the
+# Builds the three SPAs, packages the nine published crates, and proves the
 # real UIs — not build.rs's placeholders — are inside the .crates. Publishes
 # NOTHING.
 #
@@ -438,7 +438,8 @@ version-set version:
 # first release on.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
-# ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter.
+# ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter,
+# ledgeline-fetcher.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build

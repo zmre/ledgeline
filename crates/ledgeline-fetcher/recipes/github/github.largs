@@ -1,0 +1,18 @@
+# Shared GitHub settings. Each GitHub recipe starts with @github.largs.
+#
+# The spec is GitHub's dated REST description (about 15 MB, downloaded once
+# and cached). The auth profile `github` must exist first:
+#   ledgeline-fetcher auth add github --kind command --host api.github.com --command 'gh auth token'
+--spec=https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.2026-03-10.json
+--auth=github
+--header=Accept: application/vnd.github+json
+--paginate=link-header
+# Search allows 30 requests a minute; one pace for every call keeps it simple.
+--rate=30/min
+# Search returns at most 1,000 results per query; a date window reporting more
+# is halved until it fits.
+--cap=1000
+--total=total_count
+--incomplete=incomplete_results
+# "Fetch everything" starts here rather than at 1970.
+--epoch=2008-01-01

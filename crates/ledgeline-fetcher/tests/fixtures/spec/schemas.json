@@ -1,0 +1,71 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "schema shapes", "version": "1"},
+  "servers": [{"url": "https://api.example.com"}],
+  "paths": {
+    "/rows": {
+      "get": {
+        "operationId": "listRows",
+        "responses": {
+          "200": {
+            "description": "rows",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "properties": {
+                "data": {"type": "object", "properties": {
+                  "total": {"type": "integer"},
+                  "rows": {"type": "array", "items": {"$ref": "#/components/schemas/Row"}}
+                }},
+                "next": {"type": ["string", "null"]}
+              }
+            }}}
+          }
+        }
+      }
+    },
+    "/tree": {
+      "get": {
+        "operationId": "getTree",
+        "responses": {"200": {"description": "tree", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Node"}}}}}
+      }
+    },
+    "/deep": {
+      "get": {
+        "operationId": "getDeep",
+        "responses": {"200": {"description": "deep", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/L1"}}}}}
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Base": {"type": "object", "properties": {"id": {"type": "string"}, "created": {"type": "string", "format": "date-time"}}},
+      "Row": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Base"},
+          {"type": "object", "properties": {
+            "amount": {"type": "number", "nullable": true},
+            "tags": {"type": "array", "items": {"type": "string"}},
+            "lines": {"type": "array", "items": {"type": "object", "properties": {"sku": {"type": "string"}, "qty": {"type": "integer"}}}},
+            "meta": {"type": "object", "additionalProperties": true},
+            "party": {"oneOf": [{"$ref": "#/components/schemas/Person"}, {"$ref": "#/components/schemas/Company"}, {"type": "object"}]},
+            "note": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+          }}
+        ]
+      },
+      "Person": {"type": "object", "properties": {"name": {"type": "string"}, "email": {"type": "string"}}},
+      "Company": {"type": "object", "properties": {"name": {"type": "string"}, "vat": {"type": ["string", "null"]}}},
+      "Node": {"type": "object", "properties": {
+        "name": {"type": "string"},
+        "parent": {"$ref": "#/components/schemas/Node"},
+        "children": {"type": "array", "items": {"$ref": "#/components/schemas/Node"}}
+      }},
+      "L1": {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/L2"}, "top": {"type": "string"}}},
+      "L2": {"type": "object", "properties": {"b": {"$ref": "#/components/schemas/L3"}}},
+      "L3": {"type": "object", "properties": {"c": {"$ref": "#/components/schemas/L4"}}},
+      "L4": {"type": "object", "properties": {"d": {"$ref": "#/components/schemas/L5"}}},
+      "L5": {"type": "object", "properties": {"e": {"$ref": "#/components/schemas/L6"}}},
+      "L6": {"type": "object", "properties": {"f": {"$ref": "#/components/schemas/L7"}, "leaf6": {"type": "string"}}},
+      "L7": {"type": "object", "properties": {"g": {"type": "string"}}}
+    }
+  }
+}
