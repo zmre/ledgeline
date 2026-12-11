@@ -5,7 +5,8 @@
 # Ramp card transactions, one row per transaction, for
 # ramp-transactions.rules.
 #
-# Add the profile first. Create a developer app with the client
+# Add the profile first. In Ramp, click Company in the left sidebar, then
+# Developer under Company, then + Start Building, and create an app with the client
 # credentials grant and the transactions:read scope; the client secret is
 # prompted for (or read from stdin), never given on the command line:
 #   ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
