@@ -35,7 +35,8 @@ use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::cash::cash_balances_view;
 use ledgeline_core::view::checks::{
-    Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks, local_findings,
+    BodyDates, Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks_with,
+    local_findings,
 };
 use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions};
 use ledgeline_core::view::legs::{self, LegRow, Run, Shape};
@@ -50,6 +51,7 @@ use ledgeline_core::view::running::{
 use ledgeline_core::view::series::{
     ChartMode, ChartSpec, JournalView, SignTable, chart, parse_category, sign_table, summary,
 };
+use ledgeline_core::view::suppress::Suppression;
 use ledgeline_core::view::wire::DeclaredStyles;
 use ledgeline_core::{Journal, journals};
 use serde::{Deserialize, Serialize};
@@ -74,6 +76,9 @@ pub(crate) struct DiagnosticsEntry {
 pub(crate) struct ViewCache {
     /// Every account's engine classification.
     classes: OnceLock<Arc<Classes>>,
+    /// What the user hid from the problem list: the `problems:` tags and the
+    /// `[books] ignore-problems-through` cutoff.
+    suppression: OnceLock<Arc<Suppression>>,
     /// The engine diagnostics (unbalanced, assertions, account tags, stock
     /// findings): whole-journal passes that do not depend on the date. Keeps
     /// the raw assertion failures from the same run for the running-balance
@@ -240,10 +245,11 @@ impl ViewCache {
                 .map_or_else(HashSet::new, |location| {
                     journals::editable_sources(&**location.vault(), journal)
                 });
-            Arc::new(ReviewIndex::build(
+            Arc::new(ReviewIndex::build_with(
                 journal,
                 &self.classes(journal),
                 |file| writable.contains(file),
+                &self.suppression(journal),
             ))
         }))
     }
@@ -273,9 +279,11 @@ impl ViewCache {
                 .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
             (engine, local)
         });
+        let diagnostics =
+            Diagnostics::new(&engine.findings, local).filtered(journal, &self.suppression(journal));
         let entry = Arc::new(DiagnosticsEntry {
             today: today.to_string(),
-            diagnostics: Arc::new(Diagnostics::new(&engine.findings, local)),
+            diagnostics: Arc::new(diagnostics),
             full_body: OnceLock::new(),
         });
         let mut entries = self.lock_diagnostics();
@@ -316,7 +324,22 @@ impl ViewCache {
     }
 
     fn engine(&self, journal: &Journal) -> Arc<EngineChecks> {
-        Arc::clone(self.engine.get_or_init(|| Arc::new(engine_checks(journal))))
+        Arc::clone(
+            self.engine
+                .get_or_init(|| Arc::new(engine_checks_with(journal, &self.suppression(journal)))),
+        )
+    }
+
+    /// What the user hid from the problem list, read on first use: the
+    /// journal's `problems:` tags and `[books] ignore-problems-through`.
+    pub(crate) fn suppression(&self, journal: &Journal) -> Arc<Suppression> {
+        Arc::clone(self.suppression.get_or_init(|| {
+            let accrual = self.accrual(journal);
+            Arc::new(Suppression::of(
+                journal,
+                accrual.config.ignore_problems_through.as_deref(),
+            ))
+        }))
     }
 
     fn posting_order(&self, journal: &Journal) -> Arc<Vec<PostingRef>> {
@@ -537,13 +560,15 @@ pub(crate) async fn cash_balances(
     .await
 }
 
-/// `?today=YYYY-MM-DD&limit=N` — the client's local date (default: today,
-/// UTC) and an optional cap on the entries returned.
+/// `?today=YYYY-MM-DD&limit=N&hidden=1` — the client's local date (default:
+/// today, UTC), an optional cap on the entries returned, and whether to list
+/// the hidden findings too.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DiagnosticsQuery {
     today: Option<String>,
     limit: Option<usize>,
+    hidden: Option<String>,
 }
 
 /// `GET /api/diagnostics?today=&limit=` — every problem the badge counts and
@@ -551,36 +576,57 @@ pub(crate) struct DiagnosticsQuery {
 /// then pending, uncategorized, negative-cash, missing-description and
 /// future-date as of the client's `today`.
 ///
-/// `{count, maxSeverity, diagnostics}`: `count` and `maxSeverity` describe the
-/// whole list even when `limit` truncates it, so the always-mounted badge asks
-/// for `limit=0` and pays for no entries; the drawer asks for all of them.
-/// Each transaction finding carries its 1-based `tindex`, date and description
-/// (and the legacy 0-based `txnIndex`), so nothing needs the journal to draw it.
+/// `{count, maxSeverity, diagnostics, hidden}`: `count` and `maxSeverity`
+/// describe the whole visible list even when `limit` truncates it, so the
+/// always-mounted badge asks for `limit=0` and pays for no entries; the drawer
+/// asks for all of them. Each transaction finding carries its 1-based
+/// `tindex`, date and description (and the legacy 0-based `txnIndex`), so
+/// nothing needs the journal to draw it.
+///
+/// What the user hid (a `problems:` tag, `[books] ignore-problems-through`)
+/// is left out and counted in `hidden: {count, byTag, byDate, through,
+/// closedThrough}`; with `hidden=1` the hidden findings are listed too, each
+/// in its place and marked `"hidden": "tag" | "date"`.
 pub(crate) async fn diagnostics(
     State(state): State<AppState>,
     Query(query): Query<DiagnosticsQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let today = parse_date("today", query.today, today_utc)?;
+    let show_hidden = match query.hidden.as_deref() {
+        None | Some("0" | "false") => false,
+        Some("1" | "true") => true,
+        Some(other) => {
+            return Err(AppError::BadRequest(format!(
+                "hidden must be 1 or 0, got {other:?}"
+            )));
+        }
+    };
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);
     conditional_tagged(snapshot, etag, &headers, move |snapshot| {
         let entry = snapshot.view.diagnostics(&snapshot.journal, &today);
-        if let Some(limit) = query.limit {
-            return to_bytes(&diagnostics_body(
+        let accrual = snapshot.view.accrual(&snapshot.journal);
+        let dates = BodyDates {
+            through: accrual.config.ignore_problems_through.as_deref(),
+            closed_through: accrual.config.closed_through.as_deref(),
+        };
+        let body = |limit| {
+            to_bytes(&diagnostics_body(
                 &snapshot.journal,
                 &entry.diagnostics,
-                Some(limit),
-            ));
+                limit,
+                show_hidden,
+                dates,
+            ))
+        };
+        if query.limit.is_some() || show_hidden {
+            return body(query.limit);
         }
         if let Some(body) = entry.full_body.get() {
             return Ok(body.clone());
         }
-        let body = to_bytes(&diagnostics_body(
-            &snapshot.journal,
-            &entry.diagnostics,
-            None,
-        ))?;
+        let body = body(None)?;
         Ok(entry.full_body.get_or_init(|| body).clone())
     })
     .await

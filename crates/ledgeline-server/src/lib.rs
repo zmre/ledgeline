@@ -75,6 +75,7 @@ mod new_ledger_api;
 mod prefs;
 mod price_files;
 mod prices_api;
+mod problems_api;
 mod profiles_api;
 mod projection_cache;
 mod projections_api;
@@ -1878,6 +1879,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/books/closed-through",
             post(accrual_api::closed_through),
+        )
+        // The Problems drawer's two "hide this" writes: a `problems:` tag on
+        // one transaction, and the `[books] ignore-problems-through` cutoff.
+        .route("/api/diagnostics/ignore", post(problems_api::ignore))
+        .route(
+            "/api/books/ignore-problems-through",
+            post(problems_api::ignore_through),
         )
         .route("/api/settlements", get(accrual_api::settlements))
         .route(
