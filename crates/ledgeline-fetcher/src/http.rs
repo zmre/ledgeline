@@ -510,8 +510,9 @@ impl Client {
 
     /// Like [`Client::send`] but any final status is returned, so a caller
     /// can treat, say, a 404 detail as "no detail". Retryable statuses that
-    /// never cleared are still an error. A 401 to a request that carried an
-    /// OAuth access token is retried once with a new token.
+    /// never cleared are still an error. A 401 to a request that carried a
+    /// replaceable token (an OAuth access token, or a token command's
+    /// output) is retried once with a new token; a second 401 is final.
     ///
     /// # Errors
     /// As [`Client::send`], minus the status check.

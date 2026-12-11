@@ -83,8 +83,9 @@ pub enum Credential {
     /// `Authorization: Basic base64(user:password)`.
     Basic { username: String, password: Secret },
     /// Run this program (no shell) and use its trimmed stdout as a bearer
-    /// token, once per process: `["gh", "auth", "token"]`. Only ever set from
-    /// profile storage, never from a recipe, since it runs a command.
+    /// token, once per process: `["gh", "auth", "token"]`. A 401 runs it
+    /// again and retries the request once. Only ever set from profile
+    /// storage, never from a recipe, since it runs a command.
     Command { argv: Vec<String> },
     /// OAuth 2.0 client credentials: the id and secret buy an access token,
     /// sent as `Authorization: Bearer`. See [`crate::oauth`].
@@ -230,8 +231,9 @@ impl Login {
     }
 
     /// Add the credential to `req`, fetching an access token through
-    /// `client` when there's no fresh one. Returns the access token used,
-    /// so a 401 can [`Login::forget`] it.
+    /// `client` when there's no fresh one. Returns the token used when it
+    /// can be replaced (an OAuth access token, or a command's output), so a
+    /// 401 can [`Login::forget`] it and retry once.
     ///
     /// # Errors
     /// As [`apply`], plus a failed token request.
@@ -240,8 +242,15 @@ impl Login {
         client: &Client,
         req: &mut PreparedRequest,
     ) -> Result<Option<Secret>> {
-        let Credential::ClientCredentials(creds) = &self.profile.credential else {
-            return apply(&self.profile, req).await.map(|()| None);
+        let creds = match &self.profile.credential {
+            Credential::ClientCredentials(creds) => creds,
+            Credential::Command { argv } => {
+                self.profile.check_host(req)?;
+                let token = command_token(argv).await?;
+                req.set_secret_header("Authorization", format!("Bearer {}", token.expose()));
+                return Ok(Some(token));
+            }
+            _ => return apply(&self.profile, req).await.map(|()| None),
         };
         self.profile.check_host(req)?;
         // Held across the fetch, so concurrent requests wait for one token
@@ -261,8 +270,12 @@ impl Login {
     }
 
     /// Drop `used` if it is still the current token, so the next request
-    /// fetches another.
+    /// fetches another (or runs the command again).
     pub(crate) async fn forget(&self, used: &Secret) {
+        if let Credential::Command { argv } = &self.profile.credential {
+            forget_command_token(argv, used);
+            return;
+        }
         let mut slot = self.token.lock().await;
         if slot.as_ref().is_some_and(|t| t.token == *used) {
             *slot = None;
@@ -273,7 +286,8 @@ impl Login {
 type TokenCell = Arc<OnceCell<Secret>>;
 
 /// Tokens from commands, kept for the life of the process so a long fetch
-/// runs `gh auth token` once, not once per request.
+/// runs `gh auth token` once, not once per request. A 401 drops one
+/// ([`forget_command_token`]) so the command runs again.
 static COMMAND_TOKENS: LazyLock<Mutex<HashMap<Vec<String>, TokenCell>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -288,6 +302,20 @@ async fn command_token(argv: &[String]) -> Result<Secret> {
     cell.get_or_try_init(|| run_token_command(argv))
         .await
         .cloned()
+}
+
+/// Drop the command's token if it is still `used`. Requests already holding
+/// the old cell keep it; their own 401 finds a newer one here.
+fn forget_command_token(argv: &[String], used: &Secret) {
+    let mut tokens = COMMAND_TOKENS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if tokens
+        .get(argv)
+        .is_some_and(|cell| cell.get() == Some(used))
+    {
+        tokens.remove(argv);
+    }
 }
 
 async fn run_token_command(argv: &[String]) -> Result<Secret> {

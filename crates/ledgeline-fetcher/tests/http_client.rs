@@ -412,6 +412,91 @@ async fn command_profiles_run_once_without_a_shell() {
     assert!(matches!(err, Error::Auth(_)), "{err}");
 }
 
+/// A route that accepts only `Bearer <accepted>` (401 otherwise), counting
+/// calls; `accepted` changes as the test goes.
+fn gated(accepted: Arc<Mutex<String>>) -> (Router, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let app = Router::new().route(
+        "/r",
+        get(move |headers: HeaderMap| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            let want = format!("Bearer {}", accepted.lock().expect("lock"));
+            let ok = headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(&want);
+            async move {
+                if ok {
+                    (StatusCode::OK, "{}").into_response()
+                } else {
+                    (StatusCode::UNAUTHORIZED, "bad credentials").into_response()
+                }
+            }
+        }),
+    );
+    (app, calls)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_token_is_rerun_once_on_a_401() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("token");
+    std::fs::write(&file, "old-token\n").expect("write");
+    let accepted = Arc::new(Mutex::new("old-token".to_string()));
+    let (app, calls) = gated(Arc::clone(&accepted));
+    let base = serve(app).await;
+    let clock = Arc::new(FakeClock::default());
+    // `cat FILE`: the token is whatever the file holds when it runs.
+    let profile = Profile::new(
+        bound(&base),
+        Credential::Command {
+            argv: vec!["cat".into(), file.display().to_string()],
+        },
+    );
+    let c = client(&clock).with_profile(profile);
+    assert_eq!(c.send(get_req(&base, "r")).await.expect("ok").status, 200);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // The token is rotated: the kept one gets a 401, the command runs again
+    // and the request is retried once with its new output.
+    std::fs::write(&file, "new-token\n").expect("write");
+    *accepted.lock().expect("lock") = "new-token".to_string();
+    assert_eq!(c.send(get_req(&base, "r")).await.expect("ok").status, 200);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    // The new token is kept: one call.
+    assert_eq!(c.send(get_req(&base, "r")).await.expect("ok").status, 200);
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+
+    // A second 401 is final.
+    *accepted.lock().expect("lock") = "nothing-matches".to_string();
+    let response = c.send_raw(get_req(&base, "r")).await.expect("response");
+    assert_eq!(response.status, 401);
+    assert_eq!(calls.load(Ordering::SeqCst), 6, "one retry, no more");
+    let err = c.send(get_req(&base, "r")).await.expect_err("401");
+    assert!(err.to_string().contains("401"), "{err}");
+    assert!(!err.to_string().contains("new-token"), "{err}");
+}
+
+#[tokio::test]
+async fn a_static_token_is_not_retried_on_a_401() {
+    let accepted = Arc::new(Mutex::new("right".to_string()));
+    let (app, calls) = gated(accepted);
+    let base = serve(app).await;
+    let clock = Arc::new(FakeClock::default());
+    let profile = Profile::new(
+        bound(&base),
+        Credential::Bearer {
+            token: Secret::new("wrong"),
+        },
+    );
+    let response = client(&clock)
+        .with_profile(profile)
+        .send_raw(get_req(&base, "r"))
+        .await
+        .expect("response");
+    assert_eq!(response.status, 401);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn credentials_are_refused_for_another_host() {
     let calls = Arc::new(AtomicUsize::new(0));

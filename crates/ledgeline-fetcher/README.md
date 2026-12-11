@@ -25,6 +25,10 @@ It is also a library (`Fetcher::run`), so Ledgeline can call it directly.
    ledgeline-fetcher auth add github --kind command --host api.github.com --command 'gh auth token'
    ```
 
+   The command runs once per process (no shell), and its output is the
+   token. If the API answers 401, it runs again and the request is retried
+   once with the new token; a second 401 is final.
+
    Or store a token. It is read from a hidden prompt, or from stdin when
    piped, and never from the command line:
 
