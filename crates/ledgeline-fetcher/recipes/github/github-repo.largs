@@ -1,0 +1,11 @@
+# Shared settings for the per-repository recipes (github-repo-*.largs). Set
+# the repository here once, or per rules file on its source line, which
+# wins: `source | ledgeline-fetcher @github-repo-stars.largs --var=owner=acme --var=repo=widgets`.
+@github.largs
+--var=owner=CHANGE_ME
+--var=repo=CHANGE_ME
+--param=owner=${owner}
+--param=repo=${repo}
+--param=per_page=100
+# These calls count against the core limit, not search's.
+--rate=80/min

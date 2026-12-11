@@ -74,28 +74,99 @@ page:
 ledgeline-fetcher columns @github-commits.largs
 ```
 
-### Differences from ledgeline-repo-journal
+## GitHub recipes
 
-- Commit search only covers each repository's default branch, as
-  repo-journal does. It also only covers repositories the token can see,
-  without any error for the rest.
-- Files without line counts are dropped (`--drop-empty`). GitHub reports
-  binary files with 0 added and 0 removed, while git's numstat leaves them
-  out. A pure rename is 0/0 on both sides, so neither writes a posting for
-  it. A text file that really has 0/0 is also dropped, which makes no
-  difference to the balances.
-- GitHub's diff sometimes pairs lines differently from git's, so a file's
-  added and removed counts can both be a few lines off. The net is the same.
-- Where git and GitHub disagree on whether a file is binary (a small PDF,
-  say), one side counts its lines and the other doesn't.
-- repo-journal leaves its own journal file out of the counts; the fetcher
-  can't know which file that is.
-- A commit touching more than 8 file types folds the smallest into
-  `loc:*:other`, because the rules file's merge ladder has a fixed length.
-- Postings within an entry are ordered largest file type first, not by name.
-- There are no `coauthor:` tags, no line-count true-ups and no balance
-  assertions. Issues, PRs, stars and traffic belong to a repo rather than a
-  person, so they stay in repo-journal.
+All in `recipes/github/`, each a `.largs` recipe with a matching `.rules`
+file. They share `github.largs` (spec, login, paging, pace), and the
+per-repository ones also share `github-repo.largs`, where `owner` and
+`repo` are set once (or per rules file, with `--var=owner=…
+--var=repo=…` on its source line).
+
+| Recipe | One entry per | Posts to `github:OWNER:REPO:` |
+| --- | --- | --- |
+| `github-commits` (per person) | commit | `commits` or `merges`, `loc:added/removed/total:EXT` |
+| `github-repo-opened` | issue or PR opened | `issues:opened` + `issues:open`, or `prs:opened` + `prs:open` |
+| `github-repo-events` | close, reopen or merge | `issues:closed:REASON`, `prs:closed`, `prs:merged` (each −1 on `…:open`); a reopen as an opening |
+| `github-repo-stars` | current stargazer | `stars` |
+| `github-repo-forks` | existing fork | `forks` |
+| `github-repo-views` | UTC day with views | `traffic:views`, `traffic:unique-viewers` |
+| `github-repo-clones` | UTC day with clones | `traffic:clones`, `traffic:unique-cloners` |
+
+```
+2026-12-06 zmre | Closed issue #157: Including journals outside the enclosing folder breaks  ; issue:157, event:closed, user:zmre
+    (github:zmre:ledgeline:issues:closed:completed)   1 issue
+    (github:zmre:ledgeline:issues:open)              -1 issue
+
+2026-12-02 colindean | Starred  ; event:starred, user:colindean
+    (github:zmre:ledgeline:stars)  1 star
+
+2026-12-07 github | Traffic: 72 views, 36 unique  ; event:views
+    (github:zmre:ledgeline:traffic:views)           72 view
+    (github:zmre:ledgeline:traffic:unique-viewers)  36 visitor
+```
+
+Traffic needs push access to the repository (otherwise GitHub answers 403
+and the run fails), and GitHub keeps only the last 14 days, so import it at
+least every two weeks. The traffic recipes stop at yesterday in UTC, since
+today's count is still growing and hledger would never re-read that day.
+
+## Replacing repo-journal
+
+The recipes together write the same accounts, commodities, payees,
+descriptions and tags as `ledgeline-repo-journal`, as unbalanced virtual
+postings that leave money reports alone. Checked live against this repo's
+`git.journal`:
+
+| What | Compared | Identical entries | The rest |
+| --- | --- | --- | --- |
+| Issues and PRs opened, closed, merged | 2026-07-08 to 12-07 | 309 of 331 | 22 titles containing `;` (see below); postings all match |
+| Stars | to 12-07 | 11 of 11 | |
+| Forks | to 12-07 | 0 of 0 | none yet |
+| Views and clones | 11-26 to 12-07 (GitHub's 14 days) | 24 of 24 | |
+| Commits by `zmre` | 2026-11-07 to 12-06 | 823 of 881 | 47 where GitHub's diff pairs lines differently (same net), 10 with more than 8 file types, 1 PDF GitHub treats as binary. A dependabot commit isn't in a per-person search. |
+
+What differs, and why:
+
+- **No balance assertions.** repo-journal writes `= N` on `issues:open`,
+  `prs:open`, `stars`, `forks` and `watchers`, counted from the journal it
+  appends to. A rules file only sees the CSV, and hledger computes a
+  `balanceN` assignment against the CSV alone (checked: importing one
+  fails the journal's own totals), so a true-up can't be expressed. A
+  `0`-amount posting with `balanceN` would assert the count, but fail on
+  the first unstar. The flows are the same, so the running totals are too.
+- **No departures.** GitHub lists only current stargazers and forks, and
+  the fetcher keeps no state to diff against, so an unstar or a deleted
+  fork is never subtracted. repo-journal records them as −1 entries.
+- **No watchers.** GitHub's watcher list has no dates, so there's nothing
+  to date an entry by without remembering earlier runs.
+- **No line-count true-ups** (`event:loc`): those compare the journal with
+  a checkout, and the fetcher has neither.
+- **No `label:` or `coauthor:` tags.** Labels are a list of objects, which
+  a column can't hold as repeated tags; co-authors are in commit trailers.
+- **Titles with `;`.** hledger replaces `;` in a description with `.,`
+  (it warns); repo-journal writes `,`.
+- **Close reasons are the issue's current one.** GitHub's event list gives
+  the issue as it is now, so an issue closed twice for different reasons
+  gets the later reason on both, and a close followed by a reopen counts
+  as `completed`.
+- **A merged PR's earlier close is skipped too.** The rules skip every
+  `closed` event of a merged PR, since GitHub writes one beside the merge.
+  A PR closed, reopened and then merged loses that first close (and its
+  −1); repo-journal pairs events by time.
+- **Commits:** only each repository's default branch, as repo-journal
+  does, and only repositories the token can see, without any error for the
+  rest. GitHub's diff sometimes pairs lines differently from git's, so a
+  file's added and removed counts can both be a few lines off; the net is
+  the same. Files without line counts (binary files, pure renames) are
+  dropped (`--drop-empty`), as git's numstat drops binary files, but git
+  and GitHub can disagree on what is binary (a small PDF, say).
+  repo-journal leaves its own journal file out of the counts. More than 8
+  file types in one commit fold the smallest into `loc:*:other`, because
+  the merge ladder has a fixed length, and postings are ordered largest
+  file type first.
+- **Timing.** repo-journal dates watcher and departure entries by when it
+  ran; everything here is dated by GitHub's own timestamps, in `--tz`
+  (traffic in UTC, as GitHub buckets it).
 
 ## Commands
 
@@ -148,11 +219,13 @@ the default empty `extra` leaves a clean query.
   error rather than a guess about which was meant. Rename the var.
 - Values are used as given: no placeholders inside them are expanded.
 
-A column whose source holds a placeholder is a template column, rendered
-per record: `--columns=repo=${repo},url=https://github.com/${owner}/${repo}/issues/${number}`.
+A column whose source holds a placeholder is a template column over vars
+only, the same in every row: `--columns=repo=${repo},url=https://github.com/${owner}/${repo}`.
 That is how a per-repository recipe writes its owner and repo into every
-row when the records themselves don't carry them. On a command line, quote
-it: `'--columns=repo=${repo}'`.
+row when the records themselves don't carry them. Record fields are columns
+of their own, so a template column can't be confused with one (a fork's
+record has its own `owner`). On a command line, quote it:
+`'--columns=repo=${repo}'`.
 
 For CI, `LEDGELINE_FETCHER_TOKEN_<PROFILE>` and
 `LEDGELINE_FETCHER_HOST_<PROFILE>` together supply a bearer token for a
@@ -168,8 +241,8 @@ Relative paths resolve against the file that wrote them. Placeholders are
 - The list call can use `${since}` and `${until}`, optionally with a format:
   `${since:%Y-%m-%d}`, `${since:unix}`, `${since:unix_ms}` or `${since:iso}`.
 - Every template can use `--var` names (see [Variables](#variables)).
-- Detail calls, `--id`, `--group` and template columns can use fields of
-  the record, such as `${sha}` or `${repository.name}`.
+- Detail calls, `--id` and `--group` can use fields of the record, such as
+  `${sha}` or `${repository.name}`.
 
 | Flag | Meaning |
 | --- | --- |
@@ -179,7 +252,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--server=URL` | Replaces the spec's server, for GitHub Enterprise for example. |
 | `--method=M` | HTTP method. The default is the operation's method, or GET. |
 | `--param=NAME=VALUE` | Repeatable. Spec path parameters are filled from these; anything else goes in the query. |
-| `--header=Name: value` | Repeatable. |
+| `--header=Name: value` | Repeatable. A later header of the same name replaces an earlier one, so a recipe can change what an included file set. |
 | `--body=@file.json` | A request body, with placeholders. |
 | `--auth=PROFILE` | The credential profile. A recipe names a profile; it never holds a secret. |
 | `--paginate=KIND` | `none`, `link-header`, `next-url:PATH`, `cursor:PATH:PARAM`, `page:PARAM[:START]` or `offset:PARAM`. |
@@ -190,10 +263,11 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--tz=ZONE` | `local` (the default), `utc` or an offset such as `-07:00`. |
 | `--id=PATH\|TEMPLATE` | The stable `id` column, also used to drop repeats. |
 | `--since=WHEN` | `latest` (the default), `latest:RULESFILE`, `all` or a date. |
-| `--until=DATE` | The default is today. |
+| `--until=WHEN` | A date, `today` (the default), `yesterday` or `-Nd` (N days before today, in `--tz`). For APIs whose current day is still filling up. |
 | `--lookback=Nd` | Start this many days before the `latest` date. |
 | `--epoch=DATE` | Where `all` starts. The default is 1970-01-01. |
 | `--window=Nd` | Fetch the range in windows of this many days. |
+| `--newest-first` | The list comes newest first by `--date` and can't be filtered by date. Paging stops after the first page that reaches back before the range. |
 | `--cap=N` | The most results the API returns per query. Windows over it are halved. |
 | `--total=PATH` | Where the first page reports the match count. Needed by `--cap`. |
 | `--incomplete=PATH` | A boolean meaning "partial results". The window is halved as for `--cap`. |
@@ -273,11 +347,9 @@ files as you would the journal.
 
 ## Not done yet
 
-- Issues and pull requests per person (`github-issues.largs`,
-  `github-prs.largs`).
 - Other login methods: OAuth client credentials, browser sign-in, session
   login.
 - `--zip` where the names sit outside each record, as in GA4's response
   headers.
-- `dedup uid %id` in the rules file: hledger 2.0 doesn't parse it yet. The
-  line is in `github-commits.rules`, commented out.
+- `dedup uid %id` in the rules files: hledger 2.0 doesn't parse it yet.
+  The line is in each shipped rules file, commented out.

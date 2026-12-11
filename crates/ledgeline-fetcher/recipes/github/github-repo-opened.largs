@@ -1,0 +1,16 @@
+# Issues and pull requests opened in one repository, one row each, for
+# github-repo-opened.rules. Closes, reopens and merges are in
+# github-repo-events.largs.
+@github-repo.largs
+--op=issues/list-for-repo
+--param=state=all
+--param=sort=created
+--param=direction=asc
+# Only issues updated since the start of the range: anything opened in it
+# was updated in it too.
+--param=since=${since:iso}
+--lookback=2d
+--date=created_at
+--id=number
+# `pr` is non-empty for pull requests, which GitHub lists as issues too.
+--columns=date,id,user=user.login,title,pr=pull_request.url,owner=${owner},repo=${repo}

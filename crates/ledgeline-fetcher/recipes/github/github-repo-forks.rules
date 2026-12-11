@@ -1,0 +1,18 @@
+# hledger CSV rules for forks of one repository:
+#   hledger import github-repo-forks.rules
+# One entry per fork, as ledgeline-repo-journal writes them but without the
+# `= N` assertion. Deleted forks aren't listed, so they're never subtracted.
+source | ledgeline-fetcher @github-repo-forks.largs
+
+skip 1
+fields date, id, user, owner, repo
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+description %user | Forked
+comment event:forked, user:%user
+account1 (github:%owner:%repo:forks)
+amount1 1 fork

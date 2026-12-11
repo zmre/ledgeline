@@ -1,0 +1,102 @@
+# hledger CSV rules for issues and pull requests closed, reopened and merged
+# in one repository:
+#   hledger import github-repo-events.rules
+# The entries match ledgeline-repo-journal's, without its `= N` assertions
+# and label tags. Openings are in github-repo-opened.rules.
+source | ledgeline-fetcher @github-repo-events.largs
+
+skip 1
+fields date, id, event, user, number, title, pr, merged, reason, owner, repo
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Every other event (labeled, referenced, …) is skipped.
+if ! %event ^(closed|reopened|merged)$
+ skip
+# GitHub records a merge as a `merged` and a `closed` event; the merge
+# counts once.
+if %event ^closed$
+& %merged .
+ skip
+
+# Issues. A close moves the open count down and counts under its reason.
+if %pr ^$
+& %event ^closed$
+ description %user | Closed issue #%number: %title
+ comment issue:%number, event:closed, user:%user
+ account1 (github:%owner:%repo:issues:closed:%reason)
+ amount1 1 issue
+ account2 (github:%owner:%repo:issues:open)
+ amount2 -1 issue
+if %pr ^$
+& %event ^closed$
+& %reason ^(reopened)?$
+ account1 (github:%owner:%repo:issues:closed:completed)
+if %pr ^$
+& %event ^closed$
+& %reason ^not_planned$
+ account1 (github:%owner:%repo:issues:closed:not-planned)
+if %pr ^$
+& %event ^reopened$
+ description %user | Reopened issue #%number: %title
+ comment issue:%number, event:reopened, user:%user
+ account1 (github:%owner:%repo:issues:opened)
+ amount1 1 issue
+ account2 (github:%owner:%repo:issues:open)
+ amount2 1 issue
+
+# Pull requests.
+if %pr .
+& %event ^closed$
+ description %user | Closed PR #%number: %title
+ comment pr:%number, event:closed, user:%user
+ account1 (github:%owner:%repo:prs:closed)
+ amount1 1 pr
+ account2 (github:%owner:%repo:prs:open)
+ amount2 -1 pr
+if %pr .
+& %event ^merged$
+ description %user | Merged PR #%number: %title
+ comment pr:%number, event:merged, user:%user
+ account1 (github:%owner:%repo:prs:merged)
+ amount1 1 pr
+ account2 (github:%owner:%repo:prs:open)
+ amount2 -1 pr
+if %pr .
+& %event ^reopened$
+ description %user | Reopened PR #%number: %title
+ comment pr:%number, event:reopened, user:%user
+ account1 (github:%owner:%repo:prs:opened)
+ amount1 1 pr
+ account2 (github:%owner:%repo:prs:open)
+ amount2 1 pr
+
+# Bots log in as `name[bot]`; repo-journal names them `name`.
+if %pr ^$
+& %event ^closed$
+& %user ^(.+)\[bot\]$
+ description \1 | Closed issue #%number: %title
+ comment issue:%number, event:closed, user:\1
+if %pr ^$
+& %event ^reopened$
+& %user ^(.+)\[bot\]$
+ description \1 | Reopened issue #%number: %title
+ comment issue:%number, event:reopened, user:\1
+if %pr .
+& %event ^closed$
+& %user ^(.+)\[bot\]$
+ description \1 | Closed PR #%number: %title
+ comment pr:%number, event:closed, user:\1
+if %pr .
+& %event ^merged$
+& %user ^(.+)\[bot\]$
+ description \1 | Merged PR #%number: %title
+ comment pr:%number, event:merged, user:\1
+if %pr .
+& %event ^reopened$
+& %user ^(.+)\[bot\]$
+ description \1 | Reopened PR #%number: %title
+ comment pr:%number, event:reopened, user:\1

@@ -1,0 +1,11 @@
+# Stars on one repository, one row per stargazer dated when they starred,
+# for github-repo-stars.rules. Only current stargazers are listed: an
+# unstar leaves no trace.
+@github-repo.largs
+--op=activity/list-stargazers-for-repo
+# This media type adds `starred_at`.
+--header=Accept: application/vnd.github.star+json
+--lookback=2d
+--date=starred_at
+--id=user.login
+--columns=date,id,user=user.login,owner=${owner},repo=${repo}

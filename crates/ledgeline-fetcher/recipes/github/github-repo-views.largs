@@ -1,0 +1,13 @@
+# Daily page views of one repository, for github-repo-views.rules.
+# GitHub keeps only the last 14 days and needs push access to the
+# repository; run it at least every two weeks.
+@github-repo.largs
+--op=repos/get-views
+--param=per=day
+--records=views
+--date=timestamp
+# GitHub buckets traffic by UTC day, and today's bucket is still growing.
+--tz=utc
+--until=yesterday
+--id=timestamp
+--columns=date,id,count,uniques,owner=${owner},repo=${repo}

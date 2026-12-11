@@ -7,23 +7,24 @@
 //! Made-up data, no network.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
-use futures::future::BoxFuture;
+use chrono::{DateTime, NaiveDate, TimeDelta};
 use ledgeline_fetcher::auth::{MemoryStore, Profiles};
 use ledgeline_fetcher::http::Clock;
 use ledgeline_fetcher::{Fetcher, Output, Recipe, RunOptions};
 use serde_json::{Value, json};
+
+mod common;
+use common::{FakeClock, crate_dir, hledger, normalized, recipe_dir};
 
 const TOKEN: &str = "test-token";
 /// Results the fake returns per query; `--cap` matches it.
@@ -342,46 +343,6 @@ async fn serve_with(commits: Vec<FakeCommit>) -> (Arc<Fake>, String) {
 
 // ------------------------------------------------------------ test fixtures
 
-/// Time only moves when the client sleeps (pacing, retries).
-struct FakeClock {
-    now: Mutex<DateTime<Utc>>,
-}
-
-impl FakeClock {
-    fn at(rfc3339: &str) -> Arc<Self> {
-        Arc::new(Self {
-            now: Mutex::new(
-                DateTime::parse_from_rfc3339(rfc3339)
-                    .expect("time")
-                    .with_timezone(&Utc),
-            ),
-        })
-    }
-
-    fn advance(&self, by: TimeDelta) {
-        *self.now.lock().expect("lock") += by;
-    }
-}
-
-impl Clock for FakeClock {
-    fn now(&self) -> DateTime<Utc> {
-        *self.now.lock().expect("lock")
-    }
-
-    fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
-        self.advance(TimeDelta::from_std(duration).expect("delta"));
-        Box::pin(async {})
-    }
-}
-
-fn crate_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn recipe_dir() -> PathBuf {
-    crate_dir().join("recipes/github")
-}
-
 /// The shipped recipe, pointed at the fake and a fixed range.
 fn args(addr: &str, cache: &Path, extra: &[&str]) -> Vec<String> {
     let fixed = [
@@ -692,18 +653,6 @@ async fn the_cli_writes_csv_or_nothing() {
 
 // ---------------------------------------------------------- hledger check
 
-/// The installed hledger, if any (`LEDGELINE_HLEDGER`, else `hledger`).
-fn hledger() -> Option<String> {
-    let bin = std::env::var("LEDGELINE_HLEDGER").unwrap_or_else(|_| "hledger".to_string());
-    std::process::Command::new(&bin)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|_| bin)
-}
-
 /// The postings ledgeline-repo-journal writes for these commits. Only the
 /// order within an entry differs: largest extension first here, by name in
 /// repo-journal.
@@ -753,16 +702,6 @@ const EXPECTED_JOURNAL: &str = "\
 (github:acme:widgets:loc:removed:py) 5 line
 ";
 
-/// Whitespace runs collapsed, so column alignment doesn't matter.
-fn normalized(text: &str) -> String {
-    text.lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim()
-        .to_string()
-}
-
 #[tokio::test]
 async fn hledger_turns_the_csv_into_repo_journal_entries() {
     let Some(bin) = hledger() else {
@@ -773,35 +712,13 @@ async fn hledger_turns_the_csv_into_repo_journal_entries() {
     let cache = tempfile::tempdir().expect("tempdir");
     let clock = FakeClock::at("2026-12-10T20:00:00Z");
     let out = run(&addr, &clock, cache.path(), &[]).await;
-    let data = tempfile::tempdir().expect("tempdir");
-    let csv_file = data.path().join("commits.csv");
-    tokio::fs::write(&csv_file, out.to_csv().expect("csv"))
-        .await
-        .expect("write csv");
-    // `-f csv:FILE --rules RULES` reads FILE and ignores the rules' `source`.
-    let printed = tokio::time::timeout(
-        Duration::from_secs(60),
-        tokio::process::Command::new(&bin)
-            .arg("-f")
-            .arg(format!("csv:{}", csv_file.display()))
-            .arg("--rules")
-            .arg(recipe_dir().join("github-commits.rules"))
-            .arg("print")
-            .stdin(Stdio::null())
-            .output(),
+    let printed = common::hledger_print(
+        &bin,
+        &out.to_csv().expect("csv"),
+        &recipe_dir().join("github-commits.rules"),
     )
-    .await
-    .expect("hledger timed out")
-    .expect("hledger runs");
-    assert!(
-        printed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&printed.stderr)
-    );
-    assert_eq!(
-        normalized(&String::from_utf8_lossy(&printed.stdout)),
-        normalized(EXPECTED_JOURNAL)
-    );
+    .await;
+    assert_eq!(normalized(&printed), normalized(EXPECTED_JOURNAL));
 }
 
 #[tokio::test]
