@@ -318,8 +318,27 @@ export interface FieldDiff {
 export interface Conflict {
     /** The row id, as the rules file wrote it. */
     readonly id: string;
+    /**
+     * The journal transaction carrying this id (its tindex), for showing it
+     * whole or opening it. Good for the journal generation the answer was
+     * computed against only. Null from an engine that predates it.
+     */
+    readonly index: number | null;
     /** Every disagreement, in field order. */
     readonly diffs: readonly FieldDiff[];
+}
+
+/** A whole-book import's conflict: also what a person recognises it by, and whether it can be replaced. */
+export interface QbConflict extends Conflict {
+    /** The journal copy's date and description. */
+    readonly date: string;
+    readonly description: string;
+    /**
+     * Whether "Use the export's" would replace anything: false when more than
+     * one journal transaction carries the id, or when only the status, code or
+     * note differ (a replacement keeps the journal's).
+     */
+    readonly updatable: boolean;
 }
 
 /**
@@ -564,7 +583,7 @@ export interface QbSample {
 export interface QbIdMatches {
     readonly new: number;
     readonly unchanged: number;
-    readonly conflicting: readonly Conflict[];
+    readonly conflicting: readonly QbConflict[];
     readonly conflictingTotal: number;
 }
 
@@ -615,8 +634,10 @@ export interface QbOrdering {
 /** `POST /api/import/qb-journal/commit` — what was written. */
 export interface QbCommitResult {
     readonly imported: number;
-    /** Conflicting transactions replaced with the export's version; 0 unless the commit asked for `updateChanged`. */
+    /** Conflicting transactions replaced with the export's version; 0 unless the commit named some (`updateIds`) or all (`updateChanged`). */
     readonly updated: number;
+    /** Which ids were replaced, in export order. */
+    readonly updatedIds: readonly string[];
     readonly idMatches: QbIdMatches;
     readonly ordering: QbOrdering;
     /** Review overrides applied to the written transactions. */

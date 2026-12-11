@@ -158,7 +158,7 @@ OFX, QFX and QBO files carry a `FITID` for every transaction, and Ledgeline expo
 | Status changed | Only the cleared status differs, such as a pending hold that has since cleared. Ledgeline updates the `*` or `!` mark on the existing transaction. |
 | Conflicting | Something else differs, such as the amount. The row is reported with the differences and never imported or edited. |
 
-The dry run lists the status changes and conflicts before you write anything. A conflict usually means you edited the transaction yourself, so Ledgeline leaves your version alone. Notes you add to a transaction's comment don't count as a difference.
+The dry run lists the status changes and conflicts before you write anything. Each conflict shows a table of what differs, **Field**, **In your journal** and **In the statement**, with the differing words highlighted. **Show whole transactions** shows the journal's copy in full, and **Open in journal** opens it in the editor. A conflict usually means you edited the transaction yourself, so Ledgeline leaves your version alone; a CSV import never replaces it. Notes you add to a transaction's comment don't count as a difference.
 
 Status changes only apply when the rules file sets a `status` field, and only to transactions in the file you are importing into. Rules files without an `id:` line keep hledger's date-based behaviour exactly. [Matching a re-download by row id](../development/imports-internals.md#matching-a-re-download-by-row-id) has the details.
 

@@ -52,7 +52,7 @@ export const preview = createResource<string, QbPreview>(async (serverUrl, stage
     decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId))
 );
 
-/** Keyed on the request body itself: the stage, and whether changed rows are to be replaced. */
+/** Keyed on the request body itself: the stage, and which changed rows are to be replaced. */
 export const commit = createResource<QbJournalCommitBody, QbCommitResult>(async (serverUrl, body) =>
     decodeQbCommitResult(await new LedgelineApi(serverUrl, {timeoutMs: QB_JOURNAL_COMMIT_TIMEOUT_MS}).qbJournalCommit(body))
 );
@@ -69,11 +69,15 @@ let mappingError = $state<string | null>(null);
 let commitRequested = $state(false);
 
 /**
- * Replace rows the journal already holds differently with the export's version.
- * Off by default, and back off for every new stage: the usual reason a row
- * differs is that its accounts were categorized by hand after the import.
+ * The conflicting ids to replace with the export's version: the per-row
+ * "Use the export's" choice. Empty by default, and emptied for every new
+ * stage: the usual reason a row differs is that its accounts were categorized
+ * by hand after the import, so "Keep mine" is the default answer.
  */
-let updateChanged = $state(false);
+let updateIds = $state.raw<ReadonlySet<string>>(new Set());
+
+/** The stage and journal generation the preview was last checked against; a newer generation re-reads it. */
+let followed: {stageId: string; generation: string} | null = null;
 
 /** The re-sort offer is per touched FILE (a multi-year import can touch more than one), unlike the CSV path's single target. */
 let sortingJournalId = $state<string | null>(null);
@@ -89,6 +93,23 @@ let sortErrors = $state<Record<string, string>>({});
 const edits = createStagedEdits();
 let lastReplay = $state.raw<ReplayReport | null>(null);
 
+/** After the preview was rebuilt for `stageId`: carry the held review edits and row choices over to it. */
+function afterRebuild(stageId: string): void {
+    const fresh = preview.value;
+    if (fresh === null || preview.query !== stageId) return;
+    // A mapping save rebuilds every transaction it touched, so the held
+    // overrides are replayed against the new build (by Trans #).
+    if (edits.overrideCount > 0) lastReplay = edits.replay(fresh.txns);
+    // A choice only stands for a row that still conflicts and can still be replaced.
+    if (updateIds.size > 0) updateIds = keptChoices(updateIds, fresh);
+}
+
+/** The choices that still name a replaceable conflict in `fresh`. */
+function keptChoices(chosen: ReadonlySet<string>, fresh: QbPreview): ReadonlySet<string> {
+    const live = new Set((fresh.idMatches?.conflicting ?? []).filter((conflict) => conflict.updatable).map((conflict) => conflict.id));
+    return new Set([...chosen].filter((id) => live.has(id)));
+}
+
 function failureMessage(error: unknown): string {
     const failure: EditFailure = classify(error);
     return failure.message;
@@ -100,7 +121,7 @@ function resetForNewStage(): void {
     mappingSaving = false;
     mappingError = null;
     commitRequested = false;
-    updateChanged = false;
+    updateIds = new Set();
     sortingJournalId = null;
     sortMoved = {};
     sortErrors = {};
@@ -108,6 +129,8 @@ function resetForNewStage(): void {
     lastReplay = null;
 }
 
+/* eslint-disable svelte/prefer-svelte-reactivity -- `updateIds` is an immutable
+   snapshot replaced wholesale (`$state.raw`), never mutated in place. */
 export const qbJournalStore = {
     // --- preview ------------------------------------------------------------
     get preview(): QbPreview | null {
@@ -131,10 +154,39 @@ export const qbJournalStore = {
     /** Re-fetch the SAME stage's preview unconditionally — after a mapping save, or a Retry. */
     async refreshPreview(serverUrl: string, stageId: string): Promise<void> {
         await preview.load(serverUrl, stageId);
-        // A mapping save rebuilds every transaction it touched, so the held
-        // overrides are replayed against the new build (D25's rules, by Trans #).
-        const fresh = preview.value;
-        if (fresh !== null && preview.query === stageId && edits.overrideCount > 0) lastReplay = edits.replay(fresh.txns);
+        afterRebuild(stageId);
+    },
+
+    /**
+     * `refreshPreview` for a re-read nobody asked for: a failure leaves the
+     * preview on screen as it was rather than replacing the panel with an
+     * error. Its indices may then be stale, which Open in journal checks.
+     */
+    async refreshPreviewQuietly(serverUrl: string, stageId: string): Promise<void> {
+        let fresh: QbPreview;
+        try {
+            fresh = decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId));
+        } catch {
+            return;
+        }
+        await preview.run(() => Promise.resolve({query: stageId, value: fresh}));
+        afterRebuild(stageId);
+    },
+
+    /**
+     * Re-read the preview when the journal has moved on since it was built
+     * (an edit anywhere, an outside change, this panel's own commit). Its
+     * conflicts name journal transactions by index, and an index is only good
+     * for the generation it was computed against.
+     */
+    async followJournal(serverUrl: string, stageId: string, generation: string | null): Promise<void> {
+        if (generation === null) return;
+        const before = followed;
+        followed = {stageId, generation};
+        // The first sighting for a stage is the generation its preview was just built against.
+        if (before === null || before.stageId !== stageId || before.generation === generation) return;
+        if (preview.query !== stageId || preview.value === null || isInFlight(preview.status) || isInFlight(commit.status)) return;
+        await this.refreshPreviewQuietly(serverUrl, stageId);
     },
 
     // --- review edits -------------------------------------------
@@ -239,11 +291,25 @@ export const qbJournalStore = {
         return isInFlight(commit.status);
     },
 
-    get updateChanged(): boolean {
-        return updateChanged;
+    /** Whether conflict `id` is set to take the export's version. */
+    isUpdating(id: string): boolean {
+        return updateIds.has(id);
     },
-    setUpdateChanged(value: boolean): void {
-        updateChanged = value;
+    get updateCount(): number {
+        return updateIds.size;
+    },
+    /** One row's choice: `true` is "Use the export's", `false` is "Keep mine". */
+    setUpdate(id: string, use: boolean): void {
+        if (updateIds.has(id) === use) return;
+        const next = new Set(updateIds);
+        if (use) next.add(id);
+        else next.delete(id);
+        updateIds = next;
+    },
+    /** Every replaceable conflict in the current preview at once. */
+    setUpdateAll(use: boolean): void {
+        const conflicts = preview.value?.idMatches?.conflicting ?? [];
+        updateIds = use ? new Set(conflicts.filter((conflict) => conflict.updatable).map((conflict) => conflict.id)) : new Set();
     },
 
     async commitStage(serverUrl: string, stageId: string): Promise<void> {
@@ -252,9 +318,11 @@ export const qbJournalStore = {
         sortErrors = {};
         const overrides = edits.qbOverrides();
         const journalEdits = edits.journalEdits;
+        const chosen = [...updateIds];
         const body: QbJournalCommitBody = {
             stageId,
-            updateChanged,
+            // Only when some row takes the export's, so a commit that keeps every row is the body it always was.
+            ...(chosen.length === 0 ? {} : {updateIds: chosen}),
             // Only when there are some, so a commit without review is the body it always was.
             ...(overrides.length === 0 ? {} : {overrides}),
             ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]}),
@@ -262,8 +330,13 @@ export const qbJournalStore = {
         await commit.load(serverUrl, body);
         if (commit.error === null && commit.query === body) {
             edits.clear();
-        } else if (commit.error !== null && classify(commit.error).kind === "conflict" && overrides.length > 0) {
-            // An override went stale: rebuild the preview and replay against it.
+            updateIds = new Set();
+            // The write moved the journal on: the conflicts (and their indices) are re-read.
+            const written = commit.value;
+            if (written !== null && written.imported + written.updated + written.journalEdited > 0) await this.refreshPreviewQuietly(serverUrl, stageId);
+        } else if (commit.error !== null && classify(commit.error).kind === "conflict" && (overrides.length > 0 || chosen.length > 0)) {
+            // An override or a row choice went stale: rebuild the preview and
+            // replay against it (a choice for a row that no longer conflicts drops).
             await this.refreshPreview(serverUrl, stageId);
         }
     },

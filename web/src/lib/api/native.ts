@@ -724,6 +724,8 @@ export interface QbJournalCommitBody {
     stageId: string;
     /** Replace transactions the journal already holds differently with the export's version. Omitted means off. */
     updateChanged?: boolean;
+    /** Replace only these conflicting ids with the export's version. Never sent with `updateChanged`; omitted means none. */
+    updateIds?: string[];
     /** Review edits to staged QuickBooks transactions, by Trans #. Omitted when none. */
     overrides?: WireQbOverride[];
     /** Edits to similar existing journal transactions, in the same write. Omitted when none. */

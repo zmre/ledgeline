@@ -109,6 +109,7 @@ import type {
     QbCommitResult,
     QbDateFormat,
     QbFileOrdering,
+    QbConflict,
     QbIdMatches,
     QbOrdering,
     QbPreview,
@@ -1401,6 +1402,8 @@ interface RawFieldDiff {
 
 interface RawConflict {
     id?: string;
+    // Absent from an engine that predates it.
+    index?: number;
     diffs?: RawFieldDiff[];
 }
 
@@ -1477,10 +1480,16 @@ interface RawSortResult {
 // byte-for-byte (`RawConflict`/`RawFieldDiff` above), so only the outer
 // object — which drops `statusChanged`/`statusChangedTotal` — is new here.
 
+interface RawQbConflict extends RawConflict {
+    date?: string;
+    description?: string;
+    updatable?: boolean;
+}
+
 interface RawQbIdMatches {
     new?: number;
     unchanged?: number;
-    conflicting?: RawConflict[];
+    conflicting?: RawQbConflict[];
     conflictingTotal?: number;
 }
 
@@ -1529,6 +1538,8 @@ interface RawQbOrdering {
 interface RawQbCommitResult {
     imported?: number;
     updated?: number;
+    // Absent from an engine that predates per-row choices.
+    updatedIds?: unknown[];
     idMatches?: RawQbIdMatches;
     ordering?: RawQbOrdering;
     overrides?: number;
@@ -4761,9 +4772,23 @@ function decodeFieldDiff(raw: RawFieldDiff | undefined, context: string): FieldD
 
 function decodeConflict(raw: RawConflict | undefined, context: string): Conflict {
     if (raw === undefined || raw === null) throw new ApiShapeError(`${context}: missing conflict`);
+    const index = optNum(raw.index, `${context} index`);
+    if (index !== null && (!Number.isSafeInteger(index) || index < 1)) throw new ApiShapeError(`${context}: invalid index ${index}`);
     return Object.freeze({
         id: str(raw.id, `${context} id`),
+        index,
         diffs: frozen((raw.diffs ?? []).map((diff, i) => decodeFieldDiff(diff, `${context} diffs[${i}]`))),
+    });
+}
+
+function decodeQbConflict(raw: RawQbConflict | undefined, context: string): QbConflict {
+    const base = decodeConflict(raw, context);
+    return Object.freeze({
+        ...base,
+        date: optStr(raw?.date, `${context} date`) ?? "",
+        description: optStr(raw?.description, `${context} description`) ?? "",
+        // Absent from an older engine, which had no per-row choice to offer.
+        updatable: raw?.updatable === true,
     });
 }
 
@@ -4894,7 +4919,7 @@ function decodeQbIdMatches(raw: RawQbIdMatches | undefined, context: string): Qb
     return Object.freeze({
         new: num(raw.new, `${context} new`),
         unchanged: num(raw.unchanged, `${context} unchanged`),
-        conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeConflict(conflict, `${context} conflicting[${i}]`))),
+        conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeQbConflict(conflict, `${context} conflicting[${i}]`))),
         conflictingTotal: num(raw.conflictingTotal, `${context} conflictingTotal`),
     });
 }
@@ -4963,6 +4988,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
     return Object.freeze({
         imported: num(result.imported, "qb commit result imported"),
         updated: num(result.updated, "qb commit result updated"),
+        updatedIds: frozen(result.updatedIds === undefined ? [] : decodeStrings(result.updatedIds, "qb commit result updatedIds")),
         idMatches: decodeQbIdMatches(result.idMatches, "qb commit result idMatches"),
         ordering: decodeQbOrdering(result.ordering, "qb commit result ordering"),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
