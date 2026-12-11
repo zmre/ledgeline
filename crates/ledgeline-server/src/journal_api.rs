@@ -28,7 +28,7 @@ use crate::{AppState, Snapshot, generation_of, if_none_match_hits};
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use ledgeline_core::journal_meta;
 use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::Interval;
