@@ -9,6 +9,7 @@
 <script lang="ts">
     import {onMount} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import type {DataView} from "#ui/ui/dataView.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {localToday} from "#lib/invoices.js";
@@ -34,6 +35,8 @@
 
     // Only the latest request's answer is shown.
     let latest = 0;
+    /** A live reload that failed while the older figures stay on screen. */
+    let refreshError = $state<Error | null>(null);
     function refresh(): void {
         const mine = ++latest;
         load(today())
@@ -42,11 +45,13 @@
                 time = answer;
                 hidden = answer === null;
                 error = null;
+                refreshError = null;
             })
             .catch((e: unknown) => {
                 if (mine !== latest) return;
-                if (time === null) error = e instanceof Error ? e : new Error(String(e));
-                else console.warn("home time:", e);
+                const failure = e instanceof Error ? e : new Error(String(e));
+                if (time === null) error = failure;
+                else refreshError = failure;
             });
     }
 
@@ -60,6 +65,7 @@
 </script>
 
 {#if !hidden}
+    <RefreshFailed error={refreshError} onRetry={retry} testid="home-time-refresh-failed" />
     <AsyncSection {view} value={time} {error} testid="home-time-error" label="your time" loadingLabel="Loading your time" onRetry={retry} quietLoading>
         {#snippet children(t)}
             <HomeTimeRow time={t} {links} />

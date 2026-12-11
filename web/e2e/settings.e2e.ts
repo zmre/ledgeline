@@ -30,6 +30,28 @@ test.beforeEach(async ({page}) => {
     );
 });
 
+// Every tab, opened cold from its address: none may fall through to an error
+// screen ("Internal Error", the page boundary, a panel's boundary) or throw an
+// uncaught exception. A panel that does throw shows its message in place of the
+// panel and leaves the tab strip working; this asserts none of them does over
+// the fixture. The list is written out rather than imported so a renamed tab
+// fails here instead of silently dropping out of the check.
+const SETTINGS_TABS = ["accounts", "aliases", "hledgerConf", "auto", "projections", "appearance", "prices", "sync", "books", "assistant", "journal", "general"];
+
+test("settings: every tab opens without an error screen or an uncaught exception", async ({page}) => {
+    const uncaught: string[] = [];
+    page.on("pageerror", (error) => uncaught.push(`${error.name}: ${error.message}`));
+    for (const tab of SETTINGS_TABS) {
+        await page.goto(`/settings?tab=${tab}`);
+        await expect(page.getByRole("tablist", {name: "Settings"})).toBeVisible();
+        await expect(page.getByText("Internal Error")).toHaveCount(0);
+        await expect(page.getByTestId("error-page")).toHaveCount(0);
+        await expect(page.getByTestId("page-error")).toHaveCount(0);
+        await expect(page.getByTestId("settings-panel-error")).toHaveCount(0);
+    }
+    expect(uncaught).toEqual([]);
+});
+
 test("settings: is reachable from the gear icon and lists a declared account", async ({page}) => {
     await page.goto("/");
     await page.getByRole("link", {name: "Settings"}).click();

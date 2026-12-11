@@ -4247,7 +4247,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         return Err(AppError::BadRequest(format!(
             "the import failed and nothing was added to {}. hledger said:\n{}",
             quoted(&request.plan.journal_id),
-            plan.redactor.apply(&output.stderr_lossy())
+            crate::error::tool_output_tail(&plan.redactor.apply(&output.stderr_lossy()))
         )));
     }
     // The same one step the dry-run route ran, from the same `Plan` — which is
@@ -4342,7 +4342,9 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         "record which rows have been imported",
     ) {
         Ok(output) if output.success() => None,
-        Ok(output) => Some(plan.redactor.apply(&output.stderr_lossy())),
+        Ok(output) => Some(crate::error::tool_output_tail(
+            &plan.redactor.apply(&output.stderr_lossy()),
+        )),
         Err(error) => Some(error.to_string()),
     };
     if let Some(complaint) = complaint {
@@ -4953,7 +4955,8 @@ fn preflight_assertion(plan: &Plan, request: &WireDryRunRequest) -> Result<(), A
         None => Ok(()),
         Some(stderr) => Err(AppError::BadRequest(format!(
             "the statement balance does not match what this import would produce, so NOTHING was \
-             written — not the CSV, not the journal. hledger said:\n{stderr}"
+             written — not the CSV, not the journal. hledger said:\n{}",
+            crate::error::tool_output_tail(&stderr)
         ))),
     }
 }
@@ -4981,7 +4984,8 @@ fn write_assertion(
     if let Some(stderr) = check_assertion(plan, "", &assertion)? {
         return Err(AppError::BadRequest(format!(
             "the statement balance does not match the journal, so no assertion was written. The \
-             import itself was applied. hledger said:\n{stderr}"
+             import itself was applied. hledger said:\n{}",
+            crate::error::tool_output_tail(&stderr)
         )));
     }
 
@@ -5741,7 +5745,7 @@ fn cli_import_csv(
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written. hledger said:\n{}",
-                failed.stderr
+                crate::error::tool_output_tail(&failed.stderr)
             )));
         }
         WireDryRun::Proposed(proposal) => {

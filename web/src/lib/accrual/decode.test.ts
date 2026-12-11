@@ -2,7 +2,7 @@
 // `{enabled: false}` is null (the helpers are off), every field is checked,
 // and exact decimals stay exact.
 
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {ApiShapeError} from "#lib/api/client.js";
 import {
     accrualStatusWire,
@@ -73,6 +73,20 @@ describe("UNIT accrual decode: the gate", () => {
         expect(status?.counts).toEqual({due: 3, dueClosed: 1, needsSchedule: 1, invoices: 2, invoicesCheck: 1});
         expect(status?.reason).toEqual({kind: "declared", account: "liabilities:deferred-revenue", role: "deferred-revenue"});
         expect(status?.problem).toBeNull();
+    });
+
+    // The basis's source and the reason are only shown; a value from a newer
+    // engine must not take the Books settings (and the accrual helpers) down.
+    // Roles feed the recognition writes and stay strict (below).
+    it("reads an unknown basis source or reason as a fallback, with a warning", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const status = decodeAccrualStatus(
+            accrualStatusWire({basis: {value: "accrual", source: "ledger"}, reason: {kind: "configured", account: null, role: "escrow"}})
+        );
+        expect(status?.basis).toEqual({value: "accrual", source: "inferred"});
+        expect(status?.reason).toEqual({kind: "none", account: null, role: null});
+        expect(warn).toHaveBeenCalledTimes(3);
+        warn.mockRestore();
     });
 
     it("refuses an unknown role, a missing count and a non-boolean enabled", () => {

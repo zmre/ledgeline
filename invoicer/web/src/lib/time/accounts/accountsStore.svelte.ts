@@ -10,6 +10,8 @@ import {STALE} from "../entries/entriesStore.svelte.js";
 export class AccountsStore {
     view = $state<AccountsView | null>(null);
     error = $state<Error | null>(null);
+    /** A live reload that failed while the older tree stays on screen. */
+    refreshError = $state<Error | null>(null);
     /** Folded branches, by account. */
     readonly folded = new SvelteSet<string>();
     #month: string | undefined;
@@ -33,11 +35,13 @@ export class AccountsStore {
                 if (mine !== this.#latest) return;
                 this.view = view;
                 this.error = null;
+                this.refreshError = null;
             },
             (e: unknown) => {
                 if (mine !== this.#latest) return;
-                if (this.view === null) this.error = e instanceof Error ? e : new Error(String(e));
-                else console.warn("time accounts:", e);
+                const failure = e instanceof Error ? e : new Error(String(e));
+                if (this.view === null) this.error = failure;
+                else this.refreshError = failure;
             }
         );
     }

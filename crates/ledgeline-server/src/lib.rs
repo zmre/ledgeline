@@ -2112,7 +2112,14 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .merge(sync::routes())
         // The assistant. A build without it still answers its status,
         // so the SPA can tell "not in this build" from "not set up".
-        .merge(ai_routes());
+        .merge(ai_routes())
+        // The SPA's uncaught errors, onto this process's stderr log (the
+        // desktop webview has no console to read them in). Token-gated with
+        // the rest; size-capped and rate-limited by the shell.
+        .route(
+            "/api/client-log",
+            ledgeline_shell::client_log::route::<AppState>(),
+        );
 
     // Token-gate exactly the routes registered above, and put CORS for the
     // allowlisted origins over them — both `route_layer`s, so they skip the
@@ -2164,7 +2171,7 @@ fn serve(snapshot: &Snapshot, headers: &HeaderMap, body: &Bytes) -> Response {
     };
     // `Response::builder` only fails on a malformed header, and every header
     // here is either a constant or an already-validated `HeaderValue`.
-    response.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+    response.unwrap_or_else(|error| error::response_build_failed(&error))
 }
 
 /// Does the request's `If-None-Match` name `etag`?

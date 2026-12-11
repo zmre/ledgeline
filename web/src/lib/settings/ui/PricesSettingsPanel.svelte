@@ -19,7 +19,10 @@
         pinBusy = true;
         try {
             // Both keys together: one setting as far as a person is concerned.
-            await settings.pinToLedger("autoPrices", pinned);
+            // Stop at the first refusal: its notice is the one worth reading,
+            // and a second attempt would only replace it (or pin half the
+            // setting).
+            if (!(await settings.pinToLedger("autoPrices", pinned))) return;
             await settings.pinToLedger("autoPricesWeeks", pinned);
         } finally {
             pinBusy = false;

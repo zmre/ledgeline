@@ -559,7 +559,7 @@ pub(crate) fn ok_json(etag: HeaderValue, body: Bytes) -> Response {
             HeaderValue::from_static("application/json"),
         )
         .body(Body::from(body))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error))
 }
 
 /// The `304` for a client already holding the answer tagged `etag`.
@@ -569,7 +569,7 @@ pub(crate) fn not_modified(etag: HeaderValue) -> Response {
         .header(header::ETAG, etag)
         .header(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))
         .body(Body::empty())
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error))
 }
 
 /// Answer from `job` on the blocking pool, or `304` without running it when

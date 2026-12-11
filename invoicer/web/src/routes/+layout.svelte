@@ -5,6 +5,7 @@
     import {afterNavigate, goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
+    import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -248,7 +249,10 @@
     {/if}
     <main class="app-main min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
         <DownloadingNotice paths={books?.downloading} provider={books?.downloadingFrom} />
-        {@render children()}
+        <!-- A page that throws while rendering shows its message here, beside a working sidebar. -->
+        <ErrorBoundary label="This page" testid="page-error" resetKey={page.url.pathname}>
+            {@render children()}
+        </ErrorBoundary>
     </main>
 </div>
 

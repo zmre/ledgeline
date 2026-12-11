@@ -6,6 +6,10 @@
 //!   [`security::harden`] / [`security::protect`], which put them on a router.
 //! - [`spa`] — serving an app's `RustEmbed`-ed SPA same-origin, with the
 //!   embedded-mode marker injected and a per-response CSP.
+//! - [`client_log`] — `POST /api/client-log`, the SPA's uncaught errors on
+//!   the server's stderr.
+//! - [`logging`] — the stderr log (`-v`, `--debug`, `$LEDGELINE_LOG`), the
+//!   panic hook, and the server-error lines [`security::harden`] writes.
 //! - [`app_dirs`] — where an app keeps its own state ([`AppDirs`]).
 //! - [`recents`] — the recently-opened store, shared by every app.
 //! - [`http_client`] (the `http-client` feature) — the outbound `reqwest`
@@ -25,12 +29,14 @@
 //! with an [`AppIdentity`] and hands it to the pieces that need a name.
 
 pub mod app_dirs;
+pub mod client_log;
 #[cfg(feature = "events")]
 pub mod events;
 #[cfg(feature = "gui")]
 pub mod gui;
 #[cfg(feature = "http-client")]
 pub mod http_client;
+pub mod logging;
 pub mod recents;
 pub mod security;
 pub mod spa;

@@ -42,6 +42,34 @@ export class EngineRefusalError extends Error {
     }
 }
 
+/**
+ * A 5xx the engine answered WITH a sentence: it was reachable, it tried, and
+ * something on its side failed ("Internal error: …", "the import was undone
+ * because …"). Deliberately NOT an [`ApiUnreachableError`]: the connection is
+ * fine, so "check the connection" (editFailure's "network" kind, the setup
+ * modal's launch-command hint) is the wrong advice. A 5xx with no usable body
+ * — an empty one, a proxy's HTML page — still is one.
+ */
+export class EngineError extends Error {
+    readonly status: number;
+
+    constructor(message: string, status: number, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "EngineError";
+        this.status = status;
+    }
+}
+
+/**
+ * The error for a non-OK answer the caller has no mapping for: an
+ * [`EngineError`] for a 5xx carrying the engine's own sentence, else an
+ * [`ApiUnreachableError`] with `message` or the status line.
+ */
+function unmappedFailure(status: number, message: string, statusLine: string): Error {
+    if (status >= 500 && message !== "") return new EngineError(message, status);
+    return new ApiUnreachableError(message || statusLine);
+}
+
 // The write-path (edit) error taxonomy: 409 `ConflictError`, 400
 // `ValidationError`, 404 `NotFoundError`. The classes are the shared ones in
 // `#ui/api/client`, so the assistant (`#ui/assistant`) recognises them.
@@ -733,11 +761,12 @@ export interface QbJournalCommitBody {
 }
 
 /**
- * Longest error body worth showing a user. The engine's are single sentences
- * (~90 characters at their longest); anything past this is a document, not a
- * message.
+ * Longest error body shown to a user; a longer one is cut here with "…". Most
+ * of the engine's are single sentences, but an import failure carries the
+ * tail of hledger's own output (capped by the engine at 15 lines), and that
+ * is the half that says what to fix.
  */
-const MAX_ERROR_BODY_CHARS = 500;
+export const MAX_ERROR_BODY_CHARS = 2000;
 
 /**
  * The sentence to report for a failed READ, preferring the engine's own body.
@@ -755,8 +784,13 @@ const MAX_ERROR_BODY_CHARS = 500;
  * its own words. Both paths share `usableErrorBody`'s guards, so neither can
  * drift into showing a proxy's error page.
  */
+/** The status line `readErrorBody` falls back to. */
+function fallbackLine(response: Response, request: string): string {
+    return `${request} responded ${response.status} ${response.statusText}`;
+}
+
 async function readErrorBody(response: Response, request: string): Promise<string> {
-    const fallback = `${request} responded ${response.status} ${response.statusText}`;
+    const fallback = fallbackLine(response, request);
     let body: string;
     try {
         body = await response.text();
@@ -772,17 +806,18 @@ async function readErrorBody(response: Response, request: string): Promise<strin
  * message at all — the caller falls back to its own line (the status line, or
  * a mapped status's friendly sentence).
  *
- * Two guards, both REJECTING rather than truncating. A non-engine server (a
- * proxy, a dev server) answers errors with an HTML DOCUMENT, and a page of
- * markup in an alert box or an edit-failure toast is strictly worse than the
- * status line; so is a body long enough to push the Retry button off screen.
- * Half a sentence from an unknown source is not more useful than "responded
- * 502", so neither case is trimmed into service.
+ * A non-engine server (a proxy, a dev server) answers errors with an HTML
+ * DOCUMENT, and a page of markup in an alert box or an edit-failure toast is
+ * strictly worse than the status line, so markup is REJECTED. A long plain-text
+ * body is the engine's (a parse error with hledger's output under it) and is
+ * TRUNCATED to [`MAX_ERROR_BODY_CHARS`]: rejecting it used to replace the one
+ * message that said what was wrong with "responded 400".
  */
-function usableErrorBody(body: string): string {
+export function usableErrorBody(body: string): string {
     const trimmed = body.trim();
-    if (trimmed === "" || trimmed.length > MAX_ERROR_BODY_CHARS || trimmed.startsWith("<")) return "";
-    return trimmed;
+    if (trimmed === "" || trimmed.startsWith("<")) return "";
+    if (trimmed.length <= MAX_ERROR_BODY_CHARS) return trimmed;
+    return `${trimmed.slice(0, MAX_ERROR_BODY_CHARS - 1).trimEnd()}…`;
 }
 
 type QueryValue = string | number | undefined;
@@ -1352,11 +1387,16 @@ export class LedgelineApi {
                 // The write path types its 400s as ValidationError; this is the
                 // same fact on a read — the engine is answering fine, and the
                 // JOURNAL is what needs fixing — so it must not wear the class
-                // every consumer reads as "check your connection". Everything
-                // else non-OK (401, 5xx, a proxy) still does mean the engine
-                // cannot usefully be reached from here.
+                // every consumer reads as "check your connection". A 5xx with
+                // the engine's own sentence is an EngineError for the same
+                // reason. Everything else non-OK (401, a proxy, a bodyless
+                // 5xx) still does mean the engine cannot usefully be reached
+                // from here.
                 if (response.status === 400) {
                     throw new EngineRefusalError(message);
+                }
+                if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
+                    throw new EngineError(message, response.status);
                 }
                 throw new ApiUnreachableError(message);
             }
@@ -2550,7 +2590,7 @@ export class LedgelineApi {
             }
             if (response.status === 404) throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE);
             const text = await response.text();
-            if (!response.ok) throw new ApiUnreachableError(usableErrorBody(text) || `GET ${url} responded ${response.status}`);
+            if (!response.ok) throw unmappedFailure(response.status, usableErrorBody(text), `GET ${url} responded ${response.status}`);
             return text;
         });
     }
@@ -2895,7 +2935,7 @@ export class LedgelineApi {
                     // precedes the single atomic write, and says so: "nothing
                     // was written"). Replacing it with "responded 500 Internal
                     // Server Error" throws the one actionable half away.
-                    throw new ApiUnreachableError(message || `${method} ${url} responded ${response.status} ${response.statusText}`);
+                    throw unmappedFailure(response.status, message, `${method} ${url} responded ${response.status} ${response.statusText}`);
             }
         });
     }

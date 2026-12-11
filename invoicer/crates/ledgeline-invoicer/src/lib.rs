@@ -1356,6 +1356,9 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
 /// The command line: parse the arguments, run the command (or the app),
 /// print, and answer the process's exit code.
 pub fn run_cli() -> ExitCode {
+    // The stderr log and panic hook every app's server shares: errors and
+    // panics by default, more with `$LEDGELINE_LOG` / `$RUST_LOG`.
+    ledgeline_shell::logging::init(ledgeline_shell::logging::LogOptions::default());
     let matches = Cli::command().get_matches();
     let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,

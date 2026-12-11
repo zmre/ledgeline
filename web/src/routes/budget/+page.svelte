@@ -497,6 +497,7 @@
             accountNames={journal.openAccountNames}
             reference={reference.value}
             {referenceView}
+            referenceError={reference.error}
             {styles}
             saving={budgetStore.saving}
             error={writeError}

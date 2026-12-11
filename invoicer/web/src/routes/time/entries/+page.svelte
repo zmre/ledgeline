@@ -20,6 +20,7 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
@@ -392,6 +393,7 @@
             testid="entries-not-set-up"
         />
     {:else}
+        <RefreshFailed error={store.refreshError} onRetry={() => void store.load()} testid="entries-refresh-failed" />
         <AsyncSection
             view={store.view}
             value={store.list}

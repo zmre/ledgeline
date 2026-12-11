@@ -26,6 +26,7 @@
         accountNames,
         reference,
         referenceView,
+        referenceError = null,
         styles,
         saving,
         error,
@@ -40,6 +41,8 @@
         accountNames: string[];
         reference: AccountReference | null;
         referenceView: DataView;
+        /** Why the reference failed to load, when it did. */
+        referenceError?: Error | null;
         styles: ReadonlyMap<string, AmountStyle>;
         saving: boolean;
         /** The engine's own sentence for a refused save, or null. */
@@ -191,7 +194,7 @@
                 {/if}
             </label>
 
-            <ReferenceStrip view={referenceView} {reference} {styles} />
+            <ReferenceStrip view={referenceView} {reference} error={referenceError} {styles} />
 
             <label class="form-control">
                 <span class="label-text mb-1 block text-xs text-muted">
