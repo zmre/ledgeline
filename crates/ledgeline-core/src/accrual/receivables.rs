@@ -727,8 +727,7 @@ impl Receivables {
         for leftover in leftovers {
             out.leave_unapplied(leftover);
         }
-        out.unapplied
-            .sort_by(|a, b| (a.at.position, a.at.posting).cmp(&(b.at.position, b.at.posting)));
+        out.unapplied.sort_by_key(|u| (u.at.position, u.at.posting));
         out.refund(refunds, options.default_terms_days);
         out.set_states();
         out
