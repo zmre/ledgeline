@@ -7,7 +7,7 @@
 source | ledgeline-fetcher @github-commits.largs
 
 skip 1
-fields nrows, group, date, id, user, owner, repo, parent2, subject, ext, added, removed, net
+fields nrows, group, date, id, user, owner, repo, parent2, subject, coauthors, ext, added, removed, net
 date-format %Y-%m-%d
 description %user | %subject
 comment hash:%id, user:%user
@@ -39,6 +39,13 @@ amount1 1 commit
 if %parent2 .
  account1 (github:%owner:%repo:merges)
  comment hash:%id, user:%user, merge:
+
+# Co-authors come last, one `coauthor:` tag each; none without any.
+if %coauthors .
+ comment hash:%id, user:%user, coauthor:%coauthors
+if %coauthors .
+& %parent2 .
+ comment hash:%id, user:%user, merge:, coauthor:%coauthors
 
 # Per extension: lines added, removed and net. A zero has no posting, so
 # every posting is guarded by a non-zero match ([1-9] matches any non-zero

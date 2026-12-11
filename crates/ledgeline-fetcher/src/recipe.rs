@@ -494,10 +494,10 @@ fn ttl(v: &str) -> Option<Ttl> {
     n.checked_mul(scale).map(Ttl::Seconds)
 }
 
-/// Comma-separated `name=path` or `name`; commas inside `fn(a,b)` don't
-/// split.
+/// Comma-separated `name=path` or `name`; commas inside `fn(a,b)` or a
+/// quoted argument don't split.
 fn columns(v: &str) -> std::result::Result<Vec<Column>, String> {
-    split_top_level(v)
+    shape::split_top_level(v)
         .into_iter()
         .map(|entry| {
             let entry = entry.trim();
@@ -513,29 +513,6 @@ fn columns(v: &str) -> std::result::Result<Vec<Column>, String> {
             }
         })
         .collect()
-}
-
-fn split_top_level(v: &str) -> Vec<String> {
-    let (mut parts, last, _) = v.chars().fold(
-        (Vec::new(), String::new(), 0i32),
-        |(mut parts, mut cur, depth), c| match c {
-            ',' if depth == 0 => {
-                parts.push(std::mem::take(&mut cur));
-                (parts, cur, depth)
-            }
-            _ => {
-                let depth = match c {
-                    '(' => depth + 1,
-                    ')' => depth - 1,
-                    _ => depth,
-                };
-                cur.push(c);
-                (parts, cur, depth)
-            }
-        },
-    );
-    parts.push(last);
-    parts
 }
 
 fn slots(v: &str) -> Option<Slots> {

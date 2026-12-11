@@ -1,12 +1,12 @@
 # hledger CSV rules for issues and pull requests closed, reopened and merged
 # in one repository:
 #   hledger import github-repo-events.rules
-# The entries match ledgeline-repo-journal's, without its `= N` assertions
-# and label tags. Openings are in github-repo-opened.rules.
+# The entries match ledgeline-repo-journal's, without its `= N` assertions.
+# Openings are in github-repo-opened.rules.
 source | ledgeline-fetcher @github-repo-events.largs
 
 skip 1
-fields date, id, event, user, number, title, pr, merged, reason, owner, repo
+fields date, id, event, user, number, title, pr, merged, reason, owner, repo, labels
 date-format %Y-%m-%d
 
 # Import by id rather than by date once hledger has the dedup rule (hledger
@@ -100,3 +100,52 @@ if %pr .
 & %user ^(.+)\[bot\]$
  description \1 | Reopened PR #%number: %title
  comment pr:%number, event:reopened, user:\1
+
+# Labels come last, one `label:` tag each (the issue's labels now, as
+# repo-journal tags every event); an unlabelled entry gets none. The user
+# match stays the last condition, so \1 is still the bot's name.
+if %pr ^$
+& %event ^closed$
+& %labels .
+ comment issue:%number, event:closed, user:%user, label:%labels
+if %pr ^$
+& %event ^reopened$
+& %labels .
+ comment issue:%number, event:reopened, user:%user, label:%labels
+if %pr .
+& %event ^closed$
+& %labels .
+ comment pr:%number, event:closed, user:%user, label:%labels
+if %pr .
+& %event ^merged$
+& %labels .
+ comment pr:%number, event:merged, user:%user, label:%labels
+if %pr .
+& %event ^reopened$
+& %labels .
+ comment pr:%number, event:reopened, user:%user, label:%labels
+if %pr ^$
+& %event ^closed$
+& %labels .
+& %user ^(.+)\[bot\]$
+ comment issue:%number, event:closed, user:\1, label:%labels
+if %pr ^$
+& %event ^reopened$
+& %labels .
+& %user ^(.+)\[bot\]$
+ comment issue:%number, event:reopened, user:\1, label:%labels
+if %pr .
+& %event ^closed$
+& %labels .
+& %user ^(.+)\[bot\]$
+ comment pr:%number, event:closed, user:\1, label:%labels
+if %pr .
+& %event ^merged$
+& %labels .
+& %user ^(.+)\[bot\]$
+ comment pr:%number, event:merged, user:\1, label:%labels
+if %pr .
+& %event ^reopened$
+& %labels .
+& %user ^(.+)\[bot\]$
+ comment pr:%number, event:reopened, user:\1, label:%labels

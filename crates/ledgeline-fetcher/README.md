@@ -113,17 +113,18 @@ today's count is still growing and hledger would never re-read that day.
 ## Replacing repo-journal
 
 The recipes together write the same accounts, commodities, payees,
-descriptions and tags as `ledgeline-repo-journal`, as unbalanced virtual
-postings that leave money reports alone. Checked live against this repo's
-`git.journal`:
+descriptions and tags (`label:` and `coauthor:` included) as
+`ledgeline-repo-journal`, as unbalanced virtual postings that leave money
+reports alone. Checked live against this repo's `git.journal`, tags and
+all:
 
 | What | Compared | Identical entries | The rest |
 | --- | --- | --- | --- |
-| Issues and PRs opened, closed, merged | 2026-07-08 to 12-07 | 309 of 331 | 22 titles containing `;` (see below); postings all match |
+| Issues and PRs opened, closed, merged | 2026-07-08 to 12-07 | 309 of 331 | 22 titles containing `;` (see below); postings and tags all match, the 24 with `label:` tags too |
 | Stars | to 12-07 | 11 of 11 | |
 | Forks | to 12-07 | 0 of 0 | none yet |
 | Views and clones | 11-26 to 12-07 (GitHub's 14 days) | 24 of 24 | |
-| Commits by `zmre` | 2026-11-07 to 12-06 | 823 of 881 | 47 where GitHub's diff pairs lines differently (same net), 10 with more than 8 file types, 1 PDF GitHub treats as binary. A dependabot commit isn't in a per-person search. |
+| Commits by `zmre` | 2026-11-07 to 12-06 | 740 of 881 | 87 subjects containing `;`, and 58 with other postings (4 are both): 47 where GitHub's diff pairs lines differently (same net), 10 with more than 8 file types, 1 PDF GitHub treats as binary. Tags all match, the 98 `coauthor:` tags too. A dependabot commit isn't in a per-person search. |
 
 What differs, and why:
 
@@ -141,10 +142,16 @@ What differs, and why:
   to date an entry by without remembering earlier runs.
 - **No line-count true-ups** (`event:loc`): those compare the journal with
   a checkout, and the fetcher has neither.
-- **No `label:` or `coauthor:` tags.** Labels are a list of objects, which
-  a column can't hold as repeated tags; co-authors are in commit trailers.
-- **Titles with `;`.** hledger replaces `;` in a description with `.,`
-  (it warns); repo-journal writes `,`.
+- **Labels and co-authors as written.** `join` puts the names into one
+  cell as `a, label:b`, so a name containing `,` splits into two tags, and
+  `[`, `]` or `;` stay in; repo-journal turns `,` into `-` and drops the
+  brackets. Labels are the item's current ones on every entry, as in
+  repo-journal. Co-authors are the names of the `Co-authored-by` trailers
+  that git would find (last paragraph, trailing `#` comment lines left
+  out), in order and not deduplicated, as repo-journal reads them; neither
+  resolves them to GitHub logins.
+- **Titles and subjects with `;`.** hledger replaces `;` in a description
+  with `.,` (it warns); repo-journal writes `,`.
 - **Close reasons are the issue's current one.** GitHub's event list gives
   the issue as it is now, so an issue closed twice for different reasons
   gets the later reason on both, and a close followed by a reopen counts
@@ -277,7 +284,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)` and `first_line(PATH)`, or `name=TEMPLATE` with `${...}` placeholders. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)` and `trailers(PATH,KEY)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -290,6 +297,33 @@ Relative paths resolve against the file that wrote them. Placeholders are
 
 The header always comes from `--columns`, never from the data, because
 hledger's `fields` line is positional.
+
+A list of scalars is one cell, joined with `;`. `labels[].name` makes one
+from a list of objects: each element's `name`. Two functions turn lists into
+repeated tags:
+
+- `join(ARG, SEP)` joins a list's non-empty items with SEP. ARG is a path or
+  another function.
+- `trailers(PATH, KEY)` is the list of `KEY:` trailer values in a commit
+  message (key case ignored), found where git finds them. A
+  `Name <email>` value gives the name.
+
+A function argument can be double-quoted, to keep its commas, parentheses
+and edge spaces. Inside the quotes, `\"` is a quote and `\\` a backslash.
+With SEP set to `", label:"`, one cell holds every tag after the first, and
+the rules file writes the rest:
+
+```
+--columns=…,labels=join(labels[].name, ", label:")
+```
+
+```
+if %labels .
+ comment issue:%id, event:opened, user:%user, label:%labels
+```
+
+The `if %labels .` guard leaves an unlabelled entry without an empty
+`label:` tag. On a command line, single-quote the whole flag.
 
 ## The detail cache
 

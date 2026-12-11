@@ -9,6 +9,8 @@
 //!   names), never from the data, because hledger's `fields` is positional.
 //! - A path that misses on the record is tried again under `detail`, so a
 //!   recipe can name detail fields without the prefix.
+//! - `LIST[].FIELD` (`labels[].name`) is the list of each element's FIELD,
+//!   a list of scalars like any other; a missing FIELD is `null`.
 //!
 //! Element columns: under `--explode=LIST` or `--slots=LIST:…`, a column
 //! whose path is `LIST` or starts with `LIST.` reads the current element
@@ -24,6 +26,18 @@
 //! - `sub(A,B)`: `A − B`, integers when both are (missing counts as 0).
 //! - `first_line(PATH)`: the text up to the first line break, trimmed
 //!   (a commit subject from its message).
+//! - `join(ARG, SEP)`: a list's non-empty items joined with SEP; ARG is a
+//!   path or another function. `labels=join(labels[].name, ", label:")`
+//!   gives `bug, label:ui`, which a rules file writes as `label:%labels`:
+//!   repeated tags from one cell.
+//! - `trailers(PATH, KEY)`: the values of `KEY:` trailers (key case
+//!   ignored) in the commit message at PATH, in order, as a list for
+//!   `join`. A `Name <email>` value gives the name (the address when there
+//!   is no name), as repo-journal tags co-authors.
+//!
+//! An argument may be double-quoted, to keep `,`, `(`, `)` and its edge
+//! spaces: inside the quotes `\"` is a quote and `\\` a backslash. Quoting
+//! is the only escape, and only SEP and KEY take a quoted argument.
 //!
 //! `--drop-empty` drops list elements whose numeric element columns are all
 //! zero or missing before anything else, so files with no line counts
@@ -113,6 +127,8 @@ enum Expr {
     Ext(String),
     Sub(String, String),
     FirstLine(String),
+    Join(Box<Expr>, String),
+    Trailers(String, String),
     /// Rendered per record before the row is built; see [`rows_with_vars`].
     Template(Template),
 }
@@ -126,20 +142,30 @@ impl Expr {
         }
         match text.split_once('(') {
             Some((func, rest)) if text.ends_with(')') && is_ident(func) => {
-                let args: Vec<String> = rest[..rest.len() - 1]
-                    .split(',')
-                    .map(|a| norm(a.trim()).to_string())
-                    .collect();
+                let args = split_top_level(&rest[..rest.len() - 1])
+                    .iter()
+                    .map(|a| Arg::parse(a, text))
+                    .collect::<Result<Vec<_>>>()?;
                 let bad = || Error::Recipe(format!("`{text}`: wrong arguments for {func}()"));
+                let path = |a: &str| (!a.is_empty()).then(|| norm(a).to_string());
                 match (func, args.as_slice()) {
-                    ("ext", [a]) if !a.is_empty() => Ok(Expr::Ext(a.clone())),
-                    ("first_line", [a]) if !a.is_empty() => Ok(Expr::FirstLine(a.clone())),
-                    ("sub", [a, b]) if !a.is_empty() && !b.is_empty() => {
-                        Ok(Expr::Sub(a.clone(), b.clone()))
-                    }
-                    ("ext" | "sub" | "first_line", _) => Err(bad()),
+                    ("ext", [Arg::Bare(a)]) => path(a).map(Expr::Ext).ok_or_else(bad),
+                    ("first_line", [Arg::Bare(a)]) => path(a).map(Expr::FirstLine).ok_or_else(bad),
+                    ("sub", [Arg::Bare(a), Arg::Bare(b)]) => path(a)
+                        .zip(path(b))
+                        .map(|(a, b)| Expr::Sub(a, b))
+                        .ok_or_else(bad),
+                    // A `${...}` anywhere made the whole column a template,
+                    // so the list here is never one.
+                    ("join", [Arg::Bare(list), sep]) if !list.is_empty() => Expr::parse(list)
+                        .map(|inner| Expr::Join(Box::new(inner), sep.text().to_string())),
+                    ("trailers", [Arg::Bare(a), key]) if !key.text().is_empty() => path(a)
+                        .map(|a| Expr::Trailers(a, key.text().to_string()))
+                        .ok_or_else(bad),
+                    ("ext" | "sub" | "first_line" | "join" | "trailers", _) => Err(bad()),
                     _ => Err(Error::Recipe(format!(
-                        "`{text}`: unknown function {func}() (known: ext, sub, first_line)"
+                        "`{text}`: unknown function {func}() \
+                         (known: ext, sub, first_line, join, trailers)"
                     ))),
                 }
             }
@@ -149,8 +175,9 @@ impl Expr {
 
     fn paths(&self) -> Vec<&str> {
         match self {
-            Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) => vec![p],
+            Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) | Expr::Trailers(p, _) => vec![p],
             Expr::Sub(a, b) => vec![a, b],
+            Expr::Join(inner, _) => inner.paths(),
             Expr::Template(_) => Vec::new(),
         }
     }
@@ -158,6 +185,81 @@ impl Expr {
     fn is_function(&self) -> bool {
         !matches!(self, Expr::Path(_))
     }
+}
+
+/// A function argument: bare (trimmed) or double-quoted (kept exactly).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Arg {
+    Bare(String),
+    Quoted(String),
+}
+
+impl Arg {
+    fn parse(raw: &str, expr: &str) -> Result<Arg> {
+        let raw = raw.trim();
+        let Some(body) = raw.strip_prefix('"') else {
+            return Ok(Arg::Bare(raw.to_string()));
+        };
+        let bad = || Error::Recipe(format!("`{expr}`: bad quoted argument {raw}"));
+        // (text so far, escaping, closed); nothing may follow the close.
+        let (text, escaping, closed) = body
+            .chars()
+            .try_fold(
+                (String::new(), false, false),
+                |(mut text, escaping, closed), c| match (closed, escaping, c) {
+                    (true, _, _) => None,
+                    (false, false, '\\') => Some((text, true, false)),
+                    (false, false, '"') => Some((text, false, true)),
+                    (false, _, c) => {
+                        text.push(c);
+                        Some((text, false, false))
+                    }
+                },
+            )
+            .ok_or_else(bad)?;
+        if closed && !escaping {
+            Ok(Arg::Quoted(text))
+        } else {
+            Err(bad())
+        }
+    }
+
+    fn text(&self) -> &str {
+        match self {
+            Arg::Bare(t) | Arg::Quoted(t) => t,
+        }
+    }
+}
+
+/// Split at commas outside parentheses and double quotes, so a column
+/// function's arguments (`sub(a,b)`, `join(x, ", label:")`) stay whole.
+/// Inside quotes a backslash keeps the next character from closing them.
+pub(crate) fn split_top_level(v: &str) -> Vec<String> {
+    #[derive(Default)]
+    struct State {
+        parts: Vec<String>,
+        cur: String,
+        depth: i32,
+        quoted: bool,
+        escaping: bool,
+    }
+    let end = v.chars().fold(State::default(), |mut s, c| {
+        match (s.quoted, s.escaping, c) {
+            (true, true, _) => s.escaping = false,
+            (true, false, '\\') => s.escaping = true,
+            (true, false, '"') | (false, _, '"') => s.quoted = !s.quoted,
+            (false, _, '(') => s.depth += 1,
+            (false, _, ')') => s.depth -= 1,
+            (false, _, ',') if s.depth == 0 => {
+                s.parts.push(std::mem::take(&mut s.cur));
+                return s;
+            }
+            _ => {}
+        }
+        s.cur.push(c);
+        s
+    });
+    end.parts.into_iter().chain([end.cur]).collect()
 }
 
 fn is_ident(s: &str) -> bool {
@@ -558,6 +660,29 @@ impl Ctx<'_> {
                         .to_string(),
                 )
             }),
+            Expr::Join(inner, sep) => self.eval_expr(inner, element).map(|v| {
+                let items = match v {
+                    Value::Array(items) => items,
+                    one => vec![one],
+                };
+                Value::String(
+                    items
+                        .iter()
+                        .filter(|i| is_scalar(i))
+                        .map(template::value_text)
+                        .filter(|t| !t.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(sep),
+                )
+            }),
+            Expr::Trailers(p, key) => read(p).map(|v| {
+                Value::Array(
+                    trailers(&template::value_text(&v), key)
+                        .into_iter()
+                        .map(Value::String)
+                        .collect(),
+                )
+            }),
         }
     }
 
@@ -569,7 +694,13 @@ impl Ctx<'_> {
                 el.and_then(|e| jsonpath::get(e, &JsonPath(rest.to_string())))
                     .cloned()
             }
-            _ => resolve(self.record, path).cloned(),
+            _ => match projection(path) {
+                Some((list, field)) => project(self.record, list, |item| {
+                    jsonpath::get(item, &JsonPath(field.to_string()))
+                })
+                .map(Value::Array),
+                None => resolve(self.record, path).cloned(),
+            },
         }
     }
 
@@ -883,34 +1014,118 @@ fn reads_field(plan: &Plan<'_>, name: &str) -> bool {
         .any(|p| p.split(['.', '[']).next() == Some(name))
 }
 
-/// The items of a zip list. `list[].field` (GA4's `metricHeaders[].name`)
-/// takes `field` of each element; a plain path takes the elements, using
-/// `default_field` of any that are objects.
-fn zip_items(record: &Value, spec: &str, default_field: &str) -> Vec<Value> {
-    let spec = norm(spec);
-    let (list, field) = spec
-        .split_once("[]")
-        .map(|(l, f)| (l, norm(f)))
-        .unwrap_or((spec, ""));
+/// `LIST[].FIELD` split at its `[]` into `LIST` and `FIELD` (empty for the
+/// elements themselves).
+fn projection(path: &str) -> Option<(&str, &str)> {
+    norm(path).split_once("[]").map(|(l, f)| (l, norm(f)))
+}
+
+/// `pick` of each element of the list at `list` (`null` where it misses),
+/// or `None` when there is no list there.
+fn project<'v>(
+    record: &'v Value,
+    list: &str,
+    pick: impl Fn(&'v Value) -> Option<&'v Value>,
+) -> Option<Vec<Value>> {
     resolve(record, list)
         .and_then(Value::as_array)
         .map(|items| {
             items
                 .iter()
-                .map(|item| {
-                    let picked = if field.is_empty() {
-                        match item {
-                            Value::Object(_) => item.get(default_field),
-                            _ => Some(item),
-                        }
-                    } else {
-                        jsonpath::get(item, &JsonPath(field.to_string()))
-                    };
-                    picked.cloned().unwrap_or(Value::Null)
-                })
+                .map(|item| pick(item).cloned().unwrap_or(Value::Null))
                 .collect()
         })
-        .unwrap_or_default()
+}
+
+/// The items of a zip list. `list[].field` (GA4's `metricHeaders[].name`)
+/// takes `field` of each element; a plain path takes the elements, using
+/// `default_field` of any that are objects.
+fn zip_items(record: &Value, spec: &str, default_field: &str) -> Vec<Value> {
+    let spec = norm(spec);
+    let (list, field) = projection(spec).unwrap_or((spec, ""));
+    project(record, list, |item| {
+        if field.is_empty() {
+            match item {
+                Value::Object(_) => item.get(default_field),
+                _ => Some(item),
+            }
+        } else {
+            jsonpath::get(item, &JsonPath(field.to_string()))
+        }
+    })
+    .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- trailers
+
+/// The values of `key:` trailers in a commit message, in order, as git's
+/// `%(trailers:key=…,valueonly)` finds them: only in the last paragraph,
+/// never the subject's, and only when that paragraph is a trailer block.
+/// Trailing `#` comment lines are left out first, as git does: a merge
+/// commit's `# Conflicts:` list follows its trailers.
+/// A `Name <email>` value gives the name; `<email>` alone the address.
+pub fn trailers(message: &str, key: &str) -> Vec<String> {
+    let lines: Vec<&str> = message
+        .split('\n')
+        .map(|l| l.trim_end_matches('\r'))
+        .collect();
+    let kept = lines
+        .iter()
+        .rposition(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map_or(0, |last| last + 1);
+    let paragraphs: Vec<Vec<&str>> = lines[..kept]
+        .split(|l| l.trim().is_empty())
+        .filter(|p| !p.is_empty())
+        .map(<[&str]>::to_vec)
+        .collect();
+    let block = match paragraphs.as_slice() {
+        [_, .., last] if is_trailer_block(last) => last.as_slice(),
+        _ => &[],
+    };
+    block
+        .iter()
+        .filter_map(|l| trailer_line(l))
+        .filter(|(k, _)| k.eq_ignore_ascii_case(key.trim()))
+        .map(|(_, v)| trailer_name(v))
+        .filter(|v| !v.is_empty())
+        .collect()
+}
+
+/// `Token: value`, with the token made of letters, digits and `-`.
+fn trailer_line(line: &str) -> Option<(&str, &str)> {
+    let (k, v) = line.split_once(':')?;
+    let k = k.trim_end();
+    (!k.is_empty() && !line.starts_with(char::is_whitespace))
+        .then_some(())
+        .filter(|_| k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .map(|_| (k, v.trim()))
+}
+
+/// git's rule: every line a trailer (or an indented continuation), or at
+/// least a quarter of them with a git-written `Signed-off-by`, so prose
+/// that happens to hold a `Key:` line isn't read as trailers.
+fn is_trailer_block(lines: &[&str]) -> bool {
+    let counted: Vec<&&str> = lines
+        .iter()
+        .filter(|l| !l.starts_with(char::is_whitespace))
+        .collect();
+    let found: Vec<(&str, &str)> = counted.iter().filter_map(|l| trailer_line(l)).collect();
+    found.len() == counted.len()
+        || (found.len() * 4 >= counted.len()
+            && found
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("Signed-off-by")))
+}
+
+/// The name in a `Name <email>` value, else the address without its
+/// brackets, as repo-journal reads co-authors.
+fn trailer_name(value: &str) -> String {
+    let name = value.split('<').next().unwrap_or(value).trim();
+    if name.is_empty() {
+        value.trim().trim_matches(['<', '>']).to_string()
+    } else {
+        name.to_string()
+    }
 }
 
 // ----------------------------------------------------------------- flatten
@@ -1433,5 +1648,122 @@ mod tests {
         assert_eq!(sub(Some(json!(5)), None), Some(json!(5)));
         assert_eq!(sub(None, None), None);
         assert_eq!(sub(Some(json!("2.5")), Some(json!(1))), Some(json!(1.5)));
+    }
+
+    #[test]
+    fn list_projection_is_a_scalar_list() {
+        let s = shape(&[
+            "names=labels[].name",
+            "first=labels[0].name",
+            "none=nope[].name",
+        ]);
+        let rec = json!({"labels": [{"name": "bug"}, {"id": 2}, {"name": "ui"}]});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["bug;;ui", "bug", ""])]
+        );
+        // Under the detail fallback too.
+        let rec = json!({"detail": {"labels": [{"name": "a"}]}});
+        assert_eq!(rows(&s, &rec, &[]).unwrap(), vec![row(&["a", "a", ""])]);
+    }
+
+    #[test]
+    fn join_with_a_separator() {
+        let s = shape(&[
+            r#"labels=join(labels[].name, ", label:")"#,
+            "plain=join(tags, -)",
+            r#"odd=join(tags, "\"\\(,)")"#,
+            r#"one=join(title, "x")"#,
+        ]);
+        let rec = json!({
+            "labels": [{"name": "dependencies"}, {"name": ""}, {"name": "github_actions"}],
+            "tags": ["a", null, "b"],
+            "title": "t"
+        });
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&[
+                "dependencies, label:github_actions",
+                "a-b",
+                r#"a"\(,)b"#,
+                "t"
+            ])]
+        );
+        let empty = json!({"labels": [], "tags": []});
+        assert_eq!(rows(&s, &empty, &[]).unwrap(), vec![row(&["", "", "", ""])]);
+    }
+
+    #[test]
+    fn arguments_parse_quoted_and_bare() {
+        assert_eq!(
+            Expr::parse(r#"join(a[].b, " , x\"y\\")"#).unwrap(),
+            Expr::Join(Box::new(Expr::Path("a[].b".into())), r#" , x"y\"#.into())
+        );
+        assert_eq!(
+            Expr::parse("join(trailers(commit.message, Co-authored-by), \", coauthor:\")").unwrap(),
+            Expr::Join(
+                Box::new(Expr::Trailers(
+                    "commit.message".into(),
+                    "Co-authored-by".into()
+                )),
+                ", coauthor:".into()
+            )
+        );
+        for bad in [
+            r#"join(a, "x)"#,
+            r#"join(a, "x"y)"#,
+            r#"join(a, "x\")"#,
+            r#"join("a", x)"#,
+            "join(a)",
+            r#"ext("a")"#,
+            "trailers(m)",
+            r#"trailers(m, "")"#,
+        ] {
+            assert!(Expr::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn split_top_level_respects_quotes() {
+        assert_eq!(
+            split_top_level(r#"a,l=join(x, ", (y"),b=sub(c,d),q="\",""#),
+            vec!["a", r#"l=join(x, ", (y")"#, "b=sub(c,d)", r#"q="\",""#]
+        );
+    }
+
+    #[test]
+    fn trailers_as_git_reads_them() {
+        let msg = "Fix it\n\nBody with Note: not a trailer.\n\n\
+                   Co-authored-by: Claude <noreply@anthropic.com>\n\
+                   co-authored-by: Bob Smith <bob@x.test>\r\n\
+                   Signed-off-by: Al <al@x.test>\n\
+                   CO-AUTHORED-BY: <only@mail>\n\
+                   Co-authored-by: Claude <noreply@anthropic.com>\n";
+        assert_eq!(
+            trailers(msg, "Co-authored-by"),
+            vec!["Claude", "Bob Smith", "only@mail", "Claude"]
+        );
+        assert_eq!(trailers(msg, "signed-off-by"), vec!["Al"]);
+        // A merge's conflict list comes after its trailers.
+        let merge = "Merge x\n\nCo-Authored-By: C <c@x>\n\n# Conflicts:\n#\ta.rs\n";
+        assert_eq!(trailers(merge, "Co-authored-by"), vec!["C"]);
+        // Only the last paragraph, never the subject.
+        assert!(trailers("Co-authored-by: A <a@x>", "Co-authored-by").is_empty());
+        assert!(trailers("s\n\nCo-authored-by: A <a@x>\n\nthanks", "Co-authored-by").is_empty());
+        // Prose with one `Key:` line isn't a trailer block, unless git's own
+        // Signed-off-by makes a quarter of it enough.
+        let prose = "s\n\nSee the notes\nCo-authored-by: A <a@x>";
+        assert!(trailers(prose, "Co-authored-by").is_empty());
+        let signed = "s\n\nSee the notes\nSigned-off-by: B <b@x>\nCo-authored-by: A <a@x>";
+        assert_eq!(trailers(signed, "Co-authored-by"), vec!["A"]);
+        // As a column, joined for repeated tags.
+        let s = shape(&[r#"co=join(trailers(commit.message, Co-authored-by), ", coauthor:")"#]);
+        let rec = json!({"commit": {"message": msg}});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&[
+                "Claude, coauthor:Bob Smith, coauthor:only@mail, coauthor:Claude"
+            ])]
+        );
     }
 }

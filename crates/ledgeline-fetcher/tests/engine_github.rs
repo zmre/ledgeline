@@ -71,7 +71,11 @@ fn commits() -> Vec<FakeCommit> {
             "c1aaaa",
             "2026-11-03T10:00:00Z",
             "widgets",
-            "Add parser\n\nWith a body.",
+            // Two co-authors, tagged in trailer order by name; the body's
+            // `Note:` line isn't a trailer.
+            "Add parser\n\nWith a body.\nNote: none.\n\n\
+             Co-authored-by: Claude <noreply@anthropic.com>\n\
+             co-authored-by: Bob Smith <bob@x.test>",
             false,
             vec![("src/a.rs", 10, 2), ("src/b.rs", 1, 1), ("README", 4, 0)],
         ),
@@ -111,7 +115,7 @@ fn commits() -> Vec<FakeCommit> {
             "c5eeee",
             "2026-12-03T16:00:00Z",
             "widgets",
-            "Merge pull request #1 from acme/x",
+            "Merge pull request #1 from acme/x\n\nCo-authored-by: <dee@x.test>",
             true,
             vec![("x.rs", 100, 0)],
         ),
@@ -390,18 +394,18 @@ fn csv(out: &Output) -> String {
 }
 
 const EXPECTED_CSV: &str = "\
-nrows,group,date,id,user,owner,repo,parent2,subject,ext,added,removed,net
-2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,rs,11,3,8
-2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,noext,4,0,4
-1,c2bbbb,2026-11-05,c2bbbb,ann,acme,widgets,,Docs,md,3,0,3
-1,c3cccc,2026-11-20,c3cccc,ann,acme,widgets,,Logo,,,,
-3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,lock,9,9,0
-3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,nix,3,2,1
-3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,gitignore,0,2,-2
-1,c5eeee,2026-12-03,c5eeee,ann,acme,widgets,p2,Merge pull request #1 from acme/x,rs,100,0,100
-1,c6ffff,2026-12-04,c6ffff,ann,acme,gadgets,,One,rs,1,0,1
-1,c7gggg,2026-12-05,c7gggg,ann,acme,widgets,,Two,rs,0,1,-1
-1,c8hhhh,2026-12-10,c8hhhh,ann,acme,widgets,,Late,py,5,5,0
+nrows,group,date,id,user,owner,repo,parent2,subject,coauthors,ext,added,removed,net
+2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,\"Claude, coauthor:Bob Smith\",rs,11,3,8
+2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,\"Claude, coauthor:Bob Smith\",noext,4,0,4
+1,c2bbbb,2026-11-05,c2bbbb,ann,acme,widgets,,Docs,,md,3,0,3
+1,c3cccc,2026-11-20,c3cccc,ann,acme,widgets,,Logo,,,,,
+3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,,lock,9,9,0
+3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,,nix,3,2,1
+3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,Bump flake,,gitignore,0,2,-2
+1,c5eeee,2026-12-03,c5eeee,ann,acme,widgets,p2,Merge pull request #1 from acme/x,dee@x.test,rs,100,0,100
+1,c6ffff,2026-12-04,c6ffff,ann,acme,gadgets,,One,,rs,1,0,1
+1,c7gggg,2026-12-05,c7gggg,ann,acme,widgets,,Two,,rs,0,1,-1
+1,c8hhhh,2026-12-10,c8hhhh,ann,acme,widgets,,Late,,py,5,5,0
 ";
 
 // -------------------------------------------------------------------- tests
@@ -543,9 +547,9 @@ async fn a_commit_with_more_than_300_files_reads_every_page() {
     let cache = tempfile::tempdir().expect("tempdir");
     let clock = FakeClock::at("2026-12-10T20:00:00Z");
     let want = "\
-nrows,group,date,id,user,owner,repo,parent2,subject,ext,added,removed,net
-2,c9huge,2026-11-10,c9huge,ann,acme,widgets,,Huge,rs,600,300,300
-2,c9huge,2026-11-10,c9huge,ann,acme,widgets,,Huge,md,150,0,150
+nrows,group,date,id,user,owner,repo,parent2,subject,coauthors,ext,added,removed,net
+2,c9huge,2026-11-10,c9huge,ann,acme,widgets,,Huge,,rs,600,300,300
+2,c9huge,2026-11-10,c9huge,ann,acme,widgets,,Huge,,md,150,0,150
 ";
     let first = run(&addr, &clock, cache.path(), &["--detail-ttl=1h"]).await;
     assert_eq!(csv(&first), want);
@@ -657,7 +661,7 @@ async fn the_cli_writes_csv_or_nothing() {
 /// order within an entry differs: largest extension first here, by name in
 /// repo-journal.
 const EXPECTED_JOURNAL: &str = "\
-2026-11-03 ann | Add parser ; hash:c1aaaa, user:ann
+2026-11-03 ann | Add parser ; hash:c1aaaa, user:ann, coauthor:Claude, coauthor:Bob Smith
 (github:acme:widgets:commits) 1 commit
 (github:acme:widgets:loc:added:rs) 11 line
 (github:acme:widgets:loc:removed:rs) 3 line
@@ -683,7 +687,7 @@ const EXPECTED_JOURNAL: &str = "\
 (github:acme:widgets:loc:removed:gitignore) 2 line
 (github:acme:widgets:loc:total:gitignore) -2 line
 
-2026-12-03 ann | Merge pull request #1 from acme/x ; hash:c5eeee, user:ann, merge:
+2026-12-03 ann | Merge pull request #1 from acme/x ; hash:c5eeee, user:ann, merge:, coauthor:dee@x.test
 (github:acme:widgets:merges) 1 commit
 
 2026-12-04 ann | One ; hash:c6ffff, user:ann
