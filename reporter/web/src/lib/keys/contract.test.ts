@@ -64,6 +64,14 @@ describe("keymap contract", () => {
         expect(paletteRows(() => undefined)).toEqual([]);
     });
 
+    it("gives a writing action's keys no auto-repeat", () => {
+        const lookup = () => ({run: () => {}});
+        const track = scopeLayer("track", lookup).bindings;
+        const writes = new Set(defs.filter((d) => d.writes === true).flatMap((d) => d.keys));
+        expect(writes.has(" ")).toBe(true);
+        for (const binding of track) expect(binding.once === true, binding.keys).toBe(writes.has(binding.keys));
+    });
+
     it("draws every button from the registry", () => {
         const files = svelteFiles(join(SRC, "lib")).concat(svelteFiles(join(SRC, "routes")));
         expect(files.length).toBeGreaterThan(0);
