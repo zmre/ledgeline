@@ -20,6 +20,17 @@ progress files, adding, listing, checking and removing logins with the
 secret passed as a value) is public, and the library never prints, prompts
 or exits. See the crate documentation for an example.
 
+The `cli` feature (on by default) builds the binary and brings in what only
+it needs: argument parsing and the hidden secret prompt. A GUI embedding
+the crate leaves it out and keeps the keychain:
+
+```toml
+ledgeline-fetcher = { version = "0.5", default-features = false, features = ["keychain"] }
+```
+
+Without `keychain` too, only the environment tokens work: there is nowhere
+to keep a profile.
+
 ## Quick start: your GitHub commits
 
 1. Store a credential. A profile is bound to one host: it is never sent

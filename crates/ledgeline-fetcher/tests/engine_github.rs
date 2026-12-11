@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -618,6 +617,7 @@ async fn a_one_day_window_over_the_cap_warns() {
     );
 }
 
+#[cfg(feature = "cli")]
 #[tokio::test]
 async fn the_cli_writes_csv_or_nothing() {
     let (_fake, addr) = serve().await;
@@ -628,7 +628,7 @@ async fn the_cli_writes_csv_or_nothing() {
         .current_dir(crate_dir())
         .env("LEDGELINE_FETCHER_TOKEN_GITHUB", TOKEN)
         .env("LEDGELINE_FETCHER_HOST_GITHUB", &addr)
-        .stdin(Stdio::null())
+        .stdin(std::process::Stdio::null())
         .output()
         .await
         .expect("run cli");
@@ -645,7 +645,7 @@ async fn the_cli_writes_csv_or_nothing() {
         .current_dir(crate_dir())
         .env("LEDGELINE_FETCHER_TOKEN_GITHUB", "wrong")
         .env("LEDGELINE_FETCHER_HOST_GITHUB", &addr)
-        .stdin(Stdio::null())
+        .stdin(std::process::Stdio::null())
         .output()
         .await
         .expect("run cli");

@@ -31,6 +31,10 @@
 //! under the service `ledgeline.fetcher` and never sets keyring-core's
 //! process-wide default store.
 //!
+//! An app depends on it with `default-features = false, features =
+//! ["keychain"]`: the default `cli` feature only adds the binary's
+//! argument parsing and secret prompt.
+//!
 //! ```no_run
 //! use std::path::Path;
 //! use std::sync::Arc;
