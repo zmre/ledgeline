@@ -152,6 +152,26 @@ pub(crate) fn response_build_failed(error: &axum::http::Error) -> Response {
     .into_response()
 }
 
+/// How many lines of an external tool's stderr an error message carries.
+pub(crate) const TOOL_OUTPUT_LINES: usize = 15;
+
+/// The last [`TOOL_OUTPUT_LINES`] lines of `stderr` (hledger's own message is
+/// at the end; a long parse error or a stack of warnings before it would
+/// otherwise make the sentence too long for the SPA to show), with a note
+/// saying how many lines were left out.
+pub(crate) fn tool_output_tail(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr.trim_end().lines().collect();
+    if lines.len() <= TOOL_OUTPUT_LINES {
+        return lines.join("\n");
+    }
+    let omitted = lines.len() - TOOL_OUTPUT_LINES;
+    format!(
+        "… ({omitted} earlier line{} omitted)\n{}",
+        if omitted == 1 { "" } else { "s" },
+        lines[omitted..].join("\n")
+    )
+}
+
 /// Seconds a client should wait before retrying a [`AppError::NotDownloaded`].
 /// Short: a journal is small, and the download was already asked for.
 const NOT_DOWNLOADED_RETRY_SECS: &str = "2";
@@ -327,6 +347,19 @@ mod tests {
     use super::*;
     use ledgeline_core::decimal::DecError;
     use ledgeline_core::rules::ItemId;
+
+    #[test]
+    fn tool_output_keeps_the_last_lines_and_counts_the_rest() {
+        assert_eq!(tool_output_tail("one\ntwo\n"), "one\ntwo");
+        let long: String = (1..=20).map(|n| format!("line {n}\n")).collect();
+        let tail = tool_output_tail(&long);
+        assert!(
+            tail.starts_with("… (5 earlier lines omitted)\nline 6\n"),
+            "{tail}"
+        );
+        assert!(tail.ends_with("line 20"), "{tail}");
+        assert_eq!(tail.lines().count(), TOOL_OUTPUT_LINES + 1);
+    }
 
     /// An internal error carries its sentence twice: as the body the SPA
     /// shows, and as the extension the shell's log line reads.
