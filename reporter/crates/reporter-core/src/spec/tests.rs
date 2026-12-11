@@ -540,7 +540,11 @@ fn entries_of_a_historical_report_start_at_the_beginning() {
     );
     assert!(spec("bs --change -b 2026-12").entries_note().is_none());
     // The last of -H/--cumulative wins.
-    assert!(spec("bal -H --cumulative -b 2026-01").entries_note().is_none());
+    assert!(
+        spec("bal -H --cumulative -b 2026-01")
+            .entries_note()
+            .is_none()
+    );
     // A period can't be cut to its end: it stays, and the note says so.
     let period = spec("bs -p 2026");
     assert!(period.entries_note().is_some_and(|n| n.contains("period")));

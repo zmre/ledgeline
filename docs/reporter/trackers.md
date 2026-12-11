@@ -28,7 +28,7 @@ account expenses:coffee    ; track: money, from: assets:cash
 | Tag | Means |
 | --- | --- |
 | `track:` | The kind: `sum`, `level`, `check`, `duration`, `score` or `money`. |
-| `unit:` | The commodity entries are written in. Without it, the commodity of the account's latest posting. |
+| `unit:` | The commodity entries are written in and totals count. Without it, the commodity most of the account's amounts use (a tie goes to the default commodity from a `D` directive, then to the latest). Amounts in any other commodity are left out of the totals, and a warning names them. |
 | `better:` | `up` or `down`: which way is good. Charts colour changes and goals by it. |
 | `target:` | A level to reach, such as `175`. hledger can't express it as a budget, so it's shown, not checked. |
 | `tags:` | Which tag names to offer as chips when you log, separated by spaces. |
