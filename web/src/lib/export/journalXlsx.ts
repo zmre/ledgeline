@@ -10,6 +10,14 @@
 //             debit and credit totals
 //   end       a `TOTAL` row, then a generation-timestamp footer
 //
+// The marker is the transaction's `id:` tag when it has exactly one and no other
+// exported transaction shares it (a bank sync's or an earlier import's id),
+// otherwise its transaction number (hledger's tindex). The QuickBooks importer
+// writes the marker back as `id:`, so re-importing a file exported from a
+// journal whose transactions carry ids finds them already there. A tindex is
+// only a position in the journal and shifts when transactions are added, so
+// it identifies nothing across exports (`markerOf`).
+//
 // A transaction with more than two accounts is simply a longer group — that is
 // the point of the layout. With a running balance pinned, each
 // group's `Total for` row also carries the pinned account's Change and Balance
@@ -86,8 +94,51 @@ export interface JournalRow {
 }
 
 export interface JournalGroup {
-    id: number;
+    /** The transaction's tindex: what a running-balance cell is keyed on. */
+    index: number;
+    /** Column A's group marker (`markerOf`). */
+    marker: string;
     rows: JournalRow[];
+}
+
+/** The transaction's `id:` tag values (header tags only). */
+function idTags(txn: Transaction): string[] {
+    return txn.tags.filter(([name]) => name === "id").map(([, value]) => value.trim());
+}
+
+/**
+ * Each transaction's group marker: its one `id:` value when it has exactly
+ * one, non-empty, that no other transaction in `txns` carries (as an id or as
+ * a tindex marker), and that the importer could not mistake for its own rows
+ * (`TOTAL`, or text starting `Total for `). Otherwise its tindex, which is
+ * unique among the rest. Two ids on one transaction (a sync that added a
+ * second) or one id on two transactions name no single transaction.
+ */
+export function markerOf(txns: readonly Transaction[]): Map<number, string> {
+    const idCount = new Map<string, number>();
+    for (const txn of txns) for (const id of new Set(idTags(txn))) idCount.set(id, (idCount.get(id) ?? 0) + 1);
+    const candidate = (txn: Transaction): string | null => {
+        const ids = idTags(txn);
+        if (ids.length !== 1) return null;
+        const [id] = ids;
+        if (id === "" || idCount.get(id) !== 1 || id === "TOTAL" || id.startsWith("Total for ")) return null;
+        return id;
+    };
+    const chosen = new Map(txns.map((txn) => [txn.index, candidate(txn)] as const));
+    // An id equal to another transaction's tindex marker would open two groups
+    // with one marker: that id falls back too, and its tindex may clash with
+    // another id in turn, so repeat until nothing clashes. Ids are unique among
+    // ids and tindexes among tindexes, so only the two kinds can meet.
+    for (;;) {
+        const numbers = new Set(txns.filter((txn) => chosen.get(txn.index) === null).map((txn) => String(txn.index)));
+        const clashing = txns.filter((txn) => {
+            const id = chosen.get(txn.index) ?? null;
+            return id !== null && numbers.has(id);
+        });
+        if (clashing.length === 0) break;
+        for (const txn of clashing) chosen.set(txn.index, null);
+    }
+    return new Map(txns.map((txn) => [txn.index, chosen.get(txn.index) ?? String(txn.index)] as const));
 }
 
 /**
@@ -95,8 +146,10 @@ export interface JournalGroup {
  * one row per posting amount (a multi-commodity posting gets a row each).
  */
 export function journalGroups(txns: readonly Transaction[], styleOf: (commodity: string) => AmountStyle): JournalGroup[] {
+    const markers = markerOf(txns);
     return txns.map((txn) => ({
-        id: txn.index,
+        index: txn.index,
+        marker: markers.get(txn.index) ?? String(txn.index),
         rows: txn.postings.flatMap((posting) =>
             posting.amounts.map((amount) => {
                 const value = rowValue(amount, styleOf);
@@ -227,7 +280,7 @@ export async function buildJournalWorkbook(
     let rowIx = 6;
     const grand: Totals = new Map();
     for (const group of groups) {
-        ws.getCell(rowIx, 1).value = String(group.id);
+        ws.getCell(rowIx, 1).value = group.marker;
         rowIx += 1;
         const first = rowIx;
         for (const row of group.rows) {
@@ -252,11 +305,11 @@ export async function buildJournalWorkbook(
         const totals = addTotals(new Map(), group.rows);
         addTotals(grand, group.rows);
         const marker = ws.getCell(rowIx, 1);
-        marker.value = `Total for ${group.id}`;
+        marker.value = `Total for ${group.marker}`;
         marker.font = {bold: true};
         setTotal(ws.getCell(rowIx, DEBIT), totals, "debit", styleOf);
         setTotal(ws.getCell(rowIx, CREDIT), totals, "credit", styleOf);
-        const cell = running?.byIndex.get(group.id);
+        const cell = running?.byIndex.get(group.index);
         if (cell !== undefined) {
             if (cell.change !== null) setMoney(ws.getCell(rowIx, col("Change")), cell.change.commodity, shown(cell.change.qty, cell.change.style));
             setMoney(ws.getCell(rowIx, col("Balance")), cell.balance.commodity, shown(cell.balance.qty, cell.balance.style));
