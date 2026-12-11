@@ -157,17 +157,25 @@ impl DataSpec {
     /// cash flow). The words go through [`DataSpec::from_words`] again, so
     /// the result is exactly as allowed as anything typed in a block.
     /// `None` for Reporter's own commands, which have no transactions to list.
+    ///
+    /// A **historical** report (`bs`, `bse`, or `-H`) shows balances that
+    /// include everything before its start, so a `-b` start would list none
+    /// of the entries behind them: it is dropped, and the list starts at the
+    /// beginning of the journal. A `-p` period can't be cut down to its end,
+    /// so it stays; [`DataSpec::entries_note`] says what either means.
     #[must_use]
     pub fn entries(&self) -> Option<Result<Self, SpecError>> {
         let Self::Hledger(spec) = self else {
             return None;
         };
+        let historical = spec.is_historical();
         let mut words: Vec<String> = vec![HledgerCommand::Print.name().to_string()];
         words.extend(
             spec.flags
                 .iter()
                 .filter(|f| f.flag.applies.contains(Commands::PRINT))
                 .filter(|f| !SUMMARY_ONLY_FLAGS.contains(&f.flag.long))
+                .filter(|f| !(historical && f.flag.long == "begin"))
                 .map(FlagUse::canonical),
         );
         let section = match spec.command {
@@ -179,6 +187,33 @@ impl DataSpec {
         words.extend(section.map(str::to_string));
         words.extend(spec.query.iter().cloned());
         Some(Self::from_words(&words))
+    }
+
+    /// What Show entries can't make the list say by itself, or `None`: for a
+    /// historical report with a start date, that its balances also include
+    /// what came before. See [`DataSpec::entries`].
+    #[must_use]
+    pub fn entries_note(&self) -> Option<&'static str> {
+        let Self::Hledger(spec) = self else {
+            return None;
+        };
+        if !spec.is_historical() {
+            return None;
+        }
+        let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
+        if has("period") {
+            Some(
+                "These balances include everything before the period, but only the \
+                 period's entries are listed.",
+            )
+        } else if has("begin") {
+            Some(
+                "These balances include everything before the start date, so the \
+                 entries are listed from the beginning of the journal.",
+            )
+        } else {
+            None
+        }
     }
 }
 
@@ -311,6 +346,27 @@ pub struct HledgerSpec {
 }
 
 impl HledgerSpec {
+    /// Whether its balances are historical — they include everything before
+    /// the report's start: `bs`/`bse` unless told otherwise, or `-H`. The
+    /// last of `-H`/`--cumulative`/`--change` wins, as on hledger's command
+    /// line.
+    #[must_use]
+    pub fn is_historical(&self) -> bool {
+        let chosen = self
+            .flags
+            .iter()
+            .rev()
+            .find(|f| matches!(f.flag.long, "historical" | "cumulative" | "change"))
+            .map(|f| f.flag.long);
+        match chosen {
+            Some(long) => long == "historical",
+            None => matches!(
+                self.command,
+                HledgerCommand::BalanceSheet | HledgerCommand::BalanceSheetEquity
+            ),
+        }
+    }
+
     /// The argv to run hledger with: the command, the flags, the query
     /// terms, then `--no-conf --pager=n --color=n -O json` and one `-f` per
     /// journal.
