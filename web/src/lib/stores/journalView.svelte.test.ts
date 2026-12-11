@@ -377,3 +377,49 @@ describe("UNIT journalView", () => {
         });
     });
 });
+
+describe("UNIT journalView errors", () => {
+    /** Like `serve`, but the rows (or summary) route fails until `heal()` is called. */
+    function failing(what: "rows" | "summary", count = 10): {heal: () => void} {
+        let broken = true;
+        vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+            const url = new URL(String(input));
+            const isRows = url.pathname.endsWith("/api/journal/rows");
+            const isSummary = url.pathname.endsWith("/api/journal/summary");
+            if (broken && ((what === "rows" && isRows) || (what === "summary" && isSummary)))
+                return Promise.resolve(new Response(JSON.stringify({error: "engine exploded"}), {status: 500}));
+            if (isSummary) return Promise.resolve(new Response(JSON.stringify(summaryBody(count, {generation: "g1"}))));
+            if (isRows) {
+                const rows = Array.from({length: count}, (_, i) => wireRow(txn(count - i)));
+                return Promise.resolve(new Response(JSON.stringify({generation: "g1", total: count, offset: 0, rows})));
+            }
+            return Promise.resolve(new Response("no route", {status: 404}));
+        });
+        return {heal: () => (broken = false)};
+    }
+
+    it("keeps a failed first block's error even after the summary loads, and retries it", async () => {
+        const engine = failing("rows");
+        journalView.sync(FAKE_ENGINE, "g1", ALL);
+        await vi.waitFor(() => expect(journalView.rowsError).not.toBeNull());
+        await vi.waitFor(() => expect(journalView.summary).not.toBeNull());
+        // The summary's success must not wipe the rows' failure.
+        expect(journalView.rowsError).not.toBeNull();
+        expect(journalView.summaryError).toBeNull();
+        expect(journalView.error).toBe(journalView.rowsError);
+        engine.heal();
+        journalView.retry();
+        await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
+        expect(journalView.rowsError).toBeNull();
+        expect(journalView.error).toBeNull();
+    });
+
+    it("keeps a failed summary's error after a block loads", async () => {
+        failing("summary");
+        journalView.sync(FAKE_ENGINE, "g1", ALL);
+        await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
+        await vi.waitFor(() => expect(journalView.summaryError).not.toBeNull());
+        expect(journalView.rowsError).toBeNull();
+        expect(journalView.error).toBe(journalView.summaryError);
+    });
+});
