@@ -9,9 +9,8 @@
 <script lang="ts">
     import InfoTip from "#ui/components/InfoTip.svelte";
     import type {AmountStyle} from "#lib/domain/types.js";
-    import {NEUTRAL_CLASS, sentimentClass} from "#lib/format/sign.js";
     import type {ChangeRow} from "#lib/reports/insightsTypes.js";
-    import {fmt} from "./format";
+    import {changeBadge, fmt} from "./format";
     import type {MetricHelp} from "./metricHelp";
 
     let {
@@ -40,15 +39,6 @@
         const cut = account.lastIndexOf(":");
         return cut === -1 ? account : account.slice(cut + 1);
     }
-
-    function badge(row: ChangeRow): {text: string; klass: string} {
-        if (row.kind === "ended") return {text: "ended", klass: NEUTRAL_CLASS};
-        const pct = row.pct ?? 0;
-        const arrow = pct > 0 ? "▲" : pct < 0 ? "▼" : "";
-        // One decimal, matching `deltaLine`'s "(12.3%)" directly above these
-        // rows — this badge alone rounded to whole percents.
-        return {text: `${arrow} ${Math.abs(pct).toFixed(1)}%`, klass: sentimentClass(pct, goodWhenUp)};
-    }
 </script>
 
 <div class="card border border-base-content/5 bg-base-200 shadow-sm" data-testid={testid}>
@@ -64,7 +54,7 @@
         {:else}
             <ul class="flex flex-col gap-1.5">
                 {#each rows as row (row.account)}
-                    {@const b = badge(row)}
+                    {@const b = changeBadge(row, goodWhenUp)}
                     <li class="flex flex-wrap items-center justify-between gap-x-3 text-sm">
                         <span class="min-w-0 truncate" title={row.account}>{leaf(row.account)}</span>
                         <span class="ml-auto flex flex-wrap items-center justify-end gap-x-2 whitespace-nowrap">
