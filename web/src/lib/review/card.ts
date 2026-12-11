@@ -3,7 +3,17 @@
 // and where they land, what a similar row will receive, and which stripe a
 // journal row wears. No Svelte, no DOM — the `unit` vitest project tests these.
 
-import {decToInput, emptyPosting, formToOps, parseAmountInput, similarOps, REVIEWED_TAG, type CardChange, type PostingForm} from "#lib/api/editMapping.js";
+import {
+    decToInput,
+    emptyPosting,
+    formToOps,
+    markFor,
+    parseAmountInput,
+    similarOps,
+    REVIEWED_TAG,
+    type CardChange,
+    type PostingForm,
+} from "#lib/api/editMapping.js";
 import {accountTypeOf, type AccountClasses} from "#lib/domain/accountClass.js";
 import {add, neg, type Dec} from "#lib/domain/money.js";
 import type {Amount, ISODate, Posting, Transaction} from "#lib/domain/types.js";
@@ -176,15 +186,16 @@ export function balancingHint(original: readonly PostingForm[], postings: readon
     const row = postings[at];
     if (row === undefined || row.amount.trim() !== "") return "auto";
     const others = postings.filter((other, index) => index !== at && other.account.trim() !== "");
-    const amounts = others.map((other) => parseAmountInput(other.amount));
+    const amounts = others.map((other) => parseAmountInput(other.amount, markFor(other.commodity)));
     const commodities = new Set(others.map((other) => other.commodity.trim()));
     const plain = others.every((other) => other.type === "regular" && other.cost === null);
     const sameCommodity = commodities.size === 1 && (row.commodity.trim() === "" || commodities.has(row.commodity.trim()));
     if (row.type === "regular" && plain && sameCommodity && others.length > 0 && amounts.every((amount) => amount !== null)) {
         // At least the precision the engine showed for this leg: 7.5 against a $6.75 leg reads -7.50.
-        const shown = parseAmountInput(row.inferred ?? "")?.p ?? 0;
+        const mark = markFor(row.commodity.trim() || [...commodities][0]);
+        const shown = parseAmountInput(row.inferred ?? "", mark)?.p ?? 0;
         const total = amounts.reduce<Dec>((sum, amount) => add(sum, amount ?? {m: 0n, p: 0}), {m: 0n, p: shown});
-        return `auto · ${decToInput(neg(total))}`;
+        return `auto · ${decToInput(neg(total), mark)}`;
     }
     const unchanged = postings.every(
         (other, index) =>
@@ -450,7 +461,10 @@ export function acceptAddChip(form: ReviewForm, target: number, chip: Suggestion
     const funding = fill === undefined ? -1 : form.postings.findIndex((row, at) => at !== target && row.account.trim() === "");
     const postings = form.postings.map((row, at): PostingForm => {
         if (at === target) {
-            const amount = fill !== undefined && row.amount.trim() === "" ? {amount: decToInput(fill.amount.qty), commodity: fill.amount.commodity} : {};
+            const amount =
+                fill !== undefined && row.amount.trim() === ""
+                    ? {amount: decToInput(fill.amount.qty, markFor(fill.amount.commodity)), commodity: fill.amount.commodity}
+                    : {};
             return {...row, account: chip.account, ...amount};
         }
         return at === funding && fill !== undefined ? {...row, account: fill.account} : row;
@@ -463,7 +477,7 @@ export function acceptAddChip(form: ReviewForm, target: number, chip: Suggestion
 export function recurringLabel(chip: Suggestion): string | null {
     const fill = chip.recurring;
     if (fill === undefined) return null;
-    const qty = decToInput(fill.amount.qty);
+    const qty = decToInput(fill.amount.qty, markFor(fill.amount.commodity));
     const amount = fill.amount.commodity.length === 1 ? `${fill.amount.commodity}${qty}` : `${qty} ${fill.amount.commodity}`;
     return `${amount} from ${fill.account}`;
 }
