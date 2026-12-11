@@ -41,17 +41,20 @@ struct FakeCommit {
     message: &'static str,
     merge: bool,
     /// (filename, additions, deletions)
-    files: Vec<(&'static str, u64, u64)>,
+    files: Vec<(String, u64, u64)>,
 }
 
 fn commits() -> Vec<FakeCommit> {
-    let c = |sha, at, repo, message, merge, files| FakeCommit {
+    let c = |sha, at, repo, message, merge, files: Vec<(&str, u64, u64)>| FakeCommit {
         sha,
         at,
         repo,
         message,
         merge,
-        files,
+        files: files
+            .into_iter()
+            .map(|(name, a, d)| (name.to_string(), a, d))
+            .collect(),
     };
     vec![
         // 10-31 in -07:00: fetched by the widened edge, then dropped.
@@ -242,10 +245,14 @@ async fn search(
     }
 }
 
+/// GitHub's page size for a commit's files.
+const FILES_PAGE: usize = 300;
+
 async fn commit_detail(
     State(fake): State<Arc<Fake>>,
     headers: HeaderMap,
     UrlPath((owner, repo, sha)): UrlPath<(String, String, String)>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if !authorized(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -263,9 +270,12 @@ async fn commit_detail(
         return StatusCode::NOT_MODIFIED.into_response();
     }
     fake.hits.detail_full.fetch_add(1, Ordering::SeqCst);
+    let page: usize = query.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
     let files: Vec<Value> = c
         .files
         .iter()
+        .skip((page - 1) * FILES_PAGE)
+        .take(FILES_PAGE)
         .map(|(name, a, d)| {
             let binary = a + d == 0;
             let base = json!({
@@ -288,12 +298,27 @@ async fn commit_detail(
         "stats": {"total": added + removed, "additions": added, "deletions": removed},
         "files": files
     });
-    ([("etag", etag)], body.to_string()).into_response()
+    let more = page * FILES_PAGE < c.files.len();
+    let base = fake.base.get().cloned().unwrap_or_default();
+    let link = more.then(|| {
+        format!(
+            "<{base}repos/{owner}/{repo}/commits/{sha}?page={}>; rel=\"next\"",
+            page + 1
+        )
+    });
+    match link {
+        Some(link) => ([("etag", etag), ("link", link)], body.to_string()).into_response(),
+        None => ([("etag", etag)], body.to_string()).into_response(),
+    }
 }
 
 async fn serve() -> (Arc<Fake>, String) {
+    serve_with(commits()).await
+}
+
+async fn serve_with(commits: Vec<FakeCommit>) -> (Arc<Fake>, String) {
     let fake = Arc::new(Fake {
-        commits: commits(),
+        commits,
         base: OnceLock::new(),
         hits: Hits::default(),
     });
@@ -497,6 +522,53 @@ async fn detail_calls_have_their_own_pace() {
     // Without --detail-rate all 20 calls share the one pace.
     let shared = paced(&addr, &["--rate=1/min"], true).await;
     assert!(shared >= TimeDelta::minutes(19), "{shared}");
+}
+
+/// 450 files: 300 on the first page of the commit's detail, 150 on the
+/// second.
+fn huge_commit() -> FakeCommit {
+    let rs = (0..300).map(|i| (format!("src/f{i}.rs"), 2, 1));
+    let md = (0..150).map(|i| (format!("docs/d{i}.md"), 1, 0));
+    FakeCommit {
+        sha: "c9huge",
+        at: "2026-11-10T16:00:00Z",
+        repo: "widgets",
+        message: "Huge",
+        merge: false,
+        files: rs.chain(md).collect(),
+    }
+}
+
+#[tokio::test]
+async fn a_commit_with_more_than_300_files_reads_every_page() {
+    let (fake, addr) = serve_with(vec![huge_commit()]).await;
+    let cache = tempfile::tempdir().expect("tempdir");
+    let clock = FakeClock::at("2026-12-10T20:00:00Z");
+    let want = "\
+nrows,group,date,id,user,owner,repo,parent2,subject,ext,added,removed,net
+2,c9huge,2026-11-10,c9huge,ann,acme,widgets,,Huge,rs,600,300,300
+2,c9huge,2026-11-10,c9huge,ann,acme,widgets,,Huge,md,150,0,150
+";
+    let first = run(&addr, &clock, cache.path(), &["--detail-ttl=1h"]).await;
+    assert_eq!(csv(&first), want);
+    assert_eq!(fake.hits.detail_full.load(Ordering::SeqCst), 2);
+
+    // The merged files are cached as one entry: no calls while fresh.
+    let second = run(&addr, &clock, cache.path(), &["--detail-ttl=1h"]).await;
+    assert_eq!(csv(&second), want);
+    assert_eq!(fake.hits.detail_full.load(Ordering::SeqCst), 2);
+
+    // Stale: the first page's ETag answers 304 and the merged entry stands.
+    clock.advance(TimeDelta::hours(2));
+    let third = run(&addr, &clock, cache.path(), &["--detail-ttl=1h"]).await;
+    assert_eq!(csv(&third), want);
+    assert_eq!(fake.hits.detail_full.load(Ordering::SeqCst), 2);
+    assert_eq!(fake.hits.detail_not_modified.load(Ordering::SeqCst), 1);
+
+    // Without the cache every page is fetched again.
+    let uncached = run(&addr, &clock, cache.path(), &["--no-cache"]).await;
+    assert_eq!(csv(&uncached), want);
+    assert_eq!(fake.hits.detail_full.load(Ordering::SeqCst), 4);
 }
 
 #[tokio::test]

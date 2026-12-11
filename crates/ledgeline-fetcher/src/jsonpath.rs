@@ -13,6 +13,14 @@ pub fn get<'a>(value: &'a Value, path: &JsonPath) -> Option<&'a Value> {
     })
 }
 
+/// The value at `path`, mutably.
+pub fn get_mut<'a>(value: &'a mut Value, path: &JsonPath) -> Option<&'a mut Value> {
+    steps(&path.0).try_fold(value, |v, step| match step {
+        Step::Key(k) => v.get_mut(k),
+        Step::Index(i) => v.get_mut(i),
+    })
+}
+
 enum Step<'a> {
     Key(&'a str),
     Index(usize),
@@ -54,5 +62,13 @@ mod tests {
         assert_eq!(get(&v, &p("")), Some(&v));
         assert_eq!(get(&v, &p("items[5]")), None);
         assert_eq!(get(&v, &p("nope.x")), None);
+    }
+
+    #[test]
+    fn writes_in_place() {
+        let mut v = json!({"items": [{"a": 1}]});
+        *get_mut(&mut v, &p("items[0].a")).unwrap() = json!(2);
+        assert_eq!(v, json!({"items": [{"a": 2}]}));
+        assert!(get_mut(&mut v, &p("items[3]")).is_none());
     }
 }

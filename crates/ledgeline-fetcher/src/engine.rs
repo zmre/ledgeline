@@ -38,7 +38,7 @@ use url::Url;
 
 use crate::auth::Profiles;
 use crate::cache::{Cache, CacheKey, Entry, Lookup};
-use crate::config::{JsonPath, Recipe, RequestSpec, Since, Template, Ttl};
+use crate::config::{JsonPath, Paging, Recipe, RequestSpec, Since, Template, Ttl};
 use crate::csv_out::{self, SortKeys};
 use crate::error::{Error, Result};
 use crate::http::{Client, Clock, Method, PreparedRequest, Response, RetryPolicy, SystemClock};
@@ -591,6 +591,9 @@ impl<'a> Session<'a> {
             let lookup = template::lookup(None, &[], Some(&record));
             self.build(&detail.request, self.detail_op.as_ref(), &lookup)?
         };
+        // Page-number paging puts its start page on the first request, and
+        // that request is the cache key.
+        let req = Pager::new(detail.paging.clone(), req).first().clone();
         let body = self.fetch_cached(req, detail.ttl).await?;
         let value = match &detail.records {
             Some(path) => crate::jsonpath::get(&body, path)
@@ -610,33 +613,86 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// A detail response, from the cache when fresh, revalidated with its
-    /// ETag when stale.
+    /// A detail response, every page of it merged, from the cache when
+    /// fresh, revalidated with the first page's ETag when stale.
+    ///
+    /// The merged response is cached under the first page's request, not
+    /// each page: a cached page lacks the `Link` header that leads to the
+    /// next, and one entry means one revalidation per record. A 304 for the
+    /// first page keeps the merged entry; anything else refetches every
+    /// page.
     async fn fetch_cached(&self, req: PreparedRequest, ttl: Ttl) -> Result<Value> {
         let Some(cache) = &self.cache else {
-            return self.send_detail(req).await?.json();
+            let first = self.send_detail(req.clone()).await?;
+            return self.all_pages(req, &first).await;
         };
         let key = CacheKey::for_request(&req, self.recipe.auth.as_ref());
         let now = self.clock.now();
-        match cache.get_at(&key, ttl, now).await {
-            Lookup::Fresh(entry) => Ok(entry.body),
+        let fetched = match cache.get_at(&key, ttl, now).await {
+            Lookup::Fresh(entry) => return Ok(entry.body),
             Lookup::Revalidate(entry) => {
                 let etag = entry.etag.clone().unwrap_or_default();
                 let response = self
-                    .send_detail(req.with_header("If-None-Match", etag))
+                    .send_detail(req.clone().with_header("If-None-Match", etag))
                     .await?;
                 if response.is_not_modified() {
                     cache.put(&key, &entry.clone().refreshed(now)).await?;
-                    Ok(entry.body)
-                } else {
-                    store(cache, &key, &response, now).await
+                    return Ok(entry.body);
                 }
+                response
             }
-            Lookup::Miss => {
-                let response = self.send_detail(req).await?;
-                store(cache, &key, &response, now).await
+            Lookup::Miss => self.send_detail(req.clone()).await?,
+        };
+        let body = self.all_pages(req, &fetched).await?;
+        let entry = Entry::new(
+            now,
+            fetched.header("etag").map(str::to_string),
+            fetched.status,
+            body,
+        );
+        cache.put(&key, &entry).await?;
+        Ok(entry.body)
+    }
+
+    /// The first detail page's body with the items of any further pages
+    /// (`--detail-paginate`) appended to its `--detail-concat` list, or to
+    /// the body itself when that is the list.
+    async fn all_pages(&self, req: PreparedRequest, first: &Response) -> Result<Value> {
+        let body = first.json()?;
+        let Some(detail) = self
+            .recipe
+            .detail
+            .as_ref()
+            .filter(|d| d.paging != Paging::None)
+        else {
+            return Ok(body);
+        };
+        let concat = detail.concat.clone().unwrap_or_default();
+        let items_of = |page: &Value| -> Result<Vec<Value>> {
+            match crate::jsonpath::get(page, &concat) {
+                Some(Value::Array(items)) => Ok(items.clone()),
+                None | Some(Value::Null) => Ok(Vec::new()),
+                Some(_) => Err(Error::Shape(format!(
+                    "--detail-concat={}: not a list in the detail response",
+                    concat.0
+                ))),
             }
+        };
+        let mut pager = Pager::new(detail.paging.clone(), req);
+        let mut items = items_of(&body)?;
+        let mut next = pager.next(first, items.len())?;
+        while let Some(req) = next {
+            let response = self.send_detail(req).await?;
+            let page = items_of(&response.json()?)?;
+            next = pager.next(&response, page.len())?;
+            items.extend(page);
         }
+        let mut merged = body;
+        // No list on the first page: nothing to append to.
+        if let Some(slot) = crate::jsonpath::get_mut(&mut merged, &concat) {
+            *slot = Value::Array(items);
+        }
+        Ok(merged)
     }
 
     /// Send a list or next-page request, after checking a logged-in
@@ -782,23 +838,6 @@ impl<'a> Session<'a> {
             },
         )
     }
-}
-
-async fn store(
-    cache: &Cache,
-    key: &CacheKey,
-    response: &Response,
-    now: DateTime<Utc>,
-) -> Result<Value> {
-    let body = response.json()?;
-    let entry = Entry::new(
-        now,
-        response.header("etag").map(str::to_string),
-        response.status,
-        body,
-    );
-    cache.put(key, &entry).await?;
-    Ok(entry.body)
 }
 
 // ------------------------------------------------------------- one host

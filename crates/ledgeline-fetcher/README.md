@@ -91,8 +91,6 @@ ledgeline-fetcher columns @github-commits.largs
 - There are no `coauthor:` tags, no line-count true-ups and no balance
   assertions. Issues, PRs, stars and traffic belong to a repo rather than a
   person, so they stay in repo-journal.
-- A commit's detail lists its files 300 to a page, and the fetcher reads
-  only the first page, so larger commits are undercounted.
 
 ## Commands
 
@@ -169,6 +167,8 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-param`, `--detail-header`, `--detail-method` | As for the list call, with record placeholders. |
 | `--detail-records=PATH` | The part of the detail response to keep. |
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
+| `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
+| `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
 | `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)` and `first_line(PATH)`. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
@@ -191,6 +191,10 @@ synced, and these are full API responses:
 - macOS: `~/Library/Caches/ledgeline-fetcher/`
 - Linux: `$XDG_CACHE_HOME/ledgeline-fetcher/` (else `~/.cache/ledgeline-fetcher/`)
 - Windows: `%LOCALAPPDATA%\ledgeline-fetcher\`
+
+A detail with several pages (`--detail-paginate`) is cached as one entry,
+the pages merged, under the first page's request. A stale entry is checked
+with the first page's ETag; any change refetches every page.
 
 Folders are user-only. Deleting the cache is always safe. Stale entries are
 checked with their ETag, and an unchanged answer (304) doesn't count against
@@ -234,7 +238,6 @@ files as you would the journal.
 
 ## Not done yet
 
-- Paging inside a detail response (commits with over 300 files).
 - Issues and pull requests per person (`github-issues.largs`,
   `github-prs.largs`).
 - Other login methods: OAuth client credentials, browser sign-in, session

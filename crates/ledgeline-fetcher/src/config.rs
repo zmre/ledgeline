@@ -145,6 +145,13 @@ pub struct DetailSpec {
     /// Detail fields are reachable under the `detail.` prefix.
     pub records: Option<JsonPath>,
     pub ttl: Ttl,
+    /// `--detail-paginate`: follow the detail response's own pages (GitHub
+    /// lists a commit's files 300 to a page).
+    pub paging: Paging,
+    /// `--detail-concat=files`: the list each page holds. Later pages' items
+    /// are appended to the first page's list, so the merged response looks
+    /// like one long page. Without it each page must itself be a list.
+    pub concat: Option<JsonPath>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

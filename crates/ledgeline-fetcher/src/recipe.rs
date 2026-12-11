@@ -56,6 +56,8 @@ const FLAGS: &[(&str, bool)] = &[
     ("detail-header", true),
     ("detail-records", true),
     ("detail-ttl", true),
+    ("detail-paginate", true),
+    ("detail-concat", true),
     ("columns", true),
     ("explode", true),
     ("group", true),
@@ -141,7 +143,10 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
         "url" => r.request.url = Some(Template(v)),
         "op" => r.request.op = Some(v),
         "method" => r.request.method = Some(method(&v).ok_or_else(|| bad("not an HTTP method"))?),
-        "param" => r.request.params.push(param(&v).ok_or_else(|| bad("expected name=value"))?),
+        "param" => r
+            .request
+            .params
+            .push(param(&v).ok_or_else(|| bad("expected name=value"))?),
         "header" => r
             .request
             .headers
@@ -149,16 +154,19 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
         "body" => r.request.body = Some(body(&value, &dir)?),
         "spec" => r.spec = Some(spec_location(&v, &dir)),
         "auth" => r.auth = Some(ProfileName(v)),
-        "paginate" => r.paging = paging(&v).ok_or_else(|| {
-            bad("expected none, link-header, next-url:PATH, cursor:PATH:PARAM, page:PARAM[:START] or offset:PARAM")
-        })?,
-        "rate" => r.rate = Some(rate(&v).ok_or_else(|| bad("expected e.g. 30/min, 5000/hour, 200/10s"))?),
+        "paginate" => r.paging = paging(&v).ok_or_else(|| bad(PAGING_FORMS))?,
+        "rate" => {
+            r.rate = Some(rate(&v).ok_or_else(|| bad("expected e.g. 30/min, 5000/hour, 200/10s"))?)
+        }
         "detail-rate" => {
-            r.detail_rate = Some(rate(&v).ok_or_else(|| bad("expected e.g. 80/min, 5000/hour, 200/10s"))?)
+            r.detail_rate =
+                Some(rate(&v).ok_or_else(|| bad("expected e.g. 80/min, 5000/hour, 200/10s"))?)
         }
         "records" => r.records = Some(JsonPath(v)),
         "date" => r.date = Some(JsonPath(v)),
-        "tz" => r.tz = Some(tz(&v).ok_or_else(|| bad("expected local, utc or an offset like -07:00"))?),
+        "tz" => {
+            r.tz = Some(tz(&v).ok_or_else(|| bad("expected local, utc or an offset like -07:00"))?)
+        }
         "window" => {
             r.window_days = Some(
                 days(&v)
@@ -186,13 +194,19 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
                     .ok_or_else(|| bad("expected an http(s) URL"))?,
             )
         }
-        "since" => r.since = since(&v, &dir).ok_or_else(|| bad("expected latest, latest:RULESFILE, all or YYYY-MM-DD"))?,
+        "since" => {
+            r.since = since(&v, &dir)
+                .ok_or_else(|| bad("expected latest, latest:RULESFILE, all or YYYY-MM-DD"))?
+        }
         "until" => r.until = Some(date(&v).ok_or_else(|| bad("expected YYYY-MM-DD"))?),
-        "lookback" => r.lookback_days = days(&v).ok_or_else(|| bad("expected a number of days like 7d"))?,
+        "lookback" => {
+            r.lookback_days = days(&v).ok_or_else(|| bad("expected a number of days like 7d"))?
+        }
         "detail-url" => detail(&mut r).request.url = Some(Template(v)),
         "detail-op" => detail(&mut r).request.op = Some(v),
         "detail-method" => {
-            detail(&mut r).request.method = Some(method(&v).ok_or_else(|| bad("not an HTTP method"))?)
+            detail(&mut r).request.method =
+                Some(method(&v).ok_or_else(|| bad("not an HTTP method"))?)
         }
         "detail-param" => detail(&mut r)
             .request
@@ -203,11 +217,18 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
             .headers
             .push(header(&v).ok_or_else(|| bad("expected `Name: value`"))?),
         "detail-records" => detail(&mut r).records = Some(JsonPath(v)),
-        "detail-ttl" => detail(&mut r).ttl = ttl(&v).ok_or_else(|| bad("expected forever or e.g. 1d, 12h, 30m, 90s"))?,
+        "detail-ttl" => {
+            detail(&mut r).ttl =
+                ttl(&v).ok_or_else(|| bad("expected forever or e.g. 1d, 12h, 30m, 90s"))?
+        }
+        "detail-paginate" => detail(&mut r).paging = paging(&v).ok_or_else(|| bad(PAGING_FORMS))?,
+        "detail-concat" => detail(&mut r).concat = Some(JsonPath(v)),
         "columns" => r.shape.columns = columns(&v).map_err(|e| bad(&e))?,
         "explode" => r.shape.explode = Some(JsonPath(v)),
         "group" => r.shape.group = Some(path_template(v)?),
-        "group-max" => r.shape.group_max = Some(v.parse().map_err(|_| bad("expected a whole number"))?),
+        "group-max" => {
+            r.shape.group_max = Some(v.parse().map_err(|_| bad("expected a whole number"))?)
+        }
         "slots" => r.shape.slots = Some(slots(&v).ok_or_else(|| bad("expected LIST:KEY:N"))?),
         "json" => r.shape.json.push(JsonPath(v)),
         "zip" => {
@@ -237,6 +258,8 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
     }
     Ok(r)
 }
+
+const PAGING_FORMS: &str = "expected none, link-header, next-url:PATH, cursor:PATH:PARAM, page:PARAM[:START] or offset:PARAM";
 
 fn detail(r: &mut Recipe) -> &mut DetailSpec {
     r.detail.get_or_insert_with(DetailSpec::default)
@@ -459,6 +482,11 @@ fn validate(r: &Recipe) -> Result<()> {
     check_request("", &r.request, r.spec.is_some())?;
     if let Some(d) = &r.detail {
         check_request("detail-", &d.request, r.spec.is_some())?;
+        if d.concat.is_some() && d.paging == Paging::None {
+            return Err(Error::Recipe(
+                "--detail-concat needs --detail-paginate to say how the pages link".to_string(),
+            ));
+        }
         detail_templates(&d.request)
             .iter()
             .try_for_each(|t| t.keys().map(|_| ()))?;
@@ -771,6 +799,14 @@ mod tests {
             ),
             (&["--url=u", "--rate=fast"], "--rate=fast"),
             (&["--url=u", "--detail-rate=0/min"], "--detail-rate=0/min"),
+            (
+                &["--url=u", "--detail-url=v", "--detail-concat=files"],
+                "--detail-concat needs --detail-paginate",
+            ),
+            (
+                &["--url=u", "--detail-url=v", "--detail-paginate=pages"],
+                "--detail-paginate=pages",
+            ),
             (&["--url=u", "--window=0d"], "--window=0d"),
             (&["--url=u", "--param=novalue"], "name=value"),
             (&["--url=u", "--header=NoColon"], "Name: value"),
@@ -826,6 +862,8 @@ mod tests {
             "--detail-param=owner=${repository.owner.login}",
             "--detail-ttl=1d",
             "--detail-rate=80/min",
+            "--detail-paginate=link-header",
+            "--detail-concat=files",
             "--detail-records=$.data",
             "--detail-method=get",
             "--detail-header=X-A: b",
@@ -848,6 +886,8 @@ mod tests {
         let d = r.detail.clone().unwrap();
         assert_eq!(d.request.op.as_deref(), Some("repos/get-commit"));
         assert_eq!(d.ttl, Ttl::Seconds(86_400));
+        assert_eq!(d.paging, Paging::LinkHeader);
+        assert_eq!(d.concat, Some(JsonPath("files".into())));
         assert_eq!(
             r.detail_rate,
             Some(Rate {

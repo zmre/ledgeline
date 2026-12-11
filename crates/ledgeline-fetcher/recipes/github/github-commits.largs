@@ -12,12 +12,16 @@
 --lookback=7d
 --date=commit.committer.date
 --id=sha
-# One call per commit for its files; commits never change.
+# One call per commit for its files; commits never change. GitHub lists
+# 300 files a page; larger commits continue in pages linked from the
+# response's Link header, and their files are joined into one list.
 --detail-op=repos/get-commit
 --detail-param=owner=${repository.owner.login}
 --detail-param=repo=${repository.name}
 --detail-param=ref=${sha}
 --detail-ttl=forever
+--detail-paginate=link-header
+--detail-concat=files
 # Files summed per extension, at most 8 rows per commit (the rest is `other`),
 # with `nrows` and `group` first for the rules file's merge ladder. Files
 # without line counts (binary files, pure renames) are dropped, as git's
