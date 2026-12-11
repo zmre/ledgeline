@@ -225,7 +225,11 @@ impl MbrGate {
                 ],
             )
                 .into_response(),
-            None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            None => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal error: couldn't sign the report pages' session cookie.\n",
+            )
+                .into_response(),
         }
     }
 }

@@ -799,7 +799,7 @@ fn build_transaction(
         .postings
         .iter()
         .map(|posting| build_posting(journal, posting, aliases, commodity, customer_lines))
-        .collect();
+        .collect::<Result<_, _>>()?;
     let postings = merge_same_account_postings(&qb_txn.id, postings)?;
     Ok(Transaction {
         account_prefix: None,
@@ -921,9 +921,16 @@ fn build_posting(
     aliases: &[&AliasDirective],
     commodity: &Commodity,
     customer_lines: &CustomerLines,
-) -> Posting {
-    let account = resolve_account(&posting.account, aliases)
-        .expect("caller guarantees every account resolves before building a transaction");
+) -> Result<Posting, AppError> {
+    // The caller checks every account resolves before building anything, so
+    // this is a broken invariant, reported as one rather than a panic.
+    let account = resolve_account(&posting.account, aliases).ok_or_else(|| {
+        AppError::Internal(format!(
+            "Internal error: the QuickBooks account {:?} has no account in the journal, \
+             though every account was checked before the import was built.",
+            posting.account
+        ))
+    })?;
     let name_is_customer = customer_lines.takes_customer(&account);
     let money = Amount {
         commodity_as_written: None,
@@ -937,7 +944,7 @@ fn build_posting(
         Some(units) => units_amount(journal, units, money),
         None => money,
     };
-    Posting {
+    Ok(Posting {
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
@@ -951,7 +958,7 @@ fn build_posting(
         generated: None,
         elided: false,
         lot: None,
-    }
+    })
 }
 
 /// A posting of plain money: one amount with no cost. Only these merge.

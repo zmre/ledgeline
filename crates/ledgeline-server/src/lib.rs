@@ -2151,7 +2151,7 @@ fn serve(snapshot: &Snapshot, headers: &HeaderMap, body: &Bytes) -> Response {
     };
     // `Response::builder` only fails on a malformed header, and every header
     // here is either a constant or an already-validated `HeaderValue`.
-    response.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+    response.unwrap_or_else(|error| error::response_build_failed(&error))
 }
 
 /// Does the request's `If-None-Match` name `etag`?
