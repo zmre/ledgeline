@@ -1,0 +1,3774 @@
+{
+ "components": {
+  "headers": {
+   "link": {
+    "schema": {
+     "type": "string"
+    }
+   }
+  },
+  "parameters": {
+   "direction": {
+    "in": "query",
+    "name": "direction",
+    "required": false,
+    "schema": {
+     "default": "desc",
+     "enum": [
+      "asc",
+      "desc"
+     ],
+     "type": "string"
+    }
+   },
+   "labels": {
+    "in": "query",
+    "name": "labels",
+    "required": false,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "owner": {
+    "in": "path",
+    "name": "owner",
+    "required": true,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "page": {
+    "in": "query",
+    "name": "page",
+    "schema": {
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "per": {
+    "in": "query",
+    "name": "per",
+    "required": false,
+    "schema": {
+     "default": "day",
+     "enum": [
+      "day",
+      "week"
+     ],
+     "type": "string"
+    }
+   },
+   "per-page": {
+    "in": "query",
+    "name": "per_page",
+    "schema": {
+     "default": 30,
+     "type": "integer"
+    }
+   },
+   "repo": {
+    "in": "path",
+    "name": "repo",
+    "required": true,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "since": {
+    "in": "query",
+    "name": "since",
+    "required": false,
+    "schema": {
+     "format": "date-time",
+     "type": "string"
+    }
+   }
+  },
+  "responses": {
+   "bad_request": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/basic-error"
+      }
+     },
+     "application/scim+json": {
+      "schema": {
+       "$ref": "#/components/schemas/scim-error"
+      }
+     }
+    }
+   },
+   "forbidden": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/basic-error"
+      }
+     }
+    }
+   },
+   "moved_permanently": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/basic-error"
+      }
+     }
+    }
+   },
+   "not_found": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/basic-error"
+      }
+     }
+    }
+   },
+   "validation_failed": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/validation-error"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "author-association": {
+    "enum": [
+     "COLLABORATOR",
+     "CONTRIBUTOR",
+     "FIRST_TIMER",
+     "FIRST_TIME_CONTRIBUTOR",
+     "MANNEQUIN",
+     "MEMBER",
+     "NONE",
+     "OWNER"
+    ],
+    "title": "author_association",
+    "type": "string"
+   },
+   "basic-error": {
+    "properties": {
+     "documentation_url": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "title": "Basic Error",
+    "type": "object"
+   },
+   "clone-traffic": {
+    "properties": {
+     "clones": {
+      "items": {
+       "$ref": "#/components/schemas/traffic"
+      },
+      "type": "array"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "uniques": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "uniques",
+     "count",
+     "clones"
+    ],
+    "title": "Clone Traffic",
+    "type": "object"
+   },
+   "code-of-conduct": {
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "nullable": true,
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "html_url",
+     "key",
+     "name"
+    ],
+    "title": "Code Of Conduct",
+    "type": "object"
+   },
+   "enterprise": {
+    "properties": {
+     "avatar_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "website_url": {
+      "format": "uri",
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "node_id",
+     "name",
+     "slug",
+     "html_url",
+     "created_at",
+     "updated_at",
+     "avatar_url"
+    ],
+    "title": "Enterprise",
+    "type": "object"
+   },
+   "issue": {
+    "properties": {
+     "active_lock_reason": {
+      "nullable": true,
+      "type": "string"
+     },
+     "assignees": {
+      "items": {
+       "$ref": "#/components/schemas/simple-user"
+      },
+      "type": "array"
+     },
+     "author_association": {
+      "$ref": "#/components/schemas/author-association"
+     },
+     "body": {
+      "nullable": true,
+      "type": "string"
+     },
+     "body_html": {
+      "type": "string"
+     },
+     "body_text": {
+      "type": "string"
+     },
+     "closed_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "closed_by": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "comments": {
+      "type": "integer"
+     },
+     "comments_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "draft": {
+      "type": "boolean"
+     },
+     "events_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "issue_dependencies_summary": {
+      "$ref": "#/components/schemas/issue-dependencies-summary"
+     },
+     "issue_field_values": {
+      "items": {
+       "$ref": "#/components/schemas/issue-field-value"
+      },
+      "type": "array"
+     },
+     "labels": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "properties": {
+          "archived_by": {
+           "allOf": [
+            {
+             "$ref": "#/components/schemas/simple-user"
+            }
+           ],
+           "nullable": true
+          },
+          "color": {
+           "nullable": true,
+           "type": "string"
+          },
+          "default": {
+           "type": "boolean"
+          },
+          "id": {
+           "format": "int64",
+           "type": "integer"
+          },
+          "name": {
+           "type": "string"
+          },
+          "node_id": {
+           "type": "string"
+          },
+          "url": {
+           "format": "uri",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       ]
+      },
+      "type": "array"
+     },
+     "labels_url": {
+      "type": "string"
+     },
+     "locked": {
+      "type": "boolean"
+     },
+     "milestone": {
+      "$ref": "#/components/schemas/nullable-milestone"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "integer"
+     },
+     "parent_issue_url": {
+      "format": "uri",
+      "nullable": true,
+      "type": "string"
+     },
+     "performed_via_github_app": {
+      "$ref": "#/components/schemas/nullable-integration"
+     },
+     "pinned_comment": {
+      "$ref": "#/components/schemas/nullable-issue-comment"
+     },
+     "pull_request": {
+      "properties": {
+       "diff_url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       },
+       "html_url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       },
+       "merged_at": {
+        "format": "date-time",
+        "nullable": false,
+        "type": "string"
+       },
+       "patch_url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       },
+       "url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       }
+      },
+      "required": [
+       "diff_url",
+       "html_url",
+       "patch_url",
+       "url"
+      ],
+      "type": "object"
+     },
+     "reactions": {
+      "$ref": "#/components/schemas/reaction-rollup"
+     },
+     "repository": {
+      "$ref": "#/components/schemas/repository"
+     },
+     "repository_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "state_reason": {
+      "enum": [
+       "completed",
+       "reopened",
+       "not_planned",
+       "duplicate"
+      ],
+      "nullable": true,
+      "type": "string"
+     },
+     "status": {
+      "nullable": true,
+      "properties": {
+       "category": {
+        "type": "string"
+       },
+       "id": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "category"
+      ],
+      "type": "object"
+     },
+     "sub_issues_summary": {
+      "$ref": "#/components/schemas/sub-issues-summary"
+     },
+     "timeline_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "type": {
+      "$ref": "#/components/schemas/issue-type"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "user": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     }
+    },
+    "required": [
+     "closed_at",
+     "comments",
+     "comments_url",
+     "events_url",
+     "html_url",
+     "id",
+     "node_id",
+     "labels",
+     "labels_url",
+     "milestone",
+     "number",
+     "repository_url",
+     "state",
+     "locked",
+     "title",
+     "url",
+     "user",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "Issue",
+    "type": "object"
+   },
+   "issue-dependencies-summary": {
+    "properties": {
+     "blocked_by": {
+      "type": "integer"
+     },
+     "blocking": {
+      "type": "integer"
+     },
+     "total_blocked_by": {
+      "type": "integer"
+     },
+     "total_blocking": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "blocked_by",
+     "blocking",
+     "total_blocked_by",
+     "total_blocking"
+    ],
+    "title": "Issue Dependencies Summary",
+    "type": "object"
+   },
+   "issue-event": {
+    "properties": {
+     "actor": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "assignee": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "assigner": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "author_association": {
+      "$ref": "#/components/schemas/author-association"
+     },
+     "blocked_by": {
+      "$ref": "#/components/schemas/nullable-issue-reference"
+     },
+     "blocking": {
+      "$ref": "#/components/schemas/nullable-issue-reference"
+     },
+     "commit_id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "commit_url": {
+      "nullable": true,
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "dismissed_review": {
+      "$ref": "#/components/schemas/issue-event-dismissed-review"
+     },
+     "event": {
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "intent": {
+      "$ref": "#/components/schemas/nullable-issue-event-intent"
+     },
+     "issue": {
+      "$ref": "#/components/schemas/nullable-issue"
+     },
+     "issue_type": {
+      "$ref": "#/components/schemas/issue-type-webhook"
+     },
+     "label": {
+      "$ref": "#/components/schemas/issue-event-label"
+     },
+     "lock_reason": {
+      "nullable": true,
+      "type": "string"
+     },
+     "milestone": {
+      "$ref": "#/components/schemas/issue-event-milestone"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "parent_issue": {
+      "$ref": "#/components/schemas/nullable-issue-reference"
+     },
+     "performed_via_github_app": {
+      "$ref": "#/components/schemas/nullable-integration"
+     },
+     "prev_issue_type": {
+      "$ref": "#/components/schemas/issue-type-webhook"
+     },
+     "project_card": {
+      "$ref": "#/components/schemas/issue-event-project-card"
+     },
+     "rename": {
+      "$ref": "#/components/schemas/issue-event-rename"
+     },
+     "requested_reviewer": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "requested_team": {
+      "$ref": "#/components/schemas/team"
+     },
+     "review_requester": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "sub_issue": {
+      "$ref": "#/components/schemas/nullable-issue-reference"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "node_id",
+     "url",
+     "actor",
+     "event",
+     "commit_id",
+     "commit_url",
+     "created_at"
+    ],
+    "title": "Issue Event",
+    "type": "object"
+   },
+   "issue-event-dismissed-review": {
+    "properties": {
+     "dismissal_commit_id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "dismissal_message": {
+      "nullable": true,
+      "type": "string"
+     },
+     "review_id": {
+      "type": "integer"
+     },
+     "state": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "state",
+     "review_id",
+     "dismissal_message"
+    ],
+    "title": "Issue Event Dismissed Review",
+    "type": "object"
+   },
+   "issue-event-label": {
+    "properties": {
+     "color": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "color"
+    ],
+    "title": "Issue Event Label",
+    "type": "object"
+   },
+   "issue-event-milestone": {
+    "properties": {
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "Issue Event Milestone",
+    "type": "object"
+   },
+   "issue-event-project-card": {
+    "properties": {
+     "column_name": {
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "previous_column_name": {
+      "type": "string"
+     },
+     "project_id": {
+      "type": "integer"
+     },
+     "project_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "id",
+     "project_url",
+     "project_id",
+     "column_name"
+    ],
+    "title": "Issue Event Project Card",
+    "type": "object"
+   },
+   "issue-event-rename": {
+    "properties": {
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ],
+    "title": "Issue Event Rename",
+    "type": "object"
+   },
+   "issue-field-value": {
+    "properties": {
+     "data_type": {
+      "enum": [
+       "text",
+       "single_select",
+       "multi_select",
+       "number",
+       "date"
+      ],
+      "type": "string"
+     },
+     "issue_field_id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "issue_field_name": {
+      "type": "string"
+     },
+     "multi_select_options": {
+      "items": {
+       "properties": {
+        "color": {
+         "type": "string"
+        },
+        "id": {
+         "format": "int64",
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "color"
+       ],
+       "type": "object"
+      },
+      "nullable": true,
+      "type": "array"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "single_select_option": {
+      "nullable": true,
+      "properties": {
+       "color": {
+        "type": "string"
+       },
+       "id": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "color"
+      ],
+      "type": "object"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "integer"
+       }
+      ],
+      "nullable": true
+     }
+    },
+    "required": [
+     "issue_field_id",
+     "node_id",
+     "data_type",
+     "value"
+    ],
+    "title": "Issue Field Value",
+    "type": "object"
+   },
+   "issue-type": {
+    "nullable": true,
+    "properties": {
+     "color": {
+      "enum": [
+       "gray",
+       "blue",
+       "green",
+       "yellow",
+       "orange",
+       "red",
+       "pink",
+       "purple"
+      ],
+      "nullable": true,
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "is_enabled": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "node_id",
+     "name",
+     "description"
+    ],
+    "title": "Issue Type",
+    "type": "object"
+   },
+   "issue-type-webhook": {
+    "nullable": true,
+    "properties": {
+     "color": {
+      "enum": [
+       "gray",
+       "blue",
+       "green",
+       "yellow",
+       "orange",
+       "red",
+       "pink",
+       "purple"
+      ],
+      "nullable": true,
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "Issue Type",
+    "type": "object"
+   },
+   "minimal-repository": {
+    "properties": {
+     "allow_forking": {
+      "type": "boolean"
+     },
+     "archive_url": {
+      "type": "string"
+     },
+     "archived": {
+      "type": "boolean"
+     },
+     "assignees_url": {
+      "type": "string"
+     },
+     "blobs_url": {
+      "type": "string"
+     },
+     "branches_url": {
+      "type": "string"
+     },
+     "clone_url": {
+      "type": "string"
+     },
+     "code_of_conduct": {
+      "$ref": "#/components/schemas/code-of-conduct"
+     },
+     "collaborators_url": {
+      "type": "string"
+     },
+     "comments_url": {
+      "type": "string"
+     },
+     "commits_url": {
+      "type": "string"
+     },
+     "compare_url": {
+      "type": "string"
+     },
+     "contents_url": {
+      "type": "string"
+     },
+     "contributors_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "custom_properties": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "default_branch": {
+      "type": "string"
+     },
+     "delete_branch_on_merge": {
+      "type": "boolean"
+     },
+     "deployments_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "disabled": {
+      "type": "boolean"
+     },
+     "downloads_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "events_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "fork": {
+      "type": "boolean"
+     },
+     "forks": {
+      "type": "integer"
+     },
+     "forks_count": {
+      "type": "integer"
+     },
+     "forks_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "full_name": {
+      "type": "string"
+     },
+     "git_commits_url": {
+      "type": "string"
+     },
+     "git_refs_url": {
+      "type": "string"
+     },
+     "git_tags_url": {
+      "type": "string"
+     },
+     "git_url": {
+      "type": "string"
+     },
+     "has_discussions": {
+      "type": "boolean"
+     },
+     "has_issues": {
+      "type": "boolean"
+     },
+     "has_pages": {
+      "type": "boolean"
+     },
+     "has_projects": {
+      "type": "boolean"
+     },
+     "has_pull_requests": {
+      "type": "boolean"
+     },
+     "has_wiki": {
+      "type": "boolean"
+     },
+     "homepage": {
+      "nullable": true,
+      "type": "string"
+     },
+     "hooks_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "is_template": {
+      "type": "boolean"
+     },
+     "issue_comment_url": {
+      "type": "string"
+     },
+     "issue_events_url": {
+      "type": "string"
+     },
+     "issues_url": {
+      "type": "string"
+     },
+     "keys_url": {
+      "type": "string"
+     },
+     "labels_url": {
+      "type": "string"
+     },
+     "language": {
+      "nullable": true,
+      "type": "string"
+     },
+     "languages_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "license": {
+      "nullable": true,
+      "properties": {
+       "key": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "node_id": {
+        "type": "string"
+       },
+       "spdx_id": {
+        "type": "string"
+       },
+       "url": {
+        "nullable": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "merges_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "milestones_url": {
+      "type": "string"
+     },
+     "mirror_url": {
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "network_count": {
+      "type": "integer"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "notifications_url": {
+      "type": "string"
+     },
+     "open_issues": {
+      "type": "integer"
+     },
+     "open_issues_count": {
+      "type": "integer"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/simple-user"
+     },
+     "permissions": {
+      "properties": {
+       "admin": {
+        "type": "boolean"
+       },
+       "maintain": {
+        "type": "boolean"
+       },
+       "pull": {
+        "type": "boolean"
+       },
+       "push": {
+        "type": "boolean"
+       },
+       "triage": {
+        "type": "boolean"
+       }
+      },
+      "type": "object"
+     },
+     "private": {
+      "type": "boolean"
+     },
+     "pull_request_creation_policy": {
+      "enum": [
+       "all",
+       "collaborators_only"
+      ],
+      "type": "string"
+     },
+     "pulls_url": {
+      "type": "string"
+     },
+     "pushed_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "releases_url": {
+      "type": "string"
+     },
+     "role_name": {
+      "type": "string"
+     },
+     "security_and_analysis": {
+      "$ref": "#/components/schemas/security-and-analysis"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "ssh_url": {
+      "type": "string"
+     },
+     "stargazers_count": {
+      "type": "integer"
+     },
+     "stargazers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "statuses_url": {
+      "type": "string"
+     },
+     "subscribers_count": {
+      "type": "integer"
+     },
+     "subscribers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "subscription_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "svn_url": {
+      "type": "string"
+     },
+     "tags_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "teams_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "temp_clone_token": {
+      "type": "string"
+     },
+     "topics": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "trees_url": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "visibility": {
+      "type": "string"
+     },
+     "watchers": {
+      "type": "integer"
+     },
+     "watchers_count": {
+      "type": "integer"
+     },
+     "web_commit_signoff_required": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "archive_url",
+     "assignees_url",
+     "blobs_url",
+     "branches_url",
+     "collaborators_url",
+     "comments_url",
+     "commits_url",
+     "compare_url",
+     "contents_url",
+     "contributors_url",
+     "deployments_url",
+     "description",
+     "downloads_url",
+     "events_url",
+     "fork",
+     "forks_url",
+     "full_name",
+     "git_commits_url",
+     "git_refs_url",
+     "git_tags_url",
+     "hooks_url",
+     "html_url",
+     "id",
+     "node_id",
+     "issue_comment_url",
+     "issue_events_url",
+     "issues_url",
+     "keys_url",
+     "labels_url",
+     "languages_url",
+     "merges_url",
+     "milestones_url",
+     "name",
+     "notifications_url",
+     "owner",
+     "private",
+     "pulls_url",
+     "releases_url",
+     "stargazers_url",
+     "statuses_url",
+     "subscribers_url",
+     "subscription_url",
+     "tags_url",
+     "teams_url",
+     "trees_url",
+     "url"
+    ],
+    "title": "Minimal Repository",
+    "type": "object"
+   },
+   "nullable-integration": {
+    "nullable": true,
+    "properties": {
+     "client_id": {
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "events": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "external_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "installations_count": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "owner": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/simple-user"
+       },
+       {
+        "$ref": "#/components/schemas/enterprise"
+       }
+      ]
+     },
+     "permissions": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "properties": {
+       "checks": {
+        "type": "string"
+       },
+       "contents": {
+        "type": "string"
+       },
+       "deployments": {
+        "type": "string"
+       },
+       "issues": {
+        "type": "string"
+       },
+       "metadata": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "node_id",
+     "owner",
+     "name",
+     "description",
+     "external_url",
+     "html_url",
+     "created_at",
+     "updated_at",
+     "permissions",
+     "events"
+    ],
+    "title": "GitHub app",
+    "type": "object"
+   },
+   "nullable-issue": {
+    "nullable": true,
+    "properties": {
+     "active_lock_reason": {
+      "nullable": true,
+      "type": "string"
+     },
+     "assignees": {
+      "items": {
+       "$ref": "#/components/schemas/simple-user"
+      },
+      "type": "array"
+     },
+     "author_association": {
+      "$ref": "#/components/schemas/author-association"
+     },
+     "body": {
+      "nullable": true,
+      "type": "string"
+     },
+     "body_html": {
+      "type": "string"
+     },
+     "body_text": {
+      "type": "string"
+     },
+     "closed_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "closed_by": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "comments": {
+      "type": "integer"
+     },
+     "comments_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "draft": {
+      "type": "boolean"
+     },
+     "events_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "issue_dependencies_summary": {
+      "$ref": "#/components/schemas/issue-dependencies-summary"
+     },
+     "issue_field_values": {
+      "items": {
+       "$ref": "#/components/schemas/issue-field-value"
+      },
+      "type": "array"
+     },
+     "labels": {
+      "items": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "properties": {
+          "archived_by": {
+           "allOf": [
+            {
+             "$ref": "#/components/schemas/simple-user"
+            }
+           ],
+           "nullable": true
+          },
+          "color": {
+           "nullable": true,
+           "type": "string"
+          },
+          "default": {
+           "type": "boolean"
+          },
+          "id": {
+           "format": "int64",
+           "type": "integer"
+          },
+          "name": {
+           "type": "string"
+          },
+          "node_id": {
+           "type": "string"
+          },
+          "url": {
+           "format": "uri",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       ]
+      },
+      "type": "array"
+     },
+     "labels_url": {
+      "type": "string"
+     },
+     "locked": {
+      "type": "boolean"
+     },
+     "milestone": {
+      "$ref": "#/components/schemas/nullable-milestone"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "integer"
+     },
+     "parent_issue_url": {
+      "format": "uri",
+      "nullable": true,
+      "type": "string"
+     },
+     "performed_via_github_app": {
+      "$ref": "#/components/schemas/nullable-integration"
+     },
+     "pinned_comment": {
+      "$ref": "#/components/schemas/nullable-issue-comment"
+     },
+     "pull_request": {
+      "properties": {
+       "diff_url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       },
+       "html_url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       },
+       "merged_at": {
+        "format": "date-time",
+        "nullable": false,
+        "type": "string"
+       },
+       "patch_url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       },
+       "url": {
+        "format": "uri",
+        "nullable": false,
+        "type": "string"
+       }
+      },
+      "required": [
+       "diff_url",
+       "html_url",
+       "patch_url",
+       "url"
+      ],
+      "type": "object"
+     },
+     "reactions": {
+      "$ref": "#/components/schemas/reaction-rollup"
+     },
+     "repository": {
+      "$ref": "#/components/schemas/repository"
+     },
+     "repository_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "state_reason": {
+      "enum": [
+       "completed",
+       "reopened",
+       "not_planned",
+       "duplicate"
+      ],
+      "nullable": true,
+      "type": "string"
+     },
+     "status": {
+      "nullable": true,
+      "properties": {
+       "category": {
+        "type": "string"
+       },
+       "id": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "category"
+      ],
+      "type": "object"
+     },
+     "sub_issues_summary": {
+      "$ref": "#/components/schemas/sub-issues-summary"
+     },
+     "timeline_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "type": {
+      "$ref": "#/components/schemas/issue-type"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "user": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     }
+    },
+    "required": [
+     "closed_at",
+     "comments",
+     "comments_url",
+     "events_url",
+     "html_url",
+     "id",
+     "node_id",
+     "labels",
+     "labels_url",
+     "milestone",
+     "number",
+     "repository_url",
+     "state",
+     "locked",
+     "title",
+     "url",
+     "user",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "Issue",
+    "type": "object"
+   },
+   "nullable-issue-comment": {
+    "nullable": true,
+    "properties": {
+     "author_association": {
+      "$ref": "#/components/schemas/author-association"
+     },
+     "body": {
+      "type": "string"
+     },
+     "body_html": {
+      "type": "string"
+     },
+     "body_text": {
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "issue_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "minimized": {
+      "$ref": "#/components/schemas/nullable-issue-comment-minimized"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "performed_via_github_app": {
+      "$ref": "#/components/schemas/nullable-integration"
+     },
+     "pin": {
+      "$ref": "#/components/schemas/nullable-pinned-issue-comment"
+     },
+     "reactions": {
+      "$ref": "#/components/schemas/reaction-rollup"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "user": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     }
+    },
+    "required": [
+     "id",
+     "node_id",
+     "html_url",
+     "issue_url",
+     "user",
+     "url",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "Issue Comment",
+    "type": "object"
+   },
+   "nullable-issue-comment-minimized": {
+    "nullable": true,
+    "properties": {
+     "reason": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason"
+    ],
+    "title": "Minimized Issue Comment",
+    "type": "object"
+   },
+   "nullable-issue-event-intent": {
+    "nullable": true,
+    "properties": {
+     "confidence": {
+      "enum": [
+       "LOW",
+       "MEDIUM",
+       "HIGH"
+      ],
+      "nullable": true,
+      "type": "string"
+     },
+     "rationale": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "title": "Issue Event Intent",
+    "type": "object"
+   },
+   "nullable-issue-reference": {
+    "nullable": true,
+    "properties": {
+     "issue_type": {
+      "nullable": true,
+      "properties": {
+       "color": {
+        "nullable": true,
+        "type": "string"
+       },
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "node_id": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "node_id",
+       "name"
+      ],
+      "title": "Issue Type",
+      "type": "object"
+     },
+     "number": {
+      "type": "integer"
+     },
+     "repository": {
+      "$ref": "#/components/schemas/simple-repository"
+     },
+     "state": {
+      "type": "string"
+     },
+     "state_reason": {
+      "nullable": true,
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "number",
+     "title",
+     "state",
+     "repository",
+     "issue_type"
+    ],
+    "title": "Issue Reference",
+    "type": "object"
+   },
+   "nullable-license-simple": {
+    "nullable": true,
+    "properties": {
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "spdx_id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "name",
+     "url",
+     "spdx_id",
+     "node_id"
+    ],
+    "title": "License Simple",
+    "type": "object"
+   },
+   "nullable-milestone": {
+    "nullable": true,
+    "properties": {
+     "closed_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "closed_issues": {
+      "type": "integer"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "creator": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     },
+     "due_on": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "labels_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "integer"
+     },
+     "open_issues": {
+      "type": "integer"
+     },
+     "state": {
+      "default": "open",
+      "enum": [
+       "open",
+       "closed"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "closed_issues",
+     "creator",
+     "description",
+     "due_on",
+     "closed_at",
+     "id",
+     "node_id",
+     "labels_url",
+     "html_url",
+     "number",
+     "open_issues",
+     "state",
+     "title",
+     "url",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "Milestone",
+    "type": "object"
+   },
+   "nullable-pinned-issue-comment": {
+    "nullable": true,
+    "properties": {
+     "pinned_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "pinned_by": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     }
+    },
+    "required": [
+     "pinned_at",
+     "pinned_by"
+    ],
+    "title": "Pinned Issue Comment",
+    "type": "object"
+   },
+   "nullable-simple-user": {
+    "nullable": true,
+    "properties": {
+     "avatar_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "email": {
+      "nullable": true,
+      "type": "string"
+     },
+     "events_url": {
+      "type": "string"
+     },
+     "followers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "following_url": {
+      "type": "string"
+     },
+     "gists_url": {
+      "type": "string"
+     },
+     "gravatar_id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "login": {
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "organizations_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "received_events_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "repos_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "site_admin": {
+      "type": "boolean"
+     },
+     "starred_at": {
+      "type": "string"
+     },
+     "starred_url": {
+      "type": "string"
+     },
+     "subscriptions_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "user_view_type": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "avatar_url",
+     "events_url",
+     "followers_url",
+     "following_url",
+     "gists_url",
+     "gravatar_id",
+     "html_url",
+     "id",
+     "node_id",
+     "login",
+     "organizations_url",
+     "received_events_url",
+     "repos_url",
+     "site_admin",
+     "starred_url",
+     "subscriptions_url",
+     "type",
+     "url"
+    ],
+    "title": "Simple User",
+    "type": "object"
+   },
+   "nullable-team-simple": {
+    "nullable": true,
+    "properties": {
+     "enterprise_id": {
+      "type": "integer"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "ldap_dn": {
+      "type": "string"
+     },
+     "members_url": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "notification_setting": {
+      "type": "string"
+     },
+     "organization_id": {
+      "type": "integer"
+     },
+     "permission": {
+      "type": "string"
+     },
+     "privacy": {
+      "type": "string"
+     },
+     "repositories_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "type": {
+      "enum": [
+       "enterprise",
+       "organization"
+      ],
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "node_id",
+     "url",
+     "members_url",
+     "name",
+     "description",
+     "permission",
+     "html_url",
+     "repositories_url",
+     "slug",
+     "type"
+    ],
+    "title": "Team Simple",
+    "type": "object"
+   },
+   "reaction-rollup": {
+    "properties": {
+     "+1": {
+      "type": "integer"
+     },
+     "-1": {
+      "type": "integer"
+     },
+     "confused": {
+      "type": "integer"
+     },
+     "eyes": {
+      "type": "integer"
+     },
+     "heart": {
+      "type": "integer"
+     },
+     "hooray": {
+      "type": "integer"
+     },
+     "laugh": {
+      "type": "integer"
+     },
+     "rocket": {
+      "type": "integer"
+     },
+     "total_count": {
+      "type": "integer"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "total_count",
+     "+1",
+     "-1",
+     "laugh",
+     "confused",
+     "heart",
+     "hooray",
+     "eyes",
+     "rocket"
+    ],
+    "title": "Reaction Rollup",
+    "type": "object"
+   },
+   "repository": {
+    "properties": {
+     "allow_auto_merge": {
+      "default": false,
+      "type": "boolean"
+     },
+     "allow_forking": {
+      "type": "boolean"
+     },
+     "allow_merge_commit": {
+      "default": true,
+      "type": "boolean"
+     },
+     "allow_rebase_merge": {
+      "default": true,
+      "type": "boolean"
+     },
+     "allow_squash_merge": {
+      "default": true,
+      "type": "boolean"
+     },
+     "allow_update_branch": {
+      "default": false,
+      "type": "boolean"
+     },
+     "anonymous_access_enabled": {
+      "type": "boolean"
+     },
+     "archive_url": {
+      "type": "string"
+     },
+     "archived": {
+      "default": false,
+      "type": "boolean"
+     },
+     "assignees_url": {
+      "type": "string"
+     },
+     "blobs_url": {
+      "type": "string"
+     },
+     "branches_url": {
+      "type": "string"
+     },
+     "clone_url": {
+      "type": "string"
+     },
+     "code_search_index_status": {
+      "properties": {
+       "lexical_commit_sha": {
+        "type": "string"
+       },
+       "lexical_search_ok": {
+        "type": "boolean"
+       }
+      },
+      "type": "object"
+     },
+     "collaborators_url": {
+      "type": "string"
+     },
+     "comments_url": {
+      "type": "string"
+     },
+     "commits_url": {
+      "type": "string"
+     },
+     "compare_url": {
+      "type": "string"
+     },
+     "contents_url": {
+      "type": "string"
+     },
+     "contributors_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "default_branch": {
+      "type": "string"
+     },
+     "delete_branch_on_merge": {
+      "default": false,
+      "type": "boolean"
+     },
+     "deployments_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "disabled": {
+      "type": "boolean"
+     },
+     "downloads_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "events_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "fork": {
+      "type": "boolean"
+     },
+     "forks": {
+      "type": "integer"
+     },
+     "forks_count": {
+      "type": "integer"
+     },
+     "forks_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "full_name": {
+      "type": "string"
+     },
+     "git_commits_url": {
+      "type": "string"
+     },
+     "git_refs_url": {
+      "type": "string"
+     },
+     "git_tags_url": {
+      "type": "string"
+     },
+     "git_url": {
+      "type": "string"
+     },
+     "has_discussions": {
+      "default": false,
+      "type": "boolean"
+     },
+     "has_issues": {
+      "default": true,
+      "type": "boolean"
+     },
+     "has_pages": {
+      "type": "boolean"
+     },
+     "has_projects": {
+      "default": true,
+      "type": "boolean"
+     },
+     "has_pull_requests": {
+      "default": true,
+      "type": "boolean"
+     },
+     "has_wiki": {
+      "default": true,
+      "type": "boolean"
+     },
+     "homepage": {
+      "format": "uri",
+      "nullable": true,
+      "type": "string"
+     },
+     "hooks_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "is_template": {
+      "default": false,
+      "type": "boolean"
+     },
+     "issue_comment_url": {
+      "type": "string"
+     },
+     "issue_events_url": {
+      "type": "string"
+     },
+     "issues_url": {
+      "type": "string"
+     },
+     "keys_url": {
+      "type": "string"
+     },
+     "labels_url": {
+      "type": "string"
+     },
+     "language": {
+      "nullable": true,
+      "type": "string"
+     },
+     "languages_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "license": {
+      "$ref": "#/components/schemas/nullable-license-simple"
+     },
+     "merge_commit_message": {
+      "enum": [
+       "PR_BODY",
+       "PR_TITLE",
+       "BLANK"
+      ],
+      "type": "string"
+     },
+     "merge_commit_title": {
+      "enum": [
+       "PR_TITLE",
+       "MERGE_MESSAGE"
+      ],
+      "type": "string"
+     },
+     "merges_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "milestones_url": {
+      "type": "string"
+     },
+     "mirror_url": {
+      "format": "uri",
+      "nullable": true,
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "notifications_url": {
+      "type": "string"
+     },
+     "open_issues": {
+      "type": "integer"
+     },
+     "open_issues_count": {
+      "type": "integer"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/simple-user"
+     },
+     "permissions": {
+      "properties": {
+       "admin": {
+        "type": "boolean"
+       },
+       "maintain": {
+        "type": "boolean"
+       },
+       "pull": {
+        "type": "boolean"
+       },
+       "push": {
+        "type": "boolean"
+       },
+       "triage": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "admin",
+       "pull",
+       "push"
+      ],
+      "type": "object"
+     },
+     "private": {
+      "default": false,
+      "type": "boolean"
+     },
+     "pull_request_creation_policy": {
+      "enum": [
+       "all",
+       "collaborators_only"
+      ],
+      "type": "string"
+     },
+     "pulls_url": {
+      "type": "string"
+     },
+     "pushed_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "releases_url": {
+      "type": "string"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "squash_merge_commit_message": {
+      "enum": [
+       "PR_BODY",
+       "COMMIT_MESSAGES",
+       "BLANK"
+      ],
+      "type": "string"
+     },
+     "squash_merge_commit_title": {
+      "enum": [
+       "PR_TITLE",
+       "COMMIT_OR_PR_TITLE"
+      ],
+      "type": "string"
+     },
+     "ssh_url": {
+      "type": "string"
+     },
+     "stargazers_count": {
+      "type": "integer"
+     },
+     "stargazers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "starred_at": {
+      "type": "string"
+     },
+     "statuses_url": {
+      "type": "string"
+     },
+     "subscribers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "subscription_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "svn_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "tags_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "teams_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "temp_clone_token": {
+      "type": "string"
+     },
+     "topics": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "trees_url": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "nullable": true,
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "visibility": {
+      "default": "public",
+      "type": "string"
+     },
+     "watchers": {
+      "type": "integer"
+     },
+     "watchers_count": {
+      "type": "integer"
+     },
+     "web_commit_signoff_required": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "archive_url",
+     "assignees_url",
+     "blobs_url",
+     "branches_url",
+     "collaborators_url",
+     "comments_url",
+     "commits_url",
+     "compare_url",
+     "contents_url",
+     "contributors_url",
+     "deployments_url",
+     "description",
+     "downloads_url",
+     "events_url",
+     "fork",
+     "forks_url",
+     "full_name",
+     "git_commits_url",
+     "git_refs_url",
+     "git_tags_url",
+     "hooks_url",
+     "html_url",
+     "id",
+     "node_id",
+     "issue_comment_url",
+     "issue_events_url",
+     "issues_url",
+     "keys_url",
+     "labels_url",
+     "languages_url",
+     "merges_url",
+     "milestones_url",
+     "name",
+     "notifications_url",
+     "owner",
+     "private",
+     "pulls_url",
+     "releases_url",
+     "stargazers_url",
+     "statuses_url",
+     "subscribers_url",
+     "subscription_url",
+     "tags_url",
+     "teams_url",
+     "trees_url",
+     "url",
+     "clone_url",
+     "default_branch",
+     "forks",
+     "forks_count",
+     "git_url",
+     "has_issues",
+     "has_projects",
+     "has_wiki",
+     "has_pages",
+     "homepage",
+     "language",
+     "archived",
+     "disabled",
+     "mirror_url",
+     "open_issues",
+     "open_issues_count",
+     "license",
+     "pushed_at",
+     "size",
+     "ssh_url",
+     "stargazers_count",
+     "svn_url",
+     "watchers",
+     "watchers_count",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "Repository",
+    "type": "object"
+   },
+   "scim-error": {
+    "properties": {
+     "detail": {
+      "nullable": true,
+      "type": "string"
+     },
+     "documentation_url": {
+      "nullable": true,
+      "type": "string"
+     },
+     "message": {
+      "nullable": true,
+      "type": "string"
+     },
+     "schemas": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "scimType": {
+      "nullable": true,
+      "type": "string"
+     },
+     "status": {
+      "type": "integer"
+     }
+    },
+    "title": "Scim Error",
+    "type": "object"
+   },
+   "security-and-analysis": {
+    "nullable": true,
+    "properties": {
+     "advanced_security": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "code_security": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "dependabot_security_updates": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "secret_scanning": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "secret_scanning_ai_detection": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "secret_scanning_delegated_alert_dismissal": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "secret_scanning_delegated_bypass": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "secret_scanning_delegated_bypass_options": {
+      "properties": {
+       "reviewers": {
+        "items": {
+         "properties": {
+          "mode": {
+           "default": "ALWAYS",
+           "enum": [
+            "ALWAYS",
+            "EXEMPT"
+           ],
+           "type": "string"
+          },
+          "reviewer_id": {
+           "type": "integer"
+          },
+          "reviewer_type": {
+           "enum": [
+            "TEAM",
+            "ROLE"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "reviewer_id",
+          "reviewer_type"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
+     },
+     "secret_scanning_non_provider_patterns": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "secret_scanning_push_protection": {
+      "properties": {
+       "status": {
+        "enum": [
+         "enabled",
+         "disabled"
+        ],
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "object"
+   },
+   "simple-repository": {
+    "properties": {
+     "archive_url": {
+      "type": "string"
+     },
+     "assignees_url": {
+      "type": "string"
+     },
+     "blobs_url": {
+      "type": "string"
+     },
+     "branches_url": {
+      "type": "string"
+     },
+     "collaborators_url": {
+      "type": "string"
+     },
+     "comments_url": {
+      "type": "string"
+     },
+     "commits_url": {
+      "type": "string"
+     },
+     "compare_url": {
+      "type": "string"
+     },
+     "contents_url": {
+      "type": "string"
+     },
+     "contributors_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "deployments_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "downloads_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "events_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "fork": {
+      "type": "boolean"
+     },
+     "forks_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "full_name": {
+      "type": "string"
+     },
+     "git_commits_url": {
+      "type": "string"
+     },
+     "git_refs_url": {
+      "type": "string"
+     },
+     "git_tags_url": {
+      "type": "string"
+     },
+     "hooks_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "issue_comment_url": {
+      "type": "string"
+     },
+     "issue_events_url": {
+      "type": "string"
+     },
+     "issues_url": {
+      "type": "string"
+     },
+     "keys_url": {
+      "type": "string"
+     },
+     "labels_url": {
+      "type": "string"
+     },
+     "languages_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "merges_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "milestones_url": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "notifications_url": {
+      "type": "string"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/simple-user"
+     },
+     "private": {
+      "type": "boolean"
+     },
+     "pulls_url": {
+      "type": "string"
+     },
+     "releases_url": {
+      "type": "string"
+     },
+     "stargazers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "statuses_url": {
+      "type": "string"
+     },
+     "subscribers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "subscription_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "tags_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "teams_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "trees_url": {
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "archive_url",
+     "assignees_url",
+     "blobs_url",
+     "branches_url",
+     "collaborators_url",
+     "comments_url",
+     "commits_url",
+     "compare_url",
+     "contents_url",
+     "contributors_url",
+     "deployments_url",
+     "description",
+     "downloads_url",
+     "events_url",
+     "fork",
+     "forks_url",
+     "full_name",
+     "git_commits_url",
+     "git_refs_url",
+     "git_tags_url",
+     "hooks_url",
+     "html_url",
+     "id",
+     "node_id",
+     "issue_comment_url",
+     "issue_events_url",
+     "issues_url",
+     "keys_url",
+     "labels_url",
+     "languages_url",
+     "merges_url",
+     "milestones_url",
+     "name",
+     "notifications_url",
+     "owner",
+     "private",
+     "pulls_url",
+     "releases_url",
+     "stargazers_url",
+     "statuses_url",
+     "subscribers_url",
+     "subscription_url",
+     "tags_url",
+     "teams_url",
+     "trees_url",
+     "url"
+    ],
+    "title": "Simple Repository",
+    "type": "object"
+   },
+   "simple-user": {
+    "properties": {
+     "avatar_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "email": {
+      "nullable": true,
+      "type": "string"
+     },
+     "events_url": {
+      "type": "string"
+     },
+     "followers_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "following_url": {
+      "type": "string"
+     },
+     "gists_url": {
+      "type": "string"
+     },
+     "gravatar_id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "login": {
+      "type": "string"
+     },
+     "name": {
+      "nullable": true,
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "organizations_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "received_events_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "repos_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "site_admin": {
+      "type": "boolean"
+     },
+     "starred_at": {
+      "type": "string"
+     },
+     "starred_url": {
+      "type": "string"
+     },
+     "subscriptions_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "user_view_type": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "avatar_url",
+     "events_url",
+     "followers_url",
+     "following_url",
+     "gists_url",
+     "gravatar_id",
+     "html_url",
+     "id",
+     "node_id",
+     "login",
+     "organizations_url",
+     "received_events_url",
+     "repos_url",
+     "site_admin",
+     "starred_url",
+     "subscriptions_url",
+     "type",
+     "url"
+    ],
+    "title": "Simple User",
+    "type": "object"
+   },
+   "stargazer": {
+    "properties": {
+     "starred_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "user": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     }
+    },
+    "required": [
+     "starred_at",
+     "user"
+    ],
+    "title": "Stargazer",
+    "type": "object"
+   },
+   "sub-issues-summary": {
+    "properties": {
+     "completed": {
+      "type": "integer"
+     },
+     "percent_completed": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "total",
+     "completed",
+     "percent_completed"
+    ],
+    "title": "Sub-issues Summary",
+    "type": "object"
+   },
+   "team": {
+    "properties": {
+     "access_source": {
+      "enum": [
+       "direct",
+       "organization",
+       "enterprise"
+      ],
+      "type": "string"
+     },
+     "enterprise_id": {
+      "type": "integer"
+     },
+     "html_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "id": {
+      "type": "integer"
+     },
+     "members_url": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "node_id": {
+      "type": "string"
+     },
+     "notification_setting": {
+      "type": "string"
+     },
+     "organization_id": {
+      "type": "integer"
+     },
+     "parent": {
+      "$ref": "#/components/schemas/nullable-team-simple"
+     },
+     "permission": {
+      "type": "string"
+     },
+     "permissions": {
+      "properties": {
+       "admin": {
+        "type": "boolean"
+       },
+       "maintain": {
+        "type": "boolean"
+       },
+       "pull": {
+        "type": "boolean"
+       },
+       "push": {
+        "type": "boolean"
+       },
+       "triage": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "pull",
+       "triage",
+       "push",
+       "maintain",
+       "admin"
+      ],
+      "type": "object"
+     },
+     "privacy": {
+      "type": "string"
+     },
+     "repositories_url": {
+      "format": "uri",
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "type": {
+      "enum": [
+       "enterprise",
+       "organization"
+      ],
+      "type": "string"
+     },
+     "url": {
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "node_id",
+     "url",
+     "members_url",
+     "name",
+     "description",
+     "permission",
+     "html_url",
+     "repositories_url",
+     "slug",
+     "parent",
+     "type"
+    ],
+    "title": "Team",
+    "type": "object"
+   },
+   "traffic": {
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "timestamp": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "uniques": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "timestamp",
+     "uniques",
+     "count"
+    ],
+    "title": "Traffic",
+    "type": "object"
+   },
+   "validation-error": {
+    "properties": {
+     "documentation_url": {
+      "type": "string"
+     },
+     "errors": {
+      "items": {
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "field": {
+         "type": "string"
+        },
+        "index": {
+         "type": "integer"
+        },
+        "message": {
+         "type": "string"
+        },
+        "resource": {
+         "type": "string"
+        },
+        "value": {
+         "oneOf": [
+          {
+           "nullable": true,
+           "type": "string"
+          },
+          {
+           "nullable": true,
+           "type": "integer"
+          },
+          {
+           "items": {
+            "type": "string"
+           },
+           "nullable": true,
+           "type": "array"
+          }
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "message",
+     "documentation_url"
+    ],
+    "title": "Validation Error",
+    "type": "object"
+   },
+   "view-traffic": {
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "uniques": {
+      "type": "integer"
+     },
+     "views": {
+      "items": {
+       "$ref": "#/components/schemas/traffic"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "uniques",
+     "count",
+     "views"
+    ],
+    "title": "View Traffic",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "title": "GitHub v3 REST API",
+  "version": "1.1.4"
+ },
+ "openapi": "3.0.3",
+ "paths": {
+  "/repos/{owner}/{repo}/forks": {
+   "get": {
+    "operationId": "repos/list-forks",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/owner"
+     },
+     {
+      "$ref": "#/components/parameters/repo"
+     },
+     {
+      "in": "query",
+      "name": "sort",
+      "required": false,
+      "schema": {
+       "default": "newest",
+       "enum": [
+        "newest",
+        "oldest",
+        "stargazers",
+        "watchers"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/per-page"
+     },
+     {
+      "$ref": "#/components/parameters/page"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/minimal-repository"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "headers": {
+       "Link": {
+        "$ref": "#/components/headers/link"
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/bad_request"
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/issues": {
+   "get": {
+    "operationId": "issues/list-for-repo",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/owner"
+     },
+     {
+      "$ref": "#/components/parameters/repo"
+     },
+     {
+      "in": "query",
+      "name": "milestone",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "state",
+      "required": false,
+      "schema": {
+       "default": "open",
+       "enum": [
+        "open",
+        "closed",
+        "all"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "assignee",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "type",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "creator",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "mentioned",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "issue_field_values",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/labels"
+     },
+     {
+      "in": "query",
+      "name": "sort",
+      "required": false,
+      "schema": {
+       "default": "created",
+       "enum": [
+        "created",
+        "updated",
+        "comments"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/direction"
+     },
+     {
+      "$ref": "#/components/parameters/since"
+     },
+     {
+      "$ref": "#/components/parameters/per-page"
+     },
+     {
+      "$ref": "#/components/parameters/page"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/issue"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "headers": {
+       "Link": {
+        "$ref": "#/components/headers/link"
+       }
+      }
+     },
+     "301": {
+      "$ref": "#/components/responses/moved_permanently"
+     },
+     "404": {
+      "$ref": "#/components/responses/not_found"
+     },
+     "422": {
+      "$ref": "#/components/responses/validation_failed"
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/issues/events": {
+   "get": {
+    "operationId": "issues/list-events-for-repo",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/owner"
+     },
+     {
+      "$ref": "#/components/parameters/repo"
+     },
+     {
+      "$ref": "#/components/parameters/per-page"
+     },
+     {
+      "$ref": "#/components/parameters/page"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/issue-event"
+         },
+         "type": "array"
+        }
+       }
+      },
+      "headers": {
+       "Link": {
+        "$ref": "#/components/headers/link"
+       }
+      }
+     },
+     "422": {
+      "$ref": "#/components/responses/validation_failed"
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/stargazers": {
+   "get": {
+    "operationId": "activity/list-stargazers-for-repo",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/owner"
+     },
+     {
+      "$ref": "#/components/parameters/repo"
+     },
+     {
+      "$ref": "#/components/parameters/per-page"
+     },
+     {
+      "$ref": "#/components/parameters/page"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "items": {
+            "$ref": "#/components/schemas/simple-user"
+           },
+           "type": "array"
+          },
+          {
+           "items": {
+            "$ref": "#/components/schemas/stargazer"
+           },
+           "type": "array"
+          }
+         ]
+        }
+       }
+      },
+      "headers": {
+       "Link": {
+        "$ref": "#/components/headers/link"
+       }
+      }
+     },
+     "422": {
+      "$ref": "#/components/responses/validation_failed"
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/traffic/clones": {
+   "get": {
+    "operationId": "repos/get-clones",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/owner"
+     },
+     {
+      "$ref": "#/components/parameters/repo"
+     },
+     {
+      "$ref": "#/components/parameters/per"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/clone-traffic"
+        }
+       }
+      }
+     },
+     "403": {
+      "$ref": "#/components/responses/forbidden"
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/traffic/views": {
+   "get": {
+    "operationId": "repos/get-views",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/owner"
+     },
+     {
+      "$ref": "#/components/parameters/repo"
+     },
+     {
+      "$ref": "#/components/parameters/per"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/view-traffic"
+        }
+       }
+      }
+     },
+     "403": {
+      "$ref": "#/components/responses/forbidden"
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "https://api.github.com"
+  }
+ ]
+}

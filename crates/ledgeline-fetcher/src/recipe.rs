@@ -8,6 +8,8 @@
 //! - Paths in values (`--body=@q.json`, `--spec`, `--cache-dir`,
 //!   `--since=latest:FILE`) resolve against the directory of the args file
 //!   that wrote them.
+//! - `--header` and `--detail-header` replace an earlier header of the
+//!   same name; `--param` accumulates, since query arrays repeat names.
 //! - `--id` and `--group` accept a bare path (`--id=sha`) as shorthand for
 //!   `${sha}`.
 //! - `--var=NAME=VALUE` names a value for any template. A later `--var` of
@@ -23,7 +25,7 @@ use chrono::NaiveDate;
 use crate::args::{self, Arg};
 use crate::config::{
     CacheSettings, Column, DetailSpec, JsonPath, Paging, ProfileName, Rate, Recipe, RequestSpec,
-    Since, Slots, Template, Ttl,
+    Since, Slots, Template, Ttl, Until,
 };
 use crate::error::{Error, Result};
 use crate::shape;
@@ -70,6 +72,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("json", true),
     ("zip", true),
     ("drop-empty", false),
+    ("newest-first", false),
     ("id", true),
     ("cache-dir", true),
     ("no-cache", false),
@@ -155,10 +158,10 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
             .request
             .params
             .push(param(&v).ok_or_else(|| bad("expected name=value"))?),
-        "header" => r
-            .request
-            .headers
-            .push(header(&v).ok_or_else(|| bad("expected `Name: value`"))?),
+        "header" => {
+            let h = header(&v).ok_or_else(|| bad("expected `Name: value`"))?;
+            r.request.headers = replace_header(std::mem::take(&mut r.request.headers), h);
+        }
         "body" => r.request.body = Some(body(&value, &dir)?),
         "spec" => r.spec = Some(spec_location(&v, &dir)),
         "auth" => r.auth = Some(ProfileName(v)),
@@ -206,7 +209,10 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
             r.since = since(&v, &dir)
                 .ok_or_else(|| bad("expected latest, latest:RULESFILE, all or YYYY-MM-DD"))?
         }
-        "until" => r.until = Some(date(&v).ok_or_else(|| bad("expected YYYY-MM-DD"))?),
+        "until" => {
+            r.until =
+                Some(until(&v).ok_or_else(|| bad("expected YYYY-MM-DD, today, yesterday or -Nd"))?)
+        }
         "lookback" => {
             r.lookback_days = days(&v).ok_or_else(|| bad("expected a number of days like 7d"))?
         }
@@ -220,10 +226,11 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
             .request
             .params
             .push(param(&v).ok_or_else(|| bad("expected name=value"))?),
-        "detail-header" => detail(&mut r)
-            .request
-            .headers
-            .push(header(&v).ok_or_else(|| bad("expected `Name: value`"))?),
+        "detail-header" => {
+            let h = header(&v).ok_or_else(|| bad("expected `Name: value`"))?;
+            let d = detail(&mut r);
+            d.request.headers = replace_header(std::mem::take(&mut d.request.headers), h);
+        }
         "detail-records" => detail(&mut r).records = Some(JsonPath(v)),
         "detail-ttl" => {
             detail(&mut r).ttl =
@@ -273,6 +280,7 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
             };
         }
         "drop-empty" => r.shape.drop_empty = true,
+        "newest-first" => r.newest_first = true,
         "no-cache" => {
             r.cache = CacheSettings {
                 disabled: true,
@@ -331,6 +339,19 @@ fn header(v: &str) -> Option<(String, Template)> {
         .map(|(n, val)| (n.trim(), val.trim()))
         .filter(|(n, _)| !n.is_empty() && !n.contains(char::is_whitespace))
         .map(|(n, val)| (n.to_string(), Template(val.to_string())))
+}
+
+/// A header replaces an earlier one of the same name (case ignored), so a
+/// recipe can change what a shared args file set (GitHub's `Accept`).
+fn replace_header(
+    headers: Vec<(String, Template)>,
+    new: (String, Template),
+) -> Vec<(String, Template)> {
+    let kept: Vec<_> = headers
+        .into_iter()
+        .filter(|(n, _)| !n.eq_ignore_ascii_case(&new.0))
+        .collect();
+    kept.into_iter().chain([new]).collect()
 }
 
 /// `@file` is read now, relative to the args file; anything else is inline.
@@ -432,6 +453,17 @@ fn days(v: &str) -> Option<u32> {
 
 fn date(v: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(v, "%Y-%m-%d").ok()
+}
+
+fn until(v: &str) -> Option<Until> {
+    match v {
+        "today" => Some(Until::DaysAgo(0)),
+        "yesterday" => Some(Until::DaysAgo(1)),
+        _ => match v.strip_prefix('-') {
+            Some(ago) => days(ago).map(Until::DaysAgo),
+            None => date(v).map(Until::Date),
+        },
+    }
 }
 
 fn since(v: &str, dir: &Path) -> Option<Since> {
@@ -544,6 +576,7 @@ fn validate(r: &Recipe) -> Result<()> {
             .try_for_each(|t| t.keys().map(|_| ()))?;
     }
     summary_placeholders(&r.request, &r.vars)?;
+    column_placeholders(&r.shape.columns, &r.vars)?;
     if let Some(id) = &r.id {
         id.placeholders()?;
     }
@@ -553,7 +586,7 @@ fn validate(r: &Recipe) -> Result<()> {
                 .to_string(),
         ));
     }
-    if let (Since::Date(s), Some(u)) = (&r.since, r.until)
+    if let (Since::Date(s), Some(Until::Date(u))) = (&r.since, r.until)
         && *s > u
     {
         return Err(Error::Recipe(format!("--since={s} is after --until={u}")));
@@ -574,6 +607,23 @@ fn check_request(prefix: &str, req: &RequestSpec, has_spec: bool) -> Result<()> 
         ))),
         _ => Ok(()),
     }
+}
+
+/// Template columns read vars only, so a typo shows up before any fetch.
+fn column_placeholders(columns: &[Column], vars: &[(String, String)]) -> Result<()> {
+    columns.iter().try_for_each(|c| {
+        Template(c.path.0.clone())
+            .placeholders()?
+            .iter()
+            .find(|p| !vars.iter().any(|(n, _)| n == *p))
+            .map_or(Ok(()), |p| {
+                Err(Error::Recipe(format!(
+                    "column `{}` uses ${{{p}}}, but a column template only has --var names \
+                     (name a record field as its own column)",
+                    c.name
+                )))
+            })
+    })
 }
 
 /// The list call knows the date range and the vars, but no record.
@@ -780,6 +830,19 @@ mod tests {
             Some(Since::Date(NaiveDate::from_ymd_opt(2026, 1, 31).unwrap()))
         );
         assert_eq!(since("latest:", dir), None);
+        assert_eq!(until("yesterday"), Some(Until::DaysAgo(1)));
+        assert_eq!(until("today"), Some(Until::DaysAgo(0)));
+        assert_eq!(until("-3d"), Some(Until::DaysAgo(3)));
+        assert_eq!(
+            until("2026-01-31"),
+            NaiveDate::from_ymd_opt(2026, 1, 31).map(Until::Date)
+        );
+        assert_eq!(until("-3"), None);
+        let today = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        assert_eq!(
+            Until::DaysAgo(1).on(today),
+            NaiveDate::from_ymd_opt(2026, 2, 28).unwrap()
+        );
         assert_eq!(since("yesterday", dir), None);
     }
 
@@ -809,6 +872,8 @@ mod tests {
         let r = parse(&[
             "--url=https://x.test",
             "--header=Accept: application/vnd.github+json",
+            "--header=X-Other: 1",
+            "--header=accept: application/vnd.github.star+json",
             "--id=sha",
             "--explode=files",
             "--group=${sha}",
@@ -817,10 +882,13 @@ mod tests {
         .unwrap();
         assert_eq!(
             r.request.headers,
-            vec![(
-                "Accept".to_string(),
-                Template("application/vnd.github+json".into())
-            )]
+            vec![
+                ("X-Other".to_string(), Template("1".into())),
+                (
+                    "accept".to_string(),
+                    Template("application/vnd.github.star+json".into())
+                )
+            ]
         );
         assert_eq!(r.id, Some(Template("${sha}".into())));
         assert_eq!(r.shape.group, Some(Template("${sha}".into())));
@@ -849,6 +917,10 @@ mod tests {
             (&["--url=u", "--var=1st=x"], "plain name"),
             (&["--url=u", "--var=novalue"], "NAME=VALUE"),
             (&["--url=u?q=${user}"], "--var names"),
+            (
+                &["--url=u", "--columns=n=${number}"],
+                "column `n` uses ${number}",
+            ),
             (
                 &["--url=u", "--detail-url=v", "--detail-concat=files"],
                 "--detail-concat needs --detail-paginate",

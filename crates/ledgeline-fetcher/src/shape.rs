@@ -14,9 +14,9 @@
 //! whose path is `LIST` or starts with `LIST.` reads the current element
 //! (`files.filename`); every other column reads the record.
 //!
-//! A column whose source has a `${...}` placeholder is a template, rendered
-//! once per record with the recipe's `--var`s and the record's fields:
-//! `repo=${repo}`, `url=https://github.com/${owner}/${repo}/issues/${number}`.
+//! A column whose source has a `${...}` placeholder is a template over the
+//! recipe's `--var`s only (`repo=${repo}`), the same in every row: record
+//! fields are columns of their own, so the two can never be confused.
 //!
 //! Column functions, kept deliberately tiny:
 //! - `ext(PATH)`: the file extension, matching repo-journal's rules
@@ -472,9 +472,10 @@ pub fn rows_with_vars(
         .cols
         .iter()
         .filter_map(|c| match &c.expr {
-            Expr::Template(t) => {
-                Some(template::render_record(t, extra, vars, &record).map(|v| (c.name.clone(), v)))
-            }
+            Expr::Template(t) => Some(
+                t.render(&template::lookup(None, vars, None))
+                    .map(|v| (c.name.clone(), v)),
+            ),
             _ => None,
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1103,7 +1104,7 @@ mod tests {
         let s = shape(&[
             "number",
             "repo=${repo}",
-            "url=https://github.com/${owner}/${repo}/issues/${number}",
+            "url=https://github.com/${owner}/${repo}",
         ]);
         let rec = json!({"number": 7});
         let vars = vec![
@@ -1112,11 +1113,16 @@ mod tests {
         ];
         assert_eq!(
             rows_with_vars(&s, &rec, &[], &vars).unwrap(),
-            vec![row(&["7", "w", "https://github.com/acme/w/issues/7"])]
+            vec![row(&["7", "w", "https://github.com/acme/w"])]
         );
-        // A var that is also a field of the record is refused.
-        let clash = json!({"number": 7, "repo": {"name": "w"}});
-        assert!(rows_with_vars(&s, &clash, &[], &vars).is_err());
+        // Record fields named like a var don't matter: only vars are read.
+        let fork = json!({"number": 7, "owner": {"login": "dave"}});
+        assert_eq!(
+            rows_with_vars(&s, &fork, &[], &vars).unwrap(),
+            vec![row(&["7", "w", "https://github.com/acme/w"])]
+        );
+        // A field placeholder is unknown.
+        assert!(rows_with_vars(&shape(&["n=${number}"]), &rec, &[], &vars).is_err());
         // A template column needs its own name.
         assert!(validate(&shape(&["${repo}"])).is_err());
     }

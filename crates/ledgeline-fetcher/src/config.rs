@@ -51,8 +51,11 @@ pub struct Recipe {
     /// `--detail-op` calls (GitHub Enterprise, a local fake).
     pub server: Option<String>,
     pub since: Since,
-    /// `--until=YYYY-MM-DD`; default today.
-    pub until: Option<NaiveDate>,
+    /// `--until`; default today.
+    pub until: Option<Until>,
+    /// `--newest-first`: the list comes newest first by `--date`, so paging
+    /// can stop at the first page that reaches back past the window.
+    pub newest_first: bool,
     /// `--lookback=7d`: start the fetch this many days before `since`.
     pub lookback_days: u32,
     /// Optional per-record detail call.
@@ -149,6 +152,26 @@ pub enum Since {
     Date(NaiveDate),
     /// Everything (`--since=all`).
     All,
+}
+
+/// `--until`: a date, or a number of days before today (in `--tz`), for
+/// APIs whose current day is still incomplete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Until {
+    Date(NaiveDate),
+    DaysAgo(u32),
+}
+
+impl Until {
+    /// The last day to fetch, given today.
+    pub fn on(self, today: NaiveDate) -> NaiveDate {
+        match self {
+            Until::Date(d) => d,
+            Until::DaysAgo(n) => today
+                .checked_sub_days(chrono::Days::new(u64::from(n)))
+                .unwrap_or(today),
+        }
+    }
 }
 
 /// `--detail-*`: one more call per record, cached.

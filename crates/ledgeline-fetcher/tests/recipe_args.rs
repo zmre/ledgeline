@@ -7,7 +7,7 @@ use std::path::Path;
 use chrono::NaiveDate;
 use ledgeline_fetcher::Recipe;
 use ledgeline_fetcher::config::{
-    Column, JsonPath, Paging, ProfileName, Rate, Since, Slots, Template, Ttl,
+    Column, JsonPath, Paging, ProfileName, Rate, Since, Slots, Template, Ttl, Until,
 };
 
 fn write(dir: &Path, name: &str, text: &str) {
@@ -130,7 +130,10 @@ fn nested_includes_build_the_recipe() {
         r.since,
         Since::LatestOf(recipes_dir.join("github-commits.rules"))
     );
-    assert_eq!(r.until, NaiveDate::from_ymd_opt(2026, 12, 1));
+    assert_eq!(
+        r.until,
+        NaiveDate::from_ymd_opt(2026, 12, 1).map(Until::Date)
+    );
     assert_eq!(r.date, Some(JsonPath("commit.committer.date".into())));
     let d = r.detail.as_ref().unwrap();
     assert_eq!(d.request.op.as_deref(), Some("repos/get-commit"));

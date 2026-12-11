@@ -109,3 +109,91 @@ async fn get_commit() {
         );
     }
 }
+
+/// The operations the per-repository recipes use, from a second trimmed
+/// copy of the same spec, with the fields their `--columns` read.
+#[tokio::test]
+async fn repository_operations() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/spec"));
+    let spec = spec::load("github-repo.json", dir, &LoadOptions::default())
+        .await
+        .expect("fixture loads");
+    let cases: &[(&str, &str, Option<&str>, &[&str])] = &[
+        (
+            "issues/list-for-repo",
+            "/repos/{owner}/{repo}/issues",
+            None,
+            &[
+                "number",
+                "created_at",
+                "user.login",
+                "title",
+                "pull_request.url",
+            ],
+        ),
+        (
+            "issues/list-events-for-repo",
+            "/repos/{owner}/{repo}/issues/events",
+            None,
+            &[
+                "id",
+                "event",
+                "created_at",
+                "actor.login",
+                "issue.number",
+                "issue.title",
+                "issue.state_reason",
+                "issue.pull_request.merged_at",
+            ],
+        ),
+        (
+            "activity/list-stargazers-for-repo",
+            "/repos/{owner}/{repo}/stargazers",
+            None,
+            &["starred_at", "user.login"],
+        ),
+        (
+            "repos/list-forks",
+            "/repos/{owner}/{repo}/forks",
+            None,
+            &["full_name", "created_at", "owner.login"],
+        ),
+        (
+            "repos/get-views",
+            "/repos/{owner}/{repo}/traffic/views",
+            Some("views"),
+            &["timestamp", "count", "uniques"],
+        ),
+        (
+            "repos/get-clones",
+            "/repos/{owner}/{repo}/traffic/clones",
+            Some("clones"),
+            &["timestamp", "count", "uniques"],
+        ),
+    ];
+    for (id, path, records, wants) in cases {
+        let op = spec.operation(id).unwrap();
+        assert_eq!(
+            (op.method.as_str(), op.path.as_str()),
+            ("GET", *path),
+            "{id}"
+        );
+        let built =
+            spec::build_url(&op, &params(&[("owner", "acme"), ("repo", "widgets")])).unwrap();
+        assert_eq!(
+            built.url,
+            format!(
+                "https://api.github.com{}",
+                path.replace("{owner}/{repo}", "acme/widgets")
+            )
+        );
+        let records = records.map(|r| JsonPath(r.to_string()));
+        let fields = spec.response_fields(&op, records.as_ref()).unwrap();
+        for want in *wants {
+            assert!(
+                fields.iter().any(|f| f == want),
+                "{id}: {want} missing from {fields:?}"
+            );
+        }
+    }
+}

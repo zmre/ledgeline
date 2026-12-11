@@ -1,11 +1,14 @@
 //! The engine: a recipe in, sorted CSV rows out.
 //!
 //! 1. Resolve the date range: `--since` (hledger's progress for the rules
-//!    file, by default) minus `--lookback`, to `--until` or today in `--tz`.
+//!    file, by default) minus `--lookback`, to `--until` (a date, or days
+//!    before today) or today in `--tz`.
 //! 2. Split it into `--window` windows, halving any window whose first page
 //!    reports more results than `--cap`. With no start date the whole range
 //!    from `--epoch` is one window, so only the halving splits it.
 //! 3. Page through each window's summary call and pull out `--records`.
+//!    With `--newest-first`, stop after the first page that reaches back
+//!    before the window.
 //! 4. Drop repeats by `--id` (windows can overlap) and records dated
 //!    outside the range.
 //! 5. Run the detail call per record, at most [`DETAIL_CONCURRENCY`] at a
@@ -212,10 +215,7 @@ impl Fetcher {
     pub async fn columns(&self, recipe: &Recipe, opts: &RunOptions) -> Result<Columns> {
         let session = Session::open(self, recipe).await?;
         let spec_fields = session.spec_fields()?;
-        let until = opts
-            .until
-            .or(recipe.until)
-            .unwrap_or_else(|| session.zone.today(self.clock.now()));
+        let until = session.until(opts);
         let days = u64::from(recipe.window_days.unwrap_or(30).max(1));
         let start = until.checked_sub_days(Days::new(days - 1)).unwrap_or(until);
         let window = DateWindow::new(start, until)
@@ -425,10 +425,7 @@ impl<'a> Session<'a> {
             recipe.lookback_days,
         )
         .await?;
-        let until = opts
-            .until
-            .or(recipe.until)
-            .unwrap_or_else(|| self.zone.today(self.clock.now()));
+        let until = self.until(opts);
         let epoch = recipe.epoch.unwrap_or_else(default_epoch);
         let windows = match resolved.start {
             Some(start) => window::split(start, until, recipe.window_days.unwrap_or(0)),
@@ -448,6 +445,14 @@ impl<'a> Session<'a> {
             windows,
             warnings: [resolved.warnings, warnings].concat(),
         })
+    }
+
+    /// The last day to fetch: the run's, else the recipe's, else today.
+    fn until(&self, opts: &RunOptions) -> NaiveDate {
+        let today = self.zone.today(self.clock.now());
+        opts.until
+            .or(self.recipe.until.map(|u| u.on(today)))
+            .unwrap_or(today)
     }
 
     /// Every record of every window, without repeats by id.
@@ -530,7 +535,17 @@ impl<'a> Session<'a> {
                 first_page = false;
             }
             let page = self.records_of(body)?;
-            next = pager.next(&response, page.len())?;
+            // Newest first: once a page reaches back before the window, the
+            // pages after it hold nothing newer.
+            let reached_start = self.recipe.newest_first
+                && page
+                    .iter()
+                    .any(|r| self.date_of(r).is_some_and(|d| d < w.start));
+            next = if reached_start {
+                None
+            } else {
+                pager.next(&response, page.len())?
+            };
             records.extend(page);
         }
         Ok(WindowResult::Records(records, warnings))

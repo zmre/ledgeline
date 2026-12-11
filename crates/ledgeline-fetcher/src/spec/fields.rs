@@ -43,13 +43,35 @@ impl Spec {
                         ))
                     })
             })?;
-        // The records sit in a list: describe one element.
-        let record = self.items(records, 0).unwrap_or(records);
-        Ok(self
-            .fields(record, 0, &[])
+        // The records sit in a list: describe one element. A list that may
+        // be one of several (GitHub's stargazers: users, or users with a
+        // star date) has the fields of every kind of element.
+        let elements = self.all_items(records, 0);
+        let records = if elements.is_empty() {
+            vec![records]
+        } else {
+            elements
+        };
+        Ok(records
             .into_iter()
+            .flat_map(|record| self.fields(record, 0, &[]))
             .filter(|f| !f.is_empty())
+            .unique()
             .collect())
+    }
+
+    /// The element schemas of a list, or of each list among its
+    /// `oneOf`/`anyOf`/`allOf` members.
+    fn all_items<'a>(&'a self, schema: &'a Value, depth: usize) -> Vec<&'a Value> {
+        let Some(schema) = self.deref(schema).filter(|_| depth < MAX_REF_DEPTH) else {
+            return Vec::new();
+        };
+        match schema.get("items") {
+            Some(items) => vec![items],
+            None => subschemas(schema)
+                .flat_map(|s| self.all_items(s, depth + 1))
+                .collect(),
+        }
     }
 
     /// The JSON schema of the 200 (else first 2XX, else default) response.
