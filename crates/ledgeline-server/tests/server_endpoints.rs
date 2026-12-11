@@ -511,6 +511,7 @@ async fn wire_and_api_routes_require_the_token() {
         "/api/balances/cash",
         "/api/journal/rows",
         "/api/journal/summary",
+        "/api/journal/export/hledger",
         "/api/journal/chart?commodity=%24",
         "/api/journal/position?index=1",
         "/api/journal/running?account=assets",

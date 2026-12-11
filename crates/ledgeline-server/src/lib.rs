@@ -68,6 +68,7 @@ mod import_review;
 mod intraday;
 mod invoicer_api;
 mod journal_api;
+mod journal_export_api;
 mod location;
 mod lots_api;
 mod match_api;
@@ -1677,6 +1678,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/journal/rows", get(journal_api::rows))
         .route("/api/journal/layout", get(journal_api::layout_route))
         .route("/api/journal/summary", get(journal_api::summary_route))
+        .route(
+            "/api/journal/export/hledger",
+            get(journal_export_api::export_hledger),
+        )
         .route("/api/journal/chart", get(journal_api::chart_route))
         .route("/api/journal/position", get(journal_api::position_route))
         .route("/api/journal/running", get(journal_api::running_route))

@@ -476,7 +476,7 @@ impl ViewCache {
 
     /// The positions `filter` keeps and the rows they show as, in display
     /// order — from the cache when a recent request asked the same question.
-    fn filtered(&self, journal: &Journal, filter: &JournalFilter) -> Arc<Filtered> {
+    pub(crate) fn filtered(&self, journal: &Journal, filter: &JournalFilter) -> Arc<Filtered> {
         {
             let mut cache = self.lock_filters();
             if let Some(at) = cache.iter().position(|(key, _)| key == filter) {
@@ -674,7 +674,7 @@ pub(crate) async fn diagnostics(
 /// The journal filter every windowed route shares, spelled as the SPA's URL
 /// already spells it: `from`/`to` inclusive ISO dates, `accounts` a
 /// comma-separated list of subtree roots, `q` the free text.
-fn journal_filter(
+pub(crate) fn journal_filter(
     from: Option<String>,
     to: Option<String>,
     accounts: Option<&str>,

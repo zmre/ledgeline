@@ -161,6 +161,26 @@ describe("UNIT LedgelineApi — query building", () => {
     });
 });
 
+describe("UNIT LedgelineApi — hledger journal export", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const filter = {from: "2026-01-01", to: null, accounts: new Set(["income", "assets:receivable"]), query: "alder"};
+
+    it("asks with the rows' filter and today, and returns the text", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(new Response("; Exported\n", {status: 200, headers: {"Content-Type": "text/plain; charset=utf-8"}}));
+        vi.stubGlobal("fetch", fetchMock);
+        const text = await new LedgelineApi("http://127.0.0.1:5000").journalHledger(filter, "2026-12-11");
+        expect(text).toBe("; Exported\n");
+        expect(lastUrl(fetchMock)).toBe(
+            "http://127.0.0.1:5000/api/journal/export/hledger?from=2026-01-01&accounts=assets%3Areceivable%2Cincome&q=alder&today=2026-12-11"
+        );
+    });
+
+    it("maps a 400 to EngineRefusalError", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("from: not a date", 400)));
+        await expect(new LedgelineApi("http://127.0.0.1:5000").journalHledger(filter, "2026-12-11")).rejects.toBeInstanceOf(EngineRefusalError);
+    });
+});
+
 describe("UNIT LedgelineApi — error taxonomy", () => {
     afterEach(() => vi.unstubAllGlobals());
 

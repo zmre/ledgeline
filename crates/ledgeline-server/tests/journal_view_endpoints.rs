@@ -673,6 +673,42 @@ fn qty_of(dec: &Value) -> (String, u64) {
     )
 }
 
+/// The hledger export reads the rows' filter and writes exactly those
+/// transactions, as text that parses back to them.
+#[tokio::test]
+async fn the_hledger_export_writes_the_filtered_transactions() {
+    let state = running_state();
+    let (status, headers, body) = get_with(
+        &state,
+        "/api/journal/export/hledger?today=2026-12-11&q=euro&from=2026-01-12",
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        Some("text/plain; charset=utf-8")
+    );
+    let text = String::from_utf8(body).expect("utf-8");
+    assert!(text.contains("on 2026-12-11"), "{text}");
+    assert!(text.contains(";   Dates: 2026-01-12 to the end\n"), "{text}");
+    assert!(text.contains(";   Search: \"euro\"\n"), "{text}");
+    let back = parse_journal(&text, "export.journal").expect("the export parses");
+    let descriptions: Vec<&str> = back.transactions.iter().map(|txn| txn.description.as_str()).collect();
+    assert_eq!(descriptions, ["buy euros at a cost", "euros back out"]);
+    // Partial: no assertion survives to fail.
+    assert!(!text.contains("= 0"), "{text}");
+
+    // The whole journal keeps its assertions.
+    let (_, _, whole) = get_with(&state, "/api/journal/export/hledger?today=2026-12-11", &[]).await;
+    let whole = String::from_utf8(whole).expect("utf-8");
+    assert!(whole.contains("Every transaction in the journal: 16 transactions."), "{whole}");
+    assert!(whole.contains("= $220.25"), "{whole}");
+
+    let (bad, _, _) = get_with(&state, "/api/journal/export/hledger?from=yesterday", &[]).await;
+    assert_eq!(bad, StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn rows_refuse_a_pin_on_an_account_with_no_postings() {
     let state = running_state();

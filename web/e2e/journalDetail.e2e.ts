@@ -83,3 +83,20 @@ test("journal detail: d toggles every posting and j moves by transaction", async
     await page.keyboard.press("d");
     await expect(page.locator("tbody tr[data-expanded]")).toHaveCount(0);
 });
+
+test("journal detail: the footer totals the Debit and Credit columns for the filtered account", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await seed(page, {journalAmounts: "debitCredit"});
+    const account = "assets:bank:savings";
+    await page.goto(`/?preset=all&acct=${encodeURIComponent(account)}`);
+    await expect(page.locator("tbody tr[data-txn]").first()).toBeVisible();
+    const totals = page.getByTestId("footer-debit-credit");
+    await expect(totals).toContainText(`Totals for ${account}`);
+    await expect(totals.getByTestId("footer-debit-credit-line").first()).toContainText("Debits");
+    await expect(totals.getByTestId("footer-debit-credit-line").first()).toContainText("Credits");
+
+    // Signed amounts: no Debit and Credit columns, so no totals either.
+    await page.getByTestId("view-menu").click();
+    await page.getByRole("radio", {name: "Signed"}).check();
+    await expect(totals).toHaveCount(0);
+});

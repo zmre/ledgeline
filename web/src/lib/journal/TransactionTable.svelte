@@ -1482,7 +1482,7 @@
                                 <th class="text-right" title="What the row did to {pinned}">Change</th>
                                 <th
                                     class="text-right"
-                                    title={journalView.query?.query
+                                    title={journalView.query?.filter.query
                                         ? `${pinned}'s balance after the row, counting matching transactions only`
                                         : `${pinned}'s balance after the row, over the whole journal`}
                                     data-testid="running-balance-header"

@@ -1,0 +1,43 @@
+; Synthetic fixture for the hledger journal export round trip
+; (crates/ledgeline-core/tests/export_journal.rs). Every name is invented.
+; It exercises what the export must resolve or leave out: an account alias,
+; `apply account`, an include, an `=` auto-posting rule, an elided amount, a
+; cost, virtual postings, a posting date, a balance assertion and a balance
+; assignment, and account directives carrying types.
+
+commodity $1,000.00
+
+account assets          ; type: A
+account liabilities     ; type: L
+account equity          ; type: E
+account income          ; type: R
+account expenses        ; type: X
+account assets:bank:checking  ; type: C, note: everyday account
+
+alias chk = assets:bank:checking
+
+= expenses:food
+    (budget:food)        *-1
+
+2026-01-01 * opening balances
+    chk                         $2,500.00
+    equity:opening
+
+apply account business
+2026-01-03 (INV-7) Alder & Co invoice  ; id: inv-7, customer: alder
+    assets:receivable            $1,200.00
+    income:consulting
+end apply account
+
+2026-01-05 groceries
+    expenses:food                  $84.20  ; date: 2026-01-06
+    chk
+
+2026-01-10 shares
+    assets:brokerage           3 ACME @ $10.50
+    chk
+
+2026-01-31 statement
+    chk                            $0.00 = $2,284.30
+
+include sub.journal
