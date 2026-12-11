@@ -14,18 +14,21 @@
 //! short deposit as a part payment whatever it is.
 
 use invoicer_core::session::Session;
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::accrual::settle::SettleSettings;
 use ledgeline_core::ui_prefs::{
-    self as core, CHECK_FOR_UPDATES, LedgerSlot, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
-    SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, THEME, TIME_LONG_RUNNING, TIME_OTHER,
-    TIME_PERSON, TIME_PINNED, TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
+    self as core, CHECK_FOR_UPDATES, LedgerSlot, RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS,
+    SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, THEME,
+    TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON, TIME_PINNED, TIME_STEP, TIME_WEEKLY_TARGET,
+    UI_SCALE, UiPrefsSession, flag,
 };
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_shell::AppDirs;
 use std::sync::Arc;
 
-/// The invoicer's preferences: the theme and scale, and the matcher's
-/// three keys, all shared with Ledgeline and all pinnable; and the time
+/// The invoicer's preferences: the theme and scale, the matcher's
+/// three keys and `receivableMatching`, all shared with Ledgeline and all
+/// pinnable; and the time
 /// tracker's `[time]`, the invoicer's own, whose pins and
 /// slot 0 are kept per ledger (account names belong to one ledger). And the
 /// SPA's own view state: whether the sidebar's Library section is open
@@ -38,6 +41,7 @@ pub(crate) static SCHEMA: Schema = Schema {
         SETTLEMENT_LOOKBACK_DAYS,
         SETTLEMENT_TOLERANCE_BPS,
         SETTLEMENT_LEAD_DAYS,
+        RECEIVABLE_MATCHING,
         TIME_PERSON,
         TIME_PINNED,
         TIME_OTHER,
@@ -54,6 +58,7 @@ pub(crate) static SCHEMA: Schema = Schema {
         "settlementLookbackDays",
         "settlementToleranceBps",
         "settlementLeadDays",
+        "receivableMatching",
     ],
     per_ledger: &["time.pinned", "time.other"],
     // The time routes read these themselves, so they must hold in browser
@@ -90,4 +95,29 @@ pub(crate) fn settle_settings(app_dirs: &AppDirs, session: &Session) -> SettleSe
         ledger_id: Some(ledger_id),
     };
     core::settle_settings(core::current(&ctx).prefs())
+}
+
+/// How the books' unlinked payments are matched to invoices
+/// (`receivableMatching`) for the books `session` has open, read as
+/// [`settle_settings`] reads its keys.
+pub(crate) fn receivable_matching(app_dirs: &AppDirs, session: &Session) -> Matching {
+    receivable_matching_in(app_dirs, session, &UiPrefsSession::default())
+}
+
+/// [`receivable_matching`] through `prefs` (the app's own session: browser
+/// mode reads the defaults, as every preference does there).
+pub(crate) fn receivable_matching_in(
+    app_dirs: &AppDirs,
+    session: &Session,
+    prefs: &UiPrefsSession,
+) -> Matching {
+    let (ledger, ledger_id) = ledger_of(&session.shared_vault(), session.main());
+    let ctx = core::Context {
+        schema: &SCHEMA,
+        session: prefs,
+        global_file: app_dirs.config_file(core::GLOBAL_FILE),
+        ledger,
+        ledger_id: Some(ledger_id),
+    };
+    core::receivable_matching(core::current(&ctx).prefs())
 }

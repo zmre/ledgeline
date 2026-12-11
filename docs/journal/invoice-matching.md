@@ -1,6 +1,6 @@
 ---
 title: Invoice matching
-description: "Link each invoice or bill to the payment that settled it: proposals by invoice number, customer and amount, fees on short payments, payments made before the bill, Link all, and finding open invoices with hledger."
+description: "Link each invoice or bill to the payment that settled it, or let payments match by invoice number and oldest first: the three matching choices, proposals by invoice number, customer and amount, fees on short payments, payments made before the bill, Link all, and finding open invoices with hledger."
 order: 19
 tags: [journal, account-tags, accrual]
 ---
@@ -12,6 +12,26 @@ On accrual books an invoice and its payment are two transactions. The invoice de
 Ledgeline proposes the pairs and links them with the same `match:` tag [transfer matching](transfer-matching.md) uses, with accounts receivable and accounts payable acting as the clearing accounts. Both transactions stay as they are. A link adds one tag to each side's receivable (or payable) posting.
 
 Invoice matching appears when the [recognition helpers](accrual-recognition.md#when-the-helpers-appear) do, which is when an account is a receivable or payable, by `kpi: receivable` or `kpi: payable` or by its name.
+
+## Links are optional
+
+You don't have to link anything for your receivables to read correctly. Books imported from QuickBooks or another app have no `match:` tags, and many people never add them. Ledgeline Invoicer, Ledgeline Reporter's aging, and the receivable figures they show all decide which invoice a payment pays with one shared setting, **Match payments by** (in the Invoicer, **Matching payments without a link**):
+
+| Choice                                       | Key value     | A payment pays                                                                                                         |
+|----------------------------------------------|---------------|------------------------------------------------------------------------------------------------------------------------|
+| Link, then invoice number, then oldest first | `invoice-tag` | the invoice it links to; else the invoice its `invoice:` tag names; else its customer's oldest open invoice. The default. |
+| Links only                                   | `links`       | only the invoice it links to. A payment without a link is an unapplied credit.                                         |
+| Oldest first                                 | `fifo`        | its customer's oldest open invoice, always. Links and invoice numbers are ignored.                                     |
+
+The customer is the `customer:` tag on the payment, else its payee (the description, up to any `|`). A payment that pays more than its invoice leaves the rest as an unapplied credit, which the next invoice for that customer uses up. A receivable debit with a cash leg that returns such a credit (a refund) uses up the credit rather than opening a new invoice. Credit notes reduce what a customer owes; they are never counted as owed themselves.
+
+Whatever the choice, what is owed less the unapplied credits is the receivable account's balance, so the figures always agree with Ledgeline's balance sheet. With *Links only* on books that have no links, every invoice looks open and every payment looks like a credit. The two cancel, but the open invoices are wrong, which is why it isn't the default.
+
+Where a payment was matched without a link, the Invoicer says so: each payment in an invoice's Books panel is marked *by invoice number* or *oldest first*, and Home counts the invoices settled each way.
+
+A link always wins, so linking is still how you settle the unusual cases: a payment for an older invoice than the oldest, or one invoice paid by a customer other than the one billed. The proposals on this page don't change with the setting.
+
+The setting is under **Settings → Books → Invoice matching** here, and in the Invoicer under **Settings → These books → Payments**. See [The matching settings](#the-matching-settings).
 
 ## Where to find it
 
@@ -53,17 +73,18 @@ The list covers the last 180 days. Change it with **Look back** in the page head
 
 ### The matching settings
 
-**Settings → Books → Invoice matching** holds the three numbers this page starts from:
+**Settings → Books → Invoice matching** holds how payments are matched without a link (see [Links are optional](#links-are-optional)) and the three numbers this page starts from:
 
 | Setting                                                                             | Key                      | Default |
 |-------------------------------------------------------------------------------------|--------------------------|---------|
+| Match payments by                                                                   | `receivableMatching`     | Link, then invoice number, then oldest first |
 | Look for payments up to N days after the invoice                                    | `settlementLookbackDays` | 180     |
 | Paid up to N days before the invoice still counts                                   | `settlementLeadDays`     | 4       |
 | Treat a payment up to N% short of its invoice as paid, with the difference as a fee | `settlementToleranceBps` | 3%      |
 
 They apply to every ledger. Tick **Use for this ledger only** under one of them to keep its value for the open ledger alone: Ledgeline writes it into the `[ui]` table of that ledger's `ledgeline.toml`, creating the file if needed. Untick it to go back to the shared value. See [Keeping a setting for one ledger](../settings/settings-files.md#keeping-a-setting-for-one-ledger).
 
-[Ledgeline Invoicer](../invoicer/index.md) matches payments to invoices with the same lookback and lead settings, under **Settings → These books → Payments** there. It doesn't use the fee tolerance. Instead, it offers a short payment as a part payment. A change in either app, or a value kept for one ledger, applies to both. See [Payment matching, shared with Ledgeline](../invoicer/settings.md#payment-matching-shared-with-ledgeline).
+[Ledgeline Invoicer](../invoicer/index.md) matches payments to invoices with the same Match payments by, lookback and lead settings, under **Settings → These books → Payments** there. It doesn't use the fee tolerance. Instead, it offers a short payment as a part payment. A change in either app, or a value kept for one ledger, applies to both. See [Payment matching, shared with Ledgeline](../invoicer/settings.md#payment-matching-shared-with-ledgeline).
 
 ## Linking a pair
 

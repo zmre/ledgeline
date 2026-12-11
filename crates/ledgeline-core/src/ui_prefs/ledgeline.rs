@@ -6,7 +6,7 @@
 //! setting.
 
 use super::{
-    CHECK_FOR_UPDATES, Kind, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
+    CHECK_FOR_UPDATES, Kind, RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
     SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, UI_SCALE, flag, whole,
 };
 
@@ -36,7 +36,8 @@ const PIE_DIMENSIONS: &[&str] = &[
 /// The invoice matcher's three keys are here because
 /// how far back to look and how early a payment may come differ by books:
 /// Ledgeline Invoicer pins them too, and reads them
-/// for its Apply payment.
+/// for its Apply payment. `receivableMatching` too: books imported without
+/// links read by invoice number, books kept with links may want links only.
 ///
 /// `autoSortJournal` is here because date order is a house rule of one set of
 /// books (a pre-commit `hledger check ordereddates`), not of every ledger.
@@ -63,6 +64,7 @@ pub const PINNABLE: &[&str] = &[
     "settlementLookbackDays",
     "settlementToleranceBps",
     "settlementLeadDays",
+    "receivableMatching",
     "returnIncomeAccounts",
     "autoSortJournal",
     "journalRows",
@@ -185,6 +187,9 @@ const SPECS: &[Spec] = &[
     SETTLEMENT_LOOKBACK_DAYS,
     SETTLEMENT_TOLERANCE_BPS,
     SETTLEMENT_LEAD_DAYS,
+    // How unlinked payments are matched to invoices; shared with Ledgeline
+    // Invoicer and Reporter.
+    RECEIVABLE_MATCHING,
     // Keep every journal file Ledgeline adds transactions to in date order:
     // re-sort the file an import, a bank sync, an assistant proposal or a
     // date edit wrote, with the same format-preserving sort as Re-sort by date. Off

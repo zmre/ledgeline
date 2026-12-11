@@ -67,6 +67,8 @@ import {
     MANUAL_REMIND_DAYS_DEFAULT,
     RECOGNITION_ROWS,
     RECOGNITION_ROWS_DEFAULT,
+    RECEIVABLE_MATCHINGS,
+    RECEIVABLE_MATCHING_DEFAULT,
     SETTLEMENT_LOOKBACK_DEFAULT,
     SETTLEMENT_LEAD_DEFAULT,
     RETURN_INCOME_DEFAULT,
@@ -5202,6 +5204,10 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         settlementToleranceBps:
             prefs.settlementToleranceBps === undefined ? SETTLEMENT_TOLERANCE_DEFAULT : whole(prefs.settlementToleranceBps, "ui-prefs settlementToleranceBps"),
         settlementLeadDays: prefs.settlementLeadDays === undefined ? SETTLEMENT_LEAD_DEFAULT : whole(prefs.settlementLeadDays, "ui-prefs settlementLeadDays"),
+        receivableMatching:
+            prefs.receivableMatching === undefined
+                ? RECEIVABLE_MATCHING_DEFAULT
+                : decodeEnum(RECEIVABLE_MATCHINGS, prefs.receivableMatching as string | undefined, "ui-prefs receivableMatching"),
         // Defaulted when ABSENT, like the keys above: an older
         // engine must still load everyone's other settings.
         returnIncomeAccounts:

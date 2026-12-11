@@ -10,12 +10,13 @@
        due.
 
      Every figure is a link to the invoice list, filtered (`listHref`; the
-     parameters are in `#lib/dashboard.ts`). Links arrive resolved, so this
+     parameters are in `#lib/dashboard.ts`), in its commodity; a figure the
+     list can't show any of opens the panel's explanation instead. Links arrive resolved, so this
      mounts as is in a component test. The page is a container: tiles go to
      two columns at `@lg` and to three at `@4xl` of its own width, which
      follows the UI scale. -->
 <script lang="ts">
-    import {count, days, listHref, type Dashboard} from "#lib/dashboard.js";
+    import {count, days, listable, listHref, unfiledHash, type Dashboard} from "#lib/dashboard.js";
     import PaidFunnel from "./PaidFunnel.svelte";
     import ReceivablesPanel from "./ReceivablesPanel.svelte";
     import RecentInvoices from "./RecentInvoices.svelte";
@@ -51,14 +52,26 @@
     const paid = $derived(dashboard.average_days_to_pay);
     const recognition = $derived(dashboard.recognition);
 
-    // The oldest overdue opens its invoice when it has a file; else (booked
-    // in the journal alone) its customer's overdue invoices.
+    // The oldest overdue opens its invoice when the list shows it; else
+    // (booked in the journal alone) the panel's explanation of what the list
+    // can't show, never an empty list.
     const oldestHref = $derived(
-        oldest === null
+        primary === null
             ? listHref(listBase, {status: "overdue"})
-            : oldest.path !== null && oldest.number !== null
-              ? invoiceHref(oldest.number)
-              : listHref(listBase, {status: "overdue", customer: oldest.customer ?? undefined})
+            : oldest === null
+              ? listHref(listBase, {status: "overdue", commodity: primary.commodity})
+              : oldest.listed && oldest.number !== null
+                ? invoiceHref(oldest.number)
+                : unfiledHash(primary.commodity)
+    );
+    // DSO is about what is owed in the first commodity: its open invoices,
+    // or the explanation when the list can't show any.
+    const dsoHref = $derived(
+        primary === null
+            ? listHref(listBase, {status: "open"})
+            : listable(primary.outstanding, primary.unfiled)
+              ? listHref(listBase, {status: "open", commodity: primary.commodity})
+              : unfiledHash(primary.commodity)
     );
 
     // "No. 2001 · Tailspin · $3,000.00 · due 2026-07-15", one string so formatting can't split it.
@@ -86,7 +99,7 @@
         </section>
     {:else}
         {#each dashboard.commodities as view, at (view.commodity)}
-            <ReceivablesPanel {view} {listBase} hero={at === 0} />
+            <ReceivablesPanel {view} {listBase} hero={at === 0} matching={dashboard.matching} />
         {/each}
     {/if}
 
@@ -108,7 +121,7 @@
             </a>
         </li>
         <li class="flex">
-            <a class="{tileLink} flex-1" href={listHref(listBase, {status: "open"})} data-testid="tile-dso">
+            <a class="{tileLink} flex-1" href={dsoHref} data-testid="tile-dso">
                 <span class="text-sm text-base-content/70"><abbr title="Days sales outstanding" class="no-underline">DSO</abbr></span>
                 {#if dso === null || dso.value === null}
                     <span class="text-2xl font-semibold">—</span>

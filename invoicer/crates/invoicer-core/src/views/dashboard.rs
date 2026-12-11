@@ -31,6 +31,20 @@
 //!
 //! Only positive amounts still owed count: an item at zero or below (a
 //! credit) is left out of the bar and the buckets.
+//!
+//! **Credits and the balance** (accrual): payments applied to no invoice
+//! are the customers' unapplied credit, shown beside what is owed, and the
+//! two (with anything the books can't itemise) make the receivable
+//! accounts' balance: "Outstanding $X · unapplied credits −$Y · receivable
+//! balance $Z". How unlinked payments are matched is the shared
+//! `receivableMatching` preference; the counts of invoices settled by an
+//! invoice number or oldest first say where no link was written.
+//!
+//! **Figures and their lists.** Every figure that links to the invoice list
+//! counts the invoices that list shows (the same as-of rule, due date and
+//! commodity: [`crate::views::ListQuery::keeps`]) and says, as `unfiled`,
+//! how much of it the list can't show: receivables booked without an
+//! invoice file here (an import, an opening balance, Ledgeline's own).
 
 use crate::books::{Basis, dec_text};
 use crate::doc::{DocType, Status};
@@ -129,6 +143,8 @@ pub struct BucketView {
     pub text: String,
     /// Items in it.
     pub count: usize,
+    /// Of it, what the invoice list can't show ([`OpenItem::listed`]).
+    pub unfiled: PartView,
 }
 
 /// The overdue item due longest ago.
@@ -146,6 +162,8 @@ pub struct OldestView {
     pub days_past_due: i64,
     /// What is still owed, in the journal's style.
     pub outstanding: String,
+    /// Whether the invoice list shows it (it has a sent invoice file).
+    pub listed: bool,
 }
 
 /// Days sales outstanding in one commodity.
@@ -173,11 +191,24 @@ pub struct CommodityView {
     pub overdue: PartView,
     /// Owed, not yet due (yellow).
     pub not_due: PartView,
-    /// The part of `outstanding` with no invoice file in the books folder:
-    /// receivables booked in the journal only (an opening balance, an
-    /// invoice Ledgeline booked). They count here, as in Ledgeline, but the
-    /// invoice list can't show them.
+    /// The part of `outstanding` the invoice list can't show: receivables
+    /// booked in the journal with no (sent) invoice file here (an import,
+    /// an opening balance, an invoice Ledgeline booked). They count here,
+    /// as in Ledgeline.
     pub unfiled: PartView,
+    /// The part of `overdue` the invoice list can't show.
+    pub unfiled_overdue: PartView,
+    /// Payments and credits applied to no invoice (accrual): a positive
+    /// magnitude, and how many payments hold it.
+    pub unapplied: PartView,
+    /// What the books hold that can't be itemised (signed), when anything.
+    pub not_itemised: Option<AmountView>,
+    /// The receivable accounts' balance: `outstanding - unapplied +
+    /// not_itemised` (accrual; `None` in cash books).
+    pub balance: Option<AmountView>,
+    /// Invoices settled (in part or in full) without a link: by the invoice
+    /// number a payment names, and oldest first.
+    pub matched: MatchedView,
     /// The bar's full width: `outstanding`, or [`SCALE_MINIMUM`] when that
     /// is more.
     pub scale: AmountView,
@@ -187,6 +218,15 @@ pub struct CommodityView {
     pub oldest_overdue: Option<OldestView>,
     /// Days sales outstanding.
     pub dso: Option<DsoView>,
+}
+
+/// How many invoices were settled without a `match:` link.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct MatchedView {
+    /// By the invoice number the payment names.
+    pub number: usize,
+    /// Oldest first, by customer.
+    pub fifo: usize,
 }
 
 /// Average days from invoice to payment in full.
@@ -233,8 +273,8 @@ pub struct PaidCommodityView {
     pub text: String,
     /// Invoices (and other receivables) it paid into.
     pub count: usize,
-    /// Of those, booked without an invoice file here (the list can't show
-    /// them).
+    /// Of those, the ones the invoice list can't show (booked without an
+    /// invoice file here).
     pub unfiled: usize,
 }
 
@@ -322,6 +362,9 @@ pub struct Dashboard {
     pub dso_days: u32,
     /// `paid-window-days`: the paid window the page starts on.
     pub paid_window_days: u32,
+    /// How unlinked payments are matched (`receivableMatching`): `links`,
+    /// `invoice-tag` or `fifo`.
+    pub matching: &'static str,
 }
 
 /// The buckets for `edges` (empty, at `Dec::zero()`): Current, then one
@@ -335,6 +378,11 @@ fn empty_buckets(edges: &[u32]) -> Vec<BucketView> {
         amount: Dec::zero(),
         text: String::new(),
         count: 0,
+        unfiled: PartView {
+            amount: Dec::zero(),
+            text: String::new(),
+            count: 0,
+        },
     };
     let mut out = vec![blank("current".into(), "Current".into(), None, None)];
     let mut from = 1u32;
@@ -393,18 +441,25 @@ fn commodity_view(
     let (mut overdue, mut overdue_n) = (Dec::zero(), 0usize);
     let (mut not_due, mut not_due_n) = (Dec::zero(), 0usize);
     let (mut unfiled, mut unfiled_n) = (Dec::zero(), 0usize);
+    let (mut unfiled_overdue, mut unfiled_overdue_n) = (Dec::zero(), 0usize);
     let mut oldest: Option<&OpenItem> = None;
     for item in items {
-        if item.path.is_none() {
-            add(&mut unfiled, item.outstanding);
-            unfiled_n += 1;
-        }
         let slot = &mut buckets[bucket_index(edges, item.days_past_due)];
         add(&mut slot.amount, item.outstanding);
         slot.count += 1;
+        if !item.listed {
+            add(&mut unfiled, item.outstanding);
+            unfiled_n += 1;
+            add(&mut slot.unfiled.amount, item.outstanding);
+            slot.unfiled.count += 1;
+        }
         if item.days_past_due > 0 {
             add(&mut overdue, item.outstanding);
             overdue_n += 1;
+            if !item.listed {
+                add(&mut unfiled_overdue, item.outstanding);
+                unfiled_overdue_n += 1;
+            }
             let key = |i: &OpenItem| (i.due.clone(), i.date.clone(), i.number.clone());
             if oldest.is_none_or(|o| key(item) < key(o)) {
                 oldest = Some(item);
@@ -416,6 +471,7 @@ fn commodity_view(
     }
     for bucket in &mut buckets {
         bucket.text = format(bucket.amount);
+        bucket.unfiled.text = format(bucket.unfiled.amount);
     }
     let mut total = overdue;
     add(&mut total, not_due);
@@ -427,6 +483,11 @@ fn commodity_view(
         overdue: part(overdue, overdue_n, &format),
         not_due: part(not_due, not_due_n, &format),
         unfiled: part(unfiled, unfiled_n, &format),
+        unfiled_overdue: part(unfiled_overdue, unfiled_overdue_n, &format),
+        unapplied: part(Dec::zero(), 0, &format),
+        not_itemised: None,
+        balance: None,
+        matched: MatchedView::default(),
         scale: AmountView {
             amount: scale,
             text: style.format_compact(scale),
@@ -439,9 +500,40 @@ fn commodity_view(
             due: o.due.clone(),
             days_past_due: o.days_past_due,
             outstanding: format(o.outstanding),
+            listed: o.listed,
         }),
         dso: None,
     }
+}
+
+/// Per commodity, the invoices settled without a link on or before
+/// `today`, by how they were matched.
+fn matched_counts(states: &BookStates, today: &str) -> BTreeMap<String, MatchedView> {
+    use ledgeline_core::accrual::receivables::SettlementSource;
+    let mut out: BTreeMap<String, MatchedView> = BTreeMap::new();
+    if states.basis() != Basis::Accrual {
+        return out;
+    }
+    for d in states
+        .receivables()
+        .documents()
+        .iter()
+        .filter(|d| d.role == AccrualRole::Receivable && d.date.as_str() <= today)
+    {
+        let sources = d
+            .settlements
+            .iter()
+            .filter(|s| s.date.as_str() <= today)
+            .map(|s| s.source)
+            .max();
+        let counts = out.entry(d.commodity.clone()).or_default();
+        match sources {
+            Some(SettlementSource::Number) => counts.number += 1,
+            Some(SettlementSource::Fifo) => counts.fifo += 1,
+            Some(SettlementSource::Link) | None => {}
+        }
+    }
+    out
 }
 
 fn is_invoice(doc: &IndexedDoc) -> bool {
@@ -494,18 +586,32 @@ fn paid_view(
     from: String,
     to: String,
 ) -> PaidView {
-    // Per commodity: (amount, documents paid into, of them without a file).
+    // Per commodity: (amount, documents paid into, of them not in the list).
     let mut sums: BTreeMap<String, (Dec, usize, usize)> = BTreeMap::new();
     let files = files_by_number(index);
     let in_window = |date: &str| date >= from.as_str() && date <= to.as_str();
+    // What the Paid figure links to: the list's own filter, so a row it
+    // counts as listed is one the list shows.
+    let listed = |commodity: &str, number: Option<&str>| {
+        let query = crate::views::ListQuery {
+            paid_from: Some(from.clone()),
+            paid_to: Some(to.clone()),
+            commodity: Some(commodity.to_string()),
+            ..crate::views::ListQuery::default()
+        };
+        number
+            .and_then(|n| files.get(n.trim()).copied().flatten())
+            .and_then(|path| index.doc(path))
+            .is_some_and(|doc| is_invoice(doc) && query.keeps(doc, Some(states), &to))
+    };
     let mut tally = |commodity: &str, amount: Dec, number: Option<&str>| {
+        let shown = listed(commodity, number);
         let entry = sums
             .entry(commodity.to_string())
             .or_insert((Dec::zero(), 0, 0));
         add(&mut entry.0, amount);
         entry.1 += 1;
-        let filed = number.is_some_and(|n| files.get(n.trim()).copied().flatten().is_some());
-        if !filed {
+        if !shown {
             entry.2 += 1;
         }
     };
@@ -595,7 +701,7 @@ fn local_date(modified: SystemTime, utc_offset: i64) -> Option<String> {
 fn standing_of(doc: &IndexedDoc, states: &BookStates, today: &str) -> String {
     match doc.header.status {
         Some(Status::Sent) if super::overdue_in(Some(states), doc, today) => "overdue".into(),
-        Some(Status::Sent) if super::open_in(Some(states), doc) => "open".into(),
+        Some(Status::Sent) if super::open_on(Some(states), doc, today) => "open".into(),
         Some(Status::Sent) => "paid".into(),
         Some(status) => status.as_str().into(),
         None => "draft".into(),
@@ -717,6 +823,43 @@ pub fn dashboard(
         .iter()
         .map(|(commodity, items)| commodity_view(commodity, items, &options.aging_edges, index))
         .collect();
+    let mut matched = matched_counts(states, today);
+    for position in &view.positions {
+        let style = index.money().style(Some(&position.commodity));
+        let at = match commodities
+            .iter()
+            .position(|c| c.commodity == position.commodity)
+        {
+            Some(at) => at,
+            // Credit only, or only what can't be itemised: nothing owed.
+            None => {
+                commodities.push(commodity_view(
+                    &position.commodity,
+                    &[],
+                    &options.aging_edges,
+                    index,
+                ));
+                commodities.len() - 1
+            }
+        };
+        let c = &mut commodities[at];
+        c.unapplied = PartView {
+            amount: position.unapplied,
+            text: style.format(position.unapplied),
+            count: position.credits,
+        };
+        c.not_itemised = (!position.not_itemised.is_zero()).then(|| AmountView {
+            amount: position.not_itemised,
+            text: style.format(position.not_itemised),
+        });
+        c.balance = Some(AmountView {
+            amount: position.balance,
+            text: style.format(position.balance),
+        });
+    }
+    for c in &mut commodities {
+        c.matched = matched.remove(&c.commodity).unwrap_or_default();
+    }
     for dso in &view.dso {
         let style = index.money().style(Some(&dso.commodity));
         let dso_view = DsoView {
@@ -736,6 +879,15 @@ pub fn dashboard(
                 empty.dso = Some(dso_view);
                 commodities.push(empty);
             }
+        }
+    }
+    if view.basis == Basis::Accrual {
+        // Nothing owed, credited or unitemised: the balance is zero.
+        for c in commodities.iter_mut().filter(|c| c.balance.is_none()) {
+            c.balance = Some(AmountView {
+                amount: Dec::zero(),
+                text: index.money().style(Some(&c.commodity)).format(Dec::zero()),
+            });
         }
     }
     let default = index.money().style(None).commodity().to_string();
@@ -764,6 +916,7 @@ pub fn dashboard(
         aging_buckets: options.aging_edges.clone(),
         dso_days: options.dso_days,
         paid_window_days: options.paid_window_days,
+        matching: view.matching,
     }
 }
 

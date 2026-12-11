@@ -18,7 +18,7 @@
      `w` and `W` step the paid window longer and shorter. -->
 <script lang="ts">
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
-    import {count, listHref, paidWindowLabel, paidWindows, type AmountView, type Dashboard} from "#lib/dashboard.js";
+    import {count, listHref, paidWindowLabel, paidWindows, unfiledHash, type AmountView, type Dashboard} from "#lib/dashboard.js";
 
     let {
         dashboard,
@@ -45,6 +45,19 @@
     const overdue = $derived(owed.filter((c) => c.overdue.count > 0));
     const paidCount = $derived(paid.commodities.reduce((n, c) => n + c.count, 0));
     const paidUnfiled = $derived(paid.commodities.reduce((n, c) => n + c.unfiled, 0));
+    // A card whose items the invoice list can't show any of opens the
+    // explanation beside the first commodity's bar, never an empty list;
+    // with one commodity, the list is narrowed to it.
+    const listedOwed = $derived(owed.reduce((n, c) => n + c.outstanding.count - c.unfiled.count, 0));
+    const only = (commodities: {commodity: string}[]): string | undefined => (commodities.length === 1 ? commodities[0].commodity : undefined);
+    const outstandingHref = $derived(
+        owed.length > 0 && listedOwed === 0 ? unfiledHash(owed[0].commodity) : listHref(listBase, {status: "open", commodity: only(owed)})
+    );
+    const paidHref = $derived(
+        paidCount > 0 && paidCount === paidUnfiled && owed.length > 0 && owed[0].unfiled.count > 0
+            ? unfiledHash(owed[0].commodity)
+            : listHref(listBase, {paid_from: paid.from, paid_to: paid.to, commodity: only(paid.commodities)})
+    );
 
     // The funnel's keys: a card each (its link, so the router and the list's
     // URL are the click's), and the window, a step along the selector's list.
@@ -139,7 +152,7 @@
         </li>
         {@render chevron()}
         <li class="min-w-0">
-            <a class={card} href={listHref(listBase, {status: "open"})} bind:this={cards.outstanding} data-testid="funnel-outstanding">
+            <a class={card} href={outstandingHref} bind:this={cards.outstanding} data-testid="funnel-outstanding">
                 <span class="h-1 bg-warning" aria-hidden="true"></span>
                 <span class="flex flex-col gap-1 p-4">
                     <span class="text-sm text-base-content/70">Outstanding</span>
@@ -162,13 +175,7 @@
         </li>
         {@render chevron()}
         <li class="min-w-0">
-            <a
-                class="{card} {loadingPaid ? 'opacity-60' : ''}"
-                href={listHref(listBase, {paid_from: paid.from, paid_to: paid.to})}
-                aria-busy={loadingPaid}
-                bind:this={cards.paid}
-                data-testid="funnel-paid"
-            >
+            <a class="{card} {loadingPaid ? 'opacity-60' : ''}" href={paidHref} aria-busy={loadingPaid} bind:this={cards.paid} data-testid="funnel-paid">
                 <span class="h-1 bg-success" aria-hidden="true"></span>
                 <span class="flex flex-col gap-1 p-4">
                     <span class="text-sm text-base-content/70">Paid · {paidWindowLabel(paid.days).toLowerCase()}</span>

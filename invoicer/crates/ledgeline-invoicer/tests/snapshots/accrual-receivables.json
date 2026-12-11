@@ -49,6 +49,7 @@
       "value": "61.8"
     }
   ],
+  "matching": "invoice-tag",
   "open": [
     {
       "account": "assets:accounts receivable",
@@ -59,6 +60,8 @@
       "date": "2026-06-15",
       "days_past_due": 125,
       "due": "2026-07-15",
+      "listed": false,
+      "matched_by": null,
       "number": "2001",
       "outstanding": "3000.00",
       "path": null,
@@ -73,6 +76,8 @@
       "date": "2026-09-05",
       "days_past_due": 43,
       "due": "2026-10-05",
+      "listed": false,
+      "matched_by": null,
       "number": "2002",
       "outstanding": "1500.00",
       "path": null,
@@ -87,6 +92,8 @@
       "date": "2026-10-15",
       "days_past_due": 3,
       "due": "2026-11-14",
+      "listed": false,
+      "matched_by": null,
       "number": "2003",
       "outstanding": "5000.00",
       "path": null,
@@ -101,6 +108,8 @@
       "date": "2026-11-02",
       "days_past_due": -15,
       "due": "2026-12-02",
+      "listed": false,
+      "matched_by": null,
       "number": "2004",
       "outstanding": "1800.00",
       "path": null,
@@ -115,6 +124,8 @@
       "date": "2026-11-10",
       "days_past_due": -23,
       "due": "2026-12-10",
+      "listed": true,
+      "matched_by": null,
       "number": "105",
       "outstanding": "8540.00",
       "path": "invoices/2026-11-10 Customer X Invoice 105.md",
@@ -129,10 +140,22 @@
       "date": "2026-11-17",
       "days_past_due": -30,
       "due": "2026-12-17",
+      "listed": true,
+      "matched_by": null,
       "number": "108",
       "outstanding": "13600.00",
       "path": "invoices/2026-11-17 Customer X Invoice 108.md",
       "source": "books"
+    }
+  ],
+  "positions": [
+    {
+      "balance": "28970.00",
+      "commodity": "$",
+      "credits": 2,
+      "not_itemised": "0",
+      "outstanding": "33440.00",
+      "unapplied": "4470.00"
     }
   ],
   "today": "2026-11-17",

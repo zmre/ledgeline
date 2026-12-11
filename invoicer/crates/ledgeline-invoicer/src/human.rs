@@ -585,15 +585,22 @@ pub fn customer(detail: &CustomerDetail<'_>) -> String {
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Matching {
+    /// How unlinked payments settle invoices (`invoice-tag`, `links`,
+    /// `fifo`).
+    pub receivable_matching: &'static str,
     pub settlement_lookback_days: u32,
     pub settlement_lead_days: u32,
 }
 
 impl Matching {
-    /// From the matcher's settings.
+    /// From the matcher's settings and the receivable matching in use.
     #[must_use]
-    pub fn of(settle: &ledgeline_core::accrual::settle::SettleSettings) -> Self {
+    pub fn of(
+        settle: &ledgeline_core::accrual::settle::SettleSettings,
+        receivables: ledgeline_core::accrual::receivables::Matching,
+    ) -> Self {
         Self {
+            receivable_matching: receivables.name(),
             settlement_lookback_days: settle.lookback_days,
             settlement_lead_days: settle.lead_days,
         }
@@ -623,6 +630,11 @@ pub fn config(view: &ConfigView<'_>, matching: &Matching) -> Result<String, toml
     out.push_str(
         "\n# Payment matching, shared with Ledgeline (ui-prefs.toml; [ui] in this file\n\
          # keeps a value for these books only):\n",
+    );
+    let _ = writeln!(
+        out,
+        "# receivableMatching = \"{}\"",
+        matching.receivable_matching
     );
     for (key, value) in [
         ("settlementLookbackDays", matching.settlement_lookback_days),

@@ -50,6 +50,8 @@ export interface InvoiceQuery {
     paidTo: string;
     /** Number, customer, reference or total holding this text. */
     q: string;
+    /** Only this commodity (`$`, `EUR`): the dashboard's figures are per commodity. */
+    commodity: string;
     /** The column; "" is the server's order, newest first (shown as Date, descending). */
     sort: InvoiceSort | "";
     dir: SortDir;
@@ -104,9 +106,16 @@ export function parseInvoiceQuery(params: Params): InvoiceQuery {
         paidFrom: date("paid_from"),
         paidTo: date("paid_to"),
         q: params.get("q") ?? "",
+        commodity: commodityParam(param(params, "commodity")),
         sort,
         dir: sort === "" ? "desc" : param(params, "dir") === "desc" ? "desc" : "asc",
     };
+}
+
+/** A commodity symbol as the journal writes one (`$`, `EUR`, `"ACME 1"`), or "" for anything longer or with a control character. */
+function commodityParam(text: string): string {
+    // eslint-disable-next-line no-control-regex -- refusing control characters is the point
+    return text.length <= 40 && !/[\u0000-\u001f\u007f]/.test(text) ? text : "";
 }
 
 /** The customer list's state from its URL. */
@@ -133,6 +142,7 @@ export function invoiceQueryString(query: InvoiceQuery): string {
     if (query.paidFrom !== "") out.set("paid_from", query.paidFrom);
     if (query.paidTo !== "") out.set("paid_to", query.paidTo);
     if (query.q.trim() !== "") out.set("q", query.q.trim());
+    if (query.commodity !== "") out.set("commodity", query.commodity);
     if (query.sort !== "") {
         out.set("sort", query.sort);
         out.set("dir", query.dir);
@@ -156,7 +166,9 @@ export function customerQueryString(query: CustomerQuery): string {
 
 /** Whether any filter (not the sort) narrows the invoice list. */
 export function invoiceFiltered(query: InvoiceQuery): boolean {
-    return [query.status, query.customer.trim(), query.from, query.to, query.aged, query.paidFrom, query.paidTo, query.q.trim()].some((v) => v !== "");
+    return [query.status, query.customer.trim(), query.from, query.to, query.aged, query.paidFrom, query.paidTo, query.q.trim(), query.commodity].some(
+        (v) => v !== ""
+    );
 }
 
 /** Whether any filter narrows the customer list. */
@@ -166,7 +178,7 @@ export function customerFiltered(query: CustomerQuery): boolean {
 
 /** The invoice list with every filter cleared, the sort kept. */
 export function clearInvoiceFilters(query: InvoiceQuery): InvoiceQuery {
-    return {status: "", customer: "", from: "", to: "", aged: "", paidFrom: "", paidTo: "", q: "", sort: query.sort, dir: query.dir};
+    return {status: "", customer: "", from: "", to: "", aged: "", paidFrom: "", paidTo: "", q: "", commodity: "", sort: query.sort, dir: query.dir};
 }
 
 /** The customer list with every filter cleared, the sort kept. */

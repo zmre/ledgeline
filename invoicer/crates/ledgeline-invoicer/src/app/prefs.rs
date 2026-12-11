@@ -9,6 +9,7 @@
 //! A key only Ledgeline's schema names is neither read nor written here, and
 //! survives this app's saves.
 
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::accrual::settle::SettleSettings;
 use ledgeline_core::ui_prefs::{
     self as core, LedgerSlot, Patch, Pin, UiPrefsError, UiPrefsSession, WireUiPrefs,
@@ -62,6 +63,13 @@ pub(crate) fn current(state: &AppState) -> WireUiPrefs {
 /// mode (e2e), as every other preference.
 pub(crate) fn settle_settings(state: &AppState) -> SettleSettings {
     core::settle_settings(current(state).prefs())
+}
+
+/// How unlinked payments are matched to invoices (`receivableMatching`):
+/// the books' pin, else the shared `ui-prefs.toml`, else the default, as
+/// [`settle_settings`].
+pub(crate) fn receivable_matching(state: &AppState) -> Matching {
+    core::receivable_matching(current(state).prefs())
 }
 
 /// Keep `pin`'s key for the open books, or stop: `ui_prefs::pin`'s answer.

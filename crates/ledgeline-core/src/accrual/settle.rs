@@ -10,8 +10,10 @@
 //!   in a transaction with a cash leg.
 //! - **Pairing:** same account and commodity, the payment on or after the
 //!   invoice, both inside the lookback; ranked by invoice number, then
-//!   customer/vendor, then amount (exact, then short by at most the
-//!   tolerance), then the smallest gap; assigned one-to-one in that order.
+//!   whether the payment fits (an overpayment ranks below any exact or short
+//!   fit), then customer/vendor, then amount (exact, then short by at most
+//!   the tolerance), then the smallest gap; assigned one-to-one in that
+//!   order.
 //!
 //! A pair is **clear** when it is unambiguous, has an invoice-number or
 //! customer signal, and its amounts are exact. A short payment links through
@@ -369,9 +371,14 @@ pub fn propose(
             ));
         }
     }
+    // The invoice number decides first; then an overpayment ranks below
+    // every exact or short fit, so a same-customer overpayment never takes a
+    // payment that fits another invoice exactly; then the customer, the fit
+    // and the gap.
     let rank = |p: &SettleProposal| {
         (
             !p.by_number,
+            matches!(p.fit, Fit::Over { .. }),
             !p.by_party,
             match p.fit {
                 Fit::Exact => 0,
@@ -827,6 +834,54 @@ account expenses:payroll  ; type: X
         assert!(!p1043.clear, "amount only is check");
         // $5000 for a $1000 invoice is never proposed: no invoice is left.
         assert!(proposals.iter().all(|p| p.payment.position != 4));
+    }
+
+    /// Two invoices for one customer, $418.90 and $1.50, then one $420.40
+    /// payment and one $418.90 payment. The $418.90 payment fits the first
+    /// invoice exactly; pairing the $1.50 invoice with it (an overpayment,
+    /// same customer) must not outrank that, so the exact pair is proposed.
+    #[test]
+    fn an_overpayment_never_outranks_an_exact_fit() {
+        let text = "\
+account assets:accounts receivable  ; type: A, kpi: receivable
+account assets:bank  ; type: C
+account revenue  ; type: R
+
+2026-09-10 Invoice  ; customer: Alder
+    assets:accounts receivable  $1.50
+    revenue
+
+2026-09-16 Invoice  ; customer: Alder
+    assets:accounts receivable  $418.90
+    revenue
+
+2026-09-20 Alder payment
+    assets:bank  $418.90
+    assets:accounts receivable
+
+2026-10-05 Alder payment
+    assets:bank  $420.40
+    assets:accounts receivable
+";
+        let (journal, roles) = setup(text);
+        let proposals = propose(&journal, &roles, &SettleSettings::default(), "2026-11-17");
+        let exact = proposals
+            .iter()
+            .find(|p| p.invoice.position == 1)
+            .expect("the $418.90 invoice is proposed");
+        assert_eq!(
+            (exact.payment.position, exact.fit),
+            (2, Fit::Exact),
+            "{proposals:#?}"
+        );
+        // The $1.50 invoice gets the other payment, an overpayment, and only
+        // after the exact pair took its own.
+        let small = proposals
+            .iter()
+            .find(|p| p.invoice.position == 0)
+            .expect("the $1.50 invoice is proposed");
+        assert_eq!(small.payment.position, 3);
+        assert!(matches!(small.fit, Fit::Over { .. }) && !small.clear);
     }
 
     #[test]

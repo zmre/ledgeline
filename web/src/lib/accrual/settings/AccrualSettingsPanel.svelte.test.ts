@@ -65,6 +65,7 @@ afterEach(() => {
     settings.settlementToleranceBps = 300;
     settings.settlementLookbackDays = 180;
     settings.settlementLeadDays = 4;
+    settings.receivableMatching = "invoice-tag";
 });
 
 describe("COMPONENT AccrualSettingsPanel", () => {
@@ -100,6 +101,23 @@ describe("COMPONENT AccrualSettingsPanel", () => {
         expect(settings.settlementLeadDays).toBe(7);
         await fireEvent.change(lead, {target: {value: "999"}});
         expect(settings.settlementLeadDays).toBe(60);
+    });
+
+    it("chooses how unlinked payments are matched, with a hint for the choice", async () => {
+        await serve();
+        render(AccrualSettingsPanel);
+        const select = screen.getByRole("combobox", {name: /Match payments by/}) as HTMLSelectElement;
+        expect(select.value).toBe("invoice-tag");
+        expect([...select.options].map((option) => option.value)).toEqual(["links", "invoice-tag", "fifo"]);
+        expect(screen.getByTestId("books-receivable-matching-hint").textContent).toContain("invoice number");
+
+        await fireEvent.change(select, {target: {value: "links"}});
+        expect(settings.receivableMatching).toBe("links");
+        expect(screen.getByTestId("books-receivable-matching-hint").textContent).toContain("unapplied credit");
+
+        await fireEvent.change(select, {target: {value: "fifo"}});
+        expect(settings.receivableMatching).toBe("fifo");
+        expect(screen.getByTestId("books-receivable-matching-hint").textContent).toContain("oldest open invoice");
     });
 
     it("closes the books only after saying what it writes, then offers Reopen", async () => {

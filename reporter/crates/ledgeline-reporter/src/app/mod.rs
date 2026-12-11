@@ -209,6 +209,7 @@ impl AppState {
             Arc::clone(&self.inner.theme),
             self.inner.page_templates.clone(),
         )?);
+        folder.set_receivable_matching(prefs::receivable_matching(self));
         folder.warm();
         #[cfg(feature = "server")]
         {

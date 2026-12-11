@@ -25,6 +25,25 @@
         "text": "$11,300.00",
         "count": 4
       },
+      "unfiled_overdue": {
+        "amount": "9500.00",
+        "text": "$9,500.00",
+        "count": 3
+      },
+      "unapplied": {
+        "amount": "4470.00",
+        "text": "$4,470.00",
+        "count": 2
+      },
+      "not_itemised": null,
+      "balance": {
+        "amount": "18380.00",
+        "text": "$18,380.00"
+      },
+      "matched": {
+        "number": 0,
+        "fifo": 0
+      },
       "scale": {
         "amount": "22850.00",
         "text": "$22,850"
@@ -37,7 +56,12 @@
           "to": null,
           "amount": "10150.00",
           "text": "$10,150.00",
-          "count": 2
+          "count": 2,
+          "unfiled": {
+            "amount": "1800.00",
+            "text": "$1,800.00",
+            "count": 1
+          }
         },
         {
           "key": "1-30",
@@ -46,7 +70,12 @@
           "to": 30,
           "amount": "7000.00",
           "text": "$7,000.00",
-          "count": 2
+          "count": 2,
+          "unfiled": {
+            "amount": "5000.00",
+            "text": "$5,000.00",
+            "count": 1
+          }
         },
         {
           "key": "31-60",
@@ -55,7 +84,12 @@
           "to": 60,
           "amount": "1500.00",
           "text": "$1,500.00",
-          "count": 1
+          "count": 1,
+          "unfiled": {
+            "amount": "1500.00",
+            "text": "$1,500.00",
+            "count": 1
+          }
         },
         {
           "key": "61-90",
@@ -64,7 +98,12 @@
           "to": 90,
           "amount": "1200.00",
           "text": "$1,200.00",
-          "count": 1
+          "count": 1,
+          "unfiled": {
+            "amount": "0",
+            "text": "$0.00",
+            "count": 0
+          }
         },
         {
           "key": "91+",
@@ -73,7 +112,12 @@
           "to": null,
           "amount": "3000.00",
           "text": "$3,000.00",
-          "count": 1
+          "count": 1,
+          "unfiled": {
+            "amount": "3000.00",
+            "text": "$3,000.00",
+            "count": 1
+          }
         }
       ],
       "oldest_overdue": {
@@ -82,7 +126,8 @@
         "customer": "Tailspin",
         "due": "2026-07-15",
         "days_past_due": 130,
-        "outstanding": "$3,000.00"
+        "outstanding": "$3,000.00",
+        "listed": false
       },
       "dso": {
         "value": "58.9",
@@ -194,5 +239,6 @@
   ],
   "dso_days": 90,
   "paid_window_days": 30,
+  "matching": "invoice-tag",
   "open_ledgeline": false
 }

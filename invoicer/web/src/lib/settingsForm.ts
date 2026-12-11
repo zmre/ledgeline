@@ -8,7 +8,7 @@
 // the shared payment-matching ones as the shared prefs do
 // (`settlementLeadDays`). The page shows only their labels (`SETTINGS`).
 import {SETTING_KEYS, WORD_KEYS, type SettingName, type SettingsPage, type SettingValue, type SettingsValues} from "./settings.js";
-import {MATCHING_KEYS, MATCHING_SPEC, type Matching, type MatchingKey} from "./matching.js";
+import {MATCHING_KEYS, matchingFallback, type Matching, type MatchingKey} from "./matching.js";
 
 /** The word lists, as their settings are named (`words.<name>`). */
 export const WORD_SETTINGS: readonly SettingName[] = WORD_KEYS.map((k) => `words.${k}` as const);
@@ -48,8 +48,8 @@ export function isMatchingKey(key: string): key is MatchingKey {
     return (MATCHING_KEYS as readonly string[]).includes(key);
 }
 
-/** The settings with their own choices, in words; `coming` adds the disabled ones. */
-export const CHOICES: Readonly<Record<string, readonly {value: string; label: string}[]>> = {
+/** The settings with their own choices, in words; `coming` adds the disabled ones. `hint` says what the chosen one does. */
+export const CHOICES: Readonly<Record<string, readonly {value: string; label: string; hint?: string}[]>> = {
     "cash-deposits": [
         {value: "income-on-receipt", label: "Count a deposit as income when it arrives"},
         {value: "liability-until-final", label: "Hold a deposit as owed until its final invoice"},
@@ -57,6 +57,15 @@ export const CHOICES: Readonly<Record<string, readonly {value: string; label: st
     "payment-allocation": [
         {value: "match-rows", label: "Move each account toward its row's amount"},
         {value: "pro-rata", label: "Split each payment by the rows' proportions"},
+    ],
+    receivableMatching: [
+        {
+            value: "invoice-tag",
+            label: "Link, then invoice number, then oldest first",
+            hint: "A payment's match: link if it has one, else the invoice number it names (invoice: tag), else the customer's oldest open invoice.",
+        },
+        {value: "links", label: "Links only", hint: "Only match: links settle invoices. A payment without one stays an unapplied credit."},
+        {value: "fifo", label: "Oldest first", hint: "Every payment pays the customer's oldest open invoice. Links and invoice numbers are ignored."},
     ],
     "recalc-on-save": [
         {value: "drafts", label: "Recalculate a draft's totals"},
@@ -107,17 +116,17 @@ export function formOf(base: Baseline): Form {
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** A matching setting as the form shows it: as edited, else as saved. */
-export const matchingValue = (form: Form, saved: Matching, key: MatchingKey): number => form.matching[key] ?? saved[key];
+export const matchingValue = <K extends MatchingKey>(form: Form, saved: Matching, key: K): Matching[K] => form.matching[key] ?? saved[key];
 
 /** `key` set to `value` (and no longer reset). */
 export function withValue(form: Form, key: string, value: unknown): Form {
-    if (isMatchingKey(key)) return {...form, matching: {...form.matching, [key]: value as number}};
+    if (isMatchingKey(key)) return {...form, matching: {...form.matching, [key]: value as Matching[typeof key]}};
     return {...form, values: {...form.values, [key]: value}, reset: form.reset.filter((k) => k !== key)};
 }
 
 /** "Use the default": the default shown, and the setting removed on Save (a matching one: its default value saved). */
 export function withDefault(form: Form, base: Baseline, key: string): Form {
-    if (isMatchingKey(key)) return withValue(form, key, MATCHING_SPEC[key].fallback);
+    if (isMatchingKey(key)) return withValue(form, key, matchingFallback(key));
     const name = key as SettingName;
     return {...form, values: {...form.values, [name]: base.defaults[name] ?? null}, reset: [...form.reset.filter((k) => k !== name), name]};
 }
@@ -139,12 +148,12 @@ export function changesOf(base: Baseline, form: Form, saved: Matching): Changes 
             if (base.set.includes(key)) unset.push(key);
         } else if (!same(value, base.values[key])) set[key] = value as SettingValue;
     }
-    const matching: Partial<Matching> = {};
+    const matching: Partial<Record<MatchingKey, unknown>> = {};
     for (const key of MATCHING_KEYS) {
         const value = form.matching[key];
         if (value !== undefined && value !== saved[key]) matching[key] = value;
     }
-    return {set, unset, matching};
+    return {set, unset, matching: matching as Partial<Matching>};
 }
 
 /** The settings with unsaved changes. */
@@ -156,7 +165,7 @@ export const isEmpty = (changes: Changes): boolean => changedKeys(changes).size 
 
 /** Whether the row shows "Default": the file doesn't set it (or it is reset or emptied), and it isn't changed. */
 export function showsDefault(base: Baseline, form: Form, key: string, saved: Matching): boolean {
-    if (isMatchingKey(key)) return matchingValue(form, saved, key) === MATCHING_SPEC[key].fallback;
+    if (isMatchingKey(key)) return matchingValue(form, saved, key) === matchingFallback(key);
     const name = key as SettingName;
     if (form.reset.includes(name)) return true;
     const value = form.values[name];

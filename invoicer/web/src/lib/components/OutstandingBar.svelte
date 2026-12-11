@@ -14,7 +14,18 @@
      tooltip. Transitions are opacity only, and off under
      prefers-reduced-motion. -->
 <script lang="ts">
-    import {axisTicks, barSegments, compactNumber, count, listHref, percent, type BarSegment, type CommodityView} from "#lib/dashboard.js";
+    import {
+        axisTicks,
+        barSegments,
+        compactNumber,
+        count,
+        listable,
+        listHref,
+        percent,
+        unfiledHash,
+        type BarSegment,
+        type CommodityView,
+    } from "#lib/dashboard.js";
 
     let {
         view,
@@ -37,7 +48,18 @@
     const FILL = {overdue: "bg-error", "not-due": "bg-warning"} as const;
     const part = (id: BarSegment["id"]) => (id === "overdue" ? view.overdue : view.not_due);
     const label = (s: BarSegment): string => `${NAMES[s.id]}: ${part(s.id).text}, ${count(part(s.id).count, "item")}, ${percent(s.share)} of what is owed`;
-    const href = (id: BarSegment["id"]): string => listHref(listBase, id === "overdue" ? {status: "overdue"} : {aged: "current"});
+    // Each part links to its invoices in this commodity; a part the invoice
+    // list can't show any of (booked without invoice files) opens the
+    // panel's explanation instead of an empty list.
+    const notDueUnfiled = $derived({count: view.unfiled.count - view.unfiled_overdue.count});
+    const href = (id: BarSegment["id"]): string =>
+        id === "overdue"
+            ? listable(view.overdue, view.unfiled_overdue)
+                ? listHref(listBase, {status: "overdue", commodity: view.commodity})
+                : unfiledHash(view.commodity)
+            : listable(view.not_due, notDueUnfiled)
+              ? listHref(listBase, {aged: "current", commodity: view.commodity})
+              : unfiledHash(view.commodity);
     // The second segment starts 2px in: the gap between fills (dataviz).
     const place = (s: BarSegment): string =>
         s.start === 0 ? `left: 0; width: ${s.width}%` : `left: calc(${s.start}% + 2px); width: max(4px, calc(${s.width}% - 2px))`;
@@ -118,7 +140,7 @@
     <div class="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-2 text-sm">
         <a
             class="group flex flex-wrap items-baseline gap-x-2 rounded px-1 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-base-content"
-            href={listHref(listBase, {status: "overdue"})}
+            href={href("overdue")}
             data-testid="dashboard-overdue"
         >
             <span class="inline-block h-2.5 w-2.5 shrink-0 rounded-xs bg-error" aria-hidden="true"></span>
@@ -128,7 +150,7 @@
         </a>
         <a
             class="group flex flex-wrap items-baseline gap-x-2 rounded px-1 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-base-content"
-            href={listHref(listBase, {aged: "current"})}
+            href={href("not-due")}
             data-testid="dashboard-not-due"
         >
             <span class="inline-block h-2.5 w-2.5 shrink-0 rounded-xs bg-warning" aria-hidden="true"></span>

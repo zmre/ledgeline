@@ -4,24 +4,35 @@
 //! - **Accrual books** read the books, through Ledgeline's
 //!   [`Receivables`](ledgeline_core::accrual::receivables::Receivables):
 //!   every receivable document still owed (an invoice the invoicer booked,
-//!   or any other: Ledgeline's own, an opening balance), its settlement N:1, and
-//!   Ledgeline's own aging, DSO and days to pay, so both apps show the same
-//!   numbers. Payments not linked to any invoice are listed as unapplied.
+//!   or any other: Ledgeline's own, an import, an opening balance), its
+//!   settlement N:1 — by link, else as the books' `receivableMatching` says
+//!   (the invoice number a payment names, then oldest first) — and
+//!   Ledgeline's own DSO and days to pay, so both apps show the same
+//!   numbers. Payments applied to no invoice are listed as unapplied
+//!   credits, and [`ReceivablesView::positions`] reconciles each commodity
+//!   to the receivable accounts' balance.
 //! - **Cash books** have no receivable: an invoice is owed by its markdown
 //!   (sent, not void) less the payments applied to it in the books
-//!   ([`BookStates::paid`]). Those rows are labelled `markdown`, and aging,
-//!   DSO and days to pay are computed the same way from them.
+//!   ([`BookStates::paid_on`]). Those rows are labelled `markdown`, and
+//!   aging, DSO and days to pay are computed the same way from them. A
+//!   credit note is never owed.
+//!
+//! Everything is as of the end of `today`: an invoice dated later is not
+//! owed yet, and a payment dated later has not been received. An invoice
+//! with a file is due when its file says ([`crate::doc::Header::due_on`]),
+//! the rule the invoice list's filters use; one booked without a file, when
+//! its `due:` tag says, else 30 days after its date.
 //!
 //! Buckets are Ledgeline's ([`AgingBucket`]): Current, 1–30, 31–60, 61–90,
 //! 91+ days past due.
 
 use crate::books::{Basis, dec_text};
-use crate::doc::Status;
+use crate::doc::{DocType, Status};
 use crate::index::{DocumentIndex, ListFilter};
 use crate::reconcile::BookStates;
 use ledgeline_core::Dec;
 use ledgeline_core::accrual::AccrualRole;
-use ledgeline_core::accrual::receivables::{AgingBucket, DocumentStatus};
+use ledgeline_core::accrual::receivables::{AgingBucket, DocumentStatus, SettlementSource};
 use ledgeline_core::reports::periods::{add_days, days_between};
 use ledgeline_core::vault::VaultPath;
 use serde::Serialize;
@@ -66,6 +77,37 @@ pub struct OpenItem {
     pub bucket: &'static str,
     /// Books or markdown.
     pub source: OpenSource,
+    /// Whether the invoice list shows it (`?status=open`): it has an
+    /// invoice file, sent and open there. The dashboard's links can only
+    /// list these.
+    pub listed: bool,
+    /// How what was paid on it was matched (`link`, `number` or `fifo`),
+    /// when anything was.
+    pub matched_by: Option<&'static str>,
+}
+
+/// One commodity's receivable position (accrual): what is owed, the credit
+/// not yet applied, and how they make the receivable accounts' balance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PositionView {
+    /// The commodity.
+    pub commodity: String,
+    /// What the open invoices still owe.
+    #[serde(serialize_with = "dec_text")]
+    pub outstanding: Dec,
+    /// Payments and credits applied to no invoice: a positive magnitude.
+    #[serde(serialize_with = "dec_text")]
+    pub unapplied: Dec,
+    /// How many payments hold it.
+    pub credits: usize,
+    /// What the books hold that can't be itemised (a posting with several
+    /// amounts or a cost, a virtual or automated posting): signed.
+    #[serde(serialize_with = "dec_text")]
+    pub not_itemised: Dec,
+    /// `outstanding - unapplied + not_itemised`: the receivable accounts'
+    /// balance.
+    #[serde(serialize_with = "dec_text")]
+    pub balance: Dec,
 }
 
 /// One aging bucket's sum.
@@ -123,7 +165,8 @@ pub struct DaysToPayView {
     pub average: Option<String>,
 }
 
-/// A payment in the books not linked to any invoice (accrual).
+/// A payment in the books applied to no invoice (accrual): the customer's
+/// credit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UnappliedView {
     /// Its date.
@@ -137,7 +180,7 @@ pub struct UnappliedView {
     pub amount: Dec,
     /// The `invoice:` its transaction names, if any.
     pub number: Option<String>,
-    /// Its customer.
+    /// Its customer (`customer:` tag).
     pub customer: Option<String>,
 }
 
@@ -171,8 +214,13 @@ pub struct ReceivablesView {
     pub dso: Vec<DsoView>,
     /// Average days to pay.
     pub average_days_to_pay: DaysToPayView,
-    /// Payments not linked to an invoice (accrual).
+    /// Payments applied to no invoice (accrual), dated on or before today.
     pub unapplied: Vec<UnappliedView>,
+    /// Per commodity, how what is owed and the unapplied credit make the
+    /// receivable balance (accrual; empty in cash books).
+    pub positions: Vec<PositionView>,
+    /// How unlinked payments are matched: `links`, `invoice-tag` or `fifo`.
+    pub matching: &'static str,
     /// Drafts waiting to be sent, newest first.
     pub drafts: Vec<DraftItem>,
 }
@@ -255,28 +303,46 @@ pub(crate) fn files_by_number(index: &DocumentIndex) -> HashMap<&str, Option<&Va
 }
 
 fn from_books(
+    index: &DocumentIndex,
+    states: &BookStates,
     files: &HashMap<&str, Option<&VaultPath>>,
     d: &DocumentStatus,
+    outstanding: Dec,
     today: &str,
 ) -> OpenItem {
-    let days = days_between(&d.due, today);
+    let path = d
+        .number
+        .as_deref()
+        .and_then(|n| files.get(n.trim()).copied().flatten());
+    let doc = path.and_then(|p| index.doc(p));
+    // One due rule with the invoice list: the file's, when there is one.
+    let due = doc
+        .and_then(|doc| doc.header.due_on().map(String::from))
+        .unwrap_or_else(|| d.due.clone());
+    let listed = doc.is_some_and(|doc| {
+        doc.header.doc_type.unwrap_or(DocType::Invoice) == DocType::Invoice
+            && crate::views::open_on(Some(states), doc, today)
+            && doc
+                .summary
+                .as_ref()
+                .is_some_and(|s| s.commodity == d.commodity)
+    });
+    let days = days_between(&due, today);
     OpenItem {
         number: d.number.clone(),
-        path: d
-            .number
-            .as_deref()
-            .and_then(|n| files.get(n.trim()).copied().flatten())
-            .cloned(),
+        path: path.cloned(),
         customer: d.party.as_ref().map(|p| p.name.clone()),
         account: Some(d.account.clone()),
         commodity: d.commodity.clone(),
         date: d.date.clone(),
-        due: d.due.clone(),
+        due,
         amount: d.amount,
-        outstanding: d.outstanding,
+        outstanding,
         days_past_due: days,
         bucket: bucket_of(days).label(),
         source: OpenSource::Books,
+        listed,
+        matched_by: d.source.map(SettlementSource::as_str),
     }
 }
 
@@ -300,6 +366,8 @@ pub fn receivables(
             average: None,
         },
         unapplied: Vec::new(),
+        positions: Vec::new(),
+        matching: states.matching().name(),
         drafts: index
             .list(&ListFilter {
                 status: Some(Status::Draft),
@@ -320,26 +388,23 @@ pub fn receivables(
             let books = states.receivables();
             let files = files_by_number(index);
             view.open = books
-                .open(AccrualRole::Receivable)
-                .map(|d| from_books(&files, d, today))
+                .open_on(AccrualRole::Receivable, today)
+                .map(|(d, owed)| from_books(index, states, &files, d, owed, today))
                 .collect();
-            view.aging = books
-                .aging(AccrualRole::Receivable, today)
+            let mut by_account: BTreeMap<(&str, &str), Vec<&OpenItem>> = BTreeMap::new();
+            for item in &view.open {
+                by_account
+                    .entry((
+                        item.account.as_deref().unwrap_or_default(),
+                        item.commodity.as_str(),
+                    ))
+                    .or_default()
+                    .push(item);
+            }
+            view.aging = by_account
                 .into_iter()
-                .map(|row| AgingView {
-                    account: Some(row.account),
-                    commodity: row.commodity,
-                    buckets: AgingBucket::ALL
-                        .iter()
-                        .enumerate()
-                        .map(|(at, b)| BucketView {
-                            label: b.label(),
-                            amount: row.buckets[at],
-                            count: row.counts[at],
-                        })
-                        .collect(),
-                    total: row.total,
-                    oldest_overdue: row.oldest_overdue,
+                .map(|((account, commodity), items)| {
+                    aging_of(Some(account.to_string()), commodity.to_string(), &items)
                 })
                 .collect();
             view.dso = books
@@ -361,7 +426,7 @@ pub fn receivables(
             view.unapplied = books
                 .unapplied()
                 .iter()
-                .filter(|u| u.role == AccrualRole::Receivable)
+                .filter(|u| u.role == AccrualRole::Receivable && u.date.as_str() <= today)
                 .map(|u| UnappliedView {
                     date: u.date.clone(),
                     account: u.account.clone(),
@@ -369,6 +434,18 @@ pub fn receivables(
                     amount: u.amount,
                     number: u.number.clone(),
                     customer: u.party.as_ref().map(|p| p.name.clone()),
+                })
+                .collect();
+            view.positions = books
+                .position(AccrualRole::Receivable, today)
+                .into_iter()
+                .map(|p| PositionView {
+                    commodity: p.commodity,
+                    outstanding: p.outstanding,
+                    unapplied: p.unapplied,
+                    credits: p.credits,
+                    not_itemised: p.not_itemised,
+                    balance: p.balance,
                 })
                 .collect();
         }
@@ -403,10 +480,13 @@ fn cash(
         ) else {
             continue;
         };
-        if doc.header.status != Some(Status::Sent) || date > today {
+        if doc.header.status != Some(Status::Sent)
+            || date > today
+            || doc.header.doc_type.unwrap_or(DocType::Invoice) != DocType::Invoice
+        {
             continue;
         }
-        let Some(paid) = states.paid(doc) else {
+        let Some(paid) = states.paid_on(doc, Some(today)) else {
             continue;
         };
         let outstanding = summary
@@ -445,6 +525,8 @@ fn cash(
             days_past_due: days,
             bucket: bucket_of(days).label(),
             source: OpenSource::Markdown,
+            listed: true,
+            matched_by: None,
         });
     }
     let mut by_commodity: BTreeMap<&str, Vec<&OpenItem>> = BTreeMap::new();

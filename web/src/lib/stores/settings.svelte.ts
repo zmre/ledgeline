@@ -38,6 +38,8 @@ import {
     MANUAL_REMIND_DAYS_DEFAULT,
     MANUAL_REMIND_DAYS_RANGE,
     RECOGNITION_ROWS,
+    RECEIVABLE_MATCHINGS,
+    type ReceivableMatching,
     JOURNAL_AMOUNTS,
     JOURNAL_ROWS,
     type JournalAmounts,
@@ -845,6 +847,15 @@ export const settings = {
     set settlementLeadDays(days: number) {
         state.settlementLeadDays = wholeIn(days, SETTLEMENT_LEAD_RANGE, SETTLEMENT_LEAD_DEFAULT);
         save({settlementLeadDays: state.settlementLeadDays});
+    },
+    /** How a payment without a `match:` link is matched to invoices; shared with the invoicer and Reporter. */
+    get receivableMatching(): ReceivableMatching {
+        return state.receivableMatching;
+    },
+    set receivableMatching(mode: ReceivableMatching) {
+        if (!RECEIVABLE_MATCHINGS.includes(mode)) return;
+        state.receivableMatching = mode;
+        save({receivableMatching: mode});
     },
     /** The cross-origin engine token, if one was entered. Null in embedded mode. */
     get serverToken(): string | null {

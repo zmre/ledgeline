@@ -348,6 +348,20 @@ pub const SETTLEMENT_LEAD_DAYS: Spec = whole(
     settle::DEFAULT_LEAD_DAYS as i64,
 );
 
+/// How payments are matched to invoices when the books don't link them:
+/// `links` (`match:` links only), `invoice-tag` (a link, then the invoice
+/// number a payment names, then the customer's oldest open invoice) or
+/// `fifo` (oldest first only). One setting for Ledgeline, Ledgeline Invoicer
+/// and Reporter (whose `[reporter] aging-match` overrides it), pinnable per
+/// ledger, so the books read the same in every app.
+pub const RECEIVABLE_MATCHING: Spec = Spec {
+    key: "receivableMatching",
+    kind: Kind::Choice {
+        allowed: &["links", "invoice-tag", "fifo"],
+        default: "invoice-tag",
+    },
+};
+
 /// Whether to check GitHub for a newer release on startup:
 /// `"ask"` until the user answers the consent dialog. Common to Ledgeline and
 /// Ledgeline Invoicer, which share [`GLOBAL_FILE`], so one answer covers both.
@@ -419,6 +433,18 @@ pub fn settle_settings(prefs: &Json) -> settle::SettleSettings {
         tolerance_bps: read(&SETTLEMENT_TOLERANCE_BPS, settle::DEFAULT_TOLERANCE_BPS),
         lead_days: read(&SETTLEMENT_LEAD_DAYS, settle::DEFAULT_LEAD_DAYS),
     }
+}
+
+/// [`RECEIVABLE_MATCHING`] from effective preferences ([`WireUiPrefs::prefs`]),
+/// as [`settle_settings`] reads its keys: the default for a schema without
+/// it, or an unknown value.
+#[must_use]
+pub fn receivable_matching(prefs: &Json) -> crate::accrual::receivables::Matching {
+    prefs
+        .get(RECEIVABLE_MATCHING.key)
+        .and_then(Json::as_str)
+        .and_then(crate::accrual::receivables::Matching::of_name)
+        .unwrap_or_default()
 }
 
 /// A `true`/`false` key.
@@ -2524,6 +2550,26 @@ mod tests {
         );
     }
 
+    /// One matching setting for every app, pinnable, read by name.
+    #[test]
+    fn receivable_matching_pins_and_reads_by_name() {
+        use crate::accrual::receivables::Matching;
+        assert!(Pin::from_json(S, &json!({"key": "receivableMatching", "pinned": true})).is_ok());
+        let (prefs, issues) = effective(
+            "[ui]\nreceivableMatching = \"links\"\n",
+            "receivableMatching = \"fifo\"\n",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(receivable_matching(&prefs), Matching::Links);
+        let (prefs, _) = effective("", "receivableMatching = \"fifo\"\n");
+        assert_eq!(receivable_matching(&prefs), Matching::Fifo);
+        let (prefs, _) = effective("", "");
+        assert_eq!(receivable_matching(&prefs), Matching::Tagged);
+        assert_eq!(receivable_matching(&json!({})), Matching::Tagged);
+        let (_, issues) = effective("", "receivableMatching = \"oldest\"\n");
+        assert!(!issues.is_empty(), "an unknown value is reported");
+    }
+
     #[test]
     fn the_defaults_are_the_spas() {
         let (prefs, issues) = effective("", "");
@@ -2574,6 +2620,7 @@ mod tests {
         // Past `json!`'s recursion limit, so added on their own.
         expected["dismissedSuggestions"] = json!([]);
         expected["journalAutoRunning"] = json!(false);
+        expected["receivableMatching"] = json!("invoice-tag");
         assert_eq!(prefs, expected);
     }
 
