@@ -792,7 +792,7 @@ impl Ctx<'_> {
                         .map(|c| currency_places(&c, *table)),
                 };
                 places
-                    .zip(read(p).as_ref().and_then(integer_of))
+                    .zip(read(p).as_ref().and_then(units_of))
                     .map(|(places, units)| Value::String(decimal(units, places)))
             }
             Expr::Trailers(p, key) => read(p).map(|v| {
@@ -1088,6 +1088,17 @@ fn integer_of(v: &Value) -> Option<i64> {
         Value::Number(n) => n.as_i64(),
         Value::String(s) => s.trim().parse().ok(),
         _ => None,
+    }
+}
+
+/// A whole number of minor units, or a list's whole numbers summed (an
+/// empty list is zero; one item that isn't whole spoils the sum).
+fn units_of(v: &Value) -> Option<i64> {
+    match v {
+        Value::Array(items) => items
+            .iter()
+            .try_fold(0i64, |acc, item| acc.checked_add(integer_of(item)?)),
+        one => integer_of(one),
     }
 }
 
@@ -2212,6 +2223,9 @@ mod tests {
             "float=minor(float_amount, 2)",
             "nocur=minor(amount, missing)",
             "gone=minor(missing, 2)",
+            "summed=minor(items[].cents, 2)",
+            "none=minor(empty[].cents, 2)",
+            "spoilt=minor(mixed[].cents, 2)",
         ]);
         let rec = json!({
             "amount": -1234,
@@ -2220,12 +2234,16 @@ mod tests {
             "yen_currency": "jpy",
             "entity_amount": {"value": 120_034, "currency": "USD"},
             "text_amount": " 99 ",
-            "float_amount": 12.5
+            "float_amount": 12.5,
+            "items": [{"cents": 3000}, {"cents": "2005"}],
+            "empty": [],
+            "mixed": [{"cents": 100}, {"cents": 1.5}]
         });
         assert_eq!(
             rows(&s, &rec, &[]).unwrap(),
             vec![row(&[
-                "-12.34", "500", "-12.34", "-1.234", "1200.34", "0.99", "", "", ""
+                "-12.34", "500", "-12.34", "-1.234", "1200.34", "0.99", "", "", "", "50.05",
+                "0.00", ""
             ])]
         );
         for bad in [

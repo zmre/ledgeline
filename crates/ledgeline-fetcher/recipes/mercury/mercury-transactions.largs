@@ -39,17 +39,10 @@
 # Mercury opened in 2017: a first run (`--since=all`) starts there.
 --epoch=2017-01-01
 #
-# Accounts, written into every row for the rules file. Change them here, or
-# on the rules file's source line (`--var=bank=assets:bank:mercury:savings`),
-# which wins:
-#   bank      the Mercury account
-#   expenses  money out, to sort out
-#   income    money in, to sort out
-# With several Mercury accounts, the `account` column says which one each
-# row is from; rules can send each to its own bank account.
---var=bank=assets:bank:mercury
---var=expenses=expenses:unknown
---var=income=income:unknown
+# No accounts here: the CSV holds only what Mercury sends, and
+# mercury-transactions.rules names the accounts. With several Mercury
+# accounts, the `account` column says which one each row is from, so the
+# rules can send each to its own bank account.
 # `amount` is decimal dollars, negative for money out (not stated in the
 # docs; check it on the first run). It is written as `amt`, since hledger
 # reads a column named amount (or status) itself. Free text has `;` turned into `,`, and
@@ -57,4 +50,4 @@
 # tag) is cleaned with tag(). `card` is the card's id on card
 # transactions, empty otherwise; the cardholder's name isn't in the
 # transaction.
---columns=date,id,state=status,kind,amt=amount,counterparty=replace(counterpartyName, ";", ","),note=replace(note, ";", ","),memo=replace(externalMemo, ";", ","),bank=tag(bankDescription),category=mercuryCategory,card=cardId,account=accountId,acct_bank=${bank},acct_expenses=${expenses},acct_income=${income}
+--columns=date,id,state=status,kind,amt=amount,counterparty=replace(counterpartyName, ";", ","),note=replace(note, ";", ","),memo=replace(externalMemo, ";", ","),bank=tag(bankDescription),category=mercuryCategory,card=cardId,account=accountId

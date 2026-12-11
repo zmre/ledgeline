@@ -37,23 +37,8 @@
 # Stripe started in 2011: a first run (`--since=all`) starts there.
 --epoch=2011-01-01
 #
-# Accounts, written into every row for the rules file. Change them here, or
-# on the rules file's source line (`--var=bank=assets:bank:operating`),
-# which wins:
-#   balance   the Stripe balance (gets each transaction's net)
-#   bank      where payouts go
-#   revenue   gross charges and payments
-#   refunds   refunds (and failed refunds, partial-capture reversals)
-#   fees      Stripe's fees, on charges and on their own
-#   disputes  disputes and dispute reversals
-#   other     anything else (transfers, top-ups, adjustments…), to sort out
---var=balance=assets:stripe
---var=bank=assets:bank:checking
---var=revenue=income:sales
---var=refunds=income:sales:refunds
---var=fees=expenses:fees:stripe
---var=disputes=expenses:stripe:disputes
---var=other=expenses:unknown
+# No accounts here: the CSV holds only what Stripe sends, and
+# stripe-balance.rules names the accounts.
 # Amounts are integers in the currency's smallest unit; minor() turns them
 # into decimals with Stripe's places per currency (cents for usd, none for
 # jpy), as `gross`, `fee` and `net` (hledger reads columns named amount,
@@ -61,4 +46,4 @@
 # names). Stripe writes currency codes in lower case; `cur` is upper-cased
 # (`USD`), the commodity the rules file writes. `source` is the id of the
 # charge, refund or payout behind it.
---columns=date,id,type,category=reporting_category,gross=minor(amount, currency, stripe),fee=minor(fee, currency, stripe),net=minor(net, currency, stripe),cur=upper(currency),state=status,memo=replace(description, ";", ","),source,acct_balance=${balance},acct_bank=${bank},acct_revenue=${revenue},acct_refunds=${refunds},acct_fees=${fees},acct_disputes=${disputes},acct_other=${other}
+--columns=date,id,type,category=reporting_category,gross=minor(amount, currency, stripe),fee=minor(fee, currency, stripe),net=minor(net, currency, stripe),cur=upper(currency),state=status,memo=replace(description, ";", ","),source

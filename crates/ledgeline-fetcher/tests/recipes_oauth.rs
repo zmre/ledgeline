@@ -160,6 +160,12 @@ async fn ramp_bills(
     ]);
     let mut split = ramp_bill("b1", "2026-01-03T17:00:00+00:00", lines);
     split["memo"] = json!("Office restock");
+    // Two inventory items, 50.00 between them, on top of the line items.
+    split["amount"]["amount"] = json!(30075);
+    split["inventory_line_items"] = json!([
+        {"id": "i1", "amount": {"amount": 3000, "currency_code": "USD"}},
+        {"id": "i2", "amount": {"amount": 2000, "currency_code": "USD"}}
+    ]);
     split["accounting_field_selections"] = json!([coding("PROJECT", "Move")]);
     let mut pending = ramp_bill("b2", "2026-01-05T10:00:00+00:00", json!([]));
     pending["approval_status"] = json!("PENDING");
@@ -475,10 +481,11 @@ async fn ramp_bills_recipe_and_rules() {
         normalized(
             "\
 2026-01-03=2025-12-28 Acme, Supply | Office restock ; ramp:b1, vendor:Acme- Supply, invoice:INV-7, due:2026-01-27, payment:OPEN, status:PAYMENT_SCHEDULED, approval:APPROVED, method:ACH, owner:Ann Lee, entity:e1, coding:Move
-liabilities:accounts-payable -250.75 USD
+liabilities:accounts-payable -300.75 USD
 expenses:Office Supplies 200.00 USD ; Paper- toner, coding:Office Supplies, coding:Ops
 expenses:Software:Dev tools 25.75 USD ; coding:Ops, coding:Software:Dev tools
 expenses:unknown 25.00 USD ; Delivery
+expenses:unknown 50.00 USD ; inventory:i1 i2
 
 2026-01-05=2025-12-28 Acme, Supply ; ramp:b2, vendor:Acme- Supply, invoice:A 9, due:2026-01-27, payment:OPEN, status:APPROVAL_PENDING, approval:PENDING, method:, owner:Ann Lee, entity:e1
 liabilities:accounts-payable -250.75 USD
@@ -517,12 +524,13 @@ async fn ramp_bill_payments_recipe_and_rules() {
             "\
 2026-01-20=2026-01-19 Acme, Supply | paid ; ramp:b1, vendor:Acme- Supply, invoice:INV-7, method:ACH, payment:pay1, payment_ref:, paid:250.75 USD, entity:e1
 liabilities:accounts-payable 250.75 USD
-assets:bank:checking
+assets:bank:checking -250.75 USD
 income:discounts -5.00 USD
+assets:bank:checking 5.00 USD
 
 2026-01-22 Acme, Supply | paid | Q1, licences ; ramp:b2, vendor:Acme- Supply, invoice:INV-7, method:CARD, payment:pay2, payment_ref:, paid:250.75 USD, entity:e1
 liabilities:accounts-payable 250.75 USD
-liabilities:ramp"
+liabilities:ramp -250.75 USD"
         )
     );
 }
@@ -628,19 +636,15 @@ async fn stripe_balance_recipe_and_rules() {
     assert_eq!(seen[0].1, "Bearer rk_test_fake");
     assert_eq!(seen[2].1, "Bearer rk_test_fake");
     let csv = String::from_utf8(out.to_csv().expect("csv")).expect("utf8");
-    let accounts = "assets:stripe,assets:bank:checking,income:sales,income:sales:refunds,\
-                    expenses:fees:stripe,expenses:stripe:disputes,expenses:unknown";
+    // Only what Stripe sent: the accounts are the rules file's.
     assert_eq!(
         csv,
-        format!(
-            "date,id,type,category,gross,fee,net,cur,state,memo,source,acct_balance,acct_bank,\
-             acct_revenue,acct_refunds,acct_fees,acct_disputes,acct_other\n\
-             2026-01-04,txn_1,charge,charge,5000,180,4820,JPY,available,,ch_0,{accounts}\n\
-             2026-01-05,txn_2,charge,charge,1000.00,29.30,970.70,USD,available,\"Invoice 7, January\",ch_1,{accounts}\n\
-             2026-01-06,txn_3,refund,refund,-20.00,0.00,-20.00,USD,available,REFUND FOR CHARGE,re_1,{accounts}\n\
-             2026-01-07,txn_4,stripe_fee,fee,-5.00,0.00,-5.00,USD,available,Billing - Usage Fee,fee_1,{accounts}\n\
-             2026-01-08,txn_5,payout,payout,-970.70,0.00,-970.70,USD,available,STRIPE PAYOUT,po_1,{accounts}\n"
-        )
+        "date,id,type,category,gross,fee,net,cur,state,memo,source\n\
+         2026-01-04,txn_1,charge,charge,5000,180,4820,JPY,available,,ch_0\n\
+         2026-01-05,txn_2,charge,charge,1000.00,29.30,970.70,USD,available,\"Invoice 7, January\",ch_1\n\
+         2026-01-06,txn_3,refund,refund,-20.00,0.00,-20.00,USD,available,REFUND FOR CHARGE,re_1\n\
+         2026-01-07,txn_4,stripe_fee,fee,-5.00,0.00,-5.00,USD,available,Billing - Usage Fee,fee_1\n\
+         2026-01-08,txn_5,payout,payout,-970.70,0.00,-970.70,USD,available,STRIPE PAYOUT,po_1\n"
     );
     let Some(journal) = printed(&out, &dir.join("stripe-balance.rules")).await else {
         return;
@@ -651,25 +655,25 @@ async fn stripe_balance_recipe_and_rules() {
             "\
 2026-01-04 Stripe | charge ; stripe:txn_1, type:charge, source:ch_0, status:available
 assets:stripe 4820 JPY
-income:sales
+income:sales -5000 JPY
 expenses:fees:stripe 180 JPY
 
 2026-01-05 Stripe | Invoice 7, January ; stripe:txn_2, type:charge, source:ch_1, status:available
 assets:stripe 970.70 USD
-income:sales
+income:sales -1000.00 USD
 expenses:fees:stripe 29.30 USD
 
 2026-01-06 Stripe | REFUND FOR CHARGE ; stripe:txn_3, type:refund, source:re_1, status:available
 assets:stripe -20.00 USD
-income:sales:refunds
+income:sales:refunds 20.00 USD
 
 2026-01-07 Stripe | Billing - Usage Fee ; stripe:txn_4, type:stripe_fee, source:fee_1, status:available
 assets:stripe -5.00 USD
-expenses:fees:stripe
+expenses:fees:stripe 5.00 USD
 
 2026-01-08 Stripe | STRIPE PAYOUT ; stripe:txn_5, type:payout, source:po_1, status:available
 assets:stripe -970.70 USD
-assets:bank:checking"
+assets:bank:checking 970.70 USD"
         )
     );
 }
@@ -715,11 +719,11 @@ async fn mercury_transactions_recipe_and_rules() {
             "\
 2026-01-05 Acme, Co | Invoice 7 ; mercury:m1, kind:incomingDomesticWire, status:sent, account:acc-1, bank:ACME CO- INV 7
 assets:bank:mercury 2500 USD
-income:unknown
+income:unknown -2500 USD
 
 2026-01-07 Cafe | Team, lunch ; mercury:m3, kind:debitCardTransaction, status:sent, account:acc-1, card:card-9, bank:ACME CO- INV 7
 assets:bank:mercury -12.5 USD
-expenses:unknown"
+expenses:unknown 12.5 USD"
         )
     );
 }

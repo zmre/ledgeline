@@ -268,6 +268,11 @@ of their own, so a template column can't be confused with one (a fork's
 record has its own `owner`). On a command line, quote it:
 `'--columns=repo=${repo}'`.
 
+Vars are for shaping the request (whose commits, which repository), not
+for bookkeeping. The shipped recipes write only what the API sent; account
+names, which date an entry takes, signs, what to skip and accrual or cash
+basis are all the rules file's, so that is the file to edit.
+
 For CI, `LEDGELINE_FETCHER_TOKEN_<PROFILE>` and
 `LEDGELINE_FETCHER_HOST_<PROFILE>` together supply a bearer token for a
 profile. The token is ignored unless the host is also set.
@@ -390,7 +395,9 @@ record's ISO 4217 currency code (any case): none for JPY or KRW, three for
 KWD or BHD, two for anything it doesn't list. `minor(PATH, CURRENCY_PATH,
 stripe)` uses Stripe's list instead, which differs from ISO for ISK and
 UGX (sent as two-decimal values) and MGA (zero-decimal). A value that
-isn't a whole number, or a missing currency, gives an empty cell.
+isn't a whole number, or a missing currency, gives an empty cell. On a list
+(`inventory_line_items[].amount.amount`) it sums the whole numbers, an empty
+list being zero; one item that isn't whole leaves the cell empty.
 
 ```
 --columns=…,amount=minor(amount, currency, stripe),currency
@@ -517,9 +524,11 @@ describe. Try them on a sandbox first.
     `entity_amount` (what settled to your business), not the deprecated
     dollar `amount`. This one has been run against a real account.
   - `ramp-bills` (untested): bill pay, accrual. One entry per bill, dated
-    by when it was entered in Ramp (`from_created_at`; the invoice date is
-    the secondary date, or the primary one with `--var=date_by=issued`),
-    crediting accounts payable with the total. Each line item posts to the
+    by when it was entered in Ramp (`from_created_at`), crediting accounts
+    payable with the total. The CSV has the invoice date (`issued`) and
+    Ramp's accounting date (`accounting`) as columns too; the rules make
+    the invoice date the secondary date, and a commented-out block there
+    makes either one the primary date. Each line item posts to the
     GL account it's coded with, as `expenses:NAME` (the coding of type
     `GL_ACCOUNT` among its first three), or to `expenses:unknown`; a bill
     without line items posts its total there. Line items come from
@@ -529,12 +538,18 @@ describe. Try them on a sandbox first.
     skipped now would later be dated before what hledger import has seen.
   - `ramp-bill-payments` (untested): one entry per fully paid bill
     (`payment_status=PAID`, `from_paid_at`), dated when Ramp marked it
-    paid, debiting accounts payable and crediting the bank (`--var=bank`),
-    or the Ramp card liability for card payments, less any early payment
-    discount. Ramp's payments endpoint has no date filter and doesn't name
-    the bills it paid, so this reads bills. Cash basis: import only this
-    one, with `--var=payable=expenses:unknown`.
-  - Unhandled: inventory line items (one balancing posting takes them),
+    paid (the payment's own date is a column, and the secondary date),
+    debiting accounts payable and crediting the bank, or the Ramp card
+    liability for card payments, with the total. An early payment discount
+    goes to income and back to the bank as a second bank posting, so every
+    posting has its amount written out. Ramp's payments endpoint has no
+    date filter and doesn't name the bills it paid, so this reads bills.
+    Cash basis: import only this one, and change its `account1` in the
+    rules file from accounts payable to an expense.
+  - The account names are in the rules files; edit them there.
+  - Unhandled: inventory line items (one posting takes their summed
+    amounts, `inventory_total`, to `expenses:unknown`; the field name is
+    unchecked),
     vendor credits (tagged only), bills paid in parts (the bank posting is
     the whole total) and payments in another currency (a commented-out
     rule posts what left the bank instead).
@@ -571,15 +586,15 @@ ledgeline-fetcher auth add stripe --kind bearer --host api.stripe.com
   response keeps its shape whatever the account's default version is.
 - Amounts come in the currency's smallest unit; `minor(…, stripe)` writes
   them as decimals, `gross`, `fee` and `net`. The rules post the net to the
-  Stripe balance, the fee to a fee account, and the gross (left for
-  hledger to balance) by Stripe's `reporting_category`: charges to
+  Stripe balance, the fee to a fee account, and minus the gross by
+  Stripe's `reporting_category`: charges to
   revenue, refunds to refunds, disputes to disputes, Stripe's own fees to
   fees, payouts to the bank, and anything else to `expenses:unknown` to
   sort out. So a payout moves money from the Stripe balance to the bank.
-- The accounts are `--var`s in the recipe (`balance`, `bank`, `revenue`,
-  `refunds`, `fees`, `disputes`, `other`), written into every row; set
-  them on the rules file's source line to change them:
-  `source | ledgeline-fetcher @stripe-balance.largs --var=bank=assets:bank:operating`.
+- The CSV holds only what Stripe sent. The account names are in
+  `stripe-balance.rules` (`assets:stripe`, `assets:bank:checking`,
+  `income:sales` and so on); edit them there. Every posting has its amount
+  written out, none left for hledger to fill in.
 - Stripe writes currency codes in lower case; the recipe writes them in
   upper case with `upper(currency)`, so amounts are `USD`, `EUR` and so on.
 - `source` (the charge, refund or payout id) is a tag, not expanded: no
@@ -609,11 +624,13 @@ ledgeline-fetcher auth add mercury --kind bearer --host api.mercury.com
 - Entries are dated by `postedAt`. Pending, failed, cancelled and blocked
   transactions are skipped.
 - Amounts are decimal dollars, negative for money out (Mercury's docs don't
-  say so; check it). The other side is `expenses:unknown` for money out
-  and `income:unknown` for money in.
-- The accounts are `--var`s (`bank`, `expenses`, `income`). Each row's
-  `account` column holds Mercury's account id, so with several accounts the
-  rules can tell them apart. The card id, the bank's description and the
+  say so; check it). The other side, the same amount the other way, is
+  `expenses:unknown` for money out and `income:unknown` for money in.
+- The CSV holds only what Mercury sent. The account names
+  (`assets:bank:mercury` and the two above) are in
+  `mercury-transactions.rules`; edit them there. Each row's `account`
+  column holds Mercury's account id, so with several accounts the rules
+  can tell them apart. The card id, the bank's description and the
   Mercury category come through as columns too; the cardholder's name
   isn't in the transaction.
 

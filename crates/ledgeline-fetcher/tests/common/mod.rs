@@ -66,10 +66,24 @@ pub fn hledger() -> Option<String> {
 
 /// `hledger print` of `csv` read with `rules`. `-f csv:FILE --rules RULES`
 /// reads FILE and ignores the rules' `source` line.
+///
+/// Also asserts that every posting has an amount the rules file wrote out
+/// and every amount a commodity, what Ledgeline's import screen counts as
+/// fatal when it scores a rules file. hledger's JSON fills in an amount it
+/// inferred, so a missing one shows only in the printed text, where hledger
+/// leaves it out.
 pub async fn hledger_print(bin: &str, csv: &[u8], rules: &Path) -> String {
     let data = tempfile::tempdir().expect("tempdir");
     let csv_file = data.path().join("data.csv");
     tokio::fs::write(&csv_file, csv).await.expect("write csv");
+    let json = print(bin, &csv_file, rules, &["-O", "json"]).await;
+    assert_every_amount_has_commodity(&json, rules);
+    let text = print(bin, &csv_file, rules, &[]).await;
+    assert_no_amountless_posting(&text, rules);
+    text
+}
+
+async fn print(bin: &str, csv_file: &Path, rules: &Path, extra: &[&str]) -> String {
     let printed = tokio::time::timeout(
         Duration::from_secs(60),
         tokio::process::Command::new(bin)
@@ -78,6 +92,7 @@ pub async fn hledger_print(bin: &str, csv: &[u8], rules: &Path) -> String {
             .arg("--rules")
             .arg(rules)
             .arg("print")
+            .args(extra)
             .stdin(Stdio::null())
             .output(),
     )
@@ -90,6 +105,48 @@ pub async fn hledger_print(bin: &str, csv: &[u8], rules: &Path) -> String {
         String::from_utf8_lossy(&printed.stderr)
     );
     String::from_utf8_lossy(&printed.stdout).into_owned()
+}
+
+/// Every posting line in `hledger print` text has an amount after the
+/// account (two spaces or more apart); a comment line has no posting.
+fn assert_no_amountless_posting(text: &str, rules: &Path) {
+    for line in text.lines().filter(|l| l.starts_with([' ', '\t'])) {
+        let posting = line.split(';').next().unwrap_or_default().trim();
+        assert!(
+            posting.is_empty() || posting.contains("  "),
+            "{}: amountless posting `{posting}`",
+            rules.display()
+        );
+    }
+}
+
+/// Every posting in `hledger print -O json` output has an amount, and every
+/// amount a commodity.
+fn assert_every_amount_has_commodity(json: &str, rules: &Path) {
+    let txns: serde_json::Value = serde_json::from_str(json).expect("hledger json");
+    let txns = txns.as_array().expect("a list of transactions");
+    for txn in txns {
+        let postings = txn["tpostings"].as_array().expect("tpostings");
+        for posting in postings {
+            let amounts = posting["pamount"].as_array().expect("pamount");
+            assert!(
+                !amounts.is_empty(),
+                "{}: amountless posting to {} in {}",
+                rules.display(),
+                posting["paccount"],
+                txn["tdescription"]
+            );
+            for amount in amounts {
+                assert!(
+                    amount["acommodity"].as_str().is_some_and(|c| !c.is_empty()),
+                    "{}: amount without a commodity on {} in {}",
+                    rules.display(),
+                    posting["paccount"],
+                    txn["tdescription"]
+                );
+            }
+        }
+    }
 }
 
 /// Whitespace runs collapsed, so column alignment doesn't matter.

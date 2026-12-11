@@ -30,30 +30,20 @@
 # Ramp allows 200 requests per 10 seconds per IP address.
 --rate=100/10s
 --records=data
-# Dated by when the bill was entered in Ramp, the date the fetch filters
-# on. A bill entered today for an invoice issued last month is then still
-# newer than what hledger import last saw; dated by the invoice it would
-# be skipped as already imported. The invoice date is the entry's
-# secondary date, and `--var=date_by=issued` (or `accounting`) makes it the
-# primary one instead (see ramp-bills.rules).
+# The `date` column is when the bill was entered in Ramp, the date the
+# fetch filters on. `issued` (the invoice date) and `accounting` (Ramp's
+# accounting date) are columns too; ramp-bills.rules picks which one dates
+# the entry.
 --date=created_at
 --id=id
 --lookback=7d
 #
-# Accounts and choices, written into every row for the rules file. Change
-# them here, or on the rules file's source line, which wins:
-#   payable    accounts payable, credited with the bill's total
-#   expenses   the parent of each line item's GL account (`expenses:Software`)
-#   unknown    line items without a GL account, and bills without line items
-#   date_by    created (the default), issued or accounting
---var=payable=liabilities:accounts-payable
---var=expenses=expenses
---var=unknown=expenses:unknown
---var=date_by=created
+# No accounts or choices here: the CSV holds only what Ramp sends, and
+# ramp-bills.rules names the accounts and picks the date.
 #
 # One row per line item, joined by the rules file's merge ladder into one
 # entry per bill; a bill without line items is one row. Past 10 line items,
-# the smallest fold into one `other` row (to `unknown`), as the ladder has a
+# the smallest fold into one `other` row (to expenses:unknown), as the ladder has a
 # fixed length.
 --explode=line_items
 --group=id
@@ -64,4 +54,6 @@
 # account, department, class, …) in no documented order: the first three
 # are written as gl*/gt* (name and type) for the rules file to find the
 # GL_ACCOUNT among, and all of them as `lcoding`, for tags.
---columns=date,id,vendor=replace(vendor.name, ";", ","),vendor_tag=tag(vendor.name),invoice=tag(invoice_number),issued=day(issued_at),due=day(due_at),accounting=day(accounting_date),total=minor(amount.amount, amount.currency_code),cur=amount.currency_code,payment=status,summary=status_summary,approval=approval_status,method=payment.payment_method,owner_first=tag(bill_owner.first_name),owner_last=tag(bill_owner.last_name),memo=replace(memo, ";", ","),coding=join(tag(accounting_field_selections[].name), ", coding:"),inventory=join(inventory_line_items[].id, " "),entity=entity_id,lamount=minor(line_items.amount.amount, line_items.amount.currency_code),lmemo=tag(line_items.memo),gla=tag(line_items.accounting_field_selections[0].name),gta=line_items.accounting_field_selections[0].category_info.type,glb=tag(line_items.accounting_field_selections[1].name),gtb=line_items.accounting_field_selections[1].category_info.type,glc=tag(line_items.accounting_field_selections[2].name),gtc=line_items.accounting_field_selections[2].category_info.type,lcoding=join(tag(line_items.accounting_field_selections[].name), ", coding:"),acct_payable=${payable},acct_expenses=${expenses},acct_unknown=${unknown},dateby=${date_by}
+# `inventory_total` is the inventory line items' amounts summed (minor() of a
+# list sums it); the field name `amount.amount` on them is unchecked.
+--columns=date,id,vendor=replace(vendor.name, ";", ","),vendor_tag=tag(vendor.name),invoice=tag(invoice_number),issued=day(issued_at),due=day(due_at),accounting=day(accounting_date),total=minor(amount.amount, amount.currency_code),cur=amount.currency_code,payment=status,summary=status_summary,approval=approval_status,method=payment.payment_method,owner_first=tag(bill_owner.first_name),owner_last=tag(bill_owner.last_name),memo=replace(memo, ";", ","),coding=join(tag(accounting_field_selections[].name), ", coding:"),inventory=join(inventory_line_items[].id, " "),entity=entity_id,lamount=minor(line_items.amount.amount, line_items.amount.currency_code),lmemo=tag(line_items.memo),gla=tag(line_items.accounting_field_selections[0].name),gta=line_items.accounting_field_selections[0].category_info.type,glb=tag(line_items.accounting_field_selections[1].name),gtb=line_items.accounting_field_selections[1].category_info.type,glc=tag(line_items.accounting_field_selections[2].name),gtc=line_items.accounting_field_selections[2].category_info.type,lcoding=join(tag(line_items.accounting_field_selections[].name), ", coding:"),inventory_total=minor(inventory_line_items[].amount.amount, amount.currency_code)

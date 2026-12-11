@@ -2,24 +2,28 @@
 #
 # hledger CSV rules for Ramp bill payments:
 #   hledger import ramp-bill-payments.rules
+# Edit the account names below: they are this file's choice, not the CSV's,
+# as is which date the entry takes and whether it is accrual or cash basis.
+#
 # One entry per paid bill: accounts payable debited with the bill's total,
-# the money from the bank (or the Ramp card, for card payments), and any
-# early payment discount as income:
+# the total from the bank (or the Ramp card, for card payments), and any
+# early payment discount back to the bank, as income:
 #   2026-01-20=2026-01-19 Acme Supply | paid
 #     liabilities:accounts-payable   250.75 USD
-#     assets:bank:checking
+#     assets:bank:checking          -250.75 USD
+#     income:discounts                -5.00 USD
+#     assets:bank:checking             5.00 USD
 # With ramp-bills.rules (accrual), the two together leave accounts payable
-# at what is still owed. Cash basis: import only this file, with
-# `--var=payable=expenses:unknown` on the source line, for example
-#   source | ledgeline-fetcher @ramp-bill-payments.largs --var=payable=expenses:unknown
-# and categorise by vendor below; the line items' GL accounts come only
-# with ramp-bills.
-# The accounts come from the recipe's --var lines (or the source line), as
-# the acct_ columns.
+# at what is still owed. Cash basis: import only this file, change
+# account1 below from liabilities:accounts-payable to an expense
+# (expenses:unknown), and categorise by vendor at the end of this file; the
+# line items' GL accounts come only with ramp-bills.
+# Every posting has its amount written out, none left for hledger to fill
+# in, so Ledgeline's import screen can offer this file for a Ramp CSV.
 source | ledgeline-fetcher @ramp-bill-payments.largs
 
 skip 1
-fields date, id, vendor, vendor_tag, invoice, total, cur, paid, paid_cur, method, payment_day, effective, payment_id, payment_ref, discount, credits, memo, entity, acct_payable, acct_bank, acct_card, acct_discounts, dateby
+fields date, id, vendor, vendor_tag, invoice, total, cur, paid, paid_cur, method, payment_day, effective, payment_id, payment_ref, discount, credits, memo, entity
 date-format %Y-%m-%d
 
 # Import by id rather than by date once hledger has the dedup rule (hledger
@@ -35,36 +39,47 @@ if %credits .
 if %memo .
  description %vendor | paid | %memo
 
+# The entry is dated by `date`, when Ramp marked the bill paid, with the
+# payment's own date as the secondary date. To date it by the payment
+# instead, uncomment the block after this one. hledger import skips
+# anything dated before what it last imported, which a payment scheduled
+# early can be.
 if %payment_day .
  date2 %payment_day
+# if %payment_day .
+#  date %payment_day
+#  date2 %date
 
-# --var=date_by=payment dates the entry by the payment's date instead, with
-# the paid date as the secondary one. hledger import skips anything dated
-# before what it last imported, which a payment scheduled early can be.
-if %dateby ^payment$
-& %payment_day .
- date %payment_day
- date2 %date
-
-account1 %acct_payable
+# What the payment clears: accounts payable (accrual, with ramp-bills).
+# Cash basis: an expense instead, expenses:unknown, sorted by vendor below.
+account1 liabilities:accounts-payable
 amount1 %total %cur
 
-# The money's source, left for hledger to balance (the total, less any
-# early payment discount). Ramp card payments come from the card; their card
-# transaction also comes in through ramp-transactions, so recategorise one
-# of the two there.
-account2 %acct_bank
+# Where the money came from: the bank for bank payments (ACH, check, wire,
+# …), the Ramp card liability for card payments, as in
+# ramp-transactions.rules. Ramp card payments' card transaction also comes
+# in through ramp-transactions, so recategorise one of the two there.
+account2 assets:bank:checking
+amount2 -%total %cur
 if %method ^(CARD|ONE_TIME_CARD|ONE_TIME_CARD_DELIVERY|AUTOMATIC_CARD_PAYMENT)$
- account2 %acct_card
+ account2 liabilities:ramp
 # A bill paid in another currency than its own: to post what left the
 # bank instead, uncomment these two lines (hledger then infers the rate):
 # if %paid .
 #  amount2 -%paid %paid_cur
 
+# An early payment discount: income, and that much less from the bank
+# (or card), so the bank's two postings add up to what was paid.
 if %discount [1-9]
- account3 %acct_discounts
+ account3 income:discounts
  amount3 -%discount %cur
+ account4 assets:bank:checking
+ amount4 %discount %cur
+if %discount [1-9]
+& %method ^(CARD|ONE_TIME_CARD|ONE_TIME_CARD_DELIVERY|AUTOMATIC_CARD_PAYMENT)$
+ account4 liabilities:ramp
 
-# Cash basis, by vendor (with --var=payable=expenses:unknown), for example:
+# Cash basis, by vendor (with account1 set to an expense above), for
+# example:
 # if %vendor ^Acme Supply$
 #  account1 expenses:office
