@@ -863,8 +863,11 @@ fn run(cli: &Cli, matches: Option<&ArgMatches>) -> Result<ExitCode, Failure> {
             let view = views::config(&session);
             // The payment matcher's settings, shared with Ledgeline:
             // what `apply-payment` uses without its flags.
-            let matching =
-                human::Matching::of(&matching::settle_settings(&AppDirs::from_env(), &session));
+            let app_dirs = AppDirs::from_env();
+            let matching = human::Matching::of(
+                &matching::settle_settings(&app_dirs, &session),
+                matching::receivable_matching(&app_dirs, &session),
+            );
             if cli.json {
                 #[derive(Serialize)]
                 struct Out<'a> {

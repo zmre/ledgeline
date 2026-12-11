@@ -89,6 +89,7 @@
   },
   "journal": "<BOOKS>/books.journal",
   "matching": {
+    "receivableMatching": "invoice-tag",
     "settlementLeadDays": 4,
     "settlementLookbackDays": 180
   },
