@@ -68,10 +68,20 @@ function decodeTagCount(raw: unknown, context: string): TagCount {
 
 function decodeInfo(raw: unknown, context: string): AccountInfo {
     const info: Raw = obj(raw, context);
-    const type = info.type === null || info.type === undefined ? null : str(info.type, `${context} type`);
-    if (type !== null && !TYPE_CODES.includes(type as TypeCode)) throw new ApiShapeError(`${context}: unknown type ${JSON.stringify(type)}`);
-    const source = str(info.typeSource ?? "none", `${context} typeSource`);
-    if (!TYPE_SOURCES.includes(source as TypeSource)) throw new ApiShapeError(`${context}: unknown typeSource ${JSON.stringify(source)}`);
+    // What the engine KNOWS of an account is only shown (a type badge, where
+    // it came from); declarations, which a save writes, are the entries'
+    // tags. So a type or source from a newer engine reads as unknown, with a
+    // warning, rather than failing the whole Accounts screen.
+    let type = info.type === null || info.type === undefined ? null : str(info.type, `${context} type`);
+    if (type !== null && !TYPE_CODES.includes(type as TypeCode)) {
+        console.warn(`[decode] ${context}: unknown type ${JSON.stringify(type)}, shown as untyped`);
+        type = null;
+    }
+    let source = str(info.typeSource ?? "none", `${context} typeSource`);
+    if (!TYPE_SOURCES.includes(source as TypeSource)) {
+        console.warn(`[decode] ${context}: unknown typeSource ${JSON.stringify(source)}, shown as "none"`);
+        source = "none";
+    }
     const figure = info.figure === null || info.figure === undefined ? null : obj(info.figure, `${context} figure`);
     const spark = info.spark === null || info.spark === undefined ? null : arr(info.spark, `${context} spark`).map((v, i) => num(v, `${context} spark[${i}]`));
     return Object.freeze({

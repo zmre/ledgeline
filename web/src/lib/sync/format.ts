@@ -36,9 +36,26 @@ export function negate(text: string): string {
     return /^0*(\.0*)?$/.test(t) ? t : `-${t}`;
 }
 
+/**
+ * What a time that cannot be shown reads as. A bad epoch (NaN, or one past
+ * JavaScript's date range, from a corrupt state file or another version)
+ * would make `Intl.DateTimeFormat#format` throw a RangeError, and a throw
+ * while rendering takes the whole screen down; a dash takes nothing down.
+ */
+export const UNKNOWN_TIME = "—";
+
+/** `epochSeconds` as a Date, or null when it is not a usable moment. */
+function epochDate(epochSeconds: number): Date | null {
+    if (!Number.isFinite(epochSeconds)) return null;
+    const date = new Date(epochSeconds * 1000);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
 /** `"7:12 AM"`. ICU puts a narrow no-break space before AM/PM; plain text reads better in a sentence. */
 export function clock(epochSeconds: number, locale?: string): string {
-    return new Intl.DateTimeFormat(locale, {hour: "numeric", minute: "2-digit"}).format(new Date(epochSeconds * 1000)).replace(/[\u202f\u00a0]/g, " ");
+    const date = epochDate(epochSeconds);
+    if (date === null) return UNKNOWN_TIME;
+    return new Intl.DateTimeFormat(locale, {hour: "numeric", minute: "2-digit"}).format(date).replace(/[\u202f\u00a0]/g, " ");
 }
 
 /** The local calendar day of an epoch, as a comparable number of days. */
@@ -49,12 +66,15 @@ function dayNumber(date: Date): number {
 /** An ISO `YYYY-MM-DD` as a LOCAL date (never `new Date("YYYY-MM-DD")`, which is UTC midnight). */
 export function isoToLocal(iso: string): Date | null {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    return m === null ? null : new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (m === null) return null;
+    const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** The local date of `epochSeconds` as ISO `YYYY-MM-DD`. */
+/** The local date of `epochSeconds` as ISO `YYYY-MM-DD`; `""` for an unusable epoch. */
 export function localIso(epochSeconds: number): string {
-    const d = new Date(epochSeconds * 1000);
+    const d = epochDate(epochSeconds);
+    if (d === null) return "";
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
@@ -78,6 +98,7 @@ export function shortDate(iso: string, todayIso: string, locale?: string): strin
  * `"yesterday 7:12 AM"`, `"tomorrow 7:00 AM"`, else the date (`"Nov 2"`).
  */
 export function when(epochSeconds: number, now: number, locale?: string): string {
+    if (epochDate(epochSeconds) === null || epochDate(now) === null) return UNKNOWN_TIME;
     const delta = dayNumber(new Date(epochSeconds * 1000)) - dayNumber(new Date(now * 1000));
     const time = clock(epochSeconds, locale);
     if (delta === 0) return time;

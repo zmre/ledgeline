@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {FIXTURE_LAST_SYNC, FIXTURE_NEXT_AUTO, FIXTURE_NOW} from "./fixtures";
-import {daysBetween, formatMoney, negate, shortDate, when} from "./format";
+import {clock, daysBetween, formatMoney, localIso, negate, shortDate, UNKNOWN_TIME, when} from "./format";
 
 describe("UNIT sync format", () => {
     it("formats money from text without losing digits", () => {
@@ -36,5 +36,18 @@ describe("UNIT sync format", () => {
         expect(daysBetween("nope", "2026-11-14")).toBeNull();
         expect(shortDate("2026-11-11", "2026-11-14", "en-US")).toBe("Nov 11");
         expect(shortDate("2025-12-30", "2026-11-14", "en-US")).toBe("Dec 30, 2025");
+    });
+
+    // A corrupt or future state file can hand the screen an epoch JavaScript
+    // cannot format; Intl throws a RangeError on it, and a throw while
+    // rendering takes the whole Settings screen down. A dash instead.
+    it("never throws on an epoch it cannot show", () => {
+        for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 9e15, -9e15]) {
+            expect(clock(bad, "en-US")).toBe(UNKNOWN_TIME);
+            expect(when(bad, FIXTURE_NOW, "en-US")).toBe(UNKNOWN_TIME);
+            expect(when(FIXTURE_NOW, bad, "en-US")).toBe(UNKNOWN_TIME);
+            expect(localIso(bad)).toBe("");
+        }
+        expect(shortDate("9999-99-99", "2026-11-14", "en-US")).not.toBe("");
     });
 });
