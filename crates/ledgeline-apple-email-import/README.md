@@ -283,9 +283,18 @@ the receipt's tax exactly. Apple's real rates differ by item type (video is
 taxed higher than apps), so a share can be off by a few cents. The CSV keeps
 `price` and `tax` apart, so you can redo the split.
 
+**Amounts in other storefronts.** The currency comes from the symbol, on
+either side of the number: `$` is USD, `£` GBP, `€` EUR, `¥` JPY. The
+decimal mark comes from the number, because one currency is written several
+ways (`€4.99`, `€ 4,99`, `4,99 €`): the last `.` or `,` with exactly two
+digits after it is the decimal mark, and any other separator must group
+thousands in threes (`1.234,56 €`, `$1,234.50`). A number that fits neither,
+such as `€ 4,9`, rejects the receipt instead of being misread.
+
 ## Not supported yet
 
 Refunds and credits, Apple Store hardware orders, receipts paid partly with
 store credit or a gift card (these are rejected with a message), and
-non-USD storefronts (the currency comes from the receipt, but only USD is
-tested).
+non-USD storefronts (only USD is tested). `$` is always read as USD and `¥`
+as JPY; there is no setting yet for a storefront whose `$` is another
+dollar.

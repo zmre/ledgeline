@@ -92,8 +92,16 @@ pub struct Money {
 }
 
 impl Money {
-    /// `$1,234.56` → USD 123456. Two decimals or none (`$5`); a leading `-`
-    /// is accepted so a credit is reported as negative rather than misread.
+    /// `$1,234.56` → USD 123456; `€ 4,99` and `4,99 €` → EUR 499. The symbol
+    /// may come before or after the number, and a leading `-` is accepted so
+    /// a credit is reported as negative rather than misread.
+    ///
+    /// Apple writes money in the storefront's locale, and one currency has
+    /// several (`€4.99` in Ireland, `€ 4,99` in the Netherlands, `4,99 €` in
+    /// Germany), so the decimal mark is read from the number itself: the last
+    /// `.` or `,` with exactly two digits after it. Every other separator
+    /// (`.`, `,`, a space) must group the whole part in threes. Anything else
+    /// is refused: `€ 4,99` used to read as 499.00 EUR and pass every check.
     #[must_use]
     pub fn parse(text: &str) -> Option<Money> {
         let text = text.trim();
@@ -102,27 +110,56 @@ impl Money {
             None => (false, text),
         };
         let digits_at = text.find(|c: char| c.is_ascii_digit())?;
-        let currency = Currency::from_symbol(text[..digits_at].trim())?;
-        let number: String = text[digits_at..].chars().filter(|c| *c != ',').collect();
-        let (whole, frac) = match number.split_once('.') {
-            Some((whole, frac)) if frac.len() == 2 => (whole, frac),
-            Some(_) => return None,
-            None => (number.as_str(), "00"),
+        let digits_end = text.rfind(|c: char| c.is_ascii_digit()).map(|at| at + 1)?;
+        let (before, after) = (text[..digits_at].trim(), text[digits_end..].trim());
+        let currency = match (before.is_empty(), after.is_empty()) {
+            (false, true) => Currency::from_symbol(before)?,
+            (true, false) => Currency::from_symbol(after)?,
+            _ => return None,
         };
-        if whole.is_empty()
-            || !whole
-                .bytes()
-                .chain(frac.bytes())
-                .all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-        let cents = whole.parse::<i64>().ok()?.checked_mul(100)? + frac.parse::<i64>().ok()?;
+        let cents = cents_of(&text[digits_at..digits_end])?;
         Some(Money {
             currency,
             cents: Cents(if negative { -cents } else { cents }),
         })
     }
+}
+
+/// A receipt number in either locale's marks, in cents: `1,234.50`,
+/// `1.234,50`, `1 234,50`, `4,99`, `5`, `1,234`.
+fn cents_of(number: &str) -> Option<i64> {
+    let is_separator = |c: char| matches!(c, '.' | ',' | ' ' | '\u{a0}' | '\u{202f}');
+    let (whole, frac, mark) = match number.rfind(['.', ',']) {
+        Some(at) if number.len() - at - 1 == 2 => (
+            &number[..at],
+            &number[at + 1..],
+            number[at..].chars().next(),
+        ),
+        _ => (number, "00", None),
+    };
+    if whole.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut separators = whole.chars().filter(|c| is_separator(*c));
+    if let Some(group) = separators.next() {
+        let first = whole.split(group).next()?;
+        if Some(group) == mark
+            || separators.any(|c| c != group)
+            || !(1..=3).contains(&first.len())
+            || whole.split(group).skip(1).any(|g| g.len() != 3)
+        {
+            return None;
+        }
+    }
+    let digits: String = whole.chars().filter(|c| !is_separator(*c)).collect();
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits
+        .parse::<i64>()
+        .ok()?
+        .checked_mul(100)?
+        .checked_add(frac.parse::<i64>().ok()?)
 }
 
 /// Apple's order id, e.g. `MABC123XYZ`. Becomes the hledger `code`.
@@ -413,6 +450,41 @@ mod tests {
             Money::parse("€4.99").map(|m| m.currency),
             Some(Currency("EUR".to_string()))
         );
+    }
+
+    fn eur(text: &str) -> Option<i64> {
+        Money::parse(text).map(|money| {
+            assert_eq!(money.currency.as_str(), "EUR");
+            money.cents.0
+        })
+    }
+
+    #[test]
+    fn money_reads_each_storefronts_decimal_mark() {
+        // `€ 4,99` used to read as 499.00 EUR.
+        assert_eq!(eur("€ 4,99"), Some(499));
+        assert_eq!(eur("€4.99"), Some(499));
+        assert_eq!(eur("4,99 €"), Some(499));
+        assert_eq!(eur("4,99\u{a0}€"), Some(499));
+        assert_eq!(eur("1.234,56 €"), Some(123_456));
+        assert_eq!(eur("1 234,56 €"), Some(123_456));
+        assert_eq!(eur("€1,234.56"), Some(123_456));
+        assert_eq!(eur("-€ 1,00"), Some(-100));
+        assert_eq!(usd("$1,234"), Some(123_400));
+        // Two digits after the last mark make it the decimal mark in any
+        // currency: never a hundredfold amount.
+        assert_eq!(usd("$2,99"), Some(299));
+        // Ambiguous or malformed grouping is refused, never guessed.
+        for text in [
+            "€ 4,9",
+            "€ 1.23,45",
+            "€ 1,234,56",
+            "€ 12,34,567.00",
+            "€ 4,99 €",
+            "4,99",
+        ] {
+            assert_eq!(Money::parse(text), None, "{text}");
+        }
     }
 
     #[test]
