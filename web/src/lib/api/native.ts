@@ -1469,6 +1469,30 @@ export class LedgelineApi {
     }
 
     /**
+     * The filtered view's transactions as a plain hledger journal (text):
+     * the same filter as `journalRows`, every kept transaction (both halves
+     * of a transfer), with the header dated `today`. What "Export as hledger
+     * journal" saves.
+     */
+    async journalHledger(filter: JournalQueryFilter, today: string): Promise<string> {
+        const url = `${this.baseUrl}/api/journal/export/hledger${queryString({...filterParams(filter), today})}`;
+        return withDeadline(`GET ${url}`, this.timeoutMs, this.signal, async (signal) => {
+            let response: Response;
+            try {
+                response = await fetch(url, {headers: authHeaders({Accept: "text/plain"}), cache: "no-store", signal});
+            } catch (cause) {
+                throw new ApiUnreachableError(`Cannot reach the Ledgeline engine at ${this.baseUrl} (network or CORS failure)`, {cause});
+            }
+            if (response.status === 404) throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE);
+            if (!response.ok) {
+                const message = await readErrorBody(response, `GET ${url}`);
+                throw response.status === 400 ? new EngineRefusalError(message) : new ApiUnreachableError(message);
+            }
+            return response.text();
+        });
+    }
+
+    /**
      * The pinned subtree's commodities (most postings first) and its balance
      * assertions per commodity in evaluation order (decode with
      * `decodeRunningInfo`) — the pin chip's picker, "first failure" and

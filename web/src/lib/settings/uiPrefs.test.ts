@@ -31,7 +31,7 @@ describe("UNIT uiPrefs", () => {
 
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(42);
+        expect(UI_PREF_KEYS).toHaveLength(43);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });
@@ -82,6 +82,7 @@ describe("UNIT uiPrefs", () => {
             "autoSortJournal",
             "journalRows",
             "journalAmounts",
+            "journalAutoRunning",
         ]);
         expect(isThemeId("tokyo-night-day")).toBe(true);
         expect(isThemeId("Nord")).toBe(false);
@@ -126,7 +127,9 @@ describe("UNIT uiPrefs", () => {
     });
 
     it("defaults the journal to auto rows, detail off and signed amounts, and cleans hand edits", () => {
-        expect(defaultUiPrefs()).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed"});
+        expect(defaultUiPrefs()).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed", journalAutoRunning: false});
+        expect(cleanUiPrefs({journalAutoRunning: true}).journalAutoRunning).toBe(true);
+        expect(cleanUiPrefs({journalAutoRunning: "yes"}).journalAutoRunning).toBe(false);
         expect(cleanUiPrefs({journalRows: "compact", journalDetail: true, journalAmounts: "debitCredit"})).toMatchObject({
             journalRows: "compact",
             journalDetail: true,

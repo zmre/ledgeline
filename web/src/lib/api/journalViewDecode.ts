@@ -15,6 +15,7 @@ import type {
     CashBalancesView,
     ChartData,
     CommoditySummary,
+    DebitCreditTotal,
     JournalLayout,
     JournalRow,
     JournalSummary,
@@ -634,6 +635,20 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
     if (perCommodity.length !== commodities.length) throw new ApiShapeError("journal summary: one perCommodity entry per commodity expected");
     const visibleNet = arr(body.visibleNet, "journal summary visibleNet").map((entry, i) => decodeAmount(entry, `journal summary visibleNet[${i}]`));
     const primary = body.primary === null ? null : str(body.primary, "journal summary primary");
+    // Absent from an older engine, and omitted when there is nothing to total.
+    const debitCredit =
+        body.debitCredit === undefined
+            ? []
+            : arr(body.debitCredit, "journal summary debitCredit").map((entry, i): DebitCreditTotal => {
+                  const context = `journal summary debitCredit[${i}]`;
+                  const value = obj(entry, context);
+                  return Object.freeze({
+                      commodity: str(value.commodity, `${context}.commodity`),
+                      style: decodeViewStyle(value.style, `${context}.style`),
+                      debit: decodeViewDec(value.debit, `${context}.debit`),
+                      credit: decodeViewDec(value.credit, `${context}.credit`),
+                  });
+              });
     const review = body.review === undefined ? null : decodeReviewCounts(body.review, "journal summary review");
     const transfers = body.transfers === undefined ? 0 : num(body.transfers, "journal summary transfers");
     if (!Number.isSafeInteger(transfers) || transfers < 0) throw new ApiShapeError(`journal summary: invalid transfers ${transfers}`);
@@ -646,6 +661,7 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
         perCommodity: Object.freeze(perCommodity) as CommoditySummary[],
         maxDepth: num(body.maxDepth, "journal summary maxDepth"),
         primary,
+        debitCredit: Object.freeze(debitCredit) as DebitCreditTotal[],
         review,
         recognitionHidden: hiddenCount(body.recognitionHidden, "journal summary recognitionHidden"),
         recognitionGrouped: hiddenCount(body.recognitionGrouped, "journal summary recognitionGrouped"),

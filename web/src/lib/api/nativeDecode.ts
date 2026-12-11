@@ -5231,6 +5231,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
             prefs.journalAmounts === undefined
                 ? JOURNAL_AMOUNTS_DEFAULT
                 : decodeEnum(JOURNAL_AMOUNTS, prefs.journalAmounts as string | undefined, "ui-prefs journalAmounts"),
+        journalAutoRunning: prefs.journalAutoRunning === undefined ? false : bool("journalAutoRunning"),
         // Defaulted when absent like the keys above.
         lotsNoticeSeen: prefs.lotsNoticeSeen === undefined ? false : bool("lotsNoticeSeen"),
         // Defaulted when absent like the keys above.

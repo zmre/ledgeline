@@ -24,8 +24,7 @@ import type {Workbook, Worksheet} from "exceljs"; // type-only: erased at build 
 import type {WireDataset} from "#ui/assistant/types.js";
 import {toNumber, type Dec} from "#ui/money/dec.js";
 import {displayPlaces, formatDec, MAX_DISPLAY_DECIMALS, roundTo, type AmountStyle} from "#ui/money/format.js";
-import {isNative} from "#ui/native/detect.js";
-import {share} from "#ui/native/share.js";
+import {downloadBlob} from "./download";
 
 /** Commodity → exact quantity (Ledgeline's `MixedAmount`). */
 export type MixedAmount = ReadonlyMap<string, Dec>;
@@ -244,23 +243,7 @@ export interface DatasetForExport {
  * bytes go to the native share sheet instead.
  */
 export async function downloadWorkbook(workbook: Workbook, filename: string): Promise<void> {
-    const buffer = await workbook.xlsx.writeBuffer();
-    if (isNative()) {
-        share(filename, XLSX_MIME, buffer as ArrayBuffer);
-        return;
-    }
-    const blob = new Blob([buffer as ArrayBuffer], {type: XLSX_MIME});
-    const url = URL.createObjectURL(blob);
-    try {
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-    } finally {
-        URL.revokeObjectURL(url);
-    }
+    downloadBlob(filename, XLSX_MIME, (await workbook.xlsx.writeBuffer()) as ArrayBuffer);
 }
 
 // --- Report tables (Ledgeline Reporter) ------------------------

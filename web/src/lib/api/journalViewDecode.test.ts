@@ -364,6 +364,21 @@ describe("UNIT recognition rows", () => {
         expect(decodeJournalSummary({...summary, recognitionGrouped: 10}).recognitionGrouped).toBe(10);
         expect(() => decodeJournalSummary({...summary, recognitionGrouped: "10"})).toThrow(ApiShapeError);
     });
+
+    it("reads the debit and credit totals, absent as none", () => {
+        const summary = {generation: "g", total: 1, visibleNet: [], commodities: [], perCommodity: [], maxDepth: 1, primary: null};
+        expect(decodeJournalSummary(summary).debitCredit).toEqual([]);
+        const style = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
+        const decoded = decodeJournalSummary({
+            ...summary,
+            debitCredit: [{commodity: "$", style, debit: {m: "125000", p: 2}, credit: {m: "25000", p: 2}}],
+        }).debitCredit;
+        expect(decoded).toHaveLength(1);
+        expect(decoded[0].commodity).toBe("$");
+        expect(decoded[0].debit).toEqual({m: 125000n, p: 2});
+        expect(decoded[0].credit).toEqual({m: 25000n, p: 2});
+        expect(() => decodeJournalSummary({...summary, debitCredit: [{commodity: "$", style, debit: 5, credit: {m: "0", p: 0}}]})).toThrow(ApiShapeError);
+    });
 });
 
 describe("UNIT journal detail layout", () => {

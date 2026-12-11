@@ -15,17 +15,24 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 - **Hide problems you've accepted.** In the Problems drawer, **Ignore…** hides one check, or every check, on a transaction by writing a `problems:` tag on it, and the same tag on an `account` directive hides that account's findings. **Ignore problems through** hides every warning and info on entries up to a date, with a one-click **Use closing date**. Errors always show, the drawer says how many findings are hidden and can show them, and Review Unknowns leaves out what Problems hides. See [Ignoring problems](journal/problems.md#ignoring-problems).
 - **A `stable` ref for Nix.** `github:zmre/ledgeline/stable` now follows the newest release, so `nix profile install` and `nix run` can track releases instead of `main`. See [Install](index.md#install).
+- **Running balance for one account, automatically.** With one account selected, the journal shows its running balance without pinning it first. Turn it on under **View → Running balance for one account** or under **Settings → Journal**; it can be pinned per ledger. The chip says "(auto)", and its ✕ turns the setting off. See [Running balances](journal/running-balances.md#showing-it-automatically).
+- **Debit and credit totals.** When the journal shows Debit and Credit columns, the totals footer adds each commodity's debit and credit totals for the selected accounts, at cost, and the net when they differ. See [The journal](journal/index.md#debit-and-credit-totals).
+- **Export as an hledger journal.** The journal's **Export** menu can save the filtered transactions as a plain `.journal` file that hledger reads as the same books, as well as the Excel workbook. See [Export](journal/export.md#as-an-hledger-journal).
 
 ### Changed
 
 - **"Metrics through" in the startup metrics.** The heading's note on the last month with recurring revenue said "Closed through", which read like the books' closing date. It now says "Metrics through".
 - **Choose, row by row, which QuickBooks and QIF changes to take.** A re-import now lists each transaction your journal holds differently, with a Field / In your journal / In the export table that highlights what changed, **Show whole transactions**, and **Open in journal**. Each row has **Keep mine** (the default) or **Use the export's**, applied when you press **Import**; this replaces the single "Update transactions that changed" checkbox. CSV imports list their conflicts the same way, without the choice. See [Importing again](imports/quickbooks.md#importing-again).
 - **Dates show their year when it isn't this year.** Short dates such as "Nov 17" now read "Nov 17, 2025" when they fall in another year, in Recognition, Invoices, the journal's cards, review and matching. The Needs a schedule list and the open invoices and payments lists put a year heading above each year instead.
+- **A running balance with a search counts matching transactions only.** The balance runs over the transactions the search finds, as `hledger register -H` does, and a date range opens with the matching balance before it. The Balance column's tooltip says so. See [Running balances](journal/running-balances.md#with-a-search).
+- **The Excel export marks each transaction by its `id:`.** A transaction with one unique `id:` tag (from a bank sync or an import) is marked by it instead of its number, so importing your own export back through the QuickBooks importer recognises transactions already there. See [Export](journal/export.md#the-transaction-marker).
 - **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
 
 ### Fixed
 
 - **Problems drawer stuck loading.** When the list of findings failed to load, the drawer showed its spinner forever. It now says what went wrong and offers **Retry**.
+
+- **The journal no longer shows "Loading transactions" forever when loading fails.** The error is shown with a **Retry** button.
 
 ## 0.5.0
 

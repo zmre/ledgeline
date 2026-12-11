@@ -7,7 +7,9 @@
     import {expandKeyOf, recognitionExpand} from "#lib/journal/recognitionExpand.svelte.js";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {styleOf} from "#lib/format/amounts.js";
-    import ExportButton from "#ui/components/ExportButton.svelte";
+    import {downloadBlob} from "#ui/export/download.js";
+    import ExportMenu from "#lib/journal/ExportMenu.svelte";
+    import {LedgelineApi} from "#lib/api/native.js";
     import FilterBar from "#lib/filters/FilterBar.svelte";
     import {startUrlSync} from "#lib/filters/urlSync.js";
     import InsightsPanel from "#lib/insights/InsightsPanel.svelte";
@@ -19,8 +21,10 @@
     import ReviewOverlay from "#lib/review/ui/ReviewOverlay.svelte";
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
     import {footerNoun, periodLabel} from "#lib/journal/rowModel.js";
+    import {effectivePin} from "#lib/journal/runningBalance.js";
+    import {debitCreditFooter} from "#lib/journal/debitCreditFooter.js";
     import {editing} from "#lib/stores/editing.svelte.js";
-    import {filters} from "#lib/stores/filters.svelte.js";
+    import {filters, localToday} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
     import {running} from "#lib/stores/running.svelte.js";
@@ -35,7 +39,8 @@
     // A generation change — an edit, a file change the poll noticed —
     // re-reads the same view; a filter change asks for a different one.
     //
-    // A pinned running balance rides along on the rows. An account
+    // A pinned running balance rides along on the rows: the explicit pin, or
+    // with the automatic running balance on, the one selected account. An account
     // the engine refuses (a stale `bal=` link) is dropped from the request
     // rather than left to fail every block; the pin chip says why.
     //
@@ -52,8 +57,14 @@
         const mode = filter.calendar === true && settings.recognitionRows === "group" ? "show" : settings.recognitionRows;
         const recognition = accrual.enabled ? {mode, expand: recognitionExpand.months} : null;
         if (serverUrl === null || generation === null) return;
-        const pin = filter.pin ?? null;
-        journalView.sync(serverUrl, generation, filter, pin === null || running.refused(pin.account) ? null : pin, recognition);
+        const pin = effectivePin(filter, settings.journalAutoRunning);
+        journalView.sync(
+            serverUrl,
+            generation,
+            filter,
+            pin === null || running.refused(pin.account) ? null : {account: pin.account, commodity: pin.commodity},
+            recognition
+        );
     });
 
     // The accrual gate, in step with the journal: whether the
@@ -68,7 +79,7 @@
     // The pin's facts — its commodities and assertions, for the chip and the
     // marks — follow (server, generation, pinned account). A derived string, so
     // filter changes that keep the pin do not refetch them.
-    const pinnedAccount = $derived(filters.value.pin?.account ?? null);
+    const pinnedAccount = $derived(effectivePin(filters.value, settings.journalAutoRunning)?.account ?? null);
     $effect(() => {
         const serverUrl = settings.serverUrl;
         const generation = journal.generation;
@@ -82,6 +93,9 @@
     const noun = $derived(footerNoun(journalView.summary, journalView.query?.pin != null));
     const hiddenRecognition = $derived(journalView.summary?.recognitionHidden ?? 0);
     const total = $derived(journalView.summary?.visibleNet ?? []);
+    /** Whether the table draws Debit and Credit columns (bound from it). */
+    let debitCreditShown = $state(false);
+    const debitCredit = $derived(debitCreditShown ? debitCreditFooter(journalView.summary?.debitCredit ?? [], filters.value.accounts) : null);
 
     /**
      * The journal could not be loaded and there is nothing held over from a
@@ -102,11 +116,16 @@
      * filters already applied — as a QuickBooks-style journal an accountant can
      * work from. The builder (and exceljs) load on first click only.
      */
+    /** `journal-all-dates.<ext>`, or `journal-<from>-to-<to>.<ext>`: the date filter the file holds. */
+    function exportFilename(extension: string): string {
+        const {from, to} = filters.value;
+        return from === null && to === null ? `journal-all-dates.${extension}` : `journal-${from ?? "start"}-to-${to ?? "end"}.${extension}`;
+    }
+
     async function exportJournal(): Promise<void> {
         const {exportJournalXlsx} = await import("#lib/export/journalXlsx.js");
         const styles = journal.reportStyles;
-        const {from, to} = filters.value;
-        const filename = from === null && to === null ? "journal-all-dates.xlsx" : `journal-${from ?? "start"}-to-${to ?? "end"}.xlsx`;
+        const filename = exportFilename("xlsx");
         // Oldest first, as a journal is read (the table shows newest first): the
         // engine pages the filtered view in exactly that order.
         const ordered = await journalView.allViewRows();
@@ -123,6 +142,18 @@
             {title: journal.title, period, running: runningColumns},
             filename
         );
+    }
+
+    /**
+     * The same transactions as a plain hledger journal, written by the engine
+     * (canonical names, the directives it needs, elided amounts kept blank):
+     * `hledger -f` reads it as the same books.
+     */
+    async function exportHledgerJournal(): Promise<void> {
+        const query = journalView.query;
+        if (query === null) return;
+        const text = await new LedgelineApi(query.serverUrl).journalHledger(query.filter, localToday());
+        downloadBlob(exportFilename("journal"), "text/plain", text);
     }
 
     const loadFailed = $derived(journal.status === "error" && journal.generation === null);
@@ -176,14 +207,14 @@
             <span class="loading loading-lg loading-spinner"></span>
         </div>
     {:else}
-        <TransactionTable />
+        <TransactionTable bind:debitCreditShown />
     {/if}
 
     {#if !loadFailed}
-        <TotalsFooter {count} {period} {total} {noun} {hiddenRecognition}>
+        <TotalsFooter {count} {period} {total} {noun} {hiddenRecognition} {debitCredit}>
             {#snippet actions()}
                 {#if count > 0}
-                    <ExportButton run={exportJournal} label="Export journal as xlsx" />
+                    <ExportMenu runXlsx={exportJournal} runJournal={exportHledgerJournal} />
                 {/if}
             {/snippet}
         </TotalsFooter>

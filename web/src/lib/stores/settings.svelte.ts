@@ -778,6 +778,14 @@ export const settings = {
         state.journalDetail = on;
         save({journalDetail: on});
     },
+    /** Show the running balance whenever exactly one account is selected (an auto pin). */
+    get journalAutoRunning(): boolean {
+        return state.journalAutoRunning;
+    },
+    set journalAutoRunning(on: boolean) {
+        state.journalAutoRunning = on;
+        save({journalAutoRunning: on});
+    },
     /** The one-time lots notice was dismissed. */
     /** Suggestions put aside in Settings → Accounts, per ledger. */
     get dismissedSuggestions(): readonly string[] {

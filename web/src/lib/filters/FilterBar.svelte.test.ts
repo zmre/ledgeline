@@ -16,6 +16,7 @@ import {keymap} from "#ui/keys/keymap.svelte.js";
 import {filters} from "#lib/stores/filters.svelte.js";
 import {problems} from "#lib/stores/problems.svelte.js";
 import {running} from "#lib/stores/running.svelte.js";
+import {settings} from "#lib/stores/settings.svelte.js";
 import {FAKE_ENGINE, routes} from "#lib/testing/fakeEngine.js";
 
 const ACCOUNTS = ["assets:bank:checking", "expenses:food", "expenses:rent"];
@@ -260,6 +261,111 @@ describe("COMPONENT FilterBar running-balance pin", () => {
         await tick();
         expect(keymap.active.some((binding) => binding.keys === "b")).toBe(false);
         press("b");
+        expect(filters.value.pin).toBeNull();
+    });
+});
+
+describe("COMPONENT FilterBar automatic running balance", () => {
+    const ACCOUNT = "assets:bank:checking";
+
+    function press(key: string): void {
+        const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true});
+        document.body.dispatchEvent(event);
+        keymap.handle(event);
+    }
+
+    beforeEach(() => {
+        settings.journalAutoRunning = true;
+    });
+
+    afterEach(() => {
+        settings.journalAutoRunning = false;
+        vi.unstubAllGlobals();
+        keymap.reset();
+    });
+
+    it("shows an (auto) chip for the one selected account, without pinning it", async () => {
+        filters.setAccounts(new Set([ACCOUNT]));
+        render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        expect(screen.getByTestId("running-pin-chip").textContent).toContain(`Running balance: ${ACCOUNT}`);
+        expect(screen.getByTestId("running-pin-auto")).toBeTruthy();
+        // Never stored in the filter, so never in the URL.
+        expect(filters.value.pin).toBeNull();
+    });
+
+    it("shows nothing with two accounts selected, or with the preference off", async () => {
+        filters.setAccounts(new Set([ACCOUNT, "expenses:food"]));
+        const view = render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        expect(screen.queryByTestId("running-pin-chip")).toBeNull();
+        view.unmount();
+
+        settings.journalAutoRunning = false;
+        filters.setAccounts(new Set([ACCOUNT]));
+        render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        expect(screen.queryByTestId("running-pin-chip")).toBeNull();
+    });
+
+    it("✕ turns the preference off and keeps the account filter", async () => {
+        filters.setAccounts(new Set([ACCOUNT]));
+        render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        screen.getByLabelText("Turn off the automatic running balance").click();
+        await tick();
+        expect(settings.journalAutoRunning).toBe(false);
+        expect(screen.queryByTestId("running-pin-chip")).toBeNull();
+        expect([...filters.value.accounts]).toEqual([ACCOUNT]);
+    });
+
+    it("an explicit pin wins and is not marked auto", async () => {
+        filters.setAccounts(new Set([ACCOUNT]));
+        filters.pin("expenses:food");
+        render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        expect(screen.getByTestId("running-pin-chip").textContent).toContain("Running balance: expenses:food");
+        expect(screen.queryByTestId("running-pin-auto")).toBeNull();
+    });
+
+    it("picking a commodity makes the auto pin a real one", async () => {
+        vi.stubGlobal("fetch", (input: RequestInfo | URL) =>
+            routes({
+                "/api/journal/running": {
+                    generation: "g1",
+                    account: ACCOUNT,
+                    commodities: [
+                        {commodity: "$", postings: 10},
+                        {commodity: "EUR", postings: 2},
+                    ],
+                    assertions: {},
+                },
+            })(String(input))
+        );
+        await running.load(FAKE_ENGINE, {account: ACCOUNT, generation: "g1"});
+        filters.setAccounts(new Set([ACCOUNT]));
+        render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        const select = screen.getByLabelText("Running balance commodity") as HTMLSelectElement;
+        select.value = "EUR";
+        select.dispatchEvent(new Event("change", {bubbles: true}));
+        expect(filters.value.pin).toEqual({account: ACCOUNT, commodity: "EUR"});
+    });
+
+    it("says the balance counts matching transactions only while searching", async () => {
+        filters.setAccounts(new Set([ACCOUNT]));
+        filters.setQuery("alder");
+        render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        expect(screen.getByTestId("running-pin-matching")).toBeTruthy();
+    });
+
+    it("b hides the automatic running balance by turning the preference off", async () => {
+        filters.setAccounts(new Set([ACCOUNT]));
+        render(FilterBar, {accountNames: ACCOUNTS});
+        await tick();
+        press("b");
+        expect(settings.journalAutoRunning).toBe(false);
         expect(filters.value.pin).toBeNull();
     });
 });

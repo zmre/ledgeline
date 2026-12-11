@@ -1,6 +1,7 @@
 <script lang="ts">
     // Settings → Journal: how the list lays out a transaction (`journalRows`,
-    // `journalAmounts`), and keeping journal files in date order
+    // `journalAmounts`), the automatic running balance (`journalAutoRunning`,
+    // also in the list's View menu), and keeping journal files in date order
     // (`autoSortJournal`). The `d` toggle (`journalDetail`) has no control
     // here: it is a reading mode, switched from the list.
     //
@@ -104,6 +105,27 @@
                 d
             </kbd> in the journal to show every posting of every transaction, whichever you choose here. Debit and credit expands every transaction: debits are positive
             amounts, credits negative ones shown without the sign, and an amount with a price is shown at its cost.
+        </p>
+    </section>
+
+    <section class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-base font-semibold">Running balance</h2>
+            {@render pinFor("journalAutoRunning", "journal-auto-running-pin")}
+        </div>
+        <label class="flex cursor-pointer items-center gap-3">
+            <input
+                type="checkbox"
+                class="toggle toggle-primary"
+                checked={settings.journalAutoRunning}
+                onchange={(e) => (settings.journalAutoRunning = e.currentTarget.checked)}
+                data-testid="journal-auto-running"
+            />
+            <span>Show the running balance when one account is selected</span>
+        </label>
+        <p class="text-sm text-muted">
+            Filter the journal to one account and its Change and Balance columns appear, as though you had pinned it with <kbd class="kbd kbd-sm">b</kbd>. The
+            chip says "(auto)". Its ✕ turns this off; choosing a commodity in it pins the account for real.
         </p>
     </section>
 

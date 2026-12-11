@@ -6,7 +6,8 @@ import {describe, expect, it} from "vitest";
 import {dec} from "#lib/domain/money.js";
 import type {Amount, AmountStyle} from "#lib/domain/types.js";
 import type {RunningAssertion, RunningAssertionPoint, RunningInfo} from "#lib/journalView/types.js";
-import {assertionDetail, assertionLabel, firstFailure, gapRange, pinnedCommodity, widenRange} from "./runningBalance";
+import type {JournalFilter} from "#lib/stores/filters.svelte.js";
+import {assertionDetail, assertionLabel, effectivePin, firstFailure, gapRange, pinnedCommodity, widenRange} from "./runningBalance";
 
 const STYLE: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const usd = (cents: number): Amount => ({commodity: "$", qty: dec(cents, 2), style: STYLE});
@@ -129,5 +130,37 @@ describe("UNIT assertion marks", () => {
         const other: RunningAssertion = {...failed, asserted: {...usd(0), commodity: "VTI"}, calculated: {...usd(300), commodity: "VTI"}};
         expect(assertionDetail(other)).toContain("off by");
         expect(assertionDetail({...failed, calculated: {...usd(300), commodity: "EUR"}})).not.toContain("off by");
+    });
+});
+
+describe("UNIT effectivePin", () => {
+    const filter = (over: Partial<JournalFilter> = {}): JournalFilter => ({from: null, to: null, accounts: new Set<string>(), query: "", pin: null, ...over});
+
+    it("is the explicit pin, auto or not", () => {
+        const pin = {account: "assets:checking", commodity: "EUR"};
+        expect(effectivePin(filter({pin}), false)).toEqual({...pin, auto: false});
+        // The explicit pin wins over the selected account.
+        expect(effectivePin(filter({pin, accounts: new Set(["liabilities:card"])}), true)).toEqual({...pin, auto: false});
+    });
+
+    it("pins the one selected account automatically when the preference is on", () => {
+        expect(effectivePin(filter({accounts: new Set(["assets:receivable"])}), true)).toEqual({account: "assets:receivable", commodity: null, auto: true});
+    });
+
+    it("shows nothing automatically with the preference off", () => {
+        expect(effectivePin(filter({accounts: new Set(["assets:receivable"])}), false)).toBeNull();
+    });
+
+    it("needs exactly one selected account", () => {
+        expect(effectivePin(filter(), true)).toBeNull();
+        expect(effectivePin(filter({accounts: new Set(["assets:a", "assets:b"])}), true)).toBeNull();
+    });
+
+    it("never pins automatically in the calendar", () => {
+        expect(effectivePin(filter({accounts: new Set(["assets:receivable"]), calendar: true}), true)).toBeNull();
+    });
+
+    it("treats an absent pin like null", () => {
+        expect(effectivePin({from: null, to: null, accounts: new Set(["assets:a"]), query: ""}, true)?.auto).toBe(true);
     });
 });

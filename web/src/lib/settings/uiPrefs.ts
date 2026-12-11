@@ -159,6 +159,7 @@ export const PINNABLE_UI_PREF_KEYS = [
     "autoSortJournal",
     "journalRows",
     "journalAmounts",
+    "journalAutoRunning",
 ] as const;
 
 export type PinnableUiPrefKey = (typeof PINNABLE_UI_PREF_KEYS)[number];
@@ -277,6 +278,11 @@ export interface UiPrefs {
     journalDetail: boolean;
     /** Signed amounts, or Debit and Credit columns. */
     journalAmounts: JournalAmounts;
+    /**
+     * Show the running balance whenever exactly one account is selected, as
+     * though it were pinned (an "auto" pin, never written to the URL).
+     */
+    journalAutoRunning: boolean;
     /** The one-time "this book uses lots" notice was dismissed (once, for every book). */
     lotsNoticeSeen: boolean;
     /**
@@ -330,6 +336,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "journalRows",
     "journalDetail",
     "journalAmounts",
+    "journalAutoRunning",
     "lotsNoticeSeen",
     "dismissedSuggestions",
 ];
@@ -463,6 +470,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalRows: JOURNAL_ROWS_DEFAULT,
     journalDetail: false,
     journalAmounts: JOURNAL_AMOUNTS_DEFAULT,
+    journalAutoRunning: false,
     lotsNoticeSeen: false,
     dismissedSuggestions: [],
 });
@@ -532,6 +540,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         journalRows: JOURNAL_ROWS.includes(parsed.journalRows as JournalRows) ? (parsed.journalRows as JournalRows) : base.journalRows,
         journalDetail: flag(parsed.journalDetail, base.journalDetail),
         journalAmounts: JOURNAL_AMOUNTS.includes(parsed.journalAmounts as JournalAmounts) ? (parsed.journalAmounts as JournalAmounts) : base.journalAmounts,
+        journalAutoRunning: flag(parsed.journalAutoRunning, base.journalAutoRunning),
         lotsNoticeSeen: flag(parsed.lotsNoticeSeen, base.lotsNoticeSeen),
         dismissedSuggestions: cleanDismissed(parsed.dismissedSuggestions),
     };

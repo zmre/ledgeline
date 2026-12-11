@@ -1294,6 +1294,33 @@ async fn a_line_name_becomes_customer_only_on_revenue_deferred_and_receivable_li
     assert!(!groceries.contains("Grocery store"), "{groceries}");
 }
 
+/// Ledgeline's own xlsx export marks a group with the transaction's `id:`
+/// (a bank sync's, say) when it has one, and the importer writes the marker
+/// back as `id:`: so the books the export came from already hold that
+/// transaction, and importing the file there finds it instead of adding a
+/// second copy.
+#[tokio::test]
+async fn ledgeline_own_export_finds_a_synced_transaction_by_its_id() {
+    let journal = format!(
+        "{CUSTOMER_TARGET}\n2026-03-28 Grocery store  ; id: simplefin-ACT-9f3\n\
+         \x20   costs:food   $87.20  ; customer: Self\n\
+         \x20   liabilities:visa\n"
+    );
+    let tree = Tree::with_journal(&journal);
+    let id = staged(&tree, "ledgeline-export.xlsx").await;
+    let (status, body) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["idMatches"]["new"], 3, "{body}");
+    assert_eq!(body["imported"], 3, "{body}");
+    let text = tree.journal_text();
+    assert_eq!(text.matches("id: simplefin-ACT-9f3").count(), 1, "{text}");
+}
+
 #[tokio::test]
 async fn with_no_revenue_declared_the_target_journal_gets_no_customer_tags() {
     // The same export into the ordinary scratch journal, every account mapped

@@ -5,9 +5,15 @@
     // engine's journal summary (`visibleNet`, crates/ledgeline-core/src/view/
     // series.rs). Expenses read negative, revenue positive, and equal refunds
     // offset, so filtering by e.g. a store shows the net spent there.
+    //
+    // While the table draws Debit and Credit columns, a second block totals
+    // them per commodity (`debitCredit`): "Debits · Credits", plus the net when
+    // they differ, labelled with the accounts counted when the filter narrows
+    // them.
     import type {Snippet} from "svelte";
     import {formatAmount} from "#lib/domain/money.js";
     import type {Amount} from "#lib/domain/types.js";
+    import type {DebitCreditFooter} from "./debitCreditFooter";
 
     let {
         count,
@@ -15,6 +21,7 @@
         total,
         noun = "transaction",
         hiddenRecognition = 0,
+        debitCredit = null,
         actions,
     }: {
         count: number;
@@ -24,7 +31,9 @@
         noun?: "transaction" | "row";
         /** Posted recognition entries the chip hides from the rows but every figure still counts. */
         hiddenRecognition?: number;
-        /** Footer controls beside the count (the journal's xlsx export). */
+        /** The debit and credit totals, or null when the Debit and Credit columns are not drawn. */
+        debitCredit?: DebitCreditFooter | null;
+        /** Footer controls beside the count (the journal's exports). */
         actions?: Snippet;
     } = $props();
 </script>
@@ -40,6 +49,25 @@
         {/if}
         {@render actions?.()}
     </div>
+    {#if debitCredit !== null}
+        <div class="flex flex-wrap items-baseline justify-end gap-x-2 text-sm" data-testid="footer-debit-credit">
+            <span class="max-w-80 truncate text-muted" title={debitCredit.label}>{debitCredit.label}</span>
+            <span class="text-right font-mono tabular-nums">
+                {#each debitCredit.lines as line (line.commodity)}
+                    <span class="block whitespace-nowrap" data-testid="footer-debit-credit-line">
+                        <span class="font-sans text-muted">Debits</span>
+                        {formatAmount(line.debit)}
+                        <span class="font-sans text-muted">· Credits</span>
+                        {formatAmount(line.credit)}
+                        {#if line.net !== null}
+                            <span class="font-sans text-muted">· Net {line.net.side}</span>
+                            <span data-testid="footer-debit-credit-net">{formatAmount(line.net.amount)}</span>
+                        {/if}
+                    </span>
+                {/each}
+            </span>
+        </div>
+    {/if}
     <div class="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 text-sm">
         <span class="whitespace-nowrap text-muted">Visible Journal Total</span>
         <span class="text-right font-mono font-semibold tabular-nums">
