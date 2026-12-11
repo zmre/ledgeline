@@ -28,7 +28,7 @@ fn on(name: &str, today: &str, options: Option<DashboardOptions>) -> Dashboard {
     let settings = Settings::read(&vault).expect("settings");
     let options = options.unwrap_or_else(|| DashboardOptions::of(&settings));
     let index = DocumentIndex::open(&vault, settings, Money::of_journal(loaded.journal()));
-    let states = BookStates::build(loaded.journal(), Basis::of(&loaded));
+    let states = BookStates::build(loaded.journal(), Basis::of(&loaded), Default::default());
     let recognition = loaded
         .recognition_exists()
         .then(|| recognition_view(&loaded.due(today), today));

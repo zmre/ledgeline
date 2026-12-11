@@ -490,6 +490,9 @@ fn open(cli: &Cli) -> Result<Session, Failure> {
         ),
     }
     let mut session = Session::open_local(&journal)?;
+    // Unlinked payments match as `receivableMatching` says, as in the app.
+    let matching = matching::receivable_matching(&AppDirs::from_env(), &session);
+    session.set_matching(matching);
     // Unedited copies of older starters, which no longer load (MBR's Tera
     // 2), are replaced when the app opens the books; the CLI does the same,
     // silently, so `check` and `pdf` see what the app would.
@@ -1333,6 +1336,7 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
     };
     let books = session.invoice_books();
     let loaded = books.load().map_err(books_failure)?;
+    let matching = session.matching();
     let (index, _) = session.parts_mut();
     let report = reconcile::reconcile(
         &books,
@@ -1341,6 +1345,7 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
         &ReconcileOptions {
             only,
             dry_run: args.dry_run,
+            matching,
         },
     );
     emit(cli.json, &report, |r| human::reconciled(r, args.dry_run));

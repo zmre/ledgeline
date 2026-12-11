@@ -23,7 +23,11 @@ const INV_108: &str = "invoices/2026-11-17 Customer X Invoice 108.md";
 
 fn states(books: &InvoiceBooks) -> BookStates {
     let loaded = books.load().expect("loads");
-    BookStates::build(loaded.journal(), books::Basis::of(&loaded))
+    BookStates::build(
+        loaded.journal(),
+        books::Basis::of(&loaded),
+        Default::default(),
+    )
 }
 
 fn paid_of(books: &InvoiceBooks, index: &DocumentIndex, number: &str) -> Option<BooksPaid> {
@@ -56,6 +60,7 @@ fn run(books: &InvoiceBooks, index: &mut DocumentIndex, dry_run: bool) -> reconc
         &ReconcileOptions {
             only: None,
             dry_run,
+            matching: Default::default(),
         },
     )
 }
@@ -64,7 +69,11 @@ fn run(books: &InvoiceBooks, index: &mut DocumentIndex, dry_run: bool) -> reconc
 /// files in the accrual fixture).
 fn findings(books: &InvoiceBooks, index: &DocumentIndex) -> Vec<Problem> {
     let loaded = books.load().expect("loads");
-    let states = BookStates::build(loaded.journal(), books::Basis::of(&loaded));
+    let states = BookStates::build(
+        loaded.journal(),
+        books::Basis::of(&loaded),
+        Default::default(),
+    );
     reconcile::audit(books, index, &loaded, &states, None)
         .into_iter()
         .filter(|p| !(p.code == ProblemCode::OrphanTransaction && p.message.contains(" 200")))
@@ -208,6 +217,7 @@ fn reconcile_mirrors_new_payments_and_changes_only_paid() {
         &ReconcileOptions {
             only: Some(vec!["105".into()]),
             dry_run: true,
+            matching: Default::default(),
         },
     );
     assert_eq!(one.checked, 1);

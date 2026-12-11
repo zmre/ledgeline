@@ -116,6 +116,7 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
     // reads the file and shows the problem.
     let (books, unopened) = match OpenBooks::open(&journal, false) {
         Ok(books) => {
+            books.use_matching(&app_dirs);
             books.install_starters();
             books.reconcile_all();
             (Some(Arc::new(books)), None)

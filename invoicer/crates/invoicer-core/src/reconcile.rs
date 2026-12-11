@@ -6,10 +6,13 @@
 //!
 //! [`BookStates::build`] reads the journal once:
 //!
-//! - **Accrual books**: an invoice's receivable posting and its settlement
-//!   links (`match:`), through Ledgeline's
-//!   [`Receivables`](ledgeline_core::accrual::receivables): one invoice may
-//!   be paid by several payments (N:1); a void reversal settles it as void.
+//! - **Accrual books**: an invoice's receivable posting and its
+//!   settlements, through Ledgeline's
+//!   [`Receivables`](ledgeline_core::accrual::receivables): a `match:` link
+//!   first, then — as the shared `receivableMatching` preference says — the
+//!   invoice number a payment names, then the customer's oldest open
+//!   invoice. One invoice may be paid by several payments (N:1); a void
+//!   reversal settles it as void. Each payment says how it was matched.
 //! - **Cash books**: the deposits Apply payment re-split and tagged
 //!   `invoice:` (no `document:`, no `void:`); each one's received amount is
 //!   what its `customer:`-tagged postings off the cash accounts hold.
@@ -51,7 +54,7 @@ use ledgeline_core::Dec;
 use ledgeline_core::accrual::documents::document_posting;
 use ledgeline_core::accrual::ops::Loaded;
 use ledgeline_core::accrual::receivables::{
-    PaymentState, Receivables, ReceivablesOptions, SettlementKind,
+    Matching, PaymentState, Receivables, ReceivablesOptions, SettlementKind, SettlementSource,
 };
 use ledgeline_core::accrual::{
     AccrualRole, AccrualRoles, INVOICE_TAG, VOID_TAG, is_recognition_entry, tag_value,
@@ -98,6 +101,8 @@ pub struct ReceivableState {
     pub payments: Vec<(String, Dec)>,
     /// The same payments and credits, with the transaction each is in.
     pub settled_by: Vec<SettledBy>,
+    /// The day its void reversal settled it, when one did.
+    pub voided: Option<String>,
 }
 
 /// One payment or credit applied to a receivable: where it is, for the
@@ -112,13 +117,18 @@ pub struct SettledBy {
     pub amount: Dec,
     /// A credit (a credit note, a write-off), not money.
     pub credit: bool,
+    /// How it was matched: a link, the invoice number, or oldest first.
+    pub source: SettlementSource,
 }
 
 /// Where a payment is in the journal is not its state: an insertion above
 /// it moves it without changing what it paid ([`BookStates::changed_since`]).
 impl PartialEq for SettledBy {
     fn eq(&self, other: &Self) -> bool {
-        self.date == other.date && self.amount == other.amount && self.credit == other.credit
+        self.date == other.date
+            && self.amount == other.amount
+            && self.credit == other.credit
+            && self.source == other.source
     }
 }
 
@@ -298,18 +308,28 @@ fn by_day(payments: impl IntoIterator<Item = (String, Dec)>) -> Vec<PaidAmount> 
 #[derive(Debug, Clone)]
 pub struct BookStates {
     basis: Basis,
+    matching: Matching,
     roles: AccrualRoles,
     numbers: HashMap<String, Standing>,
     receivables: Receivables,
 }
 
 impl BookStates {
-    /// Read `journal` (whose basis is `basis`).
+    /// Read `journal` (whose basis is `basis`), matching unlinked payments
+    /// to invoices as `matching` says (the `receivableMatching`
+    /// preference).
     #[must_use]
-    pub fn build(journal: &Journal, basis: Basis) -> Self {
+    pub fn build(journal: &Journal, basis: Basis, matching: Matching) -> Self {
         let roles = AccrualRoles::of(journal);
         let types = AccountTypes::new(&account_decls(journal));
-        let receivables = Receivables::build(journal, &roles, &ReceivablesOptions::default());
+        let receivables = Receivables::build(
+            journal,
+            &roles,
+            &ReceivablesOptions {
+                matching,
+                ..ReceivablesOptions::default()
+            },
+        );
         let by_position: HashMap<usize, usize> = receivables
             .documents()
             .iter()
@@ -376,8 +396,14 @@ impl BookStates {
                                     date: s.date.clone(),
                                     amount: s.amount,
                                     credit: s.kind == SettlementKind::Credit,
+                                    source: s.source,
                                 })
                                 .collect(),
+                            voided: d
+                                .settlements
+                                .iter()
+                                .find(|s| s.kind == SettlementKind::Void)
+                                .map(|s| s.date.clone()),
                         });
                     numbers
                         .entry(number.to_string())
@@ -433,10 +459,17 @@ impl BookStates {
         }
         Self {
             basis,
+            matching,
             roles,
             numbers,
             receivables,
         }
+    }
+
+    /// How unlinked payments were matched to invoices.
+    #[must_use]
+    pub fn matching(&self) -> Matching {
+        self.matching
     }
 
     /// The journal's accrual roles, as inferred for these states.
@@ -500,6 +533,14 @@ impl BookStates {
     /// invoice: voiding removes `paid:`).
     #[must_use]
     pub fn paid(&self, doc: &IndexedDoc) -> Option<BooksPaid> {
+        self.paid_on(doc, None)
+    }
+
+    /// [`Self::paid`] as the books stood at the end of `today`: only the
+    /// payments (and a void) dated on or before it count. `None` reads
+    /// every one.
+    #[must_use]
+    pub fn paid_on(&self, doc: &IndexedDoc, today: Option<&str>) -> Option<BooksPaid> {
         if doc.header.status == Some(Status::Void) {
             return None;
         }
@@ -508,51 +549,55 @@ impl BookStates {
         if summary.total.is_zero() {
             return doc.header.date.clone().map(|date| BooksPaid::Full { date });
         }
+        let by_today = |date: &str| today.is_none_or(|today| date <= today);
         let standing = self.numbers.get(number);
-        match self.basis {
+        let (total, mut payments): (Dec, Vec<(String, Dec)>) = match self.basis {
             Basis::Accrual => {
                 let receivable = standing?
                     .bookings
                     .iter()
                     .find_map(|b| b.receivable.as_ref())?;
-                match receivable.state {
-                    PaymentState::Open => Some(BooksPaid::No),
-                    PaymentState::Partial => Some(BooksPaid::Partial {
-                        parts: by_day(receivable.payments.iter().cloned()),
-                    }),
-                    PaymentState::Paid => receivable
-                        .payments
-                        .last()
-                        .map(|(date, _)| BooksPaid::Full { date: date.clone() }),
-                    PaymentState::Void => None,
+                if receivable.voided.as_deref().is_some_and(by_today) {
+                    return None;
                 }
+                (
+                    receivable.amount,
+                    receivable
+                        .payments
+                        .iter()
+                        .filter(|(date, _)| by_today(date))
+                        .cloned()
+                        .collect(),
+                )
             }
-            Basis::Cash => {
-                let mut payments: Vec<(String, Dec)> = standing
+            Basis::Cash => (
+                summary.total,
+                standing
                     .map(|s| {
                         s.payments
                             .iter()
                             .filter(|p| p.commodity == summary.commodity)
+                            .filter(|p| by_today(&p.source.date))
                             .map(|p| (p.source.date.clone(), p.amount))
                             .collect()
                     })
-                    .unwrap_or_default();
-                payments.sort_by(|a, b| a.0.cmp(&b.0));
-                let paid = payments
-                    .iter()
-                    .fold(Dec::zero(), |sum, (_, a)| sum.add(*a).unwrap_or(sum));
-                if paid.mantissa <= 0 {
-                    Some(BooksPaid::No)
-                } else if paid >= summary.total {
-                    payments
-                        .last()
-                        .map(|(date, _)| BooksPaid::Full { date: date.clone() })
-                } else {
-                    Some(BooksPaid::Partial {
-                        parts: by_day(payments),
-                    })
-                }
-            }
+                    .unwrap_or_default(),
+            ),
+        };
+        payments.sort_by(|a, b| a.0.cmp(&b.0));
+        let paid = payments
+            .iter()
+            .fold(Dec::zero(), |sum, (_, a)| sum.add(*a).unwrap_or(sum));
+        if paid.mantissa <= 0 {
+            Some(BooksPaid::No)
+        } else if paid >= total {
+            payments
+                .last()
+                .map(|(date, _)| BooksPaid::Full { date: date.clone() })
+        } else {
+            Some(BooksPaid::Partial {
+                parts: by_day(payments),
+            })
         }
     }
 
@@ -596,6 +641,19 @@ impl BookStates {
     pub fn is_open(&self, doc: &IndexedDoc) -> bool {
         doc.header.status == Some(Status::Sent)
             && match self.paid(doc) {
+                Some(paid) => !paid.is_full(),
+                None => crate::views::is_open(&doc.header),
+            }
+    }
+
+    /// [`Self::is_open`] at the end of `today`: dated on or before it, and
+    /// not paid in full by the payments dated by then — the rule the
+    /// dashboard's figures count by, so its links list the same invoices.
+    #[must_use]
+    pub fn is_open_on(&self, doc: &IndexedDoc, today: &str) -> bool {
+        doc.header.status == Some(Status::Sent)
+            && doc.header.date.as_deref().is_none_or(|date| date <= today)
+            && match self.paid_on(doc, Some(today)) {
                 Some(paid) => !paid.is_full(),
                 None => crate::views::is_open(&doc.header),
             }
@@ -646,6 +704,9 @@ pub struct ReconcileOptions {
     pub only: Option<Vec<String>>,
     /// Report what would change, write nothing.
     pub dry_run: bool,
+    /// How unlinked payments are matched (the `receivableMatching`
+    /// preference).
+    pub matching: Matching,
 }
 
 /// What [`reconcile`] did.
@@ -750,7 +811,7 @@ pub fn reconcile(
     loaded: &Loaded,
     options: &ReconcileOptions,
 ) -> Reconciled {
-    let states = BookStates::build(loaded.journal(), Basis::of(loaded));
+    let states = BookStates::build(loaded.journal(), Basis::of(loaded), options.matching);
     reconcile_with(books, index, loaded, &states, options)
 }
 

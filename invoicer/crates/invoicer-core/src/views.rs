@@ -52,11 +52,22 @@ pub fn open_in(states: Option<&BookStates>, doc: &IndexedDoc) -> bool {
     states.map_or_else(|| is_open(&doc.header), |s| s.is_open(doc))
 }
 
-/// Whether `doc` is overdue on `today`: open (as [`open_in`]) and due
+/// Whether `doc` is open at the end of `today`: by the books when given
+/// ([`BookStates::is_open_on`]: dated by then, not paid in full by the
+/// payments dated by then), else by its mirror (and its date).
+#[must_use]
+pub fn open_on(states: Option<&BookStates>, doc: &IndexedDoc, today: &str) -> bool {
+    states.map_or_else(
+        || is_open(&doc.header) && doc.header.date.as_deref().is_none_or(|date| date <= today),
+        |s| s.is_open_on(doc, today),
+    )
+}
+
+/// Whether `doc` is overdue on `today`: open (as [`open_on`]) and due
 /// before it.
 #[must_use]
 pub fn overdue_in(states: Option<&BookStates>, doc: &IndexedDoc, today: &str) -> bool {
-    open_in(states, doc) && doc.header.due_on().is_some_and(|due| *due < *today)
+    open_on(states, doc, today) && doc.header.due_on().is_some_and(|due| *due < *today)
 }
 
 /// The days money was received for `doc`: by the books when given (and
@@ -155,6 +166,9 @@ pub struct ListQuery {
     /// Only documents whose number, title, customer, reference or total
     /// holds this text, any case.
     pub text: Option<String>,
+    /// Only documents in this commodity (the dashboard's figures are per
+    /// commodity).
+    pub commodity: Option<String>,
     /// The column; `None` is the index's order, newest first.
     pub sort: Option<InvoiceSort>,
     /// Which way the column sorts.
@@ -180,10 +194,29 @@ impl ListQuery {
         self
     }
 
-    /// Whether `doc` passes the filters beyond [`ListFilter`].
-    fn keeps(&self, doc: &IndexedDoc, states: Option<&BookStates>, today: &str) -> bool {
+    /// Whether `doc` passes the filters beyond [`ListFilter`]. Open,
+    /// overdue and aged are as of the end of `today` ([`open_on`]), the rule
+    /// the dashboard counts by.
+    #[must_use]
+    pub fn keeps(&self, doc: &IndexedDoc, states: Option<&BookStates>, today: &str) -> bool {
         let header = &doc.header;
-        let open = || open_in(states, doc);
+        if let Some(commodity) = self.commodity.as_deref()
+            && doc
+                .summary
+                .as_ref()
+                .is_none_or(|s| s.commodity != commodity)
+        {
+            return false;
+        }
+        // Owed and paid are an invoice's: a credit note or an estimate is
+        // never open, overdue or paid here (no `type:` is an invoice).
+        if (self.open || self.overdue || self.paid || self.aged.is_some())
+            && header.doc_type.unwrap_or(crate::doc::DocType::Invoice)
+                != crate::doc::DocType::Invoice
+        {
+            return false;
+        }
+        let open = || open_on(states, doc, today);
         if (self.open || self.aged.is_some()) && !open() {
             return false;
         }
@@ -354,7 +387,7 @@ fn entry<'a>(
         header: &doc.header,
         total: doc.summary.as_ref().map(|s| s.total_text.as_str()),
         commodity: doc.summary.as_ref().map(|s| s.commodity.as_str()),
-        open: open_in(states, doc),
+        open: open_on(states, doc, today),
         overdue: overdue_in(states, doc, today),
         problems: counts,
     }
@@ -620,7 +653,7 @@ pub fn show<'a>(
         path: &doc.path,
         title: &doc.title,
         header,
-        open: open_in(Some(session.book_states()), doc),
+        open: open_on(Some(session.book_states()), doc, today),
         overdue: overdue_in(Some(session.book_states()), doc, today),
         company_changed: company::differs(session.index(), session.vault(), &invoice),
         frontmatter: invoice.frontmatter().fields.clone(),
