@@ -1,0 +1,51 @@
+# UNTESTED: written from Ramp's public developer docs and OpenAPI
+# description (December 2026), without a Ramp bill-pay account. Compare
+# its output with the payments in Ramp and your bank before trusting it.
+#
+# Ramp bill payments, one entry per paid bill, for ramp-bill-payments.rules:
+# accounts payable cleared against the account the money came from.
+#
+# The profile is the one ramp-bills.largs describes (scope bills:read).
+#
+# Ramp's /developer/v1/payments endpoint (scope payments:read) has no date
+# filter and doesn't name the bills a payment paid, so this reads the bills
+# themselves, only those fully paid.
+--url=https://api.ramp.com/developer/v1/bills
+--auth=ramp
+--header=Accept: application/json
+--param=payment_status=PAID
+# Bills whose payment status became PAID on or after the start date.
+--param=from_paid_at=${since:iso}
+--param=page_size=100
+--paginate=next-url:page.next
+--rate=100/10s
+--records=data
+# Dated by when Ramp marked the bill paid, the date the fetch filters on,
+# so a late one is never older than what hledger import last saw. The
+# payment's own date (the scheduled or actual initiation) is the secondary
+# date, and `--var=date_by=payment` makes it the primary one (see
+# ramp-bill-payments.rules).
+--date=paid_at
+--id=id
+--lookback=7d
+#
+# Accounts and choices, written into every row for the rules file. Change
+# them here, or on the rules file's source line, which wins:
+#   payable    what a payment clears: accounts payable (accrual, with
+#              ramp-bills). Cash basis: import only this recipe and set it
+#              to an expense, `--var=payable=expenses:unknown`, then
+#              categorise by vendor in the rules file.
+#   bank       where bank payments (ACH, check, wire, …) come from
+#   card       where card payments come from: the Ramp card liability, as in
+#              ramp-transactions.rules
+#   discounts  early payment discounts taken
+#   date_by    paid (the default) or payment
+--var=payable=liabilities:accounts-payable
+--var=bank=assets:bank:checking
+--var=card=liabilities:ramp
+--var=discounts=income:discounts
+--var=date_by=paid
+# `paid` is the payment's own amount and currency (the first payment, for
+# a bill paid in parts), which can differ from the bill's in another
+# currency; the rules file only tags it.
+--columns=date,id,vendor=replace(vendor.name, ";", ","),vendor_tag=tag(vendor.name),invoice=tag(invoice_number),total=minor(amount.amount, amount.currency_code),cur=amount.currency_code,paid=minor(payment.amount.amount, payment.amount.currency_code),paid_cur=payment.amount.currency_code,method=payment.payment_method,payment_day=day(payment.payment_date),effective=day(payment.effective_date),payment_id=payment.id,payment_ref=tag(payment.customer_friendly_payment_id),discount=minor(applied_early_payment_discount.amount.value, applied_early_payment_discount.amount.currency),credits=join(applied_vendor_credits[].id, ", vendor_credit:"),memo=replace(memo, ";", ","),entity=entity_id,acct_payable=${payable},acct_bank=${bank},acct_card=${card},acct_discounts=${discounts},dateby=${date_by}

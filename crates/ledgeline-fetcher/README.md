@@ -321,7 +321,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)`, `tag(ARG)`, `upper(ARG)`, `lower(ARG)` and `minor(PATH,PLACES)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `day(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)`, `tag(ARG)`, `upper(ARG)`, `lower(ARG)` and `minor(PATH,PLACES)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD (an `--explode`d element's own list too: `line_items.codes[].name`). See below. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -397,6 +397,16 @@ isn't a whole number, or a missing currency, gives an empty cell.
 --columns=…,amount=minor(entity_amount.value, entity_amount.currency)
 ```
 
+When `--group-max` or `--slots` folds list elements together, a `minor()`
+column sums exactly, at the most places any of its values has, as a
+numeric field does.
+
+`day(PATH)` is the `YYYY-MM-DD` a date or timestamp starts with, as
+written: no time zone is applied, unlike `--date`. Ramp sends an invoice's
+issue and due dates as midnight UTC, which `--tz` would move a day back
+in the Americas. A value that doesn't start with a date gives an empty
+cell.
+
 A function argument can be double-quoted, to keep its commas, parentheses
 and edge spaces. Inside the quotes, `\"` is a quote and `\\` a backslash.
 With SEP set to `", label:"`, one cell holds every tag after the first, and
@@ -460,7 +470,7 @@ when piped, never from the command line:
 ```sh
 ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
   --client-id YOUR_CLIENT_ID --token-url https://api.ramp.com/developer/v1/token \
-  --scope transactions:read
+  --scope 'transactions:read bills:read'
 ```
 
 - The token request is a form POST of `grant_type=client_credentials`,
@@ -490,16 +500,44 @@ ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
 - `auth list` shows the kind (`client-credentials`) and host, never the
   secret or a token.
 
-Two example recipes use it (Stripe's and Mercury's use a plain key; see
-[Stripe](#stripe) and [Mercury](#mercury)). **Neither has been run against the real service**: they are written from the public docs and checked only against
-fakes that answer the way those docs describe. Try them on a sandbox first.
+The Ramp and BILL recipes use it (Stripe's and Mercury's use a plain key;
+see [Stripe](#stripe) and [Mercury](#mercury)). **Only `ramp-transactions`
+has been run against the real service**: the rest are written from the
+public docs and checked only against fakes that answer the way those docs
+describe. Try them on a sandbox first.
 
-- `recipes/ramp/` (`ramp-transactions`): Ramp card transactions, from
-  `from_date`, following `page.next`, paced under Ramp's 200 requests per
-  10 seconds. Amounts are `entity_amount` (what settled to your business,
-  in minor units) through `minor()`, not the deprecated dollar `amount`. Ramp gives a token no scopes unless asked, so the profile
-  needs `--scope transactions:read`. Its tokens last 10 days, so one
-  token serves runs for 10 days.
+- `recipes/ramp/`: Ramp, following `page.next`, paced under Ramp's 200
+  requests per 10 seconds, amounts in minor units through `minor()`. Ramp
+  gives a token no scopes unless asked, and a profile's scopes are fixed
+  when it's added, so the profile needs
+  `--scope 'transactions:read bills:read'` (run `auth add ramp` again to
+  widen an existing one; the app in Ramp needs the same scopes enabled).
+  Its tokens last 10 days, so one token serves runs for 10 days.
+  - `ramp-transactions`: card transactions, from `from_date`, by
+    `entity_amount` (what settled to your business), not the deprecated
+    dollar `amount`. This one has been run against a real account.
+  - `ramp-bills` (untested): bill pay, accrual. One entry per bill, dated
+    by when it was entered in Ramp (`from_created_at`; the invoice date is
+    the secondary date, or the primary one with `--var=date_by=issued`),
+    crediting accounts payable with the total. Each line item posts to the
+    GL account it's coded with, as `expenses:NAME` (the coding of type
+    `GL_ACCOUNT` among its first three), or to `expenses:unknown`; a bill
+    without line items posts its total there. Line items come from
+    `--explode` with `--group` and the rules file's merge ladder, up to 10
+    (the smallest of more fold into one `other` posting). Rejected bills
+    are skipped; ones waiting for approval come in, tagged, because one
+    skipped now would later be dated before what hledger import has seen.
+  - `ramp-bill-payments` (untested): one entry per fully paid bill
+    (`payment_status=PAID`, `from_paid_at`), dated when Ramp marked it
+    paid, debiting accounts payable and crediting the bank (`--var=bank`),
+    or the Ramp card liability for card payments, less any early payment
+    discount. Ramp's payments endpoint has no date filter and doesn't name
+    the bills it paid, so this reads bills. Cash basis: import only this
+    one, with `--var=payable=expenses:unknown`.
+  - Unhandled: inventory line items (one balancing posting takes them),
+    vendor credits (tagged only), bills paid in parts (the bank posting is
+    the whole total) and payments in another currency (a commented-out
+    rule posts what left the bank instead).
 - `recipes/bill/` (`bill-bills`): BILL accounts-payable bills. Create the
   developer app with the read-only "Accounting data access" scope; BILL
   takes the scope from the app, so the profile sends none. The token

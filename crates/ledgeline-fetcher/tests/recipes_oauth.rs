@@ -79,6 +79,100 @@ async fn ramp_transactions(
     .to_string()
 }
 
+/// A Ramp bill as the bills list returns it, with the fields the recipes
+/// read and a few they don't.
+fn ramp_bill(id: &str, created: &str, lines: serde_json::Value) -> serde_json::Value {
+    json!({
+        "id": id, "created_at": created, "issued_at": "2025-12-28T00:00:00+00:00",
+        "due_at": "2026-01-27T00:00:00+00:00", "accounting_date": "2025-12-28T00:00:00+00:00",
+        "invoice_number": "INV-7", "memo": null, "status": "OPEN",
+        "status_summary": "PAYMENT_SCHEDULED", "approval_status": "APPROVED",
+        "amount": {"amount": 25075, "currency_code": "USD", "minor_unit_conversion_rate": 100},
+        "vendor": {"id": "v1", "name": "Acme, Supply", "type": "BUSINESS"},
+        "bill_owner": {"id": "u1", "first_name": "Ann", "last_name": "Lee"},
+        "entity_id": "e1", "accounting_field_selections": [], "inventory_line_items": [],
+        "applied_vendor_credits": [], "applied_early_payment_discount": null,
+        "attachments": [], "invoice_urls": [], "line_items": lines,
+        "payment": {"id": "pay1", "payment_method": "ACH", "payment_date": "2026-01-19T00:00:00+00:00",
+                    "effective_date": null, "amount": {"amount": 25075, "currency_code": "USD"}},
+        "paid_at": null
+    })
+}
+
+fn coding(kind: &str, name: &str) -> serde_json::Value {
+    json!({"id": format!("o-{name}"), "name": name, "external_id": "x",
+           "category_info": {"id": "f", "name": kind, "type": kind}})
+}
+
+fn line(cents: i64, memo: Option<&str>, codes: serde_json::Value) -> serde_json::Value {
+    json!({"id": format!("l{cents}"), "memo": memo,
+           "amount": {"amount": cents, "currency_code": "USD", "minor_unit_conversion_rate": 100},
+           "accounting_field_selections": codes})
+}
+
+/// Ramp's bills: three line items (GL coded first, after a department, and
+/// not at all), none, and a rejected bill on the second page; or, asked for
+/// paid bills, two payments.
+async fn ramp_bills(
+    State(f): State<Arc<Fake>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> String {
+    let query = note(&f, query, &headers);
+    if query.contains("payment_status=PAID") {
+        let mut ach = ramp_bill("b1", "2026-01-03T17:00:00+00:00", json!([]));
+        ach["status"] = json!("PAID");
+        ach["paid_at"] = json!("2026-01-20T15:00:00+00:00");
+        ach["applied_early_payment_discount"] =
+            json!({"amount": {"value": 500, "currency": "USD"}, "percentage": "2"});
+        let mut card = ramp_bill("b2", "2026-01-05T10:00:00+00:00", json!([]));
+        card["status"] = json!("PAID");
+        card["paid_at"] = json!("2026-01-22T09:00:00+00:00");
+        card["memo"] = json!("Q1; licences");
+        card["payment"] = json!({"id": "pay2", "payment_method": "CARD", "payment_date": null,
+                                 "amount": {"amount": 25075, "currency_code": "USD"}});
+        return json!({"data": [ach, card], "page": {"next": null}}).to_string();
+    }
+    if query.contains("start=b2") {
+        let mut rejected = ramp_bill("b3", "2026-01-06T10:00:00+00:00", json!([]));
+        rejected["approval_status"] = json!("REJECTED");
+        rejected["status_summary"] = json!("APPROVAL_REJECTED");
+        return json!({"data": [rejected], "page": {"next": null}}).to_string();
+    }
+    let lines = json!([
+        line(
+            20000,
+            Some("Paper; toner"),
+            json!([
+                coding("GL_ACCOUNT", "Office Supplies"),
+                coding("COST_CENTER", "Ops")
+            ])
+        ),
+        line(
+            2575,
+            None,
+            json!([
+                coding("COST_CENTER", "Ops"),
+                coding("GL_ACCOUNT", "Software:Dev tools")
+            ])
+        ),
+        line(2500, Some("Delivery"), json!([]))
+    ]);
+    let mut split = ramp_bill("b1", "2026-01-03T17:00:00+00:00", lines);
+    split["memo"] = json!("Office restock");
+    split["accounting_field_selections"] = json!([coding("PROJECT", "Move")]);
+    let mut pending = ramp_bill("b2", "2026-01-05T10:00:00+00:00", json!([]));
+    pending["approval_status"] = json!("PENDING");
+    pending["status_summary"] = json!("APPROVAL_PENDING");
+    pending["invoice_number"] = json!("[A] 9");
+    pending["payment"] = json!(null);
+    json!({
+        "data": [split, pending],
+        "page": {"next": format!("http://{}/developer/v1/bills?page_size=100&start=b2", f.addr)}
+    })
+    .to_string()
+}
+
 async fn bill_bills(
     State(f): State<Arc<Fake>>,
     RawQuery(query): RawQuery,
@@ -329,6 +423,110 @@ liabilities:ramp 12.50 USD"
     );
 }
 
+async fn ramp_profile(ramp: &Fake) -> Profile {
+    Profile::new(
+        ramp.addr.clone(),
+        Credential::ClientCredentials(creds(
+            format!("http://{}/developer/v1/token", ramp.addr),
+            ClientAuth::Basic,
+            Some("transactions:read bills:read"),
+        )),
+    )
+}
+
+#[tokio::test]
+async fn ramp_bills_recipe_and_rules() {
+    let ramp = serve(|r| {
+        r.route("/developer/v1/token", post(token))
+            .route("/developer/v1/bills", get(ramp_bills))
+    })
+    .await;
+    let dir = crate_dir().join("recipes/ramp");
+    let out = run(
+        &dir.join("ramp-bills.largs"),
+        ("ramp", ramp_profile(&ramp).await),
+        format!("http://{}/developer/v1/bills", ramp.addr),
+    )
+    .await;
+    let seen = ramp.seen.lock().expect("lock").clone();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(
+        seen[0]
+            .0
+            .contains("from_created_at=2025-12-31T00%3A00%3A00Z")
+            && seen[0].0.contains("page_size=100")
+            && !seen[0].0.contains("payment_status"),
+        "{seen:?}"
+    );
+    assert!(seen[1].0.contains("start=b2"), "{seen:?}");
+    assert!(
+        seen.iter().all(|(_, auth)| auth == "Bearer tok"),
+        "{seen:?}"
+    );
+    assert_eq!(
+        ramp.token_forms.lock().expect("lock").clone(),
+        ["grant_type=client_credentials&scope=transactions%3Aread+bills%3Aread"]
+    );
+    let Some(journal) = printed(&out, &dir.join("ramp-bills.rules")).await else {
+        return;
+    };
+    assert_eq!(
+        journal,
+        normalized(
+            "\
+2026-01-03=2025-12-28 Acme, Supply | Office restock ; ramp:b1, vendor:Acme- Supply, invoice:INV-7, due:2026-01-27, payment:OPEN, status:PAYMENT_SCHEDULED, approval:APPROVED, method:ACH, owner:Ann Lee, entity:e1, coding:Move
+liabilities:accounts-payable -250.75 USD
+expenses:Office Supplies 200.00 USD ; Paper- toner, coding:Office Supplies, coding:Ops
+expenses:Software:Dev tools 25.75 USD ; coding:Ops, coding:Software:Dev tools
+expenses:unknown 25.00 USD ; Delivery
+
+2026-01-05=2025-12-28 Acme, Supply ; ramp:b2, vendor:Acme- Supply, invoice:A 9, due:2026-01-27, payment:OPEN, status:APPROVAL_PENDING, approval:PENDING, method:, owner:Ann Lee, entity:e1
+liabilities:accounts-payable -250.75 USD
+expenses:unknown 250.75 USD"
+        )
+    );
+}
+
+#[tokio::test]
+async fn ramp_bill_payments_recipe_and_rules() {
+    let ramp = serve(|r| {
+        r.route("/developer/v1/token", post(token))
+            .route("/developer/v1/bills", get(ramp_bills))
+    })
+    .await;
+    let dir = crate_dir().join("recipes/ramp");
+    let out = run(
+        &dir.join("ramp-bill-payments.largs"),
+        ("ramp", ramp_profile(&ramp).await),
+        format!("http://{}/developer/v1/bills", ramp.addr),
+    )
+    .await;
+    let seen = ramp.seen.lock().expect("lock").clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(
+        seen[0].0.contains("payment_status=PAID")
+            && seen[0].0.contains("from_paid_at=2025-12-31T00%3A00%3A00Z"),
+        "{seen:?}"
+    );
+    let Some(journal) = printed(&out, &dir.join("ramp-bill-payments.rules")).await else {
+        return;
+    };
+    assert_eq!(
+        journal,
+        normalized(
+            "\
+2026-01-20=2026-01-19 Acme, Supply | paid ; ramp:b1, vendor:Acme- Supply, invoice:INV-7, method:ACH, payment:pay1, payment_ref:, paid:250.75 USD, entity:e1
+liabilities:accounts-payable 250.75 USD
+assets:bank:checking
+income:discounts -5.00 USD
+
+2026-01-22 Acme, Supply | paid | Q1, licences ; ramp:b2, vendor:Acme- Supply, invoice:INV-7, method:CARD, payment:pay2, payment_ref:, paid:250.75 USD, entity:e1
+liabilities:accounts-payable 250.75 USD
+liabilities:ramp"
+        )
+    );
+}
+
 #[tokio::test]
 async fn bill_bills_recipe_and_rules() {
     let auth = serve(|r| r.route("/authx/token", post(token))).await;
@@ -383,6 +581,8 @@ liabilities:accounts-payable $-250.75"
 fn shipped_oauth_recipes_parse() {
     for (path, host) in [
         ("recipes/ramp/ramp-transactions.largs", "api.ramp.com"),
+        ("recipes/ramp/ramp-bills.largs", "api.ramp.com"),
+        ("recipes/ramp/ramp-bill-payments.largs", "api.ramp.com"),
         ("recipes/bill/bill-bills.largs", "gateway.prod.bill.com"),
         ("recipes/stripe/stripe-balance.largs", "api.stripe.com"),
         (

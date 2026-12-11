@@ -1,0 +1,67 @@
+# UNTESTED: written from Ramp's public developer docs and OpenAPI
+# description (December 2026), without a Ramp bill-pay account. Compare
+# its output with the bills in Ramp before trusting it.
+#
+# Ramp bill pay (accounts payable), one entry per bill, for
+# ramp-bills.rules: each line item's expense against accounts payable.
+# ramp-bill-payments.largs clears accounts payable when a bill is paid.
+#
+# Add the profile first. In Ramp, click Company in the left sidebar, then
+# Developer, then + Start Building, and create an app with the client
+# credentials grant. Enable the scopes below on the app, then add the
+# profile with the same list (a profile's scopes are fixed when it's added,
+# so to widen an existing `ramp` profile run this again: it replaces the
+# old login and drops its stored token). The client secret is prompted for
+# (or read from stdin), never given on the command line:
+#   ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
+#     --client-id YOUR_CLIENT_ID --token-url https://api.ramp.com/developer/v1/token \
+#     --scope 'transactions:read bills:read'
+# transactions:read is for ramp-transactions, bills:read for both bill
+# recipes; nothing else is needed (each bill carries its vendor's name).
+--url=https://api.ramp.com/developer/v1/bills
+--auth=ramp
+--header=Accept: application/json
+# Bills created on or after the start date. The list never includes draft
+# bills (they have their own endpoint) or archived (deleted) ones.
+--param=from_created_at=${since:iso}
+--param=page_size=100
+# page.next is the full URL of the next page, cursor included.
+--paginate=next-url:page.next
+# Ramp allows 200 requests per 10 seconds per IP address.
+--rate=100/10s
+--records=data
+# Dated by when the bill was entered in Ramp, the date the fetch filters
+# on. A bill entered today for an invoice issued last month is then still
+# newer than what hledger import last saw; dated by the invoice it would
+# be skipped as already imported. The invoice date is the entry's
+# secondary date, and `--var=date_by=issued` (or `accounting`) makes it the
+# primary one instead (see ramp-bills.rules).
+--date=created_at
+--id=id
+--lookback=7d
+#
+# Accounts and choices, written into every row for the rules file. Change
+# them here, or on the rules file's source line, which wins:
+#   payable    accounts payable, credited with the bill's total
+#   expenses   the parent of each line item's GL account (`expenses:Software`)
+#   unknown    line items without a GL account, and bills without line items
+#   date_by    created (the default), issued or accounting
+--var=payable=liabilities:accounts-payable
+--var=expenses=expenses
+--var=unknown=expenses:unknown
+--var=date_by=created
+#
+# One row per line item, joined by the rules file's merge ladder into one
+# entry per bill; a bill without line items is one row. Past 10 line items,
+# the smallest fold into one `other` row (to `unknown`), as the ladder has a
+# fixed length.
+--explode=line_items
+--group=id
+--group-max=10
+# Amounts are integers in the currency's smallest unit; minor() writes them
+# as decimals. Dates are timestamps; day() keeps their calendar date.
+# A line item's coding is a list of accounting field selections (GL
+# account, department, class, …) in no documented order: the first three
+# are written as gl*/gt* (name and type) for the rules file to find the
+# GL_ACCOUNT among, and all of them as `lcoding`, for tags.
+--columns=date,id,vendor=replace(vendor.name, ";", ","),vendor_tag=tag(vendor.name),invoice=tag(invoice_number),issued=day(issued_at),due=day(due_at),accounting=day(accounting_date),total=minor(amount.amount, amount.currency_code),cur=amount.currency_code,payment=status,summary=status_summary,approval=approval_status,method=payment.payment_method,owner_first=tag(bill_owner.first_name),owner_last=tag(bill_owner.last_name),memo=replace(memo, ";", ","),coding=join(tag(accounting_field_selections[].name), ", coding:"),inventory=join(inventory_line_items[].id, " "),entity=entity_id,lamount=minor(line_items.amount.amount, line_items.amount.currency_code),lmemo=tag(line_items.memo),gla=tag(line_items.accounting_field_selections[0].name),gta=line_items.accounting_field_selections[0].category_info.type,glb=tag(line_items.accounting_field_selections[1].name),gtb=line_items.accounting_field_selections[1].category_info.type,glc=tag(line_items.accounting_field_selections[2].name),gtc=line_items.accounting_field_selections[2].category_info.type,lcoding=join(tag(line_items.accounting_field_selections[].name), ", coding:"),acct_payable=${payable},acct_expenses=${expenses},acct_unknown=${unknown},dateby=${date_by}
