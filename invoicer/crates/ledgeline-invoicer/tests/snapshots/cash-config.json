@@ -80,7 +80,8 @@
         "Total due",
         "Total",
         "Balance due",
-        "Amount due"
+        "Amount due",
+        "Grand total"
       ],
       "unit": [
         "Unit"

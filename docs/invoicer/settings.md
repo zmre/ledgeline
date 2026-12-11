@@ -351,21 +351,21 @@ settlementLookbackDays = 365
 
 The app recognizes some things by their English words: table headers, total rows, the customer tag, contact labels. Each list is a setting under `[invoicer.words]`, so you can work in another language or your own terms. Setting a key replaces its whole list. The first word in a list is the one the app writes.
 
-| Key              | On the page            | Default                                               | Used for                                                       |
-|------------------|------------------------|-------------------------------------------------------|----------------------------------------------------------------|
-| `description`    | Description column     | `["Description", "Item", "Service", "Product"]`       | the description column's header                                |
-| `quantity`       | Quantity column        | `["Qty", "Quantity", "Hours", "Units"]`               | the quantity column                                            |
-| `rate`           | Rate column            | `["Rate", "Price", "Unit price", "Unit cost"]`        | the rate column                                                |
-| `amount`         | Amount column          | `["Amount", "Total", "Line total"]`                   | the amount column                                              |
-| `date`           | Date column            | `["Date", "Service date"]`                            | the date column                                                |
-| `unit`           | Unit column            | `["Unit"]`                                            | the unit column                                                |
-| `item`           | Item code column       | `["Code", "SKU"]`                                     | the catalog code column                                        |
-| `subtotal`       | Subtotal rows          | `["Subtotal"]`                                        | subtotal rows                                                  |
-| `total`          | Total rows             | `["Total due", "Total", "Balance due", "Amount due"]` | total rows; the first is the final row of a new table          |
-| `deposit`        | Deposit rows           | `["Less deposit"]`                                    | the label of a row that applies a deposit                      |
-| `tax`            | Tax rows               | `["Sales tax"]`                                       | the label of a new tax row                                     |
-| `customer-tag`   | Customer tag           | `"customer"`                                          | the tag that marks a contact as a customer (one word)          |
-| `billing-labels` | Billing contact labels | `["billing", "work"]`                                 | which email, phone and address to bill, in order of preference |
+| Key              | On the page            | Default                                                              | Used for                                                       |
+|------------------|------------------------|----------------------------------------------------------------------|----------------------------------------------------------------|
+| `description`    | Description column     | `["Description", "Item", "Service", "Product"]`                      | the description column's header                                |
+| `quantity`       | Quantity column        | `["Qty", "Quantity", "Hours", "Units"]`                              | the quantity column                                            |
+| `rate`           | Rate column            | `["Rate", "Price", "Unit price", "Unit cost"]`                       | the rate column                                                |
+| `amount`         | Amount column          | `["Amount", "Total", "Line total"]`                                  | the amount column                                              |
+| `date`           | Date column            | `["Date", "Service date"]`                                           | the date column                                                |
+| `unit`           | Unit column            | `["Unit"]`                                                           | the unit column                                                |
+| `item`           | Item code column       | `["Code", "SKU"]`                                                    | the catalog code column                                        |
+| `subtotal`       | Subtotal rows          | `["Subtotal"]`                                                       | subtotal rows                                                  |
+| `total`          | Total rows             | `["Total due", "Total", "Balance due", "Amount due", "Grand total"]` | total rows; the first is the final row of a new table          |
+| `deposit`        | Deposit rows           | `["Less deposit"]`                                                   | the label of a row that applies a deposit                      |
+| `tax`            | Tax rows               | `["Sales tax"]`                                                      | the label of a new tax row                                     |
+| `customer-tag`   | Customer tag           | `"customer"`                                                         | the tag that marks a contact as a customer (one word)          |
+| `billing-labels` | Billing contact labels | `["billing", "work"]`                                                | which email, phone and address to bill, in order of preference |
 
 For example, to bill in German:
 

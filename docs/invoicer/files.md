@@ -132,7 +132,7 @@ The invoicer recognizes columns by their header, in any order and any case. The 
 | Column      | Headers it recognizes                     | Holds                                                        |
 |-------------|-------------------------------------------|--------------------------------------------------------------|
 | Description | Description, Item, Service, Product       | Required. What the row is for.                               |
-| Quantity    | Qty, Quantity, Hours, Units               | A number.                                                    |
+| Quantity    | Qty, Quantity, Hours, Units               | A number, or hours and minutes such as `1:30`.               |
 | Rate        | Rate, Price, Unit price, Unit cost        | Money, or a percentage on a discount or tax row.             |
 | Amount      | Amount, Total, Line total                 | Required. Money, written by the app.                         |
 | Date        | Date, Service date                        | Optional.                                                    |
@@ -152,11 +152,20 @@ The app works out what each row is from what is in it.
 | Percentage        | no quantity, and a rate like `-10%` or `8.25%`                   | that percentage of the nearest item or total row above it                |
 | Fixed adjustment  | no quantity, no rate, and an amount with a sign: `-$500`, `+$12` | as written                                                               |
 | Subtotal or total | a bold word such as **Subtotal** or **Total due**                | the sum of every row above it that isn't itself a total                  |
+| Deposit           | a description starting with **Less deposit**, and an amount      | the amount taken off, with or without its minus sign                     |
 | Spacer            | nothing in any cell                                              | none                                                                     |
 
 Position decides what a percentage applies to. A discount under an item discounts that item only. A discount under a Subtotal discounts everything above it. A tax row under the subtotal taxes the total after discounts. The last total row is the amount due, and it is the amount that gets booked.
 
 An amount with no sign and no quantity or rate, such as `Shipping | | | $12`, is an item. Percentage signs are optional: `8.25` and `8.25%` read the same.
+
+A total word may have a colon or a note in brackets after it: **Total:**, **Total (USD)** and **Grand total** are all totals. A longer bold label that starts or ends with a total word, such as **Total for March**, is a total when its amount is blank or is the sum of the rows above it. With any other amount it is billed as an item, and the invoice shows a warning, because a hand-written figure is never replaced on its own. A bold row billed as an item whose amount equals the sum above it gets the same warning: it is probably a total the app didn't recognize, and it counts the sum twice.
+
+A deposit row takes its amount off the total even without a minus sign, and recalculation writes the minus in. A deposit written with a `+` adds, with a warning.
+
+Numbers are read with your journal's decimal mark. The other separator may only group thousands in threes. In books that write `$1,000.00`, `1,500` is fifteen hundred, while `1,5` and `$2,99` are refused with a message instead of being read as 15 and $299. In books that write `1.000,00 €`, `0.5` is refused the same way.
+
+A quantity written as hours and minutes, `0:50` or `1:02:30`, is multiplied exactly: `0:50` at $300 is $250.00.
 
 ### The books column
 
@@ -183,7 +192,7 @@ If none of them gives an account, the editor marks the row and the invoice can't
 
 ### Arithmetic
 
-All arithmetic is exact decimal math, never floating point. Each computed amount is rounded to the currency's cents as it is computed, and totals add up the rounded amounts, so the table always adds up to the cent. Amounts are written the way your journal writes that currency: `$8,000.00` in a journal that writes dollars that way.
+All arithmetic is exact decimal math, never floating point. Each computed amount is rounded to the currency's cents as it is computed, and totals add up the rounded amounts, so the table always adds up to the cent. An amount you write with more places than the currency has, such as `$10.005`, is rounded half away from zero (to `$10.01`) and counts as computed, so recalculation writes the rounded amount back. Amounts are written the way your journal writes that currency: `$8,000.00` in a journal that writes dollars that way.
 
 An invoice is in one currency.
 

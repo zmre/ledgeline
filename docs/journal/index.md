@@ -174,6 +174,8 @@ The top of the card shows the payee, the amount and a row of details: the date, 
 - tags, one chip each;
 - the comment, which can run over several lines.
 
+Type amounts with either decimal mark: `12,50` and `12.50` are both twelve and a half, and `1.234,50` and `1,234.50` are both the same thousand. Amounts show in the commodity's own mark. Only a single separator before exactly three digits could be read two ways, and the commodity's mark decides it: `1,234` is 1234 in dollars written `$1,000.00` and 1.234 in euros written `1.000,00 €`. Grouping that isn't in threes, such as `12,34,567`, is refused with a message.
+
 Leave one posting's amount blank and hledger infers it, as it would in the file. The blank amount shows the value it balances to in grey and stays blank when you save. Its commodity can't be changed until you type an amount. **Add posting** adds a row and the ✕ removes one.
 
 The editor keeps parts of a posting it doesn't let you edit:

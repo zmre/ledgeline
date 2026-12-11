@@ -1,9 +1,10 @@
-import {describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it} from "vitest";
 import type {Amount, AmountStyle, BalanceAssertion, Posting, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {
     assertionLabel,
     commentTagNames,
     accountPatch,
+    amountInputProblem,
     blankForm,
     decToInput,
     descriptionPatch,
@@ -13,6 +14,7 @@ import {
     parseAmountInput,
     postingIndicesForAccount,
     type PostingForm,
+    setInputMarks,
     statusPatch,
     txnToForm,
     validateForm,
@@ -104,6 +106,78 @@ describe("UNIT editMapping — parseAmountInput", () => {
         expect(parseAmountInput("-")).toBeNull();
         expect(parseAmountInput("abc")).toBeNull();
         expect(parseAmountInput("1.2.3")).toBeNull();
+    });
+
+    it("reads a lone separator before one or two digits as the decimal mark in either journal", () => {
+        // Commas used to be stripped: `12,50` was 1250 and `1,5` was 15.
+        for (const mark of [".", ","] as const) {
+            expect(parseAmountInput("12,50", mark)).toEqual({m: 1250n, p: 2});
+            expect(parseAmountInput("12.50", mark)).toEqual({m: 1250n, p: 2});
+            expect(parseAmountInput("1,5", mark)).toEqual({m: 15n, p: 1});
+            expect(parseAmountInput("1.234,50", mark)).toEqual({m: 123450n, p: 2});
+            expect(parseAmountInput("1,234.50", mark)).toEqual({m: 123450n, p: 2});
+            expect(parseAmountInput("0,125", mark)).toEqual({m: 125n, p: 3});
+            expect(parseAmountInput("1234,567", mark)).toEqual({m: 1234567n, p: 3});
+        }
+    });
+
+    it("lets the journal's mark decide a single separator before three digits", () => {
+        expect(parseAmountInput("1,234", ".")).toEqual({m: 1234n, p: 0});
+        expect(parseAmountInput("1.234", ".")).toEqual({m: 1234n, p: 3});
+        expect(parseAmountInput("1.234", ",")).toEqual({m: 1234n, p: 0});
+        expect(parseAmountInput("1,234", ",")).toEqual({m: 1234n, p: 3});
+        expect(parseAmountInput("1.234.567", ",")).toEqual({m: 1234567n, p: 0});
+    });
+
+    it("refuses grouping that isn't in threes, with a message naming the mark", () => {
+        for (const bad of ["12,34,567", "1.234,5,6", "1,23.45", "1.2.3"]) {
+            expect(parseAmountInput(bad, ","), bad).toBeNull();
+            expect(amountInputProblem(bad, ","), bad).toContain('writes ","');
+        }
+        expect(amountInputProblem("12,50", ",")).toBeNull();
+        expect(amountInputProblem("", ",")).toBeNull();
+        expect(amountInputProblem("abc", ".")).toContain("is not a valid amount");
+    });
+
+    it("prefills in the journal's mark, and reads its own prefill back", () => {
+        for (const mark of [".", ","] as const) {
+            for (const dec of [
+                {m: 1234n, p: 3},
+                {m: 5n, p: 2},
+                {m: -123456n, p: 2},
+                {m: 1234567n, p: 0},
+            ]) {
+                expect(parseAmountInput(decToInput(dec, mark), mark)).toEqual(dec);
+            }
+        }
+        expect(decToInput({m: 1250n, p: 2}, ",")).toBe("12,50");
+    });
+});
+
+describe("UNIT editMapping — a decimal-comma commodity", () => {
+    afterEach(() => setInputMarks(new Map(), "$"));
+
+    it("prefills and saves EUR in its own mark next to dollars", () => {
+        setInputMarks(
+            new Map([
+                ["$", {decimalPoint: "."}],
+                ["EUR", {decimalPoint: ","}],
+            ]),
+            "$"
+        );
+        const t = txn(4, "Trip", [posting("expenses:travel", [amount("EUR", 1234n, 3)]), posting("assets:wise", [amount("EUR", -1234n, 3)])]);
+        const form = txnToForm(t);
+        expect(form.postings[0].amount).toBe("1,234");
+        const body = formToBody(form, "$");
+        expect(body.postings[0].amount?.quantity).toEqual({mantissa: "1234", places: 3});
+        // A thousand euros typed the European way.
+        form.postings[0].amount = "1.000";
+        expect(formToBody(form, "$").postings[0].amount?.quantity).toEqual({mantissa: "1000", places: 0});
+        // The same text in a dollar row is one dollar, to three places.
+        form.postings[0].commodity = "$";
+        expect(formToBody(form, "$").postings[0].amount?.quantity).toEqual({mantissa: "1000", places: 3});
+        form.postings[0].amount = "12,34,5";
+        expect(validateForm(form).join(" ")).toContain("could be read two ways");
     });
 });
 

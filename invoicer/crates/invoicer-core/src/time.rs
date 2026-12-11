@@ -714,14 +714,43 @@ pub fn hours_text(quantity: TimeQty) -> String {
     ledgeline_core::edit::render_dec(quantity.hours(), '.')
 }
 
-/// Hours to two places, half up (`0.33`): what an invoice row writes.
+/// Hours to two places, half up, with `decimal_mark` (`0.33`, `0,33`): a
+/// timesheet's display. Never a quantity anything is multiplied by; that is
+/// [`bill_hours`].
 #[must_use]
-pub fn hours_2(quantity: TimeQty) -> String {
+pub fn hours_2(quantity: TimeQty, decimal_mark: char) -> String {
     let rounded = quantity
         .hours()
         .rounded(2)
         .unwrap_or_else(|_| quantity.hours());
-    ledgeline_core::edit::render_dec(rounded, '.')
+    ledgeline_core::edit::render_dec(rounded, decimal_mark)
+}
+
+/// Hours as a bill row's quantity, exact, so `qty × rate` bills exactly the
+/// time: decimal hours to two places with `decimal_mark` when that is exact
+/// (`1.50`, `0.25`, `0,10`: every 6- and 15-minute increment), otherwise
+/// hours and minutes (`0:50`), with seconds when there are any (`0:00:45`).
+///
+/// Two places used to be written always, so 50 minutes went out as `0.83`
+/// and billed $249.00 at $300 an hour; four places (`0.8333`) would still
+/// bill $249.99. `H:MM` reads naturally in an hours column and the bill
+/// table multiplies it exactly.
+#[must_use]
+pub fn bill_hours(quantity: TimeQty, decimal_mark: char) -> String {
+    /// A hundredth of an hour: 36 seconds.
+    const HUNDREDTH: i128 = 36_000_000_000;
+    let nanos = quantity.nanos();
+    if nanos % HUNDREDTH == 0 {
+        return hours_2(quantity, decimal_mark);
+    }
+    let seconds = (nanos.abs() + 500_000_000) / 1_000_000_000;
+    let sign = if nanos < 0 { "-" } else { "" };
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if seconds == 0 {
+        format!("{sign}{hours}:{minutes:02}")
+    } else {
+        format!("{sign}{hours}:{minutes:02}:{seconds:02}")
+    }
 }
 
 /// Whole seconds, rounded half up, for JSON.
