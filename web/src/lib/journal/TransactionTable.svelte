@@ -110,6 +110,9 @@
     // Rem row geometry at the live root size (`listGeometry`), so a zoom
     // re-derives the window, and EFFECT 2 re-anchors the cursor.
     const geometry = $derived(listGeometry(containerWidth, rootPx()));
+    /** Out: whether the table draws Debit and Credit columns right now (bind it). */
+    let {debitCreditShown = $bindable(false)}: {debitCreditShown?: boolean} = $props();
+
     const mode = $derived(geometry.mode);
     const pitch = $derived(geometry.pitch);
     const rowHeight = $derived(geometry.rowHeight);
@@ -282,6 +285,11 @@
     });
     /** Auto and detail keep Accounts and Amount on (the View menu disables them); cards keep the user's columns. */
     const columns = $derived(mode === "table" ? effectiveColumns(settings.columns, requestedRows) : settings.columns);
+    // Tell the page whether Debit and Credit columns are drawn, so the footer
+    // totals them exactly when they are on screen.
+    $effect(() => {
+        debitCreditShown = debitCredit && columns.amount;
+    });
 
     // Review: the badges' counts come with the view's summary
     // (they ignore the filter); the stripes' window test runs here, against

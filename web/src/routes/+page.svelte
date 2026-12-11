@@ -20,6 +20,7 @@
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
     import {footerNoun, periodLabel} from "#lib/journal/rowModel.js";
     import {effectivePin} from "#lib/journal/runningBalance.js";
+    import {debitCreditFooter} from "#lib/journal/debitCreditFooter.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import {filters} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
@@ -90,6 +91,9 @@
     const noun = $derived(footerNoun(journalView.summary, journalView.query?.pin != null));
     const hiddenRecognition = $derived(journalView.summary?.recognitionHidden ?? 0);
     const total = $derived(journalView.summary?.visibleNet ?? []);
+    /** Whether the table draws Debit and Credit columns (bound from it). */
+    let debitCreditShown = $state(false);
+    const debitCredit = $derived(debitCreditShown ? debitCreditFooter(journalView.summary?.debitCredit ?? [], filters.value.accounts) : null);
 
     /**
      * The journal could not be loaded and there is nothing held over from a
@@ -184,11 +188,11 @@
             <span class="loading loading-lg loading-spinner"></span>
         </div>
     {:else}
-        <TransactionTable />
+        <TransactionTable bind:debitCreditShown />
     {/if}
 
     {#if !loadFailed}
-        <TotalsFooter {count} {period} {total} {noun} {hiddenRecognition}>
+        <TotalsFooter {count} {period} {total} {noun} {hiddenRecognition} {debitCredit}>
             {#snippet actions()}
                 {#if count > 0}
                     <ExportButton run={exportJournal} label="Export journal as xlsx" />

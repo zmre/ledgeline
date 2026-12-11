@@ -633,6 +633,46 @@ async fn rows_with_a_search_that_misses_the_commodity_read_zero() {
     }
 }
 
+/// The summary totals the selected accounts' debits and credits at cost,
+/// per commodity; with nothing selected every posting counts.
+#[tokio::test]
+async fn summary_totals_debits_and_credits_of_the_selected_accounts() {
+    let state = running_state();
+    let summary = |query: &str| {
+        let state = state.clone();
+        let uri = format!("/api/journal/summary?today=2026-03-01{query}");
+        async move { json(&state, &uri).await }
+    };
+    let food = summary("&accounts=expenses%3Afood").await;
+    let totals = food["debitCredit"].as_array().expect("debitCredit");
+    assert_eq!(totals.len(), 1);
+    assert_eq!(totals[0]["commodity"], "$");
+    // $4.50 + $12.25 + $10.00, all debits.
+    assert_eq!(qty_of(&totals[0]["debit"]), ("2675".into(), 2));
+    assert_eq!(qty_of(&totals[0]["credit"]), ("0".into(), 0));
+
+    // The euro purchase counts at its $55.00 cost: the $ side balances
+    // except for the one unbalanced virtual posting ($1.00).
+    let all = summary("").await;
+    let usd = all["debitCredit"]
+        .as_array()
+        .expect("debitCredit")
+        .iter()
+        .find(|entry| entry["commodity"] == "$")
+        .expect("a $ total")
+        .clone();
+    let (debit, credit) = (qty_of(&usd["debit"]), qty_of(&usd["credit"]));
+    let cents = |(m, p): (String, u64)| m.parse::<i64>().expect("int") * 10_i64.pow(2 - u32::try_from(p).expect("small"));
+    assert_eq!(cents(debit) - cents(credit), 100);
+}
+
+fn qty_of(dec: &Value) -> (String, u64) {
+    (
+        dec["m"].as_str().expect("mantissa").to_string(),
+        dec["p"].as_u64().expect("places"),
+    )
+}
+
 #[tokio::test]
 async fn rows_refuse_a_pin_on_an_account_with_no_postings() {
     let state = running_state();

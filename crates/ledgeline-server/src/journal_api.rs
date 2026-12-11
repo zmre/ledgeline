@@ -29,7 +29,8 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use ledgeline_core::model::Commodity;
+use ledgeline_core::journal_meta;
+use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::Interval;
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::view::Classes;
@@ -48,7 +49,8 @@ use ledgeline_core::view::running::{
     WireMark, WireRunning, WireRunningSummary, posting_order,
 };
 use ledgeline_core::view::series::{
-    ChartMode, ChartSpec, JournalView, SignTable, chart, parse_category, sign_table, summary,
+    ChartMode, ChartSpec, JournalView, SignTable, chart, debit_credit_totals, parse_category,
+    sign_table, summary,
 };
 use ledgeline_core::view::wire::DeclaredStyles;
 use ledgeline_core::{Journal, journals};
@@ -93,6 +95,9 @@ pub(crate) struct ViewCache {
     transfers: OnceLock<Arc<Transfers>>,
     /// Every commodity's sign conventions over the whole journal.
     signs: OnceLock<Arc<SignTable>>,
+    /// Each posted commodity's report style ([`journal_meta::report_styles`]):
+    /// what the debit and credit totals round to, as the xlsx export does.
+    report_styles: OnceLock<Arc<BTreeMap<Commodity, AmountStyle>>>,
     /// Every transaction's posting lines and `compact` flag, by position —
     /// built when a layout is first asked for.
     shapes: OnceLock<Arc<Vec<Shape>>>,
@@ -433,6 +438,13 @@ impl ViewCache {
     fn lock_running(&self) -> std::sync::MutexGuard<'_, Vec<(RunningKey, Arc<Running>)>> {
         // Entries are pushed and removed whole; a poisoned lock is still sound.
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn report_styles(&self, journal: &Journal) -> Arc<BTreeMap<Commodity, AmountStyle>> {
+        Arc::clone(
+            self.report_styles
+                .get_or_init(|| Arc::new(journal_meta::report_styles(journal))),
+        )
     }
 
     pub(crate) fn declared(&self, journal: &Journal) -> Arc<DeclaredStyles> {
@@ -1415,7 +1427,9 @@ struct SummaryBody<'a, T: Serialize> {
 /// `GET /api/journal/summary` — for the filtered view: the count, the
 /// footer's visible net, every commodity's income/expenses/net with its style
 /// and categories, the commodities ranked by use, and the deepest account
-/// ([`ledgeline_core::view::series::summary`]). Sign conventions are detected
+/// ([`ledgeline_core::view::series::summary`]), and per commodity the debit
+/// and credit totals of the selected accounts' postings at cost
+/// (`debitCredit`, [`debit_credit_totals`]). Sign conventions are detected
 /// over the whole journal and memoized per snapshot.
 ///
 /// Plus `review`: the two review queues' sizes as of the
@@ -1467,7 +1481,13 @@ pub(crate) async fn summary_route(
                 grouped
                     .as_ref()
                     .map_or(filtered.rows.len(), |g| g.slots.len()),
-            ),
+            )
+            .with_debit_credit(debit_credit_totals(
+                &snapshot.journal,
+                &filtered.positions,
+                &filter,
+                &cache.report_styles(&snapshot.journal),
+            )),
             transfers: filtered
                 .rows
                 .iter()
