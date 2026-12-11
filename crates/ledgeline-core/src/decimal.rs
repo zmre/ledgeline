@@ -362,9 +362,8 @@ impl Dec {
             .or_else(|| trimmed.strip_prefix('+'))
             .unwrap_or(trimmed)
             .trim();
-        let is_separator = |c: char| {
-            c != decimal_mark && matches!(c, '.' | ',' | ' ' | '_' | '\'' | '\u{a0}')
-        };
+        let is_separator =
+            |c: char| c != decimal_mark && matches!(c, '.' | ',' | ' ' | '_' | '\'' | '\u{a0}');
         if body.is_empty()
             || !body
                 .chars()

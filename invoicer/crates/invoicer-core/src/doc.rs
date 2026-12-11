@@ -991,6 +991,10 @@ impl Invoice {
                     .at_line(Some(change.at.line))
             })
             .collect();
+        out.extend(recalc.evaluation.warnings.iter().map(|warning| {
+            Problem::warning(ProblemCode::SuspectRow, warning.to_string())
+                .at_line(Some(warning.at().line))
+        }));
         if let Some(last) = recalc.evaluation.final_total
             && let Some(row) = recalc.evaluation.rows[last + 1..]
                 .iter()

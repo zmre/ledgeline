@@ -121,7 +121,10 @@ fn a_bare_number_under_d_takes_the_decimal_mark_directive_when_d_has_none() {
     // undeclared commodity.
     assert_eq!(bare("D 1000 EUR"), Dec::new(150, 2));
     // A later `commodity` directive outranks the `D` specimen's mark.
-    assert_eq!(bare("D 1000.00 EUR\ncommodity 1.000,00 EUR"), Dec::new(150, 2));
+    assert_eq!(
+        bare("D 1000.00 EUR\ncommodity 1.000,00 EUR"),
+        Dec::new(150, 2)
+    );
     // The specimen's own mark still applies when nothing outranks it
     // (hledger reads `1,50` under `D 1,000.00 EUR` as 150 too).
     assert_eq!(bare("D 1,000.00 EUR"), Dec::new(150, 0));

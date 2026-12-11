@@ -15,8 +15,8 @@ use super::link::{CustomerTime, Detail, customer_named, customer_time};
 use super::report::catalog_item;
 use super::round::Rounding;
 use super::{
-    EntryRef, Qty, TimeBooks, TimeOpError, Written, entries::Billed, entry_id, find_entries,
-    hours_2, save_note_fields,
+    EntryRef, Qty, TimeBooks, TimeOpError, Written, bill_hours, entries::Billed, entry_id,
+    find_entries, hours_2, save_note_fields,
 };
 use crate::catalog::Catalog;
 use crate::doc::{DocType, Status};
@@ -24,6 +24,7 @@ use crate::draft::{self, DraftRow, NewInvoice};
 use crate::frontmatter::FieldEdit;
 use crate::index::DocumentIndex;
 use crate::table::gfm::escape_cell;
+use crate::table::money::parse_quantity;
 use ledgeline_core::Dec;
 use ledgeline_core::accrual::{INVOICE_TAG, VOID_TAG};
 use ledgeline_core::model::Journal;
@@ -364,7 +365,12 @@ fn select(
 
 /// The timesheet table: `Date · Who · Work · Hours`,
 /// one row per day and person (`daily`) or per entry, the actual hours.
-fn timesheet(book: &TimeBook, entries: &[usize], detail: Detail) -> Option<String> {
+fn timesheet(
+    book: &TimeBook,
+    entries: &[usize],
+    detail: Detail,
+    decimal_mark: char,
+) -> Option<String> {
     let work_of = |entry: &TimeEntry| {
         if entry.note.is_empty() {
             humanize(entry.account.rsplit(':').next().unwrap_or(&entry.account))
@@ -382,7 +388,7 @@ fn timesheet(book: &TimeBook, entries: &[usize], detail: Detail) -> Option<Strin
                     entry.date.clone(),
                     entry.person.clone().unwrap_or_default(),
                     work_of(entry),
-                    hours_2(entry.quantity),
+                    hours_2(entry.quantity, decimal_mark),
                 ]
             })
             .collect(),
@@ -401,7 +407,7 @@ fn timesheet(book: &TimeBook, entries: &[usize], detail: Detail) -> Option<Strin
             }
             days.into_iter()
                 .map(|((date, who), (quantity, work))| {
-                    [date, who, work.join("; "), hours_2(quantity)]
+                    [date, who, work.join("; "), hours_2(quantity, decimal_mark)]
                 })
                 .collect()
         }
@@ -531,13 +537,15 @@ pub fn preview(
                     .as_ref()
                     .map_or_else(|| base.clone(), |label| format!("{base}, {label}"))
             });
-        let hours = hours_2(rounded);
+        // Written in the table's decimal mark, and priced the way the bill
+        // table will price it, so the preview and the invoice agree.
+        let hours = bill_hours(rounded, money.decimal_mark());
         let amount = rate
             .as_deref()
             .and_then(|rate| money.parse(rate).ok())
             .and_then(|rate| {
-                let quantity = Dec::parse(&hours, '.').ok()?;
-                money.round(rate.value.mul(quantity).ok()?).ok()
+                let quantity = parse_quantity(&hours, money.decimal_mark()).ok()?;
+                money.round(quantity.times(rate.value).ok()?).ok()
             });
         let mut needs = Vec::new();
         if let Some(item) = &item
@@ -617,7 +625,7 @@ pub fn preview(
     .map(super::report::PeriodView::from)
     .collect();
     Ok(BillPreview {
-        timesheet: timesheet(book, &included, detail),
+        timesheet: timesheet(book, &included, detail, money.decimal_mark()),
         entries: included
             .iter()
             .map(|&at| entry_id(&book.entries[at]))

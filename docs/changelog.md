@@ -19,6 +19,12 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 - **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
 
+### Fixed
+
+- **Invoices in decimal-comma books.** Hours billed from time are written in the journal's decimal mark (`1,50`), so books that write `1.000,00 €` no longer read 0.83 hours as 83. Quantities, rates, percentages and amounts that could be read two ways, such as `0.5` there or `$2,99` in dollar books, are refused with a message instead of being read as 5 or $299. See [Files](invoicer/files.md#row-kinds).
+- **Time bills the exact time.** An invoice row's hours are written as hours and minutes (`0:50`) when two decimal places can't hold them, so 50 minutes at $300 bills $250.00, not $249.00. Contractor bills are priced the same way. See [Billing time](time/billing.md).
+- **Total and deposit rows.** **Total:**, **Total (USD)** and **Grand total** are total rows instead of items that doubled the total. A bold row that repeats the sum above it, or reads like a total but isn't one, gets a warning. A **Less deposit** row without a minus sign takes the deposit off. A hand-written amount with more places than the currency, such as `$10.005`, is rounded, so its total's mismatch clears on recalculation.
+
 ## 0.5.0
 
 Released 2026-12-06.
