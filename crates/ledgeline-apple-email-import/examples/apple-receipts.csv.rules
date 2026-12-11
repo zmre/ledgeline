@@ -1,0 +1,53 @@
+# hledger CSV rules for ledgeline-apple-email-import's CSV: one transaction
+# per Apple line item, booked against a clearing account.
+#
+#   your bank rules:  APPLE.COM/BILL     → assets:clearing:apple  (+ receipt total)
+#   these rules:      expenses:<category> ← assets:clearing:apple  (− item + its tax)
+#
+# When every card charge has its receipt, assets:clearing:apple is zero.
+#
+#   hledger import apple.csv --rules apple-receipts.csv.rules
+#
+# Each item's clearing posting carries `order:<order id>`, so the items of one
+# receipt can be found together (`hledger reg tag:order=MABC123XYZ`) and
+# matched as a group against the card charge.
+
+skip 1
+
+# The columns, in the CSV's order. The order id column is `order_id`, not
+# `code`, so that `%order_id` below has a value; `code` is assigned from it.
+fields date, order_id, document_no, line, lines, id, store, app, item, description, category, genre, subscription, renews, price, tax, amount, currency, receipt_total, apple_account, payment, apple_pay, device, content_id, comment
+
+date-format %Y-%m-%d
+currency $
+code     %order_id
+account1 expenses:unknown
+account2 assets:clearing:apple
+amount1  %amount
+comment  document:%document_no, category:%category, apple-account:%apple_account
+comment2 order:%order_id
+
+if %category Movie|TV Season
+  account1 expenses:entertainment:video
+
+if %category In-App Purchase
+  account1 expenses:entertainment:games
+
+if %category Apple Service
+  account1 expenses:services:apple
+
+if %subscription .
+  comment  document:%document_no, category:%category, apple-account:%apple_account, subscription:%subscription, renews:%renews
+
+# Apple sometimes leaves a subscription's app unnamed (app and item both
+# "Monthly"). Name it by its price:
+#
+# if %app ^Monthly$
+# & %price ^11\.99$
+#   description Example App | Monthly
+#   account1 expenses:subscriptions:example
+
+# A family member's purchases on another card or Apple Account:
+#
+# if %payment ^Mastercard 5454$
+#   account2 assets:clearing:apple-family

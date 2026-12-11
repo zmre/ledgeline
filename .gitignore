@@ -89,3 +89,6 @@ coverage/
 !/.claude/
 /.claude/*
 !/.claude/skills/
+
+# Real Apple receipt emails used to design ledgeline-apple-email-import. Private; never commit.
+/tmp-example-emails/

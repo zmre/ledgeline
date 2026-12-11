@@ -1,0 +1,10 @@
+From: Apple <no_reply@email.apple.com>
+To: pat@example.com
+Subject: Your Subscription Renewal
+Date: Fri, 30 Oct 2026 09:00:00 +0000
+Message-ID: <subscription-renewal-notice@example.invalid>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body><p>Your subscription to Pocket Pet Plus will renew on November 12, 2026 for $59.99.</p></body></html>

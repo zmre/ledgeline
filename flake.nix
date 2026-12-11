@@ -123,6 +123,10 @@
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/snapshots(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/templates(/.*)?" path != null)
           || (builtins.match ".*/crates/ledgeline-invoicer/tests/data(/.*)?" path != null)
+          # The Apple receipt importer's goldens and its shipped rules file,
+          # both read by its tests (`tests/fixtures/` is kept above).
+          || (builtins.match ".*/crates/ledgeline-apple-email-import/tests/golden(/.*)?" path != null)
+          || (builtins.match ".*/crates/ledgeline-apple-email-import/examples(/.*)?" path != null)
           # MERGE SEAM (packaging): Reporter's non-Rust compile-time inputs.
           # The report page template (`include_str!`ed by
           # `page_templates.rs`); the sample folders are kept above
@@ -354,6 +358,27 @@
             homepage = "https://github.com/zmre/ledgeline";
             license = lib.licenses.agpl3Plus;
             mainProgram = "ledgeline-repo-journal";
+            platforms = lib.platforms.unix;
+          };
+        });
+
+      # `ledgeline-apple-email-import`: a CLI that turns Apple's "Your receipt
+      # from Apple." emails (IMAP, or .eml/mbox files) into a CSV of line
+      # items for hledger's CSV rules. No SPA and no hledger at run time; it
+      # carries its own rustls roots, so no wrapper. Carried by the default
+      # installs like `ledgeline-repo-journal`; `.#ledgeline-apple-email-import`
+      # installs it alone.
+      appleEmailImport = craneLib.buildPackage (commonArgs
+        // {
+          inherit cargoArtifacts;
+          pname = "ledgeline-apple-email-import";
+          cargoExtraArgs = "--locked -p ledgeline-apple-email-import";
+          doCheck = false;
+          meta = {
+            description = "Turns Apple receipt emails into a CSV of line items for hledger";
+            homepage = "https://github.com/zmre/ledgeline";
+            license = lib.licenses.agpl3Plus;
+            mainProgram = "ledgeline-apple-email-import";
             platforms = lib.platforms.unix;
           };
         });
@@ -1249,7 +1274,7 @@
       #    hledger beside it too.
       macDist = pkgs.symlinkJoin {
         name = "ledgeline-${version}";
-        paths = [macApp invoicerMacApp reporterMacApp repoJournal];
+        paths = [macApp invoicerMacApp reporterMacApp repoJournal appleEmailImport];
         postBuild = ''
           mkdir -p "$out/bin"
           ln -s ../Applications/Ledgeline.app/Contents/MacOS/ledgeline "$out/bin/ledgeline"
@@ -1427,6 +1452,7 @@
           ${wrapWithMesa "${invoicerWithSpa}/bin/ledgeline-invoicer" "$out/bin/ledgeline-invoicer"}
           ${wrapWithMesaAnd "--set-default LEDGELINE_HLEDGER ${hledger2}/bin/hledger" "${reporterWithSpa}/bin/ledgeline-reporter" "$out/bin/ledgeline-reporter"}
           ln -s ${repoJournal}/bin/ledgeline-repo-journal "$out/bin/ledgeline-repo-journal"
+          ln -s ${appleEmailImport}/bin/ledgeline-apple-email-import "$out/bin/ledgeline-apple-email-import"
 
           ${hicolorIcons ledgelineIcon "ledgeline"}
           ${hicolorIcons invoicerIcon "ledgeline-invoicer"}
@@ -1560,6 +1586,8 @@
           inherit hledger2;
           # The repo-activity CLI alone; the default installs carry it too.
           ledgeline-repo-journal = repoJournal;
+          # The Apple receipt importer alone; the default installs carry it too.
+          ledgeline-apple-email-import = appleEmailImport;
           default = ledgeline;
         }
         # Linux-only: the wrapped desktop install, plus the SPA-in-Nix pieces it
@@ -1637,6 +1665,12 @@
       apps.ledgeline-repo-journal = flake-utils.lib.mkApp {
         drv = repoJournal;
         name = "ledgeline-repo-journal";
+      };
+
+      # `nix run .#ledgeline-apple-email-import -- fetch --account proton -o apple.csv`.
+      apps.ledgeline-apple-email-import = flake-utils.lib.mkApp {
+        drv = appleEmailImport;
+        name = "ledgeline-apple-email-import";
       };
 
       apps.default = flake-utils.lib.mkApp {

@@ -21,7 +21,7 @@ export const IGNORE_VALUE = "ignore";
 /** The account tag that makes a clearing account; a posting's tags carry it inherited. */
 export const CLEARING_TAG = "clearing";
 /** The most postings one link may name (`POST /api/matches/link` takes 2–16). */
-export const MAX_LINK_MEMBERS = 16;
+export const MAX_LINK_MEMBERS = 256;
 
 /** `liabilities:amex` → `amex`. */
 export function lastSegment(account: string): string {

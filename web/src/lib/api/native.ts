@@ -375,7 +375,7 @@ export interface MatchPairBody {
 }
 
 /**
- * `POST /api/matches/link` for a group: 2–16 postings on one
+ * `POST /api/matches/link` for a group: 2–256 postings on one
  * clearing account, in different transactions, summing to exactly zero —
  * a suggested combination's `a` plus its `group`, or a hand-picked set.
  */

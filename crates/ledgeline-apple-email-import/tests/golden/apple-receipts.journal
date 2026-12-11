@@ -1,0 +1,64 @@
+2026-08-19 (MZZ0000016) Apple Arcade | Annual  ; document:900000000016, category:Apple Service, apple-account:pat@example.com, subscription:annual, renews:2027-08-19
+    expenses:services:apple                      $21.99
+    assets:clearing:apple                       $-21.99  ; order:MZZ0000016
+
+2026-09-03 (MZZ0000014) Apple News+ | Apple News+  ; document:900000000014, category:Apple Service, apple-account:sam@example.com, subscription:monthly, renews:2026-10-03
+    expenses:services:apple                       $2.99
+    assets:clearing:apple                        $-2.99  ; order:MZZ0000014
+
+2026-09-05 (MZZ0000002) Bookshelf | Bookshelf Plus  ; document:900000000002, category:Subscription, apple-account:pat@example.com, subscription:annual, renews:2027-09-05
+    expenses:unknown                             $52.99
+    assets:clearing:apple                       $-52.99  ; order:MZZ0000002
+
+2026-09-05 (MZZ0000002) Example Show | Example Show, Season 1  ; document:900000000002, category:TV Season, apple-account:pat@example.com
+    expenses:entertainment:video                 $19.07
+    assets:clearing:apple                       $-19.07  ; order:MZZ0000002
+
+2026-09-05 (MZZ0000002) Apple TV | A Synthetic Movie  ; document:900000000002, category:Movie, apple-account:pat@example.com
+    expenses:entertainment:video                 $14.83
+    assets:clearing:apple                       $-14.83  ; order:MZZ0000002
+
+2026-10-12 (MZZ0000011) Pocket Pet | Pocket Pet Plus  ; document:900000000011, category:Subscription, apple-account:pat@example.com, subscription:annual, renews:2027-10-12
+    expenses:unknown                             $62.30
+    assets:clearing:apple                       $-62.30  ; order:MZZ0000011
+
+2026-10-16 (MZZ0000001) Chatty | Chatty Pro  ; document:900000000001, category:Subscription, apple-account:pat@example.com, subscription:monthly, renews:2026-11-16
+    expenses:unknown                             $15.77
+    assets:clearing:apple                       $-15.77  ; order:MZZ0000001
+
+2026-10-16 (MZZ0000001) Castle Quest | Gem Pack 2  ; document:900000000001, category:In-App Purchase, apple-account:pat@example.com
+    expenses:entertainment:games                  $3.15
+    assets:clearing:apple                        $-3.15  ; order:MZZ0000001
+
+2026-10-16 (MZZ0000001) Apple TV | The Example Heist  ; document:900000000001, category:Movie Rental, apple-account:pat@example.com
+    expenses:entertainment:video                  $7.36
+    assets:clearing:apple                        $-7.36  ; order:MZZ0000001
+
+2026-10-16 (MZZ0000001) Apple TV | Another Example Film  ; document:900000000001, category:Movie Rental, apple-account:pat@example.com
+    expenses:entertainment:video                  $3.67
+    assets:clearing:apple                        $-3.67  ; order:MZZ0000001
+
+2026-11-02 (MZZ0000003) Castle Quest | Gem Pack 5  ; document:900000000003, category:In-App Purchase, apple-account:pat@example.com
+    expenses:entertainment:games                  $9.34
+    assets:clearing:apple                        $-9.34  ; order:MZZ0000003
+
+2026-11-09 (MZZ0000012) Monthly | Monthly  ; document:900000000012, category:Subscription, apple-account:pat@example.com, subscription:monthly, renews:2026-12-09
+    expenses:unknown                             $12.45
+    assets:clearing:apple                       $-12.45  ; order:MZZ0000012
+
+2026-11-15 (MZZ0000013) Chatty | Chatty Pro  ; document:900000000013, category:Subscription, apple-account:pat@example.com, subscription:monthly, renews:2026-12-15
+    expenses:unknown                             $15.57
+    assets:clearing:apple                       $-15.57  ; order:MZZ0000013
+
+2026-12-01 (MZZ0000015) Castle Quest | Gem Pack 2  ; document:900000000015, category:In-App Purchase, apple-account:pat@example.com
+    expenses:entertainment:games                  $1.03
+    assets:clearing:apple                        $-1.03  ; order:MZZ0000015
+
+2026-12-01 (MZZ0000015) Castle Quest | Gem Pack 2  ; document:900000000015, category:In-App Purchase, apple-account:pat@example.com
+    expenses:entertainment:games                  $1.03
+    assets:clearing:apple                        $-1.03  ; order:MZZ0000015
+
+2026-12-02 (MZZ0000017) Castle Quest | Weekend Deal (14d)  ; document:900000000017, category:In-App Purchase, apple-account:pat@example.com
+    expenses:entertainment:games                  $8.30
+    assets:clearing:apple                        $-8.30  ; order:MZZ0000017
+

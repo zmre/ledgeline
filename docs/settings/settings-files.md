@@ -13,6 +13,7 @@ Ledgeline keeps its own settings in TOML files, and so does [Ledgeline Invoicer]
 | `prefs.toml` | Ledgeline's config folder | The hledger path field on the Imports screen | `hledgerPath`, the hledger program Ledgeline runs |
 | `ui-prefs.toml` | Ledgeline's config folder | Ledgeline, as you use it, and you | Your view settings, for every ledger, and the [assistant's](../assistant.md) profiles under `[ai]` |
 | `ai-recipes.toml` | Ledgeline's config folder | The assistant's **Save as report**, and you | The assistant's [saved reports](#saved-assistant-reports) |
+| `apple-email-import.toml` | Ledgeline's config folder | You | The IMAP accounts `ledgeline-apple-email-import` reads Apple receipts from. Never a password: those are in the system keychain |
 | `ledgeline.toml` | The folder of your main journal | You, or Ledgeline when you ask it to [keep a setting for one ledger](#keeping-a-setting-for-one-ledger), [link a bank account](../imports/bank-sync.md) or [close the books through a date](#books), or the invoicer when you [save its settings](#invoicer) | One ledger's own view settings, overriding `ui-prefs.toml`, its bank sync links, its `[books]` settings, the invoicer's `[invoicer]` settings and its `[ai]` choice of assistant profile |
 
 View settings are the choices Ledgeline remembers as you work: the theme and interface scale, which journal columns show, which panels are open, the Review and Find Matches numbers, the benchmark lines on the Stocks chart, and the like.

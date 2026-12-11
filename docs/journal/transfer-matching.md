@@ -99,6 +99,38 @@ No single posting cancels the $2,247.50, so a pair can never clear it. When a po
 
 A combination is always labelled **check**, and it's never part of Link all.
 
+### Itemized receipts: the `order:` tag
+
+Sometimes you know which postings belong together because a receipt says so. Apple is the usual case. Your card shows one `APPLE.COM/BILL` charge, and the receipt email lists a subscription, an in-app purchase and a movie rental, each with its share of the tax. If each item is imported as its own transaction against the clearing account, tag each item's clearing posting with the receipt's order number:
+
+```journal
+2026-03-04 * APPLE.COM/BILL
+    liabilities:card                     $-22.07
+    transfers:apple                       $22.07
+
+2026-03-03 Notes Pro | Notes Pro (Monthly)  ; category: Subscription
+    expenses:software                     $12.47
+    transfers:apple                      $-12.47  ; order:MX12345
+
+2026-03-03 Gem Garden | Gem Pack  ; category: In-App Purchase
+    expenses:games                         $3.12
+    transfers:apple                       $-3.12  ; order:MX12345
+
+2026-03-03 Night Train | Movie Rental  ; category: Movie Rental
+    expenses:entertainment                $6.48
+    transfers:apple                      $-6.48  ; order:MX12345
+```
+
+Find Matches handles these before anything else. It adds up the clearing postings that share an `order:` value on one clearing account, and looks within the window for the one opposite posting equal to that total. That posting and every item are proposed together, however many items there are. There's no two-to-four limit here, because the tag, not a search, says which postings belong together. **Link** writes one `match:` id on the charge and every item.
+
+- The tag can be on the clearing posting or on the transaction.
+- Each item must be in its own transaction.
+- When two charges fit equally well, the order tag isn't used to pick one, and the items are treated like any other postings.
+- A one-item order is an ordinary pair.
+- An order group is always labelled **check**, like a combination.
+
+In an hledger CSV rules file, put the tag on the clearing posting with `comment2 order:%order_id`, where `order_id` is the field holding the receipt's order number. `ledgeline-apple-email-import`, which turns Apple receipt emails into CSV, comes with rules that do this.
+
 ### The first screen
 
 The overlay opens on the counts, for example "6 clear, 2 to check". **Link all 6 clear matches** (<kbd>a</kbd>) links every clear pair at once, after asking. It's there for the first run on a journal with years of clearing postings. **Review one at a time** (<kbd>Enter</kbd>) goes through every pair as a card, the pairs to check included.

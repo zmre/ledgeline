@@ -48,8 +48,8 @@ export interface MatchProposal {
     /** Nearest first. */
     alternatives: MatchAlternative[];
     /**
-     * Empty for a pair. For a suggested combination: the many
-     * side, 2–4 halves in different transactions summing to exactly `a`'s
+     * Empty for a pair. For a suggested combination or an order group: the many
+     * side (2–4 halves, or any number sharing an `order:` tag) in different transactions summing to exactly `a`'s
      * negation, nearest first. Then `a` is the single posting (not
      * necessarily the earlier), `b` is `group[0]`, `gapDays` is the widest
      * gap, and the proposal is never `clear` — so never in "Link all". Link

@@ -1,0 +1,297 @@
+From: Apple <no_reply@email.apple.com>
+To: pat@example.com
+Subject: Your receipt from Apple.
+Date: Sat, 05 Sep 2026 18:30:00 +0000
+Message-ID: <itemized-video@example.invalid>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html lang="en-US">
+<head>
+  <title></title>
+  <meta name="viewport" content="width=device-width">
+</head>
+<body bgcolor="#ffffff" style="margin:0;padding:0;">
+<div style="display:none;font-size:1px;max-height:0px;opacity:0;overflow:hidden;">Your Apple Account was used to purchase Bookshelf Plus (Yearly) and other items.</div>
+<style type="text/css">
+    a, a:link, a:visited, a:active {color:#007eff;text-decoration:none;}
+    table {border-collapse: collapse; border-spacing: 0;}
+    @media (max-width: 480px) {
+      div[class=aapl-mobile-div] {display: block !important;max-height:none !important;}
+      div[class=aapl-desktop-div] {display: none !important;height:0;overflow:hidden !important;max-height:0;}
+    }
+   </style>
+  <br><br>
+  <table border="0" cellpadding="0" cellspacing="0" align="center"><tr><td>
+<div class="aapl-desktop-div">
+<table class="aapl-desktop-tbl" border="0" cellpadding="0" cellspacing="0" width="740" align="center">
+ <tr><td class="left-gutter"></td><td></td><td style="font-size:32px;">Receipt</td><td class="right-gutter"></td></tr>
+ <tr><td colspan="4">
+  <table class="aapl-desktop-tbl" border="0" cellpadding="0" cellspacing="0">
+   <tr class="top-promo-top-top-spacer"><td></td></tr>
+   <tr><td><table dir="ltr"><tr><td dir="ltr"> Save on Apple purchases with Apple Card.<sup>1</sup> <span><a href="https://www.apple.com/apple-card/">Apply and use in minutes</a><sup>2</sup></span> </td></tr></table></td></tr>
+   <tr>
+    <td>
+      <table class="aapl-desktop-tbl" border="0" bordercolor="#ffffff" cellpadding="0" cellspacing="0">
+       <tr height="46">
+        <td width="320" colspan="2"><span style="font-size:10px;color:#666666;"> APPLE ACCOUNT</span><br>pat@example.com </td>
+        <td width="340" rowspan="3"> <span style="font-size:10px;color:#666666;">BILLED TO</span><br> Visa .... 4242 (Apple Pay)<br>Pat Example<br>1 Example Street<br>Springfield, ZZ 00000<br>USA </td>
+       </tr>
+       <tr height="46">
+        <td colspan="2"><span style="font-size:10px;color:#666666;">DATE</span><br><span dir="auto">Sep 5, 2026</span></td>
+       </tr>
+       <tr height="46">
+        <td ><span style="font-size:10px;color:#666666;">ORDER ID</span><br><span><a href="https://support.apple.com/kb/HT204088?cid=email_receipt_itunes_article_HT204088" target="_blank" rel="nofollow noopener">MZZ0000002</a></span></td>
+        <td><span style="font-size:10px;color:#666666;">DOCUMENT NO.</span><br>900000000002</td>
+       </tr>
+      </table>
+    </td>
+   </tr>
+   <tr height="30"><td></td></tr>
+   <tr>
+    <td>
+      <table class="aapl-desktop-tbl" width="660" border="0" cellpadding="0" cellspacing="0">
+       <tr height="24" class="section-header">
+        <td colspan="3" width="350" style="background-color:#f5f5f5;"><span style="font-size:14px;font-weight:500;">App Store</span></td>
+       </tr>
+       <tr height="15"><td colspan="3"></td></tr>
+       <tr>
+        <td width="64" class="artwork-cell" align="center" valign="top"> <img src="https://example.invalid/artwork.png" width="64" height="64" border="0" alt=""> </td>
+        <td class="item-cell" style="padding-left:20px;">
+          <span class="title" dir="auto" style="font-size:14px;font-weight:600;"> Bookshelf </span><br>
+          <span class="duration" style="font-size:12px;color:#666666;">Bookshelf Plus (Yearly)</span><br>
+          <span class="renewal" style="font-size:12px;color:#666666;">Renews Sep 5, 2027</span><br>
+          <span class="device" style="font-size:12px;color:#666666;"> </span><br>
+          <a class="item-links" style="font-size:10px;">
+          <a href="https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/reportAProblem?a=1000000005&amp;cc=us&amp;d=10000001&amp;o=i&amp;p=30000000000001&amp;pli=2000000005&amp;s=1" style="color:#0073ff;">Report a Problem</a>
+          </span>
+        </td>
+        <td width="100" class="price-cell" align="right" valign="top">
+          <table cellpadding="0" cellspacing="0" border="0">
+           <tr><td align="right" colspan="3"><span style="font-size:12px;font-weight:600;">$49.99</span></td></tr>
+          </table>
+        </td>
+       </tr>
+      </table>
+    </td>
+   </tr>
+   <tr>
+    <td>
+      <table class="aapl-desktop-tbl" width="660" border="0" cellpadding="0" cellspacing="0">
+       <tr height="24" class="section-header">
+        <td colspan="3" width="350" style="background-color:#f5f5f5;"><span style="font-size:14px;font-weight:500;">Apple TV</span></td>
+       </tr>
+       <tr height="15"><td colspan="3"></td></tr>
+       <tr>
+        <td width="64" class="artwork-cell" align="center" valign="top"> <img src="https://example.invalid/artwork.png" width="64" height="64" border="0" alt=""> </td>
+        <td class="item-cell" style="padding-left:20px;">
+          <span class="title" dir="auto" style="font-size:14px;font-weight:600;"> Example Show, Season 1 </span><br>
+          <span class="artist" style="font-size:12px;color:#666666;">Example Show</span><br>
+          <span class="type" style="font-size:12px;color:#666666;"> TV Season </span><br>
+          <span class="device" style="font-size:12px;color:#666666;">Den</span><br>
+          <a class="item-links" style="font-size:10px;">
+          <a href="https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/reportAProblem?a=1000000006&amp;cc=us&amp;d=10000001&amp;o=i&amp;p=30000000000001&amp;pli=2000000006&amp;s=1" style="color:#0073ff;">Report a Problem</a>
+          </span>
+        </td>
+        <td width="100" class="price-cell" align="right" valign="top">
+          <table cellpadding="0" cellspacing="0" border="0">
+           <tr><td align="right" colspan="3"><span style="font-size:12px;font-weight:600;">$17.99</span></td></tr>
+          </table>
+        </td>
+       </tr>
+       <tr height="1"><td colspan="5" height="1"><div style="height:1px;background-color:#dddddd;"></div></td></tr>
+       <tr height="15"><td colspan="3"></td></tr>
+       <tr>
+        <td width="64" class="artwork-cell" align="center" valign="top"> <img src="https://example.invalid/artwork.png" width="64" height="64" border="0" alt=""> </td>
+        <td class="item-cell" style="padding-left:20px;">
+          <span class="title" dir="auto" style="font-size:14px;font-weight:600;"> A Synthetic Movie </span><br>
+          <span class="artist" style="font-size:12px;color:#666666;">Kids &amp; Family</span><br>
+          <span class="type" style="font-size:12px;color:#666666;"> Movie </span><br>
+          <span class="device" style="font-size:12px;color:#666666;">Pat&#x27;s iPad</span><br>
+          <a class="item-links" style="font-size:10px;">
+          <a href="https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/reportAProblem?a=1000000007&amp;cc=us&amp;d=10000001&amp;o=i&amp;p=30000000000001&amp;pli=2000000007&amp;s=1" style="color:#0073ff;">Report a Problem</a>
+          </span>
+        </td>
+        <td width="100" class="price-cell" align="right" valign="top">
+          <table cellpadding="0" cellspacing="0" border="0">
+           <tr><td align="right" colspan="3"><span style="font-size:12px;font-weight:600;">$13.99</span></td></tr>
+          </table>
+        </td>
+       </tr>
+      </table>
+    </td>
+   </tr>
+   <tr>
+    <td>
+      <table class="aapl-desktop-tbl" width="660" border="0" cellpadding="0" cellspacing="0">
+       <tr height="15"><td colspan="3"></td></tr>
+       <tr>
+        <td colspan="3" align="right">
+         <table align="right" border="0" cellpadding="0" cellspacing="0">
+          <tr>
+           <td align="right"><span style="font-size:12px;">Subtotal</span></td>
+           <td width="10"> </td>
+           <td align="right"><span style="font-size:12px;">$81.97</span></td>
+          </tr>
+          <tr><td colspan="3" height="4"> </td></tr>
+          <tr>
+           <td align="right"><span style="font-size:12px;">Tax</span></td>
+           <td width="10"> </td>
+           <td align="right"><span style="font-size:12px;">$4.92</span></td>
+          </tr>
+         </table>
+        </td>
+       </tr>
+       <tr height="1"><td height="1" colspan="3"><div style="height:1px;background-color:#dddddd;"></div></td></tr>
+       <tr height="48">
+        <td align="right" style="font-size:12px;font-weight:600;">TOTAL</td>
+        <td width="1"></td>
+        <td width="90" align="right" style="font-size:12px;font-weight:600;"> $86.89 </td>
+       </tr>
+      </table>
+    </td>
+   </tr>
+  </table>
+ </td></tr>
+ <tr><td></td><td colspan="2" class="product-notices" dir="auto"><span dir="auto">1. Synthetic footnote about Daily Cash.<br><br>2. Subject to credit approval.</span></td><td></td></tr>
+ <tr><td></td><td colspan="2" class="footer-notices"> Get help with subscriptions and purchases. <a href="https://support.apple.com/billing?cid=email_receipt">Visit Apple Support</a>.</td><td></td></tr>
+</table>
+</div>
+<div class="aapl-mobile-div">
+<table class="aapl-mobile-tbl" border="0" cellpadding="0" cellspacing="0" width="480" align="center">
+ <tr><td class="aapl-mobile-cell" class="left-gutter"></td><td class="aapl-mobile-cell"></td><td class="aapl-mobile-cell" style="font-size:32px;">Receipt</td><td class="aapl-mobile-cell" class="right-gutter"></td></tr>
+ <tr><td colspan="4">
+  <table class="aapl-mobile-tbl" border="0" cellpadding="0" cellspacing="0">
+   <tr class="top-promo-top-top-spacer"><td class="aapl-mobile-cell"></td></tr>
+   <tr><td class="aapl-mobile-cell"><table dir="ltr"><tr><td dir="ltr"> Save on Apple purchases with Apple Card.<sup>1</sup> <span><a href="https://www.apple.com/apple-card/">Apply and use in minutes</a><sup>2</sup></span> </td></tr></table></td></tr>
+   <tr>
+    <td class="aapl-mobile-cell">
+      <table class="aapl-mobile-tbl" border="0" bordercolor="#ffffff" cellpadding="0" cellspacing="0">
+       <tr height="44"><td colspan="2" class="aapl-mobile-cell"> <span style="font-size:10px;color:#666666;"> APPLE ACCOUNT</span><br><span>pat@example.com </span> </td></tr>
+       <tr height="44"><td class="aapl-mobile-cell" width="225"> <span style="font-size:10px;color:#666666;">ORDER ID</span><br><span>MZZ0000002</span> </td>
+        <td class="aapl-mobile-cell" width="225"> <span style="font-size:10px;color:#666666;"> DOCUMENT NO.</span><br>900000000002 </td></tr>
+       <tr height="44"><td colspan="2" class="aapl-mobile-cell"> <span style="font-size:10px;color:#666666;"> DATE</span><br>Sep 5, 2026 </td></tr>
+       <tr height="90"><td class="aapl-mobile-cell" colspan="2"> <span style="font-size:10px;color:#666666;">BILLED TO</span><br> Visa .... 4242 (Apple Pay)<br>Pat Example<br>1 Example Street<br>Springfield, ZZ 00000<br>USA </td></tr>
+      </table>
+    </td>
+   </tr>
+   <tr height="30"><td></td></tr>
+   <tr>
+    <td class="aapl-mobile-cell">
+      <table class="aapl-mobile-tbl" width="450" border="0" cellpadding="0" cellspacing="0">
+       <tr height="24" class="section-header">
+        <td class="aapl-mobile-cell" colspan="2" width="350" style="background-color:#f5f5f5;"><span style="font-size:14px;font-weight:500;">App Store</span></td>
+       </tr>
+       <tr height="15"><td colspan="3"></td></tr>
+       <tr>
+        <td width="75" class="artwork-cell aapl-mobile-cell" align="center" valign="top"> <img src="https://example.invalid/artwork.png" width="64" height="64" border="0" alt=""> </td>
+        <td class="item-cell aapl-mobile-cell" style="padding-left:20px;">
+          <span class="title" dir="auto" style="font-size:14px;font-weight:600;"> Bookshelf </span><br>
+          <span class="duration" style="font-size:12px;color:#666666;">Bookshelf Plus (Yearly)</span><br>
+          <span class="renewal" style="font-size:12px;color:#666666;">Renews Sep 5, 2027</span><br>
+          <span class="device" style="font-size:12px;color:#666666;"> </span><br>
+          <a class="item-links" style="font-size:10px;">
+          <a href="https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/reportAProblem?a=1000000005&amp;cc=us&amp;d=10000001&amp;o=i&amp;p=30000000000001&amp;pli=2000000005&amp;s=1" style="color:#0073ff;">Report a Problem</a>
+          </span>
+        </td>
+       </tr>
+       <tr>
+        <td width="100" class="price-cell aapl-mobile-cell" align="right" valign="top" colspan="2">
+          <table cellpadding="0" cellspacing="0" border="0">
+           <tr><td align="right" colspan="3"><span style="font-size:12px;font-weight:600;">$49.99</span></td></tr>
+          </table>
+        </td>
+       </tr>
+      </table>
+    </td>
+   </tr>
+   <tr>
+    <td class="aapl-mobile-cell">
+      <table class="aapl-mobile-tbl" width="450" border="0" cellpadding="0" cellspacing="0">
+       <tr height="24" class="section-header">
+        <td class="aapl-mobile-cell" colspan="2" width="350" style="background-color:#f5f5f5;"><span style="font-size:14px;font-weight:500;">Apple TV</span></td>
+       </tr>
+       <tr height="15"><td colspan="3"></td></tr>
+       <tr>
+        <td width="75" class="artwork-cell aapl-mobile-cell" align="center" valign="top"> <img src="https://example.invalid/artwork.png" width="64" height="64" border="0" alt=""> </td>
+        <td class="item-cell aapl-mobile-cell" style="padding-left:20px;">
+          <span class="title" dir="auto" style="font-size:14px;font-weight:600;"> Example Show, Season 1 </span><br>
+          <span class="artist" style="font-size:12px;color:#666666;">Example Show</span><br>
+          <span class="type" style="font-size:12px;color:#666666;"> TV Season </span><br>
+          <span class="device" style="font-size:12px;color:#666666;">Den</span><br>
+          <a class="item-links" style="font-size:10px;">
+          <a href="https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/reportAProblem?a=1000000006&amp;cc=us&amp;d=10000001&amp;o=i&amp;p=30000000000001&amp;pli=2000000006&amp;s=1" style="color:#0073ff;">Report a Problem</a>
+          </span>
+        </td>
+       </tr>
+       <tr>
+        <td width="100" class="price-cell aapl-mobile-cell" align="right" valign="top" colspan="2">
+          <table cellpadding="0" cellspacing="0" border="0">
+           <tr><td align="right" colspan="3"><span style="font-size:12px;font-weight:600;">$17.99</span></td></tr>
+          </table>
+        </td>
+       </tr>
+       <tr height="1"><td colspan="5" height="1"><div style="height:1px;background-color:#dddddd;"></div></td></tr>
+       <tr height="15"><td colspan="3"></td></tr>
+       <tr>
+        <td width="75" class="artwork-cell aapl-mobile-cell" align="center" valign="top"> <img src="https://example.invalid/artwork.png" width="64" height="64" border="0" alt=""> </td>
+        <td class="item-cell aapl-mobile-cell" style="padding-left:20px;">
+          <span class="title" dir="auto" style="font-size:14px;font-weight:600;"> A Synthetic Movie </span><br>
+          <span class="artist" style="font-size:12px;color:#666666;">Kids &amp; Family</span><br>
+          <span class="type" style="font-size:12px;color:#666666;"> Movie </span><br>
+          <span class="device" style="font-size:12px;color:#666666;">Pat&#x27;s iPad</span><br>
+          <a class="item-links" style="font-size:10px;">
+          <a href="https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/reportAProblem?a=1000000007&amp;cc=us&amp;d=10000001&amp;o=i&amp;p=30000000000001&amp;pli=2000000007&amp;s=1" style="color:#0073ff;">Report a Problem</a>
+          </span>
+        </td>
+       </tr>
+       <tr>
+        <td width="100" class="price-cell aapl-mobile-cell" align="right" valign="top" colspan="2">
+          <table cellpadding="0" cellspacing="0" border="0">
+           <tr><td align="right" colspan="3"><span style="font-size:12px;font-weight:600;">$13.99</span></td></tr>
+          </table>
+        </td>
+       </tr>
+      </table>
+    </td>
+   </tr>
+   <tr>
+    <td class="aapl-mobile-cell">
+      <table class="aapl-mobile-tbl" width="450" border="0" cellpadding="0" cellspacing="0">
+       <tr height="15"><td class="aapl-mobile-cell" colspan="3"></td></tr>
+       <tr>
+        <td class="aapl-mobile-cell" colspan="3" align="right">
+         <table align="right" border="0" cellpadding="0" cellspacing="0">
+          <tr>
+           <td align="right"><span style="font-size:12px;">Subtotal</span></td>
+           <td width="10"> </td>
+           <td align="right"><span style="font-size:12px;">$81.97</span></td>
+          </tr>
+          <tr><td colspan="3" height="4"> </td></tr>
+          <tr>
+           <td align="right"><span style="font-size:12px;">Tax</span></td>
+           <td width="10"> </td>
+           <td align="right"><span style="font-size:12px;">$4.92</span></td>
+          </tr>
+         </table>
+        </td>
+       </tr>
+       <tr height="1"><td class="aapl-mobile-cell" height="1" colspan="3"><div style="height:1px;background-color:#dddddd;"></div></td></tr>
+       <tr height="48">
+        <td class="aapl-mobile-cell">TOTAL</td>
+        <td class="aapl-mobile-cell" width="120" align="right"> $86.89 </td>
+       </tr>
+      </table>
+    </td>
+   </tr>
+  </table>
+ </td></tr>
+ <tr><td class="aapl-mobile-cell"></td><td colspan="2" class="product-notices" dir="auto"><span dir="auto">1. Synthetic footnote about Daily Cash.<br><br>2. Subject to credit approval.</span></td><td class="aapl-mobile-cell"></td></tr>
+ <tr><td class="aapl-mobile-cell"></td><td colspan="2" class="footer-notices"> Get help with subscriptions and purchases. <a href="https://support.apple.com/billing?cid=email_receipt">Visit Apple Support</a>.</td><td class="aapl-mobile-cell"></td></tr>
+</table>
+</div>
+  </td></tr></table>
+  <br><br>
+</body>
+</html>
