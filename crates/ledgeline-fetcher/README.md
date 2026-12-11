@@ -120,7 +120,7 @@ all:
 
 | What | Compared | Identical entries | The rest |
 | --- | --- | --- | --- |
-| Issues and PRs opened, closed, merged | 2026-07-08 to 12-07 | 309 of 331 | 22 titles containing `;` (now written with `,` as repo-journal does, not rechecked live); postings and tags all match, the 24 with `label:` tags too |
+| Issues and PRs opened, closed, merged | 2026-07-08 to 12-07 | 309 of 331 | 22 titles containing `;` (now written with `,` as repo-journal does, not rechecked live); postings and tags all match, the 24 with `label:` tags too (label and co-author values now cleaned with `tag(…)`, not rechecked live) |
 | Stars | to 12-07 | 11 of 11 | |
 | Forks | to 12-07 | 0 of 0 | none yet |
 | Views and clones | 11-26 to 12-07 (GitHub's 14 days) | 24 of 24 | |
@@ -142,11 +142,15 @@ What differs, and why:
   to date an entry by without remembering earlier runs.
 - **No line-count true-ups** (`event:loc`): those compare the journal with
   a checkout, and the fetcher has neither.
-- **Labels and co-authors as written.** `join` puts the names into one
-  cell as `a, label:b`, so a name containing `,` splits into two tags, and
-  `[`, `]` or `;` stay in; repo-journal turns `,` into `-` and drops the
-  brackets. Labels are the item's current ones on every entry, as in
-  repo-journal. Co-authors are the names of the `Co-authored-by` trailers
+- **Labels and co-authors are cleaned as repo-journal cleans them.** Each
+  name goes through `tag(…)` before `join` puts them into one cell as
+  `a, label:b`: `;` becomes `,`, whitespace runs one space, then `,`
+  becomes `-` (so a name with a comma stays one tag) and `[`/`]` are
+  dropped, exactly as repo-journal's tag values. The other tag values
+  (`hash:`, `issue:`, `pr:`, `user:`) are shas, numbers and logins, which
+  need no cleaning; a bot login's `[bot]` is stripped by the rules files,
+  as repo-journal does. Labels are the item's current ones on every entry,
+  as in repo-journal. Co-authors are the names of the `Co-authored-by` trailers
   that git would find (last paragraph, trailing `#` comment lines left
   out), in order and not deduplicated, as repo-journal reads them; neither
   resolves them to GitHub logins.
@@ -289,7 +293,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)` and `replace(ARG,FROM,TO)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)` and `tag(ARG)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD. See below. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -324,8 +328,22 @@ it into `,`:
 
 A missing value stays empty, and numbers and booleans are read as text,
 as for `first_line`. On a list, each item is replaced and the result is
-still a list, so `join(replace(labels[].name, ",", "-"), ", label:")`
+still a list, so `join(replace(labels[].name, "-", "_"), ", label:")`
 works. FROM can't be empty; TO can (`""` deletes FROM).
+
+`tag(ARG)` makes a text safe as an hledger tag value, the way
+`ledgeline-repo-journal` cleans its tag values: `;` becomes `,`, runs of
+whitespace (line breaks included) become one space, then `,` becomes `-`
+(a comma would end the tag and start another) and `[` and `]` are dropped
+(hledger reads `[…]` in a comment as a date), and the ends are trimmed. ARG
+is a path or another function; on a list each item is cleaned, so it goes
+inside `join`:
+
+```
+--columns=…,labels=join(tag(labels[].name), ", label:")
+```
+
+A label `area, ui [beta]` becomes the one tag `label:area- ui beta`.
 
 A function argument can be double-quoted, to keep its commas, parentheses
 and edge spaces. Inside the quotes, `\"` is a quote and `\\` a backslash.
@@ -333,7 +351,7 @@ With SEP set to `", label:"`, one cell holds every tag after the first, and
 the rules file writes the rest:
 
 ```
---columns=…,labels=join(labels[].name, ", label:")
+--columns=…,labels=join(tag(labels[].name), ", label:")
 ```
 
 ```

@@ -87,7 +87,7 @@ fn issues() -> Vec<Value> {
             "2026-10-01T10:00:00Z",
             "2026-12-03T15:00:00Z",
             None,
-            &["idea", "area: ui"],
+            &["idea", "area: ui", "ui, ux [beta]"],
         ),
         issue(
             1,
@@ -462,7 +462,7 @@ async fn traffic_is_by_utc_day_without_today() {
 }
 
 /// What ledgeline-repo-journal writes for the fake's activity, minus its
-/// `= N` assertions and `label:` tags. One block per recipe, in its order.
+/// `= N` assertions. One block per recipe, in its order.
 const EXPECTED: &[(&str, &str)] = &[
     (
         "github-repo-opened",
@@ -486,7 +486,7 @@ const EXPECTED: &[(&str, &str)] = &[
 (github:acme:widgets:prs:merged) 1 pr
 (github:acme:widgets:prs:open) -1 pr
 
-2026-12-03 carol | Closed issue #4: Old idea ; issue:4, event:closed, user:carol, label:idea, label:area: ui
+2026-12-03 carol | Closed issue #4: Old idea ; issue:4, event:closed, user:carol, label:idea, label:area: ui, label:ui- ux beta
 (github:acme:widgets:issues:closed:not-planned) 1 issue
 (github:acme:widgets:issues:open) -1 issue
 

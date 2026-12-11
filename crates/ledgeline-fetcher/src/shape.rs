@@ -40,6 +40,12 @@
 //!   from ending a description at a `;`. Missing stays missing and other
 //!   scalars are read as text, as `first_line` does; a list has each scalar
 //!   item replaced and stays a list, so `join` can follow.
+//! - `tag(ARG)`: ARG's text as a tag value, cleaned exactly as
+//!   repo-journal cleans its tag values: `;` becomes `,`, runs of
+//!   whitespace (line breaks too) one space, then `,` becomes `-` (a comma
+//!   would end the tag) and `[`/`]` are dropped (hledger reads `[…]` in a
+//!   comment as a date), trimmed. A list has each item cleaned, so
+//!   `join(tag(labels[].name), ", label:")` gives one tag per label.
 //!
 //! An argument may be double-quoted, to keep `,`, `(`, `)` and its edge
 //! spaces: inside the quotes `\"` is a quote and `\\` a backslash. Quoting
@@ -138,6 +144,8 @@ enum Expr {
     Trailers(String, String),
     /// `replace(ARG, FROM, TO)`; FROM is never empty.
     Replace(Box<Expr>, String, String),
+    /// `tag(ARG)`: [`tag_value`] of each text.
+    Tag(Box<Expr>),
     /// Rendered per record before the row is built; see [`rows_with_vars`].
     Template(Template),
 }
@@ -182,12 +190,15 @@ impl Expr {
                             )
                         })
                     }
-                    ("ext" | "sub" | "first_line" | "join" | "trailers" | "replace", _) => {
+                    ("tag", [Arg::Bare(arg)]) if !arg.is_empty() => {
+                        Expr::parse(arg).map(|inner| Expr::Tag(Box::new(inner)))
+                    }
+                    ("ext" | "sub" | "first_line" | "join" | "trailers" | "replace" | "tag", _) => {
                         Err(bad())
                     }
                     _ => Err(Error::Recipe(format!(
                         "`{text}`: unknown function {func}() \
-                         (known: ext, sub, first_line, join, trailers, replace)"
+                         (known: ext, sub, first_line, join, trailers, replace, tag)"
                     ))),
                 }
             }
@@ -199,7 +210,7 @@ impl Expr {
         match self {
             Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) | Expr::Trailers(p, _) => vec![p],
             Expr::Sub(a, b) => vec![a, b],
-            Expr::Join(inner, _) | Expr::Replace(inner, _, _) => inner.paths(),
+            Expr::Join(inner, _) | Expr::Replace(inner, _, _) | Expr::Tag(inner) => inner.paths(),
             Expr::Template(_) => Vec::new(),
         }
     }
@@ -697,18 +708,12 @@ impl Ctx<'_> {
                         .join(sep),
                 )
             }),
-            Expr::Replace(inner, from, to) => self.eval_expr(inner, element).map(|v| {
-                let one = |v: &Value| Value::String(template::value_text(v).replace(from, to));
-                match v {
-                    Value::Array(items) => Value::Array(
-                        items
-                            .iter()
-                            .map(|i| if is_scalar(i) { one(i) } else { i.clone() })
-                            .collect(),
-                    ),
-                    other => one(&other),
-                }
-            }),
+            Expr::Replace(inner, from, to) => self
+                .eval_expr(inner, element)
+                .map(|v| map_text(v, |t| t.replace(from, to))),
+            Expr::Tag(inner) => self
+                .eval_expr(inner, element)
+                .map(|v| map_text(v, |t| tag_value(&t))),
             Expr::Trailers(p, key) => read(p).map(|v| {
                 Value::Array(
                     trailers(&template::value_text(&v), key)
@@ -904,6 +909,35 @@ impl Ctx<'_> {
                 .unwrap_or_default(),
         })
     }
+}
+
+/// `f` over a value's text; a list has each scalar item mapped and stays a
+/// list.
+fn map_text(v: Value, f: impl Fn(String) -> String) -> Value {
+    let one = |v: &Value| Value::String(f(template::value_text(v)));
+    match v {
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|i| if is_scalar(i) { one(i) } else { i.clone() })
+                .collect(),
+        ),
+        other => one(&other),
+    }
+}
+
+/// A tag value as `ledgeline-repo-journal` writes one: `;` → `,`,
+/// whitespace collapsed, then `,` → `-` and no `[` or `]`, trimmed.
+#[must_use]
+pub fn tag_value(s: &str) -> String {
+    s.replace(';', ",")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(',', "-")
+        .replace(['[', ']'], "")
+        .trim()
+        .to_string()
 }
 
 /// Stable sort, largest first, ties broken by `tie`.
@@ -1828,6 +1862,48 @@ mod tests {
             rows(&s, &rec, &[]).unwrap(),
             vec![row(&["a_rs"]), row(&["b_md"])]
         );
+    }
+
+    #[test]
+    fn tag_values_match_repo_journal() {
+        // repo-journal's own cases (render.rs `sanitizing`).
+        assert_eq!(tag_value("area, ui"), "area- ui");
+        assert_eq!(tag_value("x;y"), "x-y");
+        assert_eq!(tag_value("[bot]\nname"), "bot name");
+        assert_eq!(tag_value("  [a]  "), "a");
+        let s = shape(&[
+            r#"labels=join(tag(labels[].name), ", label:")"#,
+            r#"co=join(tag(trailers(m, Co-authored-by)), ", coauthor:")"#,
+            "one=tag(title)",
+            "n=tag(n)",
+            "gone=tag(nope)",
+        ]);
+        let rec = json!({
+            "labels": [{"name": "area, ui"}, {"name": "[wip]"}, {"name": "x;y"}, {"name": "[]"}],
+            "m": "Subject\n\nCo-authored-by: Doe, Jane <j@x.test>\nCo-authored-by: A [B] <a@x.test>",
+            "title": " a\n b ",
+            "n": 7
+        });
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&[
+                "area- ui, label:wip, label:x-y",
+                "Doe- Jane, coauthor:A B",
+                "a b",
+                "7",
+                ""
+            ])]
+        );
+        assert_eq!(
+            Expr::parse("tag(join(a, x))").unwrap(),
+            Expr::Tag(Box::new(Expr::Join(
+                Box::new(Expr::Path("a".into())),
+                "x".into()
+            )))
+        );
+        for bad in ["tag()", "tag(a, b)", r#"tag("a")"#] {
+            assert!(Expr::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -35,4 +35,4 @@
 # `parent2` is the second parent's sha: non-empty for merge commits.
 # `coauthors` holds the names of the message's Co-authored-by trailers as
 # `a, coauthor:b`, for the rules file's `coauthor:%coauthors`.
---columns=date,id,user=author.login,owner=repository.owner.login,repo=repository.name,parent2=parents[1].sha,subject=replace(first_line(commit.message), ";", ","),coauthors=join(trailers(commit.message, Co-authored-by), ", coauthor:"),ext=ext(files.filename),added=files.additions,removed=files.deletions,net=sub(files.additions,files.deletions)
+--columns=date,id,user=author.login,owner=repository.owner.login,repo=repository.name,parent2=parents[1].sha,subject=replace(first_line(commit.message), ";", ","),coauthors=join(tag(trailers(commit.message, Co-authored-by)), ", coauthor:"),ext=ext(files.filename),added=files.additions,removed=files.deletions,net=sub(files.additions,files.deletions)

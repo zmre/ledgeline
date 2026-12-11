@@ -71,11 +71,12 @@ fn commits() -> Vec<FakeCommit> {
             "c1aaaa",
             "2026-11-03T10:00:00Z",
             "widgets",
-            // Two co-authors, tagged in trailer order by name; the body's
+            // Two co-authors, tagged in trailer order by name (cleaned as
+            // repo-journal cleans tag values); the body's
             // `Note:` line isn't a trailer.
             "Add parser\n\nWith a body.\nNote: none.\n\n\
              Co-authored-by: Claude <noreply@anthropic.com>\n\
-             co-authored-by: Bob Smith <bob@x.test>",
+             co-authored-by: Smith, Bob [ext] <bob@x.test>",
             false,
             vec![("src/a.rs", 10, 2), ("src/b.rs", 1, 1), ("README", 4, 0)],
         ),
@@ -395,8 +396,8 @@ fn csv(out: &Output) -> String {
 
 const EXPECTED_CSV: &str = "\
 nrows,group,date,id,user,owner,repo,parent2,subject,coauthors,ext,added,removed,net
-2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,\"Claude, coauthor:Bob Smith\",rs,11,3,8
-2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,\"Claude, coauthor:Bob Smith\",noext,4,0,4
+2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,\"Claude, coauthor:Smith- Bob ext\",rs,11,3,8
+2,c1aaaa,2026-11-03,c1aaaa,ann,acme,widgets,,Add parser,\"Claude, coauthor:Smith- Bob ext\",noext,4,0,4
 1,c2bbbb,2026-11-05,c2bbbb,ann,acme,widgets,,Docs,,md,3,0,3
 1,c3cccc,2026-11-20,c3cccc,ann,acme,widgets,,Logo,,,,,
 3,c4dddd,2026-12-01,c4dddd,ann,acme,widgets,,\"Bump flake, nix\",,lock,9,9,0
@@ -661,7 +662,7 @@ async fn the_cli_writes_csv_or_nothing() {
 /// order within an entry differs: largest extension first here, by name in
 /// repo-journal.
 const EXPECTED_JOURNAL: &str = "\
-2026-11-03 ann | Add parser ; hash:c1aaaa, user:ann, coauthor:Claude, coauthor:Bob Smith
+2026-11-03 ann | Add parser ; hash:c1aaaa, user:ann, coauthor:Claude, coauthor:Smith- Bob ext
 (github:acme:widgets:commits) 1 commit
 (github:acme:widgets:loc:added:rs) 11 line
 (github:acme:widgets:loc:removed:rs) 3 line
