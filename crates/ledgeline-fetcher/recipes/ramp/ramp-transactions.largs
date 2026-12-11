@@ -1,0 +1,35 @@
+# UNTESTED: written from Ramp's public developer docs and OpenAPI
+# description (December 2026), without a Ramp account. Run it against a
+# Ramp sandbox, and compare with Ramp's own export, before trusting it.
+#
+# Ramp card transactions, one row per transaction, for
+# ramp-transactions.rules.
+#
+# Add the profile first. Create a developer app with the client
+# credentials grant and the transactions:read scope; the client secret is
+# prompted for (or read from stdin), never given on the command line:
+#   ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
+#     --client-id YOUR_CLIENT_ID --token-url https://api.ramp.com/developer/v1/token \
+#     --scope transactions:read
+# Ramp gives no scopes unless they are asked for, hence --scope. Its
+# tokens last 10 days; the fetcher gets one per run and keeps it in memory.
+--url=https://api.ramp.com/developer/v1/transactions
+--auth=ramp
+--header=Accept: application/json
+# Transactions whose user_transaction_time is after this (ISO 8601).
+--param=from_date=${since:iso}
+--param=page_size=100
+# page.next is the full URL of the next page, cursor included.
+--paginate=next-url:page.next
+# Ramp allows 200 requests per 10 seconds per IP address (and answers 429,
+# then blocks for 60 s, when that's exceeded). Half that leaves room.
+--rate=100/10s
+--records=data
+--date=user_transaction_time
+--id=id
+# Pending transactions are skipped by the rules file; looking back a week
+# picks them up once they clear.
+--lookback=7d
+# `amount` is in dollars but deprecated; `entity_amount.value` replaces it,
+# in cents, which a rules file can't divide.
+--columns=date,id,state,merchant=replace(merchant_name, ";", ","),amount,currency=currency_code,category=sk_category_name,memo=replace(memo, ";", ","),first=card_holder.first_name,last=card_holder.last_name,department=card_holder.department_name

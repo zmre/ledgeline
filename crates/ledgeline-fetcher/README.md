@@ -415,6 +415,22 @@ ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
 - `auth list` shows the kind (`client-credentials`) and host, never the
   secret or a token.
 
+Two example recipes use it. **Neither has been run against the real
+service**: they are written from the public docs and checked only against
+fakes that answer the way those docs describe. Try them on a sandbox first.
+
+- `recipes/ramp/` (`ramp-transactions`): Ramp card transactions, from
+  `from_date`, following `page.next`, paced under Ramp's 200 requests per
+  10 seconds. Ramp gives a token no scopes unless asked, so the profile
+  needs `--scope transactions:read`. Its tokens last 10 days.
+- `recipes/bill/` (`bill-bills`): BILL accounts-payable bills. Create the
+  developer app with the read-only "Accounting data access" scope; BILL
+  takes the scope from the app, so the profile sends none. The token
+  endpoint is on `auth.bill.com`, so the profile needs
+  `--token-host auth.bill.com --token-auth body`. Unchecked: BILL says to
+  send the next-page cursor without the `filters` the first page had, and
+  the recipe sends both.
+
 ## Personal data
 
 Only the columns you list are written, and the columns you list are written

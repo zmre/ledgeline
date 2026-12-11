@@ -1,0 +1,40 @@
+# UNTESTED: written from BILL's public developer docs (December 2026),
+# without a BILL account. Run it against a BILL sandbox before trusting it;
+# the paging in particular is unchecked (see --paginate below).
+#
+# BILL accounts-payable bills, one row per bill, for bill-bills.rules.
+#
+# Add the profile first. Create a developer app with OAuth client
+# credentials and choose "Accounting data access", the scope that leaves
+# out payment creation and funding account changes. BILL takes the scope
+# from the app, so none is sent. Its token endpoint is on auth.bill.com,
+# not the API's host, so name that host explicitly; the id and secret go
+# in the form body, as BILL documents. The secret is prompted for (or read
+# from stdin):
+#   ledgeline-fetcher auth add bill --kind client-credentials --host gateway.prod.bill.com \
+#     --client-id YOUR_CLIENT_ID --token-url https://auth.bill.com/authx/token \
+#     --token-host auth.bill.com --token-auth body
+# For the sandbox, use gateway.stage.bill.com and
+# https://auth.stage.bill.com/authx/token (sandbox credentials only work
+# there), and override --url below with the same host. Tokens last an hour;
+# the fetcher gets a new one when that runs out.
+--url=https://gateway.prod.bill.com/connect/v3/bills
+--auth=bill
+--header=Accept: application/json
+--param=max=100
+# Bills created on or after the start date.
+--param=filters=createdTime:gte:"${since:%Y-%m-%d}"
+# The next page is `nextPage`, sent back as `page`. BILL says to send it
+# without `filters`; this sends both, which is unchecked.
+--paginate=cursor:nextPage:page
+# BILL publishes no limit for OAuth clients that we could find; one a
+# second is a guess.
+--rate=60/min
+--records=results
+# Dated by creation, the date the fetch filters on, so hledger's
+# last-imported date never skips a bill entered late for an older invoice.
+# The invoice date is the entry's secondary date.
+--date=createdTime
+--id=id
+--lookback=7d
+--columns=date,id,vendor=replace(vendorName, ";", ","),invoice=invoice.invoiceNumber,invoice_date=invoice.invoiceDate,due=dueDate,amount,payment=paymentStatus,notes=replace(description, ";", ","),archived

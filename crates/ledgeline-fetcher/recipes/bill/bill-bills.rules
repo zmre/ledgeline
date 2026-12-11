@@ -1,0 +1,32 @@
+# UNTESTED against a real BILL account; see bill-bills.largs.
+#
+# hledger CSV rules for BILL accounts-payable bills:
+#   hledger import bill-bills.rules
+# One entry per bill, when it was entered: the expense (to categorise with
+# your own rules below) against accounts payable. Payments aren't fetched.
+source | ledgeline-fetcher @bill-bills.largs
+
+skip 1
+fields date, id, vendor, invoice, invoice_date, due, amount, payment, notes, archived
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Archived bills were withdrawn in BILL.
+if %archived true
+ skip
+
+description %vendor
+comment bill:%id, invoice:%invoice, due:%due, payment:%payment
+account1 expenses:unknown
+account2 liabilities:accounts-payable
+amount $%amount
+
+if %notes .
+ description %vendor | %notes
+
+# The invoice date, when the bill has one, as the secondary date.
+if %invoice_date .
+ date2 %invoice_date
