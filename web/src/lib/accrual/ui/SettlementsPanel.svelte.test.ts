@@ -57,6 +57,29 @@ describe("COMPONENT SettlementsPanel", () => {
         expect(screen.getByTestId("settlements-open-payments").textContent).toContain("None.");
     });
 
+    it("groups the open lists under year bars once a row is not this year's, and dates a card's side with its year", async () => {
+        vi.useFakeTimers({toFake: ["Date"]});
+        vi.setSystemTime(new Date(2026, 11, 11));
+        try {
+            const older = proposalWire(sideWire(1, {date: "2025-11-17"}), sideWire(2, {date: "2025-11-20", invoice: undefined}));
+            await show([older], {
+                invoices: [sideWire(9, {date: "2026-01-05"}), sideWire(10, {date: "2025-12-30"}), sideWire(11, {date: "2025-06-01"})],
+                payments: [sideWire(12, {date: "2026-02-01"})],
+            });
+            const invoices = screen.getByTestId("settlements-open-invoices");
+            expect(
+                within(invoices)
+                    .getAllByTestId("year-bar")
+                    .map((bar) => bar.textContent?.trim())
+            ).toEqual(["2026", "2025"]);
+            // Every payment is this year's: no bar at all.
+            expect(within(screen.getByTestId("settlements-open-payments")).queryAllByTestId("year-bar")).toHaveLength(0);
+            expect(screen.getByTestId("settlement-invoice").textContent).toContain("Nov 17, 2025");
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("requires a fee account for a short payment, then links with it", async () => {
         const {seen} = await show([SHORT]);
         await fireEvent.click(screen.getByTestId("settlement-link"));

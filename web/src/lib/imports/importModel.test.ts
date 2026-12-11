@@ -35,7 +35,6 @@ import {
     candidateById,
     candidateCards,
     canWrite,
-    conflictDetail,
     csvPathForRules,
     defaultBalanceAccount,
     defaultJournalId,
@@ -135,7 +134,7 @@ const ID_MATCHES_JSON = {
     unchanged: 2,
     statusChanged: [{id: "FIT0001", from: "pending", to: "cleared", applied: true}],
     statusChangedTotal: 1,
-    conflicting: [{id: "FIT0002", diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
+    conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
     conflictingTotal: 1,
 };
 
@@ -383,9 +382,16 @@ describe("UNIT import wire decoders", () => {
             unchanged: 2,
             statusChanged: [{id: "FIT0001", from: "pending", to: "cleared", applied: true}],
             statusChangedTotal: 1,
-            conflicting: [{id: "FIT0002", diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
+            conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
         });
+    });
+
+    it("reads a conflict with no index (an older engine) as null, and refuses a nonsense one", () => {
+        const older = decodeDryRun({...DRY_RUN_JSON, idMatches: {...ID_MATCHES_JSON, conflicting: [{id: "FIT0002", diffs: []}]}});
+        if (!older.ok) throw new Error("unreachable");
+        expect(older.idMatches?.conflicting[0]?.index).toBeNull();
+        expect(() => decodeDryRun({...DRY_RUN_JSON, idMatches: {...ID_MATCHES_JSON, conflicting: [{id: "FIT0002", index: 0, diffs: []}]}})).toThrow(/index/);
     });
 
     it("decodes a commit's idMatches, where applied reports what was actually written", () => {
@@ -1043,7 +1049,7 @@ describe("UNIT dry run rendering", () => {
             unchanged: 0,
             statusChanged: [],
             statusChangedTotal: 0,
-            conflicting: [{id: "FIT0002", diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
+            conflicting: [{id: "FIT0002", index: 4, diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
         });
         expect(summary).toContain("1");
@@ -1051,22 +1057,9 @@ describe("UNIT dry run rendering", () => {
     });
 
     it("counts conflicts by their real total, not the capped list length", () => {
-        const conflict: Conflict = {id: "x", diffs: [{field: "amount", existing: "1", incoming: "2"}]};
+        const conflict: Conflict = {id: "x", index: 1, diffs: [{field: "amount", existing: "1", incoming: "2"}]};
         const summary = idMatchesSummary({new: 0, unchanged: 0, statusChanged: [], statusChangedTotal: 0, conflicting: [conflict], conflictingTotal: 200});
         expect(summary).toContain("200");
-    });
-
-    it("renders a conflict's diffs as one readable line", () => {
-        const line = conflictDetail({
-            id: "FIT0002",
-            diffs: [
-                {field: "amount", existing: "-35.60", incoming: "-32.10"},
-                {field: "description", existing: "COFFEE SHOP", incoming: "COFFEE SHOP #2"},
-            ],
-        });
-        expect(line).toContain("-35.60");
-        expect(line).toContain("-32.10");
-        expect(line).toContain("COFFEE SHOP #2");
     });
 
     it("refuses to offer a write with no dry run or a failed one", () => {

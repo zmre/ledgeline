@@ -737,6 +737,202 @@ async fn update_changed_replaces_a_changed_transaction_and_keeps_its_status_and_
     assert_eq!(tree.journal_text(), text);
 }
 
+/// Import `simple.xlsx`, then hand-edit both of its transactions so each
+/// conflicts with the export: the deposit (`441`) and the card charge (`33`).
+async fn two_conflicts(tree: &Tree) -> String {
+    let id = staged(tree, "simple.xlsx").await;
+    map_every_unmapped_account(tree, &id).await;
+    let (status, first) = post(
+        tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let edited = tree
+        .journal_text()
+        .replace("74999.71", "70000.00")
+        .replace("79.99", "80.00");
+    assert!(edited.contains("80.00"), "{edited}");
+    std::fs::write(tree.dir.path().join("main.journal"), &edited).expect("hand-edit");
+    tree.state
+        .rebind_editor(tree.dir.path().join("main.journal"))
+        .expect("rebind after the external edit");
+    id
+}
+
+/// Each conflict names the journal transaction it disagrees with, so the
+/// panel can list it as a row, show it whole, and open it.
+#[tokio::test]
+async fn a_conflict_carries_the_journal_transactions_index_date_and_description() {
+    let tree = Tree::bare();
+    let id = two_conflicts(&tree).await;
+
+    let (status, preview) = get(&tree, &format!("/api/import/qb-journal/{id}")).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let conflicts = preview["idMatches"]["conflicting"]
+        .as_array()
+        .expect("conflicting array");
+    assert_eq!(conflicts.len(), 2, "{preview}");
+    let deposit = conflicts
+        .iter()
+        .find(|conflict| conflict["id"] == "441")
+        .expect("441 conflicts");
+    assert!(
+        deposit["index"].as_u64().is_some_and(|index| index > 1),
+        "{deposit}"
+    );
+    assert_eq!(
+        deposit["description"], "Ridgeline Partners, LP",
+        "{deposit}"
+    );
+    assert!(
+        deposit["date"]
+            .as_str()
+            .is_some_and(|date| date.len() == 10),
+        "{deposit}"
+    );
+    assert_eq!(deposit["updatable"], true, "{deposit}");
+
+    // The index is the one the journal holds the id on.
+    let (status, txn) = get(&tree, &format!("/api/transactions/{}", deposit["index"])).await;
+    assert_eq!(status, StatusCode::OK, "{txn}");
+    assert!(txn.to_string().contains("441"), "{txn}");
+}
+
+/// The per-row choice: only the ids named in `updateIds` are replaced, and
+/// the result says which.
+#[tokio::test]
+async fn update_ids_replaces_only_the_named_conflicts() {
+    let tree = Tree::bare();
+    let id = two_conflicts(&tree).await;
+
+    let (status, body) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id, "updateIds": ["441"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["updated"], 1, "{body}");
+    assert_eq!(body["updatedIds"], json!(["441"]), "{body}");
+    let text = tree.journal_text();
+    assert!(
+        text.contains("74999.71"),
+        "the chosen row took the export's: {text}"
+    );
+    assert!(
+        text.contains("80.00"),
+        "the other kept the hand-edit: {text}"
+    );
+    assert!(!text.contains("79.99"), "{text}");
+}
+
+#[tokio::test]
+async fn an_empty_update_ids_replaces_nothing() {
+    let tree = Tree::bare();
+    let id = two_conflicts(&tree).await;
+    let before = tree.journal_text();
+    let (status, body) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id, "updateIds": [] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["updated"], 0, "{body}");
+    assert_eq!(body["updatedIds"], json!([]), "{body}");
+    assert_eq!(tree.journal_text(), before);
+}
+
+#[tokio::test]
+async fn update_ids_and_update_changed_together_are_refused() {
+    let tree = Tree::bare();
+    let id = two_conflicts(&tree).await;
+    let before = tree.journal_text();
+    let (status, body) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id, "updateChanged": true, "updateIds": ["441"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("not both"), "{body}");
+    assert_eq!(tree.journal_text(), before, "nothing written");
+}
+
+#[tokio::test]
+async fn update_ids_naming_an_id_outside_the_export_is_refused() {
+    let tree = Tree::bare();
+    let id = two_conflicts(&tree).await;
+    let before = tree.journal_text();
+    let (status, body) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id, "updateIds": ["441", "9999"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("9999"), "{body}");
+    assert_eq!(tree.journal_text(), before, "nothing written");
+}
+
+/// A choice made on a preview the journal has since moved past: the id is
+/// in the export but no longer differs, so the commit asks for a fresh
+/// preview rather than guessing.
+#[tokio::test]
+async fn update_ids_naming_a_row_that_no_longer_conflicts_is_a_stale_conflict() {
+    let tree = Tree::bare();
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+    let (status, first) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, body) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id, "updateIds": ["441"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+/// A conflict an update would not change (only the cleared status differs,
+/// which a replacement keeps) is reported as not updatable.
+#[tokio::test]
+async fn a_status_only_difference_is_not_updatable() {
+    let tree = Tree::bare();
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+    let (status, first) = post(
+        &tree,
+        "/api/import/qb-journal/commit",
+        json!({ "stageId": id }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let edited = tree.journal_text().replace(
+        "Ridgeline Partners, LP  ; id: 441",
+        "* Ridgeline Partners, LP  ; id: 441",
+    );
+    std::fs::write(tree.dir.path().join("main.journal"), &edited).expect("hand-edit");
+    tree.state
+        .rebind_editor(tree.dir.path().join("main.journal"))
+        .expect("rebind after the external edit");
+
+    let (status, preview) = get(&tree, &format!("/api/import/qb-journal/{id}")).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["idMatches"]["conflictingTotal"], 1, "{preview}");
+    assert_eq!(
+        preview["idMatches"]["conflicting"][0]["updatable"], false,
+        "{preview}"
+    );
+}
+
 #[tokio::test]
 async fn update_changed_defaults_to_off() {
     let tree = Tree::bare();

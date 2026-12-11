@@ -102,6 +102,6 @@ export function quotaNote(connections: readonly WireConnection[]): {text: string
 }
 
 /** `"Data stops at Nov 11"` — the problem's own date, in words. */
-export function dataThroughLine(iso: string, todayIso: string, locale?: string): string {
-    return `Data stops at ${shortDate(iso, todayIso, locale)}`;
+export function dataThroughLine(iso: string, todayIso: string): string {
+    return `Data stops at ${shortDate(iso, todayIso)}`;
 }

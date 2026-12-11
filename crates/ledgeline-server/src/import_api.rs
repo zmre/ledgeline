@@ -823,6 +823,10 @@ struct WireStatusChange {
 struct WireConflict {
     /// The row id, as the rules file wrote it.
     id: String,
+    /// The journal transaction carrying this id (its tindex), so the client
+    /// can show it whole or open it. Valid for the journal generation this
+    /// answer was computed against only.
+    index: u32,
     /// Every disagreement, in field order. Capped at [`MAX_ID_DIFFS`].
     diffs: Vec<WireFieldDiff>,
 }
@@ -3594,7 +3598,11 @@ struct IdReconciliation {
     /// [`IdReconciliation::wire`] is the one place that redacts and clips for a
     /// response body, so the count beside the list is always the true one and
     /// there is a single place to check the hygiene was applied.
-    conflicting: Vec<(String, Vec<reimport::FieldDiff>)>,
+    conflicting: Vec<(
+        String,
+        ledgeline_core::model::Tindex,
+        Vec<reimport::FieldDiff>,
+    )>,
 }
 
 /// One clearing status this statement moved.
@@ -3645,8 +3653,9 @@ impl IdReconciliation {
                 .conflicting
                 .iter()
                 .take(MAX_ID_REPORTS)
-                .map(|(id, diffs)| WireConflict {
+                .map(|(id, index, diffs)| WireConflict {
                     id: reported(redactor, id),
+                    index: index.0,
                     diffs: diffs
                         .iter()
                         .take(MAX_ID_DIFFS)
@@ -3742,8 +3751,8 @@ fn reconcile_ids(
             }),
             // Raw and whole; `IdReconciliation::wire` does the redacting and the
             // clipping, in one place, for both lists.
-            RowClassification::Conflicting { diffs, .. } => {
-                conflicting.push((row.id.clone(), diffs.clone()));
+            RowClassification::Conflicting { index, diffs } => {
+                conflicting.push((row.id.clone(), *index, diffs.clone()));
             }
         }
     }
@@ -7512,7 +7521,13 @@ mod tests {
             new: 0,
             unchanged: 0,
             conflicting: (0..conflicts)
-                .map(|n| (format!("FIT{n:05}"), Vec::new()))
+                .map(|n| {
+                    (
+                        format!("FIT{n:05}"),
+                        ledgeline_core::model::Tindex(1),
+                        Vec::new(),
+                    )
+                })
                 .collect(),
         };
 

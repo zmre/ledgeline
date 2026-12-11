@@ -25,16 +25,16 @@ const ago = (days: number): string => (days <= 0 ? "today" : days === 1 ? "yeste
  * follows a changed setting at once, and keeps a long-open page honest as days
  * pass without a refetch.
  */
-export function manualStale(account: WireManualAccount, today: string, locale?: string, remindDays = MANUAL_REMIND_DAYS_DEFAULT): ManualView {
+export function manualStale(account: WireManualAccount, today: string, remindDays = MANUAL_REMIND_DAYS_DEFAULT): ManualView {
     const sinceTxn = account.lastTransaction === null ? null : daysBetween(account.lastTransaction, today);
     const stale = account.nudge && sinceTxn !== null && sinceTxn > remindDays;
     const parts: string[] = [];
     if (account.lastImport !== null) {
         const sinceImport = daysBetween(account.lastImport, today);
-        parts.push(`Last imported ${shortDate(account.lastImport, today, locale)}${sinceImport === null ? "" : ` (${ago(sinceImport)})`}`);
-        if (account.lastTransaction !== null) parts.push(`last transaction ${shortDate(account.lastTransaction, today, locale)}`);
+        parts.push(`Last imported ${shortDate(account.lastImport, today)}${sinceImport === null ? "" : ` (${ago(sinceImport)})`}`);
+        if (account.lastTransaction !== null) parts.push(`last transaction ${shortDate(account.lastTransaction, today)}`);
     } else if (account.lastTransaction !== null) {
-        parts.push(`Last transaction ${shortDate(account.lastTransaction, today, locale)}${sinceTxn === null ? "" : ` (${ago(sinceTxn)})`}`);
+        parts.push(`Last transaction ${shortDate(account.lastTransaction, today)}${sinceTxn === null ? "" : ` (${ago(sinceTxn)})`}`);
     } else {
         parts.push("No transactions yet");
     }

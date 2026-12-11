@@ -34,7 +34,7 @@ describe("UNIT sync format", () => {
         expect(daysBetween("2026-10-02", "2026-11-14")).toBe(43);
         expect(daysBetween("2026-11-14", "2026-11-14")).toBe(0);
         expect(daysBetween("nope", "2026-11-14")).toBeNull();
-        expect(shortDate("2026-11-11", "2026-11-14", "en-US")).toBe("Nov 11");
-        expect(shortDate("2025-12-30", "2026-11-14", "en-US")).toBe("Dec 30, 2025");
+        expect(shortDate("2026-11-11", "2026-11-14")).toBe("Nov 11");
+        expect(shortDate("2025-12-30", "2026-11-14")).toBe("Dec 30, 2025");
     });
 });

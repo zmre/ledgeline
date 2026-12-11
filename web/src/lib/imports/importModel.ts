@@ -27,7 +27,6 @@ import type {
     BalanceCheck,
     CandidateSignals,
     CommitResult,
-    Conflict,
     ConvertNote,
     DryRunResult,
     IdMatches,
@@ -619,11 +618,6 @@ export function idMatchesSummary(idMatches: IdMatches | null): string | null {
         );
     }
     return parts.length === 0 ? null : parts.join(" ");
-}
-
-/** One conflicting row's disagreements, as a single readable line. */
-export function conflictDetail(conflict: Conflict): string {
-    return conflict.diffs.map((diff) => `${diff.field}: ${diff.existing} → ${diff.incoming}`).join("; ");
 }
 
 /** Whether `Write changes` may be offered at all. A failed dry run blocks it. */

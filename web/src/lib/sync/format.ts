@@ -1,3 +1,4 @@
+import {shortDay} from "#lib/format/dates.js";
 // Small display helpers the bank sync screens share: money that arrives as
 // decimal TEXT, epoch-second times, and ISO dates.
 //
@@ -66,11 +67,8 @@ export function daysBetween(fromIso: string, toIso: string): number | null {
 }
 
 /** `"Nov 11"`, or `"Nov 11, 2025"` when it is not this year (relative to `todayIso`). */
-export function shortDate(iso: string, todayIso: string, locale?: string): string {
-    const date = isoToLocal(iso);
-    if (date === null) return iso;
-    const sameYear = iso.slice(0, 4) === todayIso.slice(0, 4);
-    return new Intl.DateTimeFormat(locale, sameYear ? {month: "short", day: "numeric"} : {month: "short", day: "numeric", year: "numeric"}).format(date);
+export function shortDate(iso: string, todayIso: string): string {
+    return isoToLocal(iso) === null ? iso : shortDay(iso, todayIso);
 }
 
 /**
@@ -83,7 +81,7 @@ export function when(epochSeconds: number, now: number, locale?: string): string
     if (delta === 0) return time;
     if (delta === -1) return `yesterday ${time}`;
     if (delta === 1) return `tomorrow ${time}`;
-    return shortDate(localIso(epochSeconds), localIso(now), locale);
+    return shortDate(localIso(epochSeconds), localIso(now));
 }
 
 /** `"1 account"`, `"3 accounts"`. */

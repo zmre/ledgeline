@@ -2214,7 +2214,18 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
                 conflictingTotal: 1,
             },
         };
-        expect(decodeQbPreview(withConflict).idMatches?.conflicting).toEqual([{id: "612", diffs: [{field: "description", existing: "old", incoming: "new"}]}]);
+        // An older engine sends neither the journal row nor the choice: no index, nothing to replace.
+        expect(decodeQbPreview(withConflict).idMatches?.conflicting).toEqual([
+            {id: "612", index: null, date: "", description: "", updatable: false, diffs: [{field: "description", existing: "old", incoming: "new"}]},
+        ]);
+    });
+
+    it("decodes the journal row a conflict names and whether it can take the export's version", () => {
+        const conflict = {id: "612", index: 14, date: "2025-11-17", description: "Ridgeline", updatable: true, diffs: []};
+        const withConflict = {...PREVIEW, unmappedAccounts: [], idMatches: {new: 0, unchanged: 0, conflicting: [conflict], conflictingTotal: 1}};
+        expect(decodeQbPreview(withConflict).idMatches?.conflicting[0]).toEqual(conflict);
+        const broken = {...withConflict, idMatches: {...withConflict.idMatches, conflicting: [{...conflict, index: -1}]}};
+        expect(() => decodeQbPreview(broken)).toThrow(ApiShapeError);
     });
 
     it("throws on a body missing a required field", () => {
@@ -2241,7 +2252,12 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
     };
 
     it("decodes what was written and the per-file ordering", () => {
-        expect(decodeQbCommitResult(COMMIT)).toEqual({...COMMIT, ordering: {...COMMIT.ordering, sorted: 0}, overrides: 0, journalEdited: 0});
+        expect(decodeQbCommitResult(COMMIT)).toEqual({...COMMIT, updatedIds: [], ordering: {...COMMIT.ordering, sorted: 0}, overrides: 0, journalEdited: 0});
+    });
+
+    it("decodes which ids were replaced, none from an engine that does not say", () => {
+        expect(decodeQbCommitResult({...COMMIT, updatedIds: ["441"]}).updatedIds).toEqual(["441"]);
+        expect(() => decodeQbCommitResult({...COMMIT, updatedIds: [7]})).toThrow(ApiShapeError);
     });
 
     it("decodes how many transactions the automatic sort moved, 0 from an engine that does not say", () => {

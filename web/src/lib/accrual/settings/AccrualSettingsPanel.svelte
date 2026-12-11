@@ -10,7 +10,7 @@
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {accrual} from "../store.svelte";
-    import {dayShort} from "../model";
+    import {shortDay} from "#lib/format/dates.js";
 
     const status = $derived(accrual.status);
     const closedThrough = $derived(status?.closedThrough ?? null);
@@ -133,8 +133,8 @@
                 <div class="flex flex-wrap items-center gap-2 rounded border border-warning/40 px-3 py-2 text-sm" role="alert" data-testid="books-confirm">
                     <span class="grow">
                         {#if confirming.date === null}
-                            Reopen every period? Recognition entries before {closedThrough === null ? "" : dayShort(closedThrough)} can be posted into their own months
-                            again.
+                            Reopen every period? Recognition entries before {closedThrough === null ? "" : shortDay(closedThrough, today)} can be posted into their
+                            own months again.
                         {:else}
                             Close the books through {confirming.date}? Ledgeline writes <code>closed-through = "{confirming.date}"</code> to this ledger's
                             <code>ledgeline.toml</code>, creating it if needed.
