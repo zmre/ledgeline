@@ -26,6 +26,11 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Gain (`G`) and Conversion (`V`) accounts are classified everywhere.** Insights' revenue changes, subscriptions, holdings and the review and accrual cards treated them as unknown.
 - **The assistant dates a posting by its own `date:` tag**, as the desktop reports do, when it totals or lists transactions by period.
 - **A bank sync no longer evicts a statement you are reviewing**, and opening an iCloud journal that isn't downloaded yet asks you to retry instead of failing.
+- **Reporter: flat tables no longer show negative "(other)" rows.** A parent's own share is only worked out in a tree, where its children are listed under it.
+- **Reporter: Show entries on a balance sheet or a `-H` report lists entries from the beginning**, since those figures include everything before the period. The sheet says so.
+- **Reporter: a tracker without a `unit:` counts in the commodity most of its entries use.** One entry in another commodity used to switch the tracker to it and hide everything else. Amounts left out are now named in a warning.
+- **Reporter: holding Space on a check tracker logs it once.** Key repeat (and a second press before the first entry was saved) could write the entry twice.
+- **Reporter: income and liability goals work.** A negative goal, as hledger writes them, is reached by going further below zero, and the card's ring fills toward it.
 
 ### Changed
 
