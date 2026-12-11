@@ -9,7 +9,9 @@ tags: [invoicer]
 
 Home is the app's first page. It answers three questions: what is waiting to be sent, what you are owed, and what came in recently. Every figure on it is a link to the invoices behind it.
 
-What you are owed comes from your books, the same figures Ledgeline shows. In accrual books that means every receivable still open, including ones booked without an invoice file, such as an opening balance. In cash books it means sent invoices less the payments applied to them.
+What you are owed comes from your books, the same figures Ledgeline shows. In accrual books that means every receivable still open, including ones booked without an invoice file, such as an opening balance or an import from another app. In cash books it means sent invoices less the payments applied to them.
+
+Your books don't need `match:` links for these figures to be right. A payment pays the invoice it links to, else the invoice number it names, else the customer's oldest open invoice. The Matching payments without a link [setting](settings.md#payments) changes that; [Matching payments to invoices](../journal/invoice-matching.md) explains the three ways.
 
 ## Getting paid
 
@@ -46,9 +48,21 @@ The large figure beside the bar is the total outstanding. Next to it, the aging 
 
 Each row opens the invoices in it. The Aging ranges [setting](settings.md#dashboard) changes the ranges.
 
-If some of what is owed was booked without an invoice file in these books, a line under the bar says how much and how many items. The invoice list can only show invoices that have files, so those items appear on Home but not in the list.
+### Adding up to the receivable balance
 
-With more than one currency, each gets its own panel.
+Payments that pay no invoice (a prepayment, an overpayment, a payment whose customer has nothing open) are unapplied credits. They aren't taken off any one invoice, so when there are some, a line under the panel shows how the figures add up:
+
+> Outstanding $22,850.00 · unapplied credits −$4,470.00 · receivable balance $18,380.00
+
+The receivable balance is your receivable account's balance today, the figure Ledgeline's balance sheet shows. A receivable posting that isn't a whole invoice or payment (a journal adjustment, say) is shown as **not itemised**, so the line still adds up. When some invoices were settled by invoice number or oldest first rather than by a link, a note says how many.
+
+### Items not in the invoice list
+
+If some of what is owed was booked without an invoice file in these books, a line under the panel says how much and how many items. The invoice list shows invoice files only, so those items count on Home but don't appear in the list. Click the line, or press <kbd>Enter</kbd> on it, to read why and how to see them: Ledgeline's journal, or `hledger register` on the receivable account.
+
+Every figure links to the invoices behind it in its own currency. A figure whose items are all booked without a file (an aging row, a part of the bar, the oldest overdue) opens that explanation instead of an empty list.
+
+With more than one currency, each gets its own panel, and the invoice list opened from it shows that currency only, with a chip to remove the filter.
 
 ## Recently updated
 
@@ -60,7 +74,7 @@ This section shows six cards for the invoices that changed most recently, newest
 
 | Tile                | Shows                                                                                                                                                                             |
 |---------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Oldest overdue      | How many days the oldest overdue item is past due, with its number, customer, amount and due date. It opens that invoice, or the customer's overdue invoices when it has no file. |
+| Oldest overdue      | How many days the oldest overdue item is past due, with its number, customer, amount and due date. It opens that invoice, or the explanation above when it has no file.          |
 | DSO                 | Days sales outstanding: what is owed today divided by what you billed over the last 90 days, times 90. Voids count in neither. The `dso-days` setting changes the 90.             |
 | Average days to pay | The average number of days from an invoice's date to the payment that completed it, over every invoice ever paid in full. Voids are left out.                                     |
 | Recognition due     | Shown when your books have a recognition schedule: how many scheduled revenue and expense entries are due through today, and how many more fall in a closed period.               |

@@ -18,6 +18,11 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 ### Changed
 
 - **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
+- **Payments match invoices without links.** A payment to accounts receivable now pays the invoice it links to, else the invoice its `invoice:` tag names, else the customer's oldest open invoice. Books imported from QuickBooks, with no `match:` links, now read correctly in Ledgeline Invoicer and in Reporter's aging. A new shared setting, **Match payments by** (**Matching payments without a link** in the Invoicer), keeps the old links-only reading or always matches oldest first. See [Links are optional](journal/invoice-matching.md#links-are-optional).
+
+### Fixed
+
+- **Invoicer Home adds up to the receivable balance.** On books without links, Home could show millions outstanding and overdue against a receivable balance of zero, and its figures opened an empty invoice list. Home now shows outstanding less unapplied credits next to the receivable balance. Each figure opens the list in its own currency, or explains what the list can't show. A refund of an overpayment is no longer counted as a new open invoice, credit notes are never counted as owed, and invoices without terms are booked with a due date. See [Home](invoicer/dashboard.md#adding-up-to-the-receivable-balance).
 
 ## 0.5.0
 
