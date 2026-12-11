@@ -18,7 +18,7 @@ use super::model::{Running, TimeBook};
 use super::timeclock::Moment;
 use super::write::{self, DayStyle, RenamedLine};
 use super::{TimeError, TimeFormat, TimeQty, timedot};
-use crate::edit::{EditError, PinnedWrite, file_changed_externally, write_pinned};
+use crate::edit::{EditError, Landed, PinnedWrite, file_changed_externally, write_pinned};
 use crate::vault::{Revision, Vault, VaultPath};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -189,9 +189,10 @@ impl TimeFiles {
     /// written.
     ///
     /// # Errors
-    /// [`TimeError::ExternalChange`] (nothing written, or — if a file appeared
-    /// or changed in the microseconds between the check and its own write —
-    /// the files before it written) or a storage failure.
+    /// [`TimeError::ExternalChange`] (no existing file written: one that
+    /// changed in the microseconds between the check and its own write puts
+    /// back the ones written before it, though a new file created first stays)
+    /// or a storage failure.
     pub fn save(&mut self) -> Result<Vec<VaultPath>, TimeError> {
         let changed_on_disk = |path: &VaultPath, error: EditError| match error {
             EditError::ExternalChange => TimeError::ExternalChange(path.to_string()),
@@ -250,12 +251,14 @@ impl TimeFiles {
             .collect();
         let vault = Arc::clone(&self.vault);
         let files = &mut self.files;
-        let result = write_pinned(&*vault, &writes, |at, revision| {
+        let result = write_pinned(&*vault, &writes, |at, revision, landed| {
             if let Some(state) = files.get_mut(&writes[at].path) {
                 state.revision = Some(revision);
-                state.dirty = false;
+                state.dirty = landed == Landed::RolledBack;
             }
-            saved.push(writes[at].path.clone());
+            if landed == Landed::Written {
+                saved.push(writes[at].path.clone());
+            }
         });
         result.map_err(|error| {
             let path = writes

@@ -232,6 +232,9 @@ impl From<EditError> for AppError {
                 Self::NotDownloaded(message)
             }
             EditError::Io(_)
+            // Half-landed and named: the message lists the files that hold
+            // the new text, which is the one thing the user must be told.
+            | EditError::PartiallySaved { .. }
             | EditError::Parse(_)
             | EditError::Decimal(_)
             | EditError::Internal(_) => Self::Internal(message),
