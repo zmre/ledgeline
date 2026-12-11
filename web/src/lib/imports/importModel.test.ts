@@ -61,7 +61,9 @@ import {
     scoreTone,
     shows,
     signalLines,
+    skippedByRulesNote,
     skippedWarning,
+    unavailableNotes,
     statementChoiceDetail,
     statementChoiceLabel,
     statementFacts,
@@ -1073,6 +1075,29 @@ describe("UNIT dry run rendering", () => {
         expect(canWrite(null)).toBe(false);
         expect(canWrite({ok: false, stderr: "boom"})).toBe(false);
         expect(canWrite(decodeDryRun(DRY_RUN_JSON))).toBe(true);
+    });
+
+    it("blocks the write when the rows carry ids the engine could not match on", () => {
+        const run = decodeDryRun({...DRY_RUN_JSON, idMatchingUnavailable: "line 4: bad amount"});
+        expect(canWrite(run)).toBe(false);
+        expect(run.ok && unavailableNotes(run)[0]).toContain("line 4: bad amount");
+    });
+
+    it("says why rows cannot be reviewed, and nothing when they can", () => {
+        const run = decodeDryRun({...DRY_RUN_JSON, reviewUnavailable: "line 2: no date"});
+        expect(run.ok && unavailableNotes(run)).toEqual([expect.stringContaining("line 2: no date")]);
+        expect(canWrite(run)).toBe(true);
+        const plain = decodeDryRun(DRY_RUN_JSON);
+        expect(plain.ok && unavailableNotes(plain)).toEqual([]);
+    });
+
+    it("counts the rows the rules file itself skipped", () => {
+        expect(skippedByRulesNote(null)).toBeNull();
+        expect(skippedByRulesNote(0)).toBeNull();
+        expect(skippedByRulesNote(1)).toContain("1 row of this file was skipped by a rule");
+        expect(skippedByRulesNote(3)).toContain("3 rows");
+        const run = decodeDryRun({...DRY_RUN_JSON, records: {aligned: false, header: null, fields: null, rows: [], skippedByRules: 2}});
+        expect(run.ok && run.skippedByRules).toBe(2);
     });
 });
 

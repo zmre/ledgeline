@@ -1438,6 +1438,10 @@ interface RawDryRun {
     records?: unknown;
     overrides?: number;
     cliNote?: string | null;
+    // Additive and nullable: why id matching / the review queue is off for a
+    // proposal the engine could not read back. See WireProposal.
+    idMatchingUnavailable?: string | null;
+    reviewUnavailable?: string | null;
     stderr?: string;
 }
 
@@ -4798,6 +4802,13 @@ function decodeBalanceCheck(raw: RawBalanceCheck | null | undefined, context: st
     });
 }
 
+/** `records.skippedByRules`: how many CSV records the rules file dropped, or null (absent from an older engine). */
+function skippedByRules(records: unknown): number | null {
+    if (typeof records !== "object" || records === null) return null;
+    const value = (records as {skippedByRules?: unknown}).skippedByRules;
+    return value === undefined || value === null ? null : num(value, "dry run records skippedByRules");
+}
+
 /**
  * `POST /api/import/dry-run` → what hledger would write, or why it would not.
  *
@@ -4829,6 +4840,9 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         records: decodeStagedRecords(run.records, "dry run records", txns.length),
         overrides: optNum(run.overrides, "dry run overrides") ?? 0,
         cliNote: optStr(run.cliNote, "dry run cliNote"),
+        idMatchingUnavailable: optStr(run.idMatchingUnavailable, "dry run idMatchingUnavailable"),
+        reviewUnavailable: optStr(run.reviewUnavailable, "dry run reviewUnavailable"),
+        skippedByRules: skippedByRules(run.records),
     });
 }
 

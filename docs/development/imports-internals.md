@@ -465,6 +465,29 @@ The comment is deliberately **not** compared. People annotate transactions they 
 imported there (`; id:FIT0001, reimbursed by work`), and treating a note as a conflict would report
 one for every annotated transaction.
 
+### When our parser cannot read the proposal
+
+hledger can propose text our parser refuses. `reconcile_ids` then answers `IdOutcome::Unavailable`
+with the parse error whenever the text visibly carries a non-empty `id:` tag (`mentions_id_tag`, a
+deliberately loose scan), and `Off` otherwise. A dry run reports it as `idMatchingUnavailable` and
+the SPA disables **Write changes**; a commit refuses with a `400`. Treating the failure as "no ids",
+which it once did, quietly re-imported every row the journal already held by id. The review queue
+has the same failure mode, reported as `reviewUnavailable` instead of an empty `txns`.
+
+### The skipped count beside id matching
+
+`skipped_by_dedup` measures `.latest`'s skips against the proposal **before** the id filter, and
+then subtracts the hidden rows the journal already holds by id
+(`IdReconciliation::held_behind_latest`). Measured after the filter, every `unchanged` row was also
+reported as skipped; counted with the held rows, a re-download of a fully imported statement warned
+that its rows were missing from the journal they were already in.
+
+Rows a rules file's own `if … skip` or `end` drops are a different count: `records.skippedByRules`,
+data records minus printed transactions. `import_review::align_records` still lines records up in
+that case under hledger 2, whose `tsourcepos` is the record's physical CSV line (verified: `skip 3`
+puts the header on line 3 of the padded copy and the first record on line 4). hledger 1.52 numbers
+transactions `1..N`, which cannot say which record was dropped, so there it stays `aligned: false`.
+
 ### The status flip is the ordinary transaction editor
 
 This uses no new write path. `JournalEditor::set_status` already rewrites exactly one
