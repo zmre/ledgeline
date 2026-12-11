@@ -13,9 +13,9 @@
 // pulls in the whole journal feed; the rules editor has no business doing that).
 
 import {ApiUnreachableError} from "./client";
-import {ConflictError, EngineRefusalError, NativeApiUnavailableError, NotFoundError, ValidationError} from "./native";
+import {ConflictError, EngineError, EngineRefusalError, NativeApiUnavailableError, NotFoundError, ValidationError} from "./native";
 
-export type EditFailureKind = "conflict" | "validation" | "notFound" | "unavailable" | "network" | "unknown";
+export type EditFailureKind = "conflict" | "validation" | "notFound" | "unavailable" | "server" | "network" | "unknown";
 
 export interface EditFailure {
     kind: EditFailureKind;
@@ -36,6 +36,10 @@ export function classify(error: unknown): EditFailure {
     if (error instanceof EngineRefusalError) return {kind: "validation", message: error.message};
     if (error instanceof NotFoundError) return {kind: "notFound", message: error.message};
     if (error instanceof NativeApiUnavailableError) return {kind: "unavailable", message: error.message};
+    // A 5xx carrying the engine's sentence: it answered, and failed on its
+    // side. Not "network" — the connection is fine and retrying it is not the
+    // remedy; the sentence says what happened (and whether anything was written).
+    if (error instanceof EngineError) return {kind: "server", message: error.message};
     if (error instanceof ApiUnreachableError) return {kind: "network", message: error.message};
     return {kind: "unknown", message: error instanceof Error ? error.message : String(error)};
 }
