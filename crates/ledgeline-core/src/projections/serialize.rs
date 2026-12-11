@@ -5695,8 +5695,13 @@ end comment
                 .collect();
             assert_eq!(tildes, periodic, "{name}");
             // `read_scenario`'s own-file rule and fallback.
+            // The parse spells the main file's path its own way (resolved
+            // through the vault), so compare canonical paths.
+            let canonical = std::fs::canonicalize(&path).ok();
             let mine = |rule: &&AutoPostingRule| {
                 rule.source_file.as_os_str() == std::ffi::OsStr::new(&name)
+                    || canonical.is_some()
+                        && std::fs::canonicalize(&rule.source_file).ok() == canonical
             };
             let own: Vec<&AutoPostingRule> = if !journal.auto_rules.iter().any(|rule| mine(&rule))
                 && journal.source_files.len() <= 1

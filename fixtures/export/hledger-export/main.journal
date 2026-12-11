@@ -13,6 +13,7 @@ account equity          ; type: E
 account income          ; type: R
 account expenses        ; type: X
 account assets:bank:checking  ; type: C, note: everyday account
+account budget:food
 
 alias chk = assets:bank:checking
 
