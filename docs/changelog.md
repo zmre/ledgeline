@@ -20,6 +20,11 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Imports with an `id:` line no longer duplicate rows when Ledgeline can't read hledger's proposal.** The dry run explains why id matching is off, and **Write changes** is refused instead of importing every row again. The review queue says why it is empty in the same case.
 - **The dry run's skipped-rows warning counts the right rows.** It used to count rows your journal already holds by id as missing as well. Rows a `skip` rule drops are now counted separately, and the review still lines up each transaction with its CSV row.
 - **A rule whose output can't be read** shows the reason in the rule preview instead of a server error.
+- **A save that spans several files is all or nothing.** If writing one file fails, the files already written are put back. If one can't be put back, the error names it instead of saying nothing was saved.
+- **Recording an invoice or bill no longer books it twice on a retry** after the recognition file was edited elsewhere. The save now stops before writing anything.
+- **Account types guessed from names now match hledger 2.** A top-level name has to be the whole word, so `incometax:federal` is no longer income. `debts` is a liability, `assets:check` and `assets:cheque` are Cash, and `equity:trading` and `income:gains` get hledger's Conversion and Gain types. See [Account types](settings/accounts.md#account-types).
+- **Gain (`G`) and Conversion (`V`) accounts are classified everywhere.** Insights' revenue changes, subscriptions, holdings and the review and accrual cards treated them as unknown.
+- **The assistant dates a posting by its own `date:` tag**, as the desktop reports do, when it totals or lists transactions by period.
 - **A bank sync no longer evicts a statement you are reviewing**, and opening an iCloud journal that isn't downloaded yet asks you to retry instead of failing.
 
 ### Changed
