@@ -1372,10 +1372,25 @@ export class LedgelineApi {
      * `decodeDiagnostics`): the engine diagnostics plus the local check rules,
      * as of `today` — the browser's LOCAL date, so the server's zone never
      * decides what counts as "in the future". `limit` caps the entries without
-     * changing `count`/`maxSeverity`; the badge asks for none.
+     * changing `count`/`maxSeverity`; the badge asks for none. `showHidden`
+     * lists the findings the user hid too, each marked with why.
      */
-    diagnostics(today: string, limit?: number): Promise<unknown> {
-        return this.getJson(`/api/diagnostics${queryString({today, limit})}`);
+    diagnostics(today: string, limit?: number, showHidden = false): Promise<unknown> {
+        return this.getJson(`/api/diagnostics${queryString({today, limit, hidden: showHidden ? 1 : undefined})}`);
+    }
+
+    /**
+     * `POST /api/diagnostics/ignore`: hide `rule` (or, with null, every rule) on
+     * transaction `tindex` through its `problems:` tag, merged server-side.
+     * `generation` is the one the finding was listed from (409 when it moved).
+     */
+    ignoreProblem(body: {tindex: number; rule: string | null; generation: string}): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/diagnostics/ignore", 200, body);
+    }
+
+    /** `POST /api/books/ignore-problems-through`: set (or, with null, clear) the Problems cutoff. */
+    ignoreProblemsThrough(date: string | null): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/books/ignore-problems-through", 200, {date});
     }
 
     /**

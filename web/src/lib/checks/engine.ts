@@ -29,6 +29,8 @@ export interface Problem {
     rule: string;
     severity: Severity;
     message: string;
+    /** Present only in a list that includes hidden findings: why this one is hidden (a `problems:` tag, or the cutoff date). */
+    hidden?: "tag" | "date";
 }
 
 const SEVERITY_RANK: Record<Severity, number> = {info: 0, warning: 1, error: 2};

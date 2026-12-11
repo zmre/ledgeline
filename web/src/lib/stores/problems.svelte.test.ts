@@ -66,6 +66,44 @@ describe("UNIT problems store", () => {
         expect(problems.listLoading).toBe(false);
     });
 
+    it("reports a failed list load instead of loading forever, and retries", async () => {
+        engine();
+        await problems.load(FAKE_ENGINE, "gen-7", "2025-01-15");
+        vi.stubGlobal("fetch", vi.fn(routes({})));
+        problems.drawerOpen = true;
+        await vi.waitFor(() => expect(problems.listError).not.toBeNull());
+        expect(problems.listLoading).toBe(false);
+
+        engine();
+        await problems.retry();
+        expect(problems.listError).toBeNull();
+        expect(problems.all).toHaveLength(2);
+    });
+
+    it("carries the hidden counts, and asks for the hidden findings only when shown", async () => {
+        const hidden = {count: 1, byTag: 1, byDate: 0, through: "2024-12-31", closedThrough: null};
+        const calls: string[] = [];
+        vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+            const url = String(input);
+            calls.push(url);
+            const listed = url.includes("hidden=1") ? [...entries, {...entries[0], tindex: 9, hidden: "tag"}] : entries;
+            return Promise.resolve(new Response(JSON.stringify({count: 2, maxSeverity: "warning", diagnostics: listed, hidden})));
+        });
+        await problems.load(FAKE_ENGINE, "gen-8", "2025-01-15");
+        expect(problems.hidden).toEqual(hidden);
+        expect(problems.generation).toBe("gen-8");
+
+        problems.drawerOpen = true;
+        await vi.waitFor(() => expect(problems.all).toHaveLength(2));
+        expect(calls.at(-1)).not.toContain("hidden=");
+        problems.showHidden = true;
+        await vi.waitFor(() => expect(problems.all).toHaveLength(3));
+        expect(calls.at(-1)).toContain("hidden=1");
+        expect(problems.all[2].hidden).toBe("tag");
+        problems.showHidden = false;
+        await vi.waitFor(() => expect(problems.all).toHaveLength(2));
+    });
+
     it("keeps the last good count when a load fails", async () => {
         engine();
         await problems.load(FAKE_ENGINE, "gen-5", "2025-01-15");

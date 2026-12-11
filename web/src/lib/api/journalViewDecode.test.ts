@@ -133,6 +133,32 @@ describe("UNIT decodeDiagnostics", () => {
         expect(decodeDiagnostics(envelope([{...negative, tindex: -4}])).problems).toEqual([]);
     });
 
+    it("reads the hidden block, and defaults it for an engine without one", () => {
+        const hidden = {count: 3, byTag: 2, byDate: 1, through: "2025-12-31", closedThrough: "2026-03-31"};
+        expect(decodeDiagnostics({count: 0, maxSeverity: null, diagnostics: [], hidden}).hidden).toEqual(hidden);
+        expect(decodeDiagnostics({count: 0, maxSeverity: null, diagnostics: []}).hidden).toEqual({
+            count: 0,
+            byTag: 0,
+            byDate: 0,
+            through: null,
+            closedThrough: null,
+        });
+        // A junk field costs that field only.
+        const junk = decodeDiagnostics({count: 0, maxSeverity: null, diagnostics: [], hidden: {count: -1, byTag: 2, through: "soon"}}).hidden;
+        expect(junk).toEqual({count: 0, byTag: 2, byDate: 0, through: null, closedThrough: null});
+    });
+
+    it("keeps a hidden finding's reason and drops an unknown one", () => {
+        const {problems} = decodeDiagnostics(
+            envelope([
+                {...pending, hidden: "date"},
+                {...negative, hidden: "tag"},
+                {...pending, tindex: 9, hidden: "whim"},
+            ])
+        );
+        expect(problems.map((problem) => problem.hidden)).toEqual(["date", "tag", undefined]);
+    });
+
     it("accepts a rule it has never heard of: the engine is the only producer", () => {
         expect(decodeDiagnostics(envelope([{...pending, rule: "brand-new"}])).problems).toHaveLength(1);
     });

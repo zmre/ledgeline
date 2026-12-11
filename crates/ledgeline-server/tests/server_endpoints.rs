@@ -156,7 +156,12 @@ async fn diagnostics_is_empty_for_a_journal_with_nothing_to_report() {
     let body: Value = serde_json::from_slice(&bytes).expect("body is JSON");
     assert_eq!(
         body,
-        serde_json::json!({"count": 0, "maxSeverity": null, "diagnostics": []})
+        serde_json::json!({
+            "count": 0,
+            "maxSeverity": null,
+            "diagnostics": [],
+            "hidden": {"count": 0, "byTag": 0, "byDate": 0, "through": null, "closedThrough": null}
+        })
     );
 }
 
