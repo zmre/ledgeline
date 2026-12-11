@@ -117,7 +117,8 @@ export function classifyCard(form: ReviewForm, roleOf: RoleOf, classes: AccountC
         else if (role === "prepaid") kind = s > 0 ? (id !== null && id !== "" ? "scheduled" : "unscheduled") : s < 0 ? "credit" : null;
         else if (role === "receivable") kind = s > 0 ? "invoice" : s < 0 && hasCash ? "payment" : null;
         else if (role === "payable") kind = s < 0 ? "invoice" : s > 0 && hasCash ? "payment" : null;
-        else if (!hasDeferral && !isPayment && (hasCash || hasSettlement) && ((typeIsA(type, "revenue") && s < 0) || (typeIsA(type, "expense") && s > 0))) kind = "earned";
+        else if (!hasDeferral && !isPayment && (hasCash || hasSettlement) && ((typeIsA(type, "revenue") && s < 0) || (typeIsA(type, "expense") && s > 0)))
+            kind = "earned";
         if (kind === null) return;
         lines.push({
             kind,
