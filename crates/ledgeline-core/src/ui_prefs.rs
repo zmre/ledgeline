@@ -2569,6 +2569,7 @@ mod tests {
                 "journalRows": "auto",
                 "journalDetail": false,
                 "journalAmounts": "signed",
+                "journalAutoRunning": false,
                 "lotsNoticeSeen": false,
         });
         // Past `json!`'s recursion limit, so added on its own.

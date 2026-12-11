@@ -19,6 +19,7 @@
     import ReviewOverlay from "#lib/review/ui/ReviewOverlay.svelte";
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
     import {footerNoun, periodLabel} from "#lib/journal/rowModel.js";
+    import {effectivePin} from "#lib/journal/runningBalance.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import {filters} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
@@ -35,7 +36,8 @@
     // A generation change — an edit, a file change the poll noticed —
     // re-reads the same view; a filter change asks for a different one.
     //
-    // A pinned running balance rides along on the rows. An account
+    // A pinned running balance rides along on the rows: the explicit pin, or
+    // with the automatic running balance on, the one selected account. An account
     // the engine refuses (a stale `bal=` link) is dropped from the request
     // rather than left to fail every block; the pin chip says why.
     //
@@ -52,8 +54,14 @@
         const mode = filter.calendar === true && settings.recognitionRows === "group" ? "show" : settings.recognitionRows;
         const recognition = accrual.enabled ? {mode, expand: recognitionExpand.months} : null;
         if (serverUrl === null || generation === null) return;
-        const pin = filter.pin ?? null;
-        journalView.sync(serverUrl, generation, filter, pin === null || running.refused(pin.account) ? null : pin, recognition);
+        const pin = effectivePin(filter, settings.journalAutoRunning);
+        journalView.sync(
+            serverUrl,
+            generation,
+            filter,
+            pin === null || running.refused(pin.account) ? null : {account: pin.account, commodity: pin.commodity},
+            recognition
+        );
     });
 
     // The accrual gate, in step with the journal: whether the
@@ -68,7 +76,7 @@
     // The pin's facts — its commodities and assertions, for the chip and the
     // marks — follow (server, generation, pinned account). A derived string, so
     // filter changes that keep the pin do not refetch them.
-    const pinnedAccount = $derived(filters.value.pin?.account ?? null);
+    const pinnedAccount = $derived(effectivePin(filters.value, settings.journalAutoRunning)?.account ?? null);
     $effect(() => {
         const serverUrl = settings.serverUrl;
         const generation = journal.generation;

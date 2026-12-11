@@ -45,6 +45,10 @@ const PIE_DIMENSIONS: &[&str] = &[
 /// books want posting lines and debit/credit columns where a household ledger
 /// does not. `journalDetail` is not: it is a reading mode, not a property of
 /// the books.
+///
+/// `journalAutoRunning` is here for the same reason as `journalRows`: a
+/// business ledger read one account at a time (receivables by customer, a
+/// bank account at reconciliation) wants its running balance without asking.
 pub const PINNABLE: &[&str] = &[
     "theme",
     "uiScale",
@@ -63,6 +67,7 @@ pub const PINNABLE: &[&str] = &[
     "autoSortJournal",
     "journalRows",
     "journalAmounts",
+    "journalAutoRunning",
 ];
 
 /// The automatic price keys, whose change wakes the price updater.
@@ -202,6 +207,9 @@ const SPECS: &[Spec] = &[
     // The `d` toggle: every transaction shows its postings. Saved so it
     // survives a restart.
     flag("journalDetail", false),
+    // Show the running balance whenever exactly one account is selected,
+    // without pinning it. Never written to the URL: the auto pin is derived.
+    flag("journalAutoRunning", false),
     // The one-time notice on a book with lots ("Ledgeline reads
     // them as hledger 2 does") was dismissed. Once, for every book.
     flag("lotsNoticeSeen", false),
