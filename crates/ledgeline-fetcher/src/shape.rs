@@ -14,6 +14,10 @@
 //! whose path is `LIST` or starts with `LIST.` reads the current element
 //! (`files.filename`); every other column reads the record.
 //!
+//! A column whose source has a `${...}` placeholder is a template, rendered
+//! once per record with the recipe's `--var`s and the record's fields:
+//! `repo=${repo}`, `url=https://github.com/${owner}/${repo}/issues/${number}`.
+//!
 //! Column functions, kept deliberately tiny:
 //! - `ext(PATH)`: the file extension, matching repo-journal's rules
 //!   (lower-case, `noext` without one, `.gitignore` → `gitignore`).
@@ -109,11 +113,17 @@ enum Expr {
     Ext(String),
     Sub(String, String),
     FirstLine(String),
+    /// Rendered per record before the row is built; see [`rows_with_vars`].
+    Template(Template),
 }
 
 impl Expr {
     fn parse(text: &str) -> Result<Expr> {
         let text = text.trim();
+        let template = Template(text.to_string());
+        if !template.is_plain()? {
+            return Ok(Expr::Template(template));
+        }
         match text.split_once('(') {
             Some((func, rest)) if text.ends_with(')') && is_ident(func) => {
                 let args: Vec<String> = rest[..rest.len() - 1]
@@ -141,6 +151,7 @@ impl Expr {
         match self {
             Expr::Path(p) | Expr::Ext(p) | Expr::FirstLine(p) => vec![p],
             Expr::Sub(a, b) => vec![a, b],
+            Expr::Template(_) => Vec::new(),
         }
     }
 
@@ -439,6 +450,16 @@ fn slot_layout<T>(cols: &[Col], count: usize, f: impl Fn(usize, Option<usize>) -
 /// (`date` already converted, `id`); a column with that name takes the
 /// value instead of reading its path, and `--group` templates can use them.
 pub fn rows(shape: &Shape, record: &Value, extra: &[(String, String)]) -> Result<Vec<Row>> {
+    rows_with_vars(shape, record, extra, &[])
+}
+
+/// [`rows`], with the recipe's `--var`s for template columns and `--group`.
+pub fn rows_with_vars(
+    shape: &Shape,
+    record: &Value,
+    extra: &[(String, String)],
+    vars: &[(String, String)],
+) -> Result<Vec<Row>> {
     if shape.columns.is_empty() && shape.json.is_empty() {
         return Err(Error::Shape(
             "no --columns: the CSV header must be pinned (see the `columns` command)".to_string(),
@@ -446,10 +467,23 @@ pub fn rows(shape: &Shape, record: &Value, extra: &[(String, String)]) -> Result
     }
     let plan = plan(shape)?;
     let record = with_zip(shape, &plan, record);
+    // Template columns become named values, like the engine's own.
+    let rendered = plan
+        .cols
+        .iter()
+        .filter_map(|c| match &c.expr {
+            Expr::Template(t) => {
+                Some(template::render_record(t, extra, vars, &record).map(|v| (c.name.clone(), v)))
+            }
+            _ => None,
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let extra: Vec<(String, String)> = extra.iter().cloned().chain(rendered).collect();
     let ctx = Ctx {
         plan: &plan,
         record: &record,
-        extra,
+        extra: &extra,
+        vars,
     };
     match &plan.mode {
         Mode::Flat => Ok(vec![ctx.render(&ctx.eval(None))]),
@@ -481,6 +515,7 @@ struct Ctx<'a> {
     plan: &'a Plan<'a>,
     record: &'a Value,
     extra: &'a [(String, String)],
+    vars: &'a [(String, String)],
 }
 
 impl Ctx<'_> {
@@ -510,6 +545,8 @@ impl Ctx<'_> {
                 .filter(|t| !t.is_empty())
                 .map(|t| Value::String(ext_of(&t))),
             Expr::Sub(a, b) => sub(read(a), read(b)),
+            // Already in `extra` under the column's name.
+            Expr::Template(_) => None,
             Expr::FirstLine(p) => read(p).map(|v| {
                 Value::String(
                     template::value_text(&v)
@@ -682,10 +719,10 @@ impl Ctx<'_> {
     }
 
     fn group_key(&self) -> Result<String> {
-        let lookup = template::lookup(None, self.extra, Some(self.record));
+        let render = |t: &Template| template::render_record(t, self.extra, self.vars, self.record);
         match self.plan.group {
-            Some(t) if t.is_plain()? => Template(format!("${{{}}}", t.0.trim())).render(&lookup),
-            Some(t) => t.render(&lookup),
+            Some(t) if t.is_plain()? => render(&Template(format!("${{{}}}", t.0.trim()))),
+            Some(t) => render(t),
             None => Ok(String::new()),
         }
     }
@@ -1059,6 +1096,29 @@ mod tests {
                 ""
             ])]
         );
+    }
+
+    #[test]
+    fn template_columns_read_vars_and_fields() {
+        let s = shape(&[
+            "number",
+            "repo=${repo}",
+            "url=https://github.com/${owner}/${repo}/issues/${number}",
+        ]);
+        let rec = json!({"number": 7});
+        let vars = vec![
+            ("owner".to_string(), "acme".to_string()),
+            ("repo".to_string(), "w".to_string()),
+        ];
+        assert_eq!(
+            rows_with_vars(&s, &rec, &[], &vars).unwrap(),
+            vec![row(&["7", "w", "https://github.com/acme/w/issues/7"])]
+        );
+        // A var that is also a field of the record is refused.
+        let clash = json!({"number": 7, "repo": {"name": "w"}});
+        assert!(rows_with_vars(&s, &clash, &[], &vars).is_err());
+        // A template column needs its own name.
+        assert!(validate(&shape(&["${repo}"])).is_err());
     }
 
     #[test]

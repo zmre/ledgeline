@@ -33,8 +33,13 @@ It is also a library (`Fetcher::run`), so Ledgeline can call it directly.
    ```
 
 2. Copy `recipes/github/` (`github.largs`, `github-commits.largs`,
-   `github-commits.rules`) next to your journal. In `github-commits.largs`,
-   change `USER` to your GitHub login.
+   `github-commits.rules`) next to your journal. Set your GitHub login:
+   change `CHANGE_ME` in `github-commits.largs`, or add it to the rules
+   file's source line, which wins:
+
+   ```
+   source | ledgeline-fetcher @github-commits.largs --var=user=octocat
+   ```
 
 3. Preview, then import:
 
@@ -114,12 +119,40 @@ On a command line, single-quote any flag with a `${...}` placeholder, so the
 shell leaves it alone:
 
 ```sh
-ledgeline-fetcher @github.largs --op=search/commits \
-  '--param=q=author:USER committer-date:${since}..${until}' --records=items \
+ledgeline-fetcher @github.largs --op=search/commits --var=user=octocat \
+  '--param=q=author:${user} committer-date:${since}..${until}' --records=items \
   --date=commit.committer.date --id=sha --columns=date,id,repo=repository.name
 ```
 
 Inside a `.largs` file no quoting is needed (or allowed).
+
+## Variables
+
+`--var=NAME=VALUE` names a value that any template can use as `${NAME}`:
+the list call, detail calls, `--id`, `--group`, and template columns. A
+later `--var` of the same name replaces an earlier one, so a recipe can set
+defaults and a command line (or a rules file's source line) can override
+them without editing the recipe:
+
+```sh
+ledgeline-fetcher @github-commits.largs --var=user=octocat --var=extra=org:acme
+```
+
+The shipped commit recipe searches `author:${user} ${extra} committer-date:…`.
+A placeholder that comes out empty takes one neighbouring space with it, so
+the default empty `extra` leaves a clean query.
+
+- `since`, `until`, `date` and `id` are the engine's own and can't be vars.
+- A var name is a plain name (letters, digits, `_`, `-`), never a path.
+- A template that names a var which is also a field of the record is an
+  error rather than a guess about which was meant. Rename the var.
+- Values are used as given: no placeholders inside them are expanded.
+
+A column whose source holds a placeholder is a template column, rendered
+per record: `--columns=repo=${repo},url=https://github.com/${owner}/${repo}/issues/${number}`.
+That is how a per-repository recipe writes its owner and repo into every
+row when the records themselves don't carry them. On a command line, quote
+it: `'--columns=repo=${repo}'`.
 
 For CI, `LEDGELINE_FETCHER_TOKEN_<PROFILE>` and
 `LEDGELINE_FETCHER_HOST_<PROFILE>` together supply a bearer token for a
@@ -134,8 +167,9 @@ Relative paths resolve against the file that wrote them. Placeholders are
 
 - The list call can use `${since}` and `${until}`, optionally with a format:
   `${since:%Y-%m-%d}`, `${since:unix}`, `${since:unix_ms}` or `${since:iso}`.
-- Detail calls and `--id` can use fields of the record, such as `${sha}` or
-  `${repository.name}`.
+- Every template can use `--var` names (see [Variables](#variables)).
+- Detail calls, `--id`, `--group` and template columns can use fields of
+  the record, such as `${sha}` or `${repository.name}`.
 
 | Flag | Meaning |
 | --- | --- |
@@ -169,7 +203,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)` and `first_line(PATH)`. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)` and `first_line(PATH)`, or `name=TEMPLATE` with `${...}` placeholders. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -178,6 +212,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--json=PATH` | Repeatable. The raw JSON of PATH in one cell. |
 | `--zip=NAMES:VALUES` | Pairs two parallel lists into named columns. |
 | `--cache-dir=PATH`, `--no-cache` | Detail cache location, or no cache. |
+| `--var=NAME=VALUE` | Repeatable. A value for `${NAME}` in any template; the last one of a name wins. |
 
 The header always comes from `--columns`, never from the data, because
 hledger's `fields` line is positional.

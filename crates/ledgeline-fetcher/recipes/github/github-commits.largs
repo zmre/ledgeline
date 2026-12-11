@@ -2,10 +2,13 @@
 # github-commits.rules. Accounts match ledgeline-repo-journal's.
 @github.largs
 --op=search/commits
-# Edit USER to a GitHub login. Commit search only covers each repository's
-# default branch. Narrow it with more qualifiers, for example:
-#   --param=q=author:USER repo:OWNER/NAME committer-date:${since}..${until}
---param=q=author:USER committer-date:${since}..${until}
+# Commit search only covers each repository's default branch. Set your
+# login here or on the command line (`--var=user=octocat`, which wins), and
+# add search qualifiers through `extra`, for example
+# `--var=extra=repo:OWNER/NAME` or `--var=extra=org:acme`.
+--var=user=CHANGE_ME
+--var=extra=
+--param=q=author:${user} ${extra} committer-date:${since}..${until}
 --param=per_page=100
 --records=items
 --window=30d

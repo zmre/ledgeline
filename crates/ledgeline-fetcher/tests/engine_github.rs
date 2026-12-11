@@ -153,6 +153,8 @@ struct Fake {
     commits: Vec<FakeCommit>,
     base: OnceLock<String>,
     hits: Hits,
+    /// Every search `q`, in order.
+    queries: Mutex<Vec<String>>,
 }
 
 fn authorized(headers: &HeaderMap) -> bool {
@@ -210,6 +212,7 @@ async fn search(
     }
     fake.hits.search.fetch_add(1, Ordering::SeqCst);
     let q = query.get("q").cloned().unwrap_or_default();
+    fake.queries.lock().expect("lock").push(q.clone());
     let Some((from, to)) = date_range(&q) else {
         return (StatusCode::UNPROCESSABLE_ENTITY, "no committer-date").into_response();
     };
@@ -321,6 +324,7 @@ async fn serve_with(commits: Vec<FakeCommit>) -> (Arc<Fake>, String) {
         commits,
         base: OnceLock::new(),
         hits: Hits::default(),
+        queries: Mutex::new(Vec::new()),
     });
     let app = Router::new()
         .route("/search/commits", get(search))
@@ -484,6 +488,39 @@ async fn details_come_from_the_cache_then_revalidate_with_etags() {
     for out in [&first, &second, &third, &fourth] {
         assert_eq!(csv(out), EXPECTED_CSV);
     }
+}
+
+#[tokio::test]
+async fn vars_fill_the_search_query() {
+    let (fake, addr) = serve().await;
+    let cache = tempfile::tempdir().expect("tempdir");
+    let clock = FakeClock::at("2026-12-10T20:00:00Z");
+    let queries = |fake: &Fake| std::mem::take(&mut *fake.queries.lock().expect("lock"));
+    // The recipe's defaults: the empty `extra` leaves no double space.
+    run(&addr, &clock, cache.path(), &[]).await;
+    let defaults = queries(&fake);
+    assert!(
+        defaults
+            .iter()
+            .all(|q| q.starts_with("author:CHANGE_ME committer-date:")),
+        "{defaults:?}"
+    );
+    // Later flags win over the recipe's.
+    run(
+        &addr,
+        &clock,
+        cache.path(),
+        &["--var=user=ann", "--var=extra=repo:acme/widgets"],
+    )
+    .await;
+    let given = queries(&fake);
+    assert!(!given.is_empty());
+    assert!(
+        given
+            .iter()
+            .all(|q| q.starts_with("author:ann repo:acme/widgets committer-date:")),
+        "{given:?}"
+    );
 }
 
 /// How long a run takes on the fake clock, which only moves when the

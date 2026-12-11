@@ -10,6 +10,10 @@
 //!   that wrote them.
 //! - `--id` and `--group` accept a bare path (`--id=sha`) as shorthand for
 //!   `${sha}`.
+//! - `--var=NAME=VALUE` names a value for any template. A later `--var` of
+//!   the same name wins, so a command line overrides a recipe's default.
+//!   `since`, `until`, `date` and `id` are the engine's own; and a var name
+//!   is a plain name, never a path, so it can't be mistaken for a field.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -69,7 +73,11 @@ const FLAGS: &[(&str, bool)] = &[
     ("id", true),
     ("cache-dir", true),
     ("no-cache", false),
+    ("var", true),
 ];
+
+/// Names the engine fills in itself; a `--var` may not take them.
+const RESERVED_VARS: &[&str] = &["since", "until", "date", "id"];
 
 /// One flag occurrence after splitting `--name=value` / `--name value`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -246,6 +254,24 @@ fn apply(recipe: Recipe, flag: Flag) -> Result<Recipe> {
                 ..r.cache
             }
         }
+        "var" => {
+            let (n, val) = var(&v).map_err(|e| bad(&e))?;
+            r.vars = match r.vars.iter().position(|(name, _)| *name == n) {
+                Some(i) => r
+                    .vars
+                    .into_iter()
+                    .enumerate()
+                    .map(|(j, pair)| {
+                        if i == j {
+                            (n.clone(), val.clone())
+                        } else {
+                            pair
+                        }
+                    })
+                    .collect(),
+                None => r.vars.into_iter().chain([(n, val)]).collect(),
+            };
+        }
         "drop-empty" => r.shape.drop_empty = true,
         "no-cache" => {
             r.cache = CacheSettings {
@@ -263,6 +289,31 @@ const PAGING_FORMS: &str = "expected none, link-header, next-url:PATH, cursor:PA
 
 fn detail(r: &mut Recipe) -> &mut DetailSpec {
     r.detail.get_or_insert_with(DetailSpec::default)
+}
+
+/// `NAME=VALUE`; the value may be empty.
+fn var(v: &str) -> std::result::Result<(String, String), String> {
+    let (name, value) = v
+        .split_once('=')
+        .ok_or_else(|| "expected NAME=VALUE".to_string())?;
+    let name = name.trim();
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if RESERVED_VARS.contains(&name) {
+        Err(format!("`{name}` is the engine's own; pick another name"))
+    } else if !plain {
+        Err(format!(
+            "`{name}` isn't a plain name (letters, digits, `_` and `-`); \
+             a dotted path would read like a record field"
+        ))
+    } else {
+        Ok((name.to_string(), value.to_string()))
+    }
 }
 
 fn method(v: &str) -> Option<String> {
@@ -487,11 +538,12 @@ fn validate(r: &Recipe) -> Result<()> {
                 "--detail-concat needs --detail-paginate to say how the pages link".to_string(),
             ));
         }
-        detail_templates(&d.request)
+        d.request
+            .templates()
             .iter()
             .try_for_each(|t| t.keys().map(|_| ()))?;
     }
-    summary_placeholders(&r.request)?;
+    summary_placeholders(&r.request, &r.vars)?;
     if let Some(id) = &r.id {
         id.placeholders()?;
     }
@@ -524,24 +576,16 @@ fn check_request(prefix: &str, req: &RequestSpec, has_spec: bool) -> Result<()> 
     }
 }
 
-fn detail_templates(req: &RequestSpec) -> Vec<&Template> {
-    req.url
-        .iter()
-        .chain(req.params.iter().map(|(_, t)| t))
-        .chain(req.headers.iter().map(|(_, t)| t))
-        .chain(req.body.iter())
-        .collect()
-}
-
-/// The summary call only knows the date range.
-fn summary_placeholders(req: &RequestSpec) -> Result<()> {
-    detail_templates(req).iter().try_for_each(|t| {
+/// The list call knows the date range and the vars, but no record.
+fn summary_placeholders(req: &RequestSpec, vars: &[(String, String)]) -> Result<()> {
+    req.templates().iter().try_for_each(|t| {
         t.placeholders()?
             .iter()
-            .find(|p| *p != "since" && *p != "until")
+            .find(|p| *p != "since" && *p != "until" && !vars.iter().any(|(n, _)| n == *p))
             .map_or(Ok(()), |p| {
                 Err(Error::Recipe(format!(
-                    "`{}` uses ${{{p}}}, but the list call only has ${{since}} and ${{until}}",
+                    "`{}` uses ${{{p}}}, but the list call only has ${{since}}, ${{until}} \
+                     and --var names",
                     t.0
                 )))
             })
@@ -799,6 +843,12 @@ mod tests {
             ),
             (&["--url=u", "--rate=fast"], "--rate=fast"),
             (&["--url=u", "--detail-rate=0/min"], "--detail-rate=0/min"),
+            (&["--url=u", "--var=since=2026-01-01"], "engine's own"),
+            (&["--url=u", "--var=id=1"], "engine's own"),
+            (&["--url=u", "--var=repository.name=x"], "plain name"),
+            (&["--url=u", "--var=1st=x"], "plain name"),
+            (&["--url=u", "--var=novalue"], "NAME=VALUE"),
+            (&["--url=u?q=${user}"], "--var names"),
             (
                 &["--url=u", "--detail-url=v", "--detail-concat=files"],
                 "--detail-concat needs --detail-paginate",
@@ -851,6 +901,29 @@ mod tests {
         assert_eq!(r.epoch, NaiveDate::from_ymd_opt(2008, 1, 1));
         assert_eq!(r.server.as_deref(), Some("http://127.0.0.1:9"));
         assert!(r.shape.drop_empty);
+    }
+
+    #[test]
+    fn vars_override_and_reach_the_list_call() {
+        let r = parse(&[
+            "--url=https://x.test/${owner}/${repo}",
+            "--param=q=author:${user} ${extra} created:${since}",
+            "--var=user=CHANGE_ME",
+            "--var=extra=",
+            "--var=owner=acme",
+            "--var=repo=w",
+            "--var=user=ann",
+        ])
+        .unwrap();
+        assert_eq!(
+            r.vars,
+            vec![
+                ("user".to_string(), "ann".to_string()),
+                ("extra".to_string(), String::new()),
+                ("owner".to_string(), "acme".to_string()),
+                ("repo".to_string(), "w".to_string()),
+            ]
+        );
     }
 
     #[test]

@@ -1,7 +1,11 @@
 //! `${...}` placeholders. `${name}` and `${name:FORMAT}` are looked up whole
 //! (the lookup sees `since:%Y-%m-%d`), `$$` is a literal `$`, and a `$` not
-//! followed by `{` or `$` is kept as is. Date variables and record fields
-//! are the two sources of values.
+//! followed by `{` or `$` is kept as is. Values come from the date range,
+//! `--var`s, and record fields.
+//!
+//! A placeholder that comes out empty takes one neighbouring space with it,
+//! so `q=author:${user} ${extra} is:pr` stays well-formed when `extra` is
+//! empty.
 
 use std::fmt::Write as _;
 
@@ -25,21 +29,28 @@ enum Piece<'a> {
 impl Template {
     /// Substitute every placeholder; an unknown one is an error naming it.
     pub fn render(&self, lookup: &dyn Fn(&str) -> Option<String>) -> Result<String> {
-        pieces(&self.0)?
+        let parts = pieces(&self.0)?
             .into_iter()
-            .try_fold(String::with_capacity(self.0.len()), |acc, piece| {
-                let part = match piece {
-                    Piece::Text(t) => t.to_string(),
-                    Piece::Dollar => "$".to_string(),
-                    Piece::Placeholder(key) => lookup(key).ok_or_else(|| {
+            .map(|piece| match piece {
+                Piece::Text(t) => Ok(Part::Text(t.to_string())),
+                Piece::Dollar => Ok(Part::Text("$".to_string())),
+                Piece::Placeholder(key) => lookup(key)
+                    .map(|v| {
+                        if v.is_empty() {
+                            Part::Empty
+                        } else {
+                            Part::Text(v)
+                        }
+                    })
+                    .ok_or_else(|| {
                         Error::Recipe(format!(
                             "unknown placeholder ${{{key}}} (or a format it doesn't support) in `{}`",
                             self.0
                         ))
-                    })?,
-                };
-                Ok(acc + &part)
+                    }),
             })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(join(&parts))
     }
 
     /// Placeholder names (the part before any `:FORMAT`), first-seen order,
@@ -73,6 +84,74 @@ impl Template {
     pub fn is_plain(&self) -> Result<bool> {
         Ok(self.keys()?.is_empty())
     }
+}
+
+/// A rendered piece: text, or a placeholder whose value was empty.
+enum Part {
+    Text(String),
+    Empty,
+}
+
+/// The parts as one string, each empty placeholder dropping one space
+/// beside it: the one before it when a space or the end follows, else the
+/// one after it at the very start.
+fn join(parts: &[Part]) -> String {
+    let next_text = |i: usize| match parts.get(i + 1) {
+        Some(Part::Text(t)) => Some(t.as_str()),
+        _ => None,
+    };
+    let (out, _) = parts.iter().enumerate().fold(
+        (String::new(), false),
+        |(mut out, skip_space), (i, part)| match part {
+            Part::Text(t) if skip_space => (out + t.strip_prefix(' ').unwrap_or(t), false),
+            Part::Text(t) => (out + t, false),
+            Part::Empty => {
+                let next = next_text(i);
+                if out.ends_with(' ') && next.is_none_or(|t| t.starts_with(' ')) {
+                    out.pop();
+                    (out, false)
+                } else {
+                    let at_start = out.is_empty() && next.is_some_and(|t| t.starts_with(' '));
+                    (out, at_start)
+                }
+            }
+        },
+    );
+    out
+}
+
+/// Render a template that can read `record`'s fields, with `extra` (values
+/// the engine computed, such as `id`) and the recipe's `vars` ahead of
+/// them.
+///
+/// # Errors
+/// An unknown placeholder, or a var the template names that is also a
+/// field of the record: which one it means would depend on the data.
+pub fn render_record(
+    t: &Template,
+    extra: &[(String, String)],
+    vars: &[(String, String)],
+    record: &Value,
+) -> Result<String> {
+    check_shadowing(t, vars, record)?;
+    let named: Vec<(String, String)> = extra.iter().chain(vars).cloned().collect();
+    t.render(&lookup(None, &named, Some(record)))
+}
+
+/// Fail when `t` names a var that `record` also has as a field.
+pub fn check_shadowing(t: &Template, vars: &[(String, String)], record: &Value) -> Result<()> {
+    t.placeholders()?
+        .into_iter()
+        .find(|p| {
+            vars.iter().any(|(n, _)| n == p)
+                && jsonpath::get(record, &JsonPath(p.clone())).is_some()
+        })
+        .map_or(Ok(()), |p| {
+            Err(Error::Recipe(format!(
+                "`{}`: ${{{p}}} is both --var={p} and a field of the record; rename the var",
+                t.0
+            )))
+        })
 }
 
 fn name_of(key: &str) -> &str {
@@ -289,6 +368,52 @@ mod tests {
         );
         assert!(t("${missing}").render(&f).is_err());
         assert!(t("${sha:%Y}").render(&f).is_err());
+    }
+
+    #[test]
+    fn empty_values_take_one_space_with_them() {
+        let vars = vec![
+            ("user".to_string(), "ann".to_string()),
+            ("none".to_string(), String::new()),
+        ];
+        let f = lookup(None, &vars, None);
+        let r = |s: &str| t(s).render(&f).unwrap();
+        assert_eq!(r("author:${user} ${none} is:pr"), "author:ann is:pr");
+        assert_eq!(r("author:${user} ${none}"), "author:ann");
+        assert_eq!(r("${none} is:pr"), "is:pr");
+        assert_eq!(r("a ${none} ${none} b"), "a b");
+        assert_eq!(r("a ${none}b"), "a b");
+        assert_eq!(r("a${none} b"), "a b");
+        assert_eq!(r("${none}"), "");
+        assert_eq!(r("{\"q\": \"${none}\"}"), "{\"q\": \"\"}");
+        // Only empty values move spaces.
+        assert_eq!(r("a  ${user}  b"), "a  ann  b");
+    }
+
+    #[test]
+    fn vars_may_not_shadow_record_fields() {
+        let record = json!({"user": {"login": "ann"}, "number": 5});
+        let vars = vec![("owner".to_string(), "acme".to_string())];
+        assert_eq!(
+            render_record(&t("${owner}/${number}"), &[], &vars, &record).unwrap(),
+            "acme/5"
+        );
+        let shadow = vec![("number".to_string(), "9".to_string())];
+        let err = render_record(&t("#${number}"), &[], &shadow, &record)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("--var=number"), "{err}");
+        // Not named by this template: no conflict.
+        assert_eq!(
+            render_record(&t("${user.login}"), &[], &shadow, &record).unwrap(),
+            "ann"
+        );
+        // Engine values come first.
+        let extra = vec![("id".to_string(), "X".to_string())];
+        assert_eq!(
+            render_record(&t("${id}-${owner}"), &extra, &vars, &record).unwrap(),
+            "X-acme"
+        );
     }
 
     #[test]

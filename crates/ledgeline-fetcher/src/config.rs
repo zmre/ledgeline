@@ -61,6 +61,9 @@ pub struct Recipe {
     /// `--id=${sha}`: the stable `id` column template.
     pub id: Option<Template>,
     pub cache: CacheSettings,
+    /// `--var=NAME=VALUE`, usable as `${NAME}` in any template. A later
+    /// `--var` with the same name replaces the earlier value in place.
+    pub vars: Vec<(String, String)>,
     /// Directory relative paths in the recipe resolve against (the
     /// directory of the first args file, else the working directory).
     pub base_dir: PathBuf,
@@ -82,6 +85,18 @@ pub struct RequestSpec {
     pub headers: Vec<(String, Template)>,
     /// `--body=@file.json` (read relative to `base_dir`) or an inline value.
     pub body: Option<Template>,
+}
+
+impl RequestSpec {
+    /// Every template the request renders: URL, parameters, headers, body.
+    pub fn templates(&self) -> Vec<&Template> {
+        self.url
+            .iter()
+            .chain(self.params.iter().map(|(_, t)| t))
+            .chain(self.headers.iter().map(|(_, t)| t))
+            .chain(self.body.iter())
+            .collect()
+    }
 }
 
 /// A text with `${...}` placeholders, kept unrendered.

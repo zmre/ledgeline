@@ -502,7 +502,7 @@ impl<'a> Session<'a> {
             }
         };
         let dates = DateVars::new(pad(w.start, true), pad(w.end, false));
-        let lookup = template::lookup(Some(&dates), &[], None);
+        let lookup = template::lookup(Some(&dates), &self.recipe.vars, None);
         self.build(&self.recipe.request, self.list_op.as_ref(), &lookup)
     }
 
@@ -588,7 +588,13 @@ impl<'a> Session<'a> {
             return Ok(record);
         };
         let req = {
-            let lookup = template::lookup(None, &[], Some(&record));
+            let vars = &self.recipe.vars;
+            detail
+                .request
+                .templates()
+                .into_iter()
+                .try_for_each(|t| template::check_shadowing(t, vars, &record))?;
+            let lookup = template::lookup(None, vars, Some(&record));
             self.build(&detail.request, self.detail_op.as_ref(), &lookup)?
         };
         // Page-number paging puts its start page on the first request, and
@@ -786,7 +792,7 @@ impl<'a> Session<'a> {
         self.recipe
             .id
             .as_ref()
-            .map(|t| t.render(&template::lookup(None, &[], Some(record))))
+            .map(|t| template::render_record(t, &[], &self.recipe.vars, record))
             .transpose()
     }
 
@@ -828,7 +834,12 @@ impl<'a> Session<'a> {
                             .into_iter()
                             .chain(id.map(|i| ("id".to_string(), i)))
                             .collect();
-                        let rows = shape::rows(&self.recipe.shape, &record, &extra)?;
+                        let rows = shape::rows_with_vars(
+                            &self.recipe.shape,
+                            &record,
+                            &extra,
+                            &self.recipe.vars,
+                        )?;
                         Ok(Shaped {
                             rows: acc.rows.into_iter().chain(rows).collect(),
                             ..acc
