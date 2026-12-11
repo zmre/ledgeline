@@ -4064,6 +4064,14 @@ async fn a_redownload_syncs_a_settled_hold_and_never_clobbers_a_hand_edit() {
         "the user's own figure on the left, the bank's on the right: {preview}"
     );
     assert_eq!(matches["conflictingTotal"], json!(1));
+    // The conflict names the journal transaction holding the id, so the
+    // screen can show it whole or open it.
+    let index = matches["conflicting"][0]["index"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("a conflict carries its index: {preview}"));
+    let (status, held) = get(&tree, &format!("/api/transactions/{index}")).await;
+    assert_eq!(status, StatusCode::OK, "{held}");
+    assert!(held.to_string().contains("FIT0002"), "{held}");
 
     // The preview IS the bytes: only the new row is proposed, and the two the
     // journal already holds are gone from it.
