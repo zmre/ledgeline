@@ -38,10 +38,18 @@ impl DataTable {
     /// [`TableError::Json`] when the output isn't the JSON that command writes.
     pub fn from_hledger_json(spec: &HledgerSpec, json: &[u8]) -> Result<Self, TableError> {
         let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
+        // The LAST of `-t`/`-l` wins, as on hledger's command line.
+        let tree = spec
+            .flags
+            .iter()
+            .rev()
+            .find(|f| f.flag.long == "tree" || f.flag.long == "flat")
+            .is_some_and(|f| f.flag.long == "tree");
         let show = Show {
             row_total: has("row-total"),
             row_average: has("average"),
             grand_total: !has("no-total"),
+            tree,
         };
         let table = match spec.command {
             HledgerCommand::Balance => {
@@ -89,7 +97,7 @@ impl DataTable {
     #[must_use]
     pub fn from_balance(report: &BalanceReport, show: Show) -> Self {
         let mut styles = Styles::default();
-        let rows = report
+        let rows: Vec<Row> = report
             .rows
             .iter()
             .map(|row| Row {
@@ -108,6 +116,9 @@ impl DataTable {
             cells: vec![Cell::amount(mixed(&report.total, &mut styles))],
             ..named_row("Total")
         };
+        // hledger shortens a tree row's name to its last segments: that is
+        // tree mode however it was asked for (a config file's `--tree`).
+        let shortened = rows.iter().any(|row| row.label != row.name);
         Self {
             kind: TableKind::Balance,
             title: None,
@@ -120,6 +131,7 @@ impl DataTable {
             show: Show {
                 row_total: false,
                 row_average: false,
+                tree: show.tree || shortened,
                 ..show
             },
             styles,
@@ -491,6 +503,7 @@ fn detail_table(
             row_total: false,
             row_average: false,
             grand_total: false,
+            tree: false,
         },
         styles,
     }
