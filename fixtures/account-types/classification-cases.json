@@ -437,10 +437,10 @@
       "isEquity": false
     },
     {
-      "_why": "…and NOT the misspelling the old browser regex actually matched.",
+      "_why": "…and `chequeing` too: hledger 2.0's cash regex is `che(ck|que?)(ing)?`, so `hledger accounts --types` reads it, `check`, `chequ` and `cheque` all as Cash.",
       "declared": [],
       "account": "assets:chequeing",
-      "type": "asset",
+      "type": "cash",
       "isRevenue": false,
       "isExpense": false,
       "isAsset": true,
@@ -571,6 +571,76 @@
         ]
       ],
       "account": "equity:conversion",
+      "type": "conversion",
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": true
+    },
+    {
+      "_why": "hledger's cash regex also takes a bare `check` and `cheque` segment.",
+      "declared": [],
+      "account": "assets:check",
+      "type": "cash",
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": true,
+      "isEquity": false
+    },
+    {
+      "_why": "…but a cash word must be the WHOLE segment: `cashbox` is a plain asset.",
+      "declared": [],
+      "account": "assets:cashbox",
+      "type": "asset",
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": true,
+      "isEquity": false
+    },
+    {
+      "_why": "Roots are whole segments, and `debt`/`debts` is a liability root (hledger 2.0's `accounts --types`).",
+      "declared": [],
+      "account": "debts:card",
+      "type": "liability",
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
+    },
+    {
+      "_why": "…so a root that merely STARTS with a root word is untyped: `incometax` is not income.",
+      "declared": [],
+      "account": "incometax:federal",
+      "type": null,
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
+    },
+    {
+      "_why": "…and `assetsx` is not an asset.",
+      "declared": [],
+      "account": "assetsx",
+      "type": null,
+      "isRevenue": false,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
+    },
+    {
+      "_why": "hledger infers the Gain subtype from a revenue root's second segment, `(capital[- ]?)?(gains?|loss(es)?)`.",
+      "declared": [],
+      "account": "income:capital gains",
+      "type": "gain",
+      "isRevenue": true,
+      "isExpense": false,
+      "isAsset": false,
+      "isEquity": false
+    },
+    {
+      "_why": "hledger infers the Conversion subtype from `equity:trade(s)|trading|conversion`.",
+      "declared": [],
+      "account": "equity:trading",
       "type": "conversion",
       "isRevenue": false,
       "isExpense": false,

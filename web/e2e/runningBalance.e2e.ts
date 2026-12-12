@@ -111,3 +111,36 @@ test("balance line: pin from Balances → the line replaces the pie → ✕ brin
     await expect(balances.getByTestId("balances-line")).toHaveCount(0);
     await expect(row).not.toHaveAttribute("aria-current", "true");
 });
+
+test("running balance: the automatic one follows a single selected account and stays out of the URL", async ({page}) => {
+    await page.addInitScript(() => {
+        const key = "ledgeline.settings.v1";
+        const stored = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+        localStorage.setItem(key, JSON.stringify({...stored, journalAutoRunning: true}));
+    });
+    await page.goto(`/?preset=all&acct=${encodeURIComponent(SAVINGS)}`);
+    await expect(page.locator("tbody tr[data-txn]").first()).toBeVisible();
+    await expect(page.getByTestId("running-pin-chip")).toContainText(`Running balance: ${SAVINGS}`);
+    await expect(page.getByTestId("running-pin-auto")).toBeVisible();
+    await expect(balanceHeader(page)).toBeVisible();
+    await expect(page).not.toHaveURL(/bal=/);
+
+    // ✕ turns the preference off; the account filter stays.
+    await page.getByRole("button", {name: "Turn off the automatic running balance"}).click();
+    await expect(balanceHeader(page)).toHaveCount(0);
+    await expect(page.getByRole("button", {name: `Remove account filter ${SAVINGS}`})).toBeVisible();
+    await page.getByTestId("view-menu").click();
+    await expect(page.getByTestId("view-menu-auto-running")).not.toBeChecked();
+});
+
+test("running balance: with a search the balance counts matching transactions only", async ({page}) => {
+    await page.goto(`/?preset=all&acct=${encodeURIComponent(SAVINGS)}&bal=${encodeURIComponent(SAVINGS)}&q=transfer`);
+    const rows = page.locator("tbody tr[data-txn]");
+    await expect(rows.first()).toBeVisible();
+    await expect(page.getByTestId("running-pin-matching")).toBeVisible();
+    await expect(page.getByTestId("running-balance-header")).toHaveAttribute("title", /matching transactions only/);
+    // The oldest matching row opens the column: its balance is its own change.
+    const oldest = rows.last();
+    const change = (await oldest.getByTestId("running-change").innerText()).trim();
+    await expect(oldest.getByTestId("running-balance")).toContainText(change);
+});

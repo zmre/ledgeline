@@ -215,6 +215,9 @@ export class TrackStore {
 
     async log(tracker: Tracker, value: string | undefined): Promise<boolean> {
         const key = cardKey(tracker);
+        // One write per card at a time: a second Space or Enter before the
+        // first lands would log the entry twice.
+        if (this.busy[key] === true) return false;
         const input: LogInput = {
             journal: tracker.journal,
             tracker: tracker.account,

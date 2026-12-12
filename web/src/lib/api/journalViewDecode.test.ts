@@ -133,6 +133,32 @@ describe("UNIT decodeDiagnostics", () => {
         expect(decodeDiagnostics(envelope([{...negative, tindex: -4}])).problems).toEqual([]);
     });
 
+    it("reads the hidden block, and defaults it for an engine without one", () => {
+        const hidden = {count: 3, byTag: 2, byDate: 1, through: "2025-12-31", closedThrough: "2026-03-31"};
+        expect(decodeDiagnostics({count: 0, maxSeverity: null, diagnostics: [], hidden}).hidden).toEqual(hidden);
+        expect(decodeDiagnostics({count: 0, maxSeverity: null, diagnostics: []}).hidden).toEqual({
+            count: 0,
+            byTag: 0,
+            byDate: 0,
+            through: null,
+            closedThrough: null,
+        });
+        // A junk field costs that field only.
+        const junk = decodeDiagnostics({count: 0, maxSeverity: null, diagnostics: [], hidden: {count: -1, byTag: 2, through: "soon"}}).hidden;
+        expect(junk).toEqual({count: 0, byTag: 2, byDate: 0, through: null, closedThrough: null});
+    });
+
+    it("keeps a hidden finding's reason and drops an unknown one", () => {
+        const {problems} = decodeDiagnostics(
+            envelope([
+                {...pending, hidden: "date"},
+                {...negative, hidden: "tag"},
+                {...pending, tindex: 9, hidden: "whim"},
+            ])
+        );
+        expect(problems.map((problem) => problem.hidden)).toEqual(["date", "tag", undefined]);
+    });
+
     it("accepts a rule it has never heard of: the engine is the only producer", () => {
         expect(decodeDiagnostics(envelope([{...pending, rule: "brand-new"}])).problems).toHaveLength(1);
     });
@@ -337,6 +363,21 @@ describe("UNIT recognition rows", () => {
         expect(decodeJournalSummary(summary).recognitionGrouped).toBe(0);
         expect(decodeJournalSummary({...summary, recognitionGrouped: 10}).recognitionGrouped).toBe(10);
         expect(() => decodeJournalSummary({...summary, recognitionGrouped: "10"})).toThrow(ApiShapeError);
+    });
+
+    it("reads the debit and credit totals, absent as none", () => {
+        const summary = {generation: "g", total: 1, visibleNet: [], commodities: [], perCommodity: [], maxDepth: 1, primary: null};
+        expect(decodeJournalSummary(summary).debitCredit).toEqual([]);
+        const style = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
+        const decoded = decodeJournalSummary({
+            ...summary,
+            debitCredit: [{commodity: "$", style, debit: {m: "125000", p: 2}, credit: {m: "25000", p: 2}}],
+        }).debitCredit;
+        expect(decoded).toHaveLength(1);
+        expect(decoded[0].commodity).toBe("$");
+        expect(decoded[0].debit).toEqual({m: 125000n, p: 2});
+        expect(decoded[0].credit).toEqual({m: 25000n, p: 2});
+        expect(() => decodeJournalSummary({...summary, debitCredit: [{commodity: "$", style, debit: 5, credit: {m: "0", p: 0}}]})).toThrow(ApiShapeError);
     });
 });
 

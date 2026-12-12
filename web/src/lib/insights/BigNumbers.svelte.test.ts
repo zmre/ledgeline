@@ -27,6 +27,7 @@ function summary(): JournalSummary {
         ],
         maxDepth: 2,
         primary: "",
+        debitCredit: [],
         review: null,
         recognitionHidden: 0,
         recognitionGrouped: 0,

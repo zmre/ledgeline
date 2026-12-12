@@ -18,10 +18,12 @@
 //!    read at ([`OpsError::ExternalChange`] otherwise, and nothing is written)
 //!    — and then the recognition file, the same way.
 //!
-//! The journal goes first and the rules last. If the
-//! second write fails, the first stands and [`OpsError::RulesNotWritten`]
-//! says so; the mismatch then shows as a `recognition-sum` or
-//! `recognition-orphan` finding until the same save is repeated.
+//! The journal goes first and the rules last, and a recognition file that
+//! changed since it was read is refused before the journal is touched. If the
+//! second write still fails (an I/O error, or a change in the moment between
+//! the two), the first stands and [`OpsError::RulesNotWritten`] says so; the
+//! mismatch then shows as a `recognition-sum` or `recognition-orphan` finding
+//! until the same save is repeated.
 //!
 //! No global state: `today` is always a parameter, and nothing here knows
 //! about UI preferences (auto-posting is the caller's decision to call
@@ -275,6 +277,19 @@ impl Books {
     /// [`OpsError::Books`].
     pub fn set_closed_through(&self, date: Option<&str>) -> Result<(), OpsError> {
         Ok(books_config::set_closed_through(
+            &*self.vault,
+            &self.main,
+            date,
+        )?)
+    }
+
+    /// Set or clear `[books] ignore-problems-through`, the Problems cutoff
+    /// (creates `ledgeline.toml` if missing).
+    ///
+    /// # Errors
+    /// [`OpsError::Books`].
+    pub fn set_ignore_problems_through(&self, date: Option<&str>) -> Result<(), OpsError> {
+        Ok(books_config::set_ignore_problems_through(
             &*self.vault,
             &self.main,
             date,
@@ -794,7 +809,6 @@ impl Loaded {
     /// [`OpsError::RulesNotWritten`] — the journal was written.
     pub fn save(&mut self, request: &SaveRequest) -> Result<SavePlan, OpsError> {
         let plan = self.plan_save(request)?;
-        self.save_within_folder()?;
         // A missing file stays missing unless a schedule needs it: a write
         // with nothing to schedule (a bill, a plain invoice) never creates
         // a file the person didn't ask for.
@@ -803,11 +817,37 @@ impl Loaded {
         } else {
             !plan.creates_file
         };
+        // The recognition file is checked BEFORE the journal is written. Its
+        // own write re-checks (the replace is pinned), but finding it changed
+        // only then would leave the journal written and report the rules
+        // missing — and a retry of an unnumbered invoice would book it twice.
+        if !unchanged && self.recognition_changed()? {
+            return Err(OpsError::ExternalChange);
+        }
+        self.save_within_folder()?;
         if !unchanged {
             self.write_recognition(&plan.recognition_text)
                 .map_err(|error| OpsError::RulesNotWritten(Box::new(error)))?;
         }
         Ok(plan)
+    }
+
+    /// Whether the recognition file is no longer what was read: a different
+    /// revision, gone, or — when it didn't exist — there now.
+    fn recognition_changed(&self) -> Result<bool, OpsError> {
+        match &self.revision {
+            Some(revision) => match self.vault.read_pinned(&self.path, None) {
+                Ok((_, current)) => Ok(!revision.matches(&current)),
+                Err(error)
+                    if error.is_not_regular_file()
+                        || error.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    Ok(true)
+                }
+                Err(error) => Err(storage(error)),
+            },
+            None => Ok(self.vault.stat(&self.path).map_err(storage)?.is_some()),
+        }
     }
 
     fn write_recognition(&self, text: &str) -> Result<(), OpsError> {

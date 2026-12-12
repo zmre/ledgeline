@@ -209,14 +209,20 @@ impl Frame {
                 let points = column_points(table);
                 // A row holding only other commodities isn't in this chart
                 // (the warning names them); a row of zeros is.
-                let series = own_shares(
-                    table
-                        .rows
-                        .iter()
-                        .filter(|r| !only_other_commodities(r, &commodity))
-                        .map(|r| row_series(r, &r.name, &commodity))
-                        .collect(),
-                );
+                let series: Vec<Series> = table
+                    .rows
+                    .iter()
+                    .filter(|r| !only_other_commodities(r, &commodity))
+                    .map(|r| row_series(r, &r.name, &commodity))
+                    .collect();
+                // Only a tree's parents include their children: in a flat
+                // table a listed parent is its own postings already, and
+                // subtracting would give it a negative "(other)".
+                let series = if table.show.tree {
+                    own_shares(series)
+                } else {
+                    series
+                };
                 let totals = table
                     .totals
                     .as_ref()
@@ -437,7 +443,9 @@ fn only_other_commodities(row: &Row, commodity: &str) -> bool {
 /// and "Top" would count them twice. Each parent keeps only its own share
 /// (its amount minus its nearest listed children's), labelled
 /// `parent (other)` as Ledgeline's outlines do, and is dropped when
-/// that share is zero throughout. Flat tables pass through unchanged.
+/// that share is zero throughout. Called for tree tables only
+/// ([`Show::tree`](crate::table::Show::tree)): a flat table's parent row is
+/// already its own share.
 const OWN_SHARE: &str = " (other)";
 
 fn own_shares(series: Vec<Series>) -> Vec<Series> {

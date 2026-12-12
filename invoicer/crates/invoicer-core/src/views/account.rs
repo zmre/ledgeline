@@ -4,15 +4,19 @@
 //! The balance is the dashboard's (`receivables`, ARCHITECTURE §4.6), so the
 //! two never disagree: in accrual books every receivable document still
 //! owed that is one of the customer's invoices or carries its `customer:`
-//! tag (an opening balance, Ledgeline's own); in cash books its sent invoices
-//! less the payments applied. The last payment is the latest payment (not a
-//! credit) the books link to one of its invoices; payments on the same day
-//! are added up.
+//! tag (an opening balance, Ledgeline's own, an import); in cash books its
+//! sent invoices less the payments applied. Only what is owed counts there;
+//! the customer's unapplied credit (payments applied to no invoice) is
+//! shown on its own, as the dashboard shows it. Names match as the index
+//! matches them ([`crate::notes::normalize_name`]): case and spacing aside.
+//! The last payment is the latest payment (not a credit) the books apply
+//! to one of its invoices; payments on the same day are added up.
 
 use super::query::{contains_text, missing_last, search_text};
 use super::{CustomerEntry, CustomerQuery, CustomerSort, SortDir, billed_to, customer_entry};
 use crate::customers::Customer;
-use crate::receivables::{self, OpenItem};
+use crate::notes::normalize_name;
+use crate::receivables::{self, OpenItem, ReceivablesView};
 use crate::session::Session;
 use ledgeline_core::Dec;
 use ledgeline_core::vault::VaultPath;
@@ -48,6 +52,9 @@ pub struct LastPayment {
 pub struct CustomerAccount {
     /// What is owed, per commodity; empty when nothing is.
     pub balance: Vec<Balance>,
+    /// Its unapplied credit (payments applied to no invoice), per
+    /// commodity, as a positive amount; empty when there is none.
+    pub credits: Vec<Balance>,
     /// How many owed documents are past due.
     pub overdue: usize,
     /// The earliest due date among those.
@@ -66,31 +73,38 @@ pub struct CustomerAccountEntry {
     pub account: CustomerAccount,
 }
 
-/// The open items (as `receivables` lists them) on `today`.
+/// What `receivables` shows on `today`: the open items and the unapplied
+/// credit every customer's account is read from.
 #[must_use]
-pub fn open_items(session: &Session, today: &str) -> Vec<OpenItem> {
-    receivables::receivables(session.index(), session.book_states(), today, DSO_DAYS).open
+pub fn open_items(session: &Session, today: &str) -> ReceivablesView {
+    receivables::receivables(session.index(), session.book_states(), today, DSO_DAYS)
 }
 
-/// `customer`'s account, from `open` ([`open_items`]).
+/// `customer`'s account, from `owed` ([`open_items`]).
 #[must_use]
 pub fn customer_account(
     session: &Session,
     customer: &Customer,
-    open: &[OpenItem],
+    owed_view: &ReceivablesView,
 ) -> CustomerAccount {
     let index = session.index();
     let money = index.money();
     let docs = billed_to(index, customer);
     let paths: HashSet<&VaultPath> = docs.iter().map(|d| &d.path).collect();
+    let name = normalize_name(&customer.ledger_customer);
+    let named = |other: Option<&str>| other.is_some_and(|o| normalize_name(o) == name);
     let mine = |item: &&OpenItem| {
-        item.path.as_ref().is_some_and(|p| paths.contains(p))
-            || item.customer.as_deref() == Some(customer.ledger_customer.as_str())
+        item.path.as_ref().is_some_and(|p| paths.contains(p)) || named(item.customer.as_deref())
     };
     let mut owed: BTreeMap<&str, Dec> = BTreeMap::new();
     let mut overdue = 0;
     let mut oldest: Option<&str> = None;
-    for item in open.iter().filter(mine) {
+    for item in owed_view
+        .open
+        .iter()
+        .filter(mine)
+        .filter(|i| i.outstanding > Dec::zero())
+    {
         let sum = owed
             .entry(item.commodity.as_str())
             .or_insert_with(Dec::zero);
@@ -111,8 +125,26 @@ pub fn customer_account(
             value: amount,
         })
         .collect();
+    let mut credit: BTreeMap<&str, Dec> = BTreeMap::new();
+    for u in owed_view
+        .unapplied
+        .iter()
+        .filter(|u| named(u.customer.as_deref()))
+    {
+        let sum = credit.entry(u.commodity.as_str()).or_insert_with(Dec::zero);
+        *sum = sum.add(u.amount).unwrap_or(*sum);
+    }
+    let credits = credit
+        .into_iter()
+        .filter(|(_, amount)| !amount.is_zero())
+        .map(|(commodity, amount)| Balance {
+            commodity: commodity.to_string(),
+            amount: money.style(Some(commodity)).format(amount),
+            value: amount,
+        })
+        .collect();
 
-    // Every payment linked to one of its invoices: (date, commodity, amount).
+    // Every payment applied to one of its invoices: (date, commodity, amount).
     let states = session.book_states();
     let mut payments: Vec<(&str, &str, Dec)> = Vec::new();
     for doc in &docs {
@@ -151,6 +183,7 @@ pub fn customer_account(
         });
     CustomerAccount {
         balance,
+        credits,
         overdue,
         oldest_overdue: oldest.map(str::to_string),
         last_payment,
@@ -313,6 +346,7 @@ mod tests {
             of("Fred Smith"),
             &CustomerAccount {
                 balance: Vec::new(),
+                credits: Vec::new(),
                 overdue: 0,
                 oldest_overdue: None,
                 last_payment: None

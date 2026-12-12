@@ -3,11 +3,22 @@
 // and where they land, what a similar row will receive, and which stripe a
 // journal row wears. No Svelte, no DOM — the `unit` vitest project tests these.
 
-import {decToInput, emptyPosting, formToOps, parseAmountInput, similarOps, REVIEWED_TAG, type CardChange, type PostingForm} from "#lib/api/editMapping.js";
-import {accountTypeOf, type AccountClasses} from "#lib/domain/accountClass.js";
+import {
+    decToInput,
+    emptyPosting,
+    formToOps,
+    markFor,
+    parseAmountInput,
+    similarOps,
+    REVIEWED_TAG,
+    type CardChange,
+    type PostingForm,
+} from "#lib/api/editMapping.js";
+import {accountTypeOf, typeIsA, type AccountClasses} from "#lib/domain/accountClass.js";
 import {add, neg, type Dec} from "#lib/domain/money.js";
 import type {Amount, ISODate, Posting, Transaction} from "#lib/domain/types.js";
 import {txnFlowAmounts, writtenPostings} from "#lib/journal/rowModel.js";
+import {dayMonthYear, shortDay} from "#lib/format/dates.js";
 import {isIsoDate} from "#lib/url/params.js";
 import type {QueueItem, ReviewForm, ReviewTxn, Suggestion} from "./types";
 
@@ -29,7 +40,7 @@ export function isUncategorized(account: string, classes: AccountClasses): boole
     if (last === "unknown" || last === "uncategorized") return true;
     if (segments.length !== 1) return false;
     const type = accountTypeOf(name, classes);
-    return type === "expense" || type === "revenue";
+    return typeIsA(type, "expense") || typeIsA(type, "revenue");
 }
 
 /** Whether the card still has an unknown posting: one of its rows, or one an `=` rule generated (which only the rule can fix). */
@@ -57,7 +68,7 @@ export interface Hero {
     funding: {preposition: "from" | "to"; account: string} | null;
 }
 
-const BALANCE_SHEET: ReadonlySet<string> = new Set(["asset", "cash", "liability", "equity"]);
+const BALANCE_SHEET: ReadonlySet<string> = new Set(["asset", "cash", "liability", "equity", "conversion"]);
 
 /** Split `payee | note` the way hledger does (the first `|`). */
 export function splitDescription(description: string): {payee: string; note: string} {
@@ -83,8 +94,8 @@ export function heroOf(txn: Transaction, classes: AccountClasses): Hero {
     const {payee, note} = splitDescription(txn.description);
     const sheet = typed.filter(({type}) => type !== null && BALANCE_SHEET.has(type)).map(({posting}) => posting);
     if (sheet.length === 0) {
-        const isRevenue = typed.some(({type}) => type === "revenue");
-        const isExpense = typed.some(({type}) => type === "expense");
+        const isRevenue = typed.some(({type}) => typeIsA(type, "revenue"));
+        const isExpense = typed.some(({type}) => typeIsA(type, "expense"));
         return {payee, note, amounts: txnFlowAmounts(txn), tone: isRevenue && !isExpense ? "in" : "out", funding: null};
     }
     const priced = (posting: Posting): boolean => posting.amounts.length > 0 && posting.amounts.every((amount) => amount.cost !== undefined);
@@ -123,12 +134,12 @@ function utcDay(date: ISODate): Date {
 
 /** `2026-10-12` → "Oct 12, 2026", read as a calendar date (never shifted by the zone). */
 export function longDate(date: ISODate): string {
-    return new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", year: "numeric", timeZone: "UTC"}).format(utcDay(date));
+    return dayMonthYear(date);
 }
 
-/** `2026-10-12` → "Oct 12". */
-export function shortDate(date: ISODate): string {
-    return new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"}).format(utcDay(date));
+/** `2026-10-12` → "Oct 12" in `today`'s year, else "Oct 12, 2025". */
+export function shortDate(date: ISODate, today: ISODate): string {
+    return shortDay(date, today);
 }
 
 // ---------------------------------------------------------------------------
@@ -176,15 +187,16 @@ export function balancingHint(original: readonly PostingForm[], postings: readon
     const row = postings[at];
     if (row === undefined || row.amount.trim() !== "") return "auto";
     const others = postings.filter((other, index) => index !== at && other.account.trim() !== "");
-    const amounts = others.map((other) => parseAmountInput(other.amount));
+    const amounts = others.map((other) => parseAmountInput(other.amount, markFor(other.commodity)));
     const commodities = new Set(others.map((other) => other.commodity.trim()));
     const plain = others.every((other) => other.type === "regular" && other.cost === null);
     const sameCommodity = commodities.size === 1 && (row.commodity.trim() === "" || commodities.has(row.commodity.trim()));
     if (row.type === "regular" && plain && sameCommodity && others.length > 0 && amounts.every((amount) => amount !== null)) {
         // At least the precision the engine showed for this leg: 7.5 against a $6.75 leg reads -7.50.
-        const shown = parseAmountInput(row.inferred ?? "")?.p ?? 0;
+        const mark = markFor(row.commodity.trim() || [...commodities][0]);
+        const shown = parseAmountInput(row.inferred ?? "", mark)?.p ?? 0;
         const total = amounts.reduce<Dec>((sum, amount) => add(sum, amount ?? {m: 0n, p: 0}), {m: 0n, p: shown});
-        return `auto · ${decToInput(neg(total))}`;
+        return `auto · ${decToInput(neg(total), mark)}`;
     }
     const unchanged = postings.every(
         (other, index) =>
@@ -249,7 +261,7 @@ export function chipsFor(item: QueueItem, original: ReviewForm, classes: Account
     }
     const categoryRow = rows.findIndex((row) => {
         const type = accountTypeOf(row.account, classes);
-        return type === "expense" || type === "revenue";
+        return typeIsA(type, "expense") || typeIsA(type, "revenue");
     });
     const top = item.suggestions[0];
     if (categoryRow < 0 || top === undefined || !top.strong || rows.some((row) => row.account === top.account)) return NO_CHIPS;
@@ -354,13 +366,13 @@ export function changeSummary(change: CardChange | null): string {
 
 export type ReviewBadge = {kind: "reviewed"; on: ISODate | null; label: string} | {kind: "ignored"; label: string} | {kind: "unreviewed"; label: string};
 
-/** The modal's badge: "Reviewed Oct 30", "Ignored" or "Unreviewed". Header tags only. */
-export function reviewBadge(tags: readonly (readonly [string, string])[]): ReviewBadge {
+/** The modal's badge: "Reviewed Oct 30" ("Reviewed Oct 30, 2025" in another year), "Ignored" or "Unreviewed". Header tags only. */
+export function reviewBadge(tags: readonly (readonly [string, string])[], today: ISODate): ReviewBadge {
     const tag = tags.find(([name]) => name === REVIEWED_TAG);
     if (tag === undefined) return {kind: "unreviewed", label: "Unreviewed"};
     const value = tag[1].trim();
     if (value === "ignore") return {kind: "ignored", label: "Ignored"};
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return {kind: "reviewed", on: value, label: `Reviewed ${shortDate(value)}`};
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return {kind: "reviewed", on: value, label: `Reviewed ${shortDay(value, today)}`};
     return {kind: "reviewed", on: null, label: "Reviewed"};
 }
 
@@ -450,7 +462,10 @@ export function acceptAddChip(form: ReviewForm, target: number, chip: Suggestion
     const funding = fill === undefined ? -1 : form.postings.findIndex((row, at) => at !== target && row.account.trim() === "");
     const postings = form.postings.map((row, at): PostingForm => {
         if (at === target) {
-            const amount = fill !== undefined && row.amount.trim() === "" ? {amount: decToInput(fill.amount.qty), commodity: fill.amount.commodity} : {};
+            const amount =
+                fill !== undefined && row.amount.trim() === ""
+                    ? {amount: decToInput(fill.amount.qty, markFor(fill.amount.commodity)), commodity: fill.amount.commodity}
+                    : {};
             return {...row, account: chip.account, ...amount};
         }
         return at === funding && fill !== undefined ? {...row, account: fill.account} : row;
@@ -463,7 +478,7 @@ export function acceptAddChip(form: ReviewForm, target: number, chip: Suggestion
 export function recurringLabel(chip: Suggestion): string | null {
     const fill = chip.recurring;
     if (fill === undefined) return null;
-    const qty = decToInput(fill.amount.qty);
+    const qty = decToInput(fill.amount.qty, markFor(fill.amount.commodity));
     const amount = fill.amount.commodity.length === 1 ? `${fill.amount.commodity}${qty}` : `${qty} ${fill.amount.commodity}`;
     return `${amount} from ${fill.account}`;
 }

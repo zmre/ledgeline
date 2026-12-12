@@ -39,12 +39,19 @@ export const pricesStore = {
         return busy;
     },
 
-    /** Load the status once per (server, reconnect), and never twice for the same one. */
+    /**
+     * Load the status once per (server, reconnect), and never twice for the
+     * same one — unless that load FAILED: the key is then forgotten, so
+     * coming back to the tab tries again instead of leaving the screen
+     * without its status (and without the Update prices button) for the rest
+     * of the session.
+     */
     async ensureStatus(serverUrl: string, nonce: number): Promise<void> {
         const key = `${nonce}|${serverUrl}`;
         if (key === statusKey) return;
         statusKey = key;
         await this.reloadStatus(serverUrl);
+        if (status.status === "error" && statusKey === key) statusKey = null;
     },
 
     /** Re-read the status unconditionally (after a write, a Retry, or a global Refresh). */

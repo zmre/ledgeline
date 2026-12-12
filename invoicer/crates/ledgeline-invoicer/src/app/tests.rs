@@ -810,6 +810,8 @@ async fn the_books_panel_says_what_the_journal_holds() {
     assert_eq!(payment["description"], "CONTOSO ACH");
     assert_eq!(payment["from"], serde_json::json!(["assets:bank:checking"]));
     assert_eq!(payment["file"], "books.journal");
+    // Linked in the fixture; an unlinked one would say `number` or `fifo`.
+    assert_eq!(payment["matched_by"], "link");
     assert_eq!(
         paid["settlement"],
         serde_json::json!({"state": "paid", "total": "$4,000.00", "paid": "$4,000.00",

@@ -44,6 +44,8 @@ export interface ActionDef {
     palette?: boolean;
     /** Also fires while typing in a field (the assistant's key closes the panel from its own input). */
     fields?: boolean;
+    /** It writes to the books: a held key logs once, not once per auto-repeat. */
+    writes?: boolean;
 }
 
 export const ACTIONS = [
@@ -135,9 +137,9 @@ export const ACTIONS = [
     {id: "track-right", label: "Card to the right", group: "Track", scope: "track", keys: ["l"], palette: false},
     {id: "track-filter", label: "Filter trackers", group: "Track", scope: "track", keys: ["f"]},
     {id: "track-sort", label: "Change the sort order", group: "Track", scope: "track", keys: ["s"]},
-    {id: "track-check", label: "Check off", group: "Track", scope: "track", keys: [" "]},
+    {id: "track-check", label: "Check off", group: "Track", scope: "track", keys: [" "], writes: true},
     {id: "track-input", label: "Type a value to log", group: "Track", scope: "track", keys: ["i"]},
-    {id: "track-undo", label: "Undo the last entry", group: "Track", scope: "track", keys: ["mod+z"]},
+    {id: "track-undo", label: "Undo the last entry", group: "Track", scope: "track", keys: ["mod+z"], writes: true},
     {id: "track-detail", label: "Open tracker detail", group: "Track", scope: "track", keys: ["o", "Enter"]},
     {id: "track-new", label: "New tracker", group: "Track", scope: "track", keys: ["N"]},
     {id: "track-back", label: "Back to Metrics", group: "Track", scope: "track", keys: ["Escape"]},
@@ -220,6 +222,7 @@ export function scopeLayer(scope: ActionScope, lookup: HandlerLookup): Layer {
                 group: def.group,
                 help: index === 0,
                 ...(def.fields === true ? {fields: true} : {}),
+                ...(def.writes === true ? {once: true} : {}),
                 enabled: () => isEnabled(lookup, id),
                 run: () => lookup(id)?.run(keys),
             });

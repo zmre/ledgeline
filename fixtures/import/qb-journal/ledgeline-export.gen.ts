@@ -26,7 +26,9 @@ const txns = [
     txn(12, "2026-03-28", "Grocery store", [
         post("expenses:food", [amt("$", dec(8720, 2))]),
         post("liabilities:card", [amt("$", dec(-8720, 2))]),
-    ], {tags: [["customer", "Self"]]}),
+    // A bank sync's `id:` becomes the group marker (instead of the tindex 12),
+    // so the importer writes it back as the same `id:` and a re-import dedupes.
+    ], {tags: [["customer", "Self"], ["id", "simplefin-ACT-9f3"]]}),
     // A recognition entry whose lines name DIFFERENT customers in the
     // per-line Name cell and leave the Customer column empty — QuickBooks' own
     // shape for a multi-customer Journal Entry. The exporter writes the

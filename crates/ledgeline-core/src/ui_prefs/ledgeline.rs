@@ -6,7 +6,7 @@
 //! setting.
 
 use super::{
-    CHECK_FOR_UPDATES, Kind, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
+    CHECK_FOR_UPDATES, Kind, RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
     SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, UI_SCALE, flag, whole,
 };
 
@@ -36,7 +36,8 @@ const PIE_DIMENSIONS: &[&str] = &[
 /// The invoice matcher's three keys are here because
 /// how far back to look and how early a payment may come differ by books:
 /// Ledgeline Invoicer pins them too, and reads them
-/// for its Apply payment.
+/// for its Apply payment. `receivableMatching` too: books imported without
+/// links read by invoice number, books kept with links may want links only.
 ///
 /// `autoSortJournal` is here because date order is a house rule of one set of
 /// books (a pre-commit `hledger check ordereddates`), not of every ledger.
@@ -45,6 +46,10 @@ const PIE_DIMENSIONS: &[&str] = &[
 /// books want posting lines and debit/credit columns where a household ledger
 /// does not. `journalDetail` is not: it is a reading mode, not a property of
 /// the books.
+///
+/// `journalAutoRunning` is here for the same reason as `journalRows`: a
+/// business ledger read one account at a time (receivables by customer, a
+/// bank account at reconciliation) wants its running balance without asking.
 pub const PINNABLE: &[&str] = &[
     "theme",
     "uiScale",
@@ -59,10 +64,12 @@ pub const PINNABLE: &[&str] = &[
     "settlementLookbackDays",
     "settlementToleranceBps",
     "settlementLeadDays",
+    "receivableMatching",
     "returnIncomeAccounts",
     "autoSortJournal",
     "journalRows",
     "journalAmounts",
+    "journalAutoRunning",
 ];
 
 /// The automatic price keys, whose change wakes the price updater.
@@ -180,6 +187,9 @@ const SPECS: &[Spec] = &[
     SETTLEMENT_LOOKBACK_DAYS,
     SETTLEMENT_TOLERANCE_BPS,
     SETTLEMENT_LEAD_DAYS,
+    // How unlinked payments are matched to invoices; shared with Ledgeline
+    // Invoicer and Reporter.
+    RECEIVABLE_MATCHING,
     // Keep every journal file Ledgeline adds transactions to in date order:
     // re-sort the file an import, a bank sync, an assistant proposal or a
     // date edit wrote, with the same format-preserving sort as Re-sort by date. Off
@@ -202,6 +212,9 @@ const SPECS: &[Spec] = &[
     // The `d` toggle: every transaction shows its postings. Saved so it
     // survives a restart.
     flag("journalDetail", false),
+    // Show the running balance whenever exactly one account is selected,
+    // without pinning it. Never written to the URL: the auto pin is derived.
+    flag("journalAutoRunning", false),
     // The one-time notice on a book with lots ("Ledgeline reads
     // them as hledger 2 does") was dismissed. Once, for every book.
     flag("lotsNoticeSeen", false),

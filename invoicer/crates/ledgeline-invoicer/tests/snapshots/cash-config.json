@@ -80,7 +80,8 @@
         "Total due",
         "Total",
         "Balance due",
-        "Amount due"
+        "Amount due",
+        "Grand total"
       ],
       "unit": [
         "Unit"
@@ -89,6 +90,7 @@
   },
   "journal": "<BOOKS>/books.journal",
   "matching": {
+    "receivableMatching": "invoice-tag",
     "settlementLeadDays": 4,
     "settlementLookbackDays": 180
   },

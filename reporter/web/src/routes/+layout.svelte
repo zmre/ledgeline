@@ -4,6 +4,7 @@
     import {goto} from "$app/navigation";
     import {asset, resolve} from "$app/paths";
     import {page} from "$app/state";
+    import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -158,7 +159,10 @@
     <div bind:clientHeight={topBarHeight} class:hidden={shell.chromeHidden}><TopBar /></div>
     <!-- The assistant docks beside the page (md and up) instead of covering its options bar. -->
     <main class="flex min-h-0 min-w-0 flex-1 flex-col {assistantDocked ? 'md:pr-[28rem]' : ''}">
-        {@render children()}
+        <!-- A page that throws while rendering shows its message here, under a working top bar. -->
+        <ErrorBoundary label="This page" testid="page-error" resetKey={page.url.pathname}>
+            {@render children()}
+        </ErrorBoundary>
     </main>
 </div>
 

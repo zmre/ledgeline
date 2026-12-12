@@ -137,6 +137,8 @@ Rounding each row is the default because rounding each small line adds up. Three
 
 The invoice row's quantity is the rounded hours. Your time files keep the actual minutes, and the timesheet table shows them.
 
+The quantity is written so it bills the time exactly. Hours that come out even at two decimal places, such as `1.50` or `0.10`, are written that way, which covers every 6- and 15-minute increment. Any other time is written as hours and minutes: 50 minutes is `0:50`, and at $300 an hour it bills $250.00. Written as `0.83` it would bill $249.00. The hours use your journal's decimal mark, so books that write `1.000,00 €` get `1,50`. The timesheet table shows hours to two places in the same mark.
+
 ## Rates
 
 The rate comes from the catalog item, and is fixed on the invoice row once the draft exists. Changing the catalog later doesn't change invoices already written, as with any invoice.

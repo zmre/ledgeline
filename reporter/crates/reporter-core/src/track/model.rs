@@ -237,6 +237,28 @@ struct Seen {
     one_or_dot: bool,
     /// The commodity of the latest posting, with its date.
     latest_commodity: Option<(String, String)>,
+    /// How many amounts each (named) commodity carries.
+    commodities: BTreeMap<String, usize>,
+}
+
+impl Seen {
+    /// The unit a tracker without a `unit:` tag counts in: the commodity most
+    /// of its amounts carry, then the books' default commodity, then the
+    /// latest one. Never simply the latest: one posting in another commodity
+    /// must not flip the tracker (and drop its whole history).
+    fn usual_commodity(&self, default: Option<&str>) -> Option<String> {
+        let latest = self.latest_commodity.as_ref().map(|(c, _)| c.as_str());
+        self.commodities
+            .iter()
+            .max_by_key(|(commodity, count)| {
+                (
+                    **count,
+                    Some(commodity.as_str()) == default,
+                    Some(commodity.as_str()) == latest,
+                )
+            })
+            .map(|(commodity, _)| commodity.clone())
+    }
 }
 
 impl Trackers {
@@ -447,12 +469,9 @@ fn tracker(
         }
         scale
     });
-    let unit = text("unit").or_else(|| {
-        seen.and_then(|s| s.latest_commodity.as_ref())
-            .map(|(commodity, _)| commodity.clone())
-            .filter(|c| !c.is_empty())
-    });
-    let unit_aliases = unit
+    let default = journal.default_commodity.as_ref().map(|c| c.0.as_str());
+    let unit = text("unit").or_else(|| seen.and_then(|s| s.usual_commodity(default)));
+    let unit_aliases: Vec<String> = unit
         .as_deref()
         .map(|unit| {
             journal
@@ -463,6 +482,23 @@ fn tracker(
                 .collect()
         })
         .unwrap_or_default();
+    if let (Some(unit), Some(seen)) = (unit.as_deref(), seen) {
+        let excluded: Vec<&str> = seen
+            .commodities
+            .keys()
+            .map(String::as_str)
+            .filter(|c| *c != unit && !unit_aliases.iter().any(|a| a == c))
+            .collect();
+        if !excluded.is_empty() {
+            warnings.push(Warning::new(
+                None,
+                format!(
+                    "account {account}: amounts in {} are not counted (the tracker counts {unit})",
+                    excluded.join(", ")
+                ),
+            ));
+        }
+    }
     Tracker {
         unit_aliases,
         account: account.to_string(),
@@ -521,6 +557,22 @@ fn seen_accounts(journal: &Journal) -> HashMap<String, Seen> {
                         .as_ref()
                         .map(|b| b.amount.commodity.0.clone())
                 });
+            let named = posting
+                .amounts
+                .iter()
+                .map(|a| &a.commodity.0)
+                .chain(
+                    posting
+                        .amounts
+                        .is_empty()
+                        .then_some(posting.balance_assertion.as_ref())
+                        .flatten()
+                        .map(|b| &b.amount.commodity.0),
+                )
+                .filter(|c| !c.is_empty());
+            for commodity in named {
+                *entry.commodities.entry(commodity.clone()).or_default() += 1;
+            }
             if let Some(commodity) = commodity
                 && entry
                     .latest_commodity

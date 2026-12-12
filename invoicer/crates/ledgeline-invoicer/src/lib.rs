@@ -490,6 +490,9 @@ fn open(cli: &Cli) -> Result<Session, Failure> {
         ),
     }
     let mut session = Session::open_local(&journal)?;
+    // Unlinked payments match as `receivableMatching` says, as in the app.
+    let matching = matching::receivable_matching(&AppDirs::from_env(), &session);
+    session.set_matching(matching);
     // Unedited copies of older starters, which no longer load (MBR's Tera
     // 2), are replaced when the app opens the books; the CLI does the same,
     // silently, so `check` and `pdf` see what the app would.
@@ -860,8 +863,11 @@ fn run(cli: &Cli, matches: Option<&ArgMatches>) -> Result<ExitCode, Failure> {
             let view = views::config(&session);
             // The payment matcher's settings, shared with Ledgeline:
             // what `apply-payment` uses without its flags.
-            let matching =
-                human::Matching::of(&matching::settle_settings(&AppDirs::from_env(), &session));
+            let app_dirs = AppDirs::from_env();
+            let matching = human::Matching::of(
+                &matching::settle_settings(&app_dirs, &session),
+                matching::receivable_matching(&app_dirs, &session),
+            );
             if cli.json {
                 #[derive(Serialize)]
                 struct Out<'a> {
@@ -1333,6 +1339,7 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
     };
     let books = session.invoice_books();
     let loaded = books.load().map_err(books_failure)?;
+    let matching = session.matching();
     let (index, _) = session.parts_mut();
     let report = reconcile::reconcile(
         &books,
@@ -1341,6 +1348,7 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
         &ReconcileOptions {
             only,
             dry_run: args.dry_run,
+            matching,
         },
     );
     emit(cli.json, &report, |r| human::reconciled(r, args.dry_run));
@@ -1356,6 +1364,9 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
 /// The command line: parse the arguments, run the command (or the app),
 /// print, and answer the process's exit code.
 pub fn run_cli() -> ExitCode {
+    // The stderr log and panic hook every app's server shares: errors and
+    // panics by default, more with `$LEDGELINE_LOG` / `$RUST_LOG`.
+    ledgeline_shell::logging::init(ledgeline_shell::logging::LogOptions::default());
     let matches = Cli::command().get_matches();
     let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,

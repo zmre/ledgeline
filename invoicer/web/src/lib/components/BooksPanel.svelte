@@ -6,7 +6,8 @@
      - where it was booked: each transaction's postings, account by account
        (receivable, revenue, deposit liability, …);
      - the payments and credits against it: date, where the money went,
-       description, amount (cash books: the payment transactions, which are
+       description (with how it was matched when no link says: by invoice
+       number or oldest first), amount (cash books: the payment transactions, which are
        where cash books book an invoice);
      - a void's reversal;
      - the file's `paid:` line only when it disagrees with the books, in
@@ -133,6 +134,11 @@
                                 <td>
                                     {payment.description}
                                     {#if payment.kind === "credit"}<span class="ml-1 badge badge-ghost badge-xs">credit</span>{/if}
+                                    {#if payment.matched_by !== "link"}
+                                        <span class="ml-1 badge badge-ghost badge-xs" data-testid="books-payment-matched">
+                                            {payment.matched_by === "number" ? "by invoice number" : "oldest first"}
+                                        </span>
+                                    {/if}
                                     <span class="block text-xs text-base-content/60">{payment.file}:{payment.line}</span>
                                 </td>
                                 <td class="text-right whitespace-nowrap tabular-nums">{payment.amount}</td>

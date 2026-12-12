@@ -348,6 +348,20 @@ pub const SETTLEMENT_LEAD_DAYS: Spec = whole(
     settle::DEFAULT_LEAD_DAYS as i64,
 );
 
+/// How payments are matched to invoices when the books don't link them:
+/// `links` (`match:` links only), `invoice-tag` (a link, then the invoice
+/// number a payment names, then the customer's oldest open invoice) or
+/// `fifo` (oldest first only). One setting for Ledgeline, Ledgeline Invoicer
+/// and Reporter (whose `[reporter] aging-match` overrides it), pinnable per
+/// ledger, so the books read the same in every app.
+pub const RECEIVABLE_MATCHING: Spec = Spec {
+    key: "receivableMatching",
+    kind: Kind::Choice {
+        allowed: &["links", "invoice-tag", "fifo"],
+        default: "invoice-tag",
+    },
+};
+
 /// Whether to check GitHub for a newer release on startup:
 /// `"ask"` until the user answers the consent dialog. Common to Ledgeline and
 /// Ledgeline Invoicer, which share [`GLOBAL_FILE`], so one answer covers both.
@@ -419,6 +433,18 @@ pub fn settle_settings(prefs: &Json) -> settle::SettleSettings {
         tolerance_bps: read(&SETTLEMENT_TOLERANCE_BPS, settle::DEFAULT_TOLERANCE_BPS),
         lead_days: read(&SETTLEMENT_LEAD_DAYS, settle::DEFAULT_LEAD_DAYS),
     }
+}
+
+/// [`RECEIVABLE_MATCHING`] from effective preferences ([`WireUiPrefs::prefs`]),
+/// as [`settle_settings`] reads its keys: the default for a schema without
+/// it, or an unknown value.
+#[must_use]
+pub fn receivable_matching(prefs: &Json) -> crate::accrual::receivables::Matching {
+    prefs
+        .get(RECEIVABLE_MATCHING.key)
+        .and_then(Json::as_str)
+        .and_then(crate::accrual::receivables::Matching::of_name)
+        .unwrap_or_default()
 }
 
 /// A `true`/`false` key.
@@ -2524,6 +2550,26 @@ mod tests {
         );
     }
 
+    /// One matching setting for every app, pinnable, read by name.
+    #[test]
+    fn receivable_matching_pins_and_reads_by_name() {
+        use crate::accrual::receivables::Matching;
+        assert!(Pin::from_json(S, &json!({"key": "receivableMatching", "pinned": true})).is_ok());
+        let (prefs, issues) = effective(
+            "[ui]\nreceivableMatching = \"links\"\n",
+            "receivableMatching = \"fifo\"\n",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(receivable_matching(&prefs), Matching::Links);
+        let (prefs, _) = effective("", "receivableMatching = \"fifo\"\n");
+        assert_eq!(receivable_matching(&prefs), Matching::Fifo);
+        let (prefs, _) = effective("", "");
+        assert_eq!(receivable_matching(&prefs), Matching::Tagged);
+        assert_eq!(receivable_matching(&json!({})), Matching::Tagged);
+        let (_, issues) = effective("", "receivableMatching = \"oldest\"\n");
+        assert!(!issues.is_empty(), "an unknown value is reported");
+    }
+
     #[test]
     fn the_defaults_are_the_spas() {
         let (prefs, issues) = effective("", "");
@@ -2571,8 +2617,10 @@ mod tests {
                 "journalAmounts": "signed",
                 "lotsNoticeSeen": false,
         });
-        // Past `json!`'s recursion limit, so added on its own.
+        // Past `json!`'s recursion limit, so added on their own.
         expected["dismissedSuggestions"] = json!([]);
+        expected["journalAutoRunning"] = json!(false);
+        expected["receivableMatching"] = json!("invoice-tag");
         assert_eq!(prefs, expected);
     }
 
@@ -3314,6 +3362,86 @@ x = 1
             patch_table(document.as_table_mut(), false, GLOBAL_FILE, "", &patch),
             Err(UiPrefsError::Conflict(_))
         ));
+    }
+
+    /// A `ui-prefs.toml` written by a NEWER build: keys and tables this build
+    /// has never heard of, a choice value from a later release, a known key
+    /// with the wrong type, and a ledger table with future keys. Reading it
+    /// never fails: the unknowns are ignored, the unusable values fall back to
+    /// their defaults with an issue each, and a save from this build keeps
+    /// every byte it does not own.
+    #[test]
+    fn a_global_file_from_a_future_version_reads_and_saves_without_losing_anything() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(GLOBAL_FILE);
+        let future = "\
+# written by a later Ledgeline
+theme = \"aurora-2031\"
+checkForUpdates = \"weekly\"
+uiScale = \"large\"
+matchWindow = 6
+hologramMode = true
+newFangledList = [1, 2, 3]
+
+[futureFeature]
+enabled = true
+nested = { deep = \"value\" }
+
+[columns]
+date = true
+sparkline = \"yes\"
+
+[ledgers.\"/books/a/main.journal\"]
+lastProjectionId = \"plan.journal\"
+someFutureLedgerKey = 42
+";
+        std::fs::write(&path, future).expect("write future file");
+        let session = UiPrefsSession::default();
+        let ctx = Context {
+            schema: S,
+            session: &session,
+            global_file: Some(path.clone()),
+            ledger: LedgerSlot::NoLedger,
+            ledger_id: Some("/books/a/main.journal".to_string()),
+        };
+        let read = current(&ctx);
+        let prefs = read.prefs();
+        assert_eq!(prefs["theme"], "default", "a future theme falls back");
+        assert_eq!(
+            prefs["checkForUpdates"], "ask",
+            "a future choice falls back"
+        );
+        assert_eq!(prefs["uiScale"], 100, "a wrong type falls back");
+        assert_eq!(
+            prefs["matchWindow"], 6,
+            "the keys this build knows still read"
+        );
+        assert_eq!(prefs["lastProjectionId"], "plan.journal");
+        assert!(prefs.get("hologramMode").is_none(), "unknown keys stay out");
+        assert!(prefs.get("futureFeature").is_none());
+        let flagged: Vec<&str> = read
+            .issues
+            .iter()
+            .filter_map(|issue| issue.key.as_deref())
+            .collect();
+        for key in ["theme", "checkForUpdates", "uiScale"] {
+            assert!(flagged.contains(&key), "{key} not flagged: {flagged:?}");
+        }
+        assert!(
+            !flagged
+                .iter()
+                .any(|key| key.contains("hologram") || key.contains("future")),
+            "unknown keys are not issues: {flagged:?}"
+        );
+
+        let patch = Patch::from_json(S, &json!({"matchWindow": 9})).expect("patch");
+        apply(&ctx, &patch).expect("a save over a future file succeeds");
+        let written = std::fs::read_to_string(&path).expect("read back");
+        assert_eq!(
+            written,
+            future.replace("matchWindow = 6", "matchWindow = 9"),
+            "a save changes only the key it sets"
+        );
     }
 
     #[test]

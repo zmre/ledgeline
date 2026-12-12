@@ -6,6 +6,7 @@
 import {render, screen} from "@testing-library/svelte";
 import {flushSync} from "svelte";
 import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import ExportMenu from "#lib/journal/ExportMenu.svelte";
 import ExportButton from "#ui/components/ExportButton.svelte";
 import DismissibleProbe from "#ui/testing/fixtures/DismissibleProbe.svelte";
 import {back, currentActions, openOverlays, resetNativeBridge} from "#ui/native/bridge.svelte.js";
@@ -63,6 +64,33 @@ describe("COMPONENT native overlays and actions", () => {
         await Promise.resolve();
         expect(exported).toBe(1);
 
+        unmount();
+        expect(currentActions()).toEqual([]);
+    });
+
+    it("offers the journal's two exports as two actions, each running its own", async () => {
+        setNative(true);
+        const ran: string[] = [];
+        const {unmount} = render(ExportMenu, {
+            props: {
+                runXlsx: () => {
+                    ran.push("xlsx");
+                    return Promise.resolve();
+                },
+                runJournal: () => {
+                    ran.push("journal");
+                    return Promise.resolve();
+                },
+            },
+        });
+        flushSync();
+        expect(currentActions().map(({id, label}) => ({id, label}))).toEqual([
+            {id: "export", label: "Export to Excel"},
+            {id: "export-journal", label: "Export as hledger journal"},
+        ]);
+        currentActions()[1].run();
+        await Promise.resolve();
+        expect(ran).toEqual(["journal"]);
         unmount();
         expect(currentActions()).toEqual([]);
     });

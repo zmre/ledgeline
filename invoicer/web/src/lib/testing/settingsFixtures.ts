@@ -34,7 +34,7 @@ export function defaultValues(): SettingsValues {
             unit: ["Unit"],
             item: ["Code", "SKU"],
             subtotal: ["Subtotal"],
-            total: ["Total due", "Total", "Balance due", "Amount due"],
+            total: ["Total due", "Total", "Balance due", "Amount due", "Grand total"],
             deposit: ["Less deposit"],
             tax: ["Sales tax"],
             "customer-tag": "customer",

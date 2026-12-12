@@ -44,10 +44,14 @@ use crate::reports::subscriptions::{
 use crate::rules::{HledgerField, NumberedField, RulesDoc};
 use crate::view::Classes;
 use crate::view::checks::is_uncategorized;
+use crate::view::suppress::Suppression;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
+
+/// The Problems rule an unknown transaction raises.
+const UNCATEGORIZED_RULE: &str = "uncategorized";
 
 /// The tag that records a transaction's review.
 pub const REVIEWED_TAG: &str = "reviewed";
@@ -218,7 +222,9 @@ pub fn similarity_key(description: &str) -> Option<String> {
 /// Which review queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueKind {
-    /// Every unknown transaction in the window except `reviewed:ignore`.
+    /// Every unknown transaction in the window except `reviewed:ignore` and
+    /// those whose `uncategorized` problem is hidden
+    /// ([`ReviewIndex::build_with`]).
     Unknowns,
     /// Transactions in the window with no `reviewed` tag at all.
     Recents,
@@ -395,6 +401,10 @@ pub struct ReviewIndex {
     editable: Vec<bool>,
     /// By position: a real transaction (not one a forecast generated).
     real: Vec<bool>,
+    /// By position: its `uncategorized` finding is hidden from the Problems
+    /// drawer (a `problems:` tag or the `ignore-problems-through` cutoff), so
+    /// Unknowns leaves it out too. Empty when nothing is hidden.
+    hidden: Vec<bool>,
     /// Key prefix of at least [`MIN_PREFIX_TOKENS`] tokens → every key
     /// starting with it. Built on the first prefix lookup.
     prefixes: OnceLock<HashMap<String, Vec<String>>>,
@@ -409,6 +419,19 @@ impl ReviewIndex {
     /// refuses is never queued or offered as a similar candidate.
     #[must_use]
     pub fn build(journal: &Journal, classes: &Classes, editable: impl Fn(&Path) -> bool) -> Self {
+        Self::build_with(journal, classes, editable, &Suppression::none())
+    }
+
+    /// [`build`](Self::build), leaving out of Unknowns every transaction whose
+    /// `uncategorized` finding `suppression` hides from the Problems drawer —
+    /// so the queue and the drawer count the same transactions.
+    #[must_use]
+    pub fn build_with(
+        journal: &Journal,
+        classes: &Classes,
+        editable: impl Fn(&Path) -> bool,
+        suppression: &Suppression,
+    ) -> Self {
         let count = journal.transactions.len();
         let mut by_key: HashMap<String, Vec<Tindex>> = HashMap::new();
         let mut by_payee_key: HashMap<String, Vec<Tindex>> = HashMap::new();
@@ -449,6 +472,18 @@ impl ReviewIndex {
             );
             real.push(!is_generated(txn));
         }
+        let hidden = if suppression.is_empty() {
+            Vec::new()
+        } else {
+            (0..count)
+                .map(|position| {
+                    unknown[position]
+                        && suppression
+                            .hides_txn(journal, position, UNCATEGORIZED_RULE)
+                            .is_some()
+                })
+                .collect()
+        };
         Self {
             by_key,
             by_payee_key,
@@ -456,6 +491,7 @@ impl ReviewIndex {
             unknown,
             editable: editable_at,
             real,
+            hidden,
             prefixes: OnceLock::new(),
             recurring: OnceLock::new(),
         }
@@ -479,8 +515,8 @@ impl ReviewIndex {
     ///
     /// Both queues share one window: dated from `today − max_days` (inclusive)
     /// through `today`. Unknowns holds every unknown transaction except
-    /// `reviewed:ignore` — a hand-tagged `reviewed:<date>` that is still
-    /// unknown stays in it. Recents holds every transaction with no
+    /// `reviewed:ignore` and the ones whose Problems finding is hidden — a
+    /// hand-tagged `reviewed:<date>` that is still unknown stays in it. Recents holds every transaction with no
     /// `reviewed` tag at all, unknown or not.
     #[must_use]
     pub fn queue(&self, journal: &Journal, opts: &QueueOpts) -> QueueResult {
@@ -504,7 +540,11 @@ impl ReviewIndex {
             let wanted = real
                 && !crate::accrual::is_recognition_entry(txn)
                 && match opts.kind {
-                    QueueKind::Unknowns => unknown && *state != ReviewState::Ignored,
+                    QueueKind::Unknowns => {
+                        unknown
+                            && *state != ReviewState::Ignored
+                            && self.hidden.get(position) != Some(&true)
+                    }
                     QueueKind::Recents => !state.is_tagged(),
                 };
             if !wanted {

@@ -879,6 +879,15 @@ fn tagged(
             .any(|tags| want.hit(tags))
 }
 
+/// The date a posting is reported under: its own `date:` tag, else its
+/// transaction's — hledger's `postingDate`.
+fn posting_date<'a>(
+    txn: &'a ledgeline_core::model::Transaction,
+    posting: &'a ledgeline_core::model::Posting,
+) -> &'a str {
+    posting.date.as_deref().unwrap_or(&txn.date)
+}
+
 fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
     let account_tags = account_tags(journal);
     let tagged = |txn: &ledgeline_core::model::Transaction,
@@ -890,17 +899,21 @@ fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
         ..Found::default()
     };
     for txn in &journal.transactions {
-        if !filter.span.contains(&txn.date)
-            || filter
-                .description
-                .as_ref()
-                .is_some_and(|want| !txn.description.to_lowercase().contains(want))
+        if filter
+            .description
+            .as_ref()
+            .is_some_and(|want| !txn.description.to_lowercase().contains(want))
         {
             continue;
         }
+        // A posting's own `date:` decides its period, as hledger's register
+        // (and the desktop's reports) date it — not the transaction's date.
+        let in_span =
+            |p: &&ledgeline_core::model::Posting| filter.span.contains(posting_date(txn, p));
         let kept: Vec<&ledgeline_core::model::Posting> = txn
             .postings
             .iter()
+            .filter(in_span)
             .filter(|p| selection.includes(&p.account.0))
             .filter(|p| filter.tag.as_ref().is_none_or(|want| tagged(txn, p, want)))
             .filter(|p| in_range(p, filter))
@@ -909,14 +922,17 @@ fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
             continue;
         }
         found.transactions += 1;
-        if found.first.as_ref().is_none_or(|first| txn.date < *first) {
-            found.first = Some(txn.date.clone());
-        }
-        if found.last.as_ref().is_none_or(|last| txn.date > *last) {
-            found.last = Some(txn.date.clone());
+        for posting in &kept {
+            let date = posting_date(txn, posting);
+            if found.first.as_deref().is_none_or(|first| date < first) {
+                found.first = Some(date.to_string());
+            }
+            if found.last.as_deref().is_none_or(|last| date > last) {
+                found.last = Some(date.to_string());
+            }
         }
         let rows: Vec<&ledgeline_core::model::Posting> = if selection.is_all() {
-            txn.postings.iter().collect()
+            txn.postings.iter().filter(in_span).collect()
         } else {
             kept
         };
@@ -929,7 +945,7 @@ fn find(journal: &Journal, selection: &Selection, filter: &Filter) -> Found {
                 magnitude(posting),
                 vec![
                     Cell::Int(i64::from(txn.index.0)),
-                    Cell::Date(txn.date.clone()),
+                    Cell::Date(posting_date(txn, posting).to_string()),
                     Cell::Text(txn.description.clone()),
                     Cell::Text(posting.account.0.clone()),
                     if posting.amounts.is_empty() {
@@ -1545,6 +1561,33 @@ account assets:checking:fees  ; type: X
             transactions_lead(&described, &span, &Styles::none()),
             "No transactions match (all accounts; through 2026-02-06)."
         );
+    }
+
+    /// A posting with its own `date:` is found in, and dated by, ITS period,
+    /// as hledger's register shows it.
+    #[test]
+    fn a_posting_date_decides_what_a_period_finds() {
+        let books = journal(
+            "2026-01-30 Card payment\n    liabilities:card  $50.00  ; date: 2026-02-02\n    assets:checking\n",
+        );
+        let find_in = |arguments: Json| {
+            let request: TransactionsArgs = args(arguments).expect("args");
+            let filter = request.check(day("2026-11-28")).expect("checked");
+            let selection = select(&books, &request.account).expect("selected");
+            find(&books, &selection, &filter)
+        };
+        let february =
+            find_in(json!({"account": "liabilities", "from": "2026-02-01", "to": "2026-03-01"}));
+        assert_eq!(february.transactions, 1);
+        assert_eq!(february.rows[0].1[1], Cell::Date("2026-02-02".into()));
+        assert_eq!(february.first.as_deref(), Some("2026-02-02"));
+        let january =
+            find_in(json!({"account": "liabilities", "from": "2026-01-01", "to": "2026-02-01"}));
+        assert_eq!(january.transactions, 0);
+        // The checking leg has no date of its own: it stays in January.
+        let checking =
+            find_in(json!({"account": "checking", "from": "2026-01-01", "to": "2026-02-01"}));
+        assert_eq!(checking.transactions, 1);
     }
 
     #[test]

@@ -871,19 +871,14 @@ impl<'a> JournalStyles<'a> {
     }
 
     /// The decimal mark an amount in `commodity` (empty for a bare number) is
-    /// read with, in [`parse_amount`]'s order: a bare number takes the `D`
-    /// commodity's mark; otherwise the commodity's declared mark, then the
+    /// read with, in [`parse_amount`]'s order: the declared mark of the
+    /// commodity (the `D` commodity for a bare number), then the
     /// `decimal-mark` directive's. `.` when none applies, which the parser
     /// infers from a lone mark anyway.
     #[must_use]
     pub fn decimal_mark_for(&self, commodity: &Commodity) -> char {
         let style = match self.default_commodity {
-            Some(default) if commodity.0.is_empty() => {
-                return self
-                    .declared_style(default)
-                    .and_then(|style| style.decimal_mark)
-                    .unwrap_or('.');
-            }
+            Some(default) if commodity.0.is_empty() => self.declared_style(default),
             _ => self.declared_style(commodity),
         };
         style
@@ -4808,11 +4803,22 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
     }
 
     // A bare number adopts the default commodity and its full style (including
-    // its precision) from a `D` directive, if one is in effect.
+    // its precision) from a `D` directive, if one is in effect. Its decimal
+    // mark follows the same order as any other amount: the commodity's
+    // declared style (a later `commodity` directive outranks the `D`
+    // specimen), then the `decimal-mark` directive, then the literal itself.
+    // A `D` specimen with no mark (`D 1000 EUR`) used to force `.`, so
+    // `1,50` under `decimal-mark ,` read as 150.
     if symbol.is_empty()
         && let Some((commodity, style)) = amt.default_commodity
     {
-        let quantity = Dec::parse(&number, style.decimal_mark.unwrap_or('.'))?;
+        let declared = amt.styles.get(commodity).unwrap_or(style);
+        let decimal_mark = declared
+            .decimal_mark
+            .or(style.decimal_mark)
+            .or(amt.default_mark)
+            .or_else(|| analyze_number(&number, None).0);
+        let quantity = Dec::parse_with_mark(&number, decimal_mark)?;
         return Ok(Amount {
             commodity_as_written: None,
             commodity: commodity.clone(),

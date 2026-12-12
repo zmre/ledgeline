@@ -54,6 +54,12 @@ describe("rings", () => {
         expect(ringFraction(card({span: null, value: "170", goal: "175"}))).toBe(1);
         expect(ringFraction(card({value: "1800", goal: "2000"}), "down")).toBe(1);
     });
+
+    it("fill toward a negative goal (income, a liability) as the entries go below zero", () => {
+        expect(ringFraction(card({value: "-400", goal: "-1000"}))).toBeCloseTo(0.4);
+        expect(ringFraction(card({value: "-1200", goal: "-1000"}))).toBe(1);
+        expect(ringFraction(card({value: "100", goal: "-1000"}))).toBe(0);
+    });
 });
 
 describe("card text", () => {

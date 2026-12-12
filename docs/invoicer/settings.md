@@ -91,6 +91,7 @@ Each account field suggests your books' accounts as you type. If you leave an ac
 |-----------------------------------|----------------------------------------------------------------------------------------------------------------|
 | Deposit payments                  | In cash books, when a deposit counts as income.                                                                |
 | Splitting a payment over rows     | In cash books, how a payment that doesn't cover the whole invoice is shared among its rows.                    |
+| Matching payments without a link  | Which invoice a payment pays when no `match:` link says, as in books imported from QuickBooks.                 |
 | How far back to look for payments | How many days after an invoice a payment may arrive and still be offered as its payment. 0 looks back forever. |
 | Payment before invoice            | How many days before an invoice's date a payment may arrive and still count for it.                            |
 
@@ -106,7 +107,7 @@ Splitting a payment over rows has two choices:
 
 Both are cash-books settings and both affect new bookings. In accrual books the page folds them into one line: "These books use accrual; the cash-books choices don't apply." [Booking](booking.md#cash-books) explains what each choice books.
 
-The last two are the [payment-matching settings](#payment-matching-shared-with-ledgeline), shared with Ledgeline.
+The last three are the [payment-matching settings](#payment-matching-shared-with-ledgeline), shared with Ledgeline.
 
 ### Editing
 
@@ -216,14 +217,23 @@ A change to Ledgeline's own settings in the same file, such as closing the books
 
 ## Payment matching, shared with Ledgeline
 
-How far back to look for payments and Payment before invoice decide which payments **Apply payment…** offers for an invoice. Ledgeline's [invoice matching](../journal/invoice-matching.md) uses the same two settings, so a change in either app changes them in both. In Ledgeline they are under **Settings → Books**, as **Invoice matching**.
+Matching payments without a link decides which invoice a payment to the receivable account pays when no `match:` link says. Home, the invoice list, each invoice's status and `ledgeline-invoicer receivables` all read the books this way. It has three choices:
+
+- **Link, then invoice number, then oldest first**, the default. A payment pays the invoice it links to; else the invoice its `invoice:` tag names; else the customer's oldest open invoice. Books imported from another app, with no links, read correctly.
+- **Links only**. Only `match:` links settle invoices. A payment without one stays an unapplied credit, so on books without links every invoice looks open, balanced by as much credit.
+- **Oldest first**. Every payment pays its customer's oldest open invoice. Links and invoice numbers are ignored.
+
+[Matching payments to invoices](../journal/invoice-matching.md#links-are-optional) explains them with examples.
+
+How far back to look for payments and Payment before invoice decide which payments **Apply payment…** offers for an invoice. Ledgeline's [invoice matching](../journal/invoice-matching.md) uses the same settings, so a change in either app changes them in both. In Ledgeline they are under **Settings → Books**, as **Invoice matching**.
 
 A payment short of its invoice is always offered as a part payment.
 
-| Setting                           | Default | Range                                |
-|-----------------------------------|---------|--------------------------------------|
-| How far back to look for payments | 180     | 0 to 3650 days; 0 looks back forever |
-| Payment before invoice            | 4       | 0 to 60 days                         |
+| Setting                           | Default                                      | Range                                |
+|-----------------------------------|----------------------------------------------|--------------------------------------|
+| Matching payments without a link  | Link, then invoice number, then oldest first | the three choices above              |
+| How far back to look for payments | 180                                          | 0 to 3650 days; 0 looks back forever |
+| Payment before invoice            | 4                                            | 0 to 60 days                         |
 
 They save with the rest of the form, when you press Save. They apply to every set of books you open, unless you tick **Use for these books only** under one of them. Ticking it keeps that value for the books you have open. The app saves it into their `ledgeline.toml` at once, creating the file if needed, and from then on changes to it in either app stay with these books. Untick it to share the value again. The box isn't offered when [view settings are kept in the browser](../settings/settings-files.md#keeping-view-settings-in-the-browser).
 
@@ -334,12 +344,13 @@ See [Dashboard](dashboard.md#settings).
 
 ### Payment-matching keys
 
-The two payment-matching settings aren't under `[invoicer]`. They are view settings shared with Ledgeline, kept in `ui-prefs.toml`, or under `[ui]` in `ledgeline.toml` for books that keep their own. See [Settings files](../settings/settings-files.md#the-keys).
+The three payment-matching settings aren't under `[invoicer]`. They are view settings shared with Ledgeline, kept in `ui-prefs.toml`, or under `[ui]` in `ledgeline.toml` for books that keep their own. See [Settings files](../settings/settings-files.md#the-keys).
 
-| Setting                  | On the page                       | Default | Allowed values                   |
-|--------------------------|-----------------------------------|---------|----------------------------------|
-| `settlementLookbackDays` | How far back to look for payments | `180`   | 0 to 3650 days. 0 means no limit |
-| `settlementLeadDays`     | Payment before invoice            | `4`     | 0 to 60 days                     |
+| Setting                  | On the page                       | Default         | Allowed values                                                                                                                                                                                           |
+|--------------------------|-----------------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `receivableMatching`     | Matching payments without a link  | `"invoice-tag"` | `"invoice-tag"`: a payment's `match:` link, else the invoice number it names, else the customer's oldest open invoice. `"links"`: only links settle invoices. `"fifo"`: always the oldest open invoice.  |
+| `settlementLookbackDays` | How far back to look for payments | `180`           | 0 to 3650 days. 0 means no limit                                                                                                                                                                         |
+| `settlementLeadDays`     | Payment before invoice            | `4`             | 0 to 60 days                                                                                                                                                                                             |
 
 ```toml
 [ui]
@@ -351,21 +362,21 @@ settlementLookbackDays = 365
 
 The app recognizes some things by their English words: table headers, total rows, the customer tag, contact labels. Each list is a setting under `[invoicer.words]`, so you can work in another language or your own terms. Setting a key replaces its whole list. The first word in a list is the one the app writes.
 
-| Key              | On the page            | Default                                               | Used for                                                       |
-|------------------|------------------------|-------------------------------------------------------|----------------------------------------------------------------|
-| `description`    | Description column     | `["Description", "Item", "Service", "Product"]`       | the description column's header                                |
-| `quantity`       | Quantity column        | `["Qty", "Quantity", "Hours", "Units"]`               | the quantity column                                            |
-| `rate`           | Rate column            | `["Rate", "Price", "Unit price", "Unit cost"]`        | the rate column                                                |
-| `amount`         | Amount column          | `["Amount", "Total", "Line total"]`                   | the amount column                                              |
-| `date`           | Date column            | `["Date", "Service date"]`                            | the date column                                                |
-| `unit`           | Unit column            | `["Unit"]`                                            | the unit column                                                |
-| `item`           | Item code column       | `["Code", "SKU"]`                                     | the catalog code column                                        |
-| `subtotal`       | Subtotal rows          | `["Subtotal"]`                                        | subtotal rows                                                  |
-| `total`          | Total rows             | `["Total due", "Total", "Balance due", "Amount due"]` | total rows; the first is the final row of a new table          |
-| `deposit`        | Deposit rows           | `["Less deposit"]`                                    | the label of a row that applies a deposit                      |
-| `tax`            | Tax rows               | `["Sales tax"]`                                       | the label of a new tax row                                     |
-| `customer-tag`   | Customer tag           | `"customer"`                                          | the tag that marks a contact as a customer (one word)          |
-| `billing-labels` | Billing contact labels | `["billing", "work"]`                                 | which email, phone and address to bill, in order of preference |
+| Key              | On the page            | Default                                                              | Used for                                                       |
+|------------------|------------------------|----------------------------------------------------------------------|----------------------------------------------------------------|
+| `description`    | Description column     | `["Description", "Item", "Service", "Product"]`                      | the description column's header                                |
+| `quantity`       | Quantity column        | `["Qty", "Quantity", "Hours", "Units"]`                              | the quantity column                                            |
+| `rate`           | Rate column            | `["Rate", "Price", "Unit price", "Unit cost"]`                       | the rate column                                                |
+| `amount`         | Amount column          | `["Amount", "Total", "Line total"]`                                  | the amount column                                              |
+| `date`           | Date column            | `["Date", "Service date"]`                                           | the date column                                                |
+| `unit`           | Unit column            | `["Unit"]`                                                           | the unit column                                                |
+| `item`           | Item code column       | `["Code", "SKU"]`                                                    | the catalog code column                                        |
+| `subtotal`       | Subtotal rows          | `["Subtotal"]`                                                       | subtotal rows                                                  |
+| `total`          | Total rows             | `["Total due", "Total", "Balance due", "Amount due", "Grand total"]` | total rows; the first is the final row of a new table          |
+| `deposit`        | Deposit rows           | `["Less deposit"]`                                                   | the label of a row that applies a deposit                      |
+| `tax`            | Tax rows               | `["Sales tax"]`                                                      | the label of a new tax row                                     |
+| `customer-tag`   | Customer tag           | `"customer"`                                                         | the tag that marks a contact as a customer (one word)          |
+| `billing-labels` | Billing contact labels | `["billing", "work"]`                                                | which email, phone and address to bill, in order of preference |
 
 For example, to bill in German:
 

@@ -97,6 +97,8 @@ describe("UNIT isUncategorized", () => {
         expect(isUncategorized("Expenses:Uncategorized", CLASSES)).toBe(true);
         expect(isUncategorized("expenses", CLASSES)).toBe(true);
         expect(isUncategorized("income", CLASSES)).toBe(true);
+        // A bare gain-typed root is revenue, as `checks.rs` folds it.
+        expect(isUncategorized("gains", new Map([["gains", cls("gain")]]))).toBe(true);
         expect(isUncategorized("expenses:food:coffee", CLASSES)).toBe(false);
         expect(isUncategorized("assets", CLASSES)).toBe(false);
         expect(isUncategorized("", CLASSES)).toBe(false);
@@ -325,10 +327,14 @@ describe("UNIT similar rows", () => {
 
 describe("UNIT review badge", () => {
     it("reads the header's reviewed tag", () => {
-        expect(reviewBadge([["reviewed", "2026-10-30"]])).toEqual({kind: "reviewed", on: "2026-10-30", label: "Reviewed Oct 30"});
-        expect(reviewBadge([["reviewed", "yes"]])).toMatchObject({kind: "reviewed", label: "Reviewed"});
-        expect(reviewBadge([["reviewed", "ignore"]])).toMatchObject({kind: "ignored", label: "Ignored"});
-        expect(reviewBadge([["receipt", "1"]])).toMatchObject({kind: "unreviewed", label: "Unreviewed"});
+        expect(reviewBadge([["reviewed", "2026-10-30"]], "2026-12-11")).toEqual({kind: "reviewed", on: "2026-10-30", label: "Reviewed Oct 30"});
+        expect(reviewBadge([["reviewed", "yes"]], "2026-12-11")).toMatchObject({kind: "reviewed", label: "Reviewed"});
+        expect(reviewBadge([["reviewed", "ignore"]], "2026-12-11")).toMatchObject({kind: "ignored", label: "Ignored"});
+        expect(reviewBadge([["receipt", "1"]], "2026-12-11")).toMatchObject({kind: "unreviewed", label: "Unreviewed"});
+    });
+
+    it("names the year of a review from another year", () => {
+        expect(reviewBadge([["reviewed", "2025-10-30"]], "2026-12-11")).toMatchObject({label: "Reviewed Oct 30, 2025"});
     });
 });
 

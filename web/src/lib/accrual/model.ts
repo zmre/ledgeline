@@ -7,6 +7,7 @@ import {decToInput} from "#lib/api/editMapping.js";
 import type {WireScheduleSpecIn} from "#lib/api/native.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {AccrualRole, ContractKind, DueEntry, Party, ScheduleSpec, Term} from "./types";
+import {dayMonth} from "#lib/format/dates.js";
 
 /** The term chips: months. */
 export const TERM_CHIPS = [1, 3, 6, 12, 24, 36] as const;
@@ -42,10 +43,9 @@ export function monthShort(month: string): string {
     return `${SHORT_MONTHS[m - 1] ?? month} ${year}`;
 }
 
-/** `2026-11-17` → "Nov 17". */
+/** `2026-11-17` → "Nov 17", never a year: for a range that says its year elsewhere. Use `shortDay` when it may not be this year. */
 export function dayShort(date: ISODate): string {
-    const m = Number(date.slice(5, 7));
-    return `${SHORT_MONTHS[m - 1] ?? date.slice(5, 7)} ${Number(date.slice(8, 10))}`;
+    return dayMonth(date);
 }
 
 /** The last day of `YYYY-MM`. */

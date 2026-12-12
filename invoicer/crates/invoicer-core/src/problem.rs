@@ -53,6 +53,9 @@ pub enum ProblemCode {
     Arithmetic,
     /// Rows below the final total (refused at booking).
     RowsAfterTotal,
+    /// A row that computes but probably not as meant: a bold total the
+    /// table bills as an item, or a deposit that adds.
+    SuspectRow,
     /// `customer:` names no note, or a note that isn't a customer.
     UnknownCustomer,
     /// `template:` names no template.

@@ -16,6 +16,7 @@ use crate::reconcile::BookStates;
 use crate::settings::{Settings, SettingsError};
 use ledgeline_core::accrual::books_config::{self, BooksConfig, BooksError};
 use ledgeline_core::accrual::ops::{Books, Loaded, OpsError};
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::accrual::{AccrualRoles, accrual_gate};
 use ledgeline_core::edit::{EditError, JournalEditor};
 use ledgeline_core::vault::{LocalVault, Vault, VaultError, VaultPath};
@@ -74,6 +75,7 @@ pub struct Session {
     booked: Vec<String>,
     index: DocumentIndex,
     editor: JournalEditor,
+    matching: Matching,
     states: OnceLock<BookStates>,
 }
 
@@ -111,6 +113,7 @@ impl Session {
             booked,
             index,
             editor,
+            matching: Matching::default(),
             states: OnceLock::new(),
         })
     }
@@ -130,7 +133,31 @@ impl Session {
     /// was when the session opened (built on first use).
     pub fn book_states(&self) -> &BookStates {
         self.states
-            .get_or_init(|| BookStates::build(self.editor.journal(), self.basis()))
+            .get_or_init(|| BookStates::build(self.editor.journal(), self.basis(), self.matching))
+    }
+
+    /// How unlinked payments are matched to invoices: the shared
+    /// `receivableMatching` preference, which the app reads (the default
+    /// until it says otherwise).
+    #[must_use]
+    pub fn matching(&self) -> Matching {
+        self.matching
+    }
+
+    /// Match unlinked payments as `matching` says from now on; the book
+    /// states are read again on next use when it changes.
+    pub fn set_matching(&mut self, matching: Matching) {
+        if self.matching != matching {
+            self.matching = matching;
+            self.states = OnceLock::new();
+        }
+    }
+
+    /// [`Self::set_matching`], by value.
+    #[must_use]
+    pub fn with_matching(mut self, matching: Matching) -> Self {
+        self.set_matching(matching);
+        self
     }
 
     /// The journal as the session read it (or last reloaded it).

@@ -113,7 +113,13 @@ async fn the_options_offer_what_the_pickers_need() {
     assert_eq!(options["words"]["subtotal"], "Subtotal");
     assert_eq!(
         options["total_words"],
-        json!(["Total due", "Total", "Balance due", "Amount due"])
+        json!([
+            "Total due",
+            "Total",
+            "Balance due",
+            "Amount due",
+            "Grand total"
+        ])
     );
     assert_eq!(options["subtotal_words"], json!(["Subtotal"]));
     let links = options["link_notes"].as_array().unwrap();

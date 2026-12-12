@@ -7,6 +7,7 @@
     import {tracker} from "#lib/time/track/tracker.svelte.js";
     import SetupView from "#lib/time/track/SetupView.svelte";
     import TrackView from "#lib/time/track/TrackView.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
 
     const pick = $derived.by((): number | null => {
         const raw = page.url.searchParams.get("pick");
@@ -30,6 +31,7 @@
 {:else if !tracker.state.configured && tracker.state.setup !== undefined}
     <SetupView offer={tracker.state.setup} api={tracker.api} onDone={() => void tracker.refresh()} />
 {:else}
+    <RefreshFailed error={tracker.refreshError} onRetry={() => void tracker.refresh()} testid="time-track-refresh-failed" />
     {#key pick}
         <TrackView {tracker} {pick} />
     {/key}

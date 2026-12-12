@@ -30,11 +30,61 @@ pub enum NumberError {
     /// Too large to compute with.
     #[error("the amounts are too large")]
     Overflow,
+    /// A number whose separators could mean two values: `0.83` in a table
+    /// whose decimal mark is `,` is 0,83 written the other way or 83.
+    #[error("{}", ambiguous_message(.text, *.mark, .suggestion.as_deref()))]
+    Ambiguous {
+        /// The cell text.
+        text: String,
+        /// The table's decimal mark.
+        mark: char,
+        /// The number with `.` and `,` swapped, when that reads cleanly.
+        suggestion: Option<String>,
+    },
 }
 
 impl From<DecError> for NumberError {
     fn from(_: DecError) -> Self {
         Self::Overflow
+    }
+}
+
+fn ambiguous_message(text: &str, mark: char, suggestion: Option<&str>) -> String {
+    let head = format!("`{text}` is ambiguous: this invoice's decimal mark is `{mark}`");
+    match suggestion {
+        Some(fixed) => format!("{head}; did you mean `{fixed}`?"),
+        None => format!("{head}, and other separators may only group thousands in threes"),
+    }
+}
+
+/// Read `number` with [`Dec::parse_strict`], turning an ambiguous literal
+/// into [`NumberError::Ambiguous`] for the whole cell `text` and anything
+/// else into `other()`.
+fn strict(
+    number: &str,
+    mark: char,
+    text: &str,
+    other: impl FnOnce() -> NumberError,
+) -> Result<Dec, NumberError> {
+    match Dec::parse_strict(number, mark) {
+        Ok(value) => Ok(value),
+        Err(DecError::AmbiguousNumber { .. }) => {
+            let swapped: String = number
+                .chars()
+                .map(|c| match c {
+                    '.' => ',',
+                    ',' => '.',
+                    other => other,
+                })
+                .collect();
+            let suggestion = Dec::parse_strict(&swapped, mark).is_ok().then_some(swapped);
+            Err(NumberError::Ambiguous {
+                text: text.trim().to_string(),
+                mark,
+                suggestion,
+            })
+        }
+        Err(_) => Err(other()),
     }
 }
 
@@ -201,7 +251,7 @@ impl MoneyStyle {
         if number.is_empty() || number.starts_with(['-', '+']) {
             return Err(not_money());
         }
-        let magnitude = Dec::parse(&number, self.decimal_mark()).map_err(|_| not_money())?;
+        let magnitude = strict(&number, self.decimal_mark(), text, not_money)?;
         let value = if outer_negative || inner_negative {
             magnitude.neg()?
         } else {
@@ -293,29 +343,92 @@ impl Percent {
             (!number.is_empty() && !number.starts_with(['-', '+']))
                 .then_some(number)
                 .ok_or_else(not)
-                .and_then(|n| Dec::parse(n, decimal_mark).map_err(|_| not()))
+                .and_then(|n| strict(n, decimal_mark, text, not))
                 .and_then(|n| if negative { Ok(n.neg()?) } else { Ok(n) })
                 .map(Self),
         )
     }
 }
 
-/// Read a quantity cell: a plain number, signed or not.
+/// A quantity cell's value: a number, or a duration (`0:50`, `1:02:30`)
+/// kept as whole seconds so `qty × rate` is exact. Fifty minutes at $300 an
+/// hour is $250.00, where `0.83` would bill $249.00 and `0.8333` $249.99.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantity {
+    /// A plain number (`3`, `2.5`, `1.234,5`).
+    Number(Dec),
+    /// `H:MM` or `H:MM:SS`, as signed seconds.
+    Seconds(i128),
+}
+
+impl Quantity {
+    /// `self × rate`, exact before the caller rounds it to the commodity.
+    ///
+    /// # Errors
+    /// [`NumberError::Overflow`].
+    pub fn times(self, rate: Dec) -> Result<Dec, NumberError> {
+        match self {
+            Self::Number(quantity) => Ok(quantity.mul(rate)?),
+            Self::Seconds(seconds) => {
+                // A whole-cent hourly rate over whole seconds terminates
+                // within 12 places, so this is exact before the money
+                // rounding; past that the error is far below a cent.
+                let (amount, _) = Dec::new(seconds, 0).mul(rate)?.div(Dec::new(3600, 0), 12)?;
+                Ok(amount)
+            }
+        }
+    }
+}
+
+/// Read a quantity cell: a plain number, signed or not, in the table's
+/// decimal mark ([`Dec::parse_strict`]: `0.5` under a `,` mark is refused,
+/// never read as 5), or a duration `H:MM` / `H:MM:SS` (`1:30`, `0:05`).
 ///
 /// # Errors
-/// [`NumberError::NotNumber`].
-pub fn parse_quantity(text: &str, decimal_mark: char) -> Result<Dec, NumberError> {
+/// [`NumberError::NotNumber`]; [`NumberError::Ambiguous`].
+pub fn parse_quantity(text: &str, decimal_mark: char) -> Result<Quantity, NumberError> {
     let (negative, _, number) = split_sign(plain(text));
     let not = || NumberError::NotNumber(text.to_string());
     if number.is_empty() || number.starts_with(['-', '+']) {
         return Err(not());
     }
-    let magnitude = Dec::parse(number, decimal_mark).map_err(|_| not())?;
-    Ok(if negative {
+    if number.contains(':') {
+        let seconds = duration_seconds(number).ok_or_else(not)?;
+        return Ok(Quantity::Seconds(if negative { -seconds } else { seconds }));
+    }
+    let magnitude = strict(number, decimal_mark, text, not)?;
+    Ok(Quantity::Number(if negative {
         magnitude.neg()?
     } else {
         magnitude
-    })
+    }))
+}
+
+/// `H:MM` or `H:MM:SS` in seconds: any number of hour digits, then two-digit
+/// minutes and seconds below 60.
+fn duration_seconds(text: &str) -> Option<i128> {
+    let mut parts = text.split(':');
+    let hours = parts.next()?;
+    let rest: Vec<&str> = parts.collect();
+    if hours.is_empty()
+        || !hours.bytes().all(|b| b.is_ascii_digit())
+        || rest.is_empty()
+        || rest.len() > 2
+    {
+        return None;
+    }
+    let mut seconds: i128 = hours.parse().ok()?;
+    for part in [rest.first(), rest.get(1)] {
+        let value = match part {
+            Some(part) if part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit()) => {
+                part.parse::<i128>().ok().filter(|v| *v < 60)?
+            }
+            Some(_) => return None,
+            None => 0,
+        };
+        seconds = seconds.checked_mul(60)?.checked_add(value)?;
+    }
+    Some(seconds)
 }
 
 #[cfg(test)]

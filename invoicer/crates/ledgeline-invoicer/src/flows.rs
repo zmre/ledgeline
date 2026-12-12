@@ -71,6 +71,7 @@ pub(crate) fn settle(session: &mut Session, number: &str) -> Option<Reconciled> 
     reload_logged(session);
     let books = session.invoice_books();
     let loaded = books.load().ok()?;
+    let matching = session.matching();
     let (index, _) = session.parts_mut();
     Some(reconcile::reconcile(
         &books,
@@ -79,6 +80,7 @@ pub(crate) fn settle(session: &mut Session, number: &str) -> Option<Reconciled> 
         &ReconcileOptions {
             only: Some(vec![number.to_string()]),
             dry_run: false,
+            matching,
         },
     ))
 }

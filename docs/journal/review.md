@@ -19,7 +19,7 @@ Two buttons sit next to **Add transaction** above the journal table. Each shows 
 
 ![The journal toolbar with Review Unknowns 8 and Review Recents 17 boxed, above rows with an amber stripe on uncategorized transactions and a faint stripe on unreviewed ones](images/review-buttons.png)
 
-**Review Unknowns** brings up every uncategorized transaction, newest first. A transaction counts as uncategorized when one of its postings goes to an unknown account, the same check the [Problems](problems.md) drawer makes, so the two counts agree. That includes a transaction you tagged reviewed by hand but never categorized.
+**Review Unknowns** brings up every uncategorized transaction, newest first. A transaction counts as uncategorized when one of its postings goes to an unknown account, the same check the [Problems](problems.md) drawer makes, so the two counts agree. That includes a transaction you tagged reviewed by hand but never categorized. It leaves out one whose Uncategorized finding you [hid in Problems](problems.md#ignoring-problems), with a `problems:` tag or the **Ignore problems through** date.
 
 **Review Recents** brings up transactions that have no `reviewed:` tag at all, newest first, up to 50. It includes uncategorized ones that haven't been reviewed.
 

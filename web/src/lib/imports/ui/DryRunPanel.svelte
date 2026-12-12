@@ -46,10 +46,11 @@
     // as narrow side-by-side columns without it. `routes/alertStacking.test.ts`
     // enforces that across every component.
     import AsyncSection from "#ui/components/AsyncSection.svelte";
-    import {balanceVerdict, canWrite, conflictDetail, idMatchesSummary, skippedWarning} from "../importModel";
+    import {balanceVerdict, canWrite, idMatchesSummary, skippedByRulesNote, skippedWarning, unavailableNotes} from "../importModel";
     import type {AliasEntry, ConfWritten, DryRunResult} from "../importTypes";
     import type {StagedReviewProps} from "../stagedReview";
     import AliasEffectPanel from "./AliasEffectPanel.svelte";
+    import ConflictList from "./ConflictList.svelte";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
 
@@ -132,6 +133,18 @@
                     </div>
                 {/if}
 
+                {#if skippedByRulesNote(run.skippedByRules) !== null}
+                    <div class="alert items-start rounded-box py-2 text-sm alert-info" role="status" data-testid="imports-skipped-by-rules">
+                        <span>{skippedByRulesNote(run.skippedByRules)}</span>
+                    </div>
+                {/if}
+
+                {#each unavailableNotes(run) as note (note)}
+                    <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-unavailable">
+                        <span class="break-words">{note}</span>
+                    </div>
+                {/each}
+
                 <!-- ONE panel for both alias facts — what the aliases rewrite
                      here, and where that rewrite does not reach. They were two
                      alerts and were read as one thing said twice;
@@ -177,14 +190,11 @@
                                 {/each}
                             </ul>
                         {/if}
-                        {#if ids !== null && ids.conflicting.length > 0}
-                            <ul class="list-inside list-disc font-mono text-xs break-all" data-testid="imports-conflicting">
-                                {#each ids.conflicting as conflict (conflict.id)}
-                                    <li>{conflict.id}: {conflictDetail(conflict)}</li>
-                                {/each}
-                            </ul>
-                        {/if}
                     </div>
+                    {#if ids !== null && ids.conflicting.length > 0}
+                        <!-- Shown, not resolved: a CSV import never replaces a row the journal holds. -->
+                        <ConflictList conflicts={ids.conflicting} total={ids.conflictingTotal} incomingLabel="In the statement" testid="imports-conflicting" />
+                    {/if}
                 {/if}
 
                 <div>

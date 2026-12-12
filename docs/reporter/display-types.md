@@ -177,6 +177,8 @@ Bar and Line show at most eight rows by default (`limit=` changes it, up to 13).
 
 A Bar with a single period draws a bar per row.
 
+With `-t`, hledger's parent rows include their children, so charts keep only each parent's own share, labelled `parent (other)`, and leave the parent out when it has none. Without `-t` (hledger's default), a parent row already holds only its own postings and is charted as it is.
+
 ## Line
 
 Periods across, a line per row. A register (`reg`) draws its running total by date.

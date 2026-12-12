@@ -1,0 +1,10 @@
+; Included by main.journal: the alias above still applies here.
+
+2026-01-20 ! set aside
+    [assets:savings]               $100.00
+    [chk]                         $-100.00
+    (memo:set-aside)                 $1.00
+
+2026-02-01 adjust to statement
+    chk                          = $2,250.00
+    expenses:bank-fees

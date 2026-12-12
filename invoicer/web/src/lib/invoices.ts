@@ -178,6 +178,8 @@ export interface ReceivedView {
     from: string[];
     file: string;
     line: number;
+    /** How it was matched: a `match:` link, the invoice number it names, or the customer's oldest open invoice. */
+    matched_by: "link" | "number" | "fifo";
 }
 
 /** Where an invoice stands with the books, for the panel's first line. */

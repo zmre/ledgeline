@@ -18,13 +18,14 @@ use super::bill::Release;
 use super::link::{Timekeeper, note_as_timekeeper, timekeeper_for, timekeepers};
 use super::report::PeriodView;
 use super::{
-    EntryRef, Qty, TimeBooks, TimeOpError, before_edit, entry_id, find_entries, hours_2,
+    EntryRef, Qty, TimeBooks, TimeOpError, before_edit, bill_hours, entry_id, find_entries,
     save_note_fields, snapshots,
 };
 use crate::books::InvoiceBooks;
 use crate::customers::ContactKind;
 use crate::frontmatter::{self, FieldEdit};
 use crate::index::DocumentIndex;
+use crate::table::money::parse_quantity;
 use ledgeline_core::Dec;
 use ledgeline_core::accrual::invoice::{
     Direction, DocumentLine, DocumentSpec, money, tag_value_from,
@@ -130,7 +131,7 @@ pub struct PayLine {
     pub account: Option<String>,
     /// The time.
     pub quantity: Qty,
-    /// The hours billed (two places).
+    /// The hours billed: two places when exact, else `H:MM`.
     pub hours: String,
     /// The amount, when the rate reads.
     pub amount: Option<String>,
@@ -410,11 +411,13 @@ pub fn preview(
     let lines: Vec<PayLine> = by_account
         .into_iter()
         .map(|(account, quantity)| {
-            let hours = hours_2(quantity);
+            // `.` whatever the books' mark: this text becomes an `hours:`
+            // tag, where a `,` would end the value. Priced from the same
+            // text, exactly (`0:50` at $300 is $250.00).
+            let hours = bill_hours(quantity, '.');
             let amount = rate_value.and_then(|rate| {
-                style
-                    .round(rate.mul(Dec::parse(&hours, '.').ok()?).ok()?)
-                    .ok()
+                let quantity = parse_quantity(&hours, '.').ok()?;
+                style.round(quantity.times(rate).ok()?).ok()
             });
             total = match (total, amount) {
                 (Some(t), Some(a)) => t.add(a).ok(),

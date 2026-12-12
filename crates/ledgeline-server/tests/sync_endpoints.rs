@@ -1266,10 +1266,15 @@ async fn a_new_account_gets_its_declaration_and_opening_balance_in_the_target() 
     assert_eq!(status, StatusCode::OK, "{run}");
     assert_eq!(run["accounts"][0]["added"], 1, "{run}");
     let journal = tree.read("sample.journal");
+    // Through the journal editor: the declaration at the end of the target,
+    // the opening balance among its transactions in date order.
+    assert!(
+        journal.contains("\naccount assets:bank:summit-online-bank:high-yield-savings  ; type:C\n"),
+        "{journal}"
+    );
     assert!(
         journal.contains(
-            "\naccount assets:bank:summit-online-bank:high-yield-savings  ; type:C\n\n\
-             2026-06-30 Opening balance\n    assets:bank:summit-online-bank:high-yield-savings  $20000.00\n    equity:opening balances\n"
+            "\n2026-06-30 Opening balance\n    assets:bank:summit-online-bank:high-yield-savings  $20000.00\n    equity:opening balances                            $-20000.00\n\n2026-07-01 "
         ),
         "{journal}"
     );
@@ -1285,6 +1290,40 @@ async fn a_new_account_gets_its_declaration_and_opening_balance_in_the_target() 
         "balance matches: {savings}"
     );
     assert_eq!(savings["ledgerBalance"], "$20,041.10");
+}
+
+/// A CRLF journal gains CRLF lines, not a block of bare LF ones.
+#[tokio::test]
+async fn a_new_account_in_a_crlf_journal_keeps_its_line_endings() {
+    require_hledger!();
+    let tree = Tree::new();
+    let crlf = tree.read("sample.journal").replace('\n', "\r\n");
+    std::fs::write(tree.path("sample.journal"), crlf).expect("write CRLF");
+    assert!(matches!(tree.state.reopen_editor(), Some(Ok(()))));
+    let id = tree.connect().await;
+    let mut request = link_request(
+        &id,
+        "ACT-summit-savings",
+        "assets:bank:summit-online-bank:high-yield-savings",
+        "savings.sync.csv.rules",
+    );
+    request["newAccount"] =
+        json!({"type": "C", "openingBalance": "20000.00", "openingDate": "2026-06-30"});
+    request["startDate"] = json!("2026-07-01");
+    let (status, run) = tree
+        .call("POST", "/api/sync/link", Some(json!({"links": [request]})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{run}");
+    let journal = tree.read("sample.journal");
+    assert!(
+        journal.contains("2026-06-30 Opening balance\r\n"),
+        "the opening balance is in the file"
+    );
+    let bare_lf = journal
+        .match_indices('\n')
+        .filter(|(at, _)| *at == 0 || journal.as_bytes()[at - 1] != b'\r')
+        .count();
+    assert_eq!(bare_lf, 0, "every line ends CRLF");
 }
 
 #[tokio::test]

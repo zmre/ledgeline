@@ -6,7 +6,9 @@
 //! postings, a cost, and passing, failing and `==` zero-check assertions. Its
 //! `reg-*.csv` files are `hledger reg -I -H -O csv 'assets:bank' cur:<c>`
 //! captured from hledger 1.52 by `scripts/gen-golden.sh`; never regenerate
-//! them from Rust.
+//! them from Rust. The `reg-q-*.csv` files are the same register narrowed by a
+//! description query (`desc:euro`, `desc:same day`, one with `-b`), captured
+//! from hledger 2.0 the same way: the running balance over a search.
 
 mod common;
 
@@ -15,7 +17,10 @@ use ledgeline_core::assertions::{check_balance_assertions, posting_order};
 use ledgeline_core::auto;
 use ledgeline_core::model::{Commodity, Journal};
 use ledgeline_core::reports::Interval;
+use ledgeline_core::view::filter::{JournalFilter, kept_mask};
+use ledgeline_core::view::rows::haystack;
 use ledgeline_core::view::running::{AssertionMark, BalanceWindow, RunningBalance};
+use ledgeline_core::view::wire::DeclaredStyles;
 use ledgeline_core::{Dec, parse_journal};
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -167,6 +172,91 @@ fn every_touching_row_matches_its_last_register_line() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// hledger parity with a search: `reg -H ACCT desc:…`
+// ---------------------------------------------------------------------------
+
+/// The running balance over the transactions the journal view's search for
+/// `query` keeps, dates ignored — what the rows route builds for a search.
+fn build_searched(journal: &Journal, root: &str, query: &str) -> RunningBalance {
+    let declared = DeclaredStyles::of(journal);
+    let haystacks: Vec<Box<str>> = journal
+        .transactions
+        .iter()
+        .map(|txn| haystack(txn, &declared).into_boxed_str())
+        .collect();
+    let filter = JournalFilter::new(
+        Some("2026-01-12".to_string()),
+        None,
+        Vec::<String>::new(),
+        query,
+    )
+    .undated();
+    let keep = kept_mask(journal, Some(&haystacks), &filter);
+    RunningBalance::build_matching(journal, &posting_order(journal), root, |at| {
+        keep[at as usize]
+    })
+    .expect("no overflow")
+}
+
+/// With a search, the stream is hledger's register narrowed by the same
+/// query: matching postings only, with their running totals.
+#[test]
+fn a_searched_stream_matches_hledger_reg_with_a_description_query() {
+    let journal = fixture();
+    for (query, file, commodity) in [
+        ("euro", "reg-q-euro-usd.csv", "$"),
+        ("euro", "reg-q-euro-eur.csv", "EUR"),
+        ("Same Day", "reg-q-sameday-usd.csv", "$"),
+    ] {
+        let running = build_searched(&journal, ROOT, query);
+        let lines = reg(file, commodity);
+        let entries = running.entries(commodity);
+        assert_eq!(
+            entries.len(),
+            lines.len(),
+            "{query} {commodity}: posting count"
+        );
+        for (entry, line) in entries.iter().zip(&lines) {
+            let (txn, _) = entry.at.resolve(&journal);
+            assert_eq!(txn.index.0, line.tindex, "{query} {commodity}: transaction");
+            assert_eq!(
+                entry.after, line.total,
+                "{query} {commodity} {}: total",
+                line.tindex
+            );
+        }
+    }
+}
+
+/// A date range only hides rows: the first row in range opens at the
+/// matching balance before it, as `hledger reg -H -b` does.
+#[test]
+fn a_searched_balance_opens_at_the_matching_balance_before_the_range() {
+    let journal = fixture();
+    let running = build_searched(&journal, ROOT, "euro");
+    for line in reg("reg-q-euro-eur-from.csv", "EUR") {
+        let (change, balance, touches, _) = cell(&journal, &running, "EUR", line.tindex);
+        assert!(touches, "{}", line.tindex);
+        assert_eq!(change, Some(line.amount), "{}: change", line.tindex);
+        assert_eq!(balance, line.total, "{}: balance", line.tindex);
+    }
+}
+
+/// A row the search drops neither moves the balance nor touches it; the
+/// unsearched balance there is the whole journal's.
+#[test]
+fn a_row_outside_the_search_carries_the_searched_balance() {
+    let journal = fixture();
+    let searched = build_searched(&journal, ROOT, "euro");
+    // tindex 3 (lunch, 2026-01-05) is in the subtree but not in the search.
+    let (change, balance, touches, _) = cell(&journal, &searched, "$", 3);
+    assert_eq!((change, touches), (None, false));
+    assert_eq!(balance, Dec::zero());
+    let whole = build(&journal, ROOT);
+    assert_eq!(cell(&journal, &whole, "$", 3).1, dec("5983.25"));
 }
 
 // ---------------------------------------------------------------------------

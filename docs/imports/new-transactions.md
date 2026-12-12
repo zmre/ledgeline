@@ -53,7 +53,8 @@ Ledgeline checks the balance against your journal plus the new transactions. It 
 Press **Test Import** to run a dry run. It writes nothing: hledger works out what it would add, and Ledgeline shows the result under "Nothing has been written yet". The panel shows:
 
 - hledger's own status line, and the proposed transactions exactly as they will be appended;
-- a warning if hledger would silently drop rows dated on or before the last import from this CSV;
+- a warning if hledger would silently drop rows dated on or before the last import from this CSV. Rows your journal already holds by [id](#re-downloading-a-statement) aren't counted, because they aren't missing;
+- a note counting the rows a `skip` or `end` rule in your rules file dropped;
 - the balance check, if you gave a balance;
 - any accounts your [account aliases](../settings/account-aliases.md) would rename, measured by running the import with and without them;
 - a notice if a plain `hledger import` from a terminal would produce different account names, with a one-click fix that writes the matching `--alias` lines to `hledger.conf`;
@@ -158,9 +159,11 @@ OFX, QFX and QBO files carry a `FITID` for every transaction, and Ledgeline expo
 | Status changed | Only the cleared status differs, such as a pending hold that has since cleared. Ledgeline updates the `*` or `!` mark on the existing transaction. |
 | Conflicting | Something else differs, such as the amount. The row is reported with the differences and never imported or edited. |
 
-The dry run lists the status changes and conflicts before you write anything. A conflict usually means you edited the transaction yourself, so Ledgeline leaves your version alone. Notes you add to a transaction's comment don't count as a difference.
+The dry run lists the status changes and conflicts before you write anything. Each conflict shows a table of what differs, **Field**, **In your journal** and **In the statement**, with the differing words highlighted. **Show whole transactions** shows the journal's copy in full, and **Open in journal** opens it in the editor. A conflict usually means you edited the transaction yourself, so Ledgeline leaves your version alone; a CSV import never replaces it. Notes you add to a transaction's comment don't count as a difference.
 
-Status changes only apply when the rules file sets a `status` field, and only to transactions in the file you are importing into. Rules files without an `id:` line keep hledger's date-based behaviour exactly. [Matching a re-download by row id](../development/imports-internals.md#matching-a-re-download-by-row-id) has the details.
+Status changes only apply when the rules file sets a `status` field, and only to transactions in the file you are importing into. Rules files without an `id:` line keep hledger's date-based behaviour exactly.
+
+If Ledgeline can't read the transactions hledger proposes, it can't check their ids against the journal. The dry run then says so, gives the reason, and **Write changes** is disabled, because writing could duplicate rows you already have. The same reason explains when the review buttons are missing. [Matching a re-download by row id](../development/imports-internals.md#matching-a-re-download-by-row-id) has the details.
 
 ## Doing it from a terminal
 

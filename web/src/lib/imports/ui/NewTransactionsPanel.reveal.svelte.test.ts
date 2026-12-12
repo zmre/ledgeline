@@ -31,6 +31,9 @@ const DRY_RUN = {
     records: null,
     overrides: 0,
     cliNote: null,
+    idMatchingUnavailable: null,
+    reviewUnavailable: null,
+    skippedByRules: null,
 };
 
 /** The section a test is watching, reported as below jsdom's 768px fold; everything else at the top. */

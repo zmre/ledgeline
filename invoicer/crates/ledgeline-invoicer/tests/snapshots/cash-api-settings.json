@@ -71,7 +71,8 @@
         "Total due",
         "Total",
         "Balance due",
-        "Amount due"
+        "Amount due",
+        "Grand total"
       ],
       "deposit": [
         "Less deposit"
@@ -153,7 +154,8 @@
         "Total due",
         "Total",
         "Balance due",
-        "Amount due"
+        "Amount due",
+        "Grand total"
       ],
       "deposit": [
         "Less deposit"

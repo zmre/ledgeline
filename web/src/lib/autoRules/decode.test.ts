@@ -1,9 +1,20 @@
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {ApiShapeError} from "#lib/api/client.js";
 import {AUTO_RULES_LISTING as LISTING} from "#lib/testing/autoRow.js";
 import {decodeAutoRules} from "./decode";
 
 describe("UNIT decodeAutoRules", () => {
+    // A problem's kind is only shown, beside its own message: a kind from a
+    // newer engine must not blank the whole Automatic postings tab.
+    it("reads a problem kind it does not know as a refusal, with a warning", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const rule = {...LISTING.rules[0], problems: [{...LISTING.rules[0].problems[0], kind: "circular"}]};
+        const listing = decodeAutoRules({...LISTING, rules: [rule]});
+        expect(listing.rules[0].problems[0]).toMatchObject({kind: "refused", message: LISTING.rules[0].problems[0].message});
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+    });
+
     it("decodes the listing", () => {
         const listing = decodeAutoRules(LISTING);
         expect(listing.inForce).toBe(true);
@@ -43,8 +54,6 @@ describe("UNIT decodeAutoRules", () => {
     it("refuses a drifted shape instead of rendering an empty list", () => {
         expect(() => decodeAutoRules({...LISTING, rules: undefined})).toThrow(ApiShapeError);
         expect(() => decodeAutoRules({...LISTING, inForce: "yes"})).toThrow(ApiShapeError);
-        const rule = {...LISTING.rules[0], problems: [{...LISTING.rules[0].problems[0], kind: "typo"}]};
-        expect(() => decodeAutoRules({...LISTING, rules: [rule]})).toThrow(ApiShapeError);
         expect(() => decodeAutoRules({...LISTING, rules: [{...LISTING.rules[0], generated: -1}]})).toThrow(ApiShapeError);
     });
 });

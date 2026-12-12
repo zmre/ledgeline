@@ -175,7 +175,7 @@ Prints the number the next invoice gets: one more than the highest in your files
 
 ### config
 
-Prints the books' `[books]` settings and every `[invoicer]` setting as the app uses them, defaults included, in the same form as `ledgeline.toml`. It includes `default-terms` and `default-template` once they are set. Under them, as comments, it prints the two payment-matching settings in use, `settlementLookbackDays` and `settlementLeadDays`. Those are shared with Ledgeline, so they come from `ui-prefs.toml`, or from `[ui]` in these books' `ledgeline.toml` when the books keep their own. See [In the settings file](settings.md#in-the-settings-file).
+Prints the books' `[books]` settings and every `[invoicer]` setting as the app uses them, defaults included, in the same form as `ledgeline.toml`. It includes `default-terms` and `default-template` once they are set. Under them, as comments, it prints the three payment-matching settings in use, `receivableMatching`, `settlementLookbackDays` and `settlementLeadDays`. Those are shared with Ledgeline, so they come from `ui-prefs.toml`, or from `[ui]` in these books' `ledgeline.toml` when the books keep their own. See [In the settings file](settings.md#in-the-settings-file).
 
 ```sh
 ledgeline-invoicer config

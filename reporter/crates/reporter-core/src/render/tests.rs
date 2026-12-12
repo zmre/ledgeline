@@ -1307,3 +1307,37 @@ fn table_group_says_why_it_cannot() {
     // A row with no value for the field is grouped under "(none)".
     assert_eq!(t.grouped("code").unwrap().sections[0].title, "(none)");
 }
+
+/// A flat table lists a parent with only its OWN postings (hledger 2's
+/// default `balance`), so its chart value is its row; only a tree's parents
+/// include their children and keep just their own share as "(other)".
+#[test]
+fn only_a_tree_parent_is_reduced_to_its_own_share() {
+    let rows = || money(&[("expenses", &[300]), ("expenses:food", &[500])]);
+    let flat = rows();
+    let frame = data::Frame::build(&flat, &options::Common::default(), &mut Vec::new());
+    let got: Vec<(&str, Dec)> = frame
+        .series
+        .iter()
+        .map(|s| (s.name.as_str(), s.values[0]))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("expenses", Dec::new(300, 2)),
+            ("expenses:food", Dec::new(500, 2))
+        ],
+        "a flat parent is not given a negative (other)"
+    );
+
+    let mut tree = money(&[("expenses", &[800]), ("expenses:food", &[500])]);
+    tree.show.tree = true;
+    let frame = data::Frame::build(&tree, &options::Common::default(), &mut Vec::new());
+    let got: Vec<(&str, Dec)> = frame
+        .series
+        .iter()
+        .map(|s| (s.label.as_str(), s.values[0]))
+        .collect();
+    assert_eq!(got[0].1, Dec::new(300, 2), "{got:?}");
+    assert!(got[0].0.ends_with("(other)"), "{got:?}");
+}

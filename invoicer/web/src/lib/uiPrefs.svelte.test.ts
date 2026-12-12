@@ -44,7 +44,26 @@ describe("COMPONENT UiPrefs", () => {
         await prefs.load();
         expect([prefs.theme, prefs.uiScale, prefs.uiPrefsReady, prefs.canPin]).toEqual(["dracula", 125, true, true]);
         // The prefs carry `settlementToleranceBps` (Ledgeline's); it does nothing here.
-        expect(prefs.matching).toEqual({settlementLookbackDays: 365, settlementLeadDays: 4});
+        expect(prefs.matching).toEqual({receivableMatching: "invoice-tag", settlementLookbackDays: 365, settlementLeadDays: 4});
+    });
+
+    it("loads how unlinked payments are matched, an unknown choice as the default, and saves a change", async () => {
+        const api = fakeApi();
+        api.load.mockResolvedValueOnce({prefs: {receivableMatching: "fifo"}, storage: "files", localKeys: [], issues: []});
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        expect(prefs.matching.receivableMatching).toBe("fifo");
+        await prefs.saveMatching({receivableMatching: "links"});
+        expect(api.patch).toHaveBeenCalledWith({receivableMatching: "links"});
+        expect(prefs.matching.receivableMatching).toBe("links");
+
+        api.load.mockResolvedValueOnce({prefs: {receivableMatching: "newest"}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.matching.receivableMatching).toBe("invoice-tag");
+
+        expect(await prefs.pin("receivableMatching", true)).toBe(true);
+        expect(api.pin).toHaveBeenCalledWith("receivableMatching", true);
+        expect(prefs.isPinned("receivableMatching")).toBe(true);
     });
 
     it("never sends the tolerance, even when asked to save it", async () => {

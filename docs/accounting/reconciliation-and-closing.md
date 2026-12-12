@@ -1,6 +1,6 @@
 ---
 title: Reconciliation, opening balances and closing the year
-description: "Reconciling bank and credit card accounts against statements with balance assertions and cleared status, entering opening balances, and closing the year: retained earnings and hledger close."
+description: "Reconciling bank and credit card accounts against statements with balance assertions and cleared status, entering opening balances, closed periods, and closing the year: retained earnings and hledger close."
 order: 50
 tags: [accounting, reconciliation]
 ---
@@ -92,6 +92,26 @@ The reset is optional in hledger. Reports take a date range, so a 2027 income st
 - They start a new journal file each year and need the balances carried over.
 - They want a clear marker that the year is final.
 
+## Closing a month or quarter: closed periods
+
+Many businesses close each month or quarter as well as the year. Closing a period means declaring its figures final, usually once its accounts are reconciled and its statements sent. Nothing is posted. Accounting software records it as a date, often called a lock date, and Ledgeline calls it the **closed-through** date.
+
+Set it with **Close books through…** in [Settings → Books](../settings/settings-files.md#books). Ledgeline asks first, then writes `closed-through` under `[books]` in the ledger's `ledgeline.toml`, creating the file if there isn't one. **Reopen…** removes it.
+
+On or before that date:
+
+- [Revenue and expense recognition](../journal/accrual-recognition.md#closed-periods) posts nothing. An entry that fell due there and was never posted becomes one adjustment dated today, and a changed schedule leaves the entries there as they are.
+- [Ledgeline Invoicer](../invoicer/booking.md) won't send, re-book or void an invoice dated in the closed period.
+- [Problems](../journal/problems.md#due-in-a-closed-period) lists recognition entries that fell due there and were never posted.
+
+Closing a period doesn't hide its Problems findings. To stop seeing warnings about old entries, set the separate [Ignore problems through](../journal/problems.md#everything-before-a-date) date in the Problems drawer, where **Use closing date** copies the closed-through date in one click.
+
+A closed period doesn't lock the journal. You can still edit or delete a transaction dated in it, in the Journal or in a text editor, and Ledgeline doesn't warn you. To catch a change to a reconciled month, put a [balance assertion](#balance-assertions-recording-a-reconciled-balance-in-hledger) on its last day.
+
+Settings → Books appears only when the [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) are on. On other books you can add `closed-through` to `ledgeline.toml` by hand, and the invoicer still honours it.
+
+A closed-through date and hledger's closing entries, described below, are separate. Closing the books through 2026-12-31 writes no transaction, and `hledger close` doesn't set closed-through. At year end you may want both.
+
 ## Retained earnings (where profit goes at year end)
 
 **Retained earnings** are the profits a business has kept rather than paid out to its owners, added up over its whole life. Each year's net income (revenue minus expenses) is added to it, and owner draws or dividends come out of it.
@@ -136,8 +156,10 @@ The `= $0.00` assertions confirm each account is empty afterwards, and the blank
 
 Because the closing entry falls inside the year, it cancels the year's figures in any 2026 report. Leave it out with the `retain:` tag hledger puts on it, as in `hledger incomestatement -p 2026 not:tag:retain`.
 
+Ledgeline's income statement counts the `retain:` entry like any other and can't leave it out, so in Ledgeline a period that includes the closing date shows the year's revenue and expenses as zero. Ledgeline's balance sheet already shows retained earnings without a closing entry, so add one only if someone outside Ledgeline needs the figure in the journal.
+
 ## Carrying balances to a new file with hledger close --clopen
 
 If you keep one journal file per year, `hledger close --clopen` prints two transactions, one closing the asset and liability balances at the end of the old year, and one reopening them on the first day of the new year. Put the closing transaction at the end of the old file and the opening one at the start of the new file. hledger 2.0 and 1.52 also accept `--migrate` for this.
 
-Ledgeline handles multi-year books either way. It follows `include` directives, so one main file that includes each year's file is a common setup.
+Ledgeline follows `include` directives, so one main file that includes each year's file is a common setup. If both halves of a pair are in files Ledgeline loads, it counts both, as hledger does. They cancel out on every other day, but balances on the closing date read zero, and that month and the next show the whole balance leaving and coming back, in the cash flow statement and the running balances among others. To hide them in the journal, search for `not:tag:clopen`. Ledgeline's reports have no such filter, so if you load every year anyway, a single growing journal works as well and needs no `--clopen`.

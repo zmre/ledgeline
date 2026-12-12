@@ -67,6 +67,8 @@ import {
     MANUAL_REMIND_DAYS_DEFAULT,
     RECOGNITION_ROWS,
     RECOGNITION_ROWS_DEFAULT,
+    RECEIVABLE_MATCHINGS,
+    RECEIVABLE_MATCHING_DEFAULT,
     SETTLEMENT_LOOKBACK_DEFAULT,
     SETTLEMENT_LEAD_DEFAULT,
     RETURN_INCOME_DEFAULT,
@@ -109,6 +111,7 @@ import type {
     QbCommitResult,
     QbDateFormat,
     QbFileOrdering,
+    QbConflict,
     QbIdMatches,
     QbOrdering,
     QbPreview,
@@ -1401,6 +1404,8 @@ interface RawFieldDiff {
 
 interface RawConflict {
     id?: string;
+    // Absent from an engine that predates it.
+    index?: number;
     diffs?: RawFieldDiff[];
 }
 
@@ -1438,6 +1443,10 @@ interface RawDryRun {
     records?: unknown;
     overrides?: number;
     cliNote?: string | null;
+    // Additive and nullable: why id matching / the review queue is off for a
+    // proposal the engine could not read back. See WireProposal.
+    idMatchingUnavailable?: string | null;
+    reviewUnavailable?: string | null;
     stderr?: string;
 }
 
@@ -1477,10 +1486,16 @@ interface RawSortResult {
 // byte-for-byte (`RawConflict`/`RawFieldDiff` above), so only the outer
 // object — which drops `statusChanged`/`statusChangedTotal` — is new here.
 
+interface RawQbConflict extends RawConflict {
+    date?: string;
+    description?: string;
+    updatable?: boolean;
+}
+
 interface RawQbIdMatches {
     new?: number;
     unchanged?: number;
-    conflicting?: RawConflict[];
+    conflicting?: RawQbConflict[];
     conflictingTotal?: number;
 }
 
@@ -1529,6 +1544,8 @@ interface RawQbOrdering {
 interface RawQbCommitResult {
     imported?: number;
     updated?: number;
+    // Absent from an engine that predates per-row choices.
+    updatedIds?: unknown[];
     idMatches?: RawQbIdMatches;
     ordering?: RawQbOrdering;
     overrides?: number;
@@ -4761,9 +4778,23 @@ function decodeFieldDiff(raw: RawFieldDiff | undefined, context: string): FieldD
 
 function decodeConflict(raw: RawConflict | undefined, context: string): Conflict {
     if (raw === undefined || raw === null) throw new ApiShapeError(`${context}: missing conflict`);
+    const index = optNum(raw.index, `${context} index`);
+    if (index !== null && (!Number.isSafeInteger(index) || index < 1)) throw new ApiShapeError(`${context}: invalid index ${index}`);
     return Object.freeze({
         id: str(raw.id, `${context} id`),
+        index,
         diffs: frozen((raw.diffs ?? []).map((diff, i) => decodeFieldDiff(diff, `${context} diffs[${i}]`))),
+    });
+}
+
+function decodeQbConflict(raw: RawQbConflict | undefined, context: string): QbConflict {
+    const base = decodeConflict(raw, context);
+    return Object.freeze({
+        ...base,
+        date: optStr(raw?.date, `${context} date`) ?? "",
+        description: optStr(raw?.description, `${context} description`) ?? "",
+        // Absent from an older engine, which had no per-row choice to offer.
+        updatable: raw?.updatable === true,
     });
 }
 
@@ -4798,6 +4829,13 @@ function decodeBalanceCheck(raw: RawBalanceCheck | null | undefined, context: st
     });
 }
 
+/** `records.skippedByRules`: how many CSV records the rules file dropped, or null (absent from an older engine). */
+function skippedByRules(records: unknown): number | null {
+    if (typeof records !== "object" || records === null) return null;
+    const value = (records as {skippedByRules?: unknown}).skippedByRules;
+    return value === undefined || value === null ? null : num(value, "dry run records skippedByRules");
+}
+
 /**
  * `POST /api/import/dry-run` → what hledger would write, or why it would not.
  *
@@ -4829,6 +4867,9 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         records: decodeStagedRecords(run.records, "dry run records", txns.length),
         overrides: optNum(run.overrides, "dry run overrides") ?? 0,
         cliNote: optStr(run.cliNote, "dry run cliNote"),
+        idMatchingUnavailable: optStr(run.idMatchingUnavailable, "dry run idMatchingUnavailable"),
+        reviewUnavailable: optStr(run.reviewUnavailable, "dry run reviewUnavailable"),
+        skippedByRules: skippedByRules(run.records),
     });
 }
 
@@ -4894,7 +4935,7 @@ function decodeQbIdMatches(raw: RawQbIdMatches | undefined, context: string): Qb
     return Object.freeze({
         new: num(raw.new, `${context} new`),
         unchanged: num(raw.unchanged, `${context} unchanged`),
-        conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeConflict(conflict, `${context} conflicting[${i}]`))),
+        conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeQbConflict(conflict, `${context} conflicting[${i}]`))),
         conflictingTotal: num(raw.conflictingTotal, `${context} conflictingTotal`),
     });
 }
@@ -4963,6 +5004,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
     return Object.freeze({
         imported: num(result.imported, "qb commit result imported"),
         updated: num(result.updated, "qb commit result updated"),
+        updatedIds: frozen(result.updatedIds === undefined ? [] : decodeStrings(result.updatedIds, "qb commit result updatedIds")),
         idMatches: decodeQbIdMatches(result.idMatches, "qb commit result idMatches"),
         ordering: decodeQbOrdering(result.ordering, "qb commit result ordering"),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
@@ -5176,6 +5218,10 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         settlementToleranceBps:
             prefs.settlementToleranceBps === undefined ? SETTLEMENT_TOLERANCE_DEFAULT : whole(prefs.settlementToleranceBps, "ui-prefs settlementToleranceBps"),
         settlementLeadDays: prefs.settlementLeadDays === undefined ? SETTLEMENT_LEAD_DEFAULT : whole(prefs.settlementLeadDays, "ui-prefs settlementLeadDays"),
+        receivableMatching:
+            prefs.receivableMatching === undefined
+                ? RECEIVABLE_MATCHING_DEFAULT
+                : decodeEnum(RECEIVABLE_MATCHINGS, prefs.receivableMatching as string | undefined, "ui-prefs receivableMatching"),
         // Defaulted when ABSENT, like the keys above: an older
         // engine must still load everyone's other settings.
         returnIncomeAccounts:
@@ -5205,6 +5251,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
             prefs.journalAmounts === undefined
                 ? JOURNAL_AMOUNTS_DEFAULT
                 : decodeEnum(JOURNAL_AMOUNTS, prefs.journalAmounts as string | undefined, "ui-prefs journalAmounts"),
+        journalAutoRunning: prefs.journalAutoRunning === undefined ? false : bool("journalAutoRunning"),
         // Defaulted when absent like the keys above.
         lotsNoticeSeen: prefs.lotsNoticeSeen === undefined ? false : bool("lotsNoticeSeen"),
         // Defaulted when absent like the keys above.

@@ -262,11 +262,11 @@ describe("COMPONENT StartupMetrics — customers from billings", () => {
     });
 });
 
-describe("COMPONENT StartupMetrics — closed through", () => {
+describe("COMPONENT StartupMetrics — metrics through", () => {
     it("says where the metrics stop when the books aren't closed to the span's end, with help", () => {
         mount(startupReport({period: {...startupReport().period, end: "2026-10-31", currEnd: "2026-10-31"}}));
         const tag = screen.getByTestId("startup-closed-through");
-        expect(tag.textContent).toContain("Closed through 2026-06");
+        expect(tag.textContent).toContain("Metrics through 2026-06");
         expectHelp(tag, METRIC_HELP["closed-through"]);
     });
 

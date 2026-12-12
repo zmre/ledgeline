@@ -28,28 +28,32 @@ use crate::{AppState, Snapshot, generation_of, if_none_match_hits};
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use ledgeline_core::model::Commodity;
+use axum::response::Response;
+use ledgeline_core::journal_meta;
+use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::Interval;
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::cash::cash_balances_view;
 use ledgeline_core::view::checks::{
-    Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks, local_findings,
+    BodyDates, Diagnostics, EngineChecks, WireFlag, diagnostics_body, engine_checks_with,
+    local_findings,
 };
-use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions};
+use ledgeline_core::view::filter::{JournalFilter, display_order, filter_positions, kept_mask};
 use ledgeline_core::view::legs::{self, LegRow, Run, Shape};
 use ledgeline_core::view::rows::{
     GroupedRows, RecognitionGroup, RecognitionMode, RowContext, RowSlot, Transfer, TransferEnd,
     Transfers, haystack,
 };
 use ledgeline_core::view::running::{
-    AssertionMark, BalanceWindow, PostingRef, RunningBalance, WireBalanceSeries, WireMark,
-    WireRunning, WireRunningSummary, posting_order,
+    AssertionMark, BalanceWindow, PostingRef, RunningBalance, RunningCell, WireBalanceSeries,
+    WireMark, WireRunning, WireRunningSummary, posting_order,
 };
 use ledgeline_core::view::series::{
-    ChartMode, ChartSpec, JournalView, SignTable, chart, parse_category, sign_table, summary,
+    ChartMode, ChartSpec, JournalView, SignTable, chart, debit_credit_totals, parse_category,
+    sign_table, summary,
 };
+use ledgeline_core::view::suppress::Suppression;
 use ledgeline_core::view::wire::DeclaredStyles;
 use ledgeline_core::{Journal, journals};
 use serde::{Deserialize, Serialize};
@@ -74,6 +78,9 @@ pub(crate) struct DiagnosticsEntry {
 pub(crate) struct ViewCache {
     /// Every account's engine classification.
     classes: OnceLock<Arc<Classes>>,
+    /// What the user hid from the problem list: the `problems:` tags and the
+    /// `[books] ignore-problems-through` cutoff.
+    suppression: OnceLock<Arc<Suppression>>,
     /// The engine diagnostics (unbalanced, assertions, account tags, stock
     /// findings): whole-journal passes that do not depend on the date. Keeps
     /// the raw assertion failures from the same run for the running-balance
@@ -93,6 +100,9 @@ pub(crate) struct ViewCache {
     transfers: OnceLock<Arc<Transfers>>,
     /// Every commodity's sign conventions over the whole journal.
     signs: OnceLock<Arc<SignTable>>,
+    /// Each posted commodity's report style ([`journal_meta::report_styles`]):
+    /// what the debit and credit totals round to, as the xlsx export does.
+    report_styles: OnceLock<Arc<BTreeMap<Commodity, AmountStyle>>>,
     /// Every transaction's posting lines and `compact` flag, by position —
     /// built when a layout is first asked for.
     shapes: OnceLock<Arc<Vec<Shape>>>,
@@ -103,8 +113,9 @@ pub(crate) struct ViewCache {
     posting_order: OnceLock<Arc<Vec<PostingRef>>>,
     /// Recent pinned subtrees' running balances, most recently used last
     /// ([`RUNNING_CACHE`]). One build covers every commodity, so switching the
-    /// commodity picker costs nothing.
-    running: Mutex<Vec<(String, Arc<Running>)>>,
+    /// commodity picker costs nothing. Keyed on the root and, for a balance
+    /// over a search, the filter without its dates (see [`RunningKey`]).
+    running: Mutex<Vec<(RunningKey, Arc<Running>)>>,
     /// Where the journal lives, for the review index's "can this file be
     /// written?" question. `None` for a journal with no backing file, whose
     /// transactions are then all "not editable".
@@ -135,6 +146,12 @@ pub(crate) struct Filtered {
     pub(crate) rows: Vec<u32>,
 }
 
+fn overflowed(root: &str, error: &impl std::fmt::Display) -> AppError {
+    AppError::Internal(format!(
+        "the running balance of {root:?} overflowed: {error}"
+    ))
+}
+
 /// How many filter results each snapshot keeps. Scrolling one view asks for
 /// the same filter block after block, and the summary, chart and position
 /// routes ask for it again; a handful covers flipping between recent filters.
@@ -143,7 +160,20 @@ const FILTER_CACHE: usize = 8;
 /// How many pinned roots each snapshot keeps a running balance for.
 const RUNNING_CACHE: usize = 4;
 
+/// What a cached running balance was built for: the pinned root, and the
+/// undated filter whose matching transactions it sums — `None` for the whole
+/// journal. Only a search narrows the sum, so a filter without one is never
+/// part of a key: changing the dates or the account selection alone reuses
+/// the whole-journal build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RunningKey {
+    root: String,
+    matching: Option<JournalFilter>,
+}
+
 /// A pinned subtree's running balance and its assertion marks, built together.
+/// A balance over a search carries no marks: the marks are the whole
+/// journal's verdicts, read from the whole-journal build.
 pub(crate) struct Running {
     balance: RunningBalance,
     marks: BTreeMap<Commodity, Vec<AssertionMark>>,
@@ -240,10 +270,11 @@ impl ViewCache {
                 .map_or_else(HashSet::new, |location| {
                     journals::editable_sources(&**location.vault(), journal)
                 });
-            Arc::new(ReviewIndex::build(
+            Arc::new(ReviewIndex::build_with(
                 journal,
                 &self.classes(journal),
                 |file| writable.contains(file),
+                &self.suppression(journal),
             ))
         }))
     }
@@ -273,9 +304,11 @@ impl ViewCache {
                 .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
             (engine, local)
         });
+        let diagnostics =
+            Diagnostics::new(&engine.findings, local).filtered(journal, &self.suppression(journal));
         let entry = Arc::new(DiagnosticsEntry {
             today: today.to_string(),
-            diagnostics: Arc::new(Diagnostics::new(&engine.findings, local)),
+            diagnostics: Arc::new(diagnostics),
             full_body: OnceLock::new(),
         });
         let mut entries = self.lock_diagnostics();
@@ -316,7 +349,22 @@ impl ViewCache {
     }
 
     fn engine(&self, journal: &Journal) -> Arc<EngineChecks> {
-        Arc::clone(self.engine.get_or_init(|| Arc::new(engine_checks(journal))))
+        Arc::clone(
+            self.engine
+                .get_or_init(|| Arc::new(engine_checks_with(journal, &self.suppression(journal)))),
+        )
+    }
+
+    /// What the user hid from the problem list, read on first use: the
+    /// journal's `problems:` tags and `[books] ignore-problems-through`.
+    pub(crate) fn suppression(&self, journal: &Journal) -> Arc<Suppression> {
+        Arc::clone(self.suppression.get_or_init(|| {
+            let accrual = self.accrual(journal);
+            Arc::new(Suppression::of(
+                journal,
+                accrual.config.ignore_problems_through.as_deref(),
+            ))
+        }))
     }
 
     fn posting_order(&self, journal: &Journal) -> Arc<Vec<PostingRef>> {
@@ -330,40 +378,93 @@ impl ViewCache {
     /// request pinned the same root. `400` when no posting is in the subtree:
     /// an empty column would read as a zero balance, which it is not.
     fn running(&self, journal: &Journal, root: &str) -> Result<Arc<Running>, AppError> {
+        let key = RunningKey {
+            root: root.to_string(),
+            matching: None,
+        };
+        self.cached_running(key, || {
+            let balance = RunningBalance::build(journal, &self.posting_order(journal), root)
+                .map_err(|error| overflowed(root, &error))?;
+            if balance.is_empty() {
+                return Err(AppError::BadRequest(format!(
+                    "no posting is in the account {root:?} or under it"
+                )));
+            }
+            let marks = balance.assertion_marks(journal, &self.engine(journal).assertion_failures);
+            Ok(Running { balance, marks })
+        })
+    }
+
+    /// The running balance the rows of `filter` show for `root`, when it is
+    /// not the whole journal's: with a search, only the transactions `filter`
+    /// keeps (its dates aside) are summed — `hledger reg -H ROOT QUERY`, so
+    /// the first row in range opens at the matching balance before it. `None`
+    /// without a search. An empty result is fine: nothing matched, and every
+    /// row carries a zero balance.
+    fn searched_running(
+        &self,
+        journal: &Journal,
+        root: &str,
+        filter: &JournalFilter,
+    ) -> Result<Option<Arc<Running>>, AppError> {
+        if filter.query().is_empty() {
+            return Ok(None);
+        }
+        let matching = filter.undated();
+        let key = RunningKey {
+            root: root.to_string(),
+            matching: Some(matching.clone()),
+        };
+        self.cached_running(key, || {
+            let haystacks = self.haystacks(journal);
+            let keep = kept_mask(journal, Some(&haystacks), &matching);
+            let balance =
+                RunningBalance::build_matching(journal, &self.posting_order(journal), root, |at| {
+                    keep.get(at as usize).copied().unwrap_or(false)
+                })
+                .map_err(|error| overflowed(root, &error))?;
+            Ok(Running {
+                balance,
+                marks: BTreeMap::new(),
+            })
+        })
+        .map(Some)
+    }
+
+    /// `key`'s running balance from the cache, or built by `build` and cached.
+    fn cached_running(
+        &self,
+        key: RunningKey,
+        build: impl FnOnce() -> Result<Running, AppError>,
+    ) -> Result<Arc<Running>, AppError> {
         {
             let mut cache = self.lock_running();
-            if let Some(at) = cache.iter().position(|(key, _)| key == root) {
+            if let Some(at) = cache.iter().position(|(held, _)| *held == key) {
                 let hit = cache.remove(at);
                 let running = Arc::clone(&hit.1);
                 cache.push(hit);
                 return Ok(running);
             }
         }
-        let balance = RunningBalance::build(journal, &self.posting_order(journal), root).map_err(
-            |error| {
-                AppError::Internal(format!(
-                    "the running balance of {root:?} overflowed: {error}"
-                ))
-            },
-        )?;
-        if balance.is_empty() {
-            return Err(AppError::BadRequest(format!(
-                "no posting is in the account {root:?} or under it"
-            )));
-        }
-        let marks = balance.assertion_marks(journal, &self.engine(journal).assertion_failures);
-        let running = Arc::new(Running { balance, marks });
+        let running = Arc::new(build()?);
         let mut cache = self.lock_running();
         if cache.len() == RUNNING_CACHE {
             cache.remove(0);
         }
-        cache.push((root.to_string(), Arc::clone(&running)));
+        cache.push((key, Arc::clone(&running)));
         Ok(running)
     }
 
-    fn lock_running(&self) -> std::sync::MutexGuard<'_, Vec<(String, Arc<Running>)>> {
+    fn lock_running(&self) -> std::sync::MutexGuard<'_, Vec<(RunningKey, Arc<Running>)>> {
         // Entries are pushed and removed whole; a poisoned lock is still sound.
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn report_styles(&self, journal: &Journal) -> Arc<BTreeMap<Commodity, AmountStyle>> {
+        Arc::clone(
+            self.report_styles
+                .get_or_init(|| Arc::new(journal_meta::report_styles(journal))),
+        )
     }
 
     pub(crate) fn declared(&self, journal: &Journal) -> Arc<DeclaredStyles> {
@@ -395,7 +496,7 @@ impl ViewCache {
 
     /// The positions `filter` keeps and the rows they show as, in display
     /// order — from the cache when a recent request asked the same question.
-    fn filtered(&self, journal: &Journal, filter: &JournalFilter) -> Arc<Filtered> {
+    pub(crate) fn filtered(&self, journal: &Journal, filter: &JournalFilter) -> Arc<Filtered> {
         {
             let mut cache = self.lock_filters();
             if let Some(at) = cache.iter().position(|(key, _)| key == filter) {
@@ -458,7 +559,7 @@ pub(crate) fn ok_json(etag: HeaderValue, body: Bytes) -> Response {
             HeaderValue::from_static("application/json"),
         )
         .body(Body::from(body))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error))
 }
 
 /// The `304` for a client already holding the answer tagged `etag`.
@@ -468,7 +569,7 @@ pub(crate) fn not_modified(etag: HeaderValue) -> Response {
         .header(header::ETAG, etag)
         .header(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))
         .body(Body::empty())
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error))
 }
 
 /// Answer from `job` on the blocking pool, or `304` without running it when
@@ -537,13 +638,15 @@ pub(crate) async fn cash_balances(
     .await
 }
 
-/// `?today=YYYY-MM-DD&limit=N` — the client's local date (default: today,
-/// UTC) and an optional cap on the entries returned.
+/// `?today=YYYY-MM-DD&limit=N&hidden=1` — the client's local date (default:
+/// today, UTC), an optional cap on the entries returned, and whether to list
+/// the hidden findings too.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DiagnosticsQuery {
     today: Option<String>,
     limit: Option<usize>,
+    hidden: Option<String>,
 }
 
 /// `GET /api/diagnostics?today=&limit=` — every problem the badge counts and
@@ -551,36 +654,57 @@ pub(crate) struct DiagnosticsQuery {
 /// then pending, uncategorized, negative-cash, missing-description and
 /// future-date as of the client's `today`.
 ///
-/// `{count, maxSeverity, diagnostics}`: `count` and `maxSeverity` describe the
-/// whole list even when `limit` truncates it, so the always-mounted badge asks
-/// for `limit=0` and pays for no entries; the drawer asks for all of them.
-/// Each transaction finding carries its 1-based `tindex`, date and description
-/// (and the legacy 0-based `txnIndex`), so nothing needs the journal to draw it.
+/// `{count, maxSeverity, diagnostics, hidden}`: `count` and `maxSeverity`
+/// describe the whole visible list even when `limit` truncates it, so the
+/// always-mounted badge asks for `limit=0` and pays for no entries; the drawer
+/// asks for all of them. Each transaction finding carries its 1-based
+/// `tindex`, date and description (and the legacy 0-based `txnIndex`), so
+/// nothing needs the journal to draw it.
+///
+/// What the user hid (a `problems:` tag, `[books] ignore-problems-through`)
+/// is left out and counted in `hidden: {count, byTag, byDate, through,
+/// closedThrough}`; with `hidden=1` the hidden findings are listed too, each
+/// in its place and marked `"hidden": "tag" | "date"`.
 pub(crate) async fn diagnostics(
     State(state): State<AppState>,
     Query(query): Query<DiagnosticsQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let today = parse_date("today", query.today, today_utc)?;
+    let show_hidden = match query.hidden.as_deref() {
+        None | Some("0" | "false") => false,
+        Some("1" | "true") => true,
+        Some(other) => {
+            return Err(AppError::BadRequest(format!(
+                "hidden must be 1 or 0, got {other:?}"
+            )));
+        }
+    };
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);
     conditional_tagged(snapshot, etag, &headers, move |snapshot| {
         let entry = snapshot.view.diagnostics(&snapshot.journal, &today);
-        if let Some(limit) = query.limit {
-            return to_bytes(&diagnostics_body(
+        let accrual = snapshot.view.accrual(&snapshot.journal);
+        let dates = BodyDates {
+            through: accrual.config.ignore_problems_through.as_deref(),
+            closed_through: accrual.config.closed_through.as_deref(),
+        };
+        let body = |limit| {
+            to_bytes(&diagnostics_body(
                 &snapshot.journal,
                 &entry.diagnostics,
-                Some(limit),
-            ));
+                limit,
+                show_hidden,
+                dates,
+            ))
+        };
+        if query.limit.is_some() || show_hidden {
+            return body(query.limit);
         }
         if let Some(body) = entry.full_body.get() {
             return Ok(body.clone());
         }
-        let body = to_bytes(&diagnostics_body(
-            &snapshot.journal,
-            &entry.diagnostics,
-            None,
-        ))?;
+        let body = body(None)?;
         Ok(entry.full_body.get_or_init(|| body).clone())
     })
     .await
@@ -593,7 +717,7 @@ pub(crate) async fn diagnostics(
 /// The journal filter every windowed route shares, spelled as the SPA's URL
 /// already spells it: `from`/`to` inclusive ISO dates, `accounts` a
 /// comma-separated list of subtree roots, `q` the free text.
-fn journal_filter(
+pub(crate) fn journal_filter(
     from: Option<String>,
     to: Option<String>,
     accounts: Option<&str>,
@@ -906,7 +1030,11 @@ impl<'a> WireTransferEnd<'a> {
 /// The pinned column for one request: the cached balance, the commodity
 /// drawn, and its marks by transaction position.
 struct Pin<'a> {
+    /// The whole journal's running balance: the commodity, the style and the
+    /// marks come from it, whatever the cells are summed over.
     running: &'a Running,
+    /// What the cells are summed over: `running`, or a search's balance.
+    cells: &'a RunningBalance,
     commodity: &'a Commodity,
     /// Marks shown on a row: those in `commodity`, plus every zero-check
     /// failure whatever its commodity.
@@ -914,7 +1042,11 @@ struct Pin<'a> {
 }
 
 impl<'a> Pin<'a> {
-    fn new(running: &'a Running, requested: Option<&str>) -> Result<Self, AppError> {
+    fn new(
+        running: &'a Running,
+        searched: Option<&'a Running>,
+        requested: Option<&str>,
+    ) -> Result<Self, AppError> {
         let commodity = running
             .balance
             .resolve_commodity(requested)
@@ -930,6 +1062,7 @@ impl<'a> Pin<'a> {
         }
         Ok(Self {
             running,
+            cells: searched.map_or(&running.balance, |searched| &searched.balance),
             commodity,
             marks,
         })
@@ -941,11 +1074,23 @@ impl<'a> Pin<'a> {
         context: &RowContext<'_>,
         position: u32,
     ) -> Result<WireRunning<'a>, AppError> {
-        let balance = &self.running.balance;
-        let cell = balance
+        if journal.transactions.get(position as usize).is_none() {
+            return Err(AppError::Internal(format!("no row at position {position}")));
+        }
+        // A search's balance may never post the pinned commodity: then
+        // nothing matching moved it, and every row reads zero.
+        let cell = self
+            .cells
             .cell(journal, &self.commodity.0, position)
-            .ok_or_else(|| AppError::Internal(format!("no row at position {position}")))?;
-        let style = balance
+            .unwrap_or(RunningCell {
+                change: None,
+                balance: ledgeline_core::Dec::zero(),
+                touches: false,
+                posted_on: None,
+            });
+        let style = self
+            .running
+            .balance
             .style(&self.commodity.0)
             .ok_or_else(|| AppError::Internal("the pinned commodity has no stream".into()))?;
         let marks = self
@@ -1000,8 +1145,11 @@ pub(crate) fn flags_of(diagnostics: &Diagnostics, position: usize) -> Vec<WireFl
 ///
 /// With `balance=<account>` every row also carries `running`: the
 /// subtree's change and balance in `balanceCommodity` (or the default) and
-/// the assertion marks on it. Neither the balance nor the marks depend on the
-/// filter. An account with no posting in its subtree is a `400`. Without
+/// the assertion marks on it. The marks never depend on the filter, nor does
+/// the balance unless there is a search (`q`): then it sums only the
+/// transactions the filter keeps, dates aside, as `hledger reg -H ACCT QUERY`
+/// does — a date range still only hides rows. An account with no posting in
+/// its subtree is a `400`. Without
 /// `balance` (or with it empty) there is no `running`.
 pub(crate) async fn rows(
     State(state): State<AppState>,
@@ -1023,9 +1171,15 @@ pub(crate) async fn rows(
             .as_deref()
             .map(|root| view.running(journal, root))
             .transpose()?;
+        // With a search the cells sum only the matching transactions; the
+        // commodity, style and marks stay the whole journal's.
+        let searched = match (selection.pin.as_deref(), &running) {
+            (Some(root), Some(_)) => view.searched_running(journal, root, &selection.filter)?,
+            _ => None,
+        };
         let pin = running
             .as_deref()
-            .map(|running| Pin::new(running, pin_commodity.as_deref()))
+            .map(|running| Pin::new(running, searched.as_deref(), pin_commodity.as_deref()))
             .transpose()?;
         let filtered = view.filtered(journal, &selection.filter);
         let entry = view.diagnostics(journal, &today);
@@ -1316,7 +1470,9 @@ struct SummaryBody<'a, T: Serialize> {
 /// `GET /api/journal/summary` — for the filtered view: the count, the
 /// footer's visible net, every commodity's income/expenses/net with its style
 /// and categories, the commodities ranked by use, and the deepest account
-/// ([`ledgeline_core::view::series::summary`]). Sign conventions are detected
+/// ([`ledgeline_core::view::series::summary`]), and per commodity the debit
+/// and credit totals of the selected accounts' postings at cost
+/// (`debitCredit`, [`debit_credit_totals`]). Sign conventions are detected
 /// over the whole journal and memoized per snapshot.
 ///
 /// Plus `review`: the two review queues' sizes as of the
@@ -1368,7 +1524,13 @@ pub(crate) async fn summary_route(
                 grouped
                     .as_ref()
                     .map_or(filtered.rows.len(), |g| g.slots.len()),
-            ),
+            )
+            .with_debit_credit(debit_credit_totals(
+                &snapshot.journal,
+                &filtered.positions,
+                &filter,
+                &cache.report_styles(&snapshot.journal),
+            )),
             transfers: filtered
                 .rows
                 .iter()

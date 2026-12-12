@@ -608,6 +608,14 @@ struct WireProposal {
     /// holds is not in the proposal this preview shows, and therefore not in the
     /// bytes the commit appends.
     id_matches: Option<WireIdMatches>,
+    /// Why id matching is off for a statement whose rows DO carry an `id:`
+    /// tag: our parser could not read hledger's proposal, and this is its
+    /// error. `null` otherwise. A commit of the same import is refused, since
+    /// it could not keep already-held rows out.
+    id_matching_unavailable: Option<String>,
+    /// Why `txns` is empty for a proposal that has entries: our parser could
+    /// not read it back for review, and this is its error. `null` otherwise.
+    review_unavailable: Option<String>,
     /// Every transaction in `entries`, in order, in the review queue's row
     /// shape — with the request's overrides applied, while each
     /// one's `fingerprint` is its GENERATED text's, the key an override echoes.
@@ -823,6 +831,10 @@ struct WireStatusChange {
 struct WireConflict {
     /// The row id, as the rules file wrote it.
     id: String,
+    /// The journal transaction carrying this id (its tindex), so the client
+    /// can show it whole or open it. Valid for the journal generation this
+    /// answer was computed against only.
+    index: u32,
     /// Every disagreement, in field order. Capped at [`MAX_ID_DIFFS`].
     diffs: Vec<WireFieldDiff>,
 }
@@ -3047,19 +3059,29 @@ fn preview_in(
     // journal already holds by id taken out.
     let snapshot = state.snapshot();
     let index = reimport::build_index(&snapshot.journal, reimport::ID_TAG);
-    let importable = |proposal: &str| -> Result<(String, ledgeline_core::Journal), AppError> {
-        let unreadable =
-            || AppError::Internal("a rule preview's proposal could not be read back".to_string());
-        let parsed =
-            ledgeline_core::parse_journal(proposal, "proposed").map_err(|_| unreadable())?;
+    let importable = |proposal: &str| -> Result<(String, ledgeline_core::Journal), String> {
+        let parsed = ledgeline_core::parse_journal(proposal, "proposed")
+            .map_err(|error| error.to_string())?;
         let kept = reimport::retain_new(proposal, &parsed.transactions, &index, reimport::ID_TAG)
             .into_owned();
-        let parsed = ledgeline_core::parse_journal(&kept, "proposed").map_err(|_| unreadable())?;
+        let parsed =
+            ledgeline_core::parse_journal(&kept, "proposed").map_err(|error| error.to_string())?;
         Ok((kept, parsed))
     };
     let [before, after, probed] =
         [&proposals[0], &proposals[1], &proposals[2]].map(|p| importable(p));
-    let (before, after, (_, probed)) = (before?, after?, probed?);
+    // hledger accepted the rule, but what it wrote is something our parser
+    // refuses — most often a value the rule assigns (an amount, a date). That
+    // is the user's rule to fix, so it is a failed preview that says why, not
+    // a server error.
+    let (before, after, (_, probed)) = match (before, after, probed) {
+        (Ok(before), Ok(after), Ok(probed)) => (before, after, probed),
+        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
+            return Ok(WireRulePreview::Failed(unreadable_preview(
+                &redactor.apply(&error),
+            )));
+        }
+    };
     let classes = snapshot.view.classes(&snapshot.journal);
     Ok(import_review::compare_runs(
         (&before.0, &before.1),
@@ -3078,6 +3100,18 @@ fn preview_in(
         },
         WireRulePreview::Previewed,
     ))
+}
+
+/// A rule preview whose output hledger wrote but our parser refuses: the
+/// failed shape, carrying the parser's (already redacted) complaint so the user
+/// can see which value of their rule to fix.
+pub(crate) fn unreadable_preview(error: &str) -> WireDryRunFailed {
+    WireDryRunFailed {
+        ok: false,
+        stderr: format!(
+            "hledger accepted this rule, but what it produced could not be read back: {error}"
+        ),
+    }
 }
 
 /// Both homes an account alias can live in — the `hledger.conf` in force and
@@ -3336,18 +3370,19 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
     // Two things read it: what dedup would drop, and — when the rules file names
     // a row id — what those dropped rows actually ARE.
     let bare = bare_proposal(&plan)?;
-    let ids = reconcile_ids(state, &plan, &proposal, bare.as_ref());
+    let outcome = reconcile_ids(state, &plan, &proposal, bare.as_ref());
+    let ids = outcome.matched();
+    // What hledger proposed BEFORE the id match took anything out: the
+    // baseline `.latest`'s own skips are measured against.
+    let proposed_count = count_transactions(&proposal)
+        .or_else(|| reported_count(&status, "would import"))
+        .unwrap_or(0);
     // `entries` is what the commit appends, so it is what the preview shows: a
     // row the journal demonstrably already holds is taken out of both, together.
     // With no id in the rules file `ids` is `None` and this is `proposal` itself.
-    let (entries, count) = match &ids {
+    let (entries, count) = match ids {
         Some(ids) => (ids.entries.as_str(), ids.count),
-        None => (
-            proposal.as_str(),
-            count_transactions(&proposal)
-                .or_else(|| reported_count(&status, "would import"))
-                .unwrap_or(0),
-        ),
+        None => (proposal.as_str(), proposed_count),
     };
     // The review edits, applied to what hledger just proposed —
     // and from here on THIS is the proposal: the balance, the preview text and
@@ -3400,7 +3435,11 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
         entries: plan.redactor.apply(entries),
         count,
         status: plan.redactor.apply(&status),
-        skipped: skipped_by_dedup(count, bare.as_ref()),
+        skipped: skipped_by_dedup(
+            proposed_count,
+            ids.map_or(0, |ids| ids.held_behind_latest),
+            bare.as_ref(),
+        ),
         balance,
         // The UNFILTERED proposal, deliberately. This measures the aliases by
         // diffing two runs posting-for-posting, and both baselines are whole
@@ -3411,7 +3450,14 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
         cli_command: cli_invocation(&cli),
         // `applied: false` throughout: a dry-run previews and writes nothing,
         // the same rule every other field on this screen follows.
-        id_matches: ids.as_ref().map(|ids| ids.wire(&plan.redactor, false)),
+        id_matches: ids.map(|ids| ids.wire(&plan.redactor, false)),
+        id_matching_unavailable: outcome
+            .unavailable()
+            .map(|reason| plan.redactor.apply(reason)),
+        review_unavailable: reviewed
+            .unavailable
+            .as_deref()
+            .map(|reason| plan.redactor.apply(reason)),
         txns: reviewed.staged.as_ref().map_or_else(Vec::new, |staged| {
             import_review::wire_txns(
                 &state.snapshot(),
@@ -3435,6 +3481,9 @@ struct Reviewed {
     staged: Option<StagedText>,
     text: String,
     count: usize,
+    /// Why `staged` is `None`: our parser's error reading the proposal, which
+    /// a preview reports instead of showing an empty review queue.
+    unavailable: Option<String>,
 }
 
 /// Apply `overrides` to `entries` (the deduped, id-filtered proposal), whose
@@ -3458,11 +3507,12 @@ fn reviewed(
     import_review::check_override_count(overrides.len())?;
     let mut staged = match StagedText::parse(entries) {
         Ok(staged) => staged,
-        Err(_) if overrides.is_empty() => {
+        Err(error) if overrides.is_empty() => {
             return Ok(Reviewed {
                 staged: None,
                 text: entries.to_string(),
                 count,
+                unavailable: Some(error.to_string()),
             });
         }
         Err(error) => return Err(error),
@@ -3472,6 +3522,7 @@ fn reviewed(
             staged: Some(staged),
             text: entries.to_string(),
             count,
+            unavailable: None,
         });
     }
     let edits = import_review::csv_edits(&staged, overrides);
@@ -3482,6 +3533,7 @@ fn reviewed(
         count: staged.len(),
         text: staged.text(),
         staged: Some(staged),
+        unavailable: None,
     })
 }
 
@@ -3594,7 +3646,14 @@ struct IdReconciliation {
     /// [`IdReconciliation::wire`] is the one place that redacts and clips for a
     /// response body, so the count beside the list is always the true one and
     /// there is a single place to check the hygiene was applied.
-    conflicting: Vec<(String, Vec<reimport::FieldDiff>)>,
+    conflicting: Vec<(
+        String,
+        ledgeline_core::model::Tindex,
+        Vec<reimport::FieldDiff>,
+    )>,
+    /// Rows `.latest` hides from the proposal that the journal already holds
+    /// by id — what [`skipped_by_dedup`] must not report as missing.
+    held_behind_latest: usize,
 }
 
 /// One clearing status this statement moved.
@@ -3645,8 +3704,9 @@ impl IdReconciliation {
                 .conflicting
                 .iter()
                 .take(MAX_ID_REPORTS)
-                .map(|(id, diffs)| WireConflict {
+                .map(|(id, index, diffs)| WireConflict {
                     id: reported(redactor, id),
+                    index: index.0,
                     diffs: diffs
                         .iter()
                         .take(MAX_ID_DIFFS)
@@ -3694,17 +3754,38 @@ impl IdReconciliation {
 /// authority to *import* a row `.latest` declined would resurrect rows a journal
 /// holds untagged — every transaction imported before the rules file grew its
 /// `comment id:` line — and duplicate them. So an id may only ever subtract.
+///
+/// # When our parser cannot read the proposal
+///
+/// hledger can emit a proposal our parser refuses. That used to answer `None`
+/// too — "no ids" — which quietly imported, again, every row the journal
+/// already held by id. Now it is [`IdOutcome::Unavailable`] with the parse
+/// error whenever the text visibly carries an `id:` tag ([`mentions_id_tag`]):
+/// a preview says id matching is off and why, and a commit refuses.
 fn reconcile_ids(
     state: &AppState,
     plan: &Plan,
     entries: &str,
     bare: Option<&BareProposal>,
-) -> Option<IdReconciliation> {
-    let proposed = ledgeline_core::parse_journal(entries, "proposed").ok()?;
+) -> IdOutcome {
+    let unavailable = |text: &str, error: ledgeline_core::ParseError| {
+        if mentions_id_tag(text) || mentions_id_tag(entries) {
+            IdOutcome::Unavailable(error.to_string())
+        } else {
+            IdOutcome::Off
+        }
+    };
+    let proposed = match ledgeline_core::parse_journal(entries, "proposed") {
+        Ok(proposed) => proposed,
+        Err(error) => return unavailable(entries, error),
+    };
     // Parsed only when it is a DIFFERENT text: with no `.latest` beside the CSV
     // the two runs produce the same proposal and there is nothing to re-read.
     let dedup_free = match bare {
-        Some(bare) => Some(ledgeline_core::parse_journal(&bare.entries, "proposed").ok()?),
+        Some(bare) => match ledgeline_core::parse_journal(&bare.entries, "proposed") {
+            Ok(journal) => Some(journal),
+            Err(error) => return unavailable(&bare.entries, error),
+        },
         None => None,
     };
     let classified = dedup_free
@@ -3713,7 +3794,9 @@ fn reconcile_ids(
 
     let snapshot = state.snapshot();
     let index = reimport::build_index(&snapshot.journal, reimport::ID_TAG);
-    let rows = reimport::reconcile(&index, classified, reimport::ID_TAG)?;
+    let Some(rows) = reimport::reconcile(&index, classified, reimport::ID_TAG) else {
+        return IdOutcome::Off;
+    };
 
     let mut new = 0;
     let mut unchanged = 0;
@@ -3742,8 +3825,8 @@ fn reconcile_ids(
             }),
             // Raw and whole; `IdReconciliation::wire` does the redacting and the
             // clipping, in one place, for both lists.
-            RowClassification::Conflicting { diffs, .. } => {
-                conflicting.push((row.id.clone(), diffs.clone()));
+            RowClassification::Conflicting { index, diffs } => {
+                conflicting.push((row.id.clone(), *index, diffs.clone()));
             }
         }
     }
@@ -3753,13 +3836,97 @@ fn reconcile_ids(
     // journal — `reimport`'s own round-trip tests pin that — and our parser is
     // the authority on how many it holds.
     let count = count_transactions(&kept).unwrap_or(proposed.transactions.len());
-    Some(IdReconciliation {
+    // The rows `.latest` hides that the journal already holds by id: they are
+    // not "missing from this import", so the dedup warning must not count
+    // them (they are already in `unchanged`, or a flip, or a conflict).
+    let held = |txns: &[ledgeline_core::model::Transaction]| {
+        txns.iter()
+            .filter(|txn| {
+                reimport::id_of(txn, reimport::ID_TAG).is_some_and(|id| index.get(id).is_some())
+            })
+            .count()
+    };
+    let held_behind_latest = dedup_free.as_ref().map_or(0, |journal| {
+        held(&journal.transactions).saturating_sub(held(&proposed.transactions))
+    });
+    IdOutcome::Matched(IdReconciliation {
         entries: kept.into_owned(),
         count,
         flips,
         new,
         unchanged,
         conflicting,
+        held_behind_latest,
+    })
+}
+
+/// What [`reconcile_ids`] made of a proposal.
+enum IdOutcome {
+    /// No proposed row carries an id: the import is exactly what it was
+    /// before id matching existed.
+    Off,
+    /// Rows matched by id, and the proposal net of the ones already held.
+    Matched(IdReconciliation),
+    /// Proposed rows carry an id, but our parser cannot read the proposal, so
+    /// which of them the journal already holds is unknown. The parse error.
+    Unavailable(String),
+}
+
+impl IdOutcome {
+    /// The reconciliation, when there is one.
+    fn matched(&self) -> Option<&IdReconciliation> {
+        match self {
+            Self::Matched(ids) => Some(ids),
+            Self::Off | Self::Unavailable(_) => None,
+        }
+    }
+
+    /// Why id matching is off for a proposal that carries ids, if it is.
+    fn unavailable(&self) -> Option<&str> {
+        match self {
+            Self::Unavailable(reason) => Some(reason),
+            Self::Off | Self::Matched(_) => None,
+        }
+    }
+
+    /// A commit's refusal when id matching is unavailable: importing anyway
+    /// would append, again, every row the journal already holds by id.
+    fn refuse_unavailable(&self, redactor: &Redactor, journal_id: &str) -> Result<(), AppError> {
+        match self.unavailable() {
+            None => Ok(()),
+            Some(reason) => Err(AppError::BadRequest(format!(
+                "nothing was imported into {}: the rows carry an id: tag, but Ledgeline could \
+                 not read hledger's proposal to check which of them the journal already holds, \
+                 so importing could duplicate them. The proposal could not be read: {}",
+                quoted(journal_id),
+                redactor.apply(reason),
+            ))),
+        }
+    }
+}
+
+/// Whether `text` — journal text our parser could not read — visibly carries
+/// a non-empty `id:` tag in a comment. Deliberately loose: it only decides
+/// between "say id matching is unavailable" and "say nothing", and a false
+/// positive costs a refusal with the reason, never a duplicate.
+fn mentions_id_tag(text: &str) -> bool {
+    let tag = format!("{}:", reimport::ID_TAG);
+    text.lines().any(|line| {
+        let Some(at) = line.find(';') else {
+            return false;
+        };
+        let comment = &line[at + 1..];
+        comment.match_indices(&tag).any(|(i, _)| {
+            let starts_tag = comment[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| c.is_whitespace() || c == ',' || c == ';');
+            let has_value = comment[i + tag.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_whitespace() && c != ',');
+            starts_tag && has_value
+        })
     })
 }
 
@@ -3850,13 +4017,25 @@ fn clipped(value: &str) -> String {
 /// Pure, over the two proposals [`bare_proposal`] already measured. `None` when
 /// the destination has no dedup state, in which case there is nothing that could
 /// have been dropped.
-fn skipped_by_dedup(count: usize, bare: Option<&BareProposal>) -> Option<WireSkipped> {
+///
+/// `proposed` is the ordinary proposal's count BEFORE the id match took
+/// anything out: measuring against the id-filtered count would report every
+/// row the journal already holds as "skipped" too. `held` is how many of the
+/// hidden rows the journal already holds by id
+/// ([`IdReconciliation::held_behind_latest`]) — reported as `unchanged` by the
+/// id match, so not again here, and not missing from the journal at all.
+fn skipped_by_dedup(
+    proposed: usize,
+    held: usize,
+    bare: Option<&BareProposal>,
+) -> Option<WireSkipped> {
     let bare = bare?;
     let without = count_transactions(&bare.entries)
         .or_else(|| reported_count(&bare.status, "would import"))
-        .unwrap_or(count);
+        .unwrap_or(proposed);
     without
-        .checked_sub(count)
+        .checked_sub(proposed)
+        .map(|dropped| dropped.saturating_sub(held))
         .filter(|dropped| *dropped > 0)
         .map(|dropped| WireSkipped {
             older_than: bare.marker.clone(),
@@ -4094,13 +4273,16 @@ fn refuse_unusable_dedup_state(
     }
 }
 
-/// A `500` for a staging-area I/O failure. Only the [`std::io::ErrorKind`] is
-/// reported: its `Display` is a fixed phrase from a closed set (`permission
-/// denied`, `no space left on device`) and carries no payload at all.
+/// A `500` for a staging-area I/O failure, with the error's own sentence.
+///
+/// `std::fs` errors render as a fixed phrase plus the OS code (`Permission
+/// denied (os error 13)`) and never carry the path they were about, and the
+/// staging area's own errors are sentences it wrote for the user (a dedup state
+/// file it cannot read, and why). Both are what a person needs to act on; the
+/// bare [`std::io::ErrorKind`] alone (`other error`, `invalid data`) is not.
 fn stage_failed(error: std::io::Error) -> AppError {
     AppError::Internal(format!(
-        "this upload could not be prepared for import: {}",
-        error.kind()
+        "this upload could not be prepared for import: {error}"
     ))
 }
 
@@ -4238,7 +4420,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         return Err(AppError::BadRequest(format!(
             "the import failed and nothing was added to {}. hledger said:\n{}",
             quoted(&request.plan.journal_id),
-            plan.redactor.apply(&output.stderr_lossy())
+            crate::error::tool_output_tail(&plan.redactor.apply(&output.stderr_lossy()))
         )));
     }
     // The same one step the dry-run route ran, from the same `Plan` — which is
@@ -4250,8 +4432,10 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
     // rather than trusted from the preview's response because the UI is not a
     // security boundary.
     let bare = bare_proposal(&plan)?;
-    let ids = reconcile_ids(state, &plan, &proposal, bare.as_ref());
-    let (entries, imported) = match &ids {
+    let outcome = reconcile_ids(state, &plan, &proposal, bare.as_ref());
+    outcome.refuse_unavailable(&plan.redactor, &request.plan.journal_id)?;
+    let ids = outcome.matched();
+    let (entries, imported) = match ids {
         Some(ids) => (ids.entries.as_str(), ids.count),
         None => (
             proposal.as_str(),
@@ -4333,7 +4517,9 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         "record which rows have been imported",
     ) {
         Ok(output) if output.success() => None,
-        Ok(output) => Some(plan.redactor.apply(&output.stderr_lossy())),
+        Ok(output) => Some(crate::error::tool_output_tail(
+            &plan.redactor.apply(&output.stderr_lossy()),
+        )),
         Err(error) => Some(error.to_string()),
     };
     if let Some(complaint) = complaint {
@@ -4358,7 +4544,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
     // it, and a failure here leaves an import that landed rather than a journal
     // half-written. The ordering check below then sees the flipped bytes,
     // because it reads the file. See `apply_status_flips`.
-    apply_status_flips(state, &plan, ids.as_ref())?;
+    apply_status_flips(state, &plan, ids)?;
 
     // With `autoSortJournal` on, put the target back in date order now, so a
     // back-dated row lands where it belongs instead of at the end. The import
@@ -4414,7 +4600,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
         // `applied: true` for every flip that was in range — `apply_status_flips`
         // above returned `Ok`, so those landed, and the ones out of range are
         // reported unwritten.
-        id_matches: ids.as_ref().map(|ids| ids.wire(&plan.redactor, true)),
+        id_matches: ids.map(|ids| ids.wire(&plan.redactor, true)),
         overrides: request.plan.overrides.len(),
         journal_edited,
     })
@@ -4469,9 +4655,9 @@ fn preflight_overrides(
     }
     let proposal = output.stdout_lossy();
     let bare = bare_proposal(plan)?;
-    let ids = reconcile_ids(state, plan, &proposal, bare.as_ref());
-    let entries = ids
-        .as_ref()
+    let outcome = reconcile_ids(state, plan, &proposal, bare.as_ref());
+    let entries = outcome
+        .matched()
         .map_or(proposal.as_str(), |ids| ids.entries.as_str());
     reviewed(state, entries, 0, &request.overrides).map(|_| ())
 }
@@ -4711,10 +4897,12 @@ fn read_text(vault: &dyn Vault, path: &VaultPath) -> std::io::Result<String> {
 
 /// A `500` for a journal we could not read back. Only the kind, never the path.
 fn journal_unreadable(error: std::io::Error) -> AppError {
-    AppError::Internal(format!(
-        "the journal could not be read back after the import: {}",
-        error.kind()
-    ))
+    // A journal whose file provider has not downloaded it (iCloud Drive) is a
+    // retryable `503` that says so, not an unexplained `500`.
+    AppError::unless_not_downloaded(
+        &error,
+        AppError::Internal(format!("the journal could not be read: {}", error.kind())),
+    )
 }
 
 /// The statement balance and the account it is a balance of, both validated, or
@@ -4944,7 +5132,8 @@ fn preflight_assertion(plan: &Plan, request: &WireDryRunRequest) -> Result<(), A
         None => Ok(()),
         Some(stderr) => Err(AppError::BadRequest(format!(
             "the statement balance does not match what this import would produce, so NOTHING was \
-             written — not the CSV, not the journal. hledger said:\n{stderr}"
+             written — not the CSV, not the journal. hledger said:\n{}",
+            crate::error::tool_output_tail(&stderr)
         ))),
     }
 }
@@ -4972,7 +5161,8 @@ fn write_assertion(
     if let Some(stderr) = check_assertion(plan, "", &assertion)? {
         return Err(AppError::BadRequest(format!(
             "the statement balance does not match the journal, so no assertion was written. The \
-             import itself was applied. hledger said:\n{stderr}"
+             import itself was applied. hledger said:\n{}",
+            crate::error::tool_output_tail(&stderr)
         )));
     }
 
@@ -5559,7 +5749,7 @@ pub(crate) enum HeadlessPreview {
 pub(crate) fn stage_headless(state: &AppState, name: &str, csv: &str) -> Result<String, AppError> {
     state
         .stages()
-        .put(csv, SourceFormat::Csv, name, None)
+        .put_headless(csv, name)
         .map(|(id, _)| id.as_str().to_string())
         .map_err(|error| {
             AppError::Internal(format!("could not stage the sync CSV: {}", error.kind()))
@@ -5732,7 +5922,7 @@ fn cli_import_csv(
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written. hledger said:\n{}",
-                failed.stderr
+                crate::error::tool_output_tail(&failed.stderr)
             )));
         }
         WireDryRun::Proposed(proposal) => {
@@ -7512,8 +7702,15 @@ mod tests {
             new: 0,
             unchanged: 0,
             conflicting: (0..conflicts)
-                .map(|n| (format!("FIT{n:05}"), Vec::new()))
+                .map(|n| {
+                    (
+                        format!("FIT{n:05}"),
+                        ledgeline_core::model::Tindex(1),
+                        Vec::new(),
+                    )
+                })
                 .collect(),
+            held_behind_latest: 0,
         };
 
         let redactor = Redactor::default();
@@ -7538,6 +7735,66 @@ mod tests {
     }
 
     /// A bank's own string comes back verbatim, and bounded.
+    fn bare(rows: usize) -> BareProposal {
+        BareProposal {
+            marker: "2026-03-01".to_string(),
+            entries: (1..=rows)
+                .map(|n| {
+                    format!("2026-02-{n:02} Row {n}\n    assets:bank  $-1\n    expenses:x\n\n")
+                })
+                .collect(),
+            status: String::new(),
+        }
+    }
+
+    #[test]
+    fn dedup_skips_are_measured_before_the_id_filter_and_exclude_held_rows() {
+        // Ten rows in the statement, six past the marker: four skipped.
+        let skipped = skipped_by_dedup(6, 0, Some(&bare(10))).expect("some skipped");
+        assert_eq!(skipped.count, 4);
+        assert_eq!(skipped.older_than, "2026-03-01");
+        // Three of the hidden four the journal already holds by id: they are
+        // the id match's `unchanged`, not rows missing from the journal.
+        assert_eq!(
+            skipped_by_dedup(6, 3, Some(&bare(10))).map(|s| s.count),
+            Some(1)
+        );
+        // All of them held: nothing to warn about.
+        assert!(skipped_by_dedup(6, 4, Some(&bare(10))).is_none());
+        // No dedup state: nothing could have been skipped.
+        assert!(skipped_by_dedup(6, 0, None).is_none());
+    }
+
+    #[test]
+    fn a_commit_refuses_when_id_matching_is_unavailable() {
+        let redactor = Redactor::default();
+        let refused = IdOutcome::Unavailable("line 3: bad amount".to_string())
+            .refuse_unavailable(&redactor, "main.journal")
+            .expect_err("refused");
+        assert!(matches!(refused, AppError::BadRequest(_)));
+        let message = refused.to_string();
+        assert!(message.contains("nothing was imported"), "{message}");
+        assert!(message.contains("line 3: bad amount"), "{message}");
+        assert!(
+            IdOutcome::Off
+                .refuse_unavailable(&redactor, "main.journal")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn an_id_tag_is_spotted_in_text_the_parser_refused() {
+        assert!(mentions_id_tag("2026-01-01 X  ; id:FIT1\n"));
+        assert!(mentions_id_tag("2026-01-01 X\n    ; note, id:FIT1\n"));
+        assert!(mentions_id_tag("    a  $1  ;id:9\n"));
+        // An empty id is no id (hledger writes `id:` for a blank column).
+        assert!(!mentions_id_tag("2026-01-01 X  ; id:\n"));
+        assert!(!mentions_id_tag("2026-01-01 X  ; id:, other:1\n"));
+        // Part of another tag's name, or outside a comment.
+        assert!(!mentions_id_tag("2026-01-01 X  ; payid:7\n"));
+        assert!(!mentions_id_tag("2026-01-01 id:7\n"));
+    }
+
     #[test]
     fn a_reported_value_is_the_users_own_text_clipped() {
         assert_eq!(clipped("FIT0001"), "FIT0001");

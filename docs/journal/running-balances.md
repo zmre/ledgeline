@@ -27,11 +27,39 @@ A pinned account gets its own chip in the chip row:
 
 The ✕ on that chip removes the two columns. The account filter stays. **Reset all** removes the pin along with every filter.
 
+## Showing it automatically
+
+If you mostly read the journal one account at a time, turn on **View → Running balance for one account**, or **Running balance** in **Settings → Journal**. The columns then appear whenever exactly one account is selected in the filter, with no pinning needed. Select a second account, open the [calendar](calendar.md) or clear the filter, and they go away again.
+
+The chip marks the automatic balance:
+
+> ⚖ Running balance: assets:receivable (auto) &nbsp; ✕
+
+It behaves like a pin, with these differences:
+
+- **It isn't saved in the URL.** A shared link shows the running balance only if the person opening it has the setting on too.
+- **Its ✕ turns the setting off,** and so does <kbd>b</kbd>. The account filter stays.
+- **Choosing a commodity in the chip pins the account,** since only a pin can remember the commodity. The "(auto)" mark goes away.
+- **The Balances tab doesn't draw a line for it.** The balance line follows pinned accounts only.
+- **A pin wins.** With an account pinned, the columns show that account, whatever the filter selects.
+
+The setting can be kept for one ledger, so a business ledger can show running balances this way while a household ledger doesn't. See [Keeping a setting for one ledger](../settings/settings-files.md#keeping-a-setting-for-one-ledger). The key is `journalAutoRunning`.
+
 ## The pin is not a filter
 
 Pinning sets the account filter, but after that the two are independent. Change the account filter, say to `income:dividends`, and the columns stay, now showing the pinned account's balance beside transactions that may not touch it at all.
 
-No filter changes the numbers. The balance is worked out once over the whole journal, and the date range, account filter and search only choose which rows you see. The first visible row's balance includes everything before it, so a balance never starts from zero because of the date range.
+The date range and account filter don't change the numbers. The balance is worked out over the whole journal, and they only choose which rows you see. The first visible row's balance includes everything before it, so a balance never starts from zero because of the date range.
+
+### With a search
+
+A search is different. With text in the search box, the balance counts only the transactions that match it. The chip adds "· matching only", and the Balance header's tooltip says "counting matching transactions only".
+
+This is what you want when an account isn't split the way you are reading it. Say every customer's invoices and payments go to one `assets:receivable` account and you search for `alder`. The Balance column then shows what Alder & Co owes after each of its own transactions. Without this rule, the column would show the whole receivable balance, jumping between rows by the amounts of every other customer's invoices.
+
+The date range still only hides rows. With a search and a date range, the first visible row opens at the balance of the matching transactions before the range.
+
+The ✓ and ✗ assertion marks, the chip's first failure, and the balance line in the Balances tab ignore the search and always cover the whole journal. An assertion is about the whole account, so it is checked against the whole account.
 
 ## The columns
 
@@ -98,7 +126,7 @@ hledger counts a posting with a `date:` tag on that date, not the transaction's.
 
 ## For hledger users
 
-The Balance column is `hledger reg -H <account> cur:<commodity>` shown beside the journal. The rows are in the same order, the figures are the same, and filtering the table is like adding query terms to `reg -H`: it hides rows without changing the running total.
+The Balance column is `hledger reg -H <account> cur:<commodity>` shown beside the journal. The rows are in the same order and the figures are the same. A date range is like `-b` and `-e` on `reg -H`: it hides rows without changing the running total. A search is like adding a query term such as `desc:alder`: only matching postings count toward the total, as they do in `reg`.
 
 ## Sharing a pinned view
 

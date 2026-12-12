@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe, expect, it} from "vitest";
-import {accountTermOf, accountTypeOf, isAccountType, NO_ACCOUNT_CLASSES, type AccountClass, type AccountClasses} from "./accountClass";
+import {accountTermOf, accountTypeOf, isAccountType, NO_ACCOUNT_CLASSES, typeIsA, type AccountClass, type AccountClasses} from "./accountClass";
 
 const cls = (type: AccountClass["type"], typeDeclared = false, term: AccountClass["term"] = null, termGuessed = false): AccountClass => ({
     type,
@@ -61,6 +61,10 @@ describe("UNIT domain/accountClass", () => {
         expect(isAccountType("v", classes, "equity")).toBe(true);
         expect(isAccountType("v", classes, "asset")).toBe(false);
         expect(isAccountType("nothing", classes, "asset")).toBe(false);
+        expect(typeIsA("gain", "revenue")).toBe(true);
+        expect(typeIsA("gain", "gain")).toBe(true);
+        expect(typeIsA("revenue", "gain")).toBe(false);
+        expect(typeIsA(null, "revenue")).toBe(false);
     });
 
     it("accountTermOf reads the term and whether it was guessed", () => {

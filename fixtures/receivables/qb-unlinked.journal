@@ -1,0 +1,82 @@
+; Receivables kept the QuickBooks way: no match: links and no invoice:
+; tags. Every invoice and payment names its customer (customer: on the
+; receivable line, the customer as the description), except one payment
+; that names nobody but its payee. Payments go through an untyped
+; "Undeposited Funds" account or straight to the bank. All names and
+; amounts are invented.
+;
+; The receivable account's balance is 0 at the end: every invoice is paid.
+; Read with links only, every invoice looks open and every payment looks
+; like an unapplied credit (the two cancel); read by invoice tag or
+; oldest first, everything is settled.
+
+commodity $1,000.00
+
+account assets:bank                 ; type: C
+account assets:undeposited funds
+account assets:accounts receivable  ; type: A, kpi: receivable
+account revenue:services            ; type: R
+
+2026-01-05 Alder Co
+    assets:accounts receivable  $1,200.00  ; customer: Alder Co
+    revenue:services
+
+2026-01-30 Alder Co
+    assets:undeposited funds  $1,200.00
+    assets:accounts receivable  ; customer: Alder Co
+
+2026-02-01 Deposit
+    assets:bank  $1,200.00
+    assets:undeposited funds
+
+; Two invoices on one day, paid by one payment of their sum.
+2026-02-03 Alder Co
+    assets:accounts receivable  $418.90  ; customer: Alder Co
+    revenue:services
+
+2026-02-03 Alder Co
+    assets:accounts receivable  $1.50  ; customer: Alder Co
+    revenue:services
+
+2026-02-20 Alder Co
+    assets:bank  $420.40
+    assets:accounts receivable  ; customer: Alder Co
+
+; A prepayment, before the invoice it pays.
+2026-02-25 Birch Ltd
+    assets:bank  $200.00
+    assets:accounts receivable  ; customer: Birch Ltd
+
+2026-03-01 Birch Ltd
+    assets:accounts receivable  $500.00  ; customer: Birch Ltd
+    revenue:services
+
+2026-03-15 Cedar LLC
+    assets:accounts receivable  $750.00  ; customer: Cedar LLC
+    revenue:services
+
+; No customer: tag; the payee names the customer.
+2026-03-20 Birch Ltd
+    assets:bank  $300.00
+    assets:accounts receivable
+
+; An overpayment of $50, then its refund.
+2026-04-10 Cedar LLC
+    assets:bank  $800.00
+    assets:accounts receivable  ; customer: Cedar LLC
+
+2026-04-20 Cedar LLC
+    assets:accounts receivable  $50.00  ; customer: Cedar LLC
+    assets:bank
+
+2026-06-01 Birch Ltd
+    assets:accounts receivable  $300.00  ; customer: Birch Ltd
+    revenue:services
+
+2026-06-20 Birch Ltd
+    assets:undeposited funds  $300.00
+    assets:accounts receivable  ; customer: Birch Ltd
+
+2026-06-22 Deposit
+    assets:bank  $300.00
+    assets:undeposited funds

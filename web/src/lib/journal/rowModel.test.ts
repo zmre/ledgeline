@@ -393,8 +393,8 @@ describe("UNIT cardDate", () => {
         expect(cardDate("2026-01-05", "2026-11-13")).toBe("Jan 5");
     });
 
-    it("keeps a short year otherwise", () => {
-        expect(cardDate("2025-12-31", "2026-11-13")).toBe("Dec 31 '25");
+    it("adds the year otherwise", () => {
+        expect(cardDate("2025-12-31", "2026-11-13")).toBe("Dec 31, 2025");
     });
 });
 

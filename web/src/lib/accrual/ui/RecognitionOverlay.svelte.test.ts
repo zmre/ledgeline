@@ -138,6 +138,20 @@ describe("COMPONENT RecognitionOverlay tabs", () => {
         expect(accrual.open).toBe(false);
     });
 
+    it("puts a year bar above each year of Needs a schedule once any row is not this year's", async () => {
+        vi.useFakeTimers({toFake: ["Date"]});
+        vi.setSystemTime(new Date(2026, 11, 11));
+        try {
+            await open({needs: needsWire([sideWire(43, {date: "2026-02-01"}), sideWire(42, {date: "2025-11-17"})])});
+            render(RecognitionOverlay);
+            await fireEvent.click(screen.getByTestId("recognition-tab-needs"));
+            await vi.waitFor(() => expect(screen.getAllByTestId("needs-item")).toHaveLength(2));
+            expect(screen.getAllByTestId("year-bar").map((bar) => bar.textContent?.trim())).toEqual(["2026", "2025"]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("switches tabs with 1–3 and closes on Escape", async () => {
         await open();
         render(RecognitionOverlay);

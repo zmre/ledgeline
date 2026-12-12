@@ -23,6 +23,7 @@ use crate::reports::{
     parse_bs_term_tag, parse_cf_section_tag, parse_is_section_tag, parse_kpi_tag,
 };
 use crate::title::{journal_title, main_file_name};
+use crate::view::suppress::Suppression;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -981,8 +982,21 @@ fn with_article(ty: AccountType) -> String {
 /// is reported with them, by [`journal_to_tag_diagnostics`].)
 #[must_use]
 pub fn journal_to_saas_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
-    let mut findings = billing_clearing_diagnostics(journal);
-    findings.extend(customer_variant_diagnostics(journal));
+    journal_to_saas_diagnostics_with(journal, &Suppression::none())
+}
+
+/// [`journal_to_saas_diagnostics`], leaving out what `suppression` hides
+/// BEFORE grouping: a transaction whose tags or date hide the rule is not
+/// counted (nor named, nor anchored to), and a recurring account whose
+/// `problems:` tag (own or inherited) hides `recurring-billing-clearing` has
+/// no finding at all.
+#[must_use]
+pub fn journal_to_saas_diagnostics_with(
+    journal: &Journal,
+    suppression: &Suppression,
+) -> Vec<WireDiagnostic> {
+    let mut findings = billing_clearing_diagnostics(journal, suppression);
+    findings.extend(customer_variant_diagnostics(journal, suppression));
     findings
 }
 
@@ -1011,7 +1025,11 @@ fn moves(
 ///
 /// Transaction-anchored (the drawer keeps exactly one anchor and the
 /// transaction is the useful one), so the account is named in the message.
-fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
+fn billing_clearing_diagnostics(
+    journal: &Journal,
+    suppression: &Suppression,
+) -> Vec<WireDiagnostic> {
+    const RULE: &str = "recurring-billing-clearing";
     let declared = declared_kpi_roles(&journal.accounts);
     if !declared.values().any(|role| *role == KpiRole::Recurring) {
         return Vec::new();
@@ -1022,10 +1040,11 @@ fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     // account → (first position, count).
     let mut seen: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for (position, txn) in journal.transactions.iter().enumerate() {
-        if !txn
-            .postings
-            .iter()
-            .any(|posting| moves(posting, &resolve, KpiRole::DeferredRevenue, false))
+        if suppression.hides_txn(journal, position, RULE).is_some()
+            || !txn
+                .postings
+                .iter()
+                .any(|posting| moves(posting, &resolve, KpiRole::DeferredRevenue, false))
         {
             continue;
         }
@@ -1034,6 +1053,7 @@ fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             .iter()
             .filter(|posting| moves(posting, &resolve, KpiRole::Recurring, true))
             .map(|posting| posting.account.0.as_str())
+            .filter(|account| !suppression.account_hides(account, RULE))
             .collect();
         for account in debited {
             seen.entry(account).or_insert((position, 0)).1 += 1;
@@ -1047,7 +1067,7 @@ fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             WireDiagnostic {
                 txn_index: Some(first),
                 account: None,
-                rule: "recurring-billing-clearing",
+                rule: RULE,
                 severity: DIAGNOSTIC_INFO,
                 message: format!(
                     "recurring-revenue account '{account}' is debited against deferred revenue \
@@ -1100,11 +1120,18 @@ fn customer_key(name: &str) -> String {
 /// says so — once per group, in first-appearance order, anchored to the first
 /// transaction of the earliest variant and naming every variant with its first
 /// transaction's date and description.
-fn customer_variant_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
+fn customer_variant_diagnostics(
+    journal: &Journal,
+    suppression: &Suppression,
+) -> Vec<WireDiagnostic> {
+    const RULE: &str = "customer-name-variants";
     // Each distinct value with its first position, in first-seen order.
     let mut first_seen: Vec<(&str, usize)> = Vec::new();
     let mut known: HashSet<&str> = HashSet::new();
     for (position, txn) in journal.transactions.iter().enumerate() {
+        if suppression.hides_txn(journal, position, RULE).is_some() {
+            continue;
+        }
         // A tag set carrying `customer-id:` is keyed by the id, so its
         // `customer:` is only a display name and two spellings of it are the
         // same customer to the startup metrics: never a finding.
@@ -1148,7 +1175,7 @@ fn customer_variant_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             WireDiagnostic {
                 txn_index: Some(members[0].1),
                 account: None,
-                rule: "customer-name-variants",
+                rule: RULE,
                 severity: DIAGNOSTIC_WARNING,
                 message: format!(
                     "customer names {} differ only by case, punctuation or a legal suffix; \

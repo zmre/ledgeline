@@ -6,7 +6,7 @@
 //! declared ancestor's, else inferred from the name. `Cash` is the subtype
 //! `hledger cashflow` selects on.
 
-use super::accounts::{RootCategory, ascii_or_lowercased, categorize};
+use super::accounts::ascii_or_lowercased;
 use crate::decimal::{Dec, DecError};
 use crate::model::{AccountDeclaration, Journal};
 use std::cell::RefCell;
@@ -98,13 +98,24 @@ pub struct AccountDecl {
 pub const ACCOUNT_TYPE_TAG: &str = "type";
 
 /// The cash-like segments hledger's Cash-account heuristic looks for below an
-/// asset root.
-const CASH_SEGMENTS: [&str; 7] = [
-    "cash", "bank", "checking", "chequing", "savings", "saving", "current",
+/// asset root: `cash|bank|che(ck|que?)(ing)?|savings?|current`, each a whole
+/// segment (verified with hledger 2.0's `accounts --types`).
+const CASH_SEGMENTS: [&str; 11] = [
+    "cash",
+    "bank",
+    "check",
+    "checking",
+    "chequ",
+    "chequing",
+    "cheque",
+    "chequeing",
+    "saving",
+    "savings",
+    "current",
 ];
 
 /// hledger's Cash-account name heuristic, equivalent to the TS regex
-/// `^assets?(:.+)?:(cash|bank|che(ck|que)ing|savings?|current)(:|$)`:
+/// `^assets?(:.+)?:(cash|bank|che(ck|que?)(ing)?|savings?|current)(:|$)`:
 /// an `asset`/`assets`-rooted account with a cash-like segment anywhere below
 /// the root.
 ///
@@ -112,7 +123,7 @@ const CASH_SEGMENTS: [&str; 7] = [
 /// whole name first, is what removes the per-call `String` (PERF-5e). It is the
 /// same classification: nothing lowercases to or from `:`, so the segmentation
 /// cannot move — see [`ascii_or_lowercased`] for the non-ASCII half.
-fn matches_cash_name(account: &str) -> bool {
+pub(crate) fn matches_cash_name(account: &str) -> bool {
     let lowered = ascii_or_lowercased(account);
     let mut segments = lowered.split(':');
     let asset_rooted = segments.next().is_some_and(|root| {
@@ -220,19 +231,27 @@ pub fn parse_account_type_tag(value: &str) -> Option<AccountType> {
 
 /// hledger's name-based type inference — the fallback when nothing in the
 /// ancestry is declared. `None` when no convention matches.
+///
+/// hledger 2.0's `accountNameInferType`, subtypes included: a whole-segment
+/// root ([`categorize`](super::accounts::categorize)), then Cash below an asset root ([`matches_cash_name`]),
+/// Conversion (`equity:trading`, `equity:conversion`, …) and Gain
+/// (`income:capital gains`, `revenues:losses`, …) by their second segment. The
+/// lots engine reads the same answer ([`crate::lots::config::infer_type`]),
+/// which this folds hledger's unrealised-gain and imbalance equity subtypes
+/// back into [`AccountType::Equity`], having no variant of its own for them.
 #[must_use]
 pub fn infer_account_type(account: &str) -> Option<AccountType> {
-    if matches_cash_name(account) {
-        return Some(AccountType::Cash);
-    }
-    match categorize(account) {
-        RootCategory::Asset => Some(AccountType::Asset),
-        RootCategory::Liability => Some(AccountType::Liability),
-        RootCategory::Equity => Some(AccountType::Equity),
-        RootCategory::Revenue => Some(AccountType::Revenue),
-        RootCategory::Expense => Some(AccountType::Expense),
-        RootCategory::Other => None,
-    }
+    use crate::lots::config::AcctType;
+    Some(match crate::lots::config::infer_type(account)? {
+        AcctType::Asset => AccountType::Asset,
+        AcctType::Cash => AccountType::Cash,
+        AcctType::Liability => AccountType::Liability,
+        AcctType::Equity | AcctType::UnrealisedGain | AcctType::Imbalance => AccountType::Equity,
+        AcctType::Conversion => AccountType::Conversion,
+        AcctType::Revenue => AccountType::Revenue,
+        AcctType::Gain => AccountType::Gain,
+        AcctType::Expense => AccountType::Expense,
+    })
 }
 
 /// Declared (non-`None`) types keyed by account name.

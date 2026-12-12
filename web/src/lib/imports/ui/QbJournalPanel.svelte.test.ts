@@ -17,9 +17,15 @@
 
 import {settings} from "#lib/stores/settings.svelte.js";
 import {connectFakeEngine, FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
-import {fireEvent, render, screen} from "@testing-library/svelte";
+import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
+import {goto} from "$app/navigation";
+import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
+import {wireRow} from "#lib/testing/journalViewFixture.js";
+import {txnFixture} from "#lib/testing/reviewFixture.js";
 import QbJournalPanel from "./QbJournalPanel.svelte";
+
+vi.mock("$app/navigation", () => ({goto: vi.fn()}));
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), {status: 200, headers: {"Content-Type": "application/json"}});
 
@@ -222,10 +228,32 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         await vi.waitFor(() => expect(screen.getByTestId("qb-commit-error")).toBeTruthy());
         expect(screen.getByTestId("qb-commit-error").textContent).toContain("3000 Member Equity");
     });
-    it("asks for changed rows to be updated only when the box is ticked, and reports how many were", async () => {
+    it("lists each differing row and replaces only the rows chosen to take the export's version", async () => {
         const stageId = "commit-update";
-        const idMatches = {new: 0, unchanged: 0, conflicting: [{id: "7720", diffs: []}], conflictingTotal: 1};
-        const commit = {imported: 0, updated: 1, idMatches, ordering: {inOrder: true, files: []}};
+        const idMatches = {
+            new: 0,
+            unchanged: 0,
+            conflicting: [
+                {
+                    id: "7720",
+                    index: 5,
+                    date: "2025-11-17",
+                    description: "Ridgeline Partners, LP",
+                    updatable: true,
+                    diffs: [{field: "posting 1 amount", existing: "$70000.00", incoming: "$74999.71"}],
+                },
+                {
+                    id: "7721",
+                    index: 6,
+                    date: "2026-01-06",
+                    description: "Card charge",
+                    updatable: false,
+                    diffs: [{field: "status", existing: "*", incoming: ""}],
+                },
+            ],
+            conflictingTotal: 2,
+        };
+        const commit = {imported: 0, updated: 1, updatedIds: ["7720"], idMatches, ordering: {inOrder: true, files: []}};
         const fetchMock = vi.fn((url: string) => {
             if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
             if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
@@ -236,18 +264,121 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         if (settings.serverUrl === null) await settings.setServerUrl(FAKE_ENGINE);
 
         render(QbJournalPanel, {props: {stageId, accountNames: []}});
-        await vi.waitFor(() => expect((screen.getByTestId("qb-commit") as HTMLButtonElement).disabled).toBe(false));
-        const box = screen.getByTestId("qb-update-changed") as HTMLInputElement;
-        expect(box.checked).toBe(false);
+        await vi.waitFor(() => expect(screen.getAllByTestId("conflict-row").map((row) => row.dataset.id)).toEqual(["7720", "7721"]));
+        const [first, second] = screen.getAllByTestId("conflict-row") as HTMLElement[];
+        if (first === undefined || second === undefined) throw new Error("two rows");
 
-        await fireEvent.click(box);
+        // Field | In your journal | In the export, with what differs marked.
+        expect(first.textContent).toContain("Ridgeline Partners, LP");
+        expect(first.textContent).toContain("Nov 17, 2025");
+        expect(within(first).getByText("Posting 1 amount")).toBeTruthy();
+        expect(within(first).getByTestId("conflict-existing").querySelector("mark")?.textContent).toBe("$70000.00");
+        expect(within(first).getByTestId("conflict-incoming").querySelector("mark")?.textContent).toBe("$74999.71");
+
+        // Keep mine is every row's default; a row an update would not change offers no choice, and says why.
+        expect((within(first).getByTestId("conflict-keep") as HTMLInputElement).checked).toBe(true);
+        expect((within(second).getByTestId("conflict-use") as HTMLInputElement).disabled).toBe(true);
+        expect(within(second).getByTestId("conflict-not-updatable").textContent).toMatch(/status/);
+
+        await fireEvent.click(within(first).getByTestId("conflict-use"));
+        expect(screen.getByTestId("conflict-choice-summary").textContent).toMatch(/replaces 1 with the export's version and keeps yours for 1/);
         await fireEvent.click(screen.getByTestId("qb-commit"));
 
         await vi.waitFor(() => expect(screen.getByTestId("qb-updated")).toBeTruthy());
         const sent = (fetchMock.mock.calls as unknown as FetchCall[]).find(([url]) => url.endsWith("/qb-journal/commit"));
-        expect(JSON.parse((sent?.[1] as RequestInit).body as string)).toEqual({stageId, updateChanged: true});
+        expect(JSON.parse((sent?.[1] as RequestInit).body as string)).toEqual({stageId, updateIds: ["7720"]});
         expect(screen.getByTestId("qb-updated").textContent).toContain("Updated 1 changed transaction");
-        expect(screen.getByTestId("qb-result").textContent).not.toContain("left untouched");
+        expect(screen.getByTestId("qb-updated").textContent).toContain("7720");
+    });
+
+    it("opens a differing row in the journal only while its index still names that row", async () => {
+        const stageId = "conflict-open";
+        const idMatches = {
+            new: 0,
+            unchanged: 0,
+            conflicting: [
+                {
+                    id: "7730",
+                    index: 8,
+                    date: "2026-02-02",
+                    description: "Moved",
+                    updatable: true,
+                    diffs: [{field: "date", existing: "2026-02-02", incoming: "2026-02-03"}],
+                },
+                {
+                    id: "7731",
+                    index: 9,
+                    date: "2026-02-03",
+                    description: "Still here",
+                    updatable: true,
+                    diffs: [{field: "date", existing: "2026-02-03", incoming: "2026-02-04"}],
+                },
+            ],
+            conflictingTotal: 2,
+        };
+        const holding = (index: number, id: string): Response => json(wireRow({...txnFixture(index, "Held"), tags: [["id", id]]}));
+        const fetchMock = vi.fn((url: string) => {
+            if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
+            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            // Index 8 now holds some other row; index 9 still holds 7731.
+            if (url.includes("/api/transactions/8")) return Promise.resolve(holding(8, "9999"));
+            if (url.includes("/api/transactions/9")) return Promise.resolve(holding(9, "7731"));
+            return Promise.resolve(new Response("no route", {status: 404}));
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        if (settings.serverUrl === null) await settings.setServerUrl(FAKE_ENGINE);
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+        // Waits for THIS stage's rows: the store is shared by every test here.
+        await vi.waitFor(() => expect(screen.getAllByTestId("conflict-row").map((row) => row.dataset.id)).toEqual(["7730", "7731"]));
+        const [moved, held] = screen.getAllByTestId("conflict-row") as HTMLElement[];
+        if (moved === undefined || held === undefined) throw new Error("two rows");
+        const previewReads = (): number => (fetchMock.mock.calls as unknown as FetchCall[]).filter(([url]) => url.endsWith(`/qb-journal/${stageId}`)).length;
+        const before = previewReads();
+
+        await fireEvent.click(within(moved).getByTestId("conflict-open"));
+        await vi.waitFor(() => expect(within(moved).getByTestId("conflict-notice").textContent).toMatch(/changed since/));
+        expect(txnModal.open).toBe(false);
+        // The list is read again.
+        await vi.waitFor(() => expect(previewReads()).toBe(before + 1));
+
+        await fireEvent.click(within(held).getByTestId("conflict-open"));
+        await vi.waitFor(() => expect(txnModal.targetIndex).toBe(9));
+        expect(vi.mocked(goto)).toHaveBeenCalled();
+        txnModal.close();
+    });
+
+    it("shows both whole transactions on request", async () => {
+        const stageId = "conflict-whole";
+        const idMatches = {
+            new: 0,
+            unchanged: 0,
+            conflicting: [
+                {
+                    id: "7740",
+                    index: 11,
+                    date: "2026-03-01",
+                    description: "Deposit",
+                    updatable: true,
+                    diffs: [{field: "description", existing: "Deposit", incoming: "Deposit 2"}],
+                },
+            ],
+            conflictingTotal: 1,
+        };
+        const fetchMock = vi.fn((url: string) => {
+            if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
+            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (url.includes("/api/transactions/11")) return Promise.resolve(json(wireRow({...txnFixture(11, "Deposit"), tags: [["id", "7740"]]})));
+            return Promise.resolve(new Response("no route", {status: 404}));
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        if (settings.serverUrl === null) await settings.setServerUrl(FAKE_ENGINE);
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+        await vi.waitFor(() => expect(screen.getAllByTestId("conflict-row").map((row) => row.dataset.id)).toEqual(["7740"]));
+        expect(screen.queryByTestId("conflict-whole")).toBeNull();
+        await fireEvent.click(screen.getByTestId("conflict-show-whole"));
+        await vi.waitFor(() => expect(within(screen.getByTestId("conflict-whole")).getByTestId("detail-description").textContent).toContain("Deposit"));
     });
 });
 
@@ -269,7 +400,6 @@ describe("COMPONENT QbJournalPanel — a QIF export", () => {
         const help = screen.getByTestId("qb-export-help").textContent ?? "";
         expect(help).toMatch(/QIF/);
         expect(help).not.toMatch(/QuickBooks/);
-        expect(screen.getByTestId("qb-update-changed-label").textContent).toMatch(/changed in the source app/);
         expect(screen.queryByText(/QuickBooks/)).toBeNull();
     });
 });

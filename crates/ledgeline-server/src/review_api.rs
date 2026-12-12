@@ -76,7 +76,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use ledgeline_core::model::{Journal, Tindex};
 use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
 use ledgeline_core::review::{
@@ -1256,7 +1256,7 @@ pub(crate) async fn batch(
             HeaderValue::from_static("application/json"),
         )
         .body(Body::from(body))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error)))
 }
 
 fn batch_locked(state: &AppState, request: &BatchRequest) -> Result<Bytes, AppError> {

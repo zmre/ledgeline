@@ -1,9 +1,11 @@
 import {describe, expect, test} from "vitest";
 import type {Dec, MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
-import type {MetricDelta} from "#lib/reports/insightsTypes.js";
+import {ZERO} from "#lib/format/amounts.js";
+import type {ChangeRow, MetricDelta} from "#lib/reports/insightsTypes.js";
 import {
     baseMetric,
+    changeBadge,
     BURN_MULTIPLE_BANDS,
     burnBand,
     deltaLine,
@@ -185,5 +187,27 @@ describe("payeeChange", () => {
 
     test("a payee new this period has no change line at all", () => {
         expect(payeeChange({payee: "Cafe", current: d(6000n, 2), previous: null, delta: null, pct: null}, "$", styles)).toBeNull();
+    });
+});
+
+describe("changeBadge", () => {
+    const none = ZERO;
+    const row = (pct: number | null, kind: ChangeRow["kind"] = "changed"): ChangeRow => ({
+        account: "expenses:food",
+        current: none,
+        previous: none,
+        delta: none,
+        pct,
+        kind,
+    });
+
+    test("a row with no percent reads new, not 0.0%", () => {
+        expect(changeBadge(row(null), false).text).toBe("new");
+    });
+
+    test("a change shows its arrow and one decimal; an ended row says so", () => {
+        expect(changeBadge(row(12.34), false).text).toBe("▲ 12.3%");
+        expect(changeBadge(row(-5), true).text).toBe("▼ 5.0%");
+        expect(changeBadge(row(null, "ended"), true).text).toBe("ended");
     });
 });
