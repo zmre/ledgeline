@@ -61,10 +61,20 @@
 //! # Refunds
 //!
 //! A receivable debit (payable credit) whose transaction moves money the
-//! other way and books no revenue (expense, for a payable) — money handed
-//! back — is a **refund**, not a new document: it uses up the party's
-//! unapplied credit, oldest first. Only what no credit covers is a document
-//! (money the party now owes back).
+//! other way through a cash-typed account and books no revenue (expense,
+//! for a payable) — money handed back — is a **refund** ([`is_refund`]),
+//! never a new document, whether or not it carries an `invoice:` tag:
+//!
+//! 1. It uses up the party's credit standing on its date, oldest first,
+//!    before any later document can take that credit first in, first out
+//!    (payments, documents and refunds are applied in date order).
+//! 2. What no credit covers reverses money already received
+//!    ([`SettlementKind::Refund`]): on the document its `invoice:` tag
+//!    names, else on the party's documents most recently paid. That much of
+//!    the document is owed again from the refund's date.
+//! 3. Only what is left after both is an unnumbered document: money the
+//!    party now owes back. A refund never takes a number, so an `invoice:`
+//!    tag on it can't make a number booked twice.
 //!
 //! # Reconciling to the account balance
 //!
@@ -214,6 +224,10 @@ pub enum SettlementKind {
     Void,
     /// Anything else on the payment side: a credit note, a write-off.
     Credit,
+    /// A refund that hands back money paid on the document, with no credit
+    /// left to use up: it reopens that much of the document. Its amount is
+    /// a positive magnitude, counted back into what is owed.
+    Refund,
 }
 
 /// How a settlement was matched to its document.
@@ -327,7 +341,32 @@ impl DocumentStatus {
         self.settlements
             .iter()
             .filter(|s| s.date.as_str() <= date)
-            .fold(self.amount, |left, s| left.sub(s.amount).unwrap_or(left))
+            .fold(self.amount, |left, s| match s.kind {
+                SettlementKind::Refund => left.add(s.amount).unwrap_or(left),
+                _ => left.sub(s.amount).unwrap_or(left),
+            })
+    }
+
+    /// Money received on it by the end of `date` that no refund has handed
+    /// back yet: what a refund can still reverse.
+    fn reversible_on(&self, date: &str) -> Dec {
+        self.settlements
+            .iter()
+            .filter(|s| s.date.as_str() <= date)
+            .fold(Dec::zero(), |sum, s| match s.kind {
+                SettlementKind::Payment => sum.add(s.amount).unwrap_or(sum),
+                SettlementKind::Refund => sum.sub(s.amount).unwrap_or(sum),
+                SettlementKind::Void | SettlementKind::Credit => sum,
+            })
+    }
+
+    /// The day money was last received on it, by the end of `date`.
+    fn last_paid_on(&self, date: &str) -> Option<&str> {
+        self.settlements
+            .iter()
+            .filter(|s| s.kind == SettlementKind::Payment && s.date.as_str() <= date)
+            .map(|s| s.date.as_str())
+            .max()
     }
 
     /// The date it was settled in full (its last settlement), when it was.
@@ -548,6 +587,41 @@ struct Payment {
     kind: SettlementKind,
 }
 
+impl Payment {
+    /// Its first-in-first-out queue: role, account, commodity and party.
+    fn key(&self) -> QueueKey {
+        (
+            self.role,
+            self.account.clone(),
+            self.commodity.clone(),
+            self.queue.clone(),
+        )
+    }
+}
+
+/// A first-in-first-out queue: role, settlement account, commodity and
+/// [`fifo_party`].
+type QueueKey = (AccrualRole, String, String, String);
+
+/// A payment's unapplied rest, waiting in its party's pool.
+struct Credit {
+    payment: Payment,
+    /// Whether a later document may take it first in, first out (a payment
+    /// no link or number placed, outside [`Matching::Links`]); refunds use
+    /// up any credit.
+    fifo: bool,
+}
+
+/// One step of [`Receivables::apply`], in date order.
+enum Event {
+    /// A document dated that day.
+    Document(usize),
+    /// A payment's rest, dated that day.
+    Credit(Credit),
+    /// A refund, dated that day.
+    Refund(Payment),
+}
+
 /// A document as the scan finds it, before any settlement.
 struct NewDocument<'a> {
     at: PostingRef,
@@ -654,10 +728,7 @@ impl Receivables {
                 if invoice_side && void {
                     // Voiding a credit: neither a document nor a payment.
                     not_itemised();
-                } else if invoice_side
-                    && !settled_by_link
-                    && is_refund(txn, role, &types, &settlement)
-                {
+                } else if invoice_side && !settled_by_link && is_refund(txn, role, &types, roles) {
                     refunds.push(Payment {
                         at,
                         role,
@@ -717,24 +788,22 @@ impl Receivables {
             }
         }
         let leftovers = out.settle(journal, &types, &settlement, &index, &linked);
-        if options.matching == Matching::Links {
-            for payment in payments {
-                out.leave_unapplied(payment);
-            }
-        } else {
-            out.apply(journal, options.matching, payments);
-        }
-        for leftover in leftovers {
-            out.leave_unapplied(leftover);
-        }
+        out.apply(
+            journal,
+            options.matching,
+            payments,
+            leftovers,
+            refunds,
+            options.default_terms_days,
+        );
         out.unapplied.sort_by_key(|u| (u.at.position, u.at.posting));
-        out.refund(refunds, options.default_terms_days);
         out.set_states();
         out
     }
 
-    /// Add a document, unsettled, to the list and the number index.
-    fn push_document(&mut self, new: NewDocument<'_>, default_terms_days: u32) {
+    /// Add a document, unsettled, to the list and the number index; answers
+    /// its index.
+    fn push_document(&mut self, new: NewDocument<'_>, default_terms_days: u32) -> usize {
         let (due, due_source) = match new.due_tag {
             Some(due) if is_iso_date(due) => (due.to_string(), DueSource::Tag),
             _ => (
@@ -768,75 +837,31 @@ impl Receivables {
             source: None,
             state: PaymentState::Open,
         });
+        self.documents.len() - 1
     }
 
-    /// Set each refund, oldest first, against its party's unapplied credit
-    /// (same role, account and commodity), oldest credit first. What no
-    /// credit covers is a document: money the party owes back.
-    fn refund(&mut self, mut refunds: Vec<Payment>, default_terms_days: u32) {
-        refunds.sort_by(|a, b| (&a.date, a.at.position).cmp(&(&b.date, b.at.position)));
-        for mut refund in refunds {
-            let mut credits: Vec<usize> = self
-                .unapplied
-                .iter()
-                .enumerate()
-                .filter(|(_, u)| {
-                    u.role == refund.role
-                        && u.account == refund.account
-                        && u.commodity == refund.commodity
-                        && u.queue == refund.queue
-                        && !u.amount.is_zero()
-                })
-                .map(|(i, _)| i)
-                .collect();
-            credits.sort_by(|a, b| {
-                let (a, b) = (&self.unapplied[*a], &self.unapplied[*b]);
-                (&a.date, a.at.position).cmp(&(&b.date, b.at.position))
-            });
-            for i in credits {
-                if refund.left.is_zero() {
-                    break;
-                }
-                let credit = &mut self.unapplied[i];
-                let used = if credit.amount <= refund.left {
-                    credit.amount
-                } else {
-                    refund.left
-                };
-                credit.amount = credit.amount.sub(used).unwrap_or(credit.amount);
-                refund.left = refund.left.sub(used).unwrap_or(Dec::zero());
-                self.refunds.push(RefundUse {
-                    credit: credit.at,
-                    credit_date: credit.date.clone(),
-                    date: refund.date.clone(),
-                    amount: used,
-                });
-            }
-            if !refund.left.is_zero() {
-                self.push_document(
-                    NewDocument {
-                        at: refund.at,
-                        role: refund.role,
-                        account: &refund.account,
-                        commodity: &refund.commodity,
-                        number: refund.number.clone(),
-                        party: refund.party.clone(),
-                        date: refund.date.clone(),
-                        due_tag: None,
-                        amount: refund.left,
-                        link: None,
-                    },
-                    default_terms_days,
-                );
-            }
-        }
-        self.unapplied.retain(|u| !u.amount.is_zero());
-    }
-
-    /// [`Matching::Tagged`] and [`Matching::Fifo`]: apply the payments no
-    /// link settled — by their number (tagged), then first in, first out —
-    /// and record what is left of each as unapplied.
-    fn apply(&mut self, journal: &Journal, matching: Matching, mut payments: Vec<Payment>) {
+    /// Apply the payments no link settled, and set the refunds against what
+    /// they leave:
+    ///
+    /// 1. [`Matching::Tagged`]: a payment naming an open document's number
+    ///    settles it; its rest is the party's credit.
+    /// 2. In date order, per [`QueueKey`]: a payment no link or number placed
+    ///    settles the party's oldest open documents (outside
+    ///    [`Matching::Links`]) and its rest waits as credit; a document takes
+    ///    waiting credit first in, first out; a refund uses up waiting credit,
+    ///    then reverses money received ([`Self::reverse`]), and only what is
+    ///    left of it is a document (money owed back). Link leftovers and
+    ///    numbered payments' rests are credit no document takes.
+    /// 3. What is left of every credit is unapplied.
+    fn apply(
+        &mut self,
+        journal: &Journal,
+        matching: Matching,
+        mut payments: Vec<Payment>,
+        leftovers: Vec<Payment>,
+        refunds: Vec<Payment>,
+        default_terms_days: u32,
+    ) {
         payments.sort_by(|a, b| (&a.date, a.at.position).cmp(&(&b.date, b.at.position)));
         let posting_of = |d: &DocumentStatus| {
             let txn = &journal.transactions[d.at.position];
@@ -860,7 +885,15 @@ impl Receivables {
         } else {
             FxHashMap::default()
         };
-        let mut queued: Vec<Payment> = Vec::with_capacity(payments.len());
+        let mut events: Vec<Event> = leftovers
+            .into_iter()
+            .map(|payment| {
+                Event::Credit(Credit {
+                    payment,
+                    fifo: false,
+                })
+            })
+            .collect();
         for mut payment in payments {
             let target = payment.number.as_ref().and_then(|number| {
                 numbers
@@ -872,52 +905,183 @@ impl Receivables {
                         d.commodity == payment.commodity && !d.outstanding.is_zero()
                     })
             });
-            match target {
+            let fifo = match target {
                 Some(doc) => {
                     self.settle_one(doc, &mut payment, SettlementSource::Number);
-                    self.leave_unapplied(payment);
+                    false
                 }
-                None => queued.push(payment),
-            }
+                None => matching != Matching::Links,
+            };
+            events.push(Event::Credit(Credit { payment, fifo }));
         }
-        // First in, first out, per account, commodity and party queue.
-        let mut documents: BTreeMap<(AccrualRole, &str, &str, String), Vec<usize>> =
-            BTreeMap::new();
-        for (i, d) in self.documents.iter().enumerate() {
-            let (txn, posting) = posting_of(d);
-            let queue = fifo_party(txn, posting);
-            documents
-                .entry((d.role, d.account.as_str(), d.commodity.as_str(), queue))
-                .or_default()
-                .push(i);
-        }
-        let documents: BTreeMap<(AccrualRole, String, String, String), Vec<usize>> = documents
-            .into_iter()
-            .map(|((role, account, commodity, queue), mut docs)| {
-                docs.sort_by(|a, b| {
-                    let (a, b) = (&self.documents[*a], &self.documents[*b]);
-                    (&a.date, a.at.position).cmp(&(&b.date, b.at.position))
-                });
+        let mut keys: Vec<QueueKey> = self
+            .documents
+            .iter()
+            .map(|d| {
+                let (txn, posting) = posting_of(d);
                 (
-                    (role, account.to_string(), commodity.to_string(), queue),
-                    docs,
+                    d.role,
+                    d.account.clone(),
+                    d.commodity.clone(),
+                    fifo_party(txn, posting),
                 )
             })
             .collect();
-        for mut payment in queued {
-            let key = (
-                payment.role,
-                payment.account.clone(),
-                payment.commodity.clone(),
-                payment.queue.clone(),
-            );
-            for &doc in documents.get(&key).map_or(&[][..], Vec::as_slice) {
-                if payment.left.is_zero() {
-                    break;
+        events.extend((0..self.documents.len()).map(Event::Document));
+        events.extend(refunds.into_iter().map(Event::Refund));
+        // Documents first on a day, then payments, then refunds.
+        let order = |e: &Event| -> (String, u8, usize, usize) {
+            match e {
+                Event::Document(i) => {
+                    let d = &self.documents[*i];
+                    (d.date.clone(), 0, d.at.position, d.at.posting)
                 }
-                self.settle_one(doc, &mut payment, SettlementSource::Fifo);
+                Event::Credit(c) => (
+                    c.payment.date.clone(),
+                    1,
+                    c.payment.at.position,
+                    c.payment.at.posting,
+                ),
+                Event::Refund(r) => (r.date.clone(), 2, r.at.position, r.at.posting),
             }
-            self.leave_unapplied(payment);
+        };
+        let mut keyed: Vec<((String, u8, usize, usize), Event)> =
+            events.into_iter().map(|e| (order(&e), e)).collect();
+        keyed.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let mut open: BTreeMap<QueueKey, Vec<usize>> = BTreeMap::new();
+        let mut pool: BTreeMap<QueueKey, Vec<Credit>> = BTreeMap::new();
+        for (_, event) in keyed {
+            match event {
+                Event::Document(doc) => {
+                    let key = keys[doc].clone();
+                    for credit in pool.get_mut(&key).into_iter().flatten() {
+                        if self.documents[doc].outstanding.is_zero() {
+                            break;
+                        }
+                        if credit.fifo {
+                            self.settle_one(doc, &mut credit.payment, SettlementSource::Fifo);
+                        }
+                    }
+                    open.entry(key).or_default().push(doc);
+                }
+                Event::Credit(mut credit) => {
+                    let key = credit.payment.key();
+                    if credit.fifo {
+                        for &doc in open.get(&key).map_or(&[][..], Vec::as_slice) {
+                            if credit.payment.left.is_zero() {
+                                break;
+                            }
+                            self.settle_one(doc, &mut credit.payment, SettlementSource::Fifo);
+                        }
+                    }
+                    if !credit.payment.left.is_zero() {
+                        pool.entry(key).or_default().push(credit);
+                    }
+                }
+                Event::Refund(mut refund) => {
+                    let key = refund.key();
+                    for credit in pool.get_mut(&key).into_iter().flatten() {
+                        if refund.left.is_zero() {
+                            break;
+                        }
+                        let used = credit.payment.left.min(refund.left);
+                        if used.is_zero() {
+                            continue;
+                        }
+                        credit.payment.left = credit.payment.left.sub(used).unwrap_or(Dec::zero());
+                        refund.left = refund.left.sub(used).unwrap_or(Dec::zero());
+                        self.refunds.push(RefundUse {
+                            credit: credit.payment.at,
+                            credit_date: credit.payment.date.clone(),
+                            date: refund.date.clone(),
+                            amount: used,
+                        });
+                    }
+                    self.reverse(&mut refund, &keys, &key);
+                    if !refund.left.is_zero() {
+                        let doc = self.push_document(
+                            NewDocument {
+                                at: refund.at,
+                                role: refund.role,
+                                account: &refund.account,
+                                commodity: &refund.commodity,
+                                number: None,
+                                party: refund.party.clone(),
+                                date: refund.date.clone(),
+                                due_tag: None,
+                                amount: refund.left,
+                                link: None,
+                            },
+                            default_terms_days,
+                        );
+                        keys.push(key.clone());
+                        open.entry(key).or_default().push(doc);
+                    }
+                }
+            }
+        }
+        for credit in pool.into_values().flatten() {
+            self.leave_unapplied(credit.payment);
+        }
+    }
+
+    /// Reverse as much of `refund` as money received allows: on the
+    /// documents its number names, else on its queue's documents most
+    /// recently paid first. Each reversal is a [`SettlementKind::Refund`]
+    /// settlement dated the refund's day.
+    fn reverse(&mut self, refund: &mut Payment, keys: &[QueueKey], key: &QueueKey) {
+        if refund.left.is_zero() {
+            return;
+        }
+        let named: Vec<usize> = refund
+            .number
+            .as_ref()
+            .and_then(|n| self.by_number.get(&(refund.role, n.clone())))
+            .map(|docs| {
+                docs.iter()
+                    .copied()
+                    .filter(|&i| self.documents[i].commodity == refund.commodity)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (candidates, source) = if named.is_empty() {
+            let mut mine: Vec<usize> = (0..self.documents.len())
+                .filter(|&i| keys.get(i) == Some(key))
+                .filter(|&i| self.documents[i].last_paid_on(&refund.date).is_some())
+                .collect();
+            mine.sort_by(|a, b| {
+                let (a, b) = (&self.documents[*a], &self.documents[*b]);
+                (b.last_paid_on(&refund.date), b.at.position)
+                    .cmp(&(a.last_paid_on(&refund.date), a.at.position))
+            });
+            (mine, SettlementSource::Fifo)
+        } else {
+            (named, SettlementSource::Number)
+        };
+        for doc in candidates {
+            if refund.left.is_zero() {
+                break;
+            }
+            let document = &mut self.documents[doc];
+            let used = document.reversible_on(&refund.date).min(refund.left);
+            if used.mantissa <= 0 {
+                continue;
+            }
+            document.settlements.push(Settlement {
+                at: refund.at,
+                date: refund.date.clone(),
+                amount: used,
+                kind: SettlementKind::Refund,
+                source,
+            });
+            document.settlements.sort_by(|a, b| a.date.cmp(&b.date));
+            document.settled = document.settled.sub(used).unwrap_or(document.settled);
+            document.outstanding = document
+                .outstanding
+                .add(used)
+                .unwrap_or(document.outstanding);
+            refund.left = refund.left.sub(used).unwrap_or(Dec::zero());
         }
     }
 
@@ -1398,26 +1562,33 @@ fn settlement_kind(
 }
 
 /// Whether an invoice-side posting's transaction is a refund: it hands
-/// money back (a money leg the other way — out for a receivable, in for a
-/// payable) and books no revenue (no expense, for a payable).
-fn is_refund(
+/// money back through a cash-typed account (out for a receivable, in for a
+/// payable) and books no revenue (no expense, for a payable). Accounts are
+/// told apart by their declared type ([`crate::reports::AccountTypes`]),
+/// never by name. A refund is never a document, so [`super::documents`]
+/// leaves it out of the numbered documents whatever its `invoice:` tag.
+#[must_use]
+pub fn is_refund(
     txn: &crate::model::Transaction,
     role: AccrualRole,
     types: &crate::reports::AccountTypes,
-    settlement: &FxHashMap<&str, AccrualRole>,
+    roles: &AccrualRoles,
 ) -> bool {
     use crate::reports::AccountType;
     let (outflow, earned) = match role {
         AccrualRole::Payable => (false, AccountType::Expense),
         _ => (true, AccountType::Revenue),
     };
-    let money_moves = txn.postings.iter().any(|p| {
-        is_money(&p.account.0, types, settlement)
+    let cash_moves = txn.postings.iter().any(|p| {
+        types.is_cash(&p.account.0)
+            && !roles
+                .role(&p.account.0)
+                .is_some_and(AccrualRole::is_settlement)
             && p.amounts
                 .iter()
                 .any(|a| (a.quantity.mantissa < 0) == outflow && !a.quantity.is_zero())
     });
-    money_moves
+    cash_moves
         && !txn
             .postings
             .iter()
@@ -1814,7 +1985,7 @@ account expenses  ; type: X
 
     #[test]
     fn the_position_is_the_account_balance_in_every_mode_and_on_every_day() {
-        for text in [BOOKS, UNLINKED, REFUNDS] {
+        for text in [BOOKS, UNLINKED, REFUNDS, REVERSALS] {
             let journal = parse_journal(text, "inline.journal").expect("parses");
             let roles = AccrualRoles::of(&journal);
             for (_, matching) in Matching::NAMES {
@@ -1961,6 +2132,166 @@ account revenue  ; type: R
             (p.outstanding, p.unapplied),
             (Dec::zero(), Dec::new(3_000, 2))
         );
+    }
+
+    /// Refunds that reverse a settlement rather than use up a credit: one
+    /// that names the invoice it refunds, one before a later invoice that
+    /// first-in-first-out would hand the credit to, and an untagged one
+    /// after a payment in full.
+    const REVERSALS: &str = "\
+account assets:receivable  ; type: A
+account assets:bank  ; type: C
+account revenue  ; type: R
+
+2026-01-01 Acme  ; invoice: 201, customer: Acme
+    assets:receivable  $100.00
+    revenue
+2026-01-10 Acme  ; invoice: 201, customer: Acme
+    assets:bank  $100.00
+    assets:receivable
+2026-01-20 Refund on invoice 201  ; invoice: 201, customer: Acme
+    assets:receivable  $40.00
+    assets:bank
+2026-02-01 Beta  ; invoice: 202, customer: Beta
+    assets:receivable  $100.00
+    revenue
+2026-02-05 Beta  ; customer: Beta
+    assets:bank  $150.00
+    assets:receivable
+2026-02-10 Refund of overpayment  ; customer: Beta
+    assets:receivable  $50.00
+    assets:bank
+2026-03-01 Beta  ; invoice: 203, customer: Beta
+    assets:receivable  $80.00
+    revenue
+2026-03-05 Gamma  ; invoice: 204, customer: Gamma
+    assets:receivable  $60.00
+    revenue
+2026-03-06 Gamma  ; customer: Gamma
+    assets:bank  $60.00
+    assets:receivable
+2026-03-20 Refund to Gamma  ; customer: Gamma
+    assets:receivable  $60.00
+    assets:bank
+";
+
+    fn reversals(matching: Matching) -> (Journal, Receivables) {
+        let journal = parse_journal(REVERSALS, "inline.journal").expect("parses");
+        let options = ReceivablesOptions {
+            matching,
+            ..ReceivablesOptions::default()
+        };
+        let r = Receivables::build(&journal, &AccrualRoles::of(&journal), &options);
+        (journal, r)
+    }
+
+    #[test]
+    fn a_refund_naming_its_invoice_reopens_it_and_is_no_second_document() {
+        for matching in [Matching::Tagged, Matching::Fifo] {
+            let (journal, r) = reversals(matching);
+            let numbered: Vec<_> = r
+                .documents()
+                .iter()
+                .filter(|d| d.number.as_deref() == Some("201"))
+                .collect();
+            assert_eq!(numbered.len(), 1, "{matching:?}: {numbered:#?}");
+            assert_eq!(numbered[0].outstanding, Dec::new(4_000, 2), "{matching:?}");
+            assert_eq!(numbered[0].state, PaymentState::Partial, "{matching:?}");
+            // Paid in full until the refund.
+            assert_eq!(numbered[0].outstanding_on("2026-01-15"), Dec::zero());
+            assert_eq!(numbered[0].outstanding_on("2026-01-20"), Dec::new(4_000, 2));
+            // The books' document index finds one invoice 201, not two.
+            let index = super::super::documents::DocumentIndex::build(
+                &journal,
+                &AccrualRoles::of(&journal),
+            );
+            assert_eq!(index.get(AccrualRole::Receivable, "201").len(), 1);
+            assert!(index.duplicates().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_refund_uses_the_credit_before_a_later_invoice_can() {
+        for matching in [Matching::Tagged, Matching::Fifo] {
+            let (_, r) = reversals(matching);
+            let beta: Vec<(Option<&str>, Dec)> = r
+                .documents()
+                .iter()
+                .filter(|d| d.party.as_ref().is_some_and(|p| p.name == "Beta"))
+                .map(|d| (d.number.as_deref(), d.outstanding))
+                .collect();
+            assert_eq!(
+                beta,
+                [
+                    (Some("202"), Dec::zero()),
+                    (Some("203"), Dec::new(8_000, 2))
+                ],
+                "{matching:?}"
+            );
+            assert!(r.unapplied().is_empty(), "{matching:?} {:?}", r.unapplied());
+        }
+    }
+
+    #[test]
+    fn a_refund_with_no_credit_reverses_the_latest_payment() {
+        let (_, r) = reversals(Matching::Tagged);
+        let gamma: Vec<_> = r
+            .documents()
+            .iter()
+            .filter(|d| d.party.as_ref().is_some_and(|p| p.name == "Gamma"))
+            .collect();
+        assert_eq!(gamma.len(), 1, "{gamma:#?}");
+        assert_eq!(gamma[0].outstanding, Dec::new(6_000, 2));
+        assert_eq!(gamma[0].state, PaymentState::Open);
+        assert_eq!(
+            gamma[0].settlements.last().map(|s| s.kind),
+            Some(SettlementKind::Refund)
+        );
+        // Not paid in full, so not in the days to pay; 202 is.
+        let paid = r.average_days_to_pay(AccrualRole::Receivable);
+        assert_eq!(paid.documents, 1);
+    }
+
+    #[test]
+    fn reversals_keep_the_position_the_account_balance() {
+        let journal = parse_journal(REVERSALS, "inline.journal").expect("parses");
+        let roles = AccrualRoles::of(&journal);
+        for (_, matching) in Matching::NAMES {
+            let r = Receivables::build(
+                &journal,
+                &roles,
+                &ReceivablesOptions {
+                    matching,
+                    ..ReceivablesOptions::default()
+                },
+            );
+            for day in [
+                "2026-01-10",
+                "2026-01-19",
+                "2026-01-20",
+                "2026-02-05",
+                "2026-02-10",
+                "2026-03-01",
+                "2026-03-06",
+                "2026-03-20",
+                "2026-12-31",
+            ] {
+                assert_eq!(
+                    positions(&r, AccrualRole::Receivable, day),
+                    balance(&journal, AccrualRole::Receivable, day),
+                    "{matching:?} on {day}"
+                );
+                // What the open documents owe is the position's outstanding.
+                let listed = r
+                    .open_on(AccrualRole::Receivable, day)
+                    .fold(Dec::zero(), |sum, (_, owed)| sum.add(owed).expect("adds"));
+                let figure = r
+                    .position(AccrualRole::Receivable, day)
+                    .iter()
+                    .fold(Dec::zero(), |sum, p| sum.add(p.outstanding).expect("adds"));
+                assert_eq!(listed, figure, "{matching:?} on {day}");
+            }
+        }
     }
 
     #[test]

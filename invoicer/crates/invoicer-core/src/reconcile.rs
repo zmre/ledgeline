@@ -51,7 +51,7 @@ use crate::index::{DocumentIndex, IndexedDoc};
 use crate::problem::{FixEdit, Problem, ProblemCode};
 use crate::table::money::MoneyStyle;
 use ledgeline_core::Dec;
-use ledgeline_core::accrual::documents::document_posting;
+use ledgeline_core::accrual::documents::issued_document_posting;
 use ledgeline_core::accrual::ops::Loaded;
 use ledgeline_core::accrual::receivables::{
     Matching, PaymentState, Receivables, ReceivablesOptions, SettlementKind, SettlementSource,
@@ -97,9 +97,10 @@ pub struct ReceivableState {
     /// Open, partial, paid or void.
     pub state: PaymentState,
     /// Its payments and credits (not its void), oldest first: `(date,
-    /// amount)`.
+    /// amount)`. A refund that reopened part of it is a negative amount.
     pub payments: Vec<(String, Dec)>,
-    /// The same payments and credits, with the transaction each is in.
+    /// The same payments and credits (no refunds), with the transaction
+    /// each is in.
     pub settled_by: Vec<SettledBy>,
     /// The day its void reversal settled it, when one did.
     pub voided: Option<String>,
@@ -291,6 +292,30 @@ impl BooksPaid {
     }
 }
 
+/// `(date, amount)` pairs, oldest first, with each negative one (a
+/// refund) taken off the latest payments before it, so what is left reads
+/// as what was paid and kept: never a negative part.
+fn net_of_refunds(payments: Vec<(String, Dec)>) -> Vec<(String, Dec)> {
+    let mut out: Vec<(String, Dec)> = Vec::with_capacity(payments.len());
+    for (date, amount) in payments {
+        if amount.mantissa >= 0 {
+            out.push((date, amount));
+            continue;
+        }
+        let mut left = amount.abs().unwrap_or(amount);
+        for (_, paid) in out.iter_mut().rev() {
+            if left.is_zero() {
+                break;
+            }
+            let taken = (*paid).min(left);
+            *paid = paid.sub(taken).unwrap_or(*paid);
+            left = left.sub(taken).unwrap_or(left);
+        }
+    }
+    out.retain(|(_, amount)| !amount.is_zero());
+    out
+}
+
 /// `(date, amount)` pairs, oldest first, merged by day.
 fn by_day(payments: impl IntoIterator<Item = (String, Dec)>) -> Vec<PaidAmount> {
     let mut days: BTreeMap<String, Dec> = BTreeMap::new();
@@ -370,7 +395,7 @@ impl BookStates {
                 continue;
             }
             let document = tag_value(&txn.tags, DOCUMENT_TAG).map(str::to_string);
-            match document_posting(txn, &roles) {
+            match issued_document_posting(txn, &roles, &types) {
                 Some((_, AccrualRole::Receivable)) => {
                     let receivable = by_position
                         .get(&position)
@@ -381,16 +406,26 @@ impl BookStates {
                             amount: d.amount,
                             outstanding: d.outstanding,
                             state: d.state,
+                            // A refund is money handed back: negative.
                             payments: d
                                 .settlements
                                 .iter()
                                 .filter(|s| s.kind != SettlementKind::Void)
-                                .map(|s| (s.date.clone(), s.amount))
+                                .map(|s| {
+                                    let amount = if s.kind == SettlementKind::Refund {
+                                        s.amount.neg().unwrap_or(s.amount)
+                                    } else {
+                                        s.amount
+                                    };
+                                    (s.date.clone(), amount)
+                                })
                                 .collect(),
                             settled_by: d
                                 .settlements
                                 .iter()
-                                .filter(|s| s.kind != SettlementKind::Void)
+                                .filter(|s| {
+                                    !matches!(s.kind, SettlementKind::Void | SettlementKind::Refund)
+                                })
                                 .map(|s| SettledBy {
                                     position: s.at.position,
                                     date: s.date.clone(),
@@ -585,6 +620,7 @@ impl BookStates {
             ),
         };
         payments.sort_by(|a, b| a.0.cmp(&b.0));
+        let payments = net_of_refunds(payments);
         let paid = payments
             .iter()
             .fold(Dec::zero(), |sum, (_, a)| sum.add(*a).unwrap_or(sum));
