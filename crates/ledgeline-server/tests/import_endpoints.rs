@@ -400,6 +400,7 @@ async fn every_import_route_requires_the_token() {
         ("GET", "/api/import/capabilities"),
         ("POST", "/api/import/stage"),
         ("POST", "/api/import/dry-run"),
+        ("POST", "/api/import/rules-revision"),
         ("POST", "/api/import/commit"),
         ("POST", "/api/import/save-csv"),
         ("POST", "/api/import/sort"),
@@ -4926,4 +4927,224 @@ async fn a_rules_file_edited_during_the_import_applies_to_its_commit() {
         changed(&before, &tree.snapshot()),
         ["import/.latest.bank.csv", "import/bank.csv", "main.journal"],
     );
+}
+
+// ===========================================================================
+// A rules file edited while an import is open
+// ===========================================================================
+
+/// The `account2` the dry-run in `body` gave the STARBUCKS row.
+fn starbucks_account(body: &Value) -> String {
+    let entries = as_text(&body["entries"]);
+    let block = entries
+        .split("\n\n")
+        .find(|block| block.contains("STARBUCKS"))
+        .unwrap_or_else(|| panic!("no STARBUCKS transaction in {entries}"));
+    block
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .find(|line| !line.starts_with("assets:bank:checking"))
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no counter-posting in {block}"))
+        .to_string()
+}
+
+/// Rewrite `relative` in the tree, swapping `from` for `to`, and fail loudly if
+/// the text was not there to swap.
+fn edit_file(tree: &Tree, relative: &str, from: &str, to: &str) {
+    let path = tree.path(relative);
+    let text = std::fs::read_to_string(&path).expect("read the file to edit");
+    assert!(text.contains(from), "{relative} has no {from:?}: {text}");
+    std::fs::write(&path, text.replace(from, to)).expect("write the edit");
+}
+
+/// An edit made to the rules file behind the import's back — another editor,
+/// not the Edit Rules tab — is in the very next dry-run of the SAME staged
+/// upload. Nothing between the two may hold on to the rules as they were.
+#[tokio::test]
+async fn a_rules_file_edited_between_two_dry_runs_is_read_again() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let body = dry_run_body(id, "import/bank.csv.rules");
+
+    let (status, first) = post(&tree, "/api/import/dry-run", body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(starbucks_account(&first), "expenses:food:coffee");
+
+    edit_file(
+        &tree,
+        "import/bank.csv.rules",
+        "account2 expenses:food:coffee",
+        "account2 expenses:food:treats",
+    );
+
+    let (status, second) = post(&tree, "/api/import/dry-run", body).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(starbucks_account(&second), "expenses:food:treats");
+}
+
+/// The same through a rules file the chosen one `include`s: the included file
+/// is in play too, and an edit to it changes the next dry-run.
+#[tokio::test]
+async fn an_included_rules_file_edited_between_two_dry_runs_is_read_again() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    let rules = std::fs::read_to_string(tree.path("import/bank.csv.rules")).expect("rules");
+    // Move the coffee rule into a shared file the bank's rules include.
+    let (head, coffee) = rules
+        .split_once("if\nCOFFEE")
+        .expect("the fixture's coffee rule");
+    let (coffee, tail) = coffee
+        .split_once("\n\nif LANDLORD")
+        .expect("the rule after the coffee rule");
+    std::fs::write(
+        tree.path("import/shared.rules"),
+        format!("if\nCOFFEE{coffee}\n"),
+    )
+    .expect("write the shared rules");
+    std::fs::write(
+        tree.path("import/bank.csv.rules"),
+        format!("{head}include shared.rules\n\nif LANDLORD{tail}"),
+    )
+    .expect("rewrite the bank rules");
+
+    let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let body = dry_run_body(id, "import/bank.csv.rules");
+    let (status, first) = post(&tree, "/api/import/dry-run", body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(starbucks_account(&first), "expenses:food:coffee", "{first}");
+
+    edit_file(
+        &tree,
+        "import/shared.rules",
+        "account2 expenses:food:coffee",
+        "account2 expenses:food:treats",
+    );
+
+    let (status, second) = post(&tree, "/api/import/dry-run", body).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(starbucks_account(&second), "expenses:food:treats");
+}
+
+/// Uploading the very same bytes again after a rules edit is a new staging
+/// that reads the rules as they are now: the candidate card's sample and the
+/// dry-run both show the edit. Nothing is keyed on the CSV's content alone.
+#[tokio::test]
+async fn re_uploading_identical_bytes_after_a_rules_edit_sees_the_edit() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    let (_, first) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let first_id = first["stageId"].as_str().expect("a stageId").to_string();
+
+    edit_file(
+        &tree,
+        "import/bank.csv.rules",
+        "account2 expenses:food:coffee",
+        "account2 expenses:food:treats",
+    );
+
+    let (status, second) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    let second_id = second["stageId"].as_str().expect("a stageId");
+    assert_ne!(first_id, second_id, "each upload is its own staging");
+    let sample = second["candidates"][0]["sample"].to_string();
+    assert!(!sample.contains("expenses:food:coffee"), "{sample}");
+
+    let (status, preview) = post(
+        &tree,
+        "/api/import/dry-run",
+        dry_run_body(second_id, "import/bank.csv.rules"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(starbucks_account(&preview), "expenses:food:treats");
+}
+
+/// `rules-revision` answers the token the dry run carried until a rules file
+/// in play changes — the chosen one or one it includes — and a different one
+/// after. An unrelated rules file moves nothing, and a stage no dry run has
+/// read a rules file for answers `null`.
+#[tokio::test]
+async fn the_rules_revision_moves_only_when_a_rules_file_in_play_changes() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    edit_file(
+        &tree,
+        "import/bank.csv.rules",
+        "if LANDLORD LLC",
+        "include shared.rules\n\nif LANDLORD LLC",
+    );
+    std::fs::write(tree.path("import/shared.rules"), "; shared\n").expect("shared rules");
+    std::fs::write(tree.path("import/other.csv.rules"), "skip 1\n").expect("other rules");
+
+    let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let ask = json!({"stageId": id, "rulesId": "import/bank.csv.rules"});
+
+    let (status, before) = post(&tree, "/api/import/rules-revision", ask.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    assert_eq!(before["rulesRevision"], Value::Null, "no dry run yet");
+
+    let (status, run) = post(
+        &tree,
+        "/api/import/dry-run",
+        dry_run_body(id, "import/bank.csv.rules"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{run}");
+    let carried = run["rulesRevision"]
+        .as_str()
+        .expect("a rulesRevision")
+        .to_string();
+
+    let now = |tree: &Tree| {
+        let ask = ask.clone();
+        let router = tree.router();
+        async move {
+            let request = Request::builder()
+                .method("POST")
+                .uri("/api/import/rules-revision")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&ask).expect("serialize")))
+                .expect("request builds");
+            let (_, text) = send(router, request).await;
+            json_or_text(&text)["rulesRevision"]
+                .as_str()
+                .expect("a revision")
+                .to_string()
+        }
+    };
+    assert_eq!(now(&tree).await, carried, "nothing changed");
+
+    std::fs::write(tree.path("import/other.csv.rules"), "skip 2\n").expect("other rules");
+    assert_eq!(now(&tree).await, carried, "a rules file not in play");
+
+    std::fs::write(
+        tree.path("import/shared.rules"),
+        "if STARBUCKS\n    account2 expenses:food:treats\n",
+    )
+    .expect("shared rules");
+    let edited = now(&tree).await;
+    assert_ne!(edited, carried, "an included rules file is in play");
+
+    let (_, rerun) = post(
+        &tree,
+        "/api/import/dry-run",
+        dry_run_body(id, "import/bank.csv.rules"),
+    )
+    .await;
+    assert_eq!(rerun["rulesRevision"].as_str(), Some(edited.as_str()));
+
+    // Asked about a rules file this stage's dry run did not read: no answer.
+    let (_, other) = post(
+        &tree,
+        "/api/import/rules-revision",
+        json!({"stageId": id, "rulesId": "import/other.csv.rules"}),
+    )
+    .await;
+    assert_eq!(other["rulesRevision"], Value::Null);
 }

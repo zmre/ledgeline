@@ -6,6 +6,7 @@
 //! - `GET  /api/import/capabilities` — may this screen offer anything at all?
 //! - `POST /api/import/stage`        — raw bytes in, preview + ranked rules out.
 //! - `POST /api/import/dry-run`      — what would be imported, and what it costs.
+//! - `POST /api/import/rules-revision` — have the rules files in play changed?
 //! - `POST /api/import/commit`       — write the CSV, run the import, report.
 //! - `POST /api/import/save-csv`     — write the CSV and nothing else.
 //! - `POST /api/import/sort`         — the confirmed format-preserving re-sort.
@@ -558,7 +559,18 @@ struct WireDefaults {
 #[serde(untagged)]
 enum WireDryRun {
     Proposed(Box<WireProposal>),
-    Failed(WireDryRunFailed),
+    Failed(WireDryRunRefused),
+}
+
+/// A dry-run hledger refused: the shared refusal shape, plus the rules
+/// revision it was refused under, so an edit that fixes the rules file re-runs
+/// it just as an edit to a working one does.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireDryRunRefused {
+    #[serde(flatten)]
+    failed: WireDryRunFailed,
+    rules_revision: String,
 }
 
 /// A dry-run hledger completed.
@@ -628,6 +640,12 @@ struct WireProposal {
     /// What [`cli_command`](Self::cli_command) does NOT repeat: `plus N
     /// reviewed edits` when overrides were applied, else `null`.
     cli_note: Option<String>,
+    /// [`RulesPath::in_play_token`] of the rules file this run read, taken
+    /// before hledger ran: the chosen file and everything it `include`s.
+    /// `POST /api/import/rules-revision` answers the same token for the files
+    /// as they are now, and a client whose run carries a different one is
+    /// showing a preview of rules that no longer exist, and runs it again.
+    rules_revision: String,
 }
 
 /// The account rewrites the forwarded aliases performed on this import.
@@ -2887,6 +2905,46 @@ pub(crate) async fn dry_run(
     Ok(no_store(body))
 }
 
+/// `POST /api/import/rules-revision` — `{rulesRevision}`: the token
+/// [`WireProposal::rules_revision`] carries, for the rules files in play as
+/// they are NOW. `null` when no dry run of this stage has read that rules file.
+///
+/// The import screen asks this on the journal's own poll cadence while a dry
+/// run is on screen, and runs the dry run again when the answer differs from
+/// the one its run carries. Rules files are not journal sources, so the
+/// journal's watcher and generation never see an edit to one; this is that
+/// check for them. Cheap by construction: it re-reads only the files the last
+/// dry run resolved (no directory scan, no hledger), and hands back a hash.
+pub(crate) async fn rules_revision(
+    State(state): State<AppState>,
+    payload: Result<Json<WireRulesRevisionRequest>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let request = json_body(payload)?;
+    let Json(body) = compute(move || {
+        let staged = resolve_stage(&state, &request.stage_id)?;
+        Ok(WireRulesRevision {
+            rules_revision: staged.rules_token(&request.rules_id),
+        })
+    })
+    .await?;
+    Ok(no_store(body))
+}
+
+/// The `rules-revision` body.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireRulesRevisionRequest {
+    stage_id: String,
+    rules_id: String,
+}
+
+/// The `rules-revision` answer.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireRulesRevision {
+    rules_revision: Option<String>,
+}
+
 /// `POST /api/import/rule-preview` — what one candidate rule would do to this
 /// import: how many rows its matchers select, how many of those
 /// another rule had already categorised, and the rows whose generated text it
@@ -3191,6 +3249,9 @@ struct Plan {
     /// against — see [`verify_balance`].
     root_journal: PathBuf,
     rules: PathBuf,
+    /// The chosen rules file, as discovery handed it back: what
+    /// [`RulesPath::in_play_token`] is taken from.
+    rules_file: RulesPath,
     /// The chosen rules file's own `skip`, read from the file at resolve time.
     ///
     /// It is a number the user wrote against their **raw download**, and the
@@ -3289,6 +3350,7 @@ impl Plan {
             target,
             root_journal,
             rules,
+            rules_file,
             skip,
             rules_doc,
             destination,
@@ -3330,6 +3392,11 @@ impl Plan {
 /// The whole of `dry-run`, synchronously.
 fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryRun, AppError> {
     let plan = Plan::resolve(state, request)?;
+    // Before hledger reads the rules, so an edit landing during the run makes
+    // this token stale rather than the preview silently newer than it.
+    let rules_revision = plan.rules_file.in_play_token();
+    plan.staged
+        .remember_rules(&request.rules_id, &plan.rules_file);
     let (latest_vault, latest_dir) = plan.latest_dir();
     let staged = plan
         .staged
@@ -3353,9 +3420,12 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
         "run the import preview",
     )?;
     if !output.success() {
-        return Ok(WireDryRun::Failed(WireDryRunFailed {
-            ok: false,
-            stderr: plan.redactor.apply(&output.stderr_lossy()),
+        return Ok(WireDryRun::Failed(WireDryRunRefused {
+            failed: WireDryRunFailed {
+                ok: false,
+                stderr: plan.redactor.apply(&output.stderr_lossy()),
+            },
+            rules_revision,
         }));
     }
 
@@ -3469,6 +3539,7 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
         records: records_for(&plan, &staged, reviewed.staged.as_ref()),
         overrides: request.overrides.len(),
         cli_note: cli_note(cli.reviewed_edits),
+        rules_revision,
     })))
 }
 
@@ -5767,7 +5838,7 @@ pub(crate) fn headless_dry_run(
             entries: proposal.entries,
         },
         WireDryRun::Failed(failed) => HeadlessPreview::Failed {
-            stderr: failed.stderr,
+            stderr: failed.failed.stderr,
         },
     })
 }
@@ -5922,7 +5993,7 @@ fn cli_import_csv(
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written. hledger said:\n{}",
-                crate::error::tool_output_tail(&failed.stderr)
+                crate::error::tool_output_tail(&failed.failed.stderr)
             )));
         }
         WireDryRun::Proposed(proposal) => {
