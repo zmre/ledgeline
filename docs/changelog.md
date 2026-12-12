@@ -32,6 +32,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 ### Fixed
 
+- **An account declared twice no longer crashes Settings → Accounts, and Problems says where.** hledger allows the same `account` directive in two files (each year's file declaring its accounts, say) or twice in one file. Ledgeline now reads them the way hledger does: one account, every declaration's tags, and the type hledger picks when they disagree. Before, Ledgeline used the last declaration's type and the editor wrote to the last one. A new warning, [Account declared more than once](journal/problems.md#account-declared-more-than-once), names the account and every file and line. The editor changes the first declaration and lists the others. The accounts table also no longer crashes when one declaration repeats the same tag.
 - **Imports with an `id:` line no longer duplicate rows when Ledgeline can't read hledger's proposal.** The dry run explains why id matching is off, and **Write changes** is refused instead of importing every row again. The review queue says why it is empty in the same case.
 - **The dry run's skipped-rows warning counts the right rows.** It used to count rows your journal already holds by id as missing as well. Rows a `skip` rule drops are now counted separately, and the review still lines up each transaction with its CSV row.
 - **A rule whose output can't be read** shows the reason in the rule preview instead of a server error.

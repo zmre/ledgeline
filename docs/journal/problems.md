@@ -95,6 +95,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Automatic posting rule](#automatic-posting-rule) | `auto-rule` (an error) |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | `auto-account` |
 | [Unknown account tag value](#unknown-account-tag-value) | `account-tag` |
+| [Account declared more than once](#account-declared-more-than-once) | `duplicate-account-declaration` |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | `kpi-type-mismatch` |
 | [Customer name variants](#customer-name-variants) | `customer-name-variants` |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | `recurring-billing-clearing` |
@@ -128,6 +129,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Automatic posting rule](#automatic-posting-rule) | error | transaction |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | warning | account |
 | [Unknown account tag value](#unknown-account-tag-value) | warning | account |
+| [Account declared more than once](#account-declared-more-than-once) | warning | account |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | warning | account |
 | [Customer name variants](#customer-name-variants) | warning | transaction |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | info | transaction |
@@ -285,6 +287,18 @@ A disagreement with the name alone is not reported, because it is often delibera
 This warning is advice. Ledgeline still classifies the account by the type you declared, so until you fix it the account appears on the balance sheet, and anything posted to it directly, including a projection, is booked as an asset. When this warning fires, the separate "tag is ignored" warnings for the same account are left out, since fixing the type fixes those too.
 
 The tags are explained on [Accounts](../settings/accounts.md), [Balance sheet](../reports/balance-sheet.md), [Income statement](../reports/income-statement.md) and [Holdings](../holdings/index.md).
+
+### Account declared more than once
+
+The same account has more than one `account` directive. This often happens when each year's file declares its accounts at the top and the main journal includes both, or when a file is included twice. The message names the account and every file and line that declares it.
+
+hledger accepts this and reads the directives as one account, and so does Ledgeline:
+
+- Tags from every declaration apply, so `note: first` on one and `note: second` on the other both match.
+- The account's position and order come from the first declaration.
+- If the declarations give different types, hledger doesn't take the first. It ranks the types `A`, `L`, `E`, `R`, `X`, `C`, `V`, `G` and uses the one that comes latest in that list, whichever declaration has it. `type: C` and `type: A` give Cash; `type: L` and `type: E` give Equity. The message tells you which type is used.
+
+Settings → Accounts shows and edits the first declaration and lists where the others are. A tag on another declaration still applies, so an edit on the first may not be the whole story. Keep one declaration and delete the others. To keep them on purpose, add `problems: duplicate-account-declaration` to any of the account's declarations. The **Ignore problems through** date doesn't hide this warning, because a declaration has no date.
 
 ### Startup metric role on the wrong type
 
