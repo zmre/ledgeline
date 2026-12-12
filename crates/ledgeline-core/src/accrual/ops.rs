@@ -16,14 +16,18 @@
 //!    [`RecognitionDoc::verify`](super::book::RecognitionDoc::verify).
 //! 4. The journal is saved — every file written only over the revision it was
 //!    read at ([`OpsError::ExternalChange`] otherwise, and nothing is written)
-//!    — and then the recognition file, the same way.
+//!    — and then the recognition file, the same way, as part of the same save.
 //!
 //! The journal goes first and the rules last, and a recognition file that
 //! changed since it was read is refused before the journal is touched. If the
-//! second write still fails (an I/O error, or a change in the moment between
-//! the two), the first stands and [`OpsError::RulesNotWritten`] says so; the
-//! mismatch then shows as a `recognition-sum` or `recognition-orphan` finding
-//! until the same save is repeated.
+//! rules write still fails (an I/O error, or a change in the moment between
+//! the two), the journal files are put back and nothing was written
+//! ([`JournalEditor::save_then`]). Only if putting them back fails too does
+//! the journal keep the new entry without its rules:
+//! [`OpsError::RulesNotWritten`] says so, the mismatch shows as a
+//! `recognition-sum` or `recognition-orphan` finding, and repeating the same
+//! save completes it — the entry already booked is recognised and not booked
+//! again.
 //!
 //! No global state: `today` is always a parameter, and nothing here knows
 //! about UI preferences (auto-posting is the caller's decision to call
@@ -94,7 +98,8 @@ pub enum OpsError {
         /// Why.
         reason: &'static str,
     },
-    /// The journal was saved but the rules weren't: repeat the save.
+    /// The journal was saved, the rules weren't, and putting the journal
+    /// back failed too: repeat the save, which completes it.
     #[error("the journal was saved but the recognition file was not: {0}")]
     RulesNotWritten(Box<OpsError>),
     /// A date argument isn't a date.
@@ -632,6 +637,8 @@ impl Loaded {
     /// the in-memory editor.
     fn plan_save(&mut self, request: &SaveRequest) -> Result<SavePlan, OpsError> {
         self.check_expected(request.expected.as_ref())?;
+        let resumed = self.resume(request);
+        let request = resumed.as_ref().map_or(request, |(request, _)| request);
         self.forget_documents();
         if !is_iso_date(&request.today) {
             return Err(OpsError::BadDate(request.today.clone()));
@@ -800,13 +807,17 @@ impl Loaded {
     /// A save: the source transaction, then for each
     /// schedule either a new rule group or a restatement (rewritten and
     /// deleted entries, one adjustment, the replaced group). The journal is
-    /// written first, the recognition file last.
+    /// written first, the recognition file last, and a failed recognition
+    /// write puts the journal back. An added transaction that a half-landed
+    /// earlier save already booked is not added again: its rules are written
+    /// under the ids it carries.
     ///
     /// # Errors
     /// [`OpsError::Stale`], [`OpsError::FileMissing`], [`OpsError::Schedule`],
-    /// [`OpsError::Restate`], [`OpsError::Book`], [`OpsError::Edit`] —
-    /// nothing written; [`OpsError::ExternalChange`] — nothing written;
-    /// [`OpsError::RulesNotWritten`] — the journal was written.
+    /// [`OpsError::Restate`], [`OpsError::Book`], [`OpsError::Edit`],
+    /// [`OpsError::Storage`] — nothing written; [`OpsError::ExternalChange`]
+    /// — nothing written; [`OpsError::RulesNotWritten`] — the journal was
+    /// written and couldn't be put back.
     pub fn save(&mut self, request: &SaveRequest) -> Result<SavePlan, OpsError> {
         let plan = self.plan_save(request)?;
         // A missing file stays missing unless a schedule needs it: a write
@@ -824,12 +835,39 @@ impl Loaded {
         if !unchanged && self.recognition_changed()? {
             return Err(OpsError::ExternalChange);
         }
-        self.save_within_folder()?;
-        if !unchanged {
-            self.write_recognition(&plan.recognition_text)
-                .map_err(|error| OpsError::RulesNotWritten(Box::new(error)))?;
+        if unchanged {
+            self.save_within_folder()?;
+            return Ok(plan);
         }
-        Ok(plan)
+        // The rules are written once the journal has landed, as part of the
+        // same save: if they fail, the journal is put back.
+        self.editor.check_within_folder()?;
+        let mut rules_error = None;
+        let (vault, path, revision) = (&self.vault, &self.path, &self.revision);
+        let saved = self.editor.save_then(|| {
+            write_recognition(&**vault, path, revision.as_ref(), &plan.recognition_text).map_err(
+                |error| {
+                    let error = storage(error);
+                    let edit = match &error {
+                        OpsError::ExternalChange => EditError::ExternalChange,
+                        other => EditError::Io(std::io::Error::other(other.to_string())),
+                    };
+                    rules_error = Some(error);
+                    edit
+                },
+            )
+        });
+        match (saved, rules_error) {
+            (Ok(()), _) => Ok(plan),
+            // The journal couldn't be put back: it holds the new entry and
+            // the rules don't. A retry completes it ([`Loaded::half_saved`]).
+            (Err(error @ EditError::PartiallySaved { .. }), Some(_)) => {
+                Err(OpsError::RulesNotWritten(Box::new(OpsError::Edit(error))))
+            }
+            // The journal was put back: nothing was written.
+            (Err(_), Some(rules)) => Err(rules),
+            (Err(error), None) => Err(error.into()),
+        }
     }
 
     /// Whether the recognition file is no longer what was read: a different
@@ -847,21 +885,6 @@ impl Loaded {
                 Err(error) => Err(storage(error)),
             },
             None => Ok(self.vault.stat(&self.path).map_err(storage)?.is_some()),
-        }
-    }
-
-    fn write_recognition(&self, text: &str) -> Result<(), OpsError> {
-        match &self.revision {
-            Some(revision) => self
-                .vault
-                .replace(&self.path, text.as_bytes(), revision)
-                .map(|_| ())
-                .map_err(storage),
-            None => self
-                .vault
-                .create_new_shared(&self.path, text.as_bytes())
-                .map(|_| ())
-                .map_err(storage),
         }
     }
 
@@ -886,11 +909,6 @@ impl Loaded {
         expected: Option<&Generation>,
     ) -> Result<(Transaction, SavePlan), OpsError> {
         self.check_expected(expected)?;
-        if let (Some(number), Some(role)) = (&document.number, self.settlement_role(document))
-            && !self.documents().get(role, number).is_empty()
-        {
-            return Err(OpsError::DuplicateDocument(number.clone()));
-        }
         let mut ids = self.id_generator();
         let built = build_document_with(document, &mut || ids.next_id())?;
         let request = SaveRequest {
@@ -900,8 +918,68 @@ impl Loaded {
             create_file,
             expected: None,
         };
+        // A retry of a save whose journal half landed and rules half didn't
+        // completes that save: the document is already booked, by this very
+        // send, so it is neither refused as a duplicate nor booked again.
+        let half_saved = self.resume(&request).map(|(_, booked)| booked);
+        if half_saved.is_none()
+            && let (Some(number), Some(role)) = (&document.number, self.settlement_role(document))
+            && !self.documents().get(role, number).is_empty()
+        {
+            return Err(OpsError::DuplicateDocument(number.clone()));
+        }
         let plan = self.save(&request)?;
-        Ok((built.transaction, plan))
+        Ok((half_saved.unwrap_or(built.transaction), plan))
+    }
+
+    /// When `request` adds a transaction the journal already holds from a
+    /// save that half-landed — the same transaction ([`booking_shape`], its
+    /// `recognition:` ids aside) whose ids have no rules in the recognition
+    /// file and appear on no other transaction — the request that completes
+    /// it instead: no source change, and the schedules under the ids the
+    /// journal carries. With it, the transaction as booked.
+    ///
+    /// Without the rules nothing is ever posted for those ids, so such a
+    /// transaction is exactly what a save leaves when its rules write fails
+    /// and the journal can't be put back ([`OpsError::RulesNotWritten`]).
+    fn resume(&self, request: &SaveRequest) -> Option<(SaveRequest, Transaction)> {
+        let SourceChange::Add(txn) = &request.source else {
+            return None;
+        };
+        let new_ids = recognition_ids(txn);
+        if new_ids.is_empty() || request.schedules.is_empty() {
+            return None;
+        }
+        let shape = booking_shape(txn);
+        let journal = self.journal();
+        let carriers = |id: &str| {
+            journal
+                .transactions
+                .iter()
+                .filter(|t| recognition_ids(t).iter().any(|i| i == id))
+                .count()
+        };
+        let booked = journal.transactions.iter().find(|t| {
+            t.date == txn.date
+                && t.description == txn.description
+                && {
+                    let ids = recognition_ids(t);
+                    ids.len() == new_ids.len()
+                        && ids
+                            .iter()
+                            .all(|id| self.book.rules_of(id).is_empty() && carriers(id) == 1)
+                }
+                && booking_shape(t) == shape
+        })?;
+        let old_ids = recognition_ids(booked);
+        let mut resumed = request.clone();
+        resumed.source = SourceChange::Unchanged;
+        for spec in &mut resumed.schedules {
+            if let Some(at) = new_ids.iter().position(|id| *id == spec.id) {
+                spec.id.clone_from(&old_ids[at]);
+            }
+        }
+        Some((resumed, booked.clone()))
     }
 
     /// The role of `document`'s settlement account, when it is a receivable
@@ -1770,4 +1848,79 @@ impl Loaded {
         self.save_within_folder()?;
         Ok(out)
     }
+}
+
+/// Write the recognition file's new `text`: over the `revision` it was read
+/// at, or as a new file when it had none.
+fn write_recognition(
+    vault: &dyn Vault,
+    path: &VaultPath,
+    revision: Option<&Revision>,
+    text: &str,
+) -> Result<(), VaultError> {
+    match revision {
+        Some(revision) => vault.replace(path, text.as_bytes(), revision).map(|_| ()),
+        None => vault.create_new_shared(path, text.as_bytes()).map(|_| ()),
+    }
+}
+
+/// A transaction's `recognition:` ids, in posting order, each once.
+fn recognition_ids(txn: &Transaction) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for posting in &txn.postings {
+        if let Some(id) = super::tag_value(&posting.tags, RECOGNITION_TAG)
+            && !id.is_empty()
+            && id != super::NONE_VALUE
+            && !ids.iter().any(|known| known == id)
+        {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
+/// What a booked document is, for "is this the same booking": date,
+/// description, tags and each written posting's account, amounts and tags —
+/// with every `recognition:` id blanked (a retry draws fresh ones) and
+/// settlement links (`match:`, `nomatch:`) left out (added after booking).
+type BookingShape = (
+    String,
+    String,
+    Vec<(String, String)>,
+    Vec<(String, Vec<(String, crate::Dec)>, Vec<(String, String)>)>,
+);
+
+fn booking_shape(txn: &Transaction) -> BookingShape {
+    let tags = |tags: &[(String, String)]| -> Vec<(String, String)> {
+        tags.iter()
+            .filter(|(name, _)| name != MATCH_TAG && name != NOMATCH_TAG)
+            .map(|(name, value)| {
+                let value = if name == RECOGNITION_TAG {
+                    String::new()
+                } else {
+                    value.trim().to_string()
+                };
+                (name.clone(), value)
+            })
+            .collect()
+    };
+    (
+        txn.date.clone(),
+        txn.description.clone(),
+        tags(&txn.tags),
+        txn.postings
+            .iter()
+            .filter(|p| p.generated.is_none())
+            .map(|p| {
+                (
+                    p.account.0.clone(),
+                    p.amounts
+                        .iter()
+                        .map(|a| (a.commodity.0.clone(), a.quantity.normalized()))
+                        .collect(),
+                    tags(&p.tags),
+                )
+            })
+            .collect(),
+    )
 }
