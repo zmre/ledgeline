@@ -23,6 +23,7 @@ use crate::doc::{DocType, Status};
 use crate::draft::{self, DraftRow, NewInvoice};
 use crate::frontmatter::FieldEdit;
 use crate::index::DocumentIndex;
+use crate::notes::same_name;
 use crate::table::gfm::escape_cell;
 use crate::table::money::parse_quantity;
 use ledgeline_core::Dec;
@@ -284,8 +285,9 @@ struct Selection {
 /// Whether `entry` is `customer`'s unbilled time.
 fn is_theirs(book: &TimeBook, entry: &TimeEntry, customer: &CustomerTime) -> bool {
     Billed::of(book, entry) == Billed::Unbilled
-        && query::customer_of(book, entry)
-            .is_some_and(|c| c == customer.ledger_customer || c == customer.title)
+        && query::customer_of(book, entry).is_some_and(|c| {
+            same_name(c, &customer.ledger_customer) || same_name(c, &customer.title)
+        })
 }
 
 fn select(
