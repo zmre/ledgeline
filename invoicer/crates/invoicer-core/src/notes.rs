@@ -207,6 +207,14 @@ pub fn normalize_name(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// Whether two names are the same once normalized ([`normalize_name`]):
+/// how every path matches a customer name (a `customer:` tag, a time
+/// account's customer, a ledger name), case and surrounding spaces aside.
+#[must_use]
+pub fn same_name(a: &str, b: &str) -> bool {
+    normalize_name(a) == normalize_name(b)
+}
+
 impl Note {
     /// A note from its source text.
     #[must_use]

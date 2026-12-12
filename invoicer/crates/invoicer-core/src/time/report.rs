@@ -363,10 +363,27 @@ fn estimate(
                     .map(|r| r.value.clone())
             })?;
         let rate = catalog_item(catalogs, &code)?.rate?;
-        let hours = entry.quantity.hours();
-        total = total.add(rate.mul(hours).ok()?).ok()?;
+        total = total.add(time_value(entry.quantity, rate)?).ok()?;
     }
     money.round(total).ok()
+}
+
+/// Nanoseconds in an hour.
+const NANOS_PER_HOUR: i128 = 3_600_000_000_000;
+
+/// `quantity` at `rate` an hour, from the exact duration (whole
+/// nanoseconds × rate ÷ an hour's), before the money is rounded once:
+/// five minutes at $10.50 is $0.875, where hours to nine places
+/// (0.083333333) made it $0.8749999965 and so $0.87. Twelve places is far
+/// below a cent, and an amount exactly on a half cent terminates there, so
+/// the rounding always goes the way the exact amount does.
+fn time_value(quantity: TimeQty, rate: Dec) -> Option<Dec> {
+    let (value, _) = Dec::new(quantity.nanos(), 0)
+        .mul(rate)
+        .ok()?
+        .div(Dec::new(NANOS_PER_HOUR, 0), 12)
+        .ok()?;
+    Some(value)
 }
 
 /// What is unbilled, per customer, with the periods to bill.
@@ -504,4 +521,24 @@ pub fn unpaid(
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_is_valued_from_the_exact_duration() {
+        let usd = MoneyStyle::fallback("$");
+        // Five minutes at $10.50 an hour is $0.875 exactly, so $0.88; from
+        // hours to nine places (0.083333333) it was $0.87.
+        let value = time_value(TimeQty::from_minutes(5), Dec::new(1050, 2)).expect("values");
+        assert_eq!(usd.round(value).expect("rounds"), Dec::new(88, 2));
+        // Fifty minutes at $300 is $250.00.
+        let value = time_value(TimeQty::from_minutes(50), Dec::new(300, 0)).expect("values");
+        assert_eq!(usd.round(value).expect("rounds"), Dec::new(25_000, 2));
+        // Seconds count too: 45 s at $120 is $1.50.
+        let value = time_value(TimeQty::from_seconds(45), Dec::new(120, 0)).expect("values");
+        assert_eq!(usd.round(value).expect("rounds"), Dec::new(150, 2));
+    }
 }

@@ -23,7 +23,17 @@ You don't have to link anything for your receivables to read correctly. Books im
 | Links only                                   | `links`       | only the invoice it links to. A payment without a link is an unapplied credit.                                         |
 | Oldest first                                 | `fifo`        | its customer's oldest open invoice, always. Links and invoice numbers are ignored.                                     |
 
-The customer is the `customer:` tag on the payment, else its payee (the description, up to any `|`). A payment that pays more than its invoice leaves the rest as an unapplied credit, which the next invoice for that customer uses up. A receivable debit with a cash leg that returns such a credit (a refund) uses up the credit rather than opening a new invoice. Credit notes reduce what a customer owes; they are never counted as owed themselves.
+The customer is the `customer:` tag on the payment, else its payee (the description, up to any `|`). A payment that pays more than its invoice leaves the rest as an unapplied credit, which the next invoice for that customer uses up. Credit notes reduce what a customer owes; they are never counted as owed themselves.
+
+### Refunds
+
+A refund is a receivable debit whose other side pays money out of a cash account (one declared `type: C`, or that hledger reads as cash), with no revenue in the transaction. It is never a new invoice, even when it carries an `invoice:` tag:
+
+1. It uses up the customer's unapplied credit, as it stood on the refund's date. Payments, invoices and refunds are applied in date order, so an overpayment refunded in February isn't handed to an invoice sent in March first.
+2. If no credit covers it, it hands back money already paid on an invoice: the one its `invoice:` tag names, else the customer's invoice paid most recently. That much of the invoice is owed again from the refund's date, and the invoice's `paid:` mirror in the Invoicer shows what was paid and kept.
+3. Only what is left after both is owed back on its own, as an item with no invoice number.
+
+A refund's `invoice:` tag is never read as a second booking of that invoice.
 
 Whatever the choice, what is owed less the unapplied credits is the receivable account's balance, so the figures always agree with Ledgeline's balance sheet. With *Links only* on books that have no links, every invoice looks open and every payment looks like a credit. The two cancel, but the open invoices are wrong, which is why it isn't the default.
 

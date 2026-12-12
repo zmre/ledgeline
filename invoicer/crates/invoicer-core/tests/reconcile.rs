@@ -867,3 +867,41 @@ fn recognize_posts_what_is_due_never_after_today() {
         journal.matches("Recognized  ; recognition:").count() + 10
     );
 }
+
+/// A refund that names the invoice it refunds (a receivable debit handing
+/// money back through the bank) is not a second booking of the number: the
+/// checks find nothing booked twice, the invoice still previews and
+/// re-books, and it is owed again what was handed back.
+#[test]
+fn a_refund_naming_its_invoice_reopens_it_and_is_not_booked_twice() {
+    let dir = scratch("accrual", "refund-named");
+    let journal = read(&dir, "books.journal");
+    write(
+        &dir,
+        "books.journal",
+        &format!(
+            "{journal}\n2026-11-12 Refund to Fabrikam  ; invoice: 102\n    \
+             assets:accounts receivable  $400.00  ; customer: Fabrikam\n    \
+             assets:bank:checking\n"
+        ),
+    );
+    let (books, index) = open(&dir);
+    assert!(
+        !findings(&books, &index)
+            .iter()
+            .any(|p| p.message.contains("102") && p.message.contains("more than once")),
+        "{:#?}",
+        findings(&books, &index)
+    );
+    let preview = books.preview(&index, "102").expect("previews");
+    assert_eq!(preview.in_step, Some(true));
+    // $2,900 paid on 2026-10-20, $400 of it handed back: $2,500 kept.
+    assert_eq!(
+        paid_of(&books, &index, "102"),
+        partial(&[("2026-10-20", 250_000)])
+    );
+    let states = states(&books);
+    let doc = index.by_number("102")[0];
+    assert!(!states.is_open_on(doc, "2026-11-11"));
+    assert!(states.is_open_on(doc, "2026-11-12"));
+}

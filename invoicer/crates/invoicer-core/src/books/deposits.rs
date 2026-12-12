@@ -35,6 +35,7 @@ use super::{BooksError, Document, InvoiceBooks, customer_of};
 use crate::doc::Status;
 use crate::draft;
 use crate::index::DocumentIndex;
+use crate::notes::same_name;
 use crate::settings::CashDeposits;
 use crate::table::BillTable;
 use crate::table::columns::Role;
@@ -212,7 +213,7 @@ impl InvoiceBooks {
             };
             let mine = *same_customer.entry(note.path.clone()).or_insert_with(|| {
                 customer_of(index, &doc.path, link)
-                    .is_ok_and(|c| c.ledger_customer == customer.ledger_customer)
+                    .is_ok_and(|c| same_name(&c.ledger_customer, &customer.ledger_customer))
             });
             if !mine {
                 continue;

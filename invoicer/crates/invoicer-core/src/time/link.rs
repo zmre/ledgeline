@@ -18,7 +18,7 @@ use super::TIMEKEEPER_TAG;
 use super::round::Rounding;
 use crate::customers::{ContactKind, Customer, find_customer};
 use crate::index::DocumentIndex;
-use crate::notes::{Note, Site};
+use crate::notes::{Note, Site, same_name};
 use ledgeline_core::time::book::suggest_person;
 use ledgeline_core::time::model::is_under;
 use ledgeline_core::time::query::Cadence;
@@ -174,12 +174,8 @@ pub fn customer_named(index: &DocumentIndex, name: &str) -> Option<Customer> {
     let customers = index.customers();
     customers
         .iter()
-        .find(|c| c.ledger_customer == name)
-        .or_else(|| {
-            customers
-                .iter()
-                .find(|c| c.contact.title.eq_ignore_ascii_case(name))
-        })
+        .find(|c| same_name(&c.ledger_customer, name))
+        .or_else(|| customers.iter().find(|c| same_name(&c.contact.title, name)))
         .cloned()
         .or_else(|| {
             find_customer(
