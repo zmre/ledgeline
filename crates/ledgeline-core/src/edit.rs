@@ -3576,6 +3576,24 @@ impl JournalEditor {
     /// # Errors
     /// [`EditError::ExternalChange`] or [`EditError::Io`].
     pub fn save(&mut self) -> Result<(), EditError> {
+        self.save_then(|| Ok(()))
+    }
+
+    /// [`save`](Self::save), and then `finish` — one more write that must land
+    /// with the journal's (accrual's recognition file). When `finish` fails,
+    /// every journal file this save wrote is put back exactly as when one of
+    /// the journal's own files fails ([`write_pinned`]), and `finish`'s error
+    /// is returned: the pair landed together or not at all. `finish` runs only
+    /// once every journal file has landed, and not at all when one of them
+    /// failed.
+    ///
+    /// # Errors
+    /// As [`save`](Self::save), or `finish`'s error;
+    /// [`EditError::PartiallySaved`] when putting a journal file back failed.
+    pub fn save_then(
+        &mut self,
+        finish: impl FnOnce() -> Result<(), EditError>,
+    ) -> Result<(), EditError> {
         // A fixed order (the files are a hash map): a failure part-way is
         // then the same failure every time, and the roll-back walks it back.
         let mut dirty: Vec<PathBuf> = self
@@ -3602,7 +3620,7 @@ impl JournalEditor {
             })
             .collect::<Result<Vec<_>, EditError>>()?;
         let vault = Arc::clone(&self.vault);
-        write_pinned(&*vault, &writes, |at, revision, landed| {
+        write_pinned_then(&*vault, &writes, finish, |at, revision, landed| {
             let path = &writes[at].path;
             if let Some((_, known)) = self.sources.iter_mut().find(|(p, _)| p == path) {
                 *known = Some(revision.clone());
@@ -3690,6 +3708,19 @@ pub(crate) enum Landed {
 pub(crate) fn write_pinned(
     vault: &dyn Vault,
     writes: &[PinnedWrite],
+    written: impl FnMut(usize, Revision, Landed),
+) -> Result<(), EditError> {
+    write_pinned_then(vault, writes, || Ok(()), written)
+}
+
+/// [`write_pinned`], then `finish` once every file has landed: a failing
+/// `finish` rolls the files back as a failing file would, so a write that
+/// must land with these files (and can't be one of them: it may create its
+/// file) lands with them or not at all.
+fn write_pinned_then(
+    vault: &dyn Vault,
+    writes: &[PinnedWrite],
+    finish: impl FnOnce() -> Result<(), EditError>,
     mut written: impl FnMut(usize, Revision, Landed),
 ) -> Result<(), EditError> {
     let mut originals = Vec::with_capacity(writes.len());
@@ -3702,36 +3733,44 @@ pub(crate) fn write_pinned(
         }
     }
     let mut landed: Vec<Revision> = Vec::with_capacity(writes.len());
+    let mut failure = None;
     for write in writes {
         match vault.replace(&write.path, write.text.as_bytes(), &write.expected) {
             Ok(revision) => landed.push(revision),
             Err(error) => {
-                let error = storage_error(error);
-                let mut stuck = Vec::new();
-                for (at, revision) in landed.into_iter().enumerate() {
-                    match vault.replace(&writes[at].path, &originals[at], &revision) {
-                        Ok(restored) => written(at, restored, Landed::RolledBack),
-                        Err(_) => {
-                            stuck.push(writes[at].path.to_string());
-                            written(at, revision, Landed::Written);
-                        }
-                    }
-                }
-                return Err(if stuck.is_empty() {
-                    error
-                } else {
-                    EditError::PartiallySaved {
-                        files: stuck,
-                        source: Box::new(error),
-                    }
-                });
+                failure = Some(storage_error(error));
+                break;
             }
         }
     }
+    let failure = match failure {
+        Some(error) => Some(error),
+        None => finish().err(),
+    };
+    let Some(error) = failure else {
+        for (at, revision) in landed.into_iter().enumerate() {
+            written(at, revision, Landed::Written);
+        }
+        return Ok(());
+    };
+    let mut stuck = Vec::new();
     for (at, revision) in landed.into_iter().enumerate() {
-        written(at, revision, Landed::Written);
+        match vault.replace(&writes[at].path, &originals[at], &revision) {
+            Ok(restored) => written(at, restored, Landed::RolledBack),
+            Err(_) => {
+                stuck.push(writes[at].path.to_string());
+                written(at, revision, Landed::Written);
+            }
+        }
     }
-    Ok(())
+    Err(if stuck.is_empty() {
+        error
+    } else {
+        EditError::PartiallySaved {
+            files: stuck,
+            source: Box::new(error),
+        }
+    })
 }
 
 /// Whether the file at `path` differs in the vault from `revision`, its
