@@ -2429,6 +2429,15 @@ export class LedgelineApi {
     }
 
     /**
+     * The rules files a dry run of `stageId` read, as they are now: a token to
+     * compare with the run's own `rulesRevision` (decode with
+     * `decodeRulesRevision`). Null when no dry run of that stage read `rulesId`.
+     */
+    importRulesRevision(body: {readonly stageId: string; readonly rulesId: string}): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/import/rules-revision", 200, body);
+    }
+
+    /**
      * How a candidate rule would change THIS import (the live check; decode
      * with `decodeRulePreview`). `ok:false` is a 200 with hledger's stderr. Pass
      * an AbortSignal in the constructor's options to cancel a superseded one.

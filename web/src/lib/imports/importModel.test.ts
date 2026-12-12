@@ -1066,7 +1066,7 @@ describe("UNIT dry run rendering", () => {
 
     it("refuses to offer a write with no dry run or a failed one", () => {
         expect(canWrite(null)).toBe(false);
-        expect(canWrite({ok: false, stderr: "boom"})).toBe(false);
+        expect(canWrite({ok: false, stderr: "boom", rulesRevision: null})).toBe(false);
         expect(canWrite(decodeDryRun(DRY_RUN_JSON))).toBe(true);
     });
 

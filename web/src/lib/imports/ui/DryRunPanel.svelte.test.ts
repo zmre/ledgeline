@@ -105,7 +105,7 @@ describe("COMPONENT DryRunPanel — the equivalent command line", () => {
 
     it("is not offered when hledger refused the import", () => {
         // There is no import to reproduce, so there is no command to copy.
-        mount({ok: false, stderr: "hledger: Error: could not parse date\n"});
+        mount({ok: false, stderr: "hledger: Error: could not parse date\n", rulesRevision: null});
 
         expect(screen.queryByTestId("imports-cli-command")).toBeNull();
         expect(screen.queryByTestId("imports-copy-cli-command")).toBeNull();

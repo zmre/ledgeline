@@ -117,7 +117,7 @@ describe("COMPONENT DryRunPanel — review before writing", () => {
 
     it("is absent, and so are its keys, when hledger refused the import", () => {
         const review = reviewProps();
-        mount({ok: false, stderr: "hledger: bad"}, review);
+        mount({ok: false, stderr: "hledger: bad", rulesRevision: null}, review);
         expect(screen.queryByTestId("imports-review")).toBeNull();
         press("u");
         expect(review.onReview).not.toHaveBeenCalled();

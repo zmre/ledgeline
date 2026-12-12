@@ -32,6 +32,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 ### Fixed
 
+- **The import's dry run follows edits to the rules file.** Editing a rules file, or a rules file it `include`s, while the dry run was showing changed nothing on screen, and the header's refresh button didn't help. The dry run now runs again by itself within a few seconds of a change, keeping your review edits where they still apply, and the refresh button runs it again too. See [When you edit the rules file](imports/new-transactions.md#when-you-edit-the-rules-file).
 - **Imports with an `id:` line no longer duplicate rows when Ledgeline can't read hledger's proposal.** The dry run explains why id matching is off, and **Write changes** is refused instead of importing every row again. The review queue says why it is empty in the same case.
 - **The dry run's skipped-rows warning counts the right rows.** It used to count rows your journal already holds by id as missing as well. Rows a `skip` rule drops are now counted separately, and the review still lines up each transaction with its CSV row.
 - **A rule whose output can't be read** shows the reason in the rule preview instead of a server error.

@@ -1443,6 +1443,7 @@ interface RawDryRun {
     records?: unknown;
     overrides?: number;
     cliNote?: string | null;
+    rulesRevision?: string | null;
     // Additive and nullable: why id matching / the review queue is off for a
     // proposal the engine could not read back. See WireProposal.
     idMatchingUnavailable?: string | null;
@@ -4843,12 +4844,19 @@ function skippedByRules(records: unknown): number | null {
  * useful thing on the screen (it echoes the offending CSV record), so it is
  * carried through to be rendered verbatim rather than thrown.
  */
+/** `POST /api/import/rules-revision`: the token, or null when the engine has none for that stage and rules file. */
+export function decodeRulesRevision(raw: unknown): string | null {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError("rules revision: expected an object");
+    return optStr((raw as {rulesRevision?: unknown}).rulesRevision, "rules revision");
+}
+
 export function decodeDryRun(raw: unknown): DryRunResult {
     const run = raw as RawDryRun;
     if (typeof run !== "object" || run === null || typeof run.ok !== "boolean") {
         throw new ApiShapeError("dry run: expected an ok flag");
     }
-    if (!run.ok) return Object.freeze({ok: false as const, stderr: str(run.stderr, "dry run stderr")});
+    const rulesRevision = optStr(run.rulesRevision, "dry run rulesRevision");
+    if (!run.ok) return Object.freeze({ok: false as const, stderr: str(run.stderr, "dry run stderr"), rulesRevision});
     const txns = decodeStagedTxns(run.txns, "dry run txns", decodeCsvStagedTxn);
     return Object.freeze({
         ok: true as const,
@@ -4867,6 +4875,7 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         records: decodeStagedRecords(run.records, "dry run records", txns.length),
         overrides: optNum(run.overrides, "dry run overrides") ?? 0,
         cliNote: optStr(run.cliNote, "dry run cliNote"),
+        rulesRevision,
         idMatchingUnavailable: optStr(run.idMatchingUnavailable, "dry run idMatchingUnavailable"),
         reviewUnavailable: optStr(run.reviewUnavailable, "dry run reviewUnavailable"),
         skippedByRules: skippedByRules(run.records),

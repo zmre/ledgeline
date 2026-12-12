@@ -408,6 +408,13 @@ export interface DryRunOk {
     /** "plus 2 reviewed edits" beside the equivalent command line, or null when there are none. */
     readonly cliNote: string | null;
     /**
+     * An opaque token for the rules files this run read (the chosen file and
+     * everything it `include`s), compared for equality only against
+     * `POST /api/import/rules-revision`. A different answer there means the
+     * rules changed under this preview. Null from an engine that predates it.
+     */
+    readonly rulesRevision: string | null;
+    /**
      * Why id matching is off although the rows carry an `id:` tag: the engine's
      * parser could not read hledger's proposal (its error). A commit of this
      * import is refused, since it could not keep already-held rows out. Null
@@ -503,6 +510,8 @@ export interface ConfWritten {
 export interface DryRunFailed {
     readonly ok: false;
     readonly stderr: string;
+    /** As `DryRunOk.rulesRevision`: an edit that fixes the rules file re-runs a refused preview too. */
+    readonly rulesRevision: string | null;
 }
 
 export type DryRunResult = DryRunOk | DryRunFailed;

@@ -63,6 +63,14 @@ Press **Test Import** to run a dry run. It writes nothing: hledger works out wha
 
 If hledger rejects the import, the panel shows hledger's error output unedited. It usually names the row it failed on.
 
+### When you edit the rules file
+
+The dry run follows your rules file. If you change it while the dry run is showing, in the [rules editor](rules-editor.md) or in another program, Ledgeline runs the dry run again within a few seconds. That includes changes to any rules file yours brings in with `include`. Ledgeline compares the files' contents, so saving a file without changing it does nothing. The header's refresh button runs the dry run again straight away, and so does **Test Import**.
+
+Your review edits stay through the re-run. An edit the new rules now make for you is dropped, and an edit to a row the rules changed is kept and counted under "need another look". After **Write changes**, nothing runs again.
+
+The sample transactions on the rules-file cards are worked out when you drop the file. Drop it again to refresh them.
+
 ## Review before writing
 
 Once the dry run is ready, two buttons appear between the proposed transactions and **Write changes**. They open the same card-by-card [review](../journal/review.md) the Journal uses, over the transactions this import would add.
