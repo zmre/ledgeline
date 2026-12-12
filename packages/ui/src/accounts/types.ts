@@ -25,6 +25,13 @@ export interface AccountEntry {
     readonly tags: readonly AccountTag[];
     /** The comment's free-text note, or empty. */
     readonly note: string;
+    /**
+     * A later declaration of an account declared earlier, in this file or
+     * another. hledger merges them; the editor shows and writes the first
+     * ({@link declarations}). Absent from an older engine and from a save's
+     * answer.
+     */
+    readonly repeat?: boolean;
 }
 
 /** One journal file's account declarations, and the revision a save must echo. */

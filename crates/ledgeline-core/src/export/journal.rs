@@ -257,9 +257,12 @@ fn commodity_directive(commodity: &str, style: &AmountStyle) -> String {
 
 /// `account NAME  ; comment`, with any further comment lines indented under
 /// it. A declaration with aliases has its comment rebuilt from its tags,
-/// without the `alias:` ones.
+/// without the `alias:` ones. So does an account declared more than once: one
+/// directive carries every declaration's tags, the `type:` hledger takes first
+/// (`AccountDeclaration::tags`), so the export declares it once and means the
+/// same.
 fn account_directive(declared: &AccountDeclaration) -> String {
-    let comment = if declared.aliases.is_empty() {
+    let comment = if declared.aliases.is_empty() && declared.repeats.is_empty() {
         declared.comment.trim_end_matches('\n').to_string()
     } else {
         declared

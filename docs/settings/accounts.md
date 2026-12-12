@@ -136,6 +136,8 @@ Saving an undeclared account adds a new `account` line. It goes right after the 
 
 Ledgeline finds the files that already hold `account` directives and lists only those. It never guesses from file names.
 
+An account can be declared more than once, for example when each year's file declares the same accounts. hledger reads all the declarations as one account with every declaration's tags. The table lists the account once. Opening it shows and edits the first declaration, and lists where the others are. [Problems](../journal/problems.md#account-declared-more-than-once) warns about each such account and explains which type hledger uses when the declarations disagree.
+
 When your journal declares no accounts yet, the tab offers to create `accounts.journal`. Pressing **Create accounts.journal** writes that file next to your main journal, with a short comment header, and then appends `include accounts.journal` to the end of the main journal. The file is written first, so a failure on the second step leaves an unused file rather than a journal that can't be read. Ledgeline won't create the file if your journal already declares accounts, and it never overwrites an existing `accounts.journal`.
 
 A new declaration goes into the file that declares its nearest parent, so a new customer account lands beside the others. Otherwise it goes into the last file in the list. Right after you create `accounts.journal`, that is the new file. You can pick another on the Advanced tab.

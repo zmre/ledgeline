@@ -46,6 +46,7 @@ function decodeEntry(raw: unknown, context: string): AccountEntry {
         name: str(entry.name, `${context} name`),
         tags: frozen(arr(entry.tags ?? [], `${context} tags`).map((tag, i) => decodeTag(tag, `${context} tags[${i}]`))),
         note: str(entry.note, `${context} note`),
+        repeat: flag(entry.repeat),
     });
 }
 

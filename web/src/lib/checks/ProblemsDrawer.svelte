@@ -62,6 +62,9 @@
         // holdings:/valuation: value is outside its closed vocabulary. The tag
         // is ignored and the report falls back, so this is a warning.
         "account-tag": "Unknown account tag value",
+        // The same account declared by two `account` directives (legal in
+        // hledger, merged as hledger merges them); account-anchored too.
+        "duplicate-account-declaration": "Account declared more than once",
         // Startup metrics. A declared `kpi:` on an account of the wrong
         // type (account-anchored); recurring revenue booked as billings and
         // moved to deferred revenue (info, anchored to the first such entry);

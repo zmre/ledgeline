@@ -258,7 +258,13 @@ pub fn redeclare(
     let mut seen = BTreeSet::new();
     let mut out = Redeclaration::default();
     let mut carries: Vec<(String, Carry)> = Vec::new();
-    for decl in books.accounts.iter().filter(|d| under(&d.name.0, from)) {
+    // Every directive: an account declared twice has both lines renamed.
+    for decl in books
+        .accounts
+        .iter()
+        .filter(|d| under(&d.name.0, from))
+        .flat_map(crate::model::AccountDeclaration::directives)
+    {
         let name = &decl.name.0;
         let target = format!("{to}{}", &name[from.len()..]);
         let moved = books
