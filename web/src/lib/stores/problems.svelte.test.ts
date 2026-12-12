@@ -111,4 +111,26 @@ describe("UNIT problems store", () => {
         await problems.load(FAKE_ENGINE, "gen-6", "2025-01-15");
         expect(problems.count).toBe(2);
     });
+
+    // The layout calls `load` from an `$effect`; reading back the target it
+    // just wrote made that effect depend on its own write and rerun until
+    // Svelte gave up (effect_update_depth_exceeded), on every page.
+    it("can be called from an effect without the effect depending on its own write", async () => {
+        engine();
+        let runs = 0;
+        const stop = $effect.root(() => {
+            $effect(() => {
+                runs += 1;
+                void problems.load(FAKE_ENGINE, "gen-effect", "2025-01-15");
+            });
+        });
+        await vi.waitFor(() => expect(problems.count).toBe(2));
+        expect(runs).toBe(1);
+        // Opening the drawer reruns it once (it reads `drawerOpen`), and the
+        // list load inside must not add more.
+        problems.drawerOpen = true;
+        await vi.waitFor(() => expect(problems.all).toHaveLength(2));
+        expect(runs).toBe(2);
+        stop();
+    });
 });

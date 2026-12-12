@@ -21,6 +21,7 @@
 // left out of both answers and counted in `hidden`; "Show" asks the list again
 // with the hidden findings marked in place.
 
+import {untrack} from "svelte";
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeDiagnostics, type DiagnosticsPayload, type HiddenProblems} from "#lib/api/journalViewDecode.js";
 import type {Problem, Severity} from "#lib/checks/engine.js";
@@ -148,9 +149,13 @@ export const problems = {
      * (stale beats blank for an advisory badge) and is retried by the next call.
      */
     async load(serverUrl: string, generation: string, today: string): Promise<void> {
-        target = {serverUrl, generation, today};
-        if (drawerOpen) return loadList();
-        const t = target;
+        // Callers run this from an `$effect`. `target` is reactive state (the
+        // drawer's loading flag reads it), so reading it back here would make
+        // the caller's effect depend on what it just wrote and rerun forever:
+        // keep the new value in a local, and let `loadList` read untracked.
+        const t: Target = {serverUrl, generation, today};
+        target = t;
+        if (drawerOpen) return untrack(loadList);
         const key = keyOf(t);
         if (key === countKey || key === countRequested) return;
         countRequested = key;

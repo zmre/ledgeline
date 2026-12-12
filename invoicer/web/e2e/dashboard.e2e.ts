@@ -230,15 +230,15 @@ test.describe("the dashboard over the accrual fixture (:5199)", () => {
         // 107 is 3 days late, 106 78 days, 105 not yet due (108 is a draft).
         const numbers = () => listed(page);
         const cases: [string, RegExp, string[]][] = [
-            ["61–90", /\?aged=61-90$/, ["106"]],
-            ["1–30", /\?aged=1-30$/, ["107"]],
+            ["61–90", /\?aged=61-90&commodity=%24$/, ["106"]],
+            ["1–30", /\?aged=1-30&commodity=%24$/, ["107"]],
         ];
         for (const [bucket, url, shown] of cases) {
             await open(page);
             await page.getByRole("link", {name: new RegExp(`^${bucket} days past due:`)}).click();
             await expect(page).toHaveURL(url);
             await expect.poll(numbers).toEqual(shown);
-            await expect(page.getByTestId("invoice-filter-aged")).toHaveValue(url.source.match(/aged=([^$]+)/)![1]);
+            await expect(page.getByTestId("invoice-filter-aged")).toHaveValue(url.source.match(/aged=([^$&]+)/)![1]);
         }
         await open(page);
         await page.getByTestId("bar-overdue").click();
