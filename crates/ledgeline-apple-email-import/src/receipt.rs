@@ -64,8 +64,14 @@ impl fmt::Display for Cents {
 pub struct Currency(pub String);
 
 impl Currency {
-    /// The code for a symbol Apple prints before an amount. Only USD is
-    /// tested; the others are the unambiguous single-symbol storefronts.
+    /// The code for a symbol Apple prints beside an amount, with no
+    /// storefront currency set.
+    ///
+    /// `€` and `£` are each one currency. `$` and `¥` are not: `$` is also
+    /// the Canadian, Australian, New Zealand, Hong Kong and Singapore dollar,
+    /// among others, and `¥` is also the Chinese yuan. Without a storefront
+    /// currency they read as USD and JPY; [`Symbols`] says otherwise for one
+    /// account.
     #[must_use]
     pub fn from_symbol(symbol: &str) -> Option<Currency> {
         let code = match symbol {
@@ -78,9 +84,56 @@ impl Currency {
         Some(Currency(code.to_string()))
     }
 
+    /// A currency code as a user typed it: exactly three uppercase ASCII
+    /// letters (`CAD`, `AUD`, `CNY`).
+    ///
+    /// # Errors
+    /// A message naming what was wrong, for a CLI or config error.
+    pub fn from_code(code: &str) -> Result<Currency, String> {
+        if code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase()) {
+            Ok(Currency(code.to_string()))
+        } else {
+            Err(format!(
+                "{code:?} is not a currency code; use three capital letters, such as CAD"
+            ))
+        }
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// The symbols several currencies print the same way. Which one a receipt
+/// means depends on the storefront the Apple account buys from.
+pub const AMBIGUOUS_SYMBOLS: [&str; 2] = ["$", "¥"];
+
+/// How to read currency symbols for one Apple account.
+///
+/// The default reads them as [`Currency::from_symbol`] does. With a storefront
+/// currency, every symbol in [`AMBIGUOUS_SYMBOLS`] means that currency
+/// instead: an account buys from one storefront, so its `$` is all one
+/// dollar. `€` and `£` are never overridden.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Symbols {
+    storefront: Option<Currency>,
+}
+
+impl Symbols {
+    /// Read ambiguous symbols as `storefront`, or by the defaults when `None`.
+    #[must_use]
+    pub fn storefront(storefront: Option<Currency>) -> Symbols {
+        Symbols { storefront }
+    }
+
+    /// The currency `symbol` means here.
+    #[must_use]
+    pub fn currency_of(&self, symbol: &str) -> Option<Currency> {
+        match &self.storefront {
+            Some(currency) if AMBIGUOUS_SYMBOLS.contains(&symbol) => Some(currency.clone()),
+            _ => Currency::from_symbol(symbol),
+        }
     }
 }
 
@@ -104,6 +157,12 @@ impl Money {
     /// is refused: `€ 4,99` used to read as 499.00 EUR and pass every check.
     #[must_use]
     pub fn parse(text: &str) -> Option<Money> {
+        Money::parse_in(text, &Symbols::default())
+    }
+
+    /// [`Money::parse`], reading the symbol as `symbols` says.
+    #[must_use]
+    pub fn parse_in(text: &str, symbols: &Symbols) -> Option<Money> {
         let text = text.trim();
         let (negative, text) = match text.strip_prefix('-') {
             Some(rest) => (true, rest.trim_start()),
@@ -113,8 +172,8 @@ impl Money {
         let digits_end = text.rfind(|c: char| c.is_ascii_digit()).map(|at| at + 1)?;
         let (before, after) = (text[..digits_at].trim(), text[digits_end..].trim());
         let currency = match (before.is_empty(), after.is_empty()) {
-            (false, true) => Currency::from_symbol(before)?,
-            (true, false) => Currency::from_symbol(after)?,
+            (false, true) => symbols.currency_of(before)?,
+            (true, false) => symbols.currency_of(after)?,
             _ => return None,
         };
         let cents = cents_of(&text[digits_at..digits_end])?;
@@ -426,6 +485,62 @@ impl Receipt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ambiguous_symbols_default_to_usd_and_jpy() {
+        let currency = |text: &str| Money::parse(text).map(|m| m.currency.0);
+        assert_eq!(currency("$4.99").as_deref(), Some("USD"));
+        assert_eq!(currency("¥480").as_deref(), Some("JPY"));
+        assert_eq!(AMBIGUOUS_SYMBOLS, ["$", "¥"]);
+    }
+
+    #[test]
+    fn a_storefront_currency_decides_what_an_ambiguous_symbol_means() {
+        let cad = Symbols::storefront(Some(Currency("CAD".to_string())));
+        let parse = |text: &str| Money::parse_in(text, &cad).map(|m| (m.currency.0, m.cents));
+        assert_eq!(parse("$4.99"), Some(("CAD".to_string(), Cents(499))));
+        assert_eq!(
+            parse("-$1,234.50"),
+            Some(("CAD".to_string(), Cents(-123_450)))
+        );
+        let cny = Symbols::storefront(Some(Currency("CNY".to_string())));
+        assert_eq!(
+            Money::parse_in("¥12.00", &cny)
+                .map(|m| m.currency.0)
+                .as_deref(),
+            Some("CNY")
+        );
+    }
+
+    #[test]
+    fn a_storefront_currency_never_changes_euro_or_pound() {
+        let cad = Symbols::storefront(Some(Currency("CAD".to_string())));
+        assert_eq!(
+            Money::parse_in("€ 4,99", &cad)
+                .map(|m| m.currency.0)
+                .as_deref(),
+            Some("EUR")
+        );
+        assert_eq!(
+            Money::parse_in("£0.99", &cad)
+                .map(|m| m.currency.0)
+                .as_deref(),
+            Some("GBP")
+        );
+        assert_eq!(
+            Money::parse_in("4.99", &cad),
+            None,
+            "still no symbol, no currency"
+        );
+    }
+
+    #[test]
+    fn currency_codes_are_three_capital_letters() {
+        assert_eq!(Currency::from_code("CAD"), Ok(Currency("CAD".to_string())));
+        for bad in ["cad", "Cad", "CA", "CADD", "C4D", "", "ÇAD", "$"] {
+            assert!(Currency::from_code(bad).is_err(), "{bad:?}");
+        }
+    }
 
     fn usd(text: &str) -> Option<i64> {
         Money::parse(text).map(|money| {

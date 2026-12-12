@@ -129,5 +129,6 @@ export function dryRun(aliases: AliasEffect | null): DryRunResult {
         idMatchingUnavailable: null,
         reviewUnavailable: null,
         skippedByRules: null,
+        rulesRevision: null,
     };
 }

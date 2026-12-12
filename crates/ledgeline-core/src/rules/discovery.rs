@@ -280,7 +280,56 @@ impl RulesPath {
     pub fn read_text(&self) -> Option<String> {
         read_text(&*self.vault, &self.path)
     }
+
+    /// A token that changes whenever anything hledger reads for this rules
+    /// file changes: its own bytes, and the bytes of every rules file it
+    /// `include`s, followed transitively.
+    ///
+    /// Content only, never an mtime: a file rewritten with the same bytes is
+    /// not a change, and an edit made within one mtime tick still is. An
+    /// include that cannot be read (missing, too large, outside the vault)
+    /// counts as "absent" under its name, so creating it later changes the
+    /// token too. Opaque; compare for equality only.
+    #[must_use]
+    pub fn in_play_token(&self) -> String {
+        let mut seen: Vec<VaultPath> = Vec::new();
+        let mut pending = vec![self.path.clone()];
+        let mut digest: Vec<u8> = Vec::new();
+        while let Some(path) = pending.pop() {
+            if seen.contains(&path) || seen.len() >= MAX_INCLUDES_FOLLOWED {
+                continue;
+            }
+            digest.extend_from_slice(path.as_str().as_bytes());
+            digest.push(0);
+            match read_capped(&*self.vault, &path) {
+                Ok(bytes) => {
+                    digest.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+                    digest.extend_from_slice(&bytes);
+                    let dir = path.parent().unwrap_or_else(VaultPath::root);
+                    let text = String::from_utf8_lossy(&bytes);
+                    let doc = RulesDoc::parse(&text);
+                    // Reversed onto a stack, so files are visited in the
+                    // order the includes are written.
+                    for item in doc.items().iter().rev() {
+                        if let ItemKind::Include(include) = &item.kind
+                            && let Ok(next) = dir.join(include.target.trim())
+                        {
+                            pending.push(next);
+                        }
+                    }
+                }
+                Err(_) => digest.extend_from_slice(b"\xffabsent"),
+            }
+            seen.push(path);
+        }
+        Fingerprint::of_bytes(&digest).token()
+    }
 }
+
+/// How many files [`RulesPath::in_play_token`] reads at most, the chosen one
+/// included: a bound on an include cycle or a runaway chain, far above any
+/// real rules setup.
+const MAX_INCLUDES_FOLLOWED: usize = 64;
 
 /// One `*.rules` file found in the journal's directory tree, plus the summary a
 /// list view renders without opening it.
@@ -1504,6 +1553,52 @@ mod tests {
         std::fs::write(&path, [0xff]).unwrap();
         assert_eq!(read_text(&vault, &rules), None, "not UTF-8");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_in_play_token_follows_every_included_rules_file() {
+        let mem = Arc::new(
+            crate::vault::MemVault::new()
+                .with_file(
+                    "import/bank.csv.rules",
+                    "account1 a\ninclude shared.rules\n",
+                )
+                .with_file("import/shared.rules", "include ../common/deep.rules\n")
+                .with_file("common/deep.rules", "if X\n  account2 b\n")
+                .with_file("import/unrelated.rules", "account1 z\n"),
+        );
+        let vault: Arc<dyn Vault> = mem.clone();
+        let rules = RulesPath::new(&vault, VaultPath::new("import/bank.csv.rules").unwrap());
+        let first = rules.in_play_token();
+        assert_eq!(rules.in_play_token(), first, "nothing changed");
+
+        mem.modify_in_place("import/unrelated.rules", "account1 y\n");
+        assert_eq!(rules.in_play_token(), first, "a file not in play");
+
+        mem.modify_in_place("common/deep.rules", "if X\n  account2 c\n");
+        let deep = rules.in_play_token();
+        assert_ne!(deep, first, "an include of an include is in play");
+
+        mem.modify_in_place("import/shared.rules", "include ../common/missing.rules\n");
+        let missing = rules.in_play_token();
+        assert_ne!(missing, deep, "the include itself changed");
+        mem.insert_file("common/missing.rules", "account2 d\n");
+        assert_ne!(rules.in_play_token(), missing, "a missing include appeared");
+
+        mem.modify_in_place("import/bank.csv.rules", "account1 b\n");
+        assert_ne!(rules.in_play_token(), first, "the chosen file itself");
+    }
+
+    #[test]
+    fn an_include_cycle_ends() {
+        let mem = Arc::new(
+            crate::vault::MemVault::new()
+                .with_file("a.rules", "include b.rules\n")
+                .with_file("b.rules", "include a.rules\n"),
+        );
+        let vault: Arc<dyn Vault> = mem;
+        let rules = RulesPath::new(&vault, VaultPath::new("a.rules").unwrap());
+        assert!(!rules.in_play_token().is_empty());
     }
 
     #[test]

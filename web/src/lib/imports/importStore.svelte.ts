@@ -32,6 +32,7 @@ import {
     decodePrefs,
     decodeRulesDoc,
     decodeRulesDraft,
+    decodeRulesRevision,
     decodeSortResult,
     decodeStagedFile,
 } from "#lib/api/nativeDecode.js";
@@ -197,6 +198,9 @@ let confError = $state<string | null>(null);
 const edits = createStagedEdits();
 /** What the last replay did, so the panel can say "2 edits were covered by your rule". Null until one ran. */
 let lastReplay = $state.raw<ReplayReport | null>(null);
+
+/** A rules-revision check is waiting on the engine; the next poll tick skips rather than piles up. */
+let rulesCheckInFlight = false;
 
 let capabilitiesKey: string | null = null;
 let stageAttempt = 0;
@@ -574,6 +578,67 @@ export const importStore = {
     /** Re-run the dry run — after the review overlay closed, or a rule was saved. Same as `runDryRun`. */
     async refreshDryRun(): Promise<void> {
         await this.runDryRun();
+    },
+
+    /**
+     * The dry run on screen answers the form as it reads now, and nothing has
+     * been written from it: the one state where re-running it is both safe and
+     * worth doing. After a write the result panel is the answer, and a re-run
+     * would only report that everything is already imported.
+     */
+    get dryRunOnScreen(): boolean {
+        return (
+            dryRunRequested &&
+            !writeRequested &&
+            dryRun.value !== null &&
+            sameRunRequest(dryRun.query, runBody()) &&
+            !isInFlight(dryRun.status) &&
+            !isInFlight(committed.status)
+        );
+    },
+
+    /**
+     * The header's Refresh: run the dry run on screen again, so a rules file
+     * edited elsewhere shows up in it. Nothing to do when no dry run is on
+     * screen — the next Test Import reads the rules afresh anyway.
+     */
+    async reloadRun(): Promise<void> {
+        if (this.dryRunOnScreen) await this.runDryRun();
+    },
+
+    /**
+     * Has a rules file the dry run on screen read changed since? Asks the
+     * engine for the rules files' current revision (the chosen file and every
+     * file it includes, by content) and re-runs the dry run when it differs
+     * from the one the run carries. Review edits ride along with the re-run
+     * and are replayed as after a saved rule: kept where they still apply,
+     * dropped where the new rules now do the same, flagged where the row
+     * changed underneath them.
+     *
+     * Cheap and quiet: no request at all unless a dry run is on screen, and a
+     * failed check is ignored (the next tick asks again). Resolves true when
+     * it re-ran.
+     */
+    async checkRules(): Promise<boolean> {
+        const url = settings.serverUrl;
+        const run = dryRun.value;
+        const body = runBody();
+        if (url === null || run === null || body === null || run.rulesRevision === null) return false;
+        if (rulesCheckInFlight || !this.dryRunOnScreen) return false;
+        rulesCheckInFlight = true;
+        let current: string | null;
+        try {
+            current = decodeRulesRevision(await new LedgelineApi(url).importRulesRevision({stageId: body.stageId, rulesId: body.rulesId}));
+        } catch {
+            return false;
+        } finally {
+            rulesCheckInFlight = false;
+        }
+        if (current === null || current === run.rulesRevision) return false;
+        // The screen may have moved on while the engine answered.
+        if (dryRun.value !== run || !this.dryRunOnScreen) return false;
+        await this.runDryRun();
+        return true;
     },
 
     // --- review edits -----------------------------------------------------

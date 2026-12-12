@@ -81,6 +81,7 @@
 //! different `skip` and therefore needs a different copy.
 
 use ledgeline_core::convert::{self, SourceFormat};
+use ledgeline_core::rules::RulesPath;
 use ledgeline_core::vault::{Vault, VaultPath};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -228,9 +229,35 @@ pub(crate) struct Stage {
     /// Numbers run directories, so no two runs share one ([`Stage::run`],
     /// [`Stage::preview_slot`]).
     runs: AtomicU64,
+    /// The rules file this stage's last dry run read, under the id the client
+    /// named it by — see [`Stage::rules_token`].
+    rules_in_play: Mutex<Option<(String, RulesPath)>>,
 }
 
 impl Stage {
+    /// Remember the rules file a dry run of this stage just read, so that
+    /// [`rules_token`](Self::rules_token) can answer for it without a fresh
+    /// directory scan. The path came from a scan, so it is already confined.
+    pub(crate) fn remember_rules(&self, id: &str, rules: &RulesPath) {
+        *self
+            .rules_in_play
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((id.to_string(), rules.clone()));
+    }
+
+    /// The current [`RulesPath::in_play_token`] of the rules file the last
+    /// dry run of this stage read, when that file is `id`; `None` when no dry
+    /// run has read `id` here.
+    pub(crate) fn rules_token(&self, id: &str) -> Option<String> {
+        let held = self
+            .rules_in_play
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        held.filter(|(held_id, _)| held_id == id)
+            .map(|(_, rules)| rules.in_play_token())
+    }
+
     /// The format this upload was detected as.
     pub(crate) fn format(&self) -> SourceFormat {
         self.format
@@ -672,6 +699,7 @@ impl StageArea {
             upload_name: upload_name.to_string(),
             statement,
             runs: AtomicU64::new(0),
+            rules_in_play: Mutex::new(None),
         });
         area.stages.push((id.clone(), Arc::clone(&stage), origin));
         // Evict from the front of this origin's own pool, so the stage a user

@@ -9,9 +9,10 @@ use clap::{Args, Parser, Subcommand};
 
 use ledgeline_apple_email_import::config::{self, Config};
 use ledgeline_apple_email_import::error::{Error, Result};
+use ledgeline_apple_email_import::receipt::{Currency, Symbols};
 use ledgeline_apple_email_import::secrets::{KeyringStore, Password, SecretStore};
 use ledgeline_apple_email_import::source::{RawMessage, dir, imap};
-use ledgeline_apple_email_import::{Outcome, csv, eml_name, process};
+use ledgeline_apple_email_import::{Outcome, csv, eml_name, process_in};
 
 const NAME: &str = "ledgeline-apple-email-import";
 
@@ -60,6 +61,11 @@ struct OutputArgs {
     /// Keep $0.00 items (dropped by default).
     #[arg(long)]
     keep_free: bool,
+    /// The storefront's currency code, e.g. CAD: what `$` and `¥` on the
+    /// receipts mean (default USD and JPY). Overrides the account's
+    /// `currency`. `€` and `£` are never changed.
+    #[arg(long, value_name = "CODE", value_parser = Currency::from_code)]
+    currency: Option<Currency>,
 }
 
 #[derive(Args)]
@@ -130,7 +136,8 @@ fn load_config(path: Option<&Path>) -> Result<Config> {
 
 fn run_parse(args: &ParseArgs) -> Result<ExitCode> {
     let messages = dir::read_inputs(&args.inputs)?;
-    finish(process(messages), &args.output)
+    let symbols = Symbols::storefront(args.output.currency.clone());
+    finish(process_in(messages, &symbols), &args.output)
 }
 
 fn run_fetch(config: &Config, args: &FetchArgs) -> Result<ExitCode> {
@@ -151,7 +158,13 @@ fn run_fetch(config: &Config, args: &FetchArgs) -> Result<ExitCode> {
         messages.len(),
         account.name
     );
-    let outcome = process(messages);
+    let symbols = Symbols::storefront(
+        args.output
+            .currency
+            .clone()
+            .or_else(|| account.currency.clone()),
+    );
+    let outcome = process_in(messages, &symbols);
     if let Some(dir) = &args.save_eml {
         save_all(dir, &outcome)?;
     }
