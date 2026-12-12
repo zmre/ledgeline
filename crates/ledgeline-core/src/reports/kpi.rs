@@ -259,6 +259,7 @@ mod tests {
             position: SourcePos { line: 1, column: 1 },
             source_file: PathBuf::new(),
             aliases: Vec::new(),
+            repeats: Vec::new(),
         }
     }
 
