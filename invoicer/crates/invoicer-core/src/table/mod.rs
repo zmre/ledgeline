@@ -1179,4 +1179,498 @@ mod tests {
             .expect("recomputes");
         assert!(again.changes.is_empty());
     }
+
+    // ---- Header detection ----
+
+    fn found(markdown: &str) -> Result<Option<BillTable>, TableError> {
+        BillTable::find(markdown, &Words::default())
+    }
+
+    #[test]
+    fn the_bill_table_is_the_first_with_an_amount_column() {
+        let markdown = "\
+| Contact | Email |
+|:--|:--|
+| Ann | ann@example.com |
+
+| Service | Hours | Price | Total |
+|:--|--:|--:|--:|
+| Design | 2 | $100 | |
+
+| Description | Amount |
+|:--|--:|
+| Other | $1 |
+";
+        let bill = found(markdown).expect("reads").expect("has a bill table");
+        assert_eq!(
+            bill.columns().roles(),
+            [Role::Description, Role::Quantity, Role::Rate, Role::Amount]
+        );
+        assert_eq!(bill.cell(0, Role::Description), "Design");
+        // Header words are matched case and markup aside.
+        let bill = found(
+            "| **item** | qty | UNIT PRICE | Line total |\n|--|--|--|--|\n| A | 1 | $2 | |\n",
+        )
+        .expect("reads")
+        .expect("bill table");
+        assert_eq!(
+            bill.columns().roles(),
+            [Role::Description, Role::Quantity, Role::Rate, Role::Amount]
+        );
+    }
+
+    #[test]
+    fn no_amount_column_is_no_bill_table() {
+        assert_eq!(found("No tables here.\n").expect("reads"), None);
+        assert_eq!(
+            found("| Description | Qty |\n|:--|--:|\n| Design | 2 |\n").expect("reads"),
+            None
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_header_is_refused_with_its_line() {
+        let err =
+            found("Intro\n\n| Description | Amount | Total |\n|:--|--:|--:|\n| A | $1 | $1 |\n")
+                .expect_err("two amount columns");
+        match err {
+            TableError::Header {
+                line,
+                problem: HeaderProblem::Duplicate { first, second, .. },
+            } => {
+                assert_eq!(line, 3);
+                assert_eq!((first.as_str(), second.as_str()), ("Amount", "Total"));
+            }
+            other => panic!("{other:?}"),
+        }
+        let err = found("| Qty | Amount |\n|--|--|\n| 1 | $1 |\n").expect_err("no description");
+        assert!(matches!(
+            err,
+            TableError::Header {
+                problem: HeaderProblem::NoDescription,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn the_last_italic_column_is_the_books_column() {
+        let bill = found(
+            "| Description | Amount | *Account* |\n|:--|--:|:--|\n| Work | $10.00 | revenue:projects |\n",
+        )
+        .expect("reads")
+        .expect("bill table");
+        assert_eq!(
+            bill.columns().roles(),
+            [Role::Description, Role::Amount, Role::Books]
+        );
+        let evaluation = bill.evaluate(&Words::default(), &usd()).expect("evaluates");
+        assert_eq!(
+            evaluation.rows[0]
+                .books
+                .as_ref()
+                .map(|b| b.account().as_str().to_string()),
+            Some("revenue:projects".to_string())
+        );
+    }
+
+    #[test]
+    fn a_table_without_a_delimiter_row_is_aligned_by_role() {
+        let table = gfm::tables("| Description | Qty | Amount |\n| Design | 2 | $10 |\n")
+            .into_iter()
+            .next()
+            .expect("a pipe table with no delimiter row is still a table");
+        assert!(!table.layout.had_delimiter);
+        let bill = BillTable::from_table(table, &Words::default())
+            .expect("reads")
+            .expect("bill table");
+        // Numbers align right and the rest left.
+        assert_eq!(
+            bill.table().grid.alignments,
+            [
+                Role::Description.default_alignment(),
+                Role::Quantity.default_alignment(),
+                Role::Amount.default_alignment()
+            ]
+        );
+        assert_eq!(bill.cell(0, Role::Description), "Design");
+    }
+
+    // ---- Item rows ----
+
+    #[test]
+    fn items_are_qty_times_rate_or_as_written() {
+        let evaluation = evaluate(
+            &[
+                "| Design | 2.5 | $120.00 | |",
+                "| Hosting | | | $45.50 |",
+                "| Licence | 1 | $1,200 | $1,200.00 |",
+            ],
+            &usd(),
+        )
+        .expect("evaluates");
+        assert_eq!(kinds(&evaluation), [RowKind::Item; 3]);
+        let amounts: Vec<(Option<Dec>, bool)> = evaluation
+            .rows
+            .iter()
+            .map(|r| (r.amount, r.computed))
+            .collect();
+        assert_eq!(
+            amounts,
+            [
+                (Some(Dec::new(30_000, 2)), true),
+                (Some(Dec::new(4550, 2)), false),
+                (Some(Dec::new(120_000, 2)), true),
+            ]
+        );
+        assert_eq!(evaluation.total, Dec::new(154_550, 2));
+        assert_eq!(evaluation.final_total, None);
+        assert!(evaluation.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_spacer_row_has_no_amount_and_counts_for_nothing() {
+        let evaluation = evaluate(
+            &["| Design | 1 | $10 | |", "| | | | |", "| &nbsp; | | | |"],
+            &usd(),
+        )
+        .expect("evaluates");
+        assert_eq!(
+            kinds(&evaluation),
+            [RowKind::Item, RowKind::Spacer, RowKind::Spacer]
+        );
+        assert_eq!(evaluation.rows[1].amount, None);
+        assert_eq!(evaluation.total, Dec::new(1000, 2));
+    }
+
+    #[test]
+    fn the_item_code_is_read_from_its_column() {
+        let markdown = "| Code | Description | Qty | Rate | Amount |\n|--|--|--|--|--|\n| ARCH | Architecture | 1 | $5 | |\n| | Misc | | | $1 |\n";
+        let bill = found(markdown).expect("reads").expect("bill table");
+        let evaluation = bill.evaluate(&Words::default(), &usd()).expect("evaluates");
+        let codes: Vec<Option<ItemCode>> = evaluation.rows.iter().map(|r| r.item.clone()).collect();
+        assert_eq!(codes, [Some(ItemCode("ARCH".into())), None]);
+    }
+
+    // ---- Totals, subtotals and adjustments ----
+
+    #[test]
+    fn subtotal_tax_discount_and_total_follow_the_worked_example() {
+        let evaluation = evaluate(
+            &[
+                "| Design | 10 | $100 | |",
+                "| Build | 5 | $200 | |",
+                "| **Subtotal** | | | |",
+                "| Discount | | -10% | |",
+                "| Sales tax | | 8.25% | |",
+                "| Rush fee | | | +$50 |",
+                "| Credit | | | -$25.00 |",
+                "| **Total due** | | | |",
+            ],
+            &usd(),
+        )
+        .expect("evaluates");
+        assert_eq!(
+            kinds(&evaluation),
+            [
+                RowKind::Item,
+                RowKind::Item,
+                RowKind::Total,
+                RowKind::Adjustment(Percent::parse("-10%", '.').expect("%").expect("reads")),
+                RowKind::Adjustment(Percent::parse("8.25%", '.').expect("%").expect("reads")),
+                RowKind::FixedAdjustment,
+                RowKind::FixedAdjustment,
+                RowKind::Total,
+            ]
+        );
+        let amounts: Vec<Option<Dec>> = evaluation.rows.iter().map(|r| r.amount).collect();
+        // Both percentages apply to the subtotal ($2,000), skipping the
+        // adjustment between: -$200.00 and $165.00.
+        assert_eq!(
+            amounts,
+            [
+                Some(Dec::new(100_000, 2)),
+                Some(Dec::new(100_000, 2)),
+                Some(Dec::new(200_000, 2)),
+                Some(Dec::new(-20_000, 2)),
+                Some(Dec::new(16_500, 2)),
+                Some(Dec::new(50, 0)),
+                Some(Dec::new(-2_500, 2)),
+                Some(Dec::new(199_000, 2)),
+            ]
+        );
+        assert_eq!(evaluation.rows[3].applies_to, Some(2));
+        assert_eq!(evaluation.rows[4].applies_to, Some(2));
+        assert_eq!(evaluation.final_total, Some(7));
+        assert_eq!(evaluation.total, Dec::new(199_000, 2));
+    }
+
+    #[test]
+    fn a_subtotal_is_not_counted_twice_and_the_last_total_is_due() {
+        let evaluation = evaluate(
+            &[
+                "| Design | 1 | $100 | |",
+                "| **Subtotal** | | | |",
+                "| Build | 1 | $50 | |",
+                "| **Total** | | | |",
+            ],
+            &usd(),
+        )
+        .expect("evaluates");
+        assert_eq!(evaluation.rows[1].amount, Some(Dec::new(100, 0)));
+        // The total is every non-total row above: $150, not $250.
+        assert_eq!(evaluation.rows[3].amount, Some(Dec::new(150, 0)));
+        assert_eq!(evaluation.total, Dec::new(150, 0));
+    }
+
+    #[test]
+    fn a_total_label_in_the_quantity_or_rate_column_still_counts() {
+        let evaluation = evaluate(&["| Design | 1 | $100 | |", "| | | **Total** | |"], &usd())
+            .expect("evaluates");
+        assert_eq!(evaluation.rows[1].kind, RowKind::Total);
+        // A total word that isn't bold is an ordinary row.
+        let evaluation = evaluate(&["| Design | 1 | $100 | |", "| Total | | | $5 |"], &usd())
+            .expect("evaluates");
+        assert_eq!(evaluation.rows[1].kind, RowKind::Item);
+        assert_eq!(evaluation.total, Dec::new(105, 0));
+    }
+
+    #[test]
+    fn a_percentage_adjustment_rounds_half_away_from_zero() {
+        // 8.25% of $10.10 is $0.83325: $0.83; 5% of $0.10 is $0.005: $0.01;
+        // -5% of it, -$0.01.
+        let evaluation =
+            evaluate(&["| A | 1 | $10.10 | |", "| Tax | | 8.25% | |"], &usd()).expect("evaluates");
+        assert_eq!(evaluation.rows[1].amount, Some(Dec::new(83, 2)));
+        for (pct, cents) in [("5%", 1), ("-5%", -1)] {
+            let evaluation = evaluate(
+                &["| A | 1 | $0.10 | |", &format!("| Adj | | {pct} | |")],
+                &usd(),
+            )
+            .expect("evaluates");
+            assert_eq!(evaluation.rows[1].amount, Some(Dec::new(cents, 2)), "{pct}");
+        }
+    }
+
+    #[test]
+    fn a_deposit_row_needs_no_rate_and_is_taken_off_the_total() {
+        let evaluation = evaluate(
+            &[
+                "| Design | 10 | $100 | |",
+                "| **Subtotal** | | | |",
+                "| Less deposit (Invoice 104) | | | $250.00 |",
+                "| **Balance due** | | | |",
+            ],
+            &usd(),
+        )
+        .expect("evaluates");
+        assert_eq!(evaluation.rows[2].kind, RowKind::FixedAdjustment);
+        assert_eq!(evaluation.rows[2].applies_to, Some(1));
+        assert_eq!(evaluation.total, Dec::new(75_000, 2));
+    }
+
+    // ---- Decimal-comma books ----
+
+    #[test]
+    fn decimal_comma_books_compute_and_write_in_their_style() {
+        let rows = [
+            "| Beratung | 2,5 | 120,00 € | |",
+            "| Rabatt | | -10% | |",
+            "| Steuer | | 19,5% | |",
+            "| **Total** | | | |",
+        ];
+        let evaluation = evaluate(&rows, &eur()).expect("evaluates");
+        let amounts: Vec<Option<Dec>> = evaluation.rows.iter().map(|r| r.amount).collect();
+        assert_eq!(
+            amounts,
+            [
+                Some(Dec::new(30_000, 2)),
+                Some(Dec::new(-3_000, 2)),
+                Some(Dec::new(5_850, 2)),
+                Some(Dec::new(32_850, 2)),
+            ]
+        );
+        let recalc = table(&rows)
+            .recompute(&Words::default(), &eur())
+            .expect("recomputes");
+        let after: Vec<&str> = recalc.changes.iter().map(|c| c.after.as_str()).collect();
+        assert_eq!(after, ["300,00 €", "-30,00 €", "58,50 €", "**328,50 €**"]);
+        assert_eq!(table(&rows).commodity().as_deref(), Some("€"));
+    }
+
+    // ---- Strict cell parsing ----
+
+    #[test]
+    fn cells_that_are_not_numbers_are_refused() {
+        for (row, expect_percent) in [
+            ("| A | two | $10 | |", false),
+            ("| A | 1 | ten | |", false),
+            ("| A | | | $ten |", false),
+            ("| A | | 5 percent% | |", true),
+        ] {
+            let problem = row_problem(evaluate(&["| B | 1 | $1 | |", row], &usd()));
+            let is_percent = matches!(problem, RowProblem::Number(NumberError::NotPercent(_)));
+            assert_eq!(is_percent, expect_percent, "{row}: {problem:?}");
+            assert!(
+                matches!(problem, RowProblem::Number(_)),
+                "{row}: {problem:?}"
+            );
+        }
+        // A rate with no quantity must still be money.
+        let problem = row_problem(evaluate(&["| A | | soon | $5 |"], &usd()));
+        assert!(matches!(problem, RowProblem::Number(_)), "{problem:?}");
+    }
+
+    #[test]
+    fn the_error_names_the_row_and_its_line() {
+        let err = evaluate(&["| Design | 1 | $1 | |", "| Build | x | $1 | |"], &usd())
+            .expect_err("unreadable quantity");
+        match &err {
+            TableError::Row { at, .. } => {
+                assert_eq!(
+                    (at.index, at.line, at.description.as_str()),
+                    (1, 4, "Build")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(
+            err.to_string()
+                .starts_with("row 2 \u{201c}Build\u{201d} (line 4): "),
+            "{err}"
+        );
+    }
+
+    // ---- Malformed and empty tables ----
+
+    #[test]
+    fn malformed_rows_say_what_is_wrong() {
+        // More cells than the header.
+        let err = found("| Description | Amount |\n|:--|--:|\n| A | $1 | extra |\n")
+            .expect_err("too many cells");
+        assert!(matches!(
+            err,
+            TableError::Row {
+                problem: RowProblem::TooManyCells {
+                    found: 3,
+                    expected: 2
+                },
+                ..
+            }
+        ));
+        // A blank extra cell is only trailing padding.
+        assert!(
+            found("| Description | Amount |\n|:--|--:|\n| A | $1 | |\n")
+                .expect("reads")
+                .is_some()
+        );
+        assert!(matches!(
+            row_problem(evaluate(&["| A | 2 | 10% | |"], &usd())),
+            RowProblem::PercentWithQuantity
+        ));
+        assert!(matches!(
+            row_problem(evaluate(&["| Discount | | -10% | |"], &usd())),
+            RowProblem::NothingToAdjust
+        ));
+        assert!(matches!(
+            row_problem(evaluate(&["| A | 2 | | |"], &usd())),
+            RowProblem::MissingAmount
+        ));
+        // A description alone is an item with nothing to bill.
+        assert!(matches!(
+            row_problem(evaluate(&["| A | | | |"], &usd())),
+            RowProblem::MissingAmount
+        ));
+    }
+
+    #[test]
+    fn short_rows_read_their_missing_cells_as_blank() {
+        let evaluation = evaluate(&["| Design | 1 | $5 |", "| Hosting |"], &usd());
+        // A row with only a description has no amount to bill.
+        assert!(matches!(
+            evaluation,
+            Err(TableError::Row {
+                problem: RowProblem::MissingAmount,
+                ..
+            })
+        ));
+        let evaluation = evaluate(&["| Design | 1 | $5 |"], &usd()).expect("evaluates");
+        assert_eq!(evaluation.total, Dec::new(500, 2));
+    }
+
+    #[test]
+    fn an_empty_table_totals_zero_and_needs_no_rewrite() {
+        let bill = found("| Description | Qty | Rate | Amount |\n|:--|--:|--:|--:|\n")
+            .expect("reads")
+            .expect("bill table");
+        let evaluation = bill.evaluate(&Words::default(), &usd()).expect("evaluates");
+        assert!(evaluation.rows.is_empty());
+        assert_eq!(evaluation.total, Dec::zero());
+        assert_eq!(evaluation.final_total, None);
+        assert!(
+            bill.check(&Words::default(), &usd())
+                .expect("checks")
+                .is_empty()
+        );
+        assert_eq!(bill.commodity(), None);
+        // A total row alone is zero.
+        let evaluation = evaluate(&["| **Total** | | | |"], &usd()).expect("evaluates");
+        assert_eq!(evaluation.total, Dec::zero());
+    }
+
+    // ---- Rewriting ----
+
+    #[test]
+    fn recalc_markdown_rewrites_only_what_disagrees() {
+        let markdown = "# Invoice\n\n| Description | Qty | Rate | Amount |\n|:--|--:|--:|--:|\n| Design | 2 | $100 | $150.00 |\n| **Total** | | | |\n\nThanks.\n";
+        let rewritten = recalc_markdown(markdown, &Words::default(), &usd())
+            .expect("recalcs")
+            .expect("changes");
+        assert!(rewritten.starts_with("# Invoice\n\n"), "{rewritten}");
+        assert!(rewritten.ends_with("\n\nThanks.\n"), "{rewritten}");
+        assert!(rewritten.contains("$200.00"), "{rewritten}");
+        assert!(rewritten.contains("**$200.00**"), "{rewritten}");
+        assert_eq!(
+            recalc_markdown(&rewritten, &Words::default(), &usd()).expect("recalcs"),
+            None,
+            "already agrees"
+        );
+        assert_eq!(
+            recalc_markdown("No table.\n", &Words::default(), &usd()).expect("recalcs"),
+            None
+        );
+    }
+
+    #[test]
+    fn check_reports_each_disagreement_without_changing_anything() {
+        let bill = table(&["| Design | 2 | $100 | $150.00 |", "| **Total** | | | |"]);
+        let found = bill.check(&Words::default(), &usd()).expect("checks");
+        let messages: Vec<String> = found.iter().map(ToString::to_string).collect();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert!(messages[0].contains("says $150.00, but the arithmetic gives $200.00"));
+        assert!(messages[1].contains("the amount is blank; it should be **$200.00**"));
+        // A matching figure in another spelling is left as written.
+        let bill = table(&["| Design | 2 | $4000 | $8,000 |"]);
+        assert!(
+            bill.check(&Words::default(), &usd())
+                .expect("checks")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn cells_outside_the_table_are_refused() {
+        let bill = table(&["| Design | 1 | $1 | |"]);
+        assert!(matches!(
+            bill.with_cell(1, 0, "x"),
+            Err(TableError::NoSuchCell { row: 1, col: 0 })
+        ));
+        assert!(matches!(
+            bill.with_cell(0, 4, "x"),
+            Err(TableError::NoSuchCell { row: 0, col: 4 })
+        ));
+        let edited = bill.with_cell(0, 3, "a | b").expect("in the table");
+        // Pipes are escaped, so the row keeps its cells.
+        assert_eq!(edited.cell(0, Role::Amount), "a \\| b");
+    }
 }
