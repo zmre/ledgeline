@@ -9,6 +9,7 @@
 //! username = "me@proton.me"
 //! mailbox = "All Mail"
 //! tls_cert = "~/.config/protonmail/bridge/cert.pem"
+//! currency = "CAD"                # what `$` and `¥` mean; default USD and JPY
 //! ```
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use ledgeline_shell::AppDirs;
 use serde::Deserialize;
 
 use crate::error::{Error, Result};
+use crate::receipt::Currency;
 
 /// The file name under the config directory.
 pub const FILE: &str = "apple-email-import.toml";
@@ -52,6 +54,7 @@ struct RawAccount {
     username: String,
     mailbox: Option<String>,
     tls_cert: Option<String>,
+    currency: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -75,6 +78,9 @@ pub struct Account {
     /// A PEM certificate the server must present exactly (Proton Bridge's
     /// self-signed one). `None`: the usual public CA roots.
     pub tls_cert: Option<PathBuf>,
+    /// The storefront's currency: what the receipts' `$` and `¥` mean
+    /// (see [`crate::receipt::Symbols`]). `None`: USD and JPY.
+    pub currency: Option<Currency>,
 }
 
 /// The parsed config.
@@ -140,6 +146,12 @@ pub fn parse(path: &Path, text: &str, home: Option<&Path>) -> Result<Config> {
                 )));
             }
             let security = raw.security.unwrap_or(Security::Tls);
+            let currency = raw
+                .currency
+                .as_deref()
+                .map(Currency::from_code)
+                .transpose()
+                .map_err(|msg| config_error(format!("account {name:?}: currency {msg}")))?;
             let account = Account {
                 name: name.clone(),
                 host: raw.host,
@@ -148,6 +160,7 @@ pub fn parse(path: &Path, text: &str, home: Option<&Path>) -> Result<Config> {
                 username: raw.username,
                 mailbox: raw.mailbox.unwrap_or_else(|| "All Mail".to_string()),
                 tls_cert: raw.tls_cert.map(|p| expand_tilde(&p, home)),
+                currency,
             };
             Ok((name, account))
         })
@@ -213,6 +226,24 @@ username = "pat@example.com"
         assert!(err.to_string().contains("password"), "{err}");
         let text = "[accounts.a]\nhost = \"h\"\nusername = \"u\"\nsecurity = \"none\"\n";
         assert!(parse(Path::new("c.toml"), text, None).is_err());
+    }
+
+    #[test]
+    fn a_storefront_currency_is_read_and_checked() {
+        let text = "[accounts.a]\nhost = \"h\"\nusername = \"u\"\ncurrency = \"CAD\"\n";
+        let config = parse(Path::new("c.toml"), text, None).expect("parse");
+        assert_eq!(
+            config.account("a").expect("a").currency,
+            Some(Currency("CAD".to_string()))
+        );
+        let config = parse(Path::new("c.toml"), SAMPLE, None).expect("parse");
+        assert_eq!(config.account("gmail").expect("gmail").currency, None);
+        for bad in ["cad", "CA", "CADX", "C$D", ""] {
+            let text =
+                format!("[accounts.a]\nhost = \"h\"\nusername = \"u\"\ncurrency = \"{bad}\"\n");
+            let err = parse(Path::new("c.toml"), &text, None).expect_err(bad);
+            assert!(err.to_string().contains("currency"), "{err}");
+        }
     }
 
     #[test]

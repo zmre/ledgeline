@@ -14,7 +14,7 @@ use super::html::{
     text,
 };
 use crate::error::ReceiptError;
-use crate::receipt::{DocumentNo, Layout, LineItem, Money, OrderId, Receipt};
+use crate::receipt::{DocumentNo, Layout, LineItem, Money, OrderId, Receipt, Symbols};
 
 /// Kinds Apple prints as the last line of an item instead of `Renews …`.
 const KINDS: &[&str] = &[
@@ -29,7 +29,7 @@ const KINDS: &[&str] = &[
     "Album",
 ];
 
-pub(super) fn parse(doc: &Html) -> Result<Receipt, ReceiptError> {
+pub(super) fn parse(doc: &Html, symbols: &Symbols) -> Result<Receipt, ReceiptError> {
     let billing = doc
         .select(&selector("div.billing-information")?)
         .next()
@@ -61,11 +61,11 @@ pub(super) fn parse(doc: &Html) -> Result<Receipt, ReceiptError> {
 
     let rows = doc
         .select(&selector("td.subscription-lockup__content")?)
-        .map(item)
+        .map(|content| item(content, symbols))
         .collect::<Result<Vec<_>, _>>()?;
     let (items, prices): (Vec<LineItem>, Vec<Money>) = rows.into_iter().unzip();
 
-    let payment = payment(doc)?;
+    let payment = payment(doc, symbols)?;
     let currency = one_currency(
         prices
             .iter()
@@ -87,7 +87,7 @@ pub(super) fn parse(doc: &Html) -> Result<Receipt, ReceiptError> {
     })
 }
 
-fn item(content: ElementRef<'_>) -> Result<(LineItem, Money), ReceiptError> {
+fn item(content: ElementRef<'_>, symbols: &Symbols) -> Result<(LineItem, Money), ReceiptError> {
     let p = selector("p")?;
     let all: Vec<String> = content
         .select(&p)
@@ -117,7 +117,7 @@ fn item(content: ElementRef<'_>) -> Result<(LineItem, Money), ReceiptError> {
         .next()
         .map(text)
         .ok_or(ReceiptError::Missing("price"))?;
-    let price = parse_money("price", &price_text)?;
+    let price = parse_money("price", &price_text, symbols)?;
     Ok((
         LineItem {
             store: None,
@@ -146,7 +146,7 @@ struct PaymentBlock {
 /// (`<p>label</p><div>amount</div>` pairs), then one `<p>` naming the card
 /// and one `<div>` with the total. Anything more (a second payment line,
 /// store credit) is refused until there is a sample.
-fn payment(doc: &Html) -> Result<PaymentBlock, ReceiptError> {
+fn payment(doc: &Html, symbols: &Symbols) -> Result<PaymentBlock, ReceiptError> {
     let group = doc
         .select(&selector("div.payment-information__subtotal-group")?)
         .next()
@@ -155,7 +155,10 @@ fn payment(doc: &Html) -> Result<PaymentBlock, ReceiptError> {
     let pairs = entries
         .chunks(2)
         .map(|pair| match pair {
-            [label, value] => Ok((text(*label), parse_money("subtotal", &text(*value))?)),
+            [label, value] => Ok((
+                text(*label),
+                parse_money("subtotal", &text(*value), symbols)?,
+            )),
             _ => Err(ReceiptError::bad("subtotal", text(group))),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -189,7 +192,7 @@ fn payment(doc: &Html) -> Result<PaymentBlock, ReceiptError> {
             method: parse_payment(&text(*method)),
             subtotal: find("Subtotal").ok_or(ReceiptError::Missing("subtotal"))?,
             tax: find("Tax"),
-            total: parse_money("total", &text(*total))?,
+            total: parse_money("total", &text(*total), symbols)?,
         }),
         ([], _) | (_, []) => Err(ReceiptError::Missing("total")),
         _ => Err(ReceiptError::Unsupported(
