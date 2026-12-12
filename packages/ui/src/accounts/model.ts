@@ -371,13 +371,31 @@ export interface AccountRow {
     readonly info: AccountInfo | null;
 }
 
-/** Every declaration by account name. A name declared twice keeps the last, as hledger does. */
+/** Every declaration by account name. A name declared more than once keeps its first declaration. */
 export function declarations(files: readonly AccountFile[]): Map<string, AccountEntry> {
+    // An account may be declared more than once (each year's file declaring
+    // the same accounts is legal hledger). The entry that counts is the FIRST
+    // declaration, the one hledger takes the account's position from: the
+    // engine marks every later one `repeat`. Without that mark (an older
+    // engine, a save's answer), the first in listing order.
     const declared = new Map<string, AccountEntry>();
     for (const file of files) {
-        for (const entry of file.accounts) declared.set(entry.name, entry);
+        for (const entry of file.accounts) {
+            const held = declared.get(entry.name);
+            if (held === undefined || (held.repeat === true && entry.repeat !== true)) declared.set(entry.name, entry);
+        }
     }
     return declared;
+}
+
+/**
+ * Every declaration of `name`, the one {@link declarations} picks first: more
+ * than one when the account is declared twice (a warning in Problems).
+ */
+export function declarationsOf(name: string, files: readonly AccountFile[]): AccountEntry[] {
+    const all = files.flatMap((file) => file.accounts.filter((entry) => entry.name === name));
+    const first = declarations(files).get(name);
+    return first === undefined ? all : [first, ...all.filter((entry) => entry !== first)];
 }
 
 /**

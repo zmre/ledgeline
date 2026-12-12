@@ -422,4 +422,78 @@ describe("COMPONENT AccountsEditor", () => {
         const sheet = await openRow("expenses:hosting");
         expect((within(sheet).getByTestId("accounts-save") as HTMLButtonElement).disabled).toBe(true);
     });
+    describe("an account declared more than once", () => {
+        // Each year's file declares the same accounts (legal in hledger);
+        // 2026.journal also declares one twice, and repeats a tag on one line.
+        const YEAR_2025: AccountFile = {
+            journalId: "2025.journal",
+            label: "2025.journal",
+            revision: "rev-25",
+            writable: true,
+            accounts: [
+                {...entry(0, "assets:bank:checking", {type: "C", note: "first"}), journalId: "2025.journal", line: 1},
+                {...entry(1, "expenses:food", {type: "X"}), journalId: "2025.journal", line: 2},
+            ],
+        };
+        const YEAR_2026: AccountFile = {
+            journalId: "2026.journal",
+            label: "2026.journal",
+            revision: "rev-26",
+            writable: true,
+            accounts: [
+                {...entry(0, "assets:bank:checking", {type: "A", note: "second"}), journalId: "2026.journal", line: 1, repeat: true},
+                {...entry(1, "expenses:food"), journalId: "2026.journal", line: 2, repeat: true},
+                {
+                    journalId: "2026.journal",
+                    index: 2,
+                    line: 3,
+                    name: "expenses:food",
+                    tags: [
+                        {name: "mood", value: "ok"},
+                        {name: "mood", value: "ok"},
+                    ],
+                    note: "",
+                    repeat: true,
+                },
+            ],
+        };
+        const DUPLICATED: AccountListing = {
+            ...LISTING,
+            files: [YEAR_2025, YEAR_2026],
+            accounts: [info("assets:bank:checking", {type: "C", typeSource: "own"}), info("expenses:food", {type: "X", typeSource: "own"})],
+        };
+
+        it("lists each account once, without a duplicate-key crash", () => {
+            expect(() => {
+                mount({listing: DUPLICATED, config: {}});
+                flushSync();
+            }).not.toThrow();
+            const names = screen.getAllByTestId("accounts-row").map((row) => row.dataset.account);
+            expect(names.filter((name) => name === "assets:bank:checking")).toHaveLength(1);
+            expect(names.filter((name) => name === "expenses:food")).toHaveLength(1);
+        });
+
+        it("still renders when the listing names an account twice in one file and repeats a tag", () => {
+            const odd: AccountListing = {
+                ...DUPLICATED,
+                files: [{...YEAR_2026, accounts: YEAR_2026.accounts.filter((a) => a.index !== 1).map((a) => ({...a, repeat: false}))}],
+            };
+            expect(() => {
+                mount({listing: odd});
+                flushSync();
+            }).not.toThrow();
+        });
+
+        it("edits the first declaration and names the others", async () => {
+            const {api} = mount({listing: DUPLICATED});
+            const sheet = await openRow("assets:bank:checking");
+            expect(within(sheet).getByTestId("accounts-repeated").textContent).toContain("2026.journal:1");
+            await fireEvent.click(within(sheet).getByTestId("accounts-tab-money"));
+            await fireEvent.click(within(sheet).getByTestId("accounts-clearing-box"));
+            await fireEvent.click(within(sheet).getByTestId("accounts-save"));
+            await tick();
+            expect(api.calls.saveFile).toHaveLength(1);
+            expect(api.calls.saveFile[0]).toMatchObject({journalId: "2025.journal", body: {revision: "rev-25", edits: [{kind: "replace", index: 0}]}});
+        });
+    });
 });

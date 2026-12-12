@@ -29,6 +29,7 @@
         validateForm,
         addRow,
         combinedSave,
+        declarationsOf,
         withEntry,
         type AccountForm,
         type AccountRow,
@@ -161,6 +162,9 @@
 
     const pieces = $derived(directiveDiff(base?.tags ?? [], form.tags, form.note));
     const where = $derived(base !== null ? `${base.journalId}:${base.line}` : `new line in ${target || "the journal"}`);
+    // An account declared more than once: where the others are. hledger reads
+    // them as one account with every declaration's tags; edits go to the first.
+    const otherDeclarations = $derived(declarationsOf(row.name, listing.files).slice(1));
     const extraLines = $derived([...extra].map(([name, next]) => ({name, pieces: directiveDiff(declared.get(name)?.tags ?? [], next.tags, next.note)})));
 
     $effect(() => {
@@ -222,7 +226,10 @@
             if (!outcome.ok) return fail(outcome.failure.message, outcome.failure.conflict);
             written = outcome.value;
         }
-        const after = written.flatMap((file) => file.accounts).find((entry) => entry.name === form.name) ?? null;
+        const named = written.flatMap((file) => file.accounts).filter((entry) => entry.name === form.name);
+        // The declaration just written: the same line when it still is one,
+        // so an account declared twice in one file keeps its first.
+        const after = named.find((entry) => base !== null && entry.journalId === base.journalId && entry.index === base.index) ?? named[0] ?? null;
         base = after;
         seededFor = `${form.name}#${after?.journalId ?? ""}#${after?.index ?? "new"}`;
         form = toForm(form.name, after);
@@ -410,6 +417,12 @@
                 <Kbd keys="y" />
             </div>
             <DirectivePreview name={row.name} {pieces} removing={removalStaged} />
+            {#if otherDeclarations.length > 0}
+                <p class="text-xs text-muted" data-testid="accounts-repeated">
+                    Also declared at {otherDeclarations.map((entry) => `${entry.journalId}:${entry.line}`).join(", ")}. hledger reads every declaration's tags,
+                    so a tag set there still applies; edits here change only {where}. Delete the extra declarations to keep one.
+                </p>
+            {/if}
             {#each extraLines as line (line.name)}
                 <div class="text-xs text-muted">and {line.name}:</div>
                 <DirectivePreview name={line.name} pieces={line.pieces} />
@@ -439,7 +452,7 @@
 
     {#if problems.length > 0}
         <ul class="alert list-inside list-disc rounded-box py-2 text-sm alert-error" data-testid="accounts-client-errors">
-            {#each problems as problem (problem.message)}<li>{problem.message}</li>{/each}
+            {#each problems as problem, i (i)}<li>{problem.message}</li>{/each}
         </ul>
     {/if}
     {#if serverError !== null}

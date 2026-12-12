@@ -446,7 +446,7 @@
                         <td class="hidden text-xs lg:table-cell">{row.info?.last ?? ""}</td>
                         <td class="hidden sm:table-cell">
                             <div class="flex flex-wrap gap-1">
-                                {#each chips(row) as chip (chip)}<span class="badge badge-ghost font-mono badge-xs">{chip}</span>{/each}
+                                {#each chips(row) as chip, i (i)}<span class="badge badge-ghost font-mono badge-xs">{chip}</span>{/each}
                                 {#if line !== undefined}
                                     {#if bulkRemove}
                                         <span class="badge badge-soft font-mono badge-xs line-through badge-error" data-testid="accounts-pending-chip">
