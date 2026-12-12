@@ -1282,7 +1282,10 @@ impl Receivables {
             .map(|&at| &self.documents[at])
     }
 
-    /// The documents of `role` still outstanding (open or partial).
+    /// The documents of `role` still outstanding (open or partial) once
+    /// everything read is applied, whatever its date. A view as of a day
+    /// (what is owed today) uses [`open_on`](Self::open_on), so a document
+    /// or payment dated later doesn't count yet.
     pub fn open(&self, role: AccrualRole) -> impl Iterator<Item = &DocumentStatus> {
         self.documents
             .iter()
