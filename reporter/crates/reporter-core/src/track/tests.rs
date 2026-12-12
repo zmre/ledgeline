@@ -83,6 +83,17 @@ fn log_it(vault: &Arc<MemVault>, request: &LogRequest) -> Result<Logged, TrackEr
 // ---------------------------------------------------------------------------
 
 #[test]
+fn a_tag_listed_twice_is_offered_once() {
+    let vault = Arc::new(MemVault::with_root("/books").with_file(
+        "main.journal",
+        "account mood  ; track: score, tags: when mood when\n",
+    ));
+    let trackers = trackers(&vault);
+    let mood = trackers.get("mood").expect("mood");
+    assert_eq!(mood.chips, ["when", "mood"]);
+}
+
+#[test]
 fn declared_inherited_and_inferred_trackers() {
     let vault = vault();
     let trackers = trackers(&vault);

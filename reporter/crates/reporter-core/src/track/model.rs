@@ -507,8 +507,17 @@ fn tracker(
         unit,
         better,
         target,
+        // A name listed twice is offered once: the chips are keyed by name.
         chips: text("tags")
-            .map(|v| v.split_whitespace().map(str::to_string).collect())
+            .map(|v| {
+                let mut names: Vec<String> = Vec::new();
+                for name in v.split_whitespace() {
+                    if !names.iter().any(|n| n == name) {
+                        names.push(name.to_string());
+                    }
+                }
+                names
+            })
             .unwrap_or_default(),
         file: text("file"),
         from: text("from"),
