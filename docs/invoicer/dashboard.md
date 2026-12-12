@@ -11,6 +11,8 @@ Home is the app's first page. It answers three questions: what is waiting to be 
 
 What you are owed comes from your books, the same figures Ledgeline shows. In accrual books that means every receivable still open, including ones booked without an invoice file, such as an opening balance or an import from another app. In cash books it means sent invoices less the payments applied to them.
 
+Every figure is as of the end of today. An invoice dated after today isn't owed yet: it isn't in the outstanding figure, the aging, DSO, a customer's balance or the open and overdue lists, and it counts from its own date. You can still find it in the invoice list under **Sent**. A payment dated after today hasn't been received yet, so it doesn't settle anything or count as a credit until its date.
+
 Your books don't need `match:` links for these figures to be right. A payment pays the invoice it links to, else the invoice number it names, else the customer's oldest open invoice. The Matching payments without a link [setting](settings.md#payments) changes that; [Matching payments to invoices](../journal/invoice-matching.md) explains the three ways.
 
 ## Getting paid
@@ -50,7 +52,7 @@ Each row opens the invoices in it. The Aging ranges [setting](settings.md#dashbo
 
 ### Adding up to the receivable balance
 
-Payments that pay no invoice (a prepayment, an overpayment, a payment whose customer has nothing open) are unapplied credits. They aren't taken off any one invoice, so when there are some, a line under the panel shows how the figures add up:
+Payments that pay no invoice (a prepayment, an overpayment, a payment whose customer has nothing open) are unapplied credits. A refund uses up the customer's credit first; with none left, it reopens the invoice it refunds, so that invoice is owed again rather than a new one appearing. See [Refunds](../journal/invoice-matching.md#refunds). They aren't taken off any one invoice, so when there are some, a line under the panel shows how the figures add up:
 
 > Outstanding $22,850.00 · unapplied credits −$4,470.00 · receivable balance $18,380.00
 
