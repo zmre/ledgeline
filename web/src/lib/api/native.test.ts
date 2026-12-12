@@ -597,3 +597,52 @@ describe("UNIT LedgelineApi — the rest of the import routes", () => {
         await expect(new LedgelineApi("http://127.0.0.1:5000").putPrefs({hledgerPath: "/nope"})).rejects.toThrow("not an executable");
     });
 });
+
+describe("UNIT LedgelineApi — assistant proposal writes", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const base = "http://127.0.0.1:5000/api/ai/sessions/s%201/proposals/p%2F1";
+
+    it("approves the staged edits with an empty body, so the engine writes exactly what it staged", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse({applied: true, changeset: "c1", proposal: {}}));
+        vi.stubGlobal("fetch", fetchMock);
+        await new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1");
+        expect(lastUrl(fetchMock)).toBe(`${base}/approve`);
+        expect(lastInit(fetchMock).method).toBe("POST");
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({});
+    });
+
+    it("approves a subset by sending its indices", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse({applied: true, changeset: "c1", proposal: {}}));
+        vi.stubGlobal("fetch", fetchMock);
+        await new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1", [0, 2]);
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({edits: [0, 2]});
+    });
+
+    it("an empty subset is sent as one, never as the staged edits", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse({applied: true, changeset: "c1", proposal: {}}));
+        vi.stubGlobal("fetch", fetchMock);
+        await new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1", []);
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({edits: []});
+    });
+
+    it("a refused approve is a ConflictError carrying the engine's sentence", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("a check failed: journal parses", 409)));
+        const approving = new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1");
+        await expect(approving).rejects.toBeInstanceOf(ConflictError);
+        await expect(approving).rejects.toThrow("a check failed: journal parses");
+    });
+
+    it("discards and sends back on their own routes; send-back carries the comment only when given", async () => {
+        const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({turn: 3}));
+        vi.stubGlobal("fetch", fetchMock);
+        const api = new LedgelineApi("http://127.0.0.1:5000");
+        await api.aiDiscard("s 1", "p/1");
+        expect(lastUrl(fetchMock)).toBe(`${base}/discard`);
+        expect(lastInit(fetchMock).method).toBe("POST");
+        await api.aiSendBack("s 1", "p/1", "use expenses:software");
+        expect(lastUrl(fetchMock)).toBe(`${base}/send-back`);
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({comment: "use expenses:software"});
+        await api.aiSendBack("s 1", "p/1");
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({});
+    });
+});
