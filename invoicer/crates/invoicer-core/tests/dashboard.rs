@@ -453,70 +453,222 @@ fn each_figure_is_the_rows_of_the_list_it_links_to() {
     for name in ["accrual", "cash"] {
         for today in [TODAY, "2026-10-01", "2027-11-17"] {
             let (index, states) = folder(name);
-            let options = DashboardOptions::of(index.settings());
-            let d = dashboard(&index, &states, None, today, &options);
-            let view = receivables(&index, &states, today, options.dso_days);
-            for c in &d.commodities {
-                let query = |status: Option<ListStatus>, aged: Option<&str>| {
-                    let q = ListQuery {
-                        commodity: Some(c.commodity.clone()),
-                        aged: aged.map(|a| Aged::parse(a).expect("aged")),
-                        ..ListQuery::default()
-                    };
-                    status.map_or(q.clone(), |s| q.with_status(s))
-                };
-                let at = format!("{name} {today} {}", c.commodity);
-                let rows = |q: &ListQuery| listed(&index, &states, q, today);
-                // Outstanding and overdue.
-                let open = rows(&query(Some(ListStatus::Open), None));
-                assert_eq!(
-                    open.len(),
-                    c.outstanding.count - c.unfiled.count,
-                    "open {at}"
-                );
-                let mut expected: Vec<String> = view
-                    .open
-                    .iter()
-                    .filter(|i| i.commodity == c.commodity && i.listed)
-                    .filter_map(|i| i.path.as_ref().map(ToString::to_string))
-                    .collect();
-                expected.sort();
-                assert_eq!(open, expected, "open rows {at}");
-                let overdue = rows(&query(Some(ListStatus::Overdue), None));
-                assert_eq!(
-                    overdue.len(),
-                    c.overdue.count - c.unfiled_overdue.count,
-                    "overdue {at}"
-                );
-                // Each bucket.
-                for b in &c.buckets {
-                    let aged = rows(&query(None, Some(&b.key)));
-                    assert_eq!(aged.len(), b.count - b.unfiled.count, "{} {at}", b.key);
-                    let owed = view
-                        .open
-                        .iter()
-                        .filter(|i| i.commodity == c.commodity && i.listed)
-                        .filter(|i| aged.contains(&i.path.as_ref().expect("listed").to_string()))
-                        .fold(Dec::zero(), |sum, i| sum.add(i.outstanding).expect("adds"));
-                    assert_eq!(
-                        owed,
-                        b.amount.sub(b.unfiled.amount).expect("subs"),
-                        "{} amount {at}",
-                        b.key
-                    );
-                }
-            }
-            // Paid in the window.
-            for p in &d.paid.commodities {
-                let q = ListQuery {
-                    paid_from: Some(d.paid.from.clone()),
-                    paid_to: Some(d.paid.to.clone()),
-                    commodity: Some(p.commodity.clone()),
-                    ..ListQuery::default()
-                };
-                let paid = listed(&index, &states, &q, today);
-                assert_eq!(paid.len(), p.count - p.unfiled, "paid {name} {today}");
+            figures_are_their_lists(&index, &states, today, name);
+        }
+    }
+}
+
+/// [`each_figure_is_the_rows_of_the_list_it_links_to`] for one folder and
+/// day.
+fn figures_are_their_lists(index: &DocumentIndex, states: &BookStates, today: &str, name: &str) {
+    let options = DashboardOptions::of(index.settings());
+    let d = dashboard(index, states, None, today, &options);
+    let view = receivables(index, states, today, options.dso_days);
+    for c in &d.commodities {
+        let query = |status: Option<ListStatus>, aged: Option<&str>| {
+            let q = ListQuery {
+                commodity: Some(c.commodity.clone()),
+                aged: aged.map(|a| Aged::parse(a).expect("aged")),
+                ..ListQuery::default()
+            };
+            status.map_or(q.clone(), |s| q.with_status(s))
+        };
+        let at = format!("{name} {today} {}", c.commodity);
+        let rows = |q: &ListQuery| listed(index, states, q, today);
+        // Outstanding and overdue.
+        let open = rows(&query(Some(ListStatus::Open), None));
+        assert_eq!(
+            open.len(),
+            c.outstanding.count - c.unfiled.count,
+            "open {at}"
+        );
+        let mut expected: Vec<String> = view
+            .open
+            .iter()
+            .filter(|i| i.commodity == c.commodity && i.listed)
+            .filter_map(|i| i.path.as_ref().map(ToString::to_string))
+            .collect();
+        expected.sort();
+        assert_eq!(open, expected, "open rows {at}");
+        // The outstanding figure is the open items' sum, none dated later.
+        let owed = view
+            .open
+            .iter()
+            .filter(|i| i.commodity == c.commodity)
+            .inspect(|i| assert!(i.date.as_str() <= today, "{i:?} after {at}"))
+            .fold(Dec::zero(), |sum, i| sum.add(i.outstanding).expect("adds"));
+        assert_eq!(owed, c.outstanding.amount, "outstanding {at}");
+        let overdue = rows(&query(Some(ListStatus::Overdue), None));
+        assert_eq!(
+            overdue.len(),
+            c.overdue.count - c.unfiled_overdue.count,
+            "overdue {at}"
+        );
+        // Each bucket.
+        for b in &c.buckets {
+            let aged = rows(&query(None, Some(&b.key)));
+            assert_eq!(aged.len(), b.count - b.unfiled.count, "{} {at}", b.key);
+            let owed = view
+                .open
+                .iter()
+                .filter(|i| i.commodity == c.commodity && i.listed)
+                .filter(|i| aged.contains(&i.path.as_ref().expect("listed").to_string()))
+                .fold(Dec::zero(), |sum, i| sum.add(i.outstanding).expect("adds"));
+            assert_eq!(
+                owed,
+                b.amount.sub(b.unfiled.amount).expect("subs"),
+                "{} amount {at}",
+                b.key
+            );
+        }
+    }
+    // Paid in the window.
+    for p in &d.paid.commodities {
+        let q = ListQuery {
+            paid_from: Some(d.paid.from.clone()),
+            paid_to: Some(d.paid.to.clone()),
+            commodity: Some(p.commodity.clone()),
+            ..ListQuery::default()
+        };
+        let paid = listed(index, states, &q, today);
+        assert_eq!(paid.len(), p.count - p.unfiled, "paid {name} {today}");
+    }
+}
+
+/// The accrual fixture with a refund naming a paid invoice, an untagged
+/// refund, and an invoice and a payment dated after the fixture's today
+/// (the invoice's customer written in another case), in a temporary copy.
+fn accrual_with_refunds_and_future_dates() -> (tempfile::TempDir, PathBuf) {
+    fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).expect("mkdir");
+        for entry in std::fs::read_dir(from).expect("read_dir") {
+            let entry = entry.expect("entry");
+            let target = to.join(entry.file_name());
+            if entry.file_type().expect("type").is_dir() {
+                copy_dir(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), &target).expect("copy");
             }
         }
     }
+    let from = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/accrual")
+        .canonicalize()
+        .expect("fixture exists");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("books");
+    copy_dir(&from, &root);
+    let journal = root.join("books.journal");
+    let text = std::fs::read_to_string(&journal).expect("reads");
+    std::fs::write(
+        &journal,
+        format!(
+            "{text}
+2026-11-12 Refund to Fabrikam  ; invoice: 102
+    assets:accounts receivable  $400.00  ; customer: Fabrikam
+    assets:bank:checking
+
+2026-11-13 Refund to Contoso
+    assets:accounts receivable  $100.00  ; customer: Contoso
+    assets:bank:checking
+
+2026-12-01 Contoso | Invoice 2005  ; invoice: 2005, due: 2026-12-31
+    assets:accounts receivable  $700.00  ; customer: contoso
+    revenue:consulting
+
+2026-12-05 CONTOSO ACH 4
+    assets:bank:checking        $50.00
+    assets:accounts receivable  ; customer: Contoso
+"
+        ),
+    )
+    .expect("writes");
+    (dir, journal)
+}
+
+/// Refunds and future dates keep every figure equal to its list, the net
+/// equal to the receivable balance, and each customer's balance what its
+/// open items owe as of the day: a refund reopens what it hands back, and
+/// nothing dated later is owed yet.
+#[test]
+fn refunds_and_future_dates_keep_figures_lists_and_balances_equal() {
+    let (_dir, journal) = accrual_with_refunds_and_future_dates();
+    let session = invoicer_core::session::Session::open_local(&journal).expect("opens");
+    let loaded = session.loaded().expect("loads");
+    let customer = |today: &str, title: &str| -> (Vec<String>, Vec<String>) {
+        let accounts = invoicer_core::views::account::customer_accounts(&session, today);
+        let account = &accounts
+            .iter()
+            .find(|a| a.entry.title == title)
+            .expect(title)
+            .account;
+        (
+            account.balance.iter().map(|b| b.amount.clone()).collect(),
+            account.credits.iter().map(|b| b.amount.clone()).collect(),
+        )
+    };
+    for today in [
+        "2026-11-11",
+        TODAY,
+        "2026-12-02",
+        "2026-12-05",
+        "2027-11-17",
+    ] {
+        figures_are_their_lists(session.index(), session.book_states(), today, "refunds");
+        let options = DashboardOptions::of(session.index().settings());
+        let d = dashboard(
+            session.index(),
+            session.book_states(),
+            None,
+            today,
+            &options,
+        );
+        let net = d
+            .commodities
+            .iter()
+            .filter_map(|c| c.balance.as_ref())
+            .fold(Dec::zero(), |sum, b| sum.add(b.amount).expect("adds"));
+        assert_eq!(net, receivable_balance(&loaded, today), "net {today}");
+        // Every customer's balance is positive and adds up to no more than
+        // what is outstanding.
+        let accounts = invoicer_core::views::account::customer_accounts(&session, today);
+        let owed = accounts
+            .iter()
+            .flat_map(|a| &a.account.balance)
+            .inspect(|b| assert!(b.value > Dec::zero(), "{b:?} {today}"))
+            .fold(Dec::zero(), |sum, b| sum.add(b.value).expect("adds"));
+        let outstanding = d.commodities.iter().fold(Dec::zero(), |sum, c| {
+            sum.add(c.outstanding.amount).expect("adds")
+        });
+        assert!(owed <= outstanding, "{owed:?} > {outstanding:?} on {today}");
+    }
+    // Fabrikam paid 102 in full; the refund naming it reopens $400 of that
+    // invoice (its file, in the open list), not a second invoice 102.
+    assert_eq!(customer("2026-11-11", "Fabrikam").0, Vec::<String>::new());
+    assert_eq!(customer(TODAY, "Fabrikam").0, ["$400.00"]);
+    let view = receivables(session.index(), session.book_states(), TODAY, 90);
+    let fabrikam: Vec<(Option<&str>, bool, Dec)> = view
+        .open
+        .iter()
+        .filter(|i| i.customer.as_deref() == Some("Fabrikam"))
+        .map(|i| (i.number.as_deref(), i.listed, i.outstanding))
+        .collect();
+    assert_eq!(fabrikam, [(Some("102"), true, Dec::new(40_000, 2))]);
+    let open = listed(
+        session.index(),
+        session.book_states(),
+        &ListQuery::default().with_status(ListStatus::Open),
+        TODAY,
+    );
+    assert!(
+        open.iter().any(|p| p.contains("Fabrikam Invoice 102")),
+        "{open:?}"
+    );
+    // Contoso: 107's $2,000 left, plus the untagged $100 refund reopening
+    // the invoice it last paid; the December invoice (tagged `contoso`)
+    // only once it is dated, and its payment only on its day.
+    assert_eq!(customer(TODAY, "Contoso").0, ["$2,100.00"]);
+    assert_eq!(customer("2026-12-02", "Contoso").0, ["$2,800.00"]);
+    assert_eq!(customer("2026-12-05", "Contoso").0, ["$2,750.00"]);
+    assert_eq!(customer("2026-12-05", "Contoso").1, Vec::<String>::new());
 }
