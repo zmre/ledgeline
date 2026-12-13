@@ -907,7 +907,7 @@ async fn trinet_payruns_recipe_asks_as_trinet_documents() {
         .await
         .expect("columns");
     let paths: Vec<_> = found.fields.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(paths, ["checkDate", "payrunId"]);
+    assert_eq!(paths, ["payrunId", "checkDate"]);
     assert_eq!(
         trinet.token_forms.lock().expect("lock").clone(),
         ["grant_type=client_credentials"]

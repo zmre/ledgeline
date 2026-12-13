@@ -153,7 +153,7 @@ async fn multi_segment_path_params_keep_slashes() {
 async fn fields_of_a_bare_list_and_other_json_media() {
     let spec = fixture("servers-params.json").await;
     let list = spec.operation("listTransactions").unwrap();
-    assert_eq!(spec.response_fields(&list, None).unwrap(), ["amount", "id"]);
+    assert_eq!(spec.response_fields(&list, None).unwrap(), ["id", "amount"]);
     // A 2XX response with a vendor +json media type.
     let report = spec.operation("getReport").unwrap();
     assert_eq!(spec.response_fields(&report, None).unwrap(), ["id"]);
@@ -172,28 +172,29 @@ async fn fields_through_records_path_all_of_one_of() {
     assert_eq!(
         fields,
         [
-            // allOf: Base's fields, then the extension's.
-            "created",
+            // In the schema's own order. allOf: Base's fields, then the
+            // extension's.
             "id",
+            "created",
             "amount",
-            "lines[].qty",
-            "lines[].sku",
-            // A free-form object is one value.
-            "meta",
-            // anyOf string|null is a scalar.
-            "note",
-            // oneOf: the union of both branches' fields.
-            "party.email",
-            "party.name",
-            "party.vat",
             // A list of scalars is one path.
             "tags",
+            "lines[].sku",
+            "lines[].qty",
+            // A free-form object is one value.
+            "meta",
+            // oneOf: the union of both branches' fields.
+            "party.name",
+            "party.email",
+            "party.vat",
+            // anyOf string|null is a scalar.
+            "note",
         ]
     );
     // Without a records path, the envelope itself.
     assert_eq!(
         spec.response_fields(&op, None).unwrap()[..2],
-        ["data.rows[].created", "data.rows[].id"]
+        ["data.total", "data.rows[].id"]
     );
     let err = spec
         .response_fields(&op, Some(&path("data.nope")))
@@ -208,7 +209,7 @@ async fn cycles_stop_at_the_repeated_schema() {
     let op = spec.operation("getTree").unwrap();
     assert_eq!(
         spec.response_fields(&op, None).unwrap(),
-        ["children", "name", "parent"]
+        ["name", "parent", "children"]
     );
 }
 

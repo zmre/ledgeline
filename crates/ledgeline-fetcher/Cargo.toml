@@ -40,7 +40,9 @@ keychain = [
 
 [dependencies]
 serde = { workspace = true }
-serde_json = { workspace = true }
+# preserve_order: `columns` lists fields in the API's own order, whatever
+# else shares the build (the workspace turns it on anyway, via tera).
+serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror = { workspace = true }
 csv = { workspace = true }
 itertools = { workspace = true }
