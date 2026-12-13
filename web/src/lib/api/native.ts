@@ -750,6 +750,8 @@ export interface PrefsBody {
  */
 export interface QbJournalCommitBody {
     stageId: string;
+    /** `rename` or `keep`: how accounts are named. Omitted means the journal's default (`QbPreview.defaultMode`). */
+    mode?: "rename" | "keep";
     /** Replace transactions the journal already holds differently with the export's version. Omitted means off. */
     updateChanged?: boolean;
     /** Replace only these conflicting ids with the export's version. Never sent with `updateChanged`; omitted means none. */
@@ -758,6 +760,18 @@ export interface QbJournalCommitBody {
     overrides?: WireQbOverride[];
     /** Edits to similar existing journal transactions, in the same write. Omitted when none. */
     journalEdits?: WireBatchEdit[];
+}
+
+/** `POST /api/import/qb-journal/declare` — declarations for a staged QuickBooks export's accounts. */
+export interface QbDeclareBody {
+    stageId: string;
+    mode: "rename" | "keep";
+    /**
+     * Keep: the accounts to declare (export names), each with its confirmed
+     * type letter. Rename: the QuickBooks accounts just mapped (type unused);
+     * their new target accounts are declared from the Account List.
+     */
+    accounts: {source: string; type?: string}[];
 }
 
 /**
@@ -2488,8 +2502,32 @@ export class LedgelineApi {
      * slash (see `StageId::parse`), so a plain `encodeURIComponent` is enough —
      * unlike a rules/alias id, there is no path-segment structure to preserve.
      */
-    qbJournalPreview(stageId: string): Promise<unknown> {
-        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}`);
+    qbJournalPreview(stageId: string, mode?: "rename" | "keep"): Promise<unknown> {
+        const query = mode === undefined ? "" : `?mode=${mode}`;
+        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}${query}`);
+    }
+
+    /**
+     * Hold QuickBooks' Account List report (a workbook or a CSV) with a
+     * staged export, replacing any held before. → 200 `{fileName, accounts}`;
+     * 400 when the file is not an Account List.
+     */
+    qbJournalAccountList(stageId: string, filename: string, bytes: ArrayBuffer | Uint8Array): Promise<unknown> {
+        return this.upload(`/api/import/qb-journal/${encodeURIComponent(stageId)}/account-list`, filename, bytes);
+    }
+
+    /** Let go of the Account List held with a staged export. */
+    qbJournalRemoveAccountList(stageId: string): Promise<unknown> {
+        return this.mutate<unknown>("DELETE", `/api/import/qb-journal/${encodeURIComponent(stageId)}/account-list`, 200);
+    }
+
+    /**
+     * Write `account` declarations for a staged export's accounts (decode
+     * with `decodeQbDeclareResult`). Never redeclares an account the journal
+     * declares; 409 when an account is no longer pending.
+     */
+    qbJournalDeclare(body: QbDeclareBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/import/qb-journal/declare", 200, body);
     }
 
     /**

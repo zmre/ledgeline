@@ -109,8 +109,17 @@ import type {
     OrderingReport,
     Prefs,
     ProposedTxn,
+    QbAccountListFit,
     QbCommitResult,
     QbDateFormat,
+    QbDeclareResult,
+    QbKeepAccount,
+    QbKeepDeclared,
+    QbKeepPlan,
+    QbListType,
+    QbNameMode,
+    QbTag,
+    QbTypeSource,
     QbFileOrdering,
     QbConflict,
     QbIdMatches,
@@ -1517,6 +1526,14 @@ interface RawQbSample {
 
 interface RawQbPreview {
     stageId?: string;
+    // The naming mode and the Account List. Absent from an engine that
+    // predates keeping QuickBooks names, which only ever renamed.
+    mode?: string;
+    defaultMode?: string;
+    canKeep?: boolean;
+    accountList?: unknown;
+    keep?: unknown;
+    listTypes?: unknown;
     // The whole-book source. Absent from an engine older than QIF
     // import, which only ever staged QuickBooks.
     source?: string;
@@ -5000,12 +5017,135 @@ function decodeQbSample(raw: RawQbSample | undefined, context: string): QbSample
     });
 }
 
+const QB_NAME_MODES: readonly QbNameMode[] = ["rename", "keep"];
+const QB_TYPE_SOURCES: readonly QbTypeSource[] = ["list", "number", "sign", "children"];
+
+function qbObject(raw: unknown, context: string): Record<string, unknown> {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an object`);
+    return raw as Record<string, unknown>;
+}
+
+function qbArray(raw: unknown, context: string): unknown[] {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an array`);
+    return raw;
+}
+
+function decodeQbTags(raw: unknown, context: string): readonly QbTag[] {
+    return frozen(
+        qbArray(raw, context).map((item, i) => {
+            const tag = qbObject(item, `${context}[${i}]`);
+            return Object.freeze({name: str(tag.name, `${context}[${i}] name`), value: str(tag.value, `${context}[${i}] value`)});
+        })
+    );
+}
+
+function decodeQbMode(raw: unknown, context: string): QbNameMode {
+    return raw === undefined || raw === null ? "rename" : decodeEnum(QB_NAME_MODES, raw as string, context);
+}
+
+function decodeQbAccountList(raw: unknown, context: string): QbAccountListFit | null {
+    if (raw === undefined || raw === null) return null;
+    const list = qbObject(raw, context);
+    return Object.freeze({
+        fileName: str(list.fileName, `${context} fileName`),
+        accounts: num(list.accounts, `${context} accounts`),
+        unused: frozen(decodeStrings(qbArray(list.unused, `${context} unused`), `${context} unused`)),
+        missing: frozen(decodeStrings(qbArray(list.missing, `${context} missing`), `${context} missing`)),
+    });
+}
+
+function decodeQbKeepAccount(raw: unknown, context: string): QbKeepAccount {
+    const account = qbObject(raw, context);
+    return Object.freeze({
+        source: str(account.source, `${context} source`),
+        name: str(account.name, `${context} name`),
+        parentOnly: account.parentOnly === true,
+        type: optStr(account.type, `${context} type`),
+        typeSource:
+            account.typeSource === undefined || account.typeSource === null
+                ? null
+                : decodeEnum(QB_TYPE_SOURCES, account.typeSource as string, `${context} typeSource`),
+        qbType: optStr(account.qbType, `${context} qbType`),
+        detailType: optStr(account.detailType, `${context} detailType`),
+        tags: decodeQbTags(account.tags, `${context} tags`),
+        note: optStr(account.note, `${context} note`) ?? "",
+    });
+}
+
+function decodeQbKeepDeclared(raw: unknown, context: string): QbKeepDeclared {
+    const account = qbObject(raw, context);
+    return Object.freeze({
+        source: str(account.source, `${context} source`),
+        name: str(account.name, `${context} name`),
+        addTags: decodeQbTags(account.addTags, `${context} addTags`),
+        differs: optStr(account.differs, `${context} differs`),
+    });
+}
+
+function decodeQbKeep(raw: unknown, context: string): QbKeepPlan | null {
+    if (raw === undefined || raw === null) return null;
+    const keep = qbObject(raw, context);
+    return Object.freeze({
+        accounts: frozen(qbArray(keep.accounts, `${context} accounts`).map((item, i) => decodeQbKeepAccount(item, `${context} accounts[${i}]`))),
+        declared: frozen(qbArray(keep.declared, `${context} declared`).map((item, i) => decodeQbKeepDeclared(item, `${context} declared[${i}]`))),
+        aliased: optNum(keep.aliased, `${context} aliased`) ?? 0,
+        sanitized: frozen(
+            qbArray(keep.sanitized, `${context} sanitized`).map((item, i) => {
+                const pair = qbObject(item, `${context} sanitized[${i}]`);
+                return Object.freeze({from: str(pair.from, `${context} sanitized[${i}] from`), to: str(pair.to, `${context} sanitized[${i}] to`)});
+            })
+        ),
+    });
+}
+
+function decodeQbListTypes(raw: unknown, context: string): Readonly<Record<string, QbListType>> {
+    if (raw === undefined || raw === null) return Object.freeze({});
+    const entries = Object.entries(qbObject(raw, context)).map(([source, item]) => {
+        const listed = qbObject(item, `${context}[${source}]`);
+        const decoded: QbListType = Object.freeze({
+            type: str(listed.type, `${context}[${source}] type`),
+            qbType: str(listed.qbType, `${context}[${source}] qbType`),
+            detailType: optStr(listed.detailType, `${context}[${source}] detailType`),
+            tags: decodeQbTags(listed.tags, `${context}[${source}] tags`),
+            note: optStr(listed.note, `${context}[${source}] note`) ?? "",
+        });
+        return [source, decoded] as const;
+    });
+    return Object.freeze(Object.fromEntries(entries));
+}
+
+/** `POST /api/import/qb-journal/declare` → what was written. */
+export function decodeQbDeclareResult(raw: unknown): QbDeclareResult {
+    const result = qbObject(raw, "qb declare result");
+    return Object.freeze({
+        declared: frozen(decodeStrings(qbArray(result.declared, "qb declare result declared"), "qb declare result declared")),
+        tagged: frozen(decodeStrings(qbArray(result.tagged, "qb declare result tagged"), "qb declare result tagged")),
+        skipped: frozen(
+            qbArray(result.skipped, "qb declare result skipped").map((item, i) => {
+                const skip = qbObject(item, `qb declare result skipped[${i}]`);
+                return Object.freeze({
+                    account: str(skip.account, `qb declare result skipped[${i}] account`),
+                    reason: str(skip.reason, `qb declare result skipped[${i}] reason`),
+                });
+            })
+        ),
+        files: frozen(decodeStrings(qbArray(result.files, "qb declare result files"), "qb declare result files")),
+    });
+}
+
 /** `GET /api/import/qb-journal/{stageId}` → the parsed groups and which accounts are still unmapped. */
 export function decodeQbPreview(raw: unknown): QbPreview {
     const preview = raw as RawQbPreview;
     if (typeof preview !== "object" || preview === null) throw new ApiShapeError("qb preview: expected an object");
     return Object.freeze({
         stageId: str(preview.stageId, "qb preview stageId"),
+        mode: decodeQbMode(preview.mode, "qb preview mode"),
+        defaultMode: decodeQbMode(preview.defaultMode, "qb preview defaultMode"),
+        canKeep: preview.canKeep === true,
+        accountList: decodeQbAccountList(preview.accountList, "qb preview accountList"),
+        keep: decodeQbKeep(preview.keep, "qb preview keep"),
+        listTypes: decodeQbListTypes(preview.listTypes, "qb preview listTypes"),
         source: optStr(preview.source, "qb preview source") ?? "quickbooks-journal",
         sourceLabel: optStr(preview.sourceLabel, "qb preview sourceLabel") ?? "QuickBooks",
         transactionCount: num(preview.transactionCount, "qb preview transactionCount"),

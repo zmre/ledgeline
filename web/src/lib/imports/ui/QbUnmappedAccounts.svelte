@@ -16,7 +16,8 @@
     // under the QuickBooks account name as a fixed pattern) so a value this
     // component would accept and the engine would refuse can never diverge.
     import AccountInput from "#ui/components/AccountInput.svelte";
-    import {hasMappingsToSave, mappingProblems} from "../qbJournalModel";
+    import type {QbListType} from "../importTypes";
+    import {accountTypeLabel, hasMappingsToSave, mappingProblems, tagsText} from "../qbJournalModel";
 
     let {
         accounts,
@@ -27,6 +28,7 @@
         saving,
         error,
         onSave,
+        listTypes = {},
     }: {
         /** Distinct QuickBooks account names in first-seen order — `WireQbPreview.unmappedAccounts`. */
         accounts: readonly string[];
@@ -38,6 +40,8 @@
         saving: boolean;
         error: string | null;
         onSave: () => void;
+        /** With an Account List: what a NEW account each row maps to is declared with. */
+        listTypes?: Readonly<Record<string, QbListType>>;
     } = $props();
 
     const drafts = $derived(Object.fromEntries(accounts.map((account) => [account, draftFor(account)])));
@@ -78,6 +82,14 @@
                     />
                 </label>
             </div>
+            {#if listTypes[account] !== undefined}
+                {@const listed = listTypes[account]}
+                <p class="text-xs text-muted" data-testid="qb-unmapped-list-type">
+                    Account List: {accountTypeLabel(listed.type)}{listed.detailType === null ? "" : ` (${listed.detailType})`}{listed.tags.length > 0
+                        ? `, ${tagsText(listed.tags)}`
+                        : ""}. A new account is declared this way; one you already have is left as it is.
+                </p>
+            {/if}
             {#if problems.length > 0}
                 <ul class="list-inside list-disc text-xs text-error-text" data-testid="qb-mapping-problems">
                     {#each problems as problem (problem)}
