@@ -1401,6 +1401,49 @@ impl JournalEditor {
         self.apply(&key, candidate, expected)
     }
 
+    /// Add `account` declarations to the journal's source file `file`, rendered
+    /// and placed by the accounts editor ([`crate::accounts::AccountDoc`]):
+    /// right after the file's last `account` line, or at its end when it has
+    /// none, exactly where Settings → Accounts puts a new one. Then the
+    /// whole-journal validation every edit gets. In memory like every edit,
+    /// written by [`save`](Self::save).
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] for a plan the accounts editor refuses (a
+    /// name or tag it won't write) or one that isn't only
+    /// [`AccountEdit::Declare`](crate::accounts::AccountEdit::Declare)s;
+    /// [`EditError::Internal`] when `file` isn't one of the journal's files;
+    /// [`EditError::ExternalChange`] when it changed since the parse;
+    /// [`EditError::ParseInvalidAfterEdit`] when the journal would not parse.
+    /// On any error `self` is unchanged.
+    pub fn declare_accounts(
+        &mut self,
+        file: &VaultPath,
+        plan: &crate::accounts::AccountPlan,
+    ) -> Result<(), EditError> {
+        if plan.edits.is_empty() {
+            return Ok(());
+        }
+        if !plan
+            .edits
+            .iter()
+            .all(|edit| matches!(edit, crate::accounts::AccountEdit::Declare { .. }))
+        {
+            return Err(EditError::Unsupported(
+                "only new account declarations can be added this way".to_string(),
+            ));
+        }
+        let key = self.buffer(file)?;
+        let text = self.rope_for(&key)?.to_string();
+        let doc = crate::accounts::AccountDoc::parse(&text);
+        let refused =
+            |error: crate::accounts::AccountError| EditError::Unsupported(error.to_string());
+        let declared = doc.apply(plan).map_err(refused)?;
+        doc.verify(plan, &declared).map_err(refused)?;
+        let expected = self.journal.transactions.len();
+        self.apply(&key, Rope::from_str(&declared), expected)
+    }
+
     /// Track `commodity`'s lots by `method` (`FIFO`, …), or stop tracking them
     /// (`None`): the `lots:` tag on its `commodity` directive, which is how
     /// hledger 2 turns lot tracking on ([`crate::lots::track`]).
