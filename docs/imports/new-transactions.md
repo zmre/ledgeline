@@ -65,11 +65,16 @@ If hledger rejects the import, the panel shows hledger's error output unedited. 
 
 ### When you edit the rules file
 
-The dry run follows your rules file. If you change it while the dry run is showing, in the [rules editor](rules-editor.md) or in another program, Ledgeline runs the dry run again within a few seconds. That includes changes to any rules file yours brings in with `include`. Ledgeline compares the files' contents, so saving a file without changing it does nothing. The header's refresh button runs the dry run again straight away, and so does **Test Import**.
+The dry run and the rules-file cards follow your rules files. If you change one while the import is open, in the [rules editor](rules-editor.md) or in another program, Ledgeline catches up within a few seconds:
 
-Your review edits stay through the re-run. An edit the new rules now make for you is dropped, and an edit to a row the rules changed is kept and counted under "need another look". After **Write changes**, nothing runs again.
+- The cards under **Read it with** update their samples, scores and signals. That includes changes to any rules file a card's file brings in with `include`.
+- If the dry run is showing, it runs again with the new rules.
 
-The sample transactions on the rules-file cards are worked out when you drop the file. Drop it again to refresh them.
+Ledgeline compares the files' contents, so saving a file without changing it does nothing. The header's refresh button updates both straight away, and **Test Import** runs the dry run again.
+
+The cards stay in the order they had when you dropped the file, even if a score changes, and the rules file you picked stays picked. A rules file you create while the import is open, in another program or in **Edit Rules**, is added after the other cards once it fits the data. If a card's file stops fitting, for example because an edit left it with an error hledger refuses, its card is removed until the file is fixed. Your choice is kept, and the card comes back selected. The automatic check doesn't read rules files that have no card, so if you fix one that didn't fit before, press the refresh button to see its card.
+
+Your review edits stay through the dry run's re-run. An edit the new rules now make for you is dropped, and an edit to a row the rules changed is kept and counted under "need another look". After **Write changes**, nothing runs again and the cards stop updating.
 
 ## Review before writing
 
