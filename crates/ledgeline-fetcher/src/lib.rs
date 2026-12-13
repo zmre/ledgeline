@@ -109,6 +109,7 @@ pub mod since;
 pub mod spec;
 pub mod template;
 pub mod window;
+pub mod zone;
 
 pub use config::Recipe;
 pub use engine::{Columns, DateRange, Fetcher, Field, Output, RunOptions};

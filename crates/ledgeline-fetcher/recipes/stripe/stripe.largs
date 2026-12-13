@@ -1,0 +1,29 @@
+# Shared Stripe settings. stripe-invoices, stripe-payments and
+# stripe-payouts each start with @stripe.largs. (stripe-balance, the
+# all-in-one alternative, keeps its own copy of these.)
+#
+# Add the profile first, with a restricted key (rk_…), not your secret key
+# (sk_…), which can do anything to the account. In the Dashboard's API
+# keys page, create (or edit) a restricted key with Read on Invoices
+# (invoice_read), Charges (charge_read), Customers (customer_read),
+# Balance (balance_read) and Payouts (payout_read), and None for
+# everything else; see the README's Stripe section. The key is read from a
+# hidden prompt, or from stdin, never from the command line:
+#   ledgeline-fetcher auth add stripe --kind bearer --host api.stripe.com
+# Stripe takes the key as a bearer token.
+--auth=stripe
+--header=Accept: application/json
+# The response shape of the API version these recipes were written
+# against (Stripe's OpenAPI description for 2026-11-18.endive), whatever
+# the account's default version is.
+--header=Stripe-Version: 2026-11-18.endive
+--param=limit=100
+# Every Stripe list pages the same way: the next page starts after the
+# last item's id, while `has_more` says there is one.
+--paginate=cursor:data[-1].id:starting_after:has_more
+# Stripe allows 100 reads a second in live mode and 25 in a sandbox.
+--rate=20/s
+--records=data
+--id=id
+# Stripe started in 2011: a first run (`--since=all`) starts there.
+--epoch=2011-01-01

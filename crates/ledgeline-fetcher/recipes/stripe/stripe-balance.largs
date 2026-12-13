@@ -2,6 +2,11 @@
 # without running it against a live Stripe account. Try it with a sandbox
 # key first, and compare with Stripe's balance report before trusting it.
 #
+# An alternative to stripe-invoices, stripe-payments and stripe-payouts,
+# which book the same money (by customer and product, with receivables).
+# Use one approach or the other, never both: together they count every
+# charge and payout twice.
+#
 # Stripe balance transactions, one row per transaction, for
 # stripe-balance.rules: every charge, refund, Stripe fee, dispute and
 # payout that moved your Stripe balance, with its gross amount, fee and

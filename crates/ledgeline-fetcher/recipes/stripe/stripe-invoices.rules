@@ -1,0 +1,250 @@
+# UNTESTED against a real Stripe account; see stripe-invoices.largs.
+#
+# hledger CSV rules for Stripe invoices:
+#   hledger import stripe-invoices.rules
+# One entry per invoice, dated when it was finalized (opened): the total to
+# the customer's receivable, each line item to revenue, the tax to a
+# liability, and the discounts back against revenue:
+#   2026-01-05 Acme, Inc. | Stripe Invoice  ; stripe:in_1, invoice:A1B2-0001, …
+#     assets:receivable:Acme- Inc.   1 080.00 USD
+#     revenue:sales                   -800.00 USD  ; Consulting, product:prod_C
+#     revenue:sales                   -200.00 USD  ; Support plan, product:prod_S
+#     liabilities:sales-tax            -80.00 USD
+# stripe-payments.rules clears the receivable when the customer pays.
+# (stripe-balance.rules is the all-in-one alternative, which books revenue
+# when the money arrives: use one approach or the other, never both.)
+# Edit the account names below: they are this file's choice, not the CSV's,
+# as is which date the entry takes and what is skipped. Every posting has
+# its amount written out, none left for hledger to fill in, so Ledgeline's
+# import screen can offer this file for a Stripe invoices CSV.
+source | ledgeline-fetcher @stripe-invoices.largs
+
+skip 1
+fields nrows, group, date, id, inv, customer, name, name_acct, email, email_acct, state, finalized, voided, due, total, excl, tax, taxkinds, discount, cur, more, lamount, product, ldesc
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Drafts: never finalized, so not yet an invoice. They come in once
+# finalized, as long as that is within the recipe's 60-day lookback of
+# their creation. (A skip must come before the merge ladder: hledger
+# doesn't skip a record it has already merged.)
+if %finalized ^$
+ skip
+
+# Void and uncollectible invoices are imported, tagged status:void or
+# status:uncollectible: each was opened, and an invoice skipped now would,
+# if it came back, be dated before what hledger import has already seen.
+# The status is Stripe's when the fetch ran, so an invoice voided after it
+# was imported stays open here. To cancel a void one, add the reverse of
+# its entry, dated by its voided: tag (or the day you see it), for example:
+#   2026-01-20 Acme, Inc. | Stripe Invoice voided  ; stripe:in_1
+#     assets:receivable:Acme- Inc.  -1 080.00 USD
+#     revenue:sales                  1 000.00 USD
+#     liabilities:sales-tax             80.00 USD
+# An uncollectible one stays owed until you write it off, for example to
+# expenses:bad-debts. To leave invoices already void out of the import
+# instead, uncomment:
+# if %state ^void$
+#  skip
+
+
+# Join an invoice's rows: the recipe's --group-max=10 caps how many there
+# are.
+if %nrows ^2$
+ merge 1
+if %nrows ^3$
+ merge 2
+if %nrows ^4$
+ merge 3
+if %nrows ^5$
+ merge 4
+if %nrows ^6$
+ merge 5
+if %nrows ^7$
+ merge 6
+if %nrows ^8$
+ merge 7
+if %nrows ^9$
+ merge 8
+if %nrows ^10$
+ merge 9
+
+# Dated when the invoice was finalized; `date` (when it was created, often
+# the same day) is what the fetch filters on.
+date %finalized
+
+description %name | Stripe Invoice
+comment stripe:%id, invoice:%inv, customer:%customer, status:%state, due:%due
+
+if %voided .
+ comment stripe:%id, invoice:%inv, customer:%customer, status:%state, due:%due, voided:%voided
+
+# The customer, by the name on the invoice, else its email, else
+# `unknown`. The name is cleaned for an account (`:` becomes `-`, `,`
+# becomes `-`): one level under assets:receivable. stripe-payments uses the
+# customer's current name, so a customer renamed since an invoice was
+# finalized leaves two receivable accounts; merge them by hand.
+account1 assets:receivable:%name_acct
+amount1 %total %cur
+
+if %name_acct ^$
+ description %email | Stripe Invoice
+ account1 assets:receivable:%email_acct
+
+if %name_acct ^$
+& %email_acct ^$
+ description Stripe Invoice
+ account1 assets:receivable:unknown
+
+# An invoice without line items: its total before tax, to revenue.
+if %lamount ^$
+ account2 revenue:sales
+ amount2 -%excl %cur
+
+# Line items: each to revenue:sales, with its description and product id
+# in the posting's comment. Stripe's line amount is before discounts, so
+# the discounts get their own posting (below). To send a product to its
+# own revenue account, see the end of this file.
+# row 1
+if %lamount .
+ account2 revenue:sales
+ amount2 -%lamount %cur
+ comment2 %ldesc
+if %product .
+ comment2 %ldesc, product:%product
+# row 2
+if %lamount_2 .
+ account3 revenue:sales
+ amount3 -%lamount_2 %cur
+ comment3 %ldesc_2
+if %product_2 .
+ comment3 %ldesc_2, product:%product_2
+# row 3
+if %lamount_3 .
+ account4 revenue:sales
+ amount4 -%lamount_3 %cur
+ comment4 %ldesc_3
+if %product_3 .
+ comment4 %ldesc_3, product:%product_3
+# row 4
+if %lamount_4 .
+ account5 revenue:sales
+ amount5 -%lamount_4 %cur
+ comment5 %ldesc_4
+if %product_4 .
+ comment5 %ldesc_4, product:%product_4
+# row 5
+if %lamount_5 .
+ account6 revenue:sales
+ amount6 -%lamount_5 %cur
+ comment6 %ldesc_5
+if %product_5 .
+ comment6 %ldesc_5, product:%product_5
+# row 6
+if %lamount_6 .
+ account7 revenue:sales
+ amount7 -%lamount_6 %cur
+ comment7 %ldesc_6
+if %product_6 .
+ comment7 %ldesc_6, product:%product_6
+# row 7
+if %lamount_7 .
+ account8 revenue:sales
+ amount8 -%lamount_7 %cur
+ comment8 %ldesc_7
+if %product_7 .
+ comment8 %ldesc_7, product:%product_7
+# row 8
+if %lamount_8 .
+ account9 revenue:sales
+ amount9 -%lamount_8 %cur
+ comment9 %ldesc_8
+if %product_8 .
+ comment9 %ldesc_8, product:%product_8
+# row 9
+if %lamount_9 .
+ account10 revenue:sales
+ amount10 -%lamount_9 %cur
+ comment10 %ldesc_9
+if %product_9 .
+ comment10 %ldesc_9, product:%product_9
+# row 10
+if %lamount_10 .
+ account11 revenue:sales
+ amount11 -%lamount_10 %cur
+ comment11 %ldesc_10
+if %product_10 .
+ comment11 %ldesc_10, product:%product_10
+
+# Tax: every tax on the invoice, as one liability posting. Exclusive tax
+# (added on top of the prices, as US sales tax is) needs nothing more.
+# Inclusive tax (inside the prices, as VAT often is) is part of the line
+# amounts above, so as much again comes back out of revenue:sales. An
+# invoice mixing the two won't balance, and hledger names it.
+if %tax [1-9]
+ account12 liabilities:sales-tax
+ amount12 -%tax %cur
+if %tax [1-9]
+& %taxkinds inclusive
+ account13 revenue:sales
+ amount13 %tax %cur
+ comment13 tax included in the prices
+
+# Discounts (coupons and promotion codes, on the invoice or on a line),
+# summed, against revenue.
+if %discount [1-9]
+ account14 revenue:sales:discounts
+ amount14 %discount %cur
+
+# More line items than Stripe embeds in the list (`more` is true): the
+# lines here aren't all of them, so the invoice is posted as a whole, its
+# total before tax (after discounts) to revenue:sales, and the line,
+# inclusive-tax and discount postings are dropped (an empty account and
+# amount leave a posting out).
+if %more true
+ account2 revenue:sales
+ amount2 -%excl %cur
+ comment2 more line items than Stripe lists inline
+ account3
+ amount3
+ account4
+ amount4
+ account5
+ amount5
+ account6
+ amount6
+ account7
+ amount7
+ account8
+ amount8
+ account9
+ amount9
+ account10
+ amount10
+ account11
+ amount11
+ account13
+ amount13
+ account14
+ amount14
+
+# Products to revenue accounts. Each line is its own posting: row 1 is
+# account2 with %product and %ldesc, row 2 is account3 with %product_2 and
+# %ldesc_2, and so on to row 10 (account11, %product_10). A rule goes
+# after the ladder and names each row the product can appear on, for
+# example by product id (the `product:` tag on the posting):
+#   if %product ^prod_CONSULTING$
+#    account2 revenue:sales:consulting
+#   if %product_2 ^prod_CONSULTING$
+#    account3 revenue:sales:consulting
+# or by a pattern in the description (case is ignored):
+#   if %ldesc support
+#    account2 revenue:sales:support
+#   if %ldesc_2 support
+#    account3 revenue:sales:support
+# Invoices with few lines only need the first rows. An invoice with more
+# line items than Stripe lists inline posts to account2 as a whole (above),
+# and isn't split by product.

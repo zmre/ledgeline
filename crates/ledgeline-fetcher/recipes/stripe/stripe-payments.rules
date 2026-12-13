@@ -1,0 +1,87 @@
+# UNTESTED against a real Stripe account; see stripe-payments.largs.
+#
+# hledger CSV rules for Stripe customer payments:
+#   hledger import stripe-payments.rules
+# One entry per payment: the net to the Stripe balance, Stripe's fee to
+# fees, and the gross out of the customer's receivable (from
+# stripe-invoices.rules):
+#   2026-01-08 Acme, Inc. | Stripe Paid  ; stripe:ch_1, customer:cus_A, …
+#     assets:stripe                  1 048.38 USD
+#     expenses:fees:stripe              31.62 USD
+#     assets:receivable:Acme- Inc.  -1 080.00 USD
+# A payment without a customer (a Payment Link or Checkout without one)
+# has no invoice to clear, so its gross goes straight to revenue:sales.
+# (stripe-balance.rules is the all-in-one alternative: use one approach or
+# the other, never both.)
+# Edit the account names below: they are this file's choice, not the CSV's,
+# as is what is skipped. Every posting has its amount written out, none
+# left for hledger to fill in, so Ledgeline's import screen can offer this
+# file for a Stripe charges CSV.
+#
+# Not handled: refunds and disputes (they are not charges; book them by
+# hand, or use stripe-balance instead), and payments for something other
+# than an invoice by a customer with an account (they clear a receivable
+# nothing put there; send them to revenue with a rule on %customer or
+# %memo).
+source | ledgeline-fetcher @stripe-payments.largs
+
+skip 1
+fields date, id, state, captured, customer, cname, cname_acct, cemail, cemail_acct, bname, bname_acct, bemail, paid, paid_cur, gross, fee, net, cur, txn, pi, memo
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Failed payments never moved money, and an authorisation not (yet)
+# captured has no balance transaction. A pending one (a bank debit, for
+# days) is imported, tagged status:pending: skipped now, it would later be
+# dated before what hledger import has already seen. If it then fails,
+# Stripe takes it back out of the balance; reverse its entry by hand.
+if %state ^failed$
+ skip
+if %captured ^false$
+ skip
+if %net ^$
+ skip
+
+description Stripe Paid
+comment stripe:%id, customer:%customer, status:%state, txn:%txn, paid:%paid %paid_cur
+
+# The customer's name: from their Stripe account, else the name on the
+# payment method, else an email.
+if %bemail .
+ description %bemail | Stripe Paid
+if %cemail .
+ description %cemail | Stripe Paid
+if %bname .
+ description %bname | Stripe Paid
+if %cname .
+ description %cname | Stripe Paid
+
+# The Stripe balance gets the net, the fee account the fee (when there is
+# one: [1-9] matches any non-zero amount).
+account1 assets:stripe
+amount1 %net %cur
+
+if %fee [1-9]
+ account2 expenses:fees:stripe
+ amount2 %fee %cur
+
+# The gross: out of the customer's receivable, named as stripe-invoices
+# names it (the customer's name, else their email). A customer with
+# neither, unknown.
+account3 assets:receivable:unknown
+amount3 -%gross %cur
+if %cemail_acct .
+ account3 assets:receivable:%cemail_acct
+if %cname_acct .
+ account3 assets:receivable:%cname_acct
+
+# No customer: nothing was invoiced, so the gross is revenue.
+if %customer ^$
+ account3 revenue:sales
+
+# A memo from Stripe (the charge's description), when there is one.
+if %memo .
+ comment stripe:%id, customer:%customer, status:%state, txn:%txn, paid:%paid %paid_cur, memo:%memo

@@ -30,6 +30,10 @@
 //! - `day(PATH)`: the `YYYY-MM-DD` a date or timestamp starts with, as
 //!   written, with no time zone applied (Ramp's invoice and due dates are
 //!   midnight UTC timestamps); empty when it doesn't start with a date.
+//! - `date(PATH)`: the calendar date of a timestamp in `--tz`, read as
+//!   `--date` reads one (unix seconds or milliseconds, RFC 3339); empty
+//!   for `null` or anything that isn't a date. Stripe's `due_date` and
+//!   `status_transitions.finalized_at` are unix seconds.
 //! - `join(ARG, SEP)`: a list's non-empty items joined with SEP; ARG is a
 //!   path or another function. `labels=join(labels[].name, ", label:")`
 //!   gives `bug, label:ui`, which a rules file writes as `label:%labels`:
@@ -117,6 +121,7 @@ use crate::config::{Column, JsonPath, Shape, Template};
 use crate::error::{Error, Result};
 use crate::jsonpath;
 use crate::template;
+use crate::zone::Zone;
 
 /// One CSV row, in header order.
 pub type Row = Vec<String>;
@@ -160,6 +165,8 @@ enum Expr {
     FirstLine(String),
     /// `day(PATH)`: the calendar date a date or timestamp starts with.
     Day(String),
+    /// `date(PATH)`: a timestamp's calendar date in `--tz`.
+    Date(String),
     Join(Box<Expr>, String),
     Trailers(String, String),
     /// `replace(ARG, FROM, TO)`; FROM is never empty.
@@ -193,6 +200,7 @@ impl Expr {
                     ("ext", [Arg::Bare(a)]) => path(a).map(Expr::Ext).ok_or_else(bad),
                     ("first_line", [Arg::Bare(a)]) => path(a).map(Expr::FirstLine).ok_or_else(bad),
                     ("day", [Arg::Bare(a)]) => path(a).map(Expr::Day).ok_or_else(bad),
+                    ("date", [Arg::Bare(a)]) => path(a).map(Expr::Date).ok_or_else(bad),
                     ("sub", [Arg::Bare(a), Arg::Bare(b)]) => path(a)
                         .zip(path(b))
                         .map(|(a, b)| Expr::Sub(a, b))
@@ -235,13 +243,13 @@ impl Expr {
                         .map(|(a, p)| Expr::Minor(a, p))
                         .ok_or_else(bad),
                     (
-                        "ext" | "sub" | "first_line" | "day" | "join" | "trailers" | "replace"
-                        | "tag" | "upper" | "lower" | "minor",
+                        "ext" | "sub" | "first_line" | "day" | "date" | "join" | "trailers"
+                        | "replace" | "tag" | "upper" | "lower" | "minor",
                         _,
                     ) => Err(bad()),
                     _ => Err(Error::Recipe(format!(
                         "`{text}`: unknown function {func}() \
-                         (known: ext, sub, first_line, day, join, trailers, replace, tag, upper, \
+                         (known: ext, sub, first_line, day, date, join, trailers, replace, tag, upper, \
                          lower, minor)"
                     ))),
                 }
@@ -256,6 +264,7 @@ impl Expr {
             | Expr::Ext(p)
             | Expr::FirstLine(p)
             | Expr::Day(p)
+            | Expr::Date(p)
             | Expr::Trailers(p, _) => vec![p],
             Expr::Sub(a, b) | Expr::Minor(a, Places::Currency { path: b, .. }) => vec![a, b],
             Expr::Minor(a, Places::Fixed(_)) => vec![a],
@@ -648,11 +657,24 @@ pub fn rows(shape: &Shape, record: &Value, extra: &[(String, String)]) -> Result
 }
 
 /// [`rows`], with the recipe's `--var`s for template columns and `--group`.
+/// `date()` columns are read in UTC; see [`rows_in_zone`].
 pub fn rows_with_vars(
     shape: &Shape,
     record: &Value,
     extra: &[(String, String)],
     vars: &[(String, String)],
+) -> Result<Vec<Row>> {
+    rows_in_zone(shape, record, extra, vars, Zone::Utc)
+}
+
+/// [`rows_with_vars`], with `date()` columns read in `zone` (the recipe's
+/// `--tz`, as the engine passes it).
+pub fn rows_in_zone(
+    shape: &Shape,
+    record: &Value,
+    extra: &[(String, String)],
+    vars: &[(String, String)],
+    zone: Zone,
 ) -> Result<Vec<Row>> {
     if shape.columns.is_empty() && shape.json.is_empty() {
         return Err(Error::Shape(
@@ -679,6 +701,7 @@ pub fn rows_with_vars(
         record: &record,
         extra: &extra,
         vars,
+        zone,
     };
     match &plan.mode {
         Mode::Flat => Ok(vec![ctx.render(&ctx.eval(None))]),
@@ -711,6 +734,7 @@ struct Ctx<'a> {
     record: &'a Value,
     extra: &'a [(String, String)],
     vars: &'a [(String, String)],
+    zone: Zone,
 }
 
 impl Ctx<'_> {
@@ -756,6 +780,9 @@ impl Ctx<'_> {
                 .map(|v| template::value_text(&v))
                 .and_then(|t| day_of(&t))
                 .map(Value::String),
+            Expr::Date(p) => read(p)
+                .and_then(|v| self.zone.date_of(&v))
+                .map(|d| Value::String(d.format("%Y-%m-%d").to_string())),
             Expr::Join(inner, sep) => self.eval_expr(inner, element).map(|v| {
                 let items = match v {
                     Value::Array(items) => items,
@@ -2350,5 +2377,22 @@ mod tests {
             rows(&s, &rec, &[]).unwrap(),
             vec![row(&["2026-01-03", "2026-02-10", "", ""])]
         );
+    }
+
+    #[test]
+    fn date_reads_timestamps_in_the_zone() {
+        let s = shape(&["a=date(a)", "b=date(b)", "c=date(c)", "d=date(d)"]);
+        // 2026-01-05 03:00 UTC, as unix seconds and RFC 3339; a null; none.
+        let rec = json!({"a": 1_767_582_000, "b": "2026-01-05T03:00:00Z", "c": null});
+        assert_eq!(
+            rows(&s, &rec, &[]).unwrap(),
+            vec![row(&["2026-01-05", "2026-01-05", "", ""])]
+        );
+        let west = Zone::parse(Some("-07:00")).unwrap();
+        assert_eq!(
+            rows_in_zone(&s, &rec, &[], &[], west).unwrap(),
+            vec![row(&["2026-01-04", "2026-01-04", "", ""])]
+        );
+        assert!(validate(&shape(&["a=date(a, b)"])).is_err());
     }
 }

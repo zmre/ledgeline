@@ -315,6 +315,234 @@ async fn mercury_transactions(
     .to_string()
 }
 
+/// Unix seconds at `hour`:00 UTC on day `day` counted from 2026-01-01 (so
+/// 32 is 1 February).
+fn jan(day: i64, hour: i64) -> i64 {
+    1_767_225_600 + (day - 1) * 86_400 + hour * 3_600
+}
+
+/// The query, after noting it and the `Stripe-Version` header (as its own
+/// entry, `version=…`).
+fn stripe_note(f: &Fake, query: Option<String>, headers: &HeaderMap) -> String {
+    let version = headers
+        .get("stripe-version")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let query = note(f, query, headers);
+    f.seen
+        .lock()
+        .expect("lock")
+        .push((format!("version={version}"), String::new()));
+    query
+}
+
+/// An invoice line item as API version 2026-11-18.endive writes it.
+fn stripe_line(
+    id: &str,
+    cents: i64,
+    product: Option<&str>,
+    description: &str,
+) -> serde_json::Value {
+    let pricing = product.map(|p| {
+        json!({"type": "price_details", "unit_amount_decimal": cents.to_string(),
+               "price_details": {"price": format!("price_{p}"), "product": p}})
+    });
+    json!({
+        "id": id, "object": "line_item", "amount": cents, "currency": "usd",
+        "description": description, "discount_amounts": [], "discountable": true,
+        "discounts": [], "invoice": "in_x", "livemode": false, "metadata": {},
+        "parent": null, "period": {"start": 0, "end": 0}, "pretax_credit_amounts": [],
+        "pricing": pricing, "quantity": 1, "subtotal": cents, "taxes": []
+    })
+}
+
+/// A finalized invoice, open, in USD, without tax or discounts.
+fn stripe_invoice(
+    id: &str,
+    created: i64,
+    finalized: Option<i64>,
+    total: i64,
+    lines: serde_json::Value,
+) -> serde_json::Value {
+    json!({
+        "id": id, "object": "invoice", "number": format!("A1B2-{id}"), "customer": "cus_A",
+        "customer_name": "Acme: Inc.", "customer_email": "ap@acme.example",
+        "status": if finalized.is_some() { "open" } else { "draft" },
+        "created": created, "currency": "usd", "due_date": jan(35, 0),
+        "status_transitions": {"finalized_at": finalized, "paid_at": null,
+                               "voided_at": null, "marked_uncollectible_at": null},
+        "subtotal": total, "subtotal_excluding_tax": total, "total": total,
+        "total_excluding_tax": total, "total_taxes": [], "total_discount_amounts": [],
+        "total_pretax_credit_amounts": [], "amount_due": total, "amount_paid": 0,
+        "amount_remaining": total,
+        "lines": {"object": "list", "data": lines, "has_more": false,
+                  "url": format!("/v1/invoices/{id}/lines")}
+    })
+}
+
+/// Stripe's invoices: two products with a discount and exclusive tax, a
+/// draft, then (page two) a void one with inclusive tax and no customer
+/// name, and one with more lines than the list embeds.
+async fn stripe_invoices(
+    State(f): State<Arc<Fake>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> String {
+    let page = |data: Vec<serde_json::Value>, more: bool| {
+        json!({"object": "list", "url": "/v1/invoices", "has_more": more, "data": data}).to_string()
+    };
+    if stripe_note(&f, query, &headers).contains("starting_after=in_2") {
+        // Created 2026-01-07 09:00, finalized at once, voided on the 20th.
+        // 100.00 plus 20.00 VAT inside the price.
+        let mut void = stripe_invoice(
+            "in_3",
+            jan(7, 9),
+            Some(jan(7, 9)),
+            12_000,
+            json!([stripe_line("il_4", 12_000, Some("prod_S"), "Support plan")]),
+        );
+        void["status"] = json!("void");
+        void["status_transitions"]["voided_at"] = json!(jan(20, 0));
+        void["customer"] = json!("cus_B");
+        void["customer_name"] = json!(null);
+        void["customer_email"] = json!("billing@beta.example");
+        void["total_excluding_tax"] = json!(10_000);
+        void["total_taxes"] = json!([{"amount": 2_000, "tax_behavior": "inclusive",
+            "taxability_reason": "standard_rated", "taxable_amount": 10_000,
+            "type": "tax_rate_details", "tax_rate_details": {"tax_rate": "txr_1"}}]);
+        // Eleven lines, of which the list embeds ten: 500.00 in all.
+        let lines: Vec<serde_json::Value> = (1..=10)
+            .map(|i| stripe_line(&format!("il_g{i}"), 4_500, Some("prod_C"), "Hours"))
+            .collect();
+        let mut long = stripe_invoice("in_4", jan(8, 9), Some(jan(8, 10)), 50_000, json!(lines));
+        long["customer"] = json!("cus_C");
+        long["customer_name"] = json!("Gamma");
+        long["lines"]["has_more"] = json!(true);
+        return page(vec![void, long], false);
+    }
+    // Created 2026-01-04 10:00, finalized 2026-01-05 15:00: 800.00 of
+    // consulting and 200.00 of support, 100.00 off, 8% tax on 900.00.
+    let mut two = stripe_invoice(
+        "in_1",
+        jan(4, 10),
+        Some(jan(5, 15)),
+        97_200,
+        json!([
+            stripe_line("il_1", 80_000, Some("prod_C"), "Consulting; January"),
+            stripe_line("il_2", 20_000, Some("prod_S"), "Support plan")
+        ]),
+    );
+    two["subtotal"] = json!(100_000);
+    two["total_excluding_tax"] = json!(90_000);
+    two["total_discount_amounts"] = json!([{"amount": 10_000, "discount": "di_1"}]);
+    two["total_taxes"] = json!([{"amount": 7_200, "tax_behavior": "exclusive",
+        "taxability_reason": "standard_rated", "taxable_amount": 90_000,
+        "type": "tax_rate_details", "tax_rate_details": {"tax_rate": "txr_2"}}]);
+    let draft = stripe_invoice(
+        "in_2",
+        jan(6, 9),
+        None,
+        3_000,
+        json!([
+            stripe_line("il_3a", 2_000, Some("prod_C"), "Consulting"),
+            stripe_line("il_3b", 1_000, None, "Expenses")
+        ]),
+    );
+    page(vec![two, draft], true)
+}
+
+/// A charge with its customer and balance transaction expanded.
+fn stripe_charge(
+    id: &str,
+    created: i64,
+    status: &str,
+    customer: serde_json::Value,
+    billing: (&str, &str),
+    amounts: Option<(i64, i64, i64)>,
+) -> serde_json::Value {
+    let txn = amounts.map(|(gross, fee, net)| {
+        json!({"id": format!("txn_{id}"), "object": "balance_transaction", "amount": gross,
+               "fee": fee, "net": net, "currency": "usd", "created": created,
+               "reporting_category": "charge", "status": "available", "type": "charge"})
+    });
+    json!({
+        "id": id, "object": "charge", "amount": amounts.map_or(5_000, |a| a.0),
+        "amount_captured": amounts.map_or(0, |a| a.0), "amount_refunded": 0,
+        "balance_transaction": txn, "captured": amounts.is_some(), "created": created,
+        "currency": "usd", "customer": customer, "description": null,
+        "billing_details": {"name": billing.0, "email": billing.1, "address": null,
+                            "phone": null, "tax_id": null},
+        "paid": status == "succeeded", "payment_intent": format!("pi_{id}"),
+        "refunded": false, "status": status
+    })
+}
+
+/// Stripe's charges: an invoice paid by card, a bank debit still pending
+/// from someone without a customer account, a failed card and an
+/// uncaptured authorisation.
+async fn stripe_charges(
+    State(f): State<Arc<Fake>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> String {
+    stripe_note(&f, query, &headers);
+    let acme = json!({"id": "cus_A", "object": "customer", "name": "Acme: Inc.",
+                      "email": "ap@acme.example"});
+    let mut paid = stripe_charge(
+        "ch_1",
+        jan(8, 12),
+        "succeeded",
+        acme.clone(),
+        ("A. Person", "a@acme.example"),
+        Some((97_200, 2_849, 94_351)),
+    );
+    paid["description"] = json!("Payment for Invoice; A1B2-in_1");
+    json!({
+        "object": "list", "url": "/v1/charges", "has_more": false,
+        "data": [
+            paid,
+            stripe_charge("py_2", jan(9, 8), "pending", json!(null),
+                          ("Walk; In", "walkin@example.com"), Some((5_000, 40, 4_960))),
+            stripe_charge("ch_3", jan(9, 9), "failed", acme.clone(), ("A. Person", ""), None),
+            stripe_charge("ch_4", jan(9, 10), "succeeded", acme, ("A. Person", ""), None)
+        ]
+    })
+    .to_string()
+}
+
+/// Stripe's payouts: paid, failed, on the way, and one arriving after the
+/// range.
+async fn stripe_payouts(
+    State(f): State<Arc<Fake>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> String {
+    stripe_note(&f, query, &headers);
+    let payout = |id: &str, status: &str, cents: i64, created: i64, arrival: i64| {
+        json!({
+            "id": id, "object": "payout", "amount": cents, "currency": "usd",
+            "arrival_date": arrival, "created": created, "automatic": true,
+            "balance_transaction": format!("txn_{id}"), "description": "STRIPE PAYOUT",
+            "method": "standard", "type": "bank_account", "status": status,
+            "statement_descriptor": null, "source_type": "card",
+            "trace_id": {"status": "pending", "value": null}
+        })
+    };
+    let mut paid = payout("po_1", "paid", 94_351, jan(8, 0), jan(10, 0));
+    paid["trace_id"] = json!({"status": "supported", "value": "TRACE1"});
+    json!({
+        "object": "list", "url": "/v1/payouts", "has_more": false,
+        "data": [
+            paid,
+            payout("po_2", "failed", 1_000, jan(9, 0), jan(11, 0)),
+            payout("po_3", "in_transit", 4_960, jan(28, 0), jan(30, 0)),
+            payout("po_4", "pending", 2_000, jan(31, 0), jan(36, 0))
+        ]
+    })
+    .to_string()
+}
+
 async fn serve(app: impl FnOnce(Router<Arc<Fake>>) -> Router<Arc<Fake>>) -> Arc<Fake> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -593,6 +821,9 @@ fn shipped_oauth_recipes_parse() {
         ("recipes/ramp/ramp-bill-payments.largs", "api.ramp.com"),
         ("recipes/bill/bill-bills.largs", "gateway.prod.bill.com"),
         ("recipes/stripe/stripe-balance.largs", "api.stripe.com"),
+        ("recipes/stripe/stripe-invoices.largs", "api.stripe.com"),
+        ("recipes/stripe/stripe-payments.largs", "api.stripe.com"),
+        ("recipes/stripe/stripe-payouts.largs", "api.stripe.com"),
         (
             "recipes/mercury/mercury-transactions.largs",
             "api.mercury.com",
@@ -655,17 +886,17 @@ async fn stripe_balance_recipe_and_rules() {
             "\
 2026-01-04 Stripe | charge ; stripe:txn_1, type:charge, source:ch_0, status:available
 assets:stripe 4820 JPY
-income:sales -5000 JPY
+revenue:sales -5000 JPY
 expenses:fees:stripe 180 JPY
 
 2026-01-05 Stripe | Invoice 7, January ; stripe:txn_2, type:charge, source:ch_1, status:available
 assets:stripe 970.70 USD
-income:sales -1000.00 USD
+revenue:sales -1000.00 USD
 expenses:fees:stripe 29.30 USD
 
 2026-01-06 Stripe | REFUND FOR CHARGE ; stripe:txn_3, type:refund, source:re_1, status:available
 assets:stripe -20.00 USD
-income:sales:refunds 20.00 USD
+revenue:sales:refunds 20.00 USD
 
 2026-01-07 Stripe | Billing - Usage Fee ; stripe:txn_4, type:stripe_fee, source:fee_1, status:available
 assets:stripe -5.00 USD
@@ -724,6 +955,173 @@ income:unknown -2500 USD
 2026-01-07 Cafe | Team, lunch ; mercury:m3, kind:debitCardTransaction, status:sent, account:acc-1, card:card-9, bank:ACME CO- INV 7
 assets:bank:mercury -12.5 USD
 expenses:unknown 12.5 USD"
+        )
+    );
+}
+
+fn stripe_profile(stripe: &Fake) -> Profile {
+    Profile::new(
+        stripe.addr.clone(),
+        Credential::Bearer {
+            token: Secret::new("rk_test_fake"),
+        },
+    )
+}
+
+#[tokio::test]
+async fn stripe_invoices_recipe_and_rules() {
+    let stripe = serve(|r| r.route("/v1/invoices", get(stripe_invoices))).await;
+    let dir = crate_dir().join("recipes/stripe");
+    let out = run(
+        &dir.join("stripe-invoices.largs"),
+        ("stripe", stripe_profile(&stripe)),
+        format!("http://{}/v1/invoices", stripe.addr),
+    )
+    .await;
+    let seen = stripe.seen.lock().expect("lock").clone();
+    // Two pages, each noted with its query and then its Stripe-Version.
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert!(
+        seen[0].0.contains("created%5Bgte%5D=1767139200") && seen[0].0.contains("limit=100"),
+        "{seen:?}"
+    );
+    assert!(seen[2].0.contains("starting_after=in_2"), "{seen:?}");
+    assert_eq!(seen[1].0, "version=2026-11-18.endive");
+    assert_eq!(seen[0].1, "Bearer rk_test_fake");
+    let csv = String::from_utf8(out.to_csv().expect("csv")).expect("utf8");
+    // Only what Stripe sent: the draft is in the CSV, for the rules to skip.
+    assert!(csv.starts_with(
+        "nrows,group,date,id,inv,customer,name,name_acct,email,email_acct,state,finalized,\
+         voided,due,total,excl,tax,taxkinds,discount,cur,more,lamount,product,ldesc\n"
+    ));
+    assert!(
+        csv.contains(
+            "2,in_2,2026-01-06,in_2,A1B2-in_2,cus_A,Acme: Inc.,Acme- Inc.,ap@acme.example,\
+             ap@acme.example,draft,,,2026-02-04,30.00,30.00,0.00,,0.00,USD,false,10.00,,Expenses\n"
+        ),
+        "{csv}"
+    );
+    let Some(journal) = printed(&out, &dir.join("stripe-invoices.rules")).await else {
+        return;
+    };
+    let expected = "\
+2026-01-05 Acme: Inc. | Stripe Invoice ; stripe:in_1, invoice:A1B2-in_1, customer:cus_A, status:open, due:2026-02-04
+assets:receivable:Acme- Inc. 972.00 USD
+revenue:sales -800.00 USD ; Consulting- January, product:prod_C
+revenue:sales -200.00 USD ; Support plan, product:prod_S
+liabilities:sales-tax -72.00 USD
+revenue:sales:discounts 100.00 USD
+
+2026-01-07 billing@beta.example | Stripe Invoice ; stripe:in_3, invoice:A1B2-in_3, customer:cus_B, status:void, due:2026-02-04, voided:2026-01-20
+assets:receivable:billing@beta.example 120.00 USD
+revenue:sales -120.00 USD ; Support plan, product:prod_S
+liabilities:sales-tax -20.00 USD
+revenue:sales 20.00 USD ; tax included in the prices
+
+2026-01-08 Gamma | Stripe Invoice ; stripe:in_4, invoice:A1B2-in_4, customer:cus_C, status:open, due:2026-02-04
+assets:receivable:Gamma 500.00 USD
+revenue:sales -500.00 USD ; more line items than Stripe lists inline";
+    assert_eq!(journal, normalized(expected));
+
+    // The rules file's own example, uncommented: one product to its own
+    // revenue account, on whichever row it lands.
+    let mapped = tempfile::tempdir().expect("tempdir");
+    let rules = mapped.path().join("stripe-invoices.rules");
+    let shipped = std::fs::read_to_string(dir.join("stripe-invoices.rules")).expect("rules");
+    std::fs::write(
+        &rules,
+        format!(
+            "{shipped}\nif %product ^prod_S$\n account2 revenue:sales:support\n\
+             if %product_2 ^prod_S$\n account3 revenue:sales:support\n\
+             if %ldesc consulting\n account2 revenue:sales:consulting\n"
+        ),
+    )
+    .expect("write rules");
+    let journal = printed(&out, &rules).await.expect("hledger");
+    assert!(
+        journal.contains(
+            "revenue:sales:consulting -800.00 USD ; Consulting- January, product:prod_C\n\
+             revenue:sales:support -200.00 USD ; Support plan, product:prod_S"
+        ),
+        "{journal}"
+    );
+    assert!(
+        journal.contains("revenue:sales:support -120.00 USD ; Support plan, product:prod_S"),
+        "{journal}"
+    );
+}
+
+#[tokio::test]
+async fn stripe_payments_recipe_and_rules() {
+    let stripe = serve(|r| r.route("/v1/charges", get(stripe_charges))).await;
+    let dir = crate_dir().join("recipes/stripe");
+    let out = run(
+        &dir.join("stripe-payments.largs"),
+        ("stripe", stripe_profile(&stripe)),
+        format!("http://{}/v1/charges", stripe.addr),
+    )
+    .await;
+    let seen = stripe.seen.lock().expect("lock").clone();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(
+        seen[0].0.contains("created%5Bgte%5D=1767139200")
+            && seen[0].0.contains("expand%5B%5D=data.customer")
+            && seen[0].0.contains("expand%5B%5D=data.balance_transaction")
+            && seen[0].0.contains("limit=100"),
+        "{seen:?}"
+    );
+    assert_eq!(seen[1].0, "version=2026-11-18.endive");
+    let Some(journal) = printed(&out, &dir.join("stripe-payments.rules")).await else {
+        return;
+    };
+    assert_eq!(
+        journal,
+        normalized(
+            "\
+2026-01-08 Acme: Inc. | Stripe Paid ; stripe:ch_1, customer:cus_A, status:succeeded, txn:txn_ch_1, paid:972.00 USD, memo:Payment for Invoice- A1B2-in_1
+assets:stripe 943.51 USD
+expenses:fees:stripe 28.49 USD
+assets:receivable:Acme- Inc. -972.00 USD
+
+2026-01-09 Walk, In | Stripe Paid ; stripe:py_2, customer:, status:pending, txn:txn_py_2, paid:50.00 USD
+assets:stripe 49.60 USD
+expenses:fees:stripe 0.40 USD
+revenue:sales -50.00 USD"
+        )
+    );
+}
+
+#[tokio::test]
+async fn stripe_payouts_recipe_and_rules() {
+    let stripe = serve(|r| r.route("/v1/payouts", get(stripe_payouts))).await;
+    let dir = crate_dir().join("recipes/stripe");
+    let out = run(
+        &dir.join("stripe-payouts.largs"),
+        ("stripe", stripe_profile(&stripe)),
+        format!("http://{}/v1/payouts", stripe.addr),
+    )
+    .await;
+    let seen = stripe.seen.lock().expect("lock").clone();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(
+        seen[0].0.contains("arrival_date%5Bgte%5D=1767139200") && seen[0].0.contains("limit=100"),
+        "{seen:?}"
+    );
+    let Some(journal) = printed(&out, &dir.join("stripe-payouts.rules")).await else {
+        return;
+    };
+    // po_2 failed; po_4 arrives after the range, so a later run takes it.
+    assert_eq!(
+        journal,
+        normalized(
+            "\
+2026-01-10 Stripe | Payout | STRIPE PAYOUT ; stripe:po_1, status:paid, method:standard, created:2026-01-08, trace:TRACE1
+assets:bank:checking 943.51 USD
+assets:stripe -943.51 USD
+
+2026-01-30 Stripe | Payout | STRIPE PAYOUT ; stripe:po_3, status:in_transit, method:standard, created:2026-01-28, trace:
+assets:bank:checking 49.60 USD
+assets:stripe -49.60 USD"
         )
     );
 }

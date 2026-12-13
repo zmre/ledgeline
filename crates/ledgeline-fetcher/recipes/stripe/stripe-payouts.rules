@@ -1,0 +1,44 @@
+# UNTESTED against a real Stripe account; see stripe-payouts.largs.
+#
+# hledger CSV rules for Stripe payouts:
+#   hledger import stripe-payouts.rules
+# One entry per payout, dated the day Stripe expects it in the bank:
+#   2026-01-09 Stripe | Payout  ; stripe:po_1, status:paid, method:standard, …
+#     assets:bank:checking   1 048.38 USD
+#     assets:stripe         -1 048.38 USD
+# (stripe-balance.rules is the all-in-one alternative: use one approach or
+# the other, never both.)
+# Edit the account names below: they are this file's choice, not the CSV's,
+# as is what is skipped. Every posting has its amount written out, none
+# left for hledger to fill in, so Ledgeline's import screen can offer this
+# file for a Stripe payouts CSV.
+source | ledgeline-fetcher @stripe-payouts.largs
+
+skip 1
+fields date, id, state, amt, cur, created, method, kind, automatic, trace, memo, descriptor, txn
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Failed and canceled payouts never reached the bank (a failed one comes
+# back to the Stripe balance). Pending and in-transit ones are imported,
+# tagged status:pending or status:in_transit: they are on their way, and
+# one skipped now would later be dated before what hledger import has
+# already seen. One that fails after it was imported (Stripe can mark a
+# payout failed days after `paid`) needs its entry reversed by hand.
+if %state ^(failed|canceled)$
+ skip
+
+description Stripe | Payout
+comment stripe:%id, status:%state, method:%method, created:%created, trace:%trace
+
+if %memo .
+ description Stripe | Payout | %memo
+
+account1 assets:bank:checking
+amount1 %amt %cur
+
+account2 assets:stripe
+amount2 -%amt %cur

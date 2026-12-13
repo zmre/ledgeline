@@ -326,7 +326,7 @@ Relative paths resolve against the file that wrote them. Placeholders are
 | `--detail-ttl=TTL` | How long a cached detail stays fresh: `forever` (the default), `1d`, `12h`, `30m` or `90s`. |
 | `--detail-paginate=KIND` | Follow the detail response's own pages, with the `--paginate` kinds. |
 | `--detail-concat=PATH` | The list each detail page holds, in the raw response. Later pages' items are appended to the first page's list. Without it, each page must itself be a list. |
-| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `day(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)`, `tag(ARG)`, `upper(ARG)`, `lower(ARG)` and `minor(PATH,PLACES)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD (an `--explode`d element's own list too: `line_items.codes[].name`). See below. |
+| `--columns=LIST` | The CSV header and its sources: `name=path` or `name`, with functions `ext(PATH)`, `sub(A,B)`, `first_line(PATH)`, `day(PATH)`, `date(PATH)`, `join(ARG,SEP)`, `trailers(PATH,KEY)`, `replace(ARG,FROM,TO)`, `tag(ARG)`, `upper(ARG)`, `lower(ARG)` and `minor(PATH,PLACES)`, or `name=TEMPLATE` with `${...}` placeholders. `LIST[].FIELD` is each element's FIELD (an `--explode`d element's own list too: `line_items.codes[].name`). See below. |
 | `--explode=LIST` | One row per element of a list. |
 | `--slots=LIST:KEY:N` | Sums elements by `KEY` into up to N groups of columns in one row. |
 | `--group=PATH` | With `--explode` or `--slots`: one row per element or key, with `nrows` and `group` columns first, for hledger's `merge`. |
@@ -413,6 +413,15 @@ written: no time zone is applied, unlike `--date`. Ramp sends an invoice's
 issue and due dates as midnight UTC, which `--tz` would move a day back
 in the Americas. A value that doesn't start with a date gives an empty
 cell.
+
+`date(PATH)` is a timestamp's calendar date in `--tz`, read as `--date`
+reads one: unix seconds (or milliseconds) and RFC 3339 timestamps are
+converted, plain dates kept. `null`, or anything that isn't a date, gives
+an empty cell. Stripe sends its dates as unix seconds:
+
+```
+--columns=…,due=date(due_date),finalized=date(status_transitions.finalized_at)
+```
 
 A function argument can be double-quoted, to keep its commas, parentheses
 and edge spaces. Inside the quotes, `\"` is a quote and `\\` a backslash.
@@ -563,42 +572,165 @@ describe. Try them on a sandbox first.
 
 ## Stripe
 
-`recipes/stripe/` (`stripe-balance`) imports Stripe balance transactions:
-every charge, refund, Stripe fee, dispute and payout that moved your Stripe
-balance. **It hasn't been run against a live Stripe account**: it is
-written from Stripe's API reference and checked only against a fake that
-answers the way those docs describe. Try it with a sandbox key first.
+`recipes/stripe/` has two ways to import Stripe. **Use one or the other,
+never both**: together they count every charge and payout twice. **None
+of them has been run against a live Stripe account**: they are written
+from Stripe's API reference and OpenAPI description (API version
+`2026-11-18.endive`) and checked only against fakes that answer the way
+those describe. Try them with a sandbox key first.
+
+- **By invoice, payment and payout** (accrual, with customers and
+  products): `stripe-invoices`, `stripe-payments` and `stripe-payouts`,
+  sharing `stripe.largs`.
+- **By balance transaction** (`stripe-balance`): every charge, refund,
+  Stripe fee, dispute and payout that moved the Stripe balance, revenue
+  booked when the money arrives.
 
 Stripe takes an API key as a bearer token, so the profile is a plain
-`bearer` one. Use a restricted key (`rk_live_…`) with read access to
-balance transactions and nothing else, not your secret key (`sk_live_…`),
-which can do anything to the account. The key is read from a hidden prompt
-or stdin:
+`bearer` one. Use a restricted key (`rk_live_…`) with Read on what the
+recipes read and None on everything else, not your secret key
+(`sk_live_…`), which can do anything to the account. The key is read from
+a hidden prompt or stdin:
 
 ```sh
 ledgeline-fetcher auth add stripe --kind bearer --host api.stripe.com
 ```
 
-- It lists `/v1/balance_transactions` from `created[gte]=${since:unix}`,
-  100 to a page, following `starting_after` with the last item's id while
+| Permission (Stripe's name) | Needed by |
+| --- | --- |
+| Invoices (`invoice_read`) | `stripe-invoices` |
+| Charges (`charge_read`) | `stripe-payments` |
+| Customers (`customer_read`) | `stripe-payments` (the expanded customer; assumed, not checked) |
+| Balance (`balance_read`) | `stripe-payments` (the expanded balance transaction), `stripe-balance` |
+| Payouts (`payout_read`) | `stripe-payouts` |
+
+The permission names are from Stripe's permissions reference; the key
+editor's search finds them. A restricted key's permissions can be edited
+in place (API keys, the key's ⋯ menu, Edit key), so widening an existing
+key needs no new `auth add`.
+
+What they share (`stripe.largs`, and the same in `stripe-balance.largs`):
+
+- 100 to a page, following `starting_after` with the last item's id while
   `has_more` is true, at 20 requests a second (Stripe allows 100 in live
-  mode and 25 in a sandbox). It sends a fixed `Stripe-Version`, so the
-  response keeps its shape whatever the account's default version is.
+  mode and 25 in a sandbox).
+- A fixed `Stripe-Version`, so the response keeps its shape whatever the
+  account's default version is.
 - Amounts come in the currency's smallest unit; `minor(…, stripe)` writes
-  them as decimals, `gross`, `fee` and `net`. The rules post the net to the
-  Stripe balance, the fee to a fee account, and minus the gross by
-  Stripe's `reporting_category`: charges to
-  revenue, refunds to refunds, disputes to disputes, Stripe's own fees to
-  fees, payouts to the bank, and anything else to `expenses:unknown` to
-  sort out. So a payout moves money from the Stripe balance to the bank.
-- The CSV holds only what Stripe sent. The account names are in
-  `stripe-balance.rules` (`assets:stripe`, `assets:bank:checking`,
-  `income:sales` and so on); edit them there. Every posting has its amount
-  written out, none left for hledger to fill in.
-- Stripe writes currency codes in lower case; the recipe writes them in
-  upper case with `upper(currency)`, so amounts are `USD`, `EUR` and so on.
-- `source` (the charge, refund or payout id) is a tag, not expanded: no
-  customer names or emails reach the CSV.
+  them as decimals. Currency codes are upper-cased with `upper(currency)`,
+  so amounts are `USD`, `EUR` and so on.
+- The CSV holds only what Stripe sent. The account names, which date an
+  entry takes and what is skipped are in the rules files; edit them there.
+  Every posting has its amount written out, none left for hledger to fill
+  in.
+
+### stripe-invoices
+
+One entry per invoice, dated when it was finalized (opened), with the
+customer's receivable against revenue:
+
+```
+2026-01-05 Acme: Inc. | Stripe Invoice  ; stripe:in_1, invoice:A1B2-0001, customer:cus_A, status:open, due:2026-02-04
+    assets:receivable:Acme- Inc.   972.00 USD
+    revenue:sales                 -800.00 USD  ; Consulting- January, product:prod_C
+    revenue:sales                 -200.00 USD  ; Support plan, product:prod_S
+    liabilities:sales-tax          -72.00 USD
+    revenue:sales:discounts        100.00 USD
+```
+
+- It lists `/v1/invoices` by `created[gte]` (the list can't filter by
+  finalization), looking back 60 days, since an invoice is created as a
+  draft before it is finalized. The CSV's `date` is the creation date; the
+  rules date the entry by `finalized` and skip drafts (no finalized date).
+  Dating by `--date=status_transitions.finalized_at` would skip each draft
+  with a warning on every run instead. An invoice finalized more than 60
+  days after it was created is missed.
+- **Product → revenue account:** the invoice's line items
+  (`lines.data`) are exploded, one row each, and joined back by the rules
+  file's merge ladder (up to 10), so each line is its own posting, to
+  `revenue:sales` by default. Each carries the line's description
+  (usually the product's name) and its product id
+  (`pricing.price_details.product`, a plain id in this API version) in
+  its comment. The end of the rules file shows how to send a product id or
+  a description pattern to its own `revenue:sales:…` account. Product
+  names themselves would need
+  `expand[]=data.lines.data.pricing.price_details.price.product`, deeper
+  than Stripe's four levels.
+- **Tax:** every tax on the invoice (`total_taxes`, summed) is one
+  `liabilities:sales-tax` posting. Exclusive tax (on top of the prices)
+  needs nothing more; inclusive tax (inside them) is in the line amounts,
+  so as much again comes back out of `revenue:sales`.
+- **Discounts:** Stripe's line amounts are before discounts (as far as
+  the reference says), so every discount on the invoice
+  (`total_discount_amounts`, summed) is one `revenue:sales:discounts`
+  posting.
+- **Many lines:** the list embeds only the first lines of an invoice;
+  when `lines.has_more` is true, the rules post the invoice's total before
+  tax (`total_excluding_tax`) to `revenue:sales` as one posting instead of
+  by line.
+- **Customers:** the name on the invoice (`customer_name`, frozen when it
+  was finalized), cleaned with `tag()` and `:` turned into `-`, so it is
+  one account level; the email when there is no name. The fetcher has no
+  fallback function, so both are columns and the rules choose.
+- Void and uncollectible invoices are imported, tagged with their status
+  (and `voided:` date); the rules file shows the entry that reverses a
+  void one, and how to skip those already void at import.
+- Unhandled: credit grants and customer credit balance applied to an
+  invoice, invoices mixing inclusive and exclusive tax (hledger rejects
+  the entry as unbalanced, which shows it), credit notes.
+
+### stripe-payments
+
+One entry per payment: the net to the Stripe balance, Stripe's fee, and
+the gross out of the customer's receivable:
+
+```
+2026-01-08 Acme: Inc. | Stripe Paid  ; stripe:ch_1, customer:cus_A, status:succeeded, txn:txn_1, paid:972.00 USD
+    assets:stripe                  943.51 USD
+    expenses:fees:stripe            28.49 USD
+    assets:receivable:Acme- Inc.  -972.00 USD
+```
+
+- It lists `/v1/charges` (`created[gte]`, a 7-day lookback) with
+  `expand[]=data.customer` and `expand[]=data.balance_transaction`, one
+  level each. Charges rather than `/v1/balance_transactions`: Stripe
+  writes a card payment as a balance transaction of type `charge` and a
+  bank debit or other local method as type `payment`, the list filters by
+  one type per call, and unfiltered it mixes in payouts, refunds and fees,
+  whose `source` has no customer to expand. Every payment is a charge.
+- Gross, fee and net come from the charge's balance transaction, in the
+  Stripe balance's currency. The customer's name is the expanded
+  customer's, else the payment method's billing name, else an email.
+- A payment with no customer (a Payment Link or Checkout without one)
+  has no invoice to clear: its gross goes to `revenue:sales`.
+- Failed and uncaptured charges are skipped; pending ones (bank debits)
+  are imported, tagged `status:pending`.
+- No `invoice:` tag: a charge has no `invoice` field in this API
+  version, and finding it takes another call per charge (the invoice
+  payments list).
+- Unhandled: refunds and disputes (not charges), payments by a customer
+  for something other than an invoice (they reduce a receivable nothing
+  put there), and a charge in another currency than the balance.
+
+### stripe-payouts
+
+One entry per payout, dated by `arrival_date` (listed by
+`arrival_date[gte]`, a 7-day lookback): the Stripe balance to
+`assets:bank:checking`. Failed and canceled payouts are skipped; pending
+and in-transit ones are imported, tagged with their status. Nothing
+arriving after `--until` (today) is written: a later run takes it.
+
+### stripe-balance
+
+`stripe-balance` lists `/v1/balance_transactions` from
+`created[gte]=${since:unix}`. The rules post the net to the Stripe
+balance, the fee to a fee account, and minus the gross by Stripe's
+`reporting_category`: charges to `revenue:sales`, refunds to
+`revenue:sales:refunds`, disputes to disputes, Stripe's own fees to fees,
+payouts to the bank, and anything else to `expenses:unknown` to sort out.
+So a payout moves money from the Stripe balance to the bank. `source` (the
+charge, refund or payout id) is a tag, not expanded: no customer names or
+emails reach the CSV. It needs only Balance (`balance_read`).
 
 ## Mercury
 

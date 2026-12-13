@@ -1,0 +1,56 @@
+# UNTESTED: written from Stripe's public API reference and OpenAPI
+# description (2026-11-18.endive), without running it against a live
+# Stripe account. Compare its output with the invoices in Stripe before
+# trusting it.
+#
+# Stripe invoices, one entry per invoice when it is finalized (opened),
+# for stripe-invoices.rules: the customer's receivable against revenue,
+# one posting per line item, plus tax and discounts. stripe-payments
+# clears the receivable when the customer pays, and stripe-payouts moves
+# the money to the bank. (stripe-balance is the all-in-one alternative:
+# use one approach or the other, never both.)
+#
+# Needs Read on Invoices (invoice_read) on the `stripe` profile's
+# restricted key; see stripe.largs.
+@stripe.largs
+--url=https://api.stripe.com/v1/invoices
+# Invoices created on or after the start date (unix seconds, at midnight
+# UTC of the day before, which covers every --tz). The list can't filter
+# by finalization date, and a draft is created before it is finalized,
+# so the fetch looks back 60 days for invoices that sat in draft.
+--param=created[gte]=${since:unix}
+# The `date` column is when the invoice was created, the date the fetch
+# filters on. `finalized` (when it was opened) is a column too:
+# stripe-invoices.rules dates the entry by it, and skips drafts (no
+# finalized date). Dating by --date=status_transitions.finalized_at
+# instead would skip each draft with a warning on every run.
+--date=created
+--lookback=60d
+#
+# No accounts or choices here: the CSV holds only what Stripe sends, and
+# stripe-invoices.rules names the accounts, picks the date and skips
+# drafts.
+#
+# One row per line item, joined by the rules file's merge ladder into one
+# entry per invoice. Stripe embeds the first lines of each invoice in the
+# list (`lines.has_more` says there are more, written as `more`); the
+# rules then post the invoice as a whole rather than by line.
+--explode=lines.data
+--group=id
+--group-max=10
+# Amounts are integers in the currency's smallest unit; minor() writes
+# them as decimals with Stripe's places per currency, and sums a list
+# (`tax`: every tax on the invoice, `discount`: every discount). Dates are
+# unix seconds; date() writes their calendar date in --tz.
+# Customer name and email are as they were when the invoice was
+# finalized. `name` and `email` are for the description; `name_acct` and
+# `email_acct` are cleaned for an account name (tag(), then `:` as `-`, so
+# the name is one account level). The fetcher has no fallback function:
+# the rules use the email when the name is empty.
+# Per line: `lamount` (Stripe's line amount, before discounts), `product`
+# (the product id, from pricing.price_details.product; empty for a line
+# without a price) and `ldesc` (the line's description, usually the
+# product's name). Product names would need expanding
+# data.lines.data.pricing.price_details.price.product, deeper than
+# Stripe's four expansion levels.
+--columns=date,id,inv=tag(number),customer,name=replace(customer_name, ";", ","),name_acct=replace(tag(customer_name), ":", "-"),email=customer_email,email_acct=replace(tag(customer_email), ":", "-"),state=status,finalized=date(status_transitions.finalized_at),voided=date(status_transitions.voided_at),due=date(due_date),total=minor(total, currency, stripe),excl=minor(total_excluding_tax, currency, stripe),tax=minor(total_taxes[].amount, currency, stripe),taxkinds=join(total_taxes[].tax_behavior, " "),discount=minor(total_discount_amounts[].amount, currency, stripe),cur=upper(currency),more=lines.has_more,lamount=minor(lines.data.amount, currency, stripe),product=lines.data.pricing.price_details.product,ldesc=tag(lines.data.description)
