@@ -295,7 +295,7 @@ pub mod share;
 
 pub use discovery::{
     CreateRefusal, DiscoveredRules, Discovery, Preview, PreviewUnavailable, RulesPath, discover,
-    discover_in, label_for, read_text,
+    discover_in, label_for, read_text, rules_ids_in,
 };
 
 use itertools::Itertools;

@@ -7,6 +7,7 @@
 //! - `POST /api/import/stage`        — raw bytes in, preview + ranked rules out.
 //! - `POST /api/import/dry-run`      — what would be imported, and what it costs.
 //! - `POST /api/import/rules-revision` — have the rules files in play changed?
+//! - `POST /api/import/candidates`   — the stage's candidate cards, ranked again.
 //! - `POST /api/import/commit`       — write the CSV, run the import, report.
 //! - `POST /api/import/save-csv`     — write the CSV and nothing else.
 //! - `POST /api/import/sort`         — the confirmed format-preserving re-sort.
@@ -142,7 +143,7 @@ use crate::redact::Redactor;
 use crate::reports_api::compute;
 use crate::review_api::BatchEditIn;
 use crate::security::no_store_json as no_store;
-use crate::stage::{self, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
+use crate::stage::{self, CardsInPlay, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
 use crate::workbook_sandbox;
 
 // ===========================================================================
@@ -365,6 +366,11 @@ struct WireStage {
     statement_index: usize,
     notes: Vec<WireNote>,
     candidates: Vec<WireCandidate>,
+    /// A token for every rules file the candidate cards were ranked over — see
+    /// [`candidates_revision`]. `POST /api/import/rules-revision` answers the
+    /// same token for the files as they are now. `null` for an upload that has
+    /// no candidate cards at all (a whole-book export).
+    candidates_revision: Option<String>,
     defaults: WireDefaults,
 }
 
@@ -2432,8 +2438,9 @@ fn stage_upload(
         return stage_qb_journal(state, name, parsed?);
     }
     let format = convert::detect(name, bytes).map_err(convert_error)?;
-    let tabular =
-        workbook_sandbox::convert_statement(format, bytes, statement).map_err(convert_error)?;
+    let tabular = Arc::new(
+        workbook_sandbox::convert_statement(format, bytes, statement).map_err(convert_error)?,
+    );
     let csv = convert::to_csv(&tabular);
     let chosen = (!tabular.statements.is_empty()).then_some(tabular.statement_index);
 
@@ -2444,34 +2451,9 @@ fn stage_upload(
             AppError::Internal(format!("could not stage this upload: {}", error.kind()))
         })?;
 
-    // Candidate scoring needs the journal's own directory to scan for rules
-    // files. Without a journal there is nothing to score against — which is not
-    // an error, just an empty list and a default derived from the upload's name.
-    let snapshot = state.snapshot();
-    let location = snapshot.storage();
-    // The same merged set the dry-run will use — both homes, config first — so a
-    // candidate card's sample accounts are the accounts the import proposes. Two
-    // different alias sets between the card and the preview would make the card
-    // a lie about the very thing this feature exists to make visible.
-    let aliases = location
-        .as_deref()
-        .map(|location| {
-            AliasArguments::merge(
-                aliases::arguments(&snapshot.journal),
-                conf_in_force(location, &state.app_dirs().hledger_conf)
-                    .map(|conf| conf.aliases)
-                    .unwrap_or_default(),
-            )
-            .merged
-        })
-        .unwrap_or_default();
-    let candidates = match (&location, resolve_hledger(state.app_dirs())) {
-        (Some(location), Ok(hledger)) => {
-            let hints = matching::NameHints::new(name, account_hint(&tabular));
-            rank_candidates(&hledger, location, &staged, &tabular, &aliases, &hints)
-        }
-        _ => Vec::new(),
-    };
+    let ranked = rank_stage(state, &staged, &tabular);
+    let candidates_revision = remember_ranking(&staged, &tabular, &ranked);
+    let candidates = ranked.candidates;
 
     // One CSV per account: `.latest.NAME` is keyed to the CSV's name, so two
     // statements of one upload saved under one name would share a dedup marker,
@@ -2494,6 +2476,7 @@ fn stage_upload(
         statement_index: tabular.statement_index,
         notes: tabular.notes.iter().map(WireNote::from).collect(),
         candidates,
+        candidates_revision: Some(candidates_revision),
         defaults,
     })
 }
@@ -2557,6 +2540,7 @@ fn stage_qb_journal(
         statement_index: 0,
         notes: Vec::new(),
         candidates: Vec::new(),
+        candidates_revision: None,
         defaults: WireDefaults {
             // No CSV is ever written by this pipeline.
             csv_path: String::new(),
@@ -2599,6 +2583,130 @@ fn clip_row(row: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Rank the candidate cards of `staged`, whose converted statement is `data`,
+/// against the journal and the rules files as they are now: what staging does,
+/// and what `POST /api/import/candidates` does again later.
+///
+/// Candidate scoring needs the journal's own directory to scan for rules
+/// files. Without a journal there is nothing to score against — which is not
+/// an error, just an empty list. Without a usable hledger the list is empty
+/// too, but the rules files are still listed, so the revision agrees with
+/// [`current_candidates_revision`] and a poll does not ask for a ranking it
+/// cannot have.
+fn rank_stage(state: &AppState, staged: &Stage, data: &Tabular) -> Ranked {
+    let snapshot = state.snapshot();
+    let Some(location) = snapshot.storage() else {
+        return Ranked::default();
+    };
+    let Ok(hledger) = resolve_hledger(state.app_dirs()) else {
+        return Ranked {
+            listing: rules::rules_ids_in(location.vault(), location.main()),
+            ..Ranked::default()
+        };
+    };
+    // The same merged set the dry-run will use — both homes, config first — so a
+    // candidate card's sample accounts are the accounts the import proposes. Two
+    // different alias sets between the card and the preview would make the card
+    // a lie about the very thing this feature exists to make visible.
+    let aliases = AliasArguments::merge(
+        aliases::arguments(&snapshot.journal),
+        conf_in_force(&location, &state.app_dirs().hledger_conf)
+            .map(|conf| conf.aliases)
+            .unwrap_or_default(),
+    )
+    .merged;
+    let hints = matching::NameHints::new(staged.upload_name(), account_hint(data));
+    rank_candidates(&hledger, &location, staged, data, &aliases, &hints)
+}
+
+/// Keep what `ranked` was ranked from and over on the stage, so a later poll
+/// can tell whether it is out of date and a later refresh can rank it again;
+/// and answer its [`candidates_revision`].
+fn remember_ranking(staged: &Stage, data: &Arc<Tabular>, ranked: &Ranked) -> String {
+    staged.remember_cards(CardsInPlay {
+        data: Arc::clone(data),
+        files: ranked
+            .candidates
+            .iter()
+            .zip(&ranked.files)
+            .map(|(candidate, (rules, _))| (candidate.id.clone(), rules.clone()))
+            .collect(),
+    });
+    let tokens: Vec<&str> = ranked
+        .files
+        .iter()
+        .map(|(_, token)| token.as_str())
+        .collect();
+    candidates_revision(&ranked.listing, &ranked.candidates, &tokens)
+}
+
+/// A token over everything the candidate cards depend on in the rules files:
+/// which rules files exist (`listing`, every id a scan finds, so a file made or
+/// deleted since moves it), and each card's own
+/// [`RulesPath::in_play_token`] (its bytes and its includes'). Opaque; compare
+/// for equality only.
+///
+/// Not covered: an edit to a rules file that is NOT on a card. Covering it
+/// would mean reading every rules file in the tree on every poll, and such a
+/// file only matters if the edit makes it score where it did not before; the
+/// header's Refresh ranks again unconditionally for that.
+fn candidates_revision(listing: &[String], cards: &[WireCandidate], tokens: &[&str]) -> String {
+    let ids: Vec<&str> = cards.iter().map(|card| card.id.as_str()).collect();
+    candidates_revision_of(listing, &ids, tokens)
+}
+
+/// [`candidates_revision`] over plain ids, shared with the cheap check.
+fn candidates_revision_of(listing: &[String], ids: &[&str], tokens: &[&str]) -> String {
+    let mut digest: Vec<u8> = Vec::new();
+    for id in listing {
+        digest.extend_from_slice(id.as_bytes());
+        digest.push(0);
+    }
+    digest.push(0xff);
+    for (id, token) in ids.iter().zip(tokens) {
+        digest.extend_from_slice(id.as_bytes());
+        digest.push(0);
+        digest.extend_from_slice(token.as_bytes());
+        digest.push(0);
+    }
+    Fingerprint::of_bytes(&digest).token()
+}
+
+/// The [`candidates_revision`] of `staged`'s cards for the rules files as they
+/// are NOW: one directory listing and a re-read of each card's rules files, no
+/// hledger. `None` when no ranking has run for this stage.
+fn current_candidates_revision(state: &AppState, staged: &Stage) -> Option<String> {
+    let cards = staged.cards()?;
+    let listing = state
+        .snapshot()
+        .storage()
+        .map(|location| rules::rules_ids_in(location.vault(), location.main()))
+        .unwrap_or_default();
+    let ids: Vec<&str> = cards.files.iter().map(|(id, _)| id.as_str()).collect();
+    let tokens: Vec<String> = cards
+        .files
+        .iter()
+        .map(|(_, rules)| rules.in_play_token())
+        .collect();
+    let tokens: Vec<&str> = tokens.iter().map(String::as_str).collect();
+    Some(candidates_revision_of(&listing, &ids, &tokens))
+}
+
+/// What [`rank_candidates`] hands back: the cards, plus what their revision is
+/// taken over.
+#[derive(Default)]
+struct Ranked {
+    /// Best first.
+    candidates: Vec<WireCandidate>,
+    /// Every rules file id the scan found, sorted.
+    listing: Vec<String>,
+    /// For each of `candidates`, in the same order: its rules file and that
+    /// file's [`RulesPath::in_play_token`], taken before hledger read it so an
+    /// edit landing during the ranking leaves the token stale rather than the
+    /// card silently newer than it.
+    files: Vec<(RulesPath, String)>,
+}
+
 /// Score every plausible rules file against the staged data, best first.
 ///
 /// Two stages, as `matching.rs` specifies. Stage 1 is pure and rejects the
@@ -2619,7 +2727,7 @@ fn rank_candidates(
     data: &Tabular,
     aliases: &[String],
     hints: &matching::NameHints,
-) -> Vec<WireCandidate> {
+) -> Ranked {
     let discovery = rules::discover_in(Arc::clone(location.vault()), location.main());
     // Each candidate's own `skip` is carried alongside its prefilter result,
     // because the file it is scored against has to be padded into ITS frame.
@@ -2658,6 +2766,7 @@ fn rank_candidates(
         .filter_map(|(at, pass, skip)| {
             let found = &discovery.files[at];
             let data = staged.aligned(skip).ok()?;
+            let token = found.path().in_play_token();
             // hledger reads the rules file by its real path; a vault with
             // none has no candidates to score.
             let json = print_json(hledger, &data, &found.path().local_path()?, aliases)?;
@@ -2684,6 +2793,7 @@ fn rank_candidates(
                     sample: sample_from_json(&json),
                     account1: found.account1.clone(),
                     account2: found.account2.clone(),
+                    rules: Some((found.path().clone(), token)),
                 },
             ))
         })
@@ -2704,25 +2814,33 @@ fn rank_candidates(
         .filter_map(|(_, extras)| extras.newest.clone())
         .max();
     matching::rank_in_families(&mut ordered, statement_date.as_deref());
-    ordered
-        .into_iter()
-        .map(|ranking| {
-            let extras = rankings
-                .iter_mut()
-                .find(|(other, _)| other.candidate.id == ranking.candidate.id)
-                .map(|(_, extras)| std::mem::take(extras))
-                .unwrap_or_default();
-            WireCandidate {
-                id: ranking.candidate.id,
-                label: ranking.candidate.label,
-                score: score_value(ranking.candidate.score),
-                signals: WireSignals::from(&ranking.candidate.signals),
-                sample: extras.sample,
-                account1: extras.account1,
-                account2: extras.account2,
-            }
-        })
-        .collect()
+    let mut ranked = Ranked {
+        listing: discovery.files.iter().map(|file| file.id.clone()).collect(),
+        ..Ranked::default()
+    };
+    for ranking in ordered {
+        let extras = rankings
+            .iter_mut()
+            .find(|(other, _)| other.candidate.id == ranking.candidate.id)
+            .map(|(_, extras)| std::mem::take(extras))
+            .unwrap_or_default();
+        // Every scored candidate carries its file; the `else` is unreachable
+        // and only keeps the two lists the same length.
+        let Some(rules) = extras.rules else {
+            continue;
+        };
+        ranked.files.push(rules);
+        ranked.candidates.push(WireCandidate {
+            id: ranking.candidate.id,
+            label: ranking.candidate.label,
+            score: score_value(ranking.candidate.score),
+            signals: WireSignals::from(&ranking.candidate.signals),
+            sample: extras.sample,
+            account1: extras.account1,
+            account2: extras.account2,
+        });
+    }
+    ranked
 }
 
 /// What the wire carries about a candidate that `matching::Candidate` does not:
@@ -2734,6 +2852,8 @@ struct CandidateExtras {
     sample: Vec<WireProposed>,
     account1: Option<String>,
     account2: Option<String>,
+    /// The candidate's rules file, and its in-play token as hledger read it.
+    rules: Option<(RulesPath, String)>,
 }
 
 /// The newest `tdate` in `hledger print -O json` output.
@@ -2905,16 +3025,23 @@ pub(crate) async fn dry_run(
     Ok(no_store(body))
 }
 
-/// `POST /api/import/rules-revision` — `{rulesRevision}`: the token
-/// [`WireProposal::rules_revision`] carries, for the rules files in play as
-/// they are NOW. `null` when no dry run of this stage has read that rules file.
+/// `POST /api/import/rules-revision` — `{rulesRevision, candidatesRevision}`,
+/// for the rules files as they are NOW.
 ///
-/// The import screen asks this on the journal's own poll cadence while a dry
-/// run is on screen, and runs the dry run again when the answer differs from
-/// the one its run carries. Rules files are not journal sources, so the
-/// journal's watcher and generation never see an edit to one; this is that
-/// check for them. Cheap by construction: it re-reads only the files the last
-/// dry run resolved (no directory scan, no hledger), and hands back a hash.
+/// - `rulesRevision` is the token [`WireProposal::rules_revision`] carries:
+///   `null` when no `rulesId` was asked about, or no dry run of this stage has
+///   read that rules file.
+/// - `candidatesRevision` is the token the stage response (and
+///   `POST /api/import/candidates`) carries for the candidate cards — see
+///   [`candidates_revision`]. `null` for a stage with no cards ranked.
+///
+/// The import screen asks this on the journal's own poll cadence, and runs the
+/// dry run again, or ranks the cards again, when an answer differs from the
+/// one it holds. Rules files are not journal sources, so the journal's watcher
+/// and generation never see an edit to one; this is that check for them. Cheap
+/// by construction: it re-reads only the files the last dry run and the last
+/// ranking resolved, lists the rules files' names (no file opened), runs no
+/// hledger, and hands back hashes.
 pub(crate) async fn rules_revision(
     State(state): State<AppState>,
     payload: Result<Json<WireRulesRevisionRequest>, JsonRejection>,
@@ -2923,19 +3050,25 @@ pub(crate) async fn rules_revision(
     let Json(body) = compute(move || {
         let staged = resolve_stage(&state, &request.stage_id)?;
         Ok(WireRulesRevision {
-            rules_revision: staged.rules_token(&request.rules_id),
+            rules_revision: request
+                .rules_id
+                .as_deref()
+                .and_then(|id| staged.rules_token(id)),
+            candidates_revision: current_candidates_revision(&state, &staged),
         })
     })
     .await?;
     Ok(no_store(body))
 }
 
-/// The `rules-revision` body.
+/// The `rules-revision` body. `rulesId` is optional: a screen with no dry run
+/// on it asks about the candidate cards alone.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct WireRulesRevisionRequest {
     stage_id: String,
-    rules_id: String,
+    #[serde(default)]
+    rules_id: Option<String>,
 }
 
 /// The `rules-revision` answer.
@@ -2943,6 +3076,72 @@ pub(crate) struct WireRulesRevisionRequest {
 #[serde(rename_all = "camelCase")]
 struct WireRulesRevision {
     rules_revision: Option<String>,
+    candidates_revision: Option<String>,
+}
+
+/// `POST /api/import/candidates` — `{stageId, since?}`: the stage's candidate
+/// cards ranked again against the rules files as they are now, in the stage
+/// response's own `candidates` shape, with their new `candidatesRevision`.
+///
+/// Ranking runs hledger once per surviving rules file (up to
+/// [`matching::MAX_SCORED_CANDIDATES`]), so a caller that holds a revision
+/// passes it as `since`: when the cards' rules files still read the same, the
+/// answer is `candidates: null` and nothing is ranked. Without `since` (the
+/// header's Refresh) the cards are always ranked again.
+///
+/// Ranks again from the statement staging converted, kept on the stage; the
+/// upload's form, defaults and dry run are not touched. The cards come back
+/// best first, exactly as staging orders them: keeping the user's order and
+/// selection steady is the screen's business.
+pub(crate) async fn candidates(
+    State(state): State<AppState>,
+    payload: Result<Json<WireCandidatesRequest>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let request = json_body(payload)?;
+    let Json(body) = compute(move || {
+        let staged = resolve_stage(&state, &request.stage_id)?;
+        let Some(cards) = staged.cards() else {
+            return Err(AppError::BadRequest(format!(
+                "{} has no rule-file candidates to refresh; drop the file again",
+                quoted(&request.stage_id)
+            )));
+        };
+        if let Some(since) = request.since.as_deref()
+            && current_candidates_revision(&state, &staged).as_deref() == Some(since)
+        {
+            return Ok(WireCandidates {
+                candidates: None,
+                candidates_revision: since.to_string(),
+            });
+        }
+        let ranked = rank_stage(&state, &staged, &cards.data);
+        let candidates_revision = remember_ranking(&staged, &cards.data, &ranked);
+        Ok(WireCandidates {
+            candidates: Some(ranked.candidates),
+            candidates_revision,
+        })
+    })
+    .await?;
+    Ok(no_store(body))
+}
+
+/// The `candidates` body.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireCandidatesRequest {
+    stage_id: String,
+    /// The `candidatesRevision` the caller holds; see [`candidates`].
+    #[serde(default)]
+    since: Option<String>,
+}
+
+/// The `candidates` answer: `candidates` is `null` when `since` was still
+/// current and nothing was ranked.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCandidates {
+    candidates: Option<Vec<WireCandidate>>,
+    candidates_revision: String,
 }
 
 /// `POST /api/import/rule-preview` — what one candidate rule would do to this
