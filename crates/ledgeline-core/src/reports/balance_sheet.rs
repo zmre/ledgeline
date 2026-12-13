@@ -14,7 +14,8 @@ use super::prices::{PriceDb, ValuationMeta, priced_count, value_at};
 use super::sections::build_section;
 use super::types::{ReportMeta, SectionedReport};
 use crate::decimal::Dec;
-use crate::model::{Amount, Commodity, Posting, PriceDirective, Transaction};
+use crate::model::{Amount, Commodity, Posting, Transaction};
+use crate::price_table::PriceSet;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Asset + liability balances as of `as_of` (INCLUSIVE: postings dated ≤
@@ -376,7 +377,7 @@ const SECTIONS: [(BsSectionKind, &str, AccountType, bool); 3] = [
 /// Returns [`ReportError`] on decimal overflow.
 pub fn balance_sheet_grouped(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     opts: &BsOpts,
     declared: &BTreeMap<String, AccountType>,
     groups: &BTreeMap<String, String>,
@@ -392,7 +393,7 @@ pub fn balance_sheet_grouped(
             },
         )
     };
-    let prices = PriceDb::build(explicit_prices);
+    let prices = PriceDb::from_source(explicit_prices);
     SheetBuilder::new(&prices, opts, declared, groups, terms).report(
         opts.as_of,
         &totals(false)?,
@@ -439,7 +440,7 @@ pub fn balance_sheet_grouped(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn balance_sheet_columns(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     opts: &BsOpts,
     ends: &[String],
     declared: &BTreeMap<String, AccountType>,
@@ -450,7 +451,7 @@ pub fn balance_sheet_columns(
         &[],
         &RunningTotals::default(),
         txns,
-        &PriceDb::build(explicit_prices),
+        &PriceDb::from_source(explicit_prices),
         opts,
         ends,
         declared,
@@ -821,7 +822,7 @@ impl<'a> SheetBuilder<'a> {
 /// Returns [`ReportError`] on decimal overflow.
 pub fn prices_any_on_sheet(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     as_of: &str,
     declared: &BTreeMap<String, AccountType>,
     target: &Commodity,
@@ -854,7 +855,7 @@ pub fn prices_any_on_sheet(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn prices_any_on_sheets(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     ends: &[String],
     declared: &BTreeMap<String, AccountType>,
     target: &Commodity,
@@ -865,7 +866,7 @@ pub fn prices_any_on_sheets(
             .iter()
             .any(|(_, _, category, _)| types.is_type(account, *category))
     };
-    let db = PriceDb::build(explicit_prices);
+    let db = PriceDb::from_source(explicit_prices);
     let dates = column_dates(ends);
     let mut written: BTreeMap<String, MixedAmount> = BTreeMap::new();
     let mut held_any = false;
@@ -1495,6 +1496,7 @@ mod tests {
     use super::super::account_groups::{CASH_GROUP, INVESTMENTS_GROUP};
     use super::super::test_support::{amount, mixed, price, txn, usd};
     use super::*;
+    use crate::model::PriceDirective;
     use crate::model::{Amount, Cost, CostKind};
     use crate::reports::mixed_amount::MixedAmount;
 

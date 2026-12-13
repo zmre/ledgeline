@@ -1268,15 +1268,15 @@ fn security_prices(
 ) -> BTreeMap<Commodity, Vec<String>> {
     let mut out: BTreeMap<Commodity, Vec<String>> = BTreeMap::new();
     for price in &journal.prices {
-        let symbol = price.commodity.0.as_str();
-        let target = &price.price.commodity;
+        let symbol = price.commodity().0.as_str();
+        let target = price.target();
         let listed = files
             .get(target)
             .is_some_and(|file| file.securities.contains(symbol));
         if listed {
             out.entry(target.clone())
                 .or_default()
-                .push(invst::price_line(symbol, price.price.quantity, &price.date));
+                .push(invst::price_line(symbol, price.quantity(), price.date()));
             loss.prices_written += 1;
         } else if classifier.invest.currencies.is_currency(symbol)
             && classifier.invest.currencies.is_currency(&target.0)

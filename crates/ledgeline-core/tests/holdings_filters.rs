@@ -299,7 +299,7 @@ fn a_live_quote_values_today_and_overrides_todays_close() {
         date: today.to_string(),
         currency: Some("USD".to_string()),
     }];
-    let mut prices = journal.prices.clone();
+    let mut prices = journal.prices.to_directives();
     prices.extend(live_price_directives(&journal.prices, &quotes, today));
     let report = |prices, as_of: &str| {
         compute_holdings(
@@ -312,10 +312,8 @@ fn a_live_quote_values_today_and_overrides_todays_close() {
         .expect("report")
     };
     assert_eq!(report(&prices, today).totals.market_value, usd("2355"));
-    assert_eq!(
-        report(&journal.prices, today).totals.market_value,
-        usd("2310")
-    );
+    let explicit = journal.prices.to_directives();
+    assert_eq!(report(&explicit, today).totals.market_value, usd("2310"));
     // Yesterday cannot see today's quote.
     assert_eq!(
         report(&prices, "2026-05-03").totals.market_value,

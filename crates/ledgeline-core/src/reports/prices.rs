@@ -12,19 +12,166 @@
 //!
 //! See [`PriceGraph`] for the edge set, edge ordering and tie-breaking rules,
 //! all of which are held to hledger's behaviour.
+//!
+//! A [`PriceDb`] never copies a price: it is a stack of shared
+//! [`PriceTable`]s (the journal's own, the cost-inferred prices, live quotes,
+//! …), so building one per request costs only its small layers, however many
+//! `P` lines the journal holds.
 
 use super::mixed_amount::MixedAmount;
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
-use crate::model::{Amount, Commodity, CostKind, PriceDirective, Transaction};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::model::{Amount, AmountStyle, Commodity, CostKind, PriceDirective, Transaction};
+use crate::price_table::{Pair, PriceTable, Row};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// A market-price lookup table built from `P` directives.
+/// One layer of a [`PriceDb`]: a [`PriceTable`], optionally cut off so only
+/// prices dated strictly before a date take part.
+#[derive(Debug, Clone)]
+pub struct PriceLayer {
+    table: PriceTable,
+    /// Date ids below this are in the layer (`u32::MAX`: all of them).
+    limit: u32,
+}
+
+impl PriceLayer {
+    /// Every price of `table`.
+    #[must_use]
+    pub fn all(table: PriceTable) -> PriceLayer {
+        PriceLayer {
+            table,
+            limit: u32::MAX,
+        }
+    }
+
+    /// The prices of `table` dated strictly before `cutoff`.
+    #[must_use]
+    pub fn before(table: PriceTable, cutoff: &str) -> PriceLayer {
+        let limit = table.dates_before(cutoff);
+        PriceLayer { table, limit }
+    }
+
+    /// Date ids in effect at `as_of`: every row whose date id is below it.
+    fn bound(&self, as_of: &str) -> u32 {
+        self.table.dates_through(as_of).min(self.limit)
+    }
+
+    /// The latest row of `pair` whose date id is below `bound`.
+    fn latest<'a>(&'a self, pair: &'a Pair, bound: u32) -> Option<&'a Row> {
+        let rows = self.table.rows(pair);
+        // "Value it as of today" needs no search: every row is in effect.
+        if rows.last().is_some_and(|newest| newest.date < bound) {
+            return rows.last();
+        }
+        let in_effect = rows.partition_point(|row| row.date < bound);
+        in_effect.checked_sub(1).map(|last| &rows[last])
+    }
+
+    /// How many of `pair`'s rows are in the layer at all.
+    fn count(&self, pair: &Pair) -> usize {
+        let rows = self.table.rows(pair);
+        if self.limit == u32::MAX {
+            rows.len()
+        } else {
+            rows.partition_point(|row| row.date < self.limit)
+        }
+    }
+
+    /// The pair `from → to`, if this table prices it.
+    fn pair(&self, from: &Commodity, to: &Commodity) -> Option<&Pair> {
+        let from = self.table.commodity_id(from)?;
+        let to = self.table.commodity_id(to)?;
+        let pairs = self.table.pairs_from(from);
+        pairs
+            .binary_search_by_key(&to, |pair| pair.to)
+            .ok()
+            .map(|index| &pairs[index])
+    }
+
+    /// The pairs from `from`, ascending by target.
+    fn pairs_from(&self, from: &Commodity) -> &[Pair] {
+        self.table
+            .commodity_id(from)
+            .map_or(&[], |id| self.table.pairs_from(id))
+    }
+}
+
+/// The prices a report reads, as [`PriceLayer`]s: a journal's [`PriceTable`]
+/// (shared as it is), a few owned directives (tests, live quotes), or a
+/// [`PriceStack`]. Report entry points take `&(impl PriceSet + ?Sized)` so any
+/// of them can be passed as it is.
+pub trait PriceSet {
+    /// The layers, lowest precedence first.
+    fn price_layers(&self) -> Vec<PriceLayer>;
+}
+
+impl PriceSet for PriceTable {
+    fn price_layers(&self) -> Vec<PriceLayer> {
+        vec![PriceLayer::all(self.clone())]
+    }
+}
+
+impl PriceSet for [PriceDirective] {
+    fn price_layers(&self) -> Vec<PriceLayer> {
+        vec![PriceLayer::all(PriceTable::from(self))]
+    }
+}
+
+impl PriceSet for Vec<PriceDirective> {
+    fn price_layers(&self) -> Vec<PriceLayer> {
+        self.as_slice().price_layers()
+    }
+}
+
+impl<const N: usize> PriceSet for [PriceDirective; N] {
+    fn price_layers(&self) -> Vec<PriceLayer> {
+        self.as_slice().price_layers()
+    }
+}
+
+/// A stack of [`PriceLayer`]s that is cheap to clone and extend: what a
+/// forecast reads as "the real prices before the cutoff", and then "those plus
+/// the grown ones", without copying a single price.
+#[derive(Debug, Clone, Default)]
+pub struct PriceStack(Vec<PriceLayer>);
+
+impl PriceStack {
+    /// The stack of `layers`, lowest precedence first.
+    #[must_use]
+    pub fn new(layers: Vec<PriceLayer>) -> PriceStack {
+        PriceStack(layers)
+    }
+
+    /// This stack with `directives` on top.
+    #[must_use]
+    pub fn with_directives(&self, directives: &[PriceDirective]) -> PriceStack {
+        let mut layers = self.0.clone();
+        layers.push(PriceLayer::all(PriceTable::from(directives)));
+        PriceStack(layers)
+    }
+
+    /// A [`PriceDb`] over the stack.
+    #[must_use]
+    pub fn db(&self) -> PriceDb {
+        PriceDb::layered(self.0.clone())
+    }
+}
+
+impl PriceSet for PriceStack {
+    fn price_layers(&self) -> Vec<PriceLayer> {
+        self.0.clone()
+    }
+}
+
+/// A market-price lookup over a stack of [`PriceLayer`]s. Where two layers
+/// price the same pair on the same date, the LATER layer wins, and within a
+/// layer the later declaration — exactly as the old "concatenate, then
+/// stable-sort by date" list did, so callers stack the cost-inferred prices
+/// first and the explicit `P` directives after them (hledger's precedence).
 #[derive(Debug, Clone)]
 pub struct PriceDb {
-    /// Directives per priced commodity, plus what each is priced in.
-    by_commodity: BTreeMap<Commodity, Priced>,
+    layers: Arc<[PriceLayer]>,
     /// Every commodity something is priced IN, ranked most-frequent first with
     /// lexical ties — the candidate valuation targets. Empty when there are no
     /// directives.
@@ -33,25 +180,13 @@ pub struct PriceDb {
     graphs: GraphMemo,
 }
 
-/// One priced commodity's entry in [`PriceDb`].
-#[derive(Debug, Clone, Default)]
-struct Priced {
-    /// Stable-sorted ascending by date (so the last-declared wins for equal
-    /// dates on the reverse scan).
-    directives: Vec<PriceDirective>,
-    /// Every commodity it is priced in at ANY date — so "is this ever priced in
-    /// that?" is a lookup, not a scan of its directives.
-    targets: BTreeSet<Commodity>,
-}
-
 /// [`PriceDb::graph_at`]'s memo: one [`PriceGraph`] per `as_of` asked for.
 ///
 /// A report values many balances at the same date — `income_statement_flows`
-/// one per transaction, a balance sheet one per account — and each used to
-/// build its own graph, an `O(P)` pass over every directive, on its first
-/// commodity that missed a direct price. The memo lives and dies with its
-/// [`PriceDb`], which is built per request, so it is never shared across
-/// journals. A `Mutex` rather than a `RefCell` keeps `PriceDb` `Sync`.
+/// one per transaction, a balance sheet one per account — and each shares the
+/// graph's memoized edges and rates. The memo lives and dies with its
+/// [`PriceDb`], so it is never shared across journals. A `Mutex` rather than a
+/// `RefCell` keeps `PriceDb` `Sync`.
 #[derive(Default)]
 struct GraphMemo(Mutex<BTreeMap<String, Arc<PriceGraph>>>);
 
@@ -72,101 +207,238 @@ impl std::fmt::Debug for GraphMemo {
     }
 }
 
+/// A price as a lookup returns it: what [`Amount`] it denotes, borrowed from
+/// the table that holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PriceQuote<'a> {
+    /// The commodity the price is in.
+    pub commodity: &'a Commodity,
+    /// The price per unit.
+    pub quantity: Dec,
+    /// How the price amount is displayed.
+    pub style: &'a AmountStyle,
+}
+
+impl PriceQuote<'_> {
+    /// The quote as an owned [`Amount`].
+    #[must_use]
+    pub fn to_amount(&self) -> Amount {
+        Amount {
+            commodity: self.commodity.clone(),
+            quantity: self.quantity,
+            style: self.style.clone(),
+            cost: None,
+            lot: None,
+            commodity_as_written: None,
+        }
+    }
+}
+
+/// A [`PriceQuote`] and the date of the price it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DatedQuote<'a> {
+    /// The price's own date.
+    pub date: &'a str,
+    /// The price.
+    pub price: PriceQuote<'a>,
+}
+
+/// One row found by a lookup, with enough to rank it against rows from other
+/// pairs and layers.
+#[derive(Clone, Copy)]
+struct Hit<'a> {
+    layer: usize,
+    table: &'a PriceTable,
+    pair: &'a Pair,
+    row: &'a Row,
+}
+
+impl<'a> Hit<'a> {
+    fn date(&self) -> &'a str {
+        self.table.view(self.pair, self.row).date()
+    }
+
+    /// The precedence key: latest date, then later layer, then later
+    /// declaration.
+    fn key(&self) -> (&'a str, usize, u32) {
+        (self.date(), self.layer, self.row.seq)
+    }
+
+    fn target(&self) -> &'a Commodity {
+        self.table.commodity(self.pair.to)
+    }
+
+    fn quote(&self) -> PriceQuote<'a> {
+        let view = self.table.view(self.pair, self.row);
+        PriceQuote {
+            commodity: view.target(),
+            quantity: view.quantity(),
+            style: view.style(),
+        }
+    }
+}
+
+/// The newer of two hits.
+fn newer<'a>(a: Option<Hit<'a>>, b: Hit<'a>) -> Hit<'a> {
+    match a {
+        Some(a) if a.key() > b.key() => a,
+        _ => b,
+    }
+}
+
 impl PriceDb {
     /// Build a [`PriceDb`] from directives (in journal/declaration order).
     #[must_use]
     pub fn build(directives: &[PriceDirective]) -> PriceDb {
-        let mut by_commodity: BTreeMap<Commodity, Priced> = BTreeMap::new();
-        for directive in directives {
-            let priced = by_commodity.entry(directive.commodity.clone()).or_default();
-            priced.directives.push(directive.clone());
-            if !priced.targets.contains(&directive.price.commodity) {
-                priced.targets.insert(directive.price.commodity.clone());
-            }
-        }
-        // Stable sort: same-date directives keep journal order.
-        for priced in by_commodity.values_mut() {
-            priced.directives.sort_by(|a, b| a.date.cmp(&b.date));
-        }
+        PriceDb::layered([PriceLayer::all(PriceTable::from(directives))])
+    }
 
+    /// A [`PriceDb`] over one table, sharing it.
+    #[must_use]
+    pub fn from_table(table: &PriceTable) -> PriceDb {
+        PriceDb::layered([PriceLayer::all(table.clone())])
+    }
+
+    /// A [`PriceDb`] over a journal's table or a few directives.
+    #[must_use]
+    pub fn from_source(prices: &(impl PriceSet + ?Sized)) -> PriceDb {
+        PriceDb::layered(prices.price_layers())
+    }
+
+    /// The cost-inferred `inferred` prices with the `explicit` ones stacked
+    /// above them, so an explicit price wins a same-date tie (hledger's
+    /// precedence).
+    #[must_use]
+    pub fn with_inferred(
+        inferred: &[PriceDirective],
+        explicit: &(impl PriceSet + ?Sized),
+    ) -> PriceDb {
+        PriceDb::layered(
+            std::iter::once(PriceLayer::all(PriceTable::from(inferred)))
+                .chain(explicit.price_layers()),
+        )
+    }
+
+    /// A [`PriceDb`] over `layers`, later layers winning same-date ties.
+    #[must_use]
+    pub fn layered(layers: impl IntoIterator<Item = PriceLayer>) -> PriceDb {
+        let layers: Arc<[PriceLayer]> = layers.into_iter().collect();
         // Candidate valuation targets, ranked by how often something is priced in
         // them. A `BTreeMap`'s keys are already lexical, so a STABLE sort by
-        // descending count leaves ties in lexical order — the same
-        // most-frequent-then-lexical winner the old running-argmax loop picked,
-        // now with the runners-up kept (see [`PriceDb::base_candidates`]).
+        // descending count leaves ties in lexical order.
         let mut counts: BTreeMap<&Commodity, usize> = BTreeMap::new();
-        for directive in directives {
-            *counts.entry(&directive.price.commodity).or_insert(0) += 1;
+        for layer in layers.iter() {
+            for pair in layer.table.pairs() {
+                let count = layer.count(pair);
+                if count > 0 {
+                    *counts.entry(layer.table.commodity(pair.to)).or_insert(0) += count;
+                }
+            }
         }
         let mut targets: Vec<Commodity> = counts.keys().map(|target| (*target).clone()).collect();
         targets.sort_by_key(|target| std::cmp::Reverse(counts[target]));
-
         PriceDb {
-            by_commodity,
             targets,
+            layers,
             graphs: GraphMemo::default(),
         }
+    }
+
+    /// The latest row of every pair from `commodity` in effect at `as_of`, per
+    /// layer.
+    fn hits<'a>(&'a self, commodity: &Commodity, as_of: &str) -> impl Iterator<Item = Hit<'a>> {
+        self.layers
+            .iter()
+            .enumerate()
+            .flat_map(move |(index, layer)| {
+                let bound = layer.bound(as_of);
+                layer.pairs_from(commodity).iter().filter_map(move |pair| {
+                    layer.latest(pair, bound).map(|row| Hit {
+                        layer: index,
+                        table: &layer.table,
+                        pair,
+                        row,
+                    })
+                })
+            })
     }
 
     /// Every commodity `commodity` is priced in by some directive, at any date,
     /// ascending. Empty when nothing prices it.
     pub fn price_targets(&self, commodity: &Commodity) -> impl Iterator<Item = &Commodity> {
-        self.by_commodity
-            .get(commodity)
+        self.layers
+            .iter()
+            .flat_map(|layer| {
+                layer
+                    .pairs_from(commodity)
+                    .iter()
+                    .filter(|pair| layer.count(pair) > 0)
+                    .map(|pair| layer.table.commodity(pair.to))
+            })
+            .collect::<BTreeSet<&Commodity>>()
             .into_iter()
-            .flat_map(|priced| &priced.targets)
+    }
+
+    /// Every commodity some price in the database prices, ascending.
+    #[must_use]
+    pub fn priced(&self) -> BTreeSet<Commodity> {
+        self.layers
+            .iter()
+            .flat_map(|layer| {
+                layer
+                    .table
+                    .pairs()
+                    .iter()
+                    .filter(|pair| layer.count(pair) > 0)
+                    .map(|pair| layer.table.commodity(pair.from).clone())
+            })
+            .collect()
     }
 
     /// Whether any directive, at any date, prices `commodity` directly in
     /// `target`.
     #[must_use]
     pub fn ever_priced_in(&self, commodity: &Commodity, target: &Commodity) -> bool {
-        self.by_commodity
-            .get(commodity)
-            .is_some_and(|priced| priced.targets.contains(target))
+        self.layers.iter().any(|layer| {
+            layer
+                .pair(commodity, target)
+                .is_some_and(|pair| layer.count(pair) > 0)
+        })
     }
 
-    /// The latest directive for `commodity` dated ≤ `as_of` that also satisfies
-    /// `matches`, scanning newest-first (last-declared wins on ties).
-    fn latest(
-        &self,
-        commodity: &Commodity,
-        as_of: &str,
-        matches: impl Fn(&PriceDirective) -> bool,
-    ) -> Option<&Amount> {
-        self.directives_in_effect(commodity, as_of)
-            .iter()
-            .rev()
-            .find(|directive| matches(directive))
-            .map(|directive| &directive.price)
-    }
-
-    /// Every directive pricing `commodity` that is IN EFFECT at `as_of` — dated
-    /// ≤ it — ascending by date, same-date directives in declaration order.
-    /// Empty when nothing prices `commodity`.
+    /// The latest price of `commodity` IN EACH TARGET it is priced in, as of
+    /// `as_of`, newest first (latest date, then the later-declared). Empty when
+    /// nothing prices `commodity` by then.
     ///
-    /// The whole prefix rather than just its newest entry, because a caller that
-    /// needs a directive's DATE (holdings' `latest_directive_price` reports the
-    /// quote's own date) gets nothing from [`PriceDb::lookup_in`], which returns
-    /// only the [`Amount`]. Scan it in REVERSE and take the first match to
-    /// reproduce [`PriceDb::latest`]'s tie-breaking exactly: latest date wins,
-    /// last-declared wins a same-date tie.
-    ///
-    /// `O(log n)` in this commodity's directive count — see [`in_effect`] — and
-    /// it never touches another commodity's, which is the whole reason it exists
-    /// rather than a scan of the raw directive slice.
+    /// Walking this list and taking the first entry that satisfies a test on
+    /// its TARGET is exactly what scanning every in-effect directive
+    /// newest-first used to do — an older directive in the same target can
+    /// never be the first match — at one binary search per pair instead of a
+    /// walk of the commodity's whole history.
     #[must_use]
-    pub fn directives_in_effect(&self, commodity: &Commodity, as_of: &str) -> &[PriceDirective] {
-        self.by_commodity
-            .get(commodity)
-            .map_or(&[], |priced| in_effect(&priced.directives, as_of))
+    pub fn in_effect_by_target(&self, commodity: &Commodity, as_of: &str) -> Vec<DatedQuote<'_>> {
+        let mut best: BTreeMap<&Commodity, Hit<'_>> = BTreeMap::new();
+        for hit in self.hits(commodity, as_of) {
+            let slot = best.remove(hit.target());
+            best.insert(hit.target(), newer(slot, hit));
+        }
+        let mut hits: Vec<Hit<'_>> = best.into_values().collect();
+        hits.sort_by(|a, b| b.key().cmp(&a.key()));
+        hits.iter()
+            .map(|hit| DatedQuote {
+                date: hit.date(),
+                price: hit.quote(),
+            })
+            .collect()
     }
 
     /// Latest `P` directive for `commodity` dated ≤ `as_of`, regardless of the
     /// target it is priced in.
     #[must_use]
-    pub fn lookup(&self, commodity: &Commodity, as_of: &str) -> Option<&Amount> {
-        self.latest(commodity, as_of, |_| true)
+    pub fn lookup(&self, commodity: &Commodity, as_of: &str) -> Option<PriceQuote<'_>> {
+        self.hits(commodity, as_of)
+            .fold(None, |best, hit| Some(newer(best, hit)))
+            .map(|hit| hit.quote())
     }
 
     /// Latest `P` directive dated ≤ `as_of` pricing `commodity` directly in
@@ -177,28 +449,22 @@ impl PriceDb {
         commodity: &Commodity,
         target: &Commodity,
         as_of: &str,
-    ) -> Option<&Amount> {
-        let priced = self.by_commodity.get(commodity)?;
-        let directives = in_effect(&priced.directives, as_of);
-        // The newest directive settles the commonest query — a single-target
-        // book — with no further work.
-        if let Some(newest) = directives.last()
-            && newest.price.commodity == *target
-        {
-            return Some(&newest.price);
-        }
-        // A pair that is never priced at all would otherwise scan the whole
-        // in-effect prefix to find nothing — the commonest miss there is. The
-        // check sits after the newest-directive test because on the hit path it
-        // is pure overhead (measured at ~2% of a `$`-only net worth).
-        if !priced.targets.contains(target) {
-            return None;
-        }
-        directives
+    ) -> Option<PriceQuote<'_>> {
+        self.layers
             .iter()
-            .rev()
-            .find(|directive| &directive.price.commodity == target)
-            .map(|directive| &directive.price)
+            .enumerate()
+            .filter_map(|(index, layer)| {
+                let pair = layer.pair(commodity, target)?;
+                let row = layer.latest(pair, layer.bound(as_of))?;
+                Some(Hit {
+                    layer: index,
+                    table: &layer.table,
+                    pair,
+                    row,
+                })
+            })
+            .fold(None, |best, hit| Some(newer(best, hit)))
+            .map(|hit| hit.quote())
     }
 
     /// Default valuation target (most frequent price commodity; `None` when
@@ -226,8 +492,8 @@ impl PriceDb {
     }
 
     /// The market-price graph in effect at `as_of` — hledger's
-    /// `makePriceGraph`. Built once per date and memoized on this [`PriceDb`],
-    /// so every valuation at that date shares it (and its rates).
+    /// `makePriceGraph`. Memoized per date on this [`PriceDb`], so every
+    /// valuation at that date shares its edges and rates.
     #[must_use]
     pub fn graph_at(&self, as_of: &str) -> Arc<PriceGraph> {
         let mut memo = self.graphs.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -237,110 +503,19 @@ impl PriceDb {
         if memo.len() >= GRAPH_MEMO_CAP {
             memo.clear();
         }
-        let graph = Arc::new(self.build_graph(as_of));
+        let graph = Arc::new(PriceGraph {
+            bounds: self.layers.iter().map(|layer| layer.bound(as_of)).collect(),
+            layers: Arc::clone(&self.layers),
+            state: Mutex::default(),
+        });
         memo.insert(as_of.to_string(), Arc::clone(&graph));
         graph
     }
-
-    /// Build the graph [`PriceDb::graph_at`] memoizes.
-    fn build_graph(&self, as_of: &str) -> PriceGraph {
-        // hledger indexes prices by (from, to) PAIR and takes each pair's
-        // latest entry ≤ the date, so at most one edge exists per directed pair.
-        // Iterating the date-sorted list and letting later entries overwrite
-        // reproduces that, including "explicit wins a same-date tie" (callers
-        // append the explicit directives after the inferred ones).
-        //
-        // The edge ORDER is load-bearing for tie-breaking (see [`PriceGraph`]):
-        // hledger walks `M.elems` of that pair-keyed map, i.e. ascending by
-        // `(from, to)`. A `BTreeMap` of commodities keyed by `from`, each
-        // holding a `BTreeMap` keyed by `to`, yields exactly that order.
-        let pairs: Vec<(&Commodity, &Commodity, Dec)> = self
-            .by_commodity
-            .iter()
-            .flat_map(|(from, priced)| {
-                let latest: BTreeMap<&Commodity, Dec> = in_effect(&priced.directives, as_of)
-                    .iter()
-                    .map(|directive| (&directive.price.commodity, directive.price.quantity))
-                    .collect();
-                latest.into_iter().map(move |(to, rate)| (from, to, rate))
-            })
-            .collect();
-
-        // Node ids are positions in the sorted commodity list, so ascending
-        // `(from, to)` by id is the same order as by commodity.
-        let nodes: Vec<Commodity> = pairs
-            .iter()
-            .flat_map(|&(from, to, _)| [from, to])
-            .collect::<BTreeSet<&Commodity>>()
-            .into_iter()
-            .cloned()
-            .collect();
-        // Every endpoint is in `nodes` by construction, so the search never misses.
-        let id = |commodity: &Commodity| nodes.binary_search(commodity).unwrap_or_default();
-        let forward: Vec<Edge> = pairs
-            .iter()
-            .map(|&(from, to, rate)| Edge {
-                from: id(from),
-                to: id(to),
-                rate,
-            })
-            .collect();
-
-        // Reverse edges for pairs with no forward edge of their own, appended in
-        // forward order (hledger: `forwardprices ++ reverseprices`).
-        let forward_pairs: BTreeSet<(usize, usize)> =
-            forward.iter().map(|edge| (edge.from, edge.to)).collect();
-        let all: Vec<Edge> = forward
-            .iter()
-            .copied()
-            .chain(
-                forward
-                    .iter()
-                    .filter(|edge| !forward_pairs.contains(&(edge.to, edge.from)))
-                    .filter_map(|edge| {
-                        reverse_rate(edge.rate).map(|rate| Edge {
-                            from: edge.to,
-                            to: edge.from,
-                            rate,
-                        })
-                    }),
-            )
-            .collect();
-
-        PriceGraph {
-            forward: Adjacency::new(forward, nodes.len()),
-            all: Adjacency::new(all, nodes.len()),
-            nodes,
-            rates: Mutex::default(),
-        }
-    }
-}
-
-/// The prefix of one commodity's directives that is IN EFFECT at `as_of` — every
-/// entry dated ≤ it.
-///
-/// The list is stable-sorted ascending by date ([`PriceDb::build`]), so the
-/// in-effect entries are exactly a prefix and its length is a binary search
-/// rather than a scan. That is the whole of PERF-5d: [`PriceDb::latest`] used to
-/// filter on the date while walking backwards from the newest directive, which
-/// costs `O(1)` for a "value it as of today" query and `O(N)` for a historical
-/// one — and a net-worth or holdings series values a decades-long journal at
-/// every bucket, so the historical case is the *common* one. Same element
-/// chosen, same tie-breaking: the caller still scans this prefix newest-first,
-/// so a later same-date directive still wins.
-///
-/// The newest-directive test in front is not an optimization of the search but a
-/// guard against making the OTHER query worse: "value this as of today" needs no
-/// search at all, since every directive is already in effect, and going straight
-/// to `partition_point` would charge it log₂(N) date compares for an answer that
-/// one compare settles. With the guard, both ends of the range are cheap.
-fn in_effect<'a>(directives: &'a [PriceDirective], as_of: &str) -> &'a [PriceDirective] {
-    on_or_before(directives, as_of, |directive| &directive.date)
 }
 
 /// The prefix of `items` — sorted ascending by `date_of` — dated on or before
-/// `as_of`: its last element is the latest one in effect. See [`in_effect`] for
-/// why the newest item is tested before any search.
+/// `as_of`: its last element is the latest one in effect. The newest item is
+/// tested before any search, so "as of today" costs one compare.
 pub fn on_or_before<'a, T>(items: &'a [T], as_of: &str, date_of: impl Fn(&T) -> &str) -> &'a [T] {
     if items.last().is_some_and(|newest| date_of(newest) <= as_of) {
         return items;
@@ -348,36 +523,8 @@ pub fn on_or_before<'a, T>(items: &'a [T], as_of: &str, date_of: impl Fn(&T) -> 
     &items[..items.partition_point(|item| date_of(item) <= as_of)]
 }
 
-/// One directed edge of the price graph: one unit of node `from` is worth
-/// `rate` of node `to` (ids into [`PriceGraph::nodes`]).
-#[derive(Debug, Clone, Copy)]
-struct Edge {
-    from: usize,
-    to: usize,
-    rate: Dec,
-}
-
-/// An edge list plus, per node, the indices of its outgoing edges in edge-list
-/// order — so a search reads one node's edges directly instead of filtering
-/// the whole list for them.
-#[derive(Debug, Clone)]
-struct Adjacency {
-    edges: Vec<Edge>,
-    out: Vec<Vec<usize>>,
-}
-
-impl Adjacency {
-    fn new(edges: Vec<Edge>, nodes: usize) -> Adjacency {
-        let mut out: Vec<Vec<usize>> = vec![Vec::new(); nodes];
-        for (index, edge) in edges.iter().enumerate() {
-            out[edge.from].push(index);
-        }
-        Adjacency { edges, out }
-    }
-}
-
 /// The market-price graph in effect on a single date — hledger's `PriceGraph`,
-/// built by [`PriceDb::graph_at`].
+/// from [`PriceDb::graph_at`].
 ///
 /// hledger's preference order, which [`PriceGraph::rate`] reproduces:
 ///
@@ -385,9 +532,10 @@ impl Adjacency {
 /// 2. the shortest chain that may also use *reverse* edges (`1/rate`, added only
 ///    for pairs that have no forward edge of their own).
 ///
-/// A one-hop chain is just a direct price, so this subsumes the old direct-only
-/// lookup; and because a forward chain of ANY length is preferred over a reverse
-/// edge, `A→B→C` beats `1/(C→A)`.
+/// At most one forward edge exists per directed pair: the pair's latest price
+/// on or before the date. A one-hop chain is just a direct price, so this
+/// subsumes the direct-only lookup; and because a forward chain of ANY length
+/// is preferred over a reverse edge, `A→B→C` beats `1/(C→A)`.
 ///
 /// Ties between equal-length chains resolve exactly as hledger's
 /// `pricesShortestPath` does: edges are ordered by `(from, to)` ascending with
@@ -395,19 +543,52 @@ impl Adjacency {
 /// edge's position), the breadth-first frontier is extended in order, and the
 /// left-most complete path at the first complete length wins. Verified against
 /// hledger 1.52 — see `tests/reports_prices.rs`.
-#[derive(Debug)]
+///
+/// LAZY: a node's edges are found (one binary search per pair touching it) only
+/// when a search reaches it, and kept for the graph's life. A journal pricing
+/// thousands of funds it never held pays nothing for them unless a search has
+/// to walk through them.
 pub struct PriceGraph {
-    /// Every commodity on an edge, ascending — a node's id is its position.
-    nodes: Vec<Commodity>,
-    /// Declared/inferred edges, at most one per directed pair, ordered by
-    /// `(from, to)`.
-    forward: Adjacency,
-    /// `forward`, then the reversed edges of pairs that have no forward edge.
-    all: Adjacency,
-    /// Every `(from, to)` rate [`PriceGraph::rate`] has answered, `None`
-    /// included. The graph is shared by every valuation at its date, and a
-    /// per-transaction report asks for the same few pairs over and over.
-    rates: Mutex<BTreeMap<(usize, usize), Option<Dec>>>,
+    layers: Arc<[PriceLayer]>,
+    /// Per layer, the date-id bound in effect at the graph's date.
+    bounds: Vec<u32>,
+    state: Mutex<GraphState>,
+}
+
+impl std::fmt::Debug for PriceGraph {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PriceGraph").finish_non_exhaustive()
+    }
+}
+
+/// A node's outgoing edges: `(node, rate)` in hledger's edge order.
+type Edges = Arc<[(usize, Dec)]>;
+
+/// What a [`PriceGraph`] has found so far.
+#[derive(Default)]
+struct GraphState {
+    /// Node ids of every commodity a search has met.
+    ids: HashMap<Commodity, usize>,
+    names: Vec<Commodity>,
+    /// Per node: forward edges, then forward + reverse edges.
+    forward: Vec<Option<Edges>>,
+    all: Vec<Option<Edges>>,
+    /// Every `(from, to)` rate answered, `None` included.
+    rates: HashMap<(usize, usize), Option<Dec>>,
+}
+
+impl GraphState {
+    fn id(&mut self, commodity: &Commodity) -> usize {
+        if let Some(&id) = self.ids.get(commodity) {
+            return id;
+        }
+        let id = self.names.len();
+        self.ids.insert(commodity.clone(), id);
+        self.names.push(commodity.clone());
+        self.forward.push(None);
+        self.all.push(None);
+        id
+    }
 }
 
 impl PriceGraph {
@@ -421,63 +602,151 @@ impl PriceGraph {
         if from == to {
             return Ok(None);
         }
-        // A commodity on no edge at all has no chain to or from anything.
-        let (Ok(start), Ok(end)) = (self.nodes.binary_search(from), self.nodes.binary_search(to))
-        else {
-            return Ok(None);
-        };
-        let mut rates = self.rates.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(rate) = rates.get(&(start, end)) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (start, end) = (state.id(from), state.id(to));
+        if let Some(rate) = state.rates.get(&(start, end)) {
             return Ok(*rate);
         }
-        let rate = shortest_path(start, end, &self.forward)
-            .or_else(|| shortest_path(start, end, &self.all))
+        let rate = self
+            .shortest_path(&mut state, start, end, false)
+            .or_else(|| self.shortest_path(&mut state, start, end, true))
             .map(|chain| chain_rate(&chain))
             .transpose()?;
-        rates.insert((start, end), rate);
+        state.rates.insert((start, end), rate);
         Ok(rate)
     }
-}
 
-/// The rates along the shortest chain of `edges` from `start` to `end`, or
-/// `None` when there is none — hledger's `pricesShortestPath`, in `O(V+E)`.
-///
-/// hledger enumerates every simple path breadth-first, extending each partial
-/// path by its end node's edges in edge-list order, and takes the left-most
-/// complete path of the first complete length — the lexicographically smallest
-/// sequence of edge indices among the shortest chains. A plain breadth-first
-/// search that visits each node's edges in that same order and remembers, per
-/// node, only the edge that FIRST reached it picks the same chain: nodes are
-/// dequeued in the order of their own smallest shortest chains, so the first
-/// node to reach `end` is the one whose chain sorts first, and every shortest
-/// chain only ever passes through nodes at their own shortest distance. What
-/// it no longer does is enumerate (and clone) every partial path to get there.
-fn shortest_path(start: usize, end: usize, adjacency: &Adjacency) -> Option<Vec<Dec>> {
-    let mut reached_by: Vec<Option<usize>> = vec![None; adjacency.out.len()];
-    let mut seen = vec![false; adjacency.out.len()];
-    seen[start] = true;
-    let mut queue = std::collections::VecDeque::from([start]);
-    while let Some(node) = queue.pop_front() {
-        for &index in &adjacency.out[node] {
-            let next = adjacency.edges[index].to;
-            if seen[next] {
-                continue;
+    /// The forward edges out of `node`: each target's latest price across the
+    /// layers, ascending by target.
+    fn forward_hits<'a>(&'a self, node: &Commodity) -> BTreeMap<&'a Commodity, Hit<'a>> {
+        let mut best: BTreeMap<&Commodity, Hit<'_>> = BTreeMap::new();
+        for (index, layer) in self.layers.iter().enumerate() {
+            for pair in layer.pairs_from(node) {
+                if let Some(row) = layer.latest(pair, self.bounds[index]) {
+                    let hit = Hit {
+                        layer: index,
+                        table: &layer.table,
+                        pair,
+                        row,
+                    };
+                    let slot = best.remove(hit.target());
+                    best.insert(hit.target(), newer(slot, hit));
+                }
             }
-            seen[next] = true;
-            reached_by[next] = Some(index);
-            if next == end {
-                let mut chain: Vec<Dec> = std::iter::successors(reached_by[end], |&index| {
-                    reached_by[adjacency.edges[index].from]
-                })
-                .map(|index| adjacency.edges[index].rate)
-                .collect();
-                chain.reverse();
-                return Some(chain);
+        }
+        best
+    }
+
+    /// `node`'s outgoing edges, computed on first use. With `reverse`, the
+    /// forward edges are followed by the reversed edges of pairs INTO `node`
+    /// that have no forward edge back, ascending by the commodity they reach —
+    /// their position in hledger's `forwardprices ++ reverseprices` list.
+    fn edges(&self, state: &mut GraphState, node: usize, reverse: bool) -> Edges {
+        let cached = if reverse {
+            &state.all[node]
+        } else {
+            &state.forward[node]
+        };
+        if let Some(edges) = cached {
+            return Arc::clone(edges);
+        }
+        let name = state.names[node].clone();
+        let forward = self.forward_hits(&name);
+        let mut edges: Vec<(usize, Dec)> = forward
+            .iter()
+            .map(|(target, hit)| (state.id(target), hit.quote().quantity))
+            .collect();
+        let forward_edges: Edges = edges.clone().into();
+        if reverse {
+            let mut back: BTreeMap<&Commodity, Hit<'_>> = BTreeMap::new();
+            for (index, layer) in self.layers.iter().enumerate() {
+                let Some(id) = layer.table.commodity_id(&name) else {
+                    continue;
+                };
+                for pair in layer.table.pairs_to(id) {
+                    let source = layer.table.commodity(pair.from);
+                    if forward.contains_key(source) {
+                        continue;
+                    }
+                    if let Some(row) = layer.latest(pair, self.bounds[index]) {
+                        let hit = Hit {
+                            layer: index,
+                            table: &layer.table,
+                            pair,
+                            row,
+                        };
+                        let slot = back.remove(source);
+                        back.insert(source, newer(slot, hit));
+                    }
+                }
             }
-            queue.push_back(next);
+            for (source, hit) in back {
+                if let Some(rate) = reverse_rate(hit.quote().quantity) {
+                    edges.push((state.id(source), rate));
+                }
+            }
+            let all: Edges = edges.into();
+            state.forward[node] = Some(forward_edges);
+            state.all[node] = Some(Arc::clone(&all));
+            all
+        } else {
+            state.forward[node] = Some(Arc::clone(&forward_edges));
+            forward_edges
         }
     }
-    None
+
+    /// The forward-only chain from `from` to `to`, as its edge rates.
+    #[cfg(test)]
+    fn forward_chain(&self, from: &Commodity, to: &Commodity) -> Option<Vec<Dec>> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (start, end) = (state.id(from), state.id(to));
+        self.shortest_path(&mut state, start, end, false)
+    }
+
+    /// The rates along the shortest chain from `start` to `end`, or `None` when
+    /// there is none — hledger's `pricesShortestPath`, in `O(V+E)` over the
+    /// nodes it actually reaches.
+    ///
+    /// hledger enumerates every simple path breadth-first, extending each
+    /// partial path by its end node's edges in edge-list order, and takes the
+    /// left-most complete path of the first complete length. A plain
+    /// breadth-first search that visits each node's edges in that same order
+    /// and remembers, per node, only the edge that FIRST reached it picks the
+    /// same chain.
+    fn shortest_path(
+        &self,
+        state: &mut GraphState,
+        start: usize,
+        end: usize,
+        reverse: bool,
+    ) -> Option<Vec<Dec>> {
+        let mut reached_by: HashMap<usize, (usize, Dec)> = HashMap::new();
+        let mut seen: HashSet<usize> = HashSet::from([start]);
+        let mut queue = std::collections::VecDeque::from([start]);
+        while let Some(node) = queue.pop_front() {
+            for &(next, rate) in self.edges(state, node, reverse).iter() {
+                if !seen.insert(next) {
+                    continue;
+                }
+                reached_by.insert(next, (node, rate));
+                if next == end {
+                    let mut chain = Vec::new();
+                    let mut at = end;
+                    while let Some(&(previous, rate)) = reached_by.get(&at) {
+                        chain.push(rate);
+                        if previous == start {
+                            break;
+                        }
+                        at = previous;
+                    }
+                    chain.reverse();
+                    return Some(chain);
+                }
+                queue.push_back(next);
+            }
+        }
+        None
+    }
 }
 
 /// Maximum fractional places kept for a rate we DERIVE (a reversed edge or a
@@ -817,7 +1086,7 @@ fn infer_from_txn<'a>(
 /// Returns [`DecError`] on decimal overflow (never for realistic journals).
 pub(super) fn base_target(
     txns: &[Transaction],
-    explicit: &[PriceDirective],
+    explicit: &PriceTable,
 ) -> Result<Option<Commodity>, DecError> {
     let mut counts: BTreeMap<&Commodity, usize> = BTreeMap::new();
     for txn in txns {
@@ -825,8 +1094,8 @@ pub(super) fn base_target(
             *counts.entry(&price.priced_in.commodity).or_insert(0) += 1;
         })?;
     }
-    for directive in explicit {
-        *counts.entry(&directive.price.commodity).or_insert(0) += 1;
+    for pair in explicit.pairs() {
+        *counts.entry(explicit.commodity(pair.to)).or_insert(0) += explicit.rows(pair).len();
     }
     Ok(counts
         .into_iter()
@@ -977,7 +1246,10 @@ mod tests {
     fn lookup_same_date_last_declared_wins() {
         let db = PriceDb::build(&directives());
         assert_eq!(
-            db.lookup(&c("EUR"), "2026-06-30").unwrap().commodity,
+            db.lookup(&c("EUR"), "2026-06-30")
+                .unwrap()
+                .commodity
+                .clone(),
             c("GBP")
         );
     }
@@ -1055,15 +1327,20 @@ mod tests {
             "2024-07-01",
             "2099-01-01",
         ] {
-            let want: Vec<&PriceDirective> = series
+            // One target, so the newest in-effect directive is the only entry,
+            // and the LAST-declared of a same-date run.
+            let want = series
                 .iter()
-                .filter(|directive| directive.date.as_str() <= as_of)
+                .rfind(|directive| directive.date.as_str() <= as_of)
+                .map(|directive| (directive.date.clone(), directive.price.quantity));
+            let got: Vec<(String, Dec)> = db
+                .in_effect_by_target(&c("AAPL"), as_of)
+                .iter()
+                .map(|quote| (quote.date.to_string(), quote.price.quantity))
                 .collect();
-            let got: Vec<&PriceDirective> =
-                db.directives_in_effect(&c("AAPL"), as_of).iter().collect();
-            assert_eq!(got, want, "as_of {as_of}");
+            assert_eq!(got, want.into_iter().collect::<Vec<_>>(), "as_of {as_of}");
         }
-        assert!(db.directives_in_effect(&c("DOGE"), "2099-01-01").is_empty());
+        assert!(db.in_effect_by_target(&c("DOGE"), "2099-01-01").is_empty());
     }
 
     /// The membership test behind `meta.unpriced` is a binary search, so the
@@ -1119,7 +1396,7 @@ mod tests {
             let mut all = infer_market_prices(&txns).expect("inference does not overflow");
             all.extend_from_slice(&explicit);
             assert_eq!(
-                base_target(&txns, &explicit)
+                base_target(&txns, &PriceTable::from(explicit.as_slice()))
                     .expect("counting does not overflow")
                     .as_ref(),
                 PriceDb::build(&all).base_commodity(),
@@ -1351,12 +1628,20 @@ mod tests {
         assert_eq!(rate(&db, "A", "Z", "2026-02-01"), Some(Dec::new(4, 1)));
     }
 
+    /// One edge of the oracle's graph: one `from` is worth `rate` `to`.
+    #[derive(Debug, Clone, Copy)]
+    struct OracleEdge {
+        from: usize,
+        to: usize,
+        rate: Dec,
+    }
+
     /// hledger's `pricesShortestPath` as it was ported before the search went
     /// breadth-first: enumerate every simple path level by level, extending
     /// each partial path by its end node's still-unused edges in edge-list
     /// order, and take the left-most complete path of the first complete
-    /// length. Kept only as the oracle for [`shortest_path`].
-    fn enumerated_path(start: usize, end: usize, edges: &[Edge]) -> Option<Vec<usize>> {
+    /// length. Kept only as the oracle for [`PriceGraph::shortest_path`].
+    fn enumerated_path(start: usize, end: usize, edges: &[OracleEdge]) -> Option<Vec<usize>> {
         let mut frontier: Vec<(Vec<usize>, Vec<usize>)> =
             vec![(Vec::new(), (0..edges.len()).collect())];
         loop {
@@ -1411,22 +1696,37 @@ mod tests {
                 .flat_map(|from| (0..nodes).map(move |to| (from, to)))
                 .filter(|_| next(5) < density)
                 .collect();
-            let edges: Vec<Edge> = pairs
+            let edges: Vec<OracleEdge> = pairs
                 .iter()
                 .zip(1..)
-                .map(|(&(from, to), rate)| Edge {
+                .map(|(&(from, to), rate)| OracleEdge {
                     from,
                     to,
                     rate: Dec::new(rate, 0),
                 })
                 .collect();
-            let adjacency = Adjacency::new(edges.clone(), nodes);
+            // Single-digit node names sort like their ids, so the table's
+            // `(from, to)` pair order is the oracle's edge order.
+            let name = |node: usize| format!("N{node}");
+            let db = PriceDb::build(
+                &edges
+                    .iter()
+                    .map(|edge| {
+                        let price = Amount {
+                            quantity: edge.rate,
+                            ..amount(&name(edge.to), 0, 0)
+                        };
+                        super::super::test_support::price("2026-01-01", &name(edge.from), price)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            let graph = db.graph_at("2026-01-01");
             for start in 0..nodes {
                 for end in (0..nodes).filter(|&end| end != start) {
                     let expected = enumerated_path(start, end, &edges)
                         .map(|path| path.iter().map(|&i| edges[i].rate).collect::<Vec<_>>());
                     assert_eq!(
-                        shortest_path(start, end, &adjacency),
+                        graph.forward_chain(&c(&name(start)), &c(&name(end))),
                         expected,
                         "{start}->{end} over {pairs:?}"
                     );

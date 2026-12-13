@@ -35,9 +35,8 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::decimal::{Dec, DecError};
-use crate::model::{
-    AccountDeclaration, Commodity, Cost, CostKind, PriceDirective, Tindex, Transaction,
-};
+use crate::model::{AccountDeclaration, Commodity, Cost, CostKind, Tindex, Transaction};
+use crate::price_table::PriceSet;
 use crate::reports::account_types::{
     AccountTypes, account_decls_from, declared_types, resolve_account_type,
 };
@@ -1065,13 +1064,13 @@ impl<'a> HoldingsInputs<'a> {
     /// an `account-tag` diagnostic instead.
     fn build(
         txns: &'a [Transaction],
-        prices: &[PriceDirective],
+        prices: &(impl PriceSet + ?Sized),
         accounts: &'a [AccountDeclaration],
         commodity_tags: &'a [(Commodity, Vec<(String, String)>)],
     ) -> Result<Self, ReportError> {
         Self::with_db(
             txns,
-            Cow::Owned(PriceDb::build(prices)),
+            Cow::Owned(PriceDb::from_source(prices)),
             accounts,
             commodity_tags,
         )
@@ -1678,15 +1677,14 @@ fn latest_directive_price(
             return Ok(None);
         }
         return db
-            .directives_in_effect(&key, as_of)
-            .iter()
-            .rev()
+            .in_effect_by_target(&key, as_of)
+            .into_iter()
             .find_map(|directive| {
-                let rate = rates.get(&directive.price.commodity)?;
+                let rate = rates.get(directive.price.commodity)?;
                 Some(
                     mul_raw(directive.price.quantity, *rate).map(|qty| DatedPrice {
                         qty,
-                        date: directive.date.clone(),
+                        date: directive.date.to_string(),
                     }),
                 )
             })
@@ -1694,19 +1692,19 @@ fn latest_directive_price(
             .map_err(ReportError::from);
     }
     let mut converted: Option<DatedPrice> = None;
-    for directive in db.directives_in_effect(&key, as_of).iter().rev() {
-        if directive.price.commodity == *base {
+    for directive in db.in_effect_by_target(&key, as_of) {
+        if *directive.price.commodity == *base {
             return Ok(Some(DatedPrice {
                 qty: directive.price.quantity,
-                date: directive.date.clone(),
+                date: directive.date.to_string(),
             }));
         }
         if converted.is_none()
-            && let Some(rate) = db.lookup_in(&directive.price.commodity, base, as_of)
+            && let Some(rate) = db.lookup_in(directive.price.commodity, base, as_of)
         {
             converted = Some(DatedPrice {
                 qty: mul_raw(directive.price.quantity, rate.quantity)?,
-                date: directive.date.clone(),
+                date: directive.date.to_string(),
             });
         }
     }
@@ -2013,7 +2011,7 @@ fn choose_base(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn valuation_base(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
 ) -> Result<Commodity, ReportError> {
@@ -2036,7 +2034,7 @@ pub fn valuation_base(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn prices_any_held(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
     target: &Commodity,
@@ -2086,7 +2084,7 @@ pub fn prices_any_held(
 /// `holdings:` value is outside the closed vocabulary.
 pub fn prices_any_held_other(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
     target: &Commodity,
@@ -2097,9 +2095,7 @@ pub fn prices_any_held_other(
     }
     // Inferred first so an explicit `P` wins a same-date tie — the same set and
     // order `other::OtherInputs::build` values the rows with.
-    let mut all_prices = infer_market_prices(txns)?;
-    all_prices.extend_from_slice(prices);
-    let db = PriceDb::build(&all_prices);
+    let db = PriceDb::with_inferred(&infer_market_prices(txns)?, prices);
     // One unit of each held commodity through the report's own valuation:
     // whatever `meta` says is unpriced is exactly what the rows will warn about.
     let units = held
@@ -2246,7 +2242,7 @@ pub(crate) fn gain_pct(gain: Dec, reference: Dec) -> Option<f64> {
 /// journals, but never unwrapped).
 pub fn compute_holdings(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -2477,7 +2473,7 @@ fn market_values(report: HoldingsReport) -> BTreeMap<String, Option<Dec>> {
 #[cfg(test)]
 pub(super) fn holdings_at_each(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -2494,7 +2490,7 @@ pub(super) fn holdings_at_each(
 /// at `scope.as_of`, as a series' dates do.
 pub(super) fn holdings_at_each_with_flows(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -2595,7 +2591,7 @@ pub struct HoldingsFlows {
 /// Returns [`ReportError`] on decimal overflow.
 pub fn holdings_flows(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -3174,6 +3170,7 @@ mod tests {
         scope_since, sell, txn, usd, with_cost,
     };
     use crate::holdings::types::HoldingsReport;
+    use crate::model::PriceDirective;
 
     /// `latest_directive_price` before it learned to skip symbols never priced
     /// in the base: walk the whole in-effect prefix newest-first.
@@ -3185,19 +3182,19 @@ mod tests {
     ) -> Option<DatedPrice> {
         let key = Commodity(symbol.to_string());
         let mut converted = None;
-        for directive in db.directives_in_effect(&key, as_of).iter().rev() {
-            if directive.price.commodity == *base {
+        for directive in db.in_effect_by_target(&key, as_of) {
+            if *directive.price.commodity == *base {
                 return Some(DatedPrice {
                     qty: directive.price.quantity,
-                    date: directive.date.clone(),
+                    date: directive.date.to_string(),
                 });
             }
             if converted.is_none()
-                && let Some(rate) = db.lookup_in(&directive.price.commodity, base, as_of)
+                && let Some(rate) = db.lookup_in(directive.price.commodity, base, as_of)
             {
                 converted = Some(DatedPrice {
                     qty: mul_raw(directive.price.quantity, rate.quantity).expect("no overflow"),
-                    date: directive.date.clone(),
+                    date: directive.date.to_string(),
                 });
             }
         }
@@ -6611,6 +6608,7 @@ mod return_flows_tests {
     use crate::holdings::test_helpers::{
         account_decl, amt, buy, pd, posting, scope, scope_since, txn, usd, with_cost,
     };
+    use crate::model::PriceDirective;
 
     fn flows_of(
         txns: &[Transaction],

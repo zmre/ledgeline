@@ -94,6 +94,7 @@ pub mod new_ledger;
 pub mod parse;
 pub mod periodic;
 pub mod pinned;
+pub mod price_table;
 pub mod projections;
 pub mod qb_import;
 pub mod qb_journal;
@@ -122,6 +123,7 @@ pub use edit::{
 };
 pub use model::Journal;
 pub use parse::{ParseError, parse_journal};
+pub use price_table::{PriceRef, PriceSet, PriceTable, PriceTableBuilder};
 pub use reports::ReportError;
 
 /// Ledgeline's sample household journal, `fixtures/sample.journal` byte for

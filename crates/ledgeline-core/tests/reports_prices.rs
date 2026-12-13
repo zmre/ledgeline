@@ -25,7 +25,7 @@ fn journal(text: &str) -> Journal {
 /// an explicit price wins a same-date tie.
 fn price_db(journal: &Journal) -> PriceDb {
     let mut all = infer_market_prices(&journal.transactions).expect("cost inference succeeds");
-    all.extend_from_slice(&journal.prices);
+    all.extend(journal.prices.to_directives());
     PriceDb::build(&all)
 }
 

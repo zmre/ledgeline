@@ -38,6 +38,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{Commodity, Journal, PriceDirective, Transaction};
+use crate::price_table::PriceTable;
 use crate::reports::ReportError;
 use crate::reports::account_report::{
     AccountReport, AccountReportOpts, account_report, account_report_from,
@@ -56,7 +57,7 @@ use crate::reports::income_statement::{
     window_direct,
 };
 use crate::reports::periods::{BucketSpan, Interval, add_days, range_buckets};
-use crate::reports::prices::PriceDb;
+use crate::reports::prices::{PriceDb, PriceLayer, PriceStack};
 use crate::reports::{
     StatementShape, balance_sheet_columns, cash_flow_statement, income_statement_columns,
 };
@@ -192,7 +193,7 @@ pub struct RealSide {
 
     // --- The expansion and the series (`project`). ---
     /// Every real price before the cutoff: inferred, then explicit.
-    prices: Vec<PriceDirective>,
+    prices: PriceStack,
     db: PriceDb,
     pub(super) target: Option<Commodity>,
     balances: AccountBalances,
@@ -202,7 +203,7 @@ pub struct RealSide {
 
     // --- The statements (`merged_transactions`, `merged_prices`). ---
     /// The real EXPLICIT directives before the cutoff, and their table.
-    explicit: Vec<PriceDirective>,
+    explicit: PriceStack,
     pub(super) explicit_db: PriceDb,
     /// The commodities `explicit` prices: a forecast price for any other is
     /// left out of the statements.
@@ -243,10 +244,11 @@ impl RealSide {
         let as_of = window.actuals_as_of();
 
         // Exactly `real_prices`: inferred then explicit, before the cutoff.
-        let mut prices = facts.inferred.clone();
-        prices.extend_from_slice(&journal.prices);
-        prices.retain(|price| price.date.as_str() < cutoff);
-        let db = PriceDb::build(&prices);
+        let prices = PriceStack::new(vec![
+            PriceLayer::before(PriceTable::from(facts.inferred.as_slice()), cutoff),
+            PriceLayer::before(journal.prices.clone(), cutoff),
+        ]);
+        let db = prices.db();
         let target = key
             .value_in
             .clone()
@@ -263,7 +265,6 @@ impl RealSide {
         )?;
         let openings = Openings::scan(
             txns,
-            &prices,
             &db,
             &balances,
             &window,
@@ -272,17 +273,9 @@ impl RealSide {
             &declared,
         )?;
 
-        let explicit: Vec<PriceDirective> = journal
-            .prices
-            .iter()
-            .filter(|price| price.date.as_str() < cutoff)
-            .cloned()
-            .collect();
-        let explicit_db = PriceDb::build(&explicit);
-        let priced = explicit
-            .iter()
-            .map(|price| price.commodity.clone())
-            .collect();
+        let explicit = PriceStack::new(vec![PriceLayer::before(journal.prices.clone(), cutoff)]);
+        let explicit_db = explicit.db();
+        let priced = explicit_db.priced();
         let lookback = if key.lookback == 0 {
             Vec::new()
         } else {
@@ -357,16 +350,16 @@ impl RealSide {
     /// forecast's for commodities they price. Without any of the latter it is
     /// the real table as it stands, which is what building it again would give.
     pub(super) fn statement_prices(&self, forecast: &Forecast) -> Cow<'_, PriceDb> {
-        let extra: Vec<&PriceDirective> = forecast
+        let extra: Vec<PriceDirective> = forecast
             .prices
             .iter()
             .filter(|price| self.priced.contains(&price.commodity))
+            .cloned()
             .collect();
         if extra.is_empty() {
             Cow::Borrowed(&self.explicit_db)
         } else {
-            let all: Vec<PriceDirective> = self.explicit.iter().chain(extra).cloned().collect();
-            Cow::Owned(PriceDb::build(&all))
+            Cow::Owned(self.explicit.with_directives(&extra).db())
         }
     }
 }

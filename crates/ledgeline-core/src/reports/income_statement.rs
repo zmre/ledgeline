@@ -12,7 +12,8 @@ use super::periods::{BucketSpan, Interval, add_days, days_between, range_buckets
 use super::prices::{PriceDb, ValuationMeta, priced_count};
 use super::sections::build_section;
 use super::types::{ReportMeta, SectionedReport};
-use crate::model::{AccountDeclaration, Commodity, Journal, PriceDirective, Transaction};
+use crate::model::{AccountDeclaration, Commodity, Journal, Transaction};
+use crate::price_table::PriceSet;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1182,7 +1183,7 @@ fn group_rows<A>(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn income_statement_grouped(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     opts: &IsOpts,
     declared: &BTreeMap<String, AccountType>,
     sections: &BTreeMap<String, IsSectionKind>,
@@ -1227,7 +1228,7 @@ pub fn income_statement_grouped(
 /// Returns [`ReportError`] on decimal overflow or bad bucket math.
 pub fn income_statement_columns(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     opts: &IsOpts,
     interval: Interval,
     declared: &BTreeMap<String, AccountType>,
@@ -1332,7 +1333,7 @@ struct SectionBox<A> {
 #[allow(clippy::too_many_arguments)]
 fn statement<A>(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     opts: &IsOpts,
     windows: &[DateRange],
     declared: &BTreeMap<String, AccountType>,
@@ -1344,7 +1345,7 @@ fn statement<A>(
         .iter()
         .map(|window| window_direct(txns, window, opts.value == Valuation::Cost))
         .collect::<Result<Vec<_>, ReportError>>()?;
-    let db = PriceDb::build(explicit_prices);
+    let db = PriceDb::from_source(explicit_prices);
     statement_from(
         direct,
         &vec![&db; windows.len()],
@@ -1561,7 +1562,7 @@ fn statement_from<A>(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn prices_any_on_statement(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     windows: &[DateRange],
     declared: &BTreeMap<String, AccountType>,
     sections: &BTreeMap<String, IsSectionKind>,
@@ -1595,7 +1596,7 @@ pub fn prices_any_on_statement(
     if windows.iter().all(|(held, _)| held.is_empty()) {
         return Ok(true);
     }
-    let db = PriceDb::build(explicit_prices);
+    let db = PriceDb::from_source(explicit_prices);
     windows.iter().try_fold(false, |admitted, (held, to)| {
         Ok(admitted || priced_count(held, target, &db, to)? > 0)
     })
@@ -1605,6 +1606,7 @@ pub fn prices_any_on_statement(
 mod tests {
     use super::super::test_support::{amount, mixed, price, txn, usd};
     use super::*;
+    use crate::model::PriceDirective;
     use crate::reports::mixed_amount::MixedAmount;
 
     fn sample() -> Vec<Transaction> {

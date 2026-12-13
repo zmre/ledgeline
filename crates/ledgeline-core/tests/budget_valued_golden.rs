@@ -88,7 +88,7 @@ fn summary_for(case: &Case) -> BudgetSummary {
     )
     .expect("report");
     let declared = declared_types(&account_decls(&journal));
-    let prices = PriceDb::build(&journal.prices);
+    let prices = PriceDb::from_table(&journal.prices);
     budget_summary(&report, &declared, &prices, case.end, case.end).expect("summary")
 }
 

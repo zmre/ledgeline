@@ -47,6 +47,7 @@ use crate::model::{
     AccountName, Amount, AmountStyle, Commodity, CommoditySide, PeriodKind, Posting, PostingType,
     PriceDirective, SourcePos, Status, Tindex, Transaction,
 };
+use crate::price_table::PriceTable;
 use crate::reports::ReportError;
 use crate::reports::account_types::{AccountType, AccountTypes};
 use crate::reports::budget::forecast_occurrences;
@@ -56,7 +57,7 @@ use crate::reports::periods::{
     Interval, add_days, add_months, bucket_end, bucket_key, bucket_start, compare_iso,
     last_n_buckets, next_n_buckets,
 };
-use crate::reports::prices::{PriceDb, infer_market_prices};
+use crate::reports::prices::{PriceDb, PriceLayer, PriceStack, infer_market_prices};
 
 use super::{
     AccountBalances, AssetRow, MAX_GROWTH_STEPS, Scenario, ScenarioEvent, ScenarioLine,
@@ -107,7 +108,7 @@ pub struct History<'a> {
     pub txns: &'a [Transaction],
     /// The journal's explicit `P` directives. Only those dated before the
     /// cutoff are used; the inferred cost prices are derived inside.
-    pub prices: &'a [PriceDirective],
+    pub prices: &'a PriceTable,
 }
 
 /// Inputs to [`forecast_transactions`].
@@ -443,22 +444,19 @@ pub fn merged_transactions(history: &[Transaction], forecast: &Forecast) -> Vec<
 /// not its appreciation. Left out, the commodity reads as share counts in every
 /// column (and in `meta.unpriced`), as it does on the Reports tab.
 #[must_use]
-pub fn merged_prices(history: &[PriceDirective], forecast: &Forecast) -> Vec<PriceDirective> {
-    let real: Vec<&PriceDirective> = history
+pub fn merged_prices(history: &PriceTable, forecast: &Forecast) -> PriceStack {
+    let real = PriceStack::new(vec![PriceLayer::before(
+        history.clone(),
+        &forecast.window.cutoff,
+    )]);
+    let priced = real.db().priced();
+    let grown: Vec<PriceDirective> = forecast
+        .prices
         .iter()
-        .filter(|price| before(&price.date, &forecast.window.cutoff))
-        .collect();
-    let priced: BTreeSet<&Commodity> = real.iter().map(|price| &price.commodity).collect();
-    real.iter()
-        .copied()
-        .chain(
-            forecast
-                .prices
-                .iter()
-                .filter(|price| priced.contains(&price.commodity)),
-        )
+        .filter(|price| priced.contains(&price.commodity))
         .cloned()
-        .collect()
+        .collect();
+    real.with_directives(&grown)
 }
 
 /// The accounts the Accounts reading's "Show empty accounts" lists even when
@@ -581,8 +579,7 @@ impl CounterDefaults {
         value_in: Option<&Commodity>,
     ) -> Result<Self, ReportError> {
         let as_of = add_days(cutoff, -1);
-        let prices = real_prices(history, cutoff)?;
-        let db = PriceDb::build(&prices);
+        let db = real_prices(history, cutoff)?.db();
         let target = value_in.cloned().or_else(|| db.base_commodity().cloned());
         let balances = account_balances_at(history.txns, &as_of)?;
         Self::from_parts(
@@ -930,7 +927,7 @@ pub(super) fn expand(
     opts: &ForecastOpts<'_>,
     types: &AccountTypes,
     history: &History<'_>,
-) -> Result<(Forecast, Vec<PriceDirective>, AccountBalances), ReportError> {
+) -> Result<(Forecast, PriceStack, AccountBalances), ReportError> {
     // A disabled entry never reaches a number.
     let scenario = &*active(scenario);
     let window = ForecastWindow::resolve(
@@ -942,7 +939,7 @@ pub(super) fn expand(
     )?;
     let as_of = window.actuals_as_of();
     let prices = real_prices(history, &window.cutoff)?;
-    let db = PriceDb::build(&prices);
+    let db = prices.db();
     let target = opts
         .value_in
         .clone()
@@ -1000,7 +997,7 @@ pub(super) fn next_index(txns: &[Transaction]) -> u32 {
 pub(super) struct RealInputs<'a> {
     pub(super) window: ForecastWindow,
     /// Every real price before the cutoff ([`real_prices`]).
-    pub(super) prices: &'a [PriceDirective],
+    pub(super) prices: &'a PriceStack,
     /// `prices`' table.
     pub(super) db: &'a PriceDb,
     /// The valuation commodity.
@@ -1166,14 +1163,11 @@ pub(super) fn expand_from(
 
 /// Every real price in effect before `cutoff`: the inferred cost prices, then
 /// the explicit directives, the order `net_worth` builds them in.
-pub(super) fn real_prices(
-    history: &History<'_>,
-    cutoff: &str,
-) -> Result<Vec<PriceDirective>, ReportError> {
-    let mut prices = infer_market_prices(history.txns)?;
-    prices.extend_from_slice(history.prices);
-    prices.retain(|price| before(&price.date, cutoff));
-    Ok(prices)
+pub(super) fn real_prices(history: &History<'_>, cutoff: &str) -> Result<PriceStack, ReportError> {
+    Ok(PriceStack::new(vec![
+        PriceLayer::before(PriceTable::from(infer_market_prices(history.txns)?), cutoff),
+        PriceLayer::before(history.prices.clone(), cutoff),
+    ]))
 }
 
 /// `a < b` for ISO dates.
@@ -1212,8 +1206,8 @@ struct Expansion<'a> {
     types: &'a AccountTypes,
     balances: &'a AccountBalances,
     db: &'a PriceDb,
-    /// The real directives `db` was built from, for the grown database.
-    real_prices: &'a [PriceDirective],
+    /// The real prices `db` was built from, for the grown database.
+    real_prices: &'a PriceStack,
     target: Option<&'a Commodity>,
     defaults: &'a CounterDefaults,
     /// The scenario's `; cash:`, applied over `defaults`.
@@ -1520,7 +1514,7 @@ impl<'a> Expansion<'a> {
                 .filter_map(|(commodity, _)| {
                     self.db
                         .lookup(commodity, self.as_of)
-                        .map(|price| (commodity.clone(), price.clone()))
+                        .map(|price| (commodity.clone(), price.to_amount()))
                 })
                 .collect(),
             _ => Vec::new(),
@@ -1754,10 +1748,7 @@ impl<'a> Expansion<'a> {
         if self.priced_parts.is_empty() || self.prices.is_empty() {
             return Ok(());
         }
-        let mut all = Vec::new();
-        all.extend(self.real_prices.iter().cloned());
-        all.extend(self.prices.iter().cloned());
-        let grown = PriceDb::build(&all);
+        let grown = self.real_prices.with_directives(&self.prices).db();
         for (index, holdings) in std::mem::take(&mut self.priced_parts) {
             let at_end = valued(&holdings, self.target, &grown, &self.end, None)?;
             let at_start = valued(&holdings, self.target, &grown, self.as_of, None)?;
@@ -2097,8 +2088,16 @@ mod tests {
         count: usize,
     ) -> Forecast {
         let types = AccountTypes::from_declared(BTreeMap::new());
-        forecast_transactions(scenario, &opts(count), &types, &History { txns, prices })
-            .expect("the forecast expands")
+        forecast_transactions(
+            scenario,
+            &opts(count),
+            &types,
+            &History {
+                txns,
+                prices: &PriceTable::from(prices),
+            },
+        )
+        .expect("the forecast expands")
     }
 
     fn dollar() -> Commodity {
@@ -2109,7 +2108,10 @@ mod tests {
         let types = AccountTypes::from_declared(BTreeMap::new());
         let header = header.map(|account| AccountName(account.to_string()));
         CounterDefaults::new(
-            &History { txns, prices: &[] },
+            &History {
+                txns,
+                prices: &PriceTable::default(),
+            },
             &types,
             "2026-10-01",
             header.as_ref(),
@@ -2241,7 +2243,7 @@ mod tests {
         let declared = CounterDefaults::new(
             &History {
                 txns: &[],
-                prices: &[],
+                prices: &PriceTable::default(),
             },
             &types,
             "2026-10-01",
@@ -2389,7 +2391,7 @@ mod tests {
         CounterDefaults::new(
             &History {
                 txns: &txns,
-                prices: &[],
+                prices: &PriceTable::default(),
             },
             &types,
             "2026-10-01",
@@ -2441,7 +2443,7 @@ mod tests {
         let defaults = CounterDefaults::new(
             &History {
                 txns: &txns,
-                prices: &[],
+                prices: &PriceTable::default(),
             },
             &types,
             "2026-10-01",
@@ -2540,7 +2542,7 @@ mod tests {
             &types,
             &History {
                 txns: &txns,
-                prices: &[],
+                prices: &PriceTable::default(),
             },
         )
         .unwrap();
@@ -2649,7 +2651,7 @@ mod tests {
             project(
                 scenario,
                 &journal(),
-                &[],
+                &PriceTable::default(),
                 &ProjectionOpts {
                     today: "2026-10-15",
                     interval: Interval::Monthly,
@@ -2866,7 +2868,7 @@ mod tests {
                 Vec::new(),
             ),
             &txns,
-            &prices,
+            &PriceTable::from(&prices[..]),
             &ProjectionOpts {
                 today: "2026-10-15",
                 interval: Interval::Monthly,

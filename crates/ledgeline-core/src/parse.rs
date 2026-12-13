@@ -102,7 +102,7 @@ use crate::model::{
     AutoAmount, AutoPosting, AutoPostingRule, BalanceAssertion, Commodity, CommodityAlias,
     CommoditySide, Cost, CostKind, DigitGroups, FindingKind, Journal, Lot, LotNotation,
     ParseFinding, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, PostingType,
-    PriceDirective, SourcePos, Status, Tindex, Transaction,
+    SourcePos, Status, Tindex, Transaction,
 };
 use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
@@ -374,7 +374,7 @@ struct Ctx<'v> {
     /// `alias` directives of [`Self::alias_scope`] plus every account `alias:`
     /// tag, with the same scope ([`account_aliases`]).
     alias_rules: Vec<AliasRule>,
-    prices: Vec<PriceDirective>,
+    prices: crate::price_table::PriceTableBuilder,
     transactions: Vec<Transaction>,
     /// Transactions from timedot/timeclock sources: see
     /// [`Journal::time_transactions`].
@@ -445,7 +445,7 @@ impl<'v> Ctx<'v> {
             aliases: Vec::new(),
             alias_scope: Vec::new(),
             alias_rules: Vec::new(),
-            prices: Vec::new(),
+            prices: crate::price_table::PriceTableBuilder::default(),
             transactions: Vec::new(),
             time_transactions: Vec::new(),
             periodic_transactions: Vec::new(),
@@ -483,7 +483,7 @@ impl<'v> Ctx<'v> {
             commodity_aliases: self.commodity_aliases,
             assert_rules: self.assert_rules,
             findings: self.findings,
-            prices: self.prices,
+            prices: self.prices.finish(),
             default_commodity: self.default_commodity.map(|(commodity, _style)| commodity),
             decimal_mark: self.default_decimal_mark,
             leading_comment: self.leading_comment,
@@ -1166,14 +1166,10 @@ fn parse_journal_source(
                 );
             }
             "P" => {
-                let price = parse_price_directive(
-                    trimmed,
-                    ctx.amount_ctx(),
-                    ctx.default_year,
-                    &source_file,
-                )
-                .map_err(|e| locate(source_name, line_no, line, e))?;
-                ctx.prices.push(price);
+                let (date, commodity, price) =
+                    parse_price_directive(trimmed, ctx.amount_ctx(), ctx.default_year)
+                        .map_err(|e| locate(source_name, line_no, line, e))?;
+                ctx.prices.push(&date, &commodity, &price, &source_file);
             }
             // `D AMOUNT` declares the default commodity + its style; bare-number
             // amounts adopt both. It also establishes that commodity's style,
@@ -3024,12 +3020,13 @@ fn stored_comment(text: &str) -> String {
     }
 }
 
+/// A `P` line's date, commodity and price. The caller adds the source file as
+/// it pushes the price into its table.
 fn parse_price_directive(
     line: &str,
     amt: AmountCtx,
     default_year: Option<i32>,
-    source_file: &Path,
-) -> Result<PriceDirective, ParseError> {
+) -> Result<(String, String, Amount), ParseError> {
     let malformed = || ParseError::MalformedDirective(line.to_string());
     let rest = line
         .fast_trim_start()
@@ -3052,12 +3049,7 @@ fn parse_price_directive(
         return Err(malformed());
     }
     let price = parse_amount(price_str, amt)?;
-    Ok(PriceDirective {
-        date: normalize_date(date, default_year)?,
-        commodity: Commodity(commodity),
-        price,
-        source_file: source_file.to_path_buf(),
-    })
+    Ok((normalize_date(date, default_year)?, commodity, price))
 }
 
 /// The next whitespace-delimited token in `text`, plus the remainder after it.
@@ -7510,7 +7502,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(journal.prices.len(), 1);
-        let price = &journal.prices[0];
+        let price = &journal.prices.to_directives()[0];
         assert_eq!(price.date, "2026-06-30");
         assert_eq!(price.commodity, Commodity("AAPL".to_string()));
         assert_eq!(price.price.commodity, Commodity("$".to_string()));

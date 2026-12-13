@@ -1378,8 +1378,7 @@ struct Derived {
 #[allow(clippy::too_many_lines)]
 pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, ReportError> {
     let period = split_period(opts.start, opts.end)?;
-    let prices = all_prices(journal)?;
-    let db = PriceDb::build(&prices);
+    let db = all_prices(journal)?;
     let decls = account_decls(journal);
     let types = AccountTypes::from_declared(declared_types(&decls));
     // With no prices, the book's own money (bare numbers' `""` included), as

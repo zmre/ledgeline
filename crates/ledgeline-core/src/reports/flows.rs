@@ -88,7 +88,8 @@ use super::mixed_amount::MixedAmount;
 use super::prices::{PriceDb, ValuationMeta, value_at};
 use super::types::ReportMeta;
 use crate::decimal::{Dec, allocate};
-use crate::model::{Commodity, PriceDirective, Transaction};
+use crate::model::{Commodity, Transaction};
+use crate::price_table::PriceSet;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Which end of a link a node sits on.
@@ -531,7 +532,7 @@ fn section_total(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn income_statement_flows(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     opts: &FlowOpts,
     declared: &BTreeMap<String, AccountType>,
     sections: &BTreeMap<String, IsSectionKind>,
@@ -544,7 +545,7 @@ pub fn income_statement_flows(
         to: opts.to.to_string(),
     };
 
-    let prices = PriceDb::build(explicit_prices);
+    let prices = PriceDb::from_source(explicit_prices);
     let totals = window_totals(txns, &window)?;
     // `value_in`, else the statement's own target, else the commodity in play.
     // The last clause is not a nicety: a single-currency journal with no `P`

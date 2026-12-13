@@ -245,8 +245,8 @@ fn value_by_latest_price(
         match prices.lookup(commodity, at) {
             Some(price) => {
                 let one = MixedAmount::single(commodity.clone(), *qty);
-                let value = value_at(&one, &price.commodity, prices, at, None)?;
-                out.accumulate(&price.commodity, value)?;
+                let value = value_at(&one, price.commodity, prices, at, None)?;
+                out.accumulate(price.commodity, value)?;
             }
             None => out.accumulate(commodity, *qty)?,
         }
@@ -910,7 +910,7 @@ mod tests {
         budget_summary(
             &report,
             &BTreeMap::new(),
-            &PriceDb::build(&journal.prices),
+            &PriceDb::from_table(&journal.prices),
             end,
             end,
         )
@@ -1032,7 +1032,7 @@ P 2026-02-15 EUR $1.20
 
     #[test]
     fn an_empty_goal_values_each_commodity_in_its_own_price_commodity() {
-        let db = PriceDb::build(
+        let db = PriceDb::from_table(
             &crate::parse_journal("P 2026-01-10 EUR $1.10\n", "p.journal")
                 .unwrap()
                 .prices,

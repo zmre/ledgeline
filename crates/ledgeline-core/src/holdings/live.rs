@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 use crate::decimal::Dec;
 use crate::model::{Amount, Commodity, PriceDirective};
+use crate::reports::prices::{PriceDb, PriceSet};
 
 use super::commodities::is_us_dollar;
 
@@ -49,16 +50,19 @@ const LIVE_SOURCE: &str = "<live quote>";
 /// exactly. A quote with no currency is trusted, as the button trusts it.
 #[must_use]
 pub fn live_price_directives(
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     quotes: &[LiveQuote],
     today: &str,
 ) -> Vec<PriceDirective> {
+    let db = PriceDb::from_source(prices);
     quotes
         .iter()
         .filter(|quote| quote.date == today)
         .filter_map(|quote| {
-            let template = latest_price(prices, &quote.symbol, today)?;
-            let target = &template.price.commodity;
+            // The latest price dated `<= today`; on a date tie the one
+            // declared last, matching the engine's own lookups.
+            let template = db.lookup(&Commodity(quote.symbol.clone()), today)?;
+            let target = template.commodity;
             currency_fits(quote.currency.as_deref(), &target.0).then(|| PriceDirective {
                 date: today.to_string(),
                 commodity: Commodity(quote.symbol.clone()),
@@ -66,7 +70,7 @@ pub fn live_price_directives(
                     commodity_as_written: None,
                     commodity: target.clone(),
                     quantity: quote.price,
-                    style: template.price.style.clone(),
+                    style: template.style.clone(),
                     cost: None,
                     lot: None,
                 },
@@ -74,22 +78,6 @@ pub fn live_price_directives(
             })
         })
         .collect()
-}
-
-/// The latest directive pricing `symbol` dated `<= today`; on a date tie the
-/// one declared last, matching the engine's own lookups.
-fn latest_price<'a>(
-    prices: &'a [PriceDirective],
-    symbol: &str,
-    today: &str,
-) -> Option<&'a PriceDirective> {
-    prices
-        .iter()
-        .filter(|price| price.commodity.0 == symbol && price.date.as_str() <= today)
-        .fold(None, |best: Option<&PriceDirective>, price| match best {
-            Some(best) if best.date > price.date => Some(best),
-            _ => Some(price),
-        })
 }
 
 fn currency_fits(currency: Option<&str>, target: &str) -> bool {

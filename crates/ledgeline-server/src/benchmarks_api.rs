@@ -300,14 +300,14 @@ fn render_cache(cache: &BenchmarkCache) -> String {
 fn parse_cache(text: &str) -> Result<BenchmarkCache, String> {
     let journal = parse_journal(text, BenchmarkCache::FILE).map_err(|error| error.to_string())?;
     let mut prices: BTreeMap<String, Vec<FetchedPrice>> = BTreeMap::new();
-    for price in journal.prices {
-        if price.price.commodity.0 == QUOTE {
+    for price in &journal.prices {
+        if price.target().0 == QUOTE {
             prices
-                .entry(price.commodity.0)
+                .entry(price.commodity().0.clone())
                 .or_default()
                 .push(FetchedPrice {
-                    date: price.date,
-                    quantity: price.price.quantity,
+                    date: price.date().to_string(),
+                    quantity: price.quantity(),
                 });
         }
     }

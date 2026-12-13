@@ -42,7 +42,7 @@ use crate::holdings::engine::{
     HoldingsInputs, SoleFacts, holdings_report_with, holdings_window_pair,
 };
 use crate::holdings::{Holding, HoldingsReport, HoldingsScope, PriceSource, ScopeMode};
-use crate::model::{Commodity, Journal, PriceDirective, Transaction};
+use crate::model::{Commodity, Journal, Transaction};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -328,7 +328,7 @@ pub struct InsightsReport {
 /// Explicit `P` directives PLUS the prices implied by `@`/`@@` cost annotations
 /// (hledger's `--infer-market-prices`). Inferred go FIRST so an explicit price
 /// wins a same-date tie — the precedence [`super::net_worth::net_worth`] already
-/// uses, and exactly the set [`net_worth_priced`] expects.
+/// uses, and exactly the set [`super::net_worth::net_worth_with_db`] expects.
 ///
 /// EVERY priced box on the dashboard must be handed this same set. Valuing the
 /// net-worth box from the inferred set while the holdings boxes saw only the
@@ -336,10 +336,11 @@ pub struct InsightsReport {
 /// `fixtures/sample.journal`'s gifted GLD lot is priced solely by the `@ 0.005
 /// GLD` annotation on its balancing equity leg, so net worth counted it at
 /// 5 × $200 = $1,000 while holdings reported it unpriced and dropped it.
-pub(super) fn all_prices(journal: &Journal) -> Result<Vec<PriceDirective>, ReportError> {
-    let mut all = infer_market_prices(&journal.transactions)?;
-    all.extend_from_slice(&journal.prices);
-    Ok(all)
+pub(super) fn all_prices(journal: &Journal) -> Result<PriceDb, ReportError> {
+    Ok(PriceDb::with_inferred(
+        &infer_market_prices(&journal.transactions)?,
+        &journal.prices,
+    ))
 }
 
 /// The valuation commodity for this dashboard's holdings boxes: the price
@@ -842,7 +843,7 @@ fn movers(
     // Only the price database differs, so the journal-wide setup and the
     // sole-symbol facts (price-independent, capped at the later window end)
     // are shared.
-    let explicit = PriceDb::build(&journal.prices);
+    let explicit = PriceDb::from_table(&journal.prices);
     let estimated: BTreeSet<String> = portfolio_at(
         &inputs.repriced(&explicit),
         facts,
@@ -1339,7 +1340,7 @@ pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport
     // Built ONCE and shared by every priced box, so the holdings boxes and the
     // net-worth box can never disagree about what a position is worth.
     // The database, too, is built once: each build deep-clones every directive.
-    let db = PriceDb::build(&all_prices(journal)?);
+    let db = all_prices(journal)?;
     let holdings_inputs = HoldingsInputs::with_db(
         txns,
         Cow::Borrowed(&db),
@@ -1539,7 +1540,7 @@ mod tests {
             commodity_aliases: Vec::new(),
             assert_rules: Vec::new(),
             findings: Vec::new(),
-            prices,
+            prices: prices.into(),
             default_commodity: None,
             decimal_mark: None,
             leading_comment: None,

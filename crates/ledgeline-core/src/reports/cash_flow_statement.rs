@@ -162,7 +162,9 @@ impl CfTags {
     #[must_use]
     pub fn from_journal(journal: &Journal) -> Self {
         Self {
-            base: PriceDb::build(&journal.prices).base_commodity().cloned(),
+            base: PriceDb::from_table(&journal.prices)
+                .base_commodity()
+                .cloned(),
             ..Self::from_declarations(&journal.accounts)
         }
     }

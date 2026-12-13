@@ -153,7 +153,7 @@ fn budget_summary_matches_the_captured_typescript() {
         let text = std::fs::read_to_string(&path).expect("fixture readable");
         let journal = parse_journal(&text, &path.to_string_lossy()).expect("fixture parses");
         let declared = declared_types(&account_decls(&journal));
-        let prices = PriceDb::build(&journal.prices);
+        let prices = PriceDb::from_table(&journal.prices);
         for window in entry["windows"].as_array().expect("windows") {
             let end = window["end"].as_str().expect("end");
             let opts = BudgetOpts {
