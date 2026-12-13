@@ -96,6 +96,7 @@ pub mod periodic;
 pub mod pinned;
 pub mod price_table;
 pub mod projections;
+pub mod qb_accounts;
 pub mod qb_import;
 pub mod qb_journal;
 pub mod qif;
