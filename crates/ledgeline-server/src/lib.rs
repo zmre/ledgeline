@@ -80,6 +80,7 @@ mod problems_api;
 mod profiles_api;
 mod projection_cache;
 mod projections_api;
+mod qb_accounts_api;
 mod qb_journal_api;
 mod redact;
 mod reports_api;
@@ -207,8 +208,8 @@ pub use ui_prefs::{BootAppearance, UI_PREFS_IN_BROWSER_ENV, boot_appearance};
 // variant's own payload, alongside the CSV path's pre-existing
 // `CliImportReport`/`CliImportWritten`.
 pub use import_api::{
-    CliImport, CliImportReport, CliImportWritten, CliQbConflict, CliQbReport, CliQbWritten,
-    CliRunReport, run_cli_import,
+    CliImport, CliImportReport, CliImportWritten, CliQbConflict, CliQbList, CliQbReport,
+    CliQbWritten, CliRunReport, run_cli_import,
 };
 // `ledgeline export` and the desktop File → Export menu: the same
 // file-writing functions behind both.
@@ -1993,6 +1994,23 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/import/qb-journal/commit",
             post(qb_journal_api::commit),
+        )
+        // QuickBooks' Account List held with a staged export (an upload, so
+        // under the upload's size cap), and the account declarations an
+        // import writes from it or from the types a person confirmed. The
+        // declare route writes into the user's journal: above the
+        // `route_layer`, like the rest.
+        .route(
+            "/api/import/qb-journal/{stageId}/account-list",
+            post(qb_accounts_api::stage_list)
+                .route_layer(axum::extract::DefaultBodyLimit::max(
+                    stage::MAX_UPLOAD_BYTES,
+                ))
+                .delete(qb_accounts_api::unstage_list),
+        )
+        .route(
+            "/api/import/qb-journal/declare",
+            post(qb_accounts_api::declare),
         )
         // The command-line-parity fix: install the journal's aliases into an
         // `hledger.conf` beside it. A THIRD write target, and the only one that

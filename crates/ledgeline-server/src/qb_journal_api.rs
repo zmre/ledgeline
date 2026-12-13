@@ -59,13 +59,14 @@
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
 use ledgeline_core::edit::InsertPosition;
 use ledgeline_core::model::{
     AccountName, AliasDirective, Amount, Commodity, Cost, CostKind, Journal, Posting, PostingType,
     SourcePos, Status, Tindex, Transaction,
 };
+use ledgeline_core::qb_accounts::{self, AccountList, NameMode};
 use ledgeline_core::qb_import::{self, plain_aliases, resolve_account};
 use ledgeline_core::qb_journal::{
     ImportSource, ImportStatus, QbJournal, QbPosting, QbTransaction, Units,
@@ -120,12 +121,40 @@ const SAMPLE_TRANSACTIONS: usize = 20;
 #[derive(Debug)]
 pub(crate) struct QbStage {
     journal: QbJournal,
+    /// The QuickBooks Account List given alongside the export, if any, and
+    /// the file name it came in as. Replaced or removed by its own route
+    /// (`qb_accounts_api`); every preview, declaration and commit reads the
+    /// current one.
+    account_list: Mutex<Option<StagedList>>,
+}
+
+/// An Account List held with a stage.
+#[derive(Debug, Clone)]
+pub(crate) struct StagedList {
+    pub(crate) name: String,
+    pub(crate) list: Arc<AccountList>,
 }
 
 impl QbStage {
     /// The parsed export.
     pub(crate) fn journal(&self) -> &QbJournal {
         &self.journal
+    }
+
+    /// The Account List given with this export, if any.
+    pub(crate) fn account_list(&self) -> Option<StagedList> {
+        self.account_list
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Hold `list` with this export (or let go of the one held, for `None`).
+    pub(crate) fn set_account_list(&self, list: Option<StagedList>) {
+        *self
+            .account_list
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = list;
     }
 }
 
@@ -142,7 +171,10 @@ impl QbStageArea {
     /// refused to mint one (see `StageId::mint`).
     pub(crate) fn put(&self, journal: QbJournal) -> Option<(StageId, Arc<QbStage>)> {
         let id = StageId::mint()?;
-        let stage = Arc::new(QbStage { journal });
+        let stage = Arc::new(QbStage {
+            journal,
+            account_list: Mutex::new(None),
+        });
         let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         area.push((id.clone(), Arc::clone(&stage)));
         // Evict from the front, so the stage a user is actively working with
@@ -175,6 +207,20 @@ impl QbStageArea {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireQbPreview {
     stage_id: String,
+    /// `rename` or `keep`: the mode this preview was built in.
+    mode: &'static str,
+    /// The mode the journal suggests when none is asked for
+    /// ([`qb_accounts::default_mode`]).
+    default_mode: &'static str,
+    /// Whether keep mode is offered at all: QuickBooks only.
+    can_keep: bool,
+    /// The Account List given with the export, and how it lines up with it.
+    account_list: Option<crate::qb_accounts_api::WireQbAccountList>,
+    /// Keep mode: what would be declared. `null` in rename mode.
+    keep: Option<crate::qb_accounts_api::WireQbKeep>,
+    /// Rename mode with an Account List: the type and tags a NEW target
+    /// account of each unmapped QuickBooks account would be declared with.
+    list_types: std::collections::BTreeMap<String, crate::qb_accounts_api::WireQbListType>,
     /// The app or format the export came from, in the stage response's own
     /// `format` vocabulary (`quickbooks-journal`, `qif` …), plus the name a
     /// person reads (`QuickBooks`, `QIF`). The same panel serves
@@ -185,7 +231,9 @@ pub(crate) struct WireQbPreview {
     posting_count: usize,
     date_format: WireQbDateFormat,
     /// Distinct QuickBooks account names no plain alias in the journal maps,
-    /// in first-seen order. Non-empty blocks a commit — see the module docs.
+    /// in first-seen order (rename mode), or that still need a declaration
+    /// (keep mode, parents first). Non-empty blocks a commit — see the module
+    /// docs.
     unmapped_accounts: Vec<String>,
     /// A suggested journal account for each unmapped one that the export
     /// lets Ledgeline derive ([`qb_import::suggest_accounts`]). The
@@ -330,6 +378,10 @@ pub(crate) struct WireQbFileOrdering {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct WireQbCommitRequest {
     stage_id: String,
+    /// `rename` or `keep`. Absent means the journal's own default
+    /// ([`qb_accounts::default_mode`]), as for the preview.
+    #[serde(default)]
+    mode: Option<String>,
     /// Replace ids the journal holds differently with the export's version,
     /// instead of only reporting them. Absent means `false`.
     #[serde(default)]
@@ -444,14 +496,74 @@ pub(crate) struct QbReview<'a> {
 pub(crate) async fn preview(
     State(state): State<AppState>,
     AxumPath(stage_id): AxumPath<String>,
+    Query(query): Query<PreviewQuery>,
 ) -> Result<Response, AppError> {
-    let Json(body) = crate::reports_api::compute(move || run_preview(&state, &stage_id)).await?;
+    let Json(body) = crate::reports_api::compute(move || {
+        let mode = parse_mode(query.mode.as_deref())?;
+        run_preview(&state, &stage_id, mode)
+    })
+    .await?;
     Ok(no_store(body))
 }
 
-fn run_preview(state: &AppState, stage_id: &str) -> Result<WireQbPreview, AppError> {
+/// `GET /api/import/qb-journal/{stageId}`'s query: which mode to preview in.
+/// Absent means the mode the journal suggests ([`qb_accounts::default_mode`]).
+#[derive(Deserialize)]
+pub(crate) struct PreviewQuery {
+    mode: Option<String>,
+}
+
+/// A request's `mode`, read: `rename`, `keep`, or absent.
+///
+/// # Errors
+/// `400` for anything else.
+pub(crate) fn parse_mode(raw: Option<&str>) -> Result<Option<NameMode>, AppError> {
+    raw.map(|raw| {
+        NameMode::parse(raw).ok_or_else(|| {
+            AppError::BadRequest(format!(
+                "mode must be \"rename\" or \"keep\", not {:?}",
+                clip(raw)
+            ))
+        })
+    })
+    .transpose()
+}
+
+/// The mode an import of `parsed` runs in: the one asked for, else the
+/// journal's own default. Keep is QuickBooks-only.
+///
+/// # Errors
+/// `400` for keep on any other source.
+pub(crate) fn mode_for(
+    parsed: &QbJournal,
+    journal: &Journal,
+    requested: Option<NameMode>,
+) -> Result<NameMode, AppError> {
+    match requested {
+        Some(NameMode::Keep) if parsed.source != ImportSource::QuickBooks => {
+            Err(AppError::BadRequest(format!(
+                "a {} keeps no account names of its own; map its accounts instead",
+                import_api::export_noun(parsed.source)
+            )))
+        }
+        Some(mode) => Ok(mode),
+        None => Ok(qb_accounts::default_mode(parsed, journal)),
+    }
+}
+
+fn run_preview(
+    state: &AppState,
+    stage_id: &str,
+    mode: Option<NameMode>,
+) -> Result<WireQbPreview, AppError> {
     let (id, stage) = resolve_stage(state, stage_id)?;
-    preview_of(state, id, stage.journal())
+    preview_of(
+        state,
+        id,
+        stage.journal(),
+        stage.account_list().as_ref(),
+        mode,
+    )
 }
 
 /// `POST /api/import/qb-journal/commit`.
@@ -475,7 +587,10 @@ pub(crate) async fn commit(
 // Resolving a stage
 // ===========================================================================
 
-fn resolve_stage(state: &AppState, raw: &str) -> Result<(String, Arc<QbStage>), AppError> {
+pub(crate) fn resolve_stage(
+    state: &AppState,
+    raw: &str,
+) -> Result<(String, Arc<QbStage>), AppError> {
     let id = StageId::parse(raw).ok_or_else(|| stage_not_found(raw))?;
     let stage = state
         .qb_stages()
@@ -500,15 +615,38 @@ fn preview_of(
     state: &AppState,
     stage_id: String,
     parsed: &QbJournal,
+    list: Option<&StagedList>,
+    requested: Option<NameMode>,
 ) -> Result<WireQbPreview, AppError> {
     let snapshot = state.snapshot();
-    let aliases = plain_aliases(&snapshot.journal);
-    let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
-    let suggested_accounts =
-        qb_import::suggest_accounts(parsed, &unmapped, &journal_accounts(&snapshot.journal));
+    let journal = &snapshot.journal;
+    let mode = mode_for(parsed, journal, requested)?;
+    let aliases = plain_aliases(journal);
+    let (unmapped, suggested_accounts, keep, list_types) = match mode {
+        NameMode::Rename => {
+            let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
+            let suggested =
+                qb_import::suggest_accounts(parsed, &unmapped, &journal_accounts(journal));
+            let list_types = list.map_or_else(Default::default, |list| {
+                crate::qb_accounts_api::list_types(&unmapped, &list.list)
+            });
+            (unmapped, suggested, None, list_types)
+        }
+        NameMode::Keep => {
+            let plan = qb_accounts::keep_plan(parsed, journal, list.map(|list| list.list.as_ref()));
+            let unmapped = plan
+                .pending
+                .iter()
+                .map(|account| account.source.clone())
+                .collect();
+            let keep = crate::qb_accounts_api::wire_keep(journal, &plan);
+            (unmapped, Default::default(), Some(keep), Default::default())
+        }
+    };
+    let account_list = list.map(|list| crate::qb_accounts_api::wire_list(parsed, list));
 
     let (id_matches, txns) = if unmapped.is_empty() {
-        let built = build_and_classify(&snapshot.journal, &aliases, parsed)?;
+        let built = build_and_classify(journal, Names::of(mode, &aliases), parsed)?;
         let staged = staged_text(&built)?;
         let txns = crate::import_review::wire_txns(&snapshot, &staged, None, |at| {
             let row = &built[at];
@@ -540,6 +678,12 @@ fn preview_of(
 
     Ok(WireQbPreview {
         stage_id,
+        mode: mode.as_str(),
+        default_mode: qb_accounts::default_mode(parsed, journal).as_str(),
+        can_keep: parsed.source == ImportSource::QuickBooks,
+        account_list,
+        keep,
+        list_types,
         source: parsed.source.stage_format(),
         source_label: parsed.source.label(),
         transaction_count: parsed.transactions.len(),
@@ -719,6 +863,34 @@ fn wire_sample(txn: &QbTransaction) -> WireQbSample {
     }
 }
 
+/// How the export's account names become the journal's accounts.
+#[derive(Clone, Copy)]
+pub(crate) enum Names<'a> {
+    /// Through the journal's plain aliases; an account no alias maps has no
+    /// name, and blocks the import.
+    Rename(&'a [&'a AliasDirective]),
+    /// An alias when the journal has one for it, else QuickBooks' own name,
+    /// sanitized ([`qb_accounts::keep_account`]).
+    Keep(&'a [&'a AliasDirective]),
+}
+
+impl<'a> Names<'a> {
+    /// The journal account `raw` is written as, or `None` (rename only).
+    fn resolve(self, raw: &str) -> Option<String> {
+        match self {
+            Self::Rename(aliases) => resolve_account(raw, aliases),
+            Self::Keep(aliases) => Some(qb_accounts::keep_account(raw, aliases)),
+        }
+    }
+
+    fn of(mode: NameMode, aliases: &'a [&'a AliasDirective]) -> Names<'a> {
+        match mode {
+            NameMode::Rename => Names::Rename(aliases),
+            NameMode::Keep => Names::Keep(aliases),
+        }
+    }
+}
+
 /// One classified transaction: its QuickBooks id, the [`Transaction`] built
 /// from it (every account already resolved), and what [`reimport::classify`]
 /// made of it against the journal as it stands.
@@ -739,7 +911,7 @@ struct Classified {
 /// refuse.
 fn build_and_classify(
     journal: &Journal,
-    aliases: &[&AliasDirective],
+    names: Names<'_>,
     parsed: &QbJournal,
 ) -> Result<Vec<Classified>, AppError> {
     let index = reimport::build_index(journal, reimport::ID_TAG);
@@ -753,7 +925,7 @@ fn build_and_classify(
                 journal,
                 qb_txn,
                 parsed.source,
-                aliases,
+                names,
                 &commodity,
                 &customer_lines,
             )?;
@@ -932,14 +1104,14 @@ fn build_transaction(
     journal: &Journal,
     qb_txn: &QbTransaction,
     source: ImportSource,
-    aliases: &[&AliasDirective],
+    names: Names<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
 ) -> Result<Transaction, AppError> {
     let postings: Vec<Posting> = qb_txn
         .postings
         .iter()
-        .map(|posting| build_posting(journal, posting, aliases, commodity, customer_lines))
+        .map(|posting| build_posting(journal, posting, names, commodity, customer_lines))
         .collect::<Result<_, _>>()?;
     let postings = merge_same_account_postings(&qb_txn.id, postings)?;
     Ok(Transaction {
@@ -1059,13 +1231,13 @@ fn merge_same_account_postings(id: &str, postings: Vec<Posting>) -> Result<Vec<P
 fn build_posting(
     journal: &Journal,
     posting: &QbPosting,
-    aliases: &[&AliasDirective],
+    names: Names<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
 ) -> Result<Posting, AppError> {
     // The caller checks every account resolves before building anything, so
     // this is a broken invariant, reported as one rather than a panic.
-    let account = resolve_account(&posting.account, aliases).ok_or_else(|| {
+    let account = names.resolve(&posting.account).ok_or_else(|| {
         AppError::Internal(format!(
             "Internal error: the QuickBooks account {:?} has no account in the journal, \
              though every account was checked before the import was built.",
@@ -1220,9 +1392,11 @@ fn posting_comment(posting: &QbPosting, name_is_customer: bool) -> String {
 fn run_commit(state: &AppState, request: &WireQbCommitRequest) -> Result<WireQbCommit, AppError> {
     let (_, stage) = resolve_stage(state, &request.stage_id)?;
     let scope = UpdateScope::from_request(request.update_changed, request.update_ids.as_deref())?;
+    let mode = parse_mode(request.mode.as_deref())?;
     commit_scoped(
         state,
         stage.journal(),
+        mode,
         &scope,
         &QbReview {
             overrides: &request.overrides,
@@ -1245,6 +1419,7 @@ fn run_commit(state: &AppState, request: &WireQbCommitRequest) -> Result<WireQbC
 pub(crate) fn commit_journal(
     state: &AppState,
     parsed: &QbJournal,
+    mode: Option<NameMode>,
     update_changed: bool,
     review: &QbReview<'_>,
 ) -> Result<WireQbCommit, AppError> {
@@ -1253,7 +1428,7 @@ pub(crate) fn commit_journal(
     } else {
         UpdateScope::None
     };
-    commit_scoped(state, parsed, &scope, review)
+    commit_scoped(state, parsed, mode, &scope, review)
 }
 
 /// [`commit_journal`] with a per-id [`UpdateScope`] instead of the CLI's
@@ -1261,11 +1436,12 @@ pub(crate) fn commit_journal(
 fn commit_scoped(
     state: &AppState,
     parsed: &QbJournal,
+    mode: Option<NameMode>,
     scope: &UpdateScope,
     review: &QbReview<'_>,
 ) -> Result<WireQbCommit, AppError> {
     crate::review_api::check_edits(review.journal_edits)?;
-    let (snapshot, mut built) = classify_parsed(state, parsed)?;
+    let (snapshot, mut built) = classify_parsed(state, parsed, mode, &[])?;
     scope.check(&built, parsed.source)?;
     let id_matches = wire_id_matches(&snapshot.journal, &built, &Redactor::for_journal(state));
     apply_overrides(
@@ -1462,8 +1638,10 @@ pub(crate) struct QbClassifyReport {
 pub(crate) fn classify_report(
     state: &AppState,
     parsed: &QbJournal,
+    mode: Option<NameMode>,
+    declaring: &[String],
 ) -> Result<QbClassifyReport, AppError> {
-    let (snapshot, built) = classify_parsed(state, parsed)?;
+    let (snapshot, built) = classify_parsed(state, parsed, mode, declaring)?;
     let matches = wire_id_matches(&snapshot.journal, &built, &Redactor::default());
     let changed: Vec<(String, Transaction)> = built
         .iter()
@@ -1494,18 +1672,51 @@ pub(crate) fn classify_report(
 /// every account with no matching alias) or [`build_and_classify`]'s result.
 /// The one place this check's wording is written, so both callers — and both
 /// the HTTP and CLI doors reaching them — refuse in the exact same words.
+///
+/// `declaring` names export accounts a keep-mode run is about to declare (a
+/// command-line `--dry-run`, which declares nothing): they aren't refused.
 fn classify_parsed(
     state: &AppState,
     parsed: &QbJournal,
+    mode: Option<NameMode>,
+    declaring: &[String],
 ) -> Result<(Arc<crate::Snapshot>, Vec<Classified>), AppError> {
     let snapshot = state.snapshot();
+    let mode = mode_for(parsed, &snapshot.journal, mode)?;
     let aliases = plain_aliases(&snapshot.journal);
-    let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
-    if !unmapped.is_empty() {
-        return Err(unmapped_refusal(&unmapped, parsed.source));
+    match mode {
+        NameMode::Rename => {
+            let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
+            if !unmapped.is_empty() {
+                return Err(unmapped_refusal(&unmapped, parsed.source));
+            }
+        }
+        NameMode::Keep => {
+            let mut plan = qb_accounts::keep_plan(parsed, &snapshot.journal, None);
+            plan.pending
+                .retain(|account| !declaring.contains(&account.source));
+            if !plan.pending.is_empty() {
+                return Err(undeclared_refusal(&plan.pending));
+            }
+        }
     }
-    let built = build_and_classify(&snapshot.journal, &aliases, parsed)?;
+    let built = build_and_classify(&snapshot.journal, Names::of(mode, &aliases), parsed)?;
     Ok((snapshot, built))
+}
+
+/// The keep-mode analogue of [`unmapped_refusal`]: accounts kept by name must
+/// be declared, with a type, before anything is written under them.
+pub(crate) fn undeclared_refusal(pending: &[qb_accounts::KeepAccount]) -> AppError {
+    AppError::BadRequest(format!(
+        "these QuickBooks accounts aren't declared yet, so nothing was written: {}. Declare each \
+         with a type (POST /api/import/qb-journal/declare, or give the Account List) and try \
+         again.",
+        pending
+            .iter()
+            .map(|account| account.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 /// "These QuickBooks accounts have no matching alias…" — written once so the
@@ -2021,7 +2232,7 @@ mod tests {
             &journal,
             &qb_txn,
             ImportSource::QuickBooks,
-            &aliases,
+            Names::Rename(&aliases),
             &commodity_for(&journal),
             &CustomerLines::new(&journal),
         )
@@ -2086,7 +2297,7 @@ mod tests {
             &journal,
             &qb_txn,
             ImportSource::QuickBooks,
-            &aliases,
+            Names::Rename(&aliases),
             &commodity_for(&journal),
             &CustomerLines::new(&journal),
         )

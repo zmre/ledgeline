@@ -595,3 +595,124 @@ fn update_changed_replaces_a_stale_entry_with_the_exports_version() {
         "replaced, not duplicated"
     );
 }
+
+// ---------------------------------------------------------------------------
+// --names and --account-list
+// ---------------------------------------------------------------------------
+
+/// A ledger with no transactions defaults to keeping QuickBooks' names. With
+/// nobody to confirm a type, a run without the Account List refuses, naming
+/// every account that has none, and writes nothing.
+#[test]
+fn keep_mode_without_an_account_list_refuses_and_names_the_untyped_accounts() {
+    let tree = Tree::write("; a new ledger\n");
+    let before = tree.snapshot();
+    let input = qb_fixture_path("simple.xlsx");
+    let output = tree.import(&["-i", input.to_str().expect("utf-8"), "-j", "main.journal"]);
+    assert!(!output.status.success(), "{}", transcript(&output));
+    let said = stderr(&output);
+    assert!(said.contains("need a type"), "{said}");
+    assert!(said.contains("3000 Member Equity (perhaps E)"), "{said}");
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
+#[test]
+fn keep_mode_with_an_account_list_declares_and_imports_under_quickbooks_names() {
+    let tree = Tree::write("; a new ledger\n");
+    let input = qb_fixture_path("simple.xlsx");
+    let list = qb_fixture_path("account-list.xlsx");
+    let args = [
+        "-i",
+        input.to_str().expect("utf-8"),
+        "-j",
+        "main.journal",
+        "--account-list",
+        list.to_str().expect("utf-8"),
+    ];
+
+    let before = tree.snapshot();
+    let mut dry = args.to_vec();
+    dry.push("--dry-run");
+    let output = tree.import(&dry);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let said = stdout(&output);
+    assert!(said.contains("account names: keep"), "{said}");
+    assert!(said.contains("would declare 5 accounts"), "{said}");
+    assert!(said.contains("2 new"), "{said}");
+    assert_eq!(
+        changed(&before, &tree.snapshot()),
+        Vec::<String>::new(),
+        "--dry-run declares nothing either"
+    );
+
+    let output = tree.import(&args);
+    assert!(output.status.success(), "{}", transcript(&output));
+    assert!(
+        stdout(&output).contains("declared 5 accounts"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(
+        stderr(&output).contains("--names keep --account-list"),
+        "{}",
+        stderr(&output)
+    );
+    let text = tree.journal_text();
+    assert!(
+        text.contains("account 3000 Member Equity  ; type: E"),
+        "{text}"
+    );
+    assert!(
+        text.contains("    6000 Sales and Marketing:6001 Sales & Marketing Tools"),
+        "{text}"
+    );
+    assert!(!text.contains("alias"), "{text}");
+
+    // Stable: a second run declares and imports nothing.
+    let output = tree.import(&args);
+    assert!(output.status.success(), "{}", transcript(&output));
+    assert!(!stdout(&output).contains("declared"), "{}", stdout(&output));
+    assert_eq!(tree.journal_text(), text);
+}
+
+/// Rename mode with the list declares each NEW account an alias maps to, with
+/// the list's type.
+#[test]
+fn rename_mode_with_an_account_list_declares_the_new_targets() {
+    let tree = Tree::with_aliases();
+    let input = qb_fixture_path("simple.xlsx");
+    let list = qb_fixture_path("account-list.csv");
+    let output = tree.import(&[
+        "-i",
+        input.to_str().expect("utf-8"),
+        "-j",
+        "main.journal",
+        "--names",
+        "rename",
+        "--account-list",
+        list.to_str().expect("utf-8"),
+    ]);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let text = tree.journal_text();
+    assert!(text.contains("account equity:member  ; type: E"), "{text}");
+    assert!(
+        text.contains("account assets:bank:qb-checking  ; type: C"),
+        "{text}"
+    );
+    assert!(text.contains("id: 441"), "{text}");
+}
+
+#[test]
+fn an_unknown_names_mode_is_refused() {
+    let tree = Tree::with_aliases();
+    let input = qb_fixture_path("simple.xlsx");
+    let output = tree.import(&[
+        "-i",
+        input.to_str().expect("utf-8"),
+        "-j",
+        "main.journal",
+        "--names",
+        "sideways",
+    ]);
+    assert!(!output.status.success(), "{}", transcript(&output));
+}
