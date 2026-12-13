@@ -6,7 +6,8 @@
 //! `examples/lots/` journals (copied under
 //! hledger's GPL-3.0-or-later licence, each with a provenance header), plus
 //! Ledgeline's own `ll-*.journal` fixtures. `scripts/gen-lots-corpus.sh`
-//! captured, with hledger 2.0:
+//! captured, with the hledger 2 `flake.nix` builds (a commit on hledger's
+//! `main`, 2.0.99):
 //!
 //! - `*.print-2.json`: `print -O json`, the collapsed view Ledgeline serves
 //!   ([`lots::apply_journal`]);

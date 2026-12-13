@@ -545,9 +545,14 @@ jobs:
   #
   # `windows-11-arm` builds natively rather than cross-compiling: ring and
   # aws-lc need a target C toolchain, and the arm64 runner has one.
+  # hledger.exe for the Windows legs: hledger's `main` has no release to
+  # download, so it is built (and cached by commit) from flake.nix's pin.
+  hledger-windows:
+    uses: ./.github/workflows/hledger-windows.yml
+
   windows:
     name: Windows ${{ matrix.arch }} (tests + clippy)
-    needs: format-check
+    needs: [format-check, hledger-windows]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -559,11 +564,6 @@ jobs:
             runner: windows-11-arm
     env:
       CARGO_TERM_COLOR: always
-      # The hledger the MSI bundles (release.yml): flake.nix's
-      # `bundledHledgerVersion`, which `scripts/release.sh check` holds these to.
-      # hledger publishes Windows x64 only; Windows on Arm runs it emulated.
-      HLEDGER_VERSION: "2.0"
-      HLEDGER_WINDOWS_SHA256: "6f75d41cc6ac560cb4661906d8af12f0c431ab30a122fb66bb482d369f0b4008"
     defaults:
       run:
         shell: pwsh
@@ -596,13 +596,17 @@ jobs:
         with:
           key: ${{ matrix.arch }}
 
-      - name: Install hledger ${{ env.HLEDGER_VERSION }}
+      # The hledger the MSIs bundle (release.yml), built from the commit
+      # flake.nix pins (hledger-windows.yml). x64; Windows on Arm runs it
+      # emulated.
+      - name: Fetch hledger
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hledger-windows-x64
+          path: ${{ runner.temp }}/hledger
+
+      - name: Install hledger
         run: |
-          $zip = "$env:RUNNER_TEMP\hledger.zip"
-          Invoke-WebRequest "https://github.com/hledgerorg/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne $env:HLEDGER_WINDOWS_SHA256) { throw "hledger zip: expected $env:HLEDGER_WINDOWS_SHA256, got $hash" }
-          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\hledger"
           "LEDGELINE_HLEDGER=$env:RUNNER_TEMP\hledger\hledger.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
           & "$env:RUNNER_TEMP\hledger\hledger.exe" --version
 

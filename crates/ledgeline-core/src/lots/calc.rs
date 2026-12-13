@@ -915,9 +915,19 @@ fn acquire(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Wo
             commodity.0
         ));
     }
-    let posting_amount = if inferred {
+    // The posting shows the written annotation (filled in when its cost was
+    // inferred) plus the lot's label, generated or written, with the lot
+    // date a label needs — so `print` defines the lot ids that later
+    // disposals and transfers name (hledger since 2.0.99). A label-less lot's
+    // implicit date stays implicit.
+    let mut shown = if inferred { filled } else { written.clone() };
+    if label.is_some() {
+        shown.date = shown.date.or_else(|| Some(date.clone()));
+        shown.label.clone_from(&label);
+    }
+    let posting_amount = if inferred || shown != written {
         Amount {
-            lot: Some(Box::new(keep_notation(&lot_amount, &filled))),
+            lot: Some(Box::new(keep_notation(&lot_amount, &shown))),
             ..lot_amount.clone()
         }
     } else {

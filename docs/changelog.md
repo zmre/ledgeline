@@ -17,6 +17,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 ### Changed
 
+- **The bundled hledger is hledger's development version.** The macOS and Windows apps and the Nix package now ship hledger 2.0.99, built from a pinned commit of hledger's `main` branch, which is faster and lighter on large price histories than 2.0. One visible difference: when a commodity gets two lots on the same day, `print` (and Ledgeline's journal view) now shows the automatic lot label, such as `{2024-09-09, "0001", $5}`, on the purchases that create them, not only on the later sales and transfers that name them. Ledgeline reads lots the same way.
 - **Update prices writes each symbol to its own file.** A symbol's new price goes to the file that already holds its latest price. A symbol with no prices yet gets its own `prices/SYMBOL.prices` when your journal includes `prices/*.prices`, the layout hledger 2's `get` command uses. A journal with no prices at all now gets that layout on the first press: a `prices/` folder with one file per symbol and one `include prices/*.prices` line in the main journal, instead of `prices.journal`. Journals that already keep prices elsewhere keep them there. Automatic updates follow the same rules, and also create the file for a newly held symbol in a `prices/` folder your journal already includes. The summary names the file each price went to. See [Prices and valuation](holdings/prices.md#where-the-prices-are-written).
 
 ## 0.5.0
