@@ -594,12 +594,15 @@ jobs:
   # More info → Run anyway). Signing slots in after `wix build` when there is
   # a certificate. Per-user installs (assets/windows/*.wxs), so no UAC prompt.
   #
-  # No Nix on Windows: rustup (rust-toolchain.toml) and the pinned hledger
-  # release, which is the same version and asset the DMG bundles
-  # (`scripts/release.sh check` holds HLEDGER_VERSION to flake.nix).
+  # No Nix on Windows: rustup (rust-toolchain.toml), and hledger.exe built
+  # from the same hledger commit the DMG bundles (hledger-windows.yml;
+  # `scripts/release.sh check` holds its HLEDGER_REV to flake.nix).
+  hledger-windows:
+    uses: ./.github/workflows/hledger-windows.yml
+
   windows:
     name: Windows MSIs (${{ matrix.arch }})
-    needs: spas
+    needs: [spas, hledger-windows]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -611,9 +614,6 @@ jobs:
             runner: windows-11-arm
     env:
       CARGO_TERM_COLOR: always
-      # hledger publishes Windows x64 only; Windows on Arm runs it emulated.
-      HLEDGER_VERSION: "2.0"
-      HLEDGER_WINDOWS_SHA256: "6f75d41cc6ac560cb4661906d8af12f0c431ab30a122fb66bb482d369f0b4008"
       WIX_VERSION: "5.0.2"
     defaults:
       run:
@@ -694,13 +694,12 @@ jobs:
             if ($deps -match '(?im)^\s*(vcruntime|msvcp|api-ms-win-crt-)\S*\.dll') { throw "$exe imports the C runtime: $($Matches[0].Trim())" }
           }
 
-      - name: Fetch hledger ${{ env.HLEDGER_VERSION }}
-        run: |
-          $zip = "$env:RUNNER_TEMP\hledger.zip"
-          Invoke-WebRequest "https://github.com/hledgerorg/hledger/releases/download/$env:HLEDGER_VERSION/hledger-windows-x64.zip" -OutFile $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne $env:HLEDGER_WINDOWS_SHA256) { throw "hledger zip: expected $env:HLEDGER_WINDOWS_SHA256, got $hash" }
-          Expand-Archive $zip -DestinationPath hledger-dist
+      # x64 only, as hledger's own releases: Windows on Arm runs it emulated.
+      - name: Fetch hledger
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hledger-windows-x64
+          path: hledger-dist
 
       - name: Install WiX ${{ env.WIX_VERSION }}
         run: |

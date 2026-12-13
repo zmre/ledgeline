@@ -8,7 +8,8 @@
 # examples/lots/ journals, copied verbatim under
 # hledger's licence (GPL-3.0-or-later) with a two-line provenance header, plus
 # Ledgeline's own `ll-*.journal` fixtures. For each journal this captures, with
-# hledger 2.0 ($HLEDGER2, default `hledger`, which is 2.0 in the dev shell):
+# hledger 2 ($HLEDGER2, default `hledger`: the dev shell's, built from the
+# commit of hledger's `main` that flake.nix pins):
 #
 #   FILE.print-2.json   `print -O json` (the collapsed view Ledgeline serves),
 #                       minified, `floatingPoint` dropped and repo paths

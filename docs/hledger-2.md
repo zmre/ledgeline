@@ -29,9 +29,9 @@ When Ledgeline edits an entry that uses this syntax, the lines you didn't change
 
 ## Installing
 
-- **macOS.** The app bundles hledger 2.0, built for macOS 14 or later like the app itself. hledger's own macOS download needs macOS 26, so Ledgeline builds its copy from hledger's source instead.
+- **macOS.** The app bundles hledger 2, built for macOS 14 or later like the app itself. hledger's own macOS download needs macOS 26, so Ledgeline builds its copy from hledger's source instead.
 - **Windows.** The MSIs and the portable zip bundle hledger 2.0.
-- **Nix.** The Nix package is built with hledger 2.0 and uses it.
+- **Nix.** The Nix package is built with hledger 2 and uses it.
 - **Cargo.** Ledgeline runs the `hledger` on your `PATH`, as before. Imports need 1.40 or newer. Use 2.0 if your books use lots.
 
 If you set an hledger path yourself, Ledgeline keeps using it. See [hledger 1.x and lots](#hledger-1x-and-lots) for when that matters.
@@ -113,7 +113,7 @@ If the book uses lots and the hledger Ledgeline runs is 1.x, the [Problems](jour
 
 To use hledger 2:
 
-- **The macOS, Windows and Nix builds** use their own hledger 2.0 unless an hledger path is set. Remove `hledgerPath` from `prefs.toml` (see [Settings files](settings/settings-files.md)), or set it to an hledger 2 binary. The `LEDGELINE_HLEDGER` environment variable also overrides it.
+- **The macOS, Windows and Nix builds** use their own hledger 2 unless an hledger path is set. Remove `hledgerPath` from `prefs.toml` (see [Settings files](settings/settings-files.md)), or set it to an hledger 2 binary. The `LEDGELINE_HLEDGER` environment variable also overrides it.
 - **A Cargo install** uses the `hledger` on your `PATH`. Install hledger 2, or set `hledgerPath` to one.
 
 ## Imports never write inferred postings
