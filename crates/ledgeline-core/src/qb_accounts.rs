@@ -413,13 +413,7 @@ pub fn parse_account_list(rows: &[Vec<String>]) -> Result<AccountList, AccountLi
             .map(|text| text.trim().to_string())
             .filter(|text| !text.is_empty())
     };
-    let mut raw: Vec<(
-        Option<String>,
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-    )> = Vec::new();
+    let mut accounts: Vec<ListAccount> = Vec::new();
     for row in &rows[header_at + 1..] {
         let (Some(name), Some(kind)) =
             (cell(row, Some(columns.name)), cell(row, Some(columns.kind)))
@@ -429,35 +423,35 @@ pub fn parse_account_list(rows: &[Vec<String>]) -> Result<AccountList, AccountLi
         if name.eq_ignore_ascii_case("total") {
             continue;
         }
-        let list_name = name.split(':').map(str::trim).collect::<Vec<_>>().join(":");
-        raw.push((
-            cell(row, columns.number).map(|number| number_text(&number)),
-            list_name,
-            kind,
-            cell(row, columns.detail),
-            cell(row, columns.description),
-        ));
+        accounts.push(ListAccount {
+            number: cell(row, columns.number).map(|number| number_text(&number)),
+            list_name: name.split(':').map(str::trim).collect::<Vec<_>>().join(":"),
+            // Filled in below, once every row's number is known.
+            export_name: String::new(),
+            qb_type: kind,
+            detail_type: cell(row, columns.detail),
+            description: cell(row, columns.description),
+        });
     }
-    if raw.is_empty() {
+    if accounts.is_empty() {
         return Err(AccountListError::NoAccounts);
     }
-    let numbers: HashMap<&str, &str> = raw
+    let numbers: HashMap<String, String> = accounts
         .iter()
-        .filter_map(|(number, name, ..)| number.as_deref().map(|number| (name.as_str(), number)))
+        .filter_map(|account| {
+            account
+                .number
+                .clone()
+                .map(|number| (account.list_name.clone(), number))
+        })
         .collect();
-    let accounts = raw
+    let numbers: HashMap<&str, &str> = numbers
         .iter()
-        .map(
-            |(number, list_name, kind, detail, description)| ListAccount {
-                number: number.clone(),
-                export_name: export_name(list_name, &numbers),
-                list_name: list_name.clone(),
-                qb_type: kind.clone(),
-                detail_type: detail.clone(),
-                description: description.clone(),
-            },
-        )
+        .map(|(name, number)| (name.as_str(), number.as_str()))
         .collect();
+    for account in &mut accounts {
+        account.export_name = export_name(&account.list_name, &numbers);
+    }
     Ok(AccountList { accounts })
 }
 
