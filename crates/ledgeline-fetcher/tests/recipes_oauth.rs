@@ -1,4 +1,4 @@
-//! The shipped Ramp, BILL, Stripe and Mercury recipes against fakes that answer as
+//! The shipped Ramp, BILL, Stripe, Mercury and TriNet recipes against fakes that answer as
 //! their public docs describe, then through their rules files with hledger.
 //! This checks the recipes and rules hang together; it can't check the real
 //! APIs, which haven't been run against.
@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use common::{crate_dir, hledger, hledger_print, normalized};
 use ledgeline_fetcher::auth::{Credential, MemoryStore, Profile, Profiles, Secret, SecretStore};
 use ledgeline_fetcher::config::ProfileName;
-use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials};
+use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials, TokenMethod};
 use ledgeline_fetcher::{Fetcher, Output, Recipe, RunOptions};
 use serde_json::json;
 
@@ -588,6 +588,7 @@ fn creds(token_url: String, client_auth: ClientAuth, scope: Option<&str>) -> Cli
         token_url,
         scope: scope.map(str::to_string),
         client_auth,
+        token_method: TokenMethod::Post,
         token_host: None,
     }
 }
@@ -828,6 +829,7 @@ fn shipped_oauth_recipes_parse() {
             "recipes/mercury/mercury-transactions.largs",
             "api.mercury.com",
         ),
+        ("recipes/trinet/trinet-payruns.largs", "api.trinet.com"),
     ] {
         let args = vec![format!("@{}", crate_dir().join(path).display())];
         let recipe = Recipe::from_args(&args, &crate_dir()).expect(path);
@@ -835,6 +837,118 @@ fn shipped_oauth_recipes_parse() {
         assert!(url.starts_with(&format!("https://{host}/")), "{url}");
         assert!(recipe.auth.is_some(), "{path}");
     }
+}
+
+/// TriNet's token call is a GET, answered Apigee-style.
+async fn trinet_token(State(f): State<Arc<Fake>>, RawQuery(query): RawQuery) -> String {
+    f.token_forms
+        .lock()
+        .expect("lock")
+        .push(query.unwrap_or_default());
+    json!({"access_token": "tok", "token_type": "BearerToken", "expires_in": "3599"}).to_string()
+}
+
+/// A made-up pay run list: TriNet's schema is unpublished.
+async fn trinet_payruns(
+    State(f): State<Arc<Fake>>,
+    axum::extract::Path(company): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> String {
+    let grant = headers
+        .get("grant_type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    note(&f, Some(format!("{company} {grant}")), &headers);
+    json!({"data": [{"payrunId": "pr1", "checkDate": "2026-01-15"}]}).to_string()
+}
+
+/// The TriNet recipe is a starting point with guessed fields, so only its
+/// request is checked: the company var in the path, the extra header and
+/// the GET token. Its rules file is checked with made-up CSV columns.
+#[tokio::test]
+async fn trinet_payruns_recipe_asks_as_trinet_documents() {
+    let trinet = serve(|r| {
+        r.route("/oauth/accesstoken", get(trinet_token))
+            .route("/v1/payroll/{company}/payruns", get(trinet_payruns))
+    })
+    .await;
+    let profile = Profile::new(
+        trinet.addr.clone(),
+        Credential::ClientCredentials(ClientCredentials {
+            token_method: TokenMethod::Get,
+            ..creds(
+                format!("http://{}/oauth/accesstoken", trinet.addr),
+                ClientAuth::Basic,
+                None,
+            )
+        }),
+    );
+    let store = Arc::new(MemoryStore::new());
+    let profiles = Profiles::new(Arc::clone(&store) as Arc<dyn SecretStore>).with_env(|_| None);
+    profiles
+        .add(&ProfileName("trinet".into()), &profile)
+        .await
+        .expect("add");
+    let recipe_file = crate_dir().join("recipes/trinet/trinet-payruns.largs");
+    let args: Vec<String> = [
+        format!("@{}", recipe_file.display()),
+        format!(
+            "--url=http://{}/v1/payroll/${{company}}/payruns",
+            trinet.addr
+        ),
+        "--var=company=C1".into(),
+        "--no-cache".into(),
+    ]
+    .into();
+    let recipe = Recipe::from_args(&args, &crate_dir()).expect("recipe");
+    let found = Fetcher::new(profiles)
+        .columns(&recipe, &RunOptions::default())
+        .await
+        .expect("columns");
+    let paths: Vec<_> = found.fields.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["checkDate", "payrunId"]);
+    assert_eq!(
+        trinet.token_forms.lock().expect("lock").clone(),
+        ["grant_type=client_credentials"]
+    );
+    assert_eq!(
+        trinet.seen.lock().expect("lock").clone(),
+        [(
+            "C1 client_credentials".to_string(),
+            "Bearer tok".to_string()
+        )]
+    );
+
+    let Some(bin) = hledger() else {
+        eprintln!("skipped: no hledger on PATH (set LEDGELINE_HLEDGER to use one)");
+        return;
+    };
+    let csv = "date,id,salaries,employer_tax,benefits,fees,workers_comp,commission,total\n\
+               2026-01-15,pr1,30.00,2.00,8.00,1.50,0.50,3.00,45.00\n\
+               2026-01-30,pr2,30.00,2.00,8.00,1.50,0,,41.50\n";
+    let rules = crate_dir().join("recipes/trinet/trinet-payruns.rules");
+    assert_eq!(
+        normalized(&hledger_print(&bin, csv.as_bytes(), &rules).await),
+        normalized(
+            "\
+2026-01-15 Payroll ; trinet:pr1
+liabilities:accounts-payable $-45.00
+expenses:people-costs:wages-salaries $30.00
+expenses:people-costs:payroll-tax $2.00
+expenses:people-costs:benefits $8.00
+expenses:people-costs:payroll-processing-fees $1.50
+expenses:people-costs:payroll-processing-fees $0.50
+expenses:people-costs:sales-commission $3.00
+
+2026-01-30 Payroll ; trinet:pr2
+liabilities:accounts-payable $-41.50
+expenses:people-costs:wages-salaries $30.00
+expenses:people-costs:payroll-tax $2.00
+expenses:people-costs:benefits $8.00
+expenses:people-costs:payroll-processing-fees $1.50"
+        )
+    );
 }
 
 #[tokio::test]

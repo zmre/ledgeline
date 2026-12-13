@@ -1,0 +1,72 @@
+# UNTESTED, and only a STARTING POINT; see trinet-payruns.largs. The CSV
+# column names below are placeholders: they stay once the recipe's
+# --columns maps TriNet's real fields onto them, but which columns exist
+# depends on what a pay run turns out to hold.
+#
+# hledger CSV rules for TriNet pay runs:
+#   hledger import trinet-payruns.rules
+# Edit the account names below: they are this file's choice, not the
+# CSV's. One entry per pay run, the cost of the run owed to TriNet (a PEO
+# invoices it and debits the bank, which the bank's own import records):
+#   2026-10-30 Payroll  ; trinet:ID
+#       liabilities:accounts-payable                   $-45
+#       expenses:people-costs:wages-salaries            $30  ; Salaries
+#       expenses:people-costs:payroll-tax                $2  ; Employer Paid Tax
+#       expenses:people-costs:benefits                   $8  ; Company Paid Benefits
+#       expenses:people-costs:payroll-processing-fees $1.50  ; fees
+#       expenses:people-costs:payroll-processing-fees $0.50  ; workers' comp
+#       expenses:people-costs:sales-commission           $3  ; Commission/Draw
+# TriNet's fees and workers' comp are two postings to the same account
+# (together, the "fees and workers' comp" line of a manual entry); if
+# TriNet gives one combined figure, drop one of them.
+# Every posting has its amount written out, none left for hledger to fill
+# in. `total` is TriNet's own total for the run, so if the parts don't add
+# up to it hledger refuses the entry, which is the check that the columns
+# are the right ones.
+source | ledgeline-fetcher @trinet-payruns.largs
+
+skip 1
+# PLACEHOLDERS until TriNet's real pay run fields are known.
+fields date, id, salaries, employer_tax, benefits, fees, workers_comp, commission, total
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+description Payroll
+comment trinet:%id
+
+# What the run costs in all, owed to TriNet.
+account1 liabilities:accounts-payable
+amount1 -$%total
+
+# Each part gets a posting only when it isn't empty or zero.
+
+# Salaries.
+if %salaries [1-9]
+ account2 expenses:people-costs:wages-salaries
+ amount2 $%salaries
+
+# Employer paid tax.
+if %employer_tax [1-9]
+ account3 expenses:people-costs:payroll-tax
+ amount3 $%employer_tax
+
+# Company paid benefits.
+if %benefits [1-9]
+ account4 expenses:people-costs:benefits
+ amount4 $%benefits
+
+# TriNet's fees and workers' comp, both as processing fees.
+if %fees [1-9]
+ account5 expenses:people-costs:payroll-processing-fees
+ amount5 $%fees
+if %workers_comp [1-9]
+ account6 expenses:people-costs:payroll-processing-fees
+ amount6 $%workers_comp
+
+# Commission/draw.
+if %commission [1-9]
+ account7 expenses:people-costs:sales-commission
+ amount7 $%commission

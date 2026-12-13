@@ -1,7 +1,7 @@
 //! OAuth client credentials against a fake token endpoint and API on
 //! 127.0.0.1: the token fetch, bearer calls, expiry, the 401 retry, both
-//! client authentication styles, refused token URLs, and errors that never
-//! show the secret. Profiles live in a `MemoryStore`, never the keychain.
+//! client authentication styles, GET token requests (TriNet's), refused
+//! token URLs, and errors that never show the secret. Profiles live in a `MemoryStore`, never the keychain.
 
 mod common;
 
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -20,7 +20,7 @@ use common::FakeClock;
 use ledgeline_fetcher::auth::{Credential, MemoryStore, Profile, Profiles, SecretStore};
 use ledgeline_fetcher::config::ProfileName;
 use ledgeline_fetcher::http::{Client, PreparedRequest, RetryPolicy};
-use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials};
+use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials, TokenMethod};
 use ledgeline_fetcher::{Fetcher, Recipe, RunOptions};
 use serde_json::json;
 use url::Url;
@@ -47,6 +47,10 @@ struct Server {
     revoked: Mutex<HashSet<String>>,
     /// Refuse every API call with 401.
     always_401: AtomicBool,
+    /// Each GET token request's method-free view: `Authorization` and query.
+    get_token_requests: Mutex<Vec<(Option<String>, String)>>,
+    /// Each API request's `grant_type` header.
+    api_grant: Mutex<Vec<Option<String>>>,
 }
 
 impl Server {
@@ -92,8 +96,32 @@ async fn token(
     (StatusCode::OK, body.to_string())
 }
 
+/// TriNet's token call: a GET, answered Apigee-style, with `BearerToken`
+/// and `expires_in` as a string.
+async fn get_token(
+    State(s): State<Arc<Server>>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> String {
+    s.get_token_requests
+        .lock()
+        .expect("lock")
+        .push((header(&headers, "authorization"), query.unwrap_or_default()));
+    let n = s.fetches.fetch_add(1, Ordering::SeqCst) + 1;
+    json!({
+        "access_token": format!("tok-{n}"),
+        "token_type": "BearerToken",
+        "expires_in": s.expires_in.load(Ordering::SeqCst).to_string()
+    })
+    .to_string()
+}
+
 /// Any API route: 401 unless a live bearer token came with it.
 async fn api(State(s): State<Arc<Server>>, headers: HeaderMap) -> (StatusCode, String) {
+    s.api_grant
+        .lock()
+        .expect("lock")
+        .push(header(&headers, "grant_type"));
     let auth = header(&headers, "authorization").unwrap_or_default();
     s.api_auth.lock().expect("lock").push(auth.clone());
     let token = auth.strip_prefix("Bearer ").unwrap_or_default();
@@ -127,6 +155,7 @@ async fn serve() -> Arc<Server> {
     });
     let app = Router::new()
         .route("/oauth/token", post(token))
+        .route("/oauth/accesstoken", get(get_token))
         .route("/api", get(api))
         .route("/list", get(list))
         .route("/detail/{id}", get(api))
@@ -142,6 +171,7 @@ fn creds(token_server: &Server, client_auth: ClientAuth) -> ClientCredentials {
         token_url: format!("http://{}/oauth/token", token_server.addr),
         scope: Some("read write".into()),
         client_auth,
+        token_method: TokenMethod::Post,
         token_host: None,
     }
 }
@@ -199,6 +229,94 @@ async fn body_style_puts_the_client_in_the_form() {
         "grant_type=client_credentials&scope=read+write&client_id=client+1&client_secret=s3cr3t%2Fx"
     );
     assert_eq!(s.api_auth(), ["Bearer tok-1"]);
+}
+
+#[tokio::test]
+async fn a_get_token_request_carries_the_grant_in_the_query() {
+    let s = serve().await;
+    let trinet = ClientCredentials {
+        token_url: format!("http://{}/oauth/accesstoken", s.addr),
+        token_method: TokenMethod::Get,
+        scope: None,
+        ..creds(&s, ClientAuth::Basic)
+    };
+    let clock = clock();
+    let c = client(&clock, profile(&s, trinet));
+    // TriNet wants this header on every API call, as the recipe sends it.
+    let call = || get_api(&s).with_header("grant_type", "client_credentials");
+    c.send(call()).await.expect("first");
+    c.send(call()).await.expect("second");
+    assert!(s.token_requests().is_empty(), "no POST");
+    assert_eq!(
+        s.get_token_requests.lock().expect("lock").clone(),
+        [(
+            Some(BASIC.to_string()),
+            "grant_type=client_credentials".to_string()
+        )]
+    );
+    assert_eq!(s.api_auth(), ["Bearer tok-1", "Bearer tok-1"]);
+    assert_eq!(
+        s.api_grant.lock().expect("lock").clone(),
+        vec![Some("client_credentials".to_string()); 2]
+    );
+    // `expires_in: "3600"` counts as an hour: replaced a minute early.
+    clock.advance(TimeDelta::seconds(3539));
+    c.send(call()).await.expect("still fresh");
+    clock.advance(TimeDelta::seconds(2));
+    c.send(call()).await.expect("refreshed");
+    assert_eq!(s.fetches(), 2);
+    assert_eq!(s.api_auth()[3], "Bearer tok-2");
+}
+
+#[tokio::test]
+async fn a_get_token_request_with_a_scope_and_body_auth() {
+    let s = serve().await;
+    let scoped = ClientCredentials {
+        token_url: format!("http://{}/oauth/accesstoken", s.addr),
+        token_method: TokenMethod::Get,
+        ..creds(&s, ClientAuth::Basic)
+    };
+    let c = client(&clock(), profile(&s, scoped.clone()));
+    c.send(get_api(&s)).await.expect("call");
+    let requests = s.get_token_requests.lock().expect("lock").clone();
+    assert_eq!(
+        requests[0].1,
+        "grant_type=client_credentials&scope=read+write"
+    );
+    assert!(!requests[0].1.contains("s3cr3t"));
+    // The secret never goes in a URL: GET with body auth is refused before
+    // any request.
+    let body = ClientCredentials {
+        client_auth: ClientAuth::Body,
+        ..scoped
+    };
+    let p = profile(&s, body);
+    let err = p.validate().expect_err("get + body");
+    assert!(err.to_string().contains("Basic"), "{err}");
+    client(&clock(), p)
+        .send(get_api(&s))
+        .await
+        .expect_err("refused");
+    assert_eq!(s.fetches(), 1);
+}
+
+#[tokio::test]
+async fn token_types_and_expiry_strings_are_read_leniently() {
+    let s = serve().await;
+    for body in [
+        json!({"access_token": "t", "token_type": "BearerToken", "expires_in": "3599"}),
+        json!({"access_token": "t", "token_type": "bearertoken", "expires_in": " 60 "}),
+        json!({"access_token": "t", "token_type": "BEARER", "expires_in": 3600}),
+        json!({"access_token": "t", "expires_in": "not a number"}),
+        json!({"access_token": "t"}),
+    ] {
+        *s.token_error.lock().expect("lock") = Some((StatusCode::OK, body.to_string()));
+        let c = client(&clock(), profile(&s, creds(&s, ClientAuth::Basic)));
+        if let Err(e) = c.send(get_api(&s)).await {
+            panic!("{body}: {e}");
+        }
+    }
+    assert_eq!(s.api_auth(), vec!["Bearer t"; 5]);
 }
 
 #[tokio::test]
@@ -413,6 +531,7 @@ async fn profiles_store_client_credentials_as_json() {
         min.credential,
         Credential::ClientCredentials(ClientCredentials {
             client_auth: ClientAuth::Basic,
+            token_method: TokenMethod::Post,
             scope: None,
             token_host: None,
             ..

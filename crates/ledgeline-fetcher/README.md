@@ -210,7 +210,8 @@ ledgeline-fetcher auth add NAME --kind bearer|header|basic|command --host HOST
                   [--header-name H] [--username U] [--command 'PROGRAM ARGS']
 ledgeline-fetcher auth add NAME --kind client-credentials --host HOST
                   --client-id ID --token-url URL [--scope 'S1 S2']
-                  [--token-auth basic|body] [--token-host HOST]
+                  [--token-auth basic|body] [--token-method post|get]
+                  [--token-host HOST]
 ledgeline-fetcher auth list
 ledgeline-fetcher auth remove NAME
 ```
@@ -494,6 +495,14 @@ ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
   HTTP Basic header (`--token-auth basic`, the default, as RFC 6749
   §2.3.1 asks every server to accept), or in the form body
   (`--token-auth body`) for servers that want them there.
+- `--token-method get` sends the token request as a GET instead, with
+  `grant_type` and `scope` in the query string and the client in the Basic
+  header, for servers that document it that way (TriNet). The secret
+  never goes in a URL, so `get` refuses `--token-auth body`. The method is
+  part of the profile, and of what its stored token is tied to.
+- The token response's `token_type` may be `Bearer` in any case,
+  `BearerToken`, or missing, and its `expires_in` a number or a numeric
+  string; anything else is refused.
 - The token URL must use https (plain http only to a loopback address)
   and be on `--host`. A token endpoint on another host, as BILL's is,
   needs that host named with `--token-host`: the secret is sent there and
@@ -516,7 +525,7 @@ ledgeline-fetcher auth add ramp --kind client-credentials --host api.ramp.com \
 - `auth list` shows the kind (`client-credentials`) and host, never the
   secret or a token.
 
-The Ramp and BILL recipes use it (Stripe's and Mercury's use a plain key;
+The Ramp, BILL and TriNet recipes use it (Stripe's and Mercury's use a plain key;
 see [Stripe](#stripe) and [Mercury](#mercury)). **Only `ramp-transactions`
 has been run against the real service**: the rest are written from the
 public docs and checked only against fakes that answer the way those docs
@@ -765,6 +774,31 @@ ledgeline-fetcher auth add mercury --kind bearer --host api.mercury.com
   can tell them apart. The card id, the bank's description and the
   Mercury category come through as columns too; the cardholder's name
   isn't in the transaction.
+
+## TriNet
+
+`recipes/trinet/` (`trinet-payruns`) is a **starting point**, not a
+working recipe. TriNet (a PEO) publishes its payroll endpoints
+(`/v1/payroll/{companyId}/payruns`) but not their response schemas, which
+need a developer login. So the recipe only gets as far as `columns`:
+`--records=data` is a guess, and `--date`, `--id` and `--columns` wait for
+the real field names. The rules file already writes the payroll entry
+(accounts payable against salaries, employer tax, benefits, fees, workers'
+comp and commission), from placeholder CSV columns.
+
+Credentials come from TriNet's Admin•Manager → Integration Center → TriNet
+API → Get Started, which shows the Company ID, Client ID and Client Secret
+once. TriNet's token call is a GET, and TriNet assigns the scopes itself:
+
+```sh
+ledgeline-fetcher auth add trinet --kind client-credentials --host api.trinet.com \
+  --client-id ID --token-url https://api.trinet.com/oauth/accesstoken --token-method get
+ledgeline-fetcher columns @trinet-payruns.largs --var=company=COMPANY_ID
+```
+
+Every API call also carries a `grant_type: client_credentials` header,
+which TriNet asks for; the recipe sets it with `--header`. TriNet publishes
+no date filter or paging for pay runs, so each run reads them all.
 
 ## Personal data
 

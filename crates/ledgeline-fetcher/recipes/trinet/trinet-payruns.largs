@@ -1,0 +1,45 @@
+# UNTESTED, and only a STARTING POINT: written from TriNet's public API
+# pages (December 2026) without a TriNet login. TriNet's response schemas
+# need a developer login, so every field name here (and --records) is a
+# guess, and the CSV columns aren't chosen yet.
+#
+# TriNet payroll runs (pay runs), one row per run, for trinet-payruns.rules.
+#
+# Credentials: in TriNet, Admin•Manager → Integration Center → TriNet API →
+# Get Started. That screen shows the Company ID, Client ID and Client
+# Secret ONCE; copy all three before leaving it. Then add the profile. The
+# secret is read from a hidden prompt (or stdin), never the command line.
+# TriNet's token call is a GET with the client in a Basic header, hence
+# --token-method get. TriNet assigns the scopes itself, so none is sent:
+#   ledgeline-fetcher auth add trinet --kind client-credentials --host api.trinet.com --client-id ID --token-url https://api.trinet.com/oauth/accesstoken --token-method get
+# Tokens last about an hour; the fetcher gets a new one when that runs out.
+#
+# First step: list the fields a pay run has, and send back the field NAMES
+# and structure only (the sample values are real payroll data):
+#   ledgeline-fetcher columns @trinet-payruns.largs --var=company=YOUR_COMPANY_ID
+# Then --columns, --date and --id below get the real field names. Until
+# then, only `columns` is useful.
+
+# The Company ID from the Get Started screen. Set it here, or pass
+# --var=company=… after the recipe.
+--var=company=CHANGE_ME
+--url=https://api.trinet.com/v1/payroll/${company}/payruns
+--auth=trinet
+# TriNet wants this header on every API call, besides the bearer token.
+--header=grant_type: client_credentials
+--header=Accept: application/json
+# TriNet publishes no query or paging parameters for this call: no date
+# filter, so each run reads every pay run, and no paging.
+--paginate=none
+# No published rate limit; a pay run list is one call anyway.
+--rate=1/s
+# GUESS: the list of pay runs is under `data`. If `columns` says
+# "--records=data: not in the response", delete this line: `columns` then
+# shows the whole response, and where the list really is.
+--records=data
+# Need the real field names (a pay run's check date, and its id):
+# --date=CHECK_DATE_FIELD
+# --id=PAYRUN_ID_FIELD
+# Left out until `columns` shows the fields. Then, something like the
+# following, with the same CSV names trinet-payruns.rules expects:
+# --columns=date=day(CHECK_DATE_FIELD),id=PAYRUN_ID_FIELD,salaries=SALARIES_FIELD,employer_tax=EMPLOYER_TAX_FIELD,benefits=BENEFITS_FIELD,fees=FEES_FIELD,workers_comp=WORKERS_COMP_FIELD,commission=COMMISSION_FIELD,total=TOTAL_FIELD

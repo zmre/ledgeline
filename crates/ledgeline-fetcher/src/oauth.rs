@@ -11,6 +11,9 @@
 //! - The client authenticates with HTTP Basic by default, as RFC 6749
 //!   §2.3.1 asks servers to support, or with `client_id` and
 //!   `client_secret` in the form body.
+//! - The token request is a form POST by default. Some servers (TriNet)
+//!   want a GET instead, with `grant_type` and `scope` in the query and the
+//!   client in a Basic header; the secret never goes in a URL.
 //! - A token is used until 60 s before its `expires_in` runs out (half its
 //!   life when that is shorter), then fetched again. A 401 from the API
 //!   drops it and retries the request once with a fresh one.
@@ -48,6 +51,24 @@ pub enum ClientAuth {
     Body,
 }
 
+/// How the token request is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenMethod {
+    /// A form POST (RFC 6749 §4.4.2).
+    #[default]
+    Post,
+    /// A GET with `grant_type` and `scope` as query parameters, as TriNet
+    /// documents. The client must authenticate with [`ClientAuth::Basic`].
+    Get,
+}
+
+impl TokenMethod {
+    fn is_post(&self) -> bool {
+        *self == Self::Post
+    }
+}
+
 /// A client-credentials login, as stored in a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientCredentials {
@@ -60,6 +81,10 @@ pub struct ClientCredentials {
     pub scope: Option<String>,
     #[serde(default)]
     pub client_auth: ClientAuth,
+    /// POST (the default) or GET. Left out of the stored JSON when POST, so
+    /// profiles saved before it existed keep their stored tokens.
+    #[serde(default, skip_serializing_if = "TokenMethod::is_post")]
+    pub token_method: TokenMethod,
     /// The token URL's host when it isn't the profile's own, named when the
     /// profile was added. Nothing else may be.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -102,12 +127,52 @@ impl ClientCredentials {
                 url.scheme()
             )));
         }
+        if self.token_method == TokenMethod::Get && self.client_auth == ClientAuth::Body {
+            return Err(Error::Auth(
+                "a GET token request sends the client in a Basic header; --token-auth body \
+                 would put the secret in the URL"
+                    .to_string(),
+            ));
+        }
         Ok(url)
     }
 
     /// The token request: a form POST, with the client's credentials in a
-    /// Basic header or in the form.
-    fn token_request(&self, url: Url) -> PreparedRequest {
+    /// Basic header or in the form; or a GET with the grant in the query and
+    /// the client in a Basic header.
+    fn token_request(&self, mut url: Url) -> PreparedRequest {
+        let grant = [
+            Some(("grant_type", "client_credentials")),
+            self.scope.as_deref().map(|s| ("scope", s)),
+        ];
+        let mut req = match self.token_method {
+            TokenMethod::Get => {
+                url.query_pairs_mut()
+                    .extend_pairs(grant.into_iter().flatten());
+                PreparedRequest::new(Method::GET, url)
+                    .with_header("Accept", "application/json")
+                    .sensitive()
+            }
+            TokenMethod::Post => self.form_request(url),
+        };
+        if self.client_auth == ClientAuth::Basic {
+            let encode =
+                |s: &str| form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+            let pair = format!(
+                "{}:{}",
+                encode(&self.client_id),
+                encode(self.client_secret.expose())
+            );
+            req.set_secret_header(
+                "Authorization",
+                format!("Basic {}", base64(pair.as_bytes())),
+            );
+        }
+        req
+    }
+
+    /// The form POST, without the Basic header.
+    fn form_request(&self, url: Url) -> PreparedRequest {
         let form = [
             Some(("grant_type", "client_credentials")),
             self.scope.as_deref().map(|s| ("scope", s)),
@@ -129,25 +194,11 @@ impl ClientCredentials {
             },
         )
         .finish();
-        let mut req = PreparedRequest::new(Method::POST, url)
+        PreparedRequest::new(Method::POST, url)
             .with_header("Content-Type", "application/x-www-form-urlencoded")
             .with_header("Accept", "application/json")
             .with_body(Some(form.into_bytes()))
-            .sensitive();
-        if self.client_auth == ClientAuth::Basic {
-            let encode =
-                |s: &str| form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
-            let pair = format!(
-                "{}:{}",
-                encode(&self.client_id),
-                encode(self.client_secret.expose())
-            );
-            req.set_secret_header(
-                "Authorization",
-                format!("Basic {}", base64(pair.as_bytes())),
-            );
-        }
-        req
+            .sensitive()
     }
 
     /// Ask the token endpoint for an access token, through `client` (its
@@ -171,8 +222,12 @@ impl ClientCredentials {
             .and_then(Value::as_str)
             .filter(|t| !t.trim().is_empty())
             .ok_or_else(|| unusable("has no access_token"))?;
+        // Missing, `Bearer` in any case, or Apigee's `BearerToken`.
         match body.get("token_type").and_then(Value::as_str) {
-            Some(kind) if !kind.eq_ignore_ascii_case("bearer") => {
+            Some(kind)
+                if !kind.eq_ignore_ascii_case("bearer")
+                    && !kind.eq_ignore_ascii_case("bearertoken") =>
+            {
                 return Err(unusable(&format!(
                     "has token_type {:?}; only bearer tokens are supported",
                     kind.chars().take(20).collect::<String>()
@@ -267,6 +322,7 @@ mod tests {
             token_url: token_url.into(),
             scope: None,
             client_auth: ClientAuth::Basic,
+            token_method: TokenMethod::Post,
             token_host: token_host.map(str::to_string),
         }
     }
@@ -329,5 +385,43 @@ mod tests {
             stale_at: None,
         };
         assert!(!format!("{token:?}").contains("tok-123"));
+    }
+
+    #[test]
+    fn get_puts_the_grant_in_the_query_and_never_the_secret() {
+        let c = ClientCredentials {
+            token_method: TokenMethod::Get,
+            scope: Some("payroll read".into()),
+            ..creds("https://api.example.test/oauth/accesstoken?x=1", None)
+        };
+        let url = c.checked_token_url("api.example.test").expect("url");
+        let req = c.token_request(url);
+        assert_eq!(req.method, Method::GET);
+        assert_eq!(
+            req.url.as_str(),
+            "https://api.example.test/oauth/accesstoken?x=1&grant_type=client_credentials&scope=payroll+read"
+        );
+        assert!(req.body.is_none());
+        assert!(req.has_credentials());
+        let body = ClientCredentials {
+            client_auth: ClientAuth::Body,
+            ..c
+        };
+        assert!(body.checked_token_url("api.example.test").is_err());
+    }
+
+    #[test]
+    fn post_is_left_out_of_the_stored_json() {
+        let post = creds("https://api.example.test/token", None);
+        let json = serde_json::to_string(&post).expect("json");
+        assert!(!json.contains("token_method"), "{json}");
+        let back: ClientCredentials = serde_json::from_str(&json).expect("parse");
+        assert_eq!(back.token_method, TokenMethod::Post);
+        let get = ClientCredentials {
+            token_method: TokenMethod::Get,
+            ..post
+        };
+        let json = serde_json::to_string(&get).expect("json");
+        assert!(json.contains(r#""token_method":"get""#), "{json}");
     }
 }

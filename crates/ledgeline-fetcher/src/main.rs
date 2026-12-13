@@ -20,7 +20,7 @@ use ledgeline_fetcher::auth::{
     self, Credential, Profile, ProfileStatus, ProfileSummary, Profiles, Secret,
 };
 use ledgeline_fetcher::config::ProfileName;
-use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials};
+use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials, TokenMethod};
 use ledgeline_fetcher::{Error, Fetcher, Recipe, Result, RunOptions, since};
 
 const NAME: &str = "ledgeline-fetcher";
@@ -113,6 +113,11 @@ struct OAuthArgs {
     /// default) or the form body.
     #[arg(long, value_enum, default_value_t = TokenAuth::Basic)]
     token_auth: TokenAuth,
+    /// How the token is asked for: a form POST (the default), or a GET with
+    /// grant_type and scope in the query, as TriNet wants. GET needs
+    /// --token-auth basic.
+    #[arg(long, value_enum, default_value_t = TokenHttpMethod::Post)]
+    token_method: TokenHttpMethod,
     /// The token URL's host, when it isn't --host. The client secret is
     /// sent there; nothing else is.
     #[arg(long)]
@@ -123,6 +128,12 @@ struct OAuthArgs {
 enum TokenAuth {
     Basic,
     Body,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum TokenHttpMethod {
+    Get,
+    Post,
 }
 
 /// What a command produced, written by `main` after the runtime is done.
@@ -341,6 +352,10 @@ fn oauth_credentials(
         client_auth: match oauth.token_auth {
             TokenAuth::Basic => ClientAuth::Basic,
             TokenAuth::Body => ClientAuth::Body,
+        },
+        token_method: match oauth.token_method {
+            TokenHttpMethod::Get => TokenMethod::Get,
+            TokenHttpMethod::Post => TokenMethod::Post,
         },
         token_host: oauth.token_host.clone().map(|h| h.to_ascii_lowercase()),
     }
