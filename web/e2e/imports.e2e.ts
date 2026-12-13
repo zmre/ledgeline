@@ -595,6 +595,37 @@ test("a rules file edited on disk re-runs the dry run on screen", async ({page})
     await expect(entries).not.toContainText("expenses:food:coffee");
 });
 
+test("a rules file edited or made on disk refreshes the candidate cards in place", async ({page}) => {
+    await page.goto("/imports");
+    await expect(page.getByTestId("imports-new")).toBeVisible();
+    if ((await page.getByTestId("imports-drop-target").count()) === 0) test.skip(true, "this engine cannot run hledger");
+
+    const fresh = new URL("fresh.csv.rules", SCRATCH_DIR);
+    try {
+        await page.locator('input[type="file"]').setInputFiles({name: "scratch.csv", mimeType: "text/csv", buffer: Buffer.from(CSV)});
+        const scratch = page.getByRole("radio", {name: /scratch\/imports-e2e\/scratch\.csv\.rules/});
+        await scratch.check();
+        const card = page.getByTestId("imports-candidates").locator("label").filter({has: scratch});
+        await expect(card).toContainText("expenses:food:coffee");
+
+        // Another editor saves the rules file. Nothing on the page is pressed,
+        // and no dry run is on screen: the cards follow by themselves.
+        writeFileSync(SCRATCH_RULES, RULES.replace("account2 expenses:food:coffee", "account2 expenses:food:treats"));
+        await expect(card).toContainText("expenses:food:treats", {timeout: 20_000});
+        await expect(card).not.toContainText("expenses:food:coffee");
+        await expect(scratch).toBeChecked();
+
+        // A rules file made while the screen is open becomes a card, after the
+        // ones already there, and the choice stays where it was.
+        writeFileSync(fresh, RULES.replace("account2 expenses:food:coffee", "account2 expenses:food:fresh"));
+        const added = page.getByRole("radio", {name: /scratch\/imports-e2e\/fresh\.csv\.rules/});
+        await expect(added).toBeVisible({timeout: 20_000});
+        await expect(scratch).toBeChecked();
+    } finally {
+        rmSync(fresh, {force: true});
+    }
+});
+
 test.describe("review before writing", () => {
     test.beforeEach(async ({page}) => {
         await page.clock.setFixedTime(REVIEW_NOW);

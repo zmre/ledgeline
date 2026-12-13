@@ -30,7 +30,11 @@
         onSelect,
         onCreate,
     }: {
-        /** Ranked best-first by the engine. This component never re-orders them. */
+        /**
+         * Ranked best-first by the engine at staging; after a rules edit, in the
+         * order already on screen (see `mergeCandidates`). This component never
+         * re-orders them.
+         */
         candidates: readonly RulesCandidate[];
         selectedId: string | null;
         disabled: boolean;

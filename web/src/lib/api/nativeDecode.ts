@@ -92,6 +92,7 @@ import type {
     AliasRename,
     BalanceCheck,
     CandidateSignals,
+    CandidatesRefresh,
     CliParity,
     CommitResult,
     ConfRefusalReason,
@@ -117,6 +118,7 @@ import type {
     QbPreview,
     QbSample,
     RulesCandidate,
+    RulesRevisions,
     SortMove,
     SortResult,
     StagedFile,
@@ -1366,6 +1368,7 @@ interface RawStagedFile {
     statementIndex?: number;
     notes?: RawConvertNote[];
     candidates?: RawRulesCandidate[];
+    candidatesRevision?: string | null;
     defaults?: RawStageDefaults;
 }
 
@@ -4754,6 +4757,9 @@ export function decodeStagedFile(raw: unknown): StagedFile {
         notes: frozen(notes.filter((note): note is ConvertNote => note !== null)),
         unknownNoteCount: notes.filter((note) => note === null).length,
         candidates: frozen(staged.candidates.map((candidate, i) => decodeCandidate(candidate, `staged file candidates[${i}]`))),
+        // Absent from an engine that cannot rank the cards again: they then
+        // stay as staged, which is what they always did.
+        candidatesRevision: optStr(staged.candidatesRevision, "staged file candidatesRevision"),
         defaults: decodeStageDefaults(staged.defaults, "staged file defaults"),
     });
 }
@@ -4838,18 +4844,43 @@ function skippedByRules(records: unknown): number | null {
 }
 
 /**
+ * `POST /api/import/rules-revision`: the dry run's rules token and the
+ * candidate cards' token, each null when the engine has none for that stage
+ * (or, for `rulesRevision`, for that rules file, or when none was asked about).
+ * `candidatesRevision` is absent, and so null, from an engine that predates it.
+ */
+export function decodeRulesRevision(raw: unknown): RulesRevisions {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError("rules revision: expected an object");
+    const answer = raw as {rulesRevision?: unknown; candidatesRevision?: unknown};
+    return Object.freeze({
+        rulesRevision: optStr(answer.rulesRevision, "rules revision"),
+        candidatesRevision: optStr(answer.candidatesRevision, "rules revision candidatesRevision"),
+    });
+}
+
+/**
+ * `POST /api/import/candidates`: the stage's candidate cards ranked again, or
+ * `candidates: null` when the `since` revision was still current and nothing
+ * was ranked.
+ */
+export function decodeCandidatesRefresh(raw: unknown): CandidatesRefresh {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError("candidates: expected an object");
+    const answer = raw as {candidates?: unknown; candidatesRevision?: unknown};
+    let candidates: readonly RulesCandidate[] | null = null;
+    if (answer.candidates !== null && answer.candidates !== undefined) {
+        if (!Array.isArray(answer.candidates)) throw new ApiShapeError("candidates: expected a candidates array or null");
+        candidates = frozen((answer.candidates as RawRulesCandidate[]).map((candidate, i) => decodeCandidate(candidate, `candidates[${i}]`)));
+    }
+    return Object.freeze({candidates, candidatesRevision: str(answer.candidatesRevision, "candidates candidatesRevision")});
+}
+
+/**
  * `POST /api/import/dry-run` → what hledger would write, or why it would not.
  *
  * `ok: false` is a VALUE, not a transport error: hledger's stderr is the most
  * useful thing on the screen (it echoes the offending CSV record), so it is
  * carried through to be rendered verbatim rather than thrown.
  */
-/** `POST /api/import/rules-revision`: the token, or null when the engine has none for that stage and rules file. */
-export function decodeRulesRevision(raw: unknown): string | null {
-    if (typeof raw !== "object" || raw === null) throw new ApiShapeError("rules revision: expected an object");
-    return optStr((raw as {rulesRevision?: unknown}).rulesRevision, "rules revision");
-}
-
 export function decodeDryRun(raw: unknown): DryRunResult {
     const run = raw as RawDryRun;
     if (typeof run !== "object" || run === null || typeof run.ok !== "boolean") {

@@ -17,11 +17,13 @@
 import {describe, expect, it} from "vitest";
 import {ApiShapeError} from "#lib/api/client.js";
 import {
+    decodeCandidatesRefresh,
     decodeCommitResult,
     decodeConfWritten,
     decodeDryRun,
     decodeImportCapabilities,
     decodePrefs,
+    decodeRulesRevision,
     decodeSortResult,
     decodeStagedFile,
 } from "#lib/api/nativeDecode.js";
@@ -49,6 +51,7 @@ import {
     importAction,
     isInFlight,
     journalOptionLabel,
+    mergeCandidates,
     noCandidates,
     noteIsWarning,
     noteText,
@@ -275,6 +278,26 @@ describe("UNIT import wire decoders", () => {
         expect(older.statementIndex).toBe(0);
         // …and its CSV default stands in for the upload-named one it never sent.
         expect(older.defaults.uploadCsvPath).toBe(older.defaults.csvPath);
+    });
+
+    it("reads the cards' revision, and none from an older engine", () => {
+        expect(decodeStagedFile({...STAGE_JSON, candidatesRevision: "c1"}).candidatesRevision).toBe("c1");
+        expect(decodeStagedFile(STAGE_JSON).candidatesRevision).toBeNull();
+    });
+
+    it("reads both rules revisions, and a cards revision an older engine never sent as null", () => {
+        expect(decodeRulesRevision({rulesRevision: "r1", candidatesRevision: "c1"})).toEqual({rulesRevision: "r1", candidatesRevision: "c1"});
+        expect(decodeRulesRevision({rulesRevision: null})).toEqual({rulesRevision: null, candidatesRevision: null});
+        expect(() => decodeRulesRevision(null)).toThrow(ApiShapeError);
+    });
+
+    it("reads a ranking, and an unchanged answer as no cards", () => {
+        const ranked = decodeCandidatesRefresh({candidates: STAGE_JSON.candidates, candidatesRevision: "c2"});
+        expect(ranked.candidates?.map((card) => card.id)).toEqual(STAGE_JSON.candidates.map((card) => card.id));
+        expect(ranked.candidatesRevision).toBe("c2");
+        expect(decodeCandidatesRefresh({candidates: null, candidatesRevision: "c1"}).candidates).toBeNull();
+        expect(() => decodeCandidatesRefresh({candidates: null})).toThrow(ApiShapeError);
+        expect(() => decodeCandidatesRefresh({candidates: {}, candidatesRevision: "c1"})).toThrow(ApiShapeError);
     });
 
     it("names each account by its kind and last four", () => {
@@ -1240,5 +1263,34 @@ describe("the notes a statement export earns", () => {
         expect(noteText({kind: "blankRowsDropped", count: 1})).toContain("1 blank row was dropped");
         // The reason matters more than the count: it is why this is not pedantry.
         expect(noteText({kind: "blankRowsDropped", count: 1})).toContain("one unreadable record");
+    });
+});
+
+describe("UNIT mergeCandidates — the cards after a rules edit", () => {
+    const card = (id: string, score: number): ReturnType<typeof staged>["candidates"][number] => ({
+        ...staged().candidates[0]!,
+        id,
+        label: id,
+        score,
+    });
+
+    it("updates each card in place and keeps the order on screen, whatever the new scores", () => {
+        const merged = mergeCandidates([card("a", 0.9), card("b", 0.5)], [card("b", 0.99), card("a", 0.1)]);
+        expect(merged.map((c) => [c.id, c.score])).toEqual([
+            ["a", 0.1],
+            ["b", 0.99],
+        ]);
+    });
+
+    it("appends a file that ranks for the first time, in the engine's order, and drops one that no longer ranks", () => {
+        const merged = mergeCandidates(
+            [card("a", 0.9), card("b", 0.5), card("c", 0.3)],
+            [card("new2", 0.95), card("c", 0.3), card("new1", 0.2), card("a", 0.9)]
+        );
+        expect(merged.map((c) => c.id)).toEqual(["a", "c", "new2", "new1"]);
+    });
+
+    it("fills an empty list in the engine's order", () => {
+        expect(mergeCandidates([], [card("x", 0.9), card("y", 0.1)]).map((c) => c.id)).toEqual(["x", "y"]);
     });
 });

@@ -1967,6 +1967,8 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             "/api/import/rules-revision",
             post(import_api::rules_revision),
         )
+        // The candidate cards ranked again, when a rules file under them moved.
+        .route("/api/import/candidates", post(import_api::candidates))
         // A dry run with one candidate rule appended to a temp
         // copy of the rules file. Writes nothing the user owns.
         .route("/api/import/rule-preview", post(import_api::rule_preview))

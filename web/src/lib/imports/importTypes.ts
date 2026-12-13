@@ -248,9 +248,36 @@ export interface StagedFile {
      * Saying "1 note this build doesn't understand" is the honest middle.
      */
     readonly unknownNoteCount: number;
-    /** Ranked best-first. EMPTY is a legitimate answer — see `noCandidates`. */
+    /**
+     * Ranked best-first at staging. EMPTY is a legitimate answer — see
+     * `noCandidates`. Refreshed in place later (see `mergeCandidates`), so
+     * after a rules edit the order is the one on screen, not a ranking.
+     */
     readonly candidates: readonly RulesCandidate[];
+    /**
+     * An opaque token for the rules files the cards were ranked over: each
+     * card's file and its includes, and which rules files exist. Compared for
+     * equality only, against `POST /api/import/rules-revision`; a different
+     * answer there means the cards are out of date. Null from an engine that
+     * cannot rank them again, and for a whole-book export, which has no cards.
+     */
+    readonly candidatesRevision: string | null;
     readonly defaults: StageDefaults;
+}
+
+/** `POST /api/import/rules-revision`, decoded. */
+export interface RulesRevisions {
+    /** The dry run's rules files as they are now; compare with `DryRunOk.rulesRevision`. */
+    readonly rulesRevision: string | null;
+    /** The candidate cards' rules files as they are now; compare with `StagedFile.candidatesRevision`. */
+    readonly candidatesRevision: string | null;
+}
+
+/** `POST /api/import/candidates`, decoded. */
+export interface CandidatesRefresh {
+    /** Best first, or null when the revision asked about was still current and nothing was ranked. */
+    readonly candidates: readonly RulesCandidate[] | null;
+    readonly candidatesRevision: string;
 }
 
 /**

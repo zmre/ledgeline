@@ -25,6 +25,7 @@ import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.
 import {LedgelineApi, type ImportRunBody} from "#lib/api/native.js";
 import {decodeRulePreview} from "#lib/api/importReviewDecode.js";
 import {
+    decodeCandidatesRefresh,
     decodeCommitResult,
     decodeConfWritten,
     decodeDryRun,
@@ -52,12 +53,23 @@ import {
     formIsBusy,
     headerFilename,
     isInFlight,
+    mergeCandidates,
     refuseFile,
     sameRunRequest,
     sameWriteRequest,
     type WriteRequest,
 } from "./importModel";
-import type {CommitResult, ConfWritten, DryRunResult, ImportCapabilities, JournalTarget, Prefs, StagedFile} from "./importTypes";
+import type {
+    CandidatesRefresh,
+    CommitResult,
+    ConfWritten,
+    DryRunResult,
+    ImportCapabilities,
+    JournalTarget,
+    Prefs,
+    RulesRevisions,
+    StagedFile,
+} from "./importTypes";
 import type {ReplayReport, RulePreview, RuleSource, RuleSpec, StagedOverride, StagedRef, StagedSink, StagedTxn} from "./reviewTypes";
 import {createStagedEdits} from "./stagedEdits.svelte";
 
@@ -202,6 +214,22 @@ let lastReplay = $state.raw<ReplayReport | null>(null);
 /** A rules-revision check is waiting on the engine; the next poll tick skips rather than piles up. */
 let rulesCheckInFlight = false;
 
+/**
+ * The staged file with its candidate cards refreshed after a rules edit, and
+ * the staging it refreshes (`base`). Read through `stagedFile()`, which drops
+ * it the moment `staged` holds anything else: a new drop is new cards.
+ */
+let refreshedCards = $state.raw<{readonly base: StagedFile; readonly file: StagedFile} | null>(null);
+/** A card refresh is waiting on the engine: the poll skips, and a second refresh does not start. */
+let cardsRefreshInFlight = false;
+
+/** The staged file as the screen shows it: the staging, with its cards as last refreshed. */
+function stagedFile(): StagedFile | null {
+    const file = staged.value;
+    if (file === null) return null;
+    return refreshedCards !== null && refreshedCards.base === file ? refreshedCards.file : file;
+}
+
 let capabilitiesKey: string | null = null;
 let stageAttempt = 0;
 /**
@@ -243,6 +271,7 @@ function resetFlow(): void {
     confError = null;
     // A new staging is a different import: the review edits belong to the old one.
     edits.clear();
+    refreshedCards = null;
     lastReplay = null;
 }
 
@@ -273,7 +302,7 @@ function seedFrom(file: StagedFile, journals: readonly JournalTarget[]): void {
  */
 function seedBalanceAccount(): void {
     if (balanceAccountTouched) return;
-    balanceAccount = defaultBalanceAccount(candidateById(staged.value, selectedRulesId));
+    balanceAccount = defaultBalanceAccount(candidateById(stagedFile(), selectedRulesId));
 }
 
 /**
@@ -285,7 +314,7 @@ function seedBalanceAccount(): void {
  * impossible to send a dry-run that has nothing to run.
  */
 function runBody(): ImportRunBody | null {
-    const file = staged.value;
+    const file = stagedFile();
     if (file === null || selectedRulesId === null || journalId === null) return null;
     const trimmedBalance = balance.trim();
     return {
@@ -308,7 +337,7 @@ function withOverrides(): Pick<ImportRunBody, "overrides"> {
 
 /** What the write button will send, as the form currently reads. Null when nothing is staged. */
 function writeRequest(): WriteRequest | null {
-    const file = staged.value;
+    const file = stagedFile();
     if (file === null) return null;
     const run = runBody();
     if (run === null) return {kind: "saveCsv", body: {stageId: file.stageId, csvPath: csvPath.trim()}};
@@ -352,7 +381,7 @@ export const importStore = {
 
     // --- staging ----------------------------------------------------------
     get staged(): StagedFile | null {
-        return staged.value;
+        return stagedFile();
     },
     get stagedError(): Error | null {
         return staged.error;
@@ -466,7 +495,7 @@ export const importStore = {
     /** Choose a rules file (or none). The CSV destination follows unless the user has set one. */
     selectCandidate(id: string | null): void {
         selectedRulesId = id;
-        const file = staged.value;
+        const file = stagedFile();
         if (file !== null && !csvPathTouched) csvPath = deriveCsvPath(file.defaults, id);
         seedBalanceAccount();
         this.invalidateRun();
@@ -598,47 +627,124 @@ export const importStore = {
     },
 
     /**
-     * The header's Refresh: run the dry run on screen again, so a rules file
-     * edited elsewhere shows up in it. Nothing to do when no dry run is on
-     * screen — the next Test Import reads the rules afresh anyway.
+     * The header's Refresh: rank the candidate cards again, and run the dry
+     * run on screen again, so a rules file edited elsewhere shows up in both.
+     * Unconditional, unlike the poll: it also catches an edit to a rules file
+     * that is not on a card (which the poll does not watch) and now fits.
+     * Nothing to do for the dry run when none is on screen — the next Test
+     * Import reads the rules afresh anyway.
      */
     async reloadRun(): Promise<void> {
-        if (this.dryRunOnScreen) await this.runDryRun();
+        const wasOnScreen = this.dryRunOnScreen;
+        await this.refreshCards(null);
+        if (wasOnScreen && dryRunRequested && !writeRequested && !isInFlight(dryRun.status)) await this.runDryRun();
     },
 
     /**
-     * Has a rules file the dry run on screen read changed since? Asks the
-     * engine for the rules files' current revision (the chosen file and every
-     * file it includes, by content) and re-runs the dry run when it differs
-     * from the one the run carries. Review edits ride along with the re-run
-     * and are replayed as after a saved rule: kept where they still apply,
-     * dropped where the new rules now do the same, flagged where the row
-     * changed underneath them.
+     * Rank the candidate cards again against the rules files as they are now,
+     * and lay the answer over the cards on screen (see `mergeCandidates` for
+     * the order policy). The chosen rules file stays chosen whatever its new
+     * score; its `account1` re-seeds the balance account unless the user has
+     * aimed that themselves.
      *
-     * Cheap and quiet: no request at all unless a dry run is on screen, and a
-     * failed check is ignored (the next tick asks again). Resolves true when
-     * it re-ran.
+     * `since` is the revision the cards were ranked under: the engine ranks
+     * nothing (no hledger) while it is still current. Null ranks regardless.
+     * Quiet on failure, like `checkRules`. Resolves true when the cards changed.
      */
+    async refreshCards(since: string | null): Promise<boolean> {
+        const url = settings.serverUrl;
+        const base = staged.value;
+        const shown = stagedFile();
+        if (url === null || base === null || shown === null || shown.candidatesRevision === null) return false;
+        if (cardsRefreshInFlight || isInFlight(staged.status)) return false;
+        cardsRefreshInFlight = true;
+        let answer: CandidatesRefresh;
+        try {
+            const body = since === null ? {stageId: shown.stageId} : {stageId: shown.stageId, since};
+            answer = decodeCandidatesRefresh(await new LedgelineApi(url).importCandidates(body));
+        } catch {
+            return false;
+        } finally {
+            cardsRefreshInFlight = false;
+        }
+        // A new drop landed while the engine ranked: these are not its cards.
+        if (staged.value !== base || stagedFile() !== shown || answer.candidates === null) return false;
+        refreshedCards = {
+            base,
+            file: Object.freeze({...shown, candidates: mergeCandidates(shown.candidates, answer.candidates), candidatesRevision: answer.candidatesRevision}),
+        };
+        seedBalanceAccount();
+        return true;
+    },
+
+    /**
+     * Has a rules file under the screen changed? One cheap question to the
+     * engine (no hledger) covers both things a rules edit makes stale:
+     *
+     * - the dry run on screen: its rules files (the chosen file and every file
+     *   it includes, by content). When they moved, the dry run runs again.
+     *   Review edits ride along with the re-run and are replayed as after a
+     *   saved rule: kept where they still apply, dropped where the new rules
+     *   now do the same, flagged where the row changed underneath them.
+     * - the candidate cards: every card's rules files, and which rules files
+     *   exist. When they moved, the cards are ranked again (`refreshCards`).
+     *   Asked whether or not a dry run is on screen, and not after a write.
+     *
+     * When both moved, the cards are refreshed first, so a re-seeded balance
+     * account is in the re-run. Cheap and quiet: no request at all when
+     * neither can be asked about (nothing staged, or an engine that carries no
+     * revisions), no second check while one is waiting, and a failed check is
+     * ignored (the next tick asks again). Resolves true when it refreshed
+     * either.
+     */
+    /**
+     * One tick of the panel's rules poll: `checkRules`, except while the
+     * review overlay is open (`reviewOpen`). The overlay's rows are the dry
+     * run's, so neither a re-run nor the cards moving may happen under it;
+     * closing it re-runs the dry run, and the next tick catches the cards up.
+     */
+    async pollRules(reviewOpen: boolean): Promise<boolean> {
+        return reviewOpen ? false : this.checkRules();
+    },
+
     async checkRules(): Promise<boolean> {
         const url = settings.serverUrl;
-        const run = dryRun.value;
+        const file = stagedFile();
+        if (url === null || file === null || rulesCheckInFlight || cardsRefreshInFlight) return false;
+        const run = this.dryRunOnScreen ? dryRun.value : null;
         const body = runBody();
-        if (url === null || run === null || body === null || run.rulesRevision === null) return false;
-        if (rulesCheckInFlight || !this.dryRunOnScreen) return false;
+        const rulesId = run !== null && run.rulesRevision !== null ? (body?.rulesId ?? null) : null;
+        // After a write the result panel is the answer; the cards are history.
+        const askCards = file.candidatesRevision !== null && !writeRequested && !isInFlight(staged.status);
+        if (rulesId === null && !askCards) return false;
         rulesCheckInFlight = true;
-        let current: string | null;
+        let current: RulesRevisions;
         try {
-            current = decodeRulesRevision(await new LedgelineApi(url).importRulesRevision({stageId: body.stageId, rulesId: body.rulesId}));
+            const ask = rulesId === null ? {stageId: file.stageId} : {stageId: file.stageId, rulesId};
+            current = decodeRulesRevision(await new LedgelineApi(url).importRulesRevision(ask));
         } catch {
             return false;
         } finally {
             rulesCheckInFlight = false;
         }
-        if (current === null || current === run.rulesRevision) return false;
         // The screen may have moved on while the engine answered.
-        if (dryRun.value !== run || !this.dryRunOnScreen) return false;
-        await this.runDryRun();
-        return true;
+        if (stagedFile() !== file) return false;
+        const runMoved = rulesId !== null && run !== null && current.rulesRevision !== null && current.rulesRevision !== run.rulesRevision;
+        const cardsMoved = askCards && current.candidatesRevision !== null && current.candidatesRevision !== file.candidatesRevision;
+        const wasOnScreen = run !== null && dryRun.value === run && this.dryRunOnScreen;
+        const refreshed = cardsMoved && (await this.refreshCards(file.candidatesRevision));
+        // Re-run what was on screen when its rules moved, or when the refreshed
+        // cards re-seeded the balance account it ran with. A form edit made
+        // meanwhile cleared `dryRunRequested`, and is left alone.
+        const rerun =
+            wasOnScreen &&
+            (runMoved || !sameRunRequest(dryRun.query, runBody())) &&
+            dryRunRequested &&
+            !writeRequested &&
+            !isInFlight(dryRun.status) &&
+            !isInFlight(committed.status);
+        if (rerun) await this.runDryRun();
+        return refreshed || rerun;
     },
 
     // --- review edits -----------------------------------------------------
@@ -833,7 +939,7 @@ export const importStore = {
      * than a convenience — and the account starts empty for the form to fill.
      */
     async openCreate(): Promise<void> {
-        const file = staged.value;
+        const file = stagedFile();
         if (file === null) return;
         creating = true;
         createdId = null;
@@ -874,7 +980,7 @@ export const importStore = {
      */
     async redraft(): Promise<void> {
         const url = settings.serverUrl;
-        const file = staged.value;
+        const file = stagedFile();
         if (url === null || file === null) return;
         createDrafting = true;
         createError = null;
@@ -920,7 +1026,7 @@ export const importStore = {
             // The file was made FOR this statement, so it is the one to read it
             // with — even when an older file scores as well or better (which is
             // the usual reason to make a new one).
-            if (staged.value?.candidates.some((candidate) => candidate.id === written) === true) this.selectCandidate(written);
+            if (stagedFile()?.candidates.some((candidate) => candidate.id === written) === true) this.selectCandidate(written);
             return true;
         } catch (error) {
             createError = failureMessage(error);

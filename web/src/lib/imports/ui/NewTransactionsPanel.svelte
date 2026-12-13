@@ -76,7 +76,7 @@
      */
     const arm = provideRevealArm();
 
-    /** How often the rules files behind the dry run on screen are checked: the journal poll's cadence. */
+    /** How often the rules files behind the dry run and the cards on screen are checked: the journal poll's cadence. */
     const RULES_POLL_MS = 5_000;
 
     /** `run`, once the reveal arm is armed: for every handler a press reaches. */
@@ -122,13 +122,15 @@
     });
 
     // Rules files are not journal sources, so the journal's live reload never
-    // sees one change. While a dry run is on screen, ask on the journal poll's
-    // cadence (and at once on coming back to the window) whether the rules it
-    // read still read the same, and re-run it when they do not. Not while the
-    // review overlay is open: its rows are the run's, and closing it re-runs.
+    // sees one change. While a file is staged, ask on the journal poll's
+    // cadence (and at once on coming back to the window) whether the rules
+    // files under the screen still read the same: the dry run's, when one is
+    // on screen, which then re-runs; and the candidate cards', which are then
+    // ranked again in place. Not while the review overlay is open: its rows
+    // are the run's, and closing it re-runs.
     onMount(() =>
         pollWhileVisible(() => {
-            if (reviewLaunch.staged === null) void importStore.checkRules();
+            void importStore.pollRules(reviewLaunch.staged !== null);
         }, RULES_POLL_MS)
     );
 

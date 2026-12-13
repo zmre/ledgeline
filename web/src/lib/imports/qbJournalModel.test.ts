@@ -35,6 +35,7 @@ function staged(format: string): StagedFile {
         notes: [],
         unknownNoteCount: 0,
         candidates: [],
+        candidatesRevision: null,
         defaults: {csvPath: "", uploadCsvPath: "", journalId: null},
     };
 }

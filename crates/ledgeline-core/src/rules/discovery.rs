@@ -611,23 +611,40 @@ pub fn discover(main_journal_file: &Path) -> Discovery {
     }
 }
 
+/// What a rules scan admits: one spec, so [`discover_in`] and
+/// [`rules_ids_in`] always agree about which files exist.
+const RULES_SCAN: ScanSpec<'static> = ScanSpec {
+    name_ok: is_rules_name,
+    skip_dirs: SKIP_DIRS,
+    max_depth: MAX_RULES_DEPTH,
+    max_files: MAX_RULES_FILES,
+    follow_links_out: true,
+    symlink_note: "import rules are read from real files, or through a link that leads \
+                   out of the journal's folder on the desktop",
+};
+
+/// The ids [`discover_in`] would list for the same tree, sorted the same way,
+/// from the directory listing alone: no rules file is opened.
+///
+/// For a caller that only needs to notice a rules file appearing or vanishing
+/// (the import screen's candidate cards), often, without reading and parsing
+/// every file in the tree each time.
+#[must_use]
+pub fn rules_ids_in(vault: &Arc<dyn Vault>, main: &VaultPath) -> Vec<String> {
+    let root = main.parent().unwrap_or_default();
+    let mut ids = dirscan::scan(&**vault, root, &RULES_SCAN, |id, _name, _entry| id).files;
+    ids.sort();
+    ids
+}
+
 /// [`discover`] through a vault: every `*.rules` file below `main`'s own
 /// directory in `vault`.
 #[must_use]
 pub fn discover_in(vault: Arc<dyn Vault>, main: &VaultPath) -> Discovery {
     let root = main.parent().unwrap_or_default();
-    let spec = ScanSpec {
-        name_ok: is_rules_name,
-        skip_dirs: SKIP_DIRS,
-        max_depth: MAX_RULES_DEPTH,
-        max_files: MAX_RULES_FILES,
-        follow_links_out: true,
-        symlink_note: "import rules are read from real files, or through a link that leads \
-                       out of the journal's folder on the desktop",
-    };
     // The entry's own name is not wanted here — a rules summary is derived from
     // the id — so the shared walk's second argument is dropped.
-    let scanned = dirscan::scan(&*vault, root, &spec, |id, _name, entry| {
+    let scanned = dirscan::scan(&*vault, root, &RULES_SCAN, |id, _name, entry| {
         describe(&vault, id, entry)
     });
     let mut files = scanned.files;
@@ -1587,6 +1604,30 @@ mod tests {
 
         mem.modify_in_place("import/bank.csv.rules", "account1 b\n");
         assert_ne!(rules.in_play_token(), first, "the chosen file itself");
+    }
+
+    #[test]
+    fn the_id_listing_names_what_a_full_scan_finds() {
+        let mem = Arc::new(
+            crate::vault::MemVault::new()
+                .with_file("main.journal", "")
+                .with_file("import/bank.csv.rules", "account1 a\n")
+                .with_file("import/shared.rules", "account2 b\n")
+                .with_file("archive/old.csv.rules", "account1 c\n")
+                .with_file("import/bank.csv", "date,amount\n"),
+        );
+        let vault: Arc<dyn Vault> = mem.clone();
+        let main = VaultPath::new("main.journal").unwrap();
+        let full: Vec<String> = discover_in(Arc::clone(&vault), &main)
+            .files
+            .into_iter()
+            .map(|file| file.id)
+            .collect();
+        assert_eq!(rules_ids_in(&vault, &main), full);
+        assert_eq!(full.len(), 3, "{full:?}");
+
+        mem.insert_file("import/new.csv.rules", "account1 d\n");
+        assert!(rules_ids_in(&vault, &main).contains(&"import/new.csv.rules".to_string()));
     }
 
     #[test]

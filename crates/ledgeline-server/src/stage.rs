@@ -80,7 +80,7 @@
 //! [`Stage::aligned`] for candidate scoring, where every candidate has a
 //! different `skip` and therefore needs a different copy.
 
-use ledgeline_core::convert::{self, SourceFormat};
+use ledgeline_core::convert::{self, SourceFormat, Tabular};
 use ledgeline_core::rules::RulesPath;
 use ledgeline_core::vault::{Vault, VaultPath};
 use std::path::{Path, PathBuf};
@@ -232,9 +232,41 @@ pub(crate) struct Stage {
     /// The rules file this stage's last dry run read, under the id the client
     /// named it by — see [`Stage::rules_token`].
     rules_in_play: Mutex<Option<(String, RulesPath)>>,
+    /// What this stage's candidate cards were last ranked from and over — see
+    /// [`Stage::cards`]. `None` for a stage no ranking has run for (a CSV
+    /// Ledgeline wrote itself).
+    cards: Mutex<Option<CardsInPlay>>,
+}
+
+/// The candidate cards of one staged upload, as the last ranking left them:
+/// enough to rank them again, and to tell whether that would be worth it.
+#[derive(Debug, Clone)]
+pub(crate) struct CardsInPlay {
+    /// The converted statement the cards were scored against. Kept because
+    /// scoring reads the parsed rows and the statement's own metadata, and the
+    /// staged CSV alone has lost the second.
+    pub(crate) data: Arc<Tabular>,
+    /// The rules files the cards show, by id. The paths came from a scan, so
+    /// they are already confined.
+    pub(crate) files: Vec<(String, RulesPath)>,
 }
 
 impl Stage {
+    /// Remember what this stage's candidate cards were just ranked from and
+    /// over, replacing any earlier ranking.
+    pub(crate) fn remember_cards(&self, cards: CardsInPlay) {
+        *self.cards.lock().unwrap_or_else(PoisonError::into_inner) = Some(cards);
+    }
+
+    /// What the last ranking of this stage's candidate cards was ranked from
+    /// and over, or `None` when none has run.
+    pub(crate) fn cards(&self) -> Option<CardsInPlay> {
+        self.cards
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Remember the rules file a dry run of this stage just read, so that
     /// [`rules_token`](Self::rules_token) can answer for it without a fresh
     /// directory scan. The path came from a scan, so it is already confined.
@@ -700,6 +732,7 @@ impl StageArea {
             statement,
             runs: AtomicU64::new(0),
             rules_in_play: Mutex::new(None),
+            cards: Mutex::new(None),
         });
         area.stages.push((id.clone(), Arc::clone(&stage), origin));
         // Evict from the front of this origin's own pool, so the stage a user
