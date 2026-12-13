@@ -786,9 +786,10 @@ the real field names. The rules file already writes the payroll entry
 (accounts payable against salaries, employer tax, benefits, fees, workers'
 comp and commission), from placeholder CSV columns.
 
-Credentials come from TriNet's Admin•Manager → Integration Center → TriNet
-API → Get Started, which shows the Company ID, Client ID and Client Secret
-once. TriNet's token call is a GET, and TriNet assigns the scopes itself:
+Credentials come from TriNet's Marketplace (TriNet API), which shows the
+Company ID, Client ID and Client Secret once. A company seems to get one set:
+if another admin already created it, get the three values from them rather
+than regenerating the secret, which would break whatever already uses it. TriNet's token call is a GET, and TriNet assigns the scopes itself:
 
 ```sh
 ledgeline-fetcher auth add trinet --kind client-credentials --host api.trinet.com \

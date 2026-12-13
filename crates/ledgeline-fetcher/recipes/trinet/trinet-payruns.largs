@@ -5,9 +5,11 @@
 #
 # TriNet payroll runs (pay runs), one row per run, for trinet-payruns.rules.
 #
-# Credentials: in TriNet, Admin•Manager → Integration Center → TriNet API →
-# Get Started. That screen shows the Company ID, Client ID and Client
-# Secret ONCE; copy all three before leaving it. Then add the profile. The
+# Credentials: in TriNet, Marketplace → TriNet API. That screen shows the
+# Company ID, Client ID and Client Secret ONCE; copy all three before leaving
+# it. A company seems to get one set: if another admin already created it,
+# ask them for the values rather than regenerating the secret, which would
+# break whatever already uses it. Then add the profile. The
 # secret is read from a hidden prompt (or stdin), never the command line.
 # TriNet's token call is a GET with the client in a Basic header, hence
 # --token-method get. TriNet assigns the scopes itself, so none is sent:
