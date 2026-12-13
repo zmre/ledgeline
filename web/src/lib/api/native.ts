@@ -2429,12 +2429,23 @@ export class LedgelineApi {
     }
 
     /**
-     * The rules files a dry run of `stageId` read, as they are now: a token to
-     * compare with the run's own `rulesRevision` (decode with
-     * `decodeRulesRevision`). Null when no dry run of that stage read `rulesId`.
+     * The rules files under `stageId`, as they are now (decode with
+     * `decodeRulesRevision`): `rulesRevision` to compare with the dry run's
+     * own, for the rules file a dry run of that stage read (null when none
+     * read `rulesId`, or no `rulesId` was sent), and `candidatesRevision` to
+     * compare with the candidate cards' own. No hledger runs for either.
      */
-    importRulesRevision(body: {readonly stageId: string; readonly rulesId: string}): Promise<unknown> {
+    importRulesRevision(body: {readonly stageId: string; readonly rulesId?: string}): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/import/rules-revision", 200, body);
+    }
+
+    /**
+     * The candidate cards of `stageId` ranked again against the rules files as
+     * they are now (decode with `decodeCandidatesRefresh`). With `since`, nothing
+     * is ranked while that revision is still current, and `candidates` is null.
+     */
+    importCandidates(body: {readonly stageId: string; readonly since?: string}): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/import/candidates", 200, body);
     }
 
     /**

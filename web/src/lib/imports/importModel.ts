@@ -372,6 +372,31 @@ export function defaultBalanceAccount(candidate: RulesCandidate | null): string 
 }
 
 /** The candidate with this id, or null — the store's lookup, here so it is tested. */
+/**
+ * The candidate cards after a rules edit: `ranked` (best first, as the engine
+ * ranked them again) laid over the cards `onScreen`.
+ *
+ * The order policy, and why: a card the user is looking at, or about to
+ * click, must not jump because a rules file was saved. So the cards keep the
+ * order they have on screen and each is updated in place (sample, score,
+ * signals, accounts), even when its new score would now rank it elsewhere.
+ * A rules file that ranks for the first time (made since the drop, or fixed so
+ * that hledger reads the statement with it) is appended at the end, in the
+ * engine's order. A card whose file no longer ranks (deleted, or broken so
+ * hledger refuses it) is removed. Selection is not this function's business:
+ * the store keeps the chosen id whatever happens to its card, and a card that
+ * comes back is chosen again because its id still is.
+ */
+export function mergeCandidates(onScreen: readonly RulesCandidate[], ranked: readonly RulesCandidate[]): readonly RulesCandidate[] {
+    const fresh = new Map(ranked.map((candidate) => [candidate.id, candidate]));
+    const shown = new Set(onScreen.map((candidate) => candidate.id));
+    const kept = onScreen.flatMap((candidate) => {
+        const next = fresh.get(candidate.id);
+        return next === undefined ? [] : [next];
+    });
+    return Object.freeze([...kept, ...ranked.filter((candidate) => !shown.has(candidate.id))]);
+}
+
 export function candidateById(staged: StagedFile | null, id: string | null): RulesCandidate | null {
     if (staged === null || id === null) return null;
     return staged.candidates.find((candidate) => candidate.id === id) ?? null;
