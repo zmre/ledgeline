@@ -589,7 +589,8 @@ async fn a_fetcher_saved_through_this_computer_is_approved() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{repointed}");
-    assert!(repointed.get("problem").is_none(), "{repointed}");
+    // The run may still fail without hledger (CI's sandbox); only approval matters here.
+    assert_ne!(repointed["problem"]["code"], "needsApproval", "{repointed}");
 
     // Watched files contact nobody: never asked.
     tree.write("statements/a.csv", "date,id,amount,description\n");
