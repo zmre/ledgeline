@@ -16,7 +16,7 @@ notarization fails.
 ## What ships
 
 Three DMGs, six MSIs and two portable zips, attached to one GitHub Release with
-one `SHA256SUMS.txt` covering all eleven, plus nine crates on crates.io (see
+one `SHA256SUMS.txt` covering all eleven, plus ten crates on crates.io (see
 [Publishing to crates.io](#publishing-to-cratesio)):
 
 | Installer                                    | App                                  | Built by                                                     |
@@ -360,7 +360,7 @@ where to look first, and the entitlements plist goes in `assets/`.
 
 ## Publishing to crates.io
 
-The `publish` job runs after the GitHub Release on every tag and pushes nine
+The `publish` job runs after the GitHub Release on every tag and pushes ten
 crates, so non-Mac users (and Intel Macs) can install any of the apps:
 
 ```sh
@@ -410,7 +410,7 @@ because `cargo publish` rejects a package whose dependency is not on the registr
 
 `scripts/publish-crates.sh` stages the three real SPAs (`.#spaBuild`,
 `.#invoicerSpaBuild`, `.#reporterSpaBuild`) into their crates, refuses
-build.rs's placeholder, and publishes all nine in ONE `cargo publish`, which (cargo 1.90+) packages and
+build.rs's placeholder, and publishes all ten in ONE `cargo publish`, which (cargo 1.90+) packages and
 verify-builds every crate before uploading any. CI runs it with `--dry-run` in
 the release workflow's `crates-dry-run` job on every run, dry or tagged, and
 for real in `publish`. `release` needs `crates-dry-run`, so a crate that will

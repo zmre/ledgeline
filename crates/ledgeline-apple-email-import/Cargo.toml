@@ -6,8 +6,8 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-# A side tool; not published until its CSV shape has settled.
-publish = false
+# Published with Ledgeline: `ledgeline` reads dropped receipt emails through
+# the library (`default-features = false`).
 
 [lib]
 bench = false

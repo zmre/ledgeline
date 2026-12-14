@@ -16,6 +16,7 @@
 #
 #   * `[workspace.dependencies] ledgeline-core.version`,
 #     `ledgeline-shell.version`, `ledgeline-assistant.version`,
+#     `ledgeline-apple-email-import.version`,
 #     `ledgeline-invoicer-core.version` and `ledgeline-reporter-core.version`
 #     — REQUIRED for
 #     `cargo publish` (a path dependency with no version is rejected), and cargo
@@ -60,8 +61,8 @@ DOCS_URL="https://zmre.github.io/ledgeline/"
 # The workspace crates whose versioned [workspace.dependencies] entry
 # (`name = { path = "...", version = "..." }`) must follow the workspace, and
 # every workspace crate Cargo.lock records.
-DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-invoicer-core:invoicer/crates/invoicer-core" "ledgeline-reporter-core:reporter/crates/reporter-core")
-LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer" "ledgeline-reporter-core" "ledgeline-reporter" "ledgeline-fetcher")
+DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-apple-email-import:crates/ledgeline-apple-email-import" "ledgeline-invoicer-core:invoicer/crates/invoicer-core" "ledgeline-reporter-core:reporter/crates/reporter-core")
+LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline-apple-email-import" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer" "ledgeline-reporter-core" "ledgeline-reporter" "ledgeline-fetcher")
 
 die() { echo "error: $*" >&2; exit 1; }
 
