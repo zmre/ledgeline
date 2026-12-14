@@ -341,7 +341,7 @@ async fn an_unlinked_ledger_reports_an_empty_status() {
             "autoSync": false, "available": true, "unavailableReason": null,
             "running": false, "lastRun": null, "nextAuto": null,
             "connections": [], "accounts": [], "unlinked": [],
-            "problemCount": {"warning": 0, "error": 0}
+            "problemCount": {"warning": 0, "error": 0}, "sources": []
         })
     );
     assert_eq!(tree.feed.requests(), 0);

@@ -579,6 +579,8 @@ pub struct WireSyncStatus {
     pub accounts: Vec<WireLinkedAccount>,
     pub unlinked: Vec<WireRemoteAccount>,
     pub problem_count: WireProblemCount,
+    /// The `[[sync.source]]` entries.
+    pub sources: Vec<super::sources::SourceStatus>,
 }
 
 /// Warnings and errors across the whole status (info is quiet).
@@ -640,6 +642,15 @@ pub struct WireConnection {
     pub quota: WireQuota,
     pub manage_url: String,
     pub problems: Vec<WireProblem>,
+    /// No access key on this computer (never set up here, or removed). The
+    /// normal state of books shared between people: auto sync skips it
+    /// quietly. Omitted when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_on_this_device: bool,
+    /// This computer was told to stop mentioning it (`syncDismissed`).
+    /// Omitted when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dismissed: bool,
 }
 
 /// One sync outcome.
@@ -793,6 +804,8 @@ pub struct WireSyncRun {
     pub quota_warning: bool,
     pub accounts: Vec<WireRunAccount>,
     pub problems: Vec<WireProblem>,
+    /// The sources this run ran, as they stand after it.
+    pub sources: Vec<super::sources::SourceStatus>,
 }
 
 /// One link's dry run.

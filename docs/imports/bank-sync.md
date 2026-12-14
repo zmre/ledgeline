@@ -342,6 +342,8 @@ If you only need a new token, use **Replace token…** instead. It keeps your li
 | The SimpleFIN access key | Your keychain only, one item per connection, named `ledgeline.sync` in Keychain Access. On Linux, the Secret Service. Never in a file, a log, or a diagnostic report. |
 | Connections and account links | The `[sync]` part of `ledgeline.toml` beside your journal. Linking creates the file if needed. |
 | Sync settings | `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays`, in `ui-prefs.toml` or a ledger's `ledgeline.toml`, like other [settings](../settings/settings-files.md#the-keys). |
+| Fetchers and watched files | `[[sync.source]]` entries in the same `[sync]` part of `ledgeline.toml`. **Sync now** and automatic sync run them after the linked accounts. |
+| Connections and sources you dismissed on this computer | `syncDismissed` in `ui-prefs.toml`, per ledger. Never in `ledgeline.toml`, so other computers still show them. |
 | Request counts, recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs one extra fetch and the history list. |
 
 `ledgeline.toml` moves with your journal, so Ledgeline treats it as untrusted. It holds no secret and no server address, because the address comes from the keychain. Rules files, target files and the source folder named there must be inside the journal's folder. Otherwise Ledgeline skips that link and reports a [setup problem](#setup).
@@ -357,6 +359,8 @@ To sync from this computer as well, press **Sync from this computer too…** and
 If both computers sync, they can write the same transactions at nearly the same time, before iCloud has copied the other's changes across. That can duplicate transactions, or leave a conflicted copy of a file. Turn on [automatic sync](#sync-now-and-automatic-sync) on one computer only, as that computer's own setting rather than the ledger's, and use **Sync now** on the other only when the first one is off.
 
 Once a computer has been connected, it remembers that. If its key goes missing later, it reads [Not connected on this computer](#not-connected) instead.
+
+A connection or fetcher whose login is on another computer can be dismissed on this one, so it stops being mentioned here. The choice is saved in this computer's `ui-prefs.toml` (`syncDismissed`), not in the shared `ledgeline.toml`, so the computer that syncs is unaffected. Automatic sync skips such connections and fetchers without a message.
 
 ## From a terminal
 

@@ -4,7 +4,8 @@
 //! last tried and last succeeded, how many requests it made per UTC day (the
 //! quota guard must survive a relaunch), and a pause after a quota warning;
 //! per linked account, its last ten outcomes, its held rows, and the balance
-//! check.
+//! check; per sync source, its last run, result and problem, a fetcher's
+//! runs per UTC day, and a fingerprint of a watch's files.
 //!
 //! It lives in the app's **cache** directory, never beside the journal, and
 //! it is **disposable**: losing it costs one extra fetch and an empty history.
@@ -55,6 +56,9 @@ pub(crate) struct SyncState {
     /// file, which only makes a missing key read as the quieter of the two.
     #[serde(default)]
     pub(crate) connected_here: std::collections::BTreeSet<String>,
+    /// By [`super::sources::state_key`]: the open ledger and the source id.
+    #[serde(default)]
+    pub(crate) sources: BTreeMap<String, super::sources::SourceState>,
 }
 
 impl SyncState {

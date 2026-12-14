@@ -1449,6 +1449,7 @@ pub(crate) async fn link(
         quota_warning: false,
         accounts: Vec::new(),
         problems: warnings,
+        sources: Vec::new(),
     };
     for connection in connections {
         let ran = engine::run(
@@ -1459,6 +1460,7 @@ pub(crate) async fn link(
                 connection: Some(connection),
                 accounts: keys.clone(),
                 reuse_preview: true,
+                sources: engine::Sources::None,
             },
         )
         .await;
