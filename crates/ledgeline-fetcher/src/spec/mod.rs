@@ -200,14 +200,15 @@ fn sha256_hex(text: &str) -> String {
 
 async fn download(url: &Url) -> Result<Vec<u8>> {
     let http = |e: reqwest::Error| Error::Http(format!("{url}: {e}"));
-    let response = reqwest::Client::builder()
-        .user_agent(concat!("ledgeline-fetcher/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(http)?
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(http)?;
+    let response = crate::http::build_client(|| {
+        reqwest::Client::builder()
+            .user_agent(concat!("ledgeline-fetcher/", env!("CARGO_PKG_VERSION")))
+    })
+    .map_err(http)?
+    .get(url.clone())
+    .send()
+    .await
+    .map_err(http)?;
     let status = response.status();
     if !status.is_success() {
         return Err(Error::Http(format!("{url}: {status}")));
