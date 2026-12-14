@@ -105,9 +105,10 @@ pub const SYNC_KEYS: &[&str] = &[
 /// recognizer.
 pub const AUTO_RECOGNIZE_KEYS: &[&str] = &["autoRecognize"];
 
-/// `syncSourceDir`'s default: where fetched CSVs are kept, relative to the
-/// journal's folder.
-pub const DEFAULT_SYNC_SOURCE_DIR: &str = "imports/sync";
+/// `syncSourceDir`'s default: none. The setting is "Keep fetched files in
+/// (optional)": a folder, relative to the journal's, each fetched CSV is
+/// also copied to. Fetched CSVs always stay in the local cache for 30 days.
+pub const DEFAULT_SYNC_SOURCE_DIR: &str = "";
 
 /// Every preference, with the defaults `settings.svelte.ts` has always used.
 /// The bounds are the SPA's (`REVIEW_LIMIT_RANGE` and friends).
