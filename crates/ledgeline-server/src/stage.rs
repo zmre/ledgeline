@@ -607,12 +607,7 @@ fn state_file(vault: &dyn Vault, dir: &VaultPath, file: &str, cap: u64) -> Lates
 }
 
 /// The name hledger keys its import state by.
-pub(crate) use ledgeline_sync::runner::import::latest_name;
-
-/// The name hledger keeps `dedup uid`'s seen keys under.
-pub(crate) fn seen_name(name: &str) -> String {
-    format!(".seen.{name}")
-}
+pub(crate) use ledgeline_sync::runner::import::{latest_name, seen_name};
 
 /// Is `name` a single plain path component?
 /// The CSV one [`Stage::run`] materialised, in a run directory no other run

@@ -22,7 +22,7 @@ use ledgeline_core::location::JournalLocation;
 use ledgeline_core::{EditError, Journal, JournalEditor};
 
 use super::SyncSession;
-use super::import::{HeadlessImport, HeadlessPreview};
+use super::import::{HeadlessCommit, HeadlessImport, HeadlessPreview};
 use super::wire::WireProblem;
 
 /// What an app gives the sync runner. See the module docs.
@@ -154,19 +154,22 @@ pub trait SyncHost: Clone + Send + Sync + 'static {
     /// The file isn't a statement the host can read.
     fn stage_upload(&self, name: &str, bytes: &[u8]) -> Result<String, SyncError>;
 
-    /// The host's import dry run for a staged import.
+    /// The host's import dry run for a staged import, its CSV in
+    /// `import.csv_dir` (never the books) with `import.seed` written beside
+    /// it first.
     ///
     /// # Errors
     /// The import's own refusal.
     fn dry_run(&self, import: &HeadlessImport) -> Result<HeadlessPreview, SyncError>;
 
     /// The host's import commit for a staged import: how many transactions
-    /// it appended. The caller holds [`SyncHost::import_writes`].
+    /// it appended, and hledger's import state beside the CSV afterwards.
+    /// The caller holds [`SyncHost::import_writes`].
     ///
     /// # Errors
     /// The import's own refusal; [`SyncError::Conflict`] when the books
     /// changed under it.
-    fn commit(&self, import: &HeadlessImport) -> Result<usize, SyncError>;
+    fn commit(&self, import: &HeadlessImport) -> Result<HeadlessCommit, SyncError>;
 
     /// Run `job` on a blocking thread. The default spawns it on tokio's
     /// blocking pool; a host with its own scheduling for blocking work
