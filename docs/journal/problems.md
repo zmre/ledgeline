@@ -23,11 +23,98 @@ Most findings point at a transaction. Click one and Ledgeline closes the drawer,
 
 A few findings are about an account instead of a transaction. Those show the account name and aren't clickable. A few others are about a line that isn't part of a transaction, such as an `assert` rule or an `include`. Their message starts with the file name and line number, and they aren't clickable either.
 
-Two findings also carry a fix button under them, when the journal can be edited: **Find match** on [In transit](#in-transit) and **Unlink** on [Broken match](#broken-match).
+Two findings also carry a fix button under them, when the journal can be edited: **Find match** on [In transit](#in-transit) and **Unlink** on [Broken match](#broken-match). Every warning and info on a transaction also has **Ignore…**, which hides it (see [Ignoring problems](#ignoring-problems)).
 
 In the journal table, a flagged transaction has a coloured dot before its description. Hover the dot to read the findings.
 
-The checks run on the whole journal, whatever the filter bar says.
+The filter bar doesn't change what is checked: the checks always run on the whole journal. What the drawer leaves out is only what you chose to hide, as described next.
+
+## Ignoring problems
+
+Some findings are fine as they are: an old transaction you will never clean up, a future-dated payment you meant to schedule, an account that is supposed to go negative. You can hide them, so the count in the top bar only shows what still needs attention. Errors can't be hidden, because hledger would refuse the journal over them.
+
+### One transaction
+
+Under a warning or info on a transaction, click **Ignore…** and choose:
+
+- **This check here** hides that one check on that transaction.
+- **All checks on this entry** hides every check on it except errors.
+
+Ledgeline records the choice as a `problems:` tag on the transaction's first line, so it is saved in your journal and works in any copy of it:
+
+```journal
+2025-03-14 ! Corner shop  ; problems: pending future-date
+    expenses:groceries   $12.40
+    assets:bank:checking
+
+2024-11-02 Old import  ; problems: ignore
+    expenses:unknown     $80.00
+    assets:bank:checking
+```
+
+The value is `ignore` for every check, or a list of check ids separated by spaces (hledger ends a tag's value at a comma, so don't use commas). Choosing another check on a transaction that already has the tag adds its id to the list. You can also type the tag yourself.
+
+A transaction tagged `reviewed: ignore` in the [review queue](review.md) also hides its [Uncategorized](#uncategorized) finding, since you already said not to ask about it.
+
+### An account
+
+Put the same tag on an `account` directive to hide findings about that account. It applies to its subaccounts too, unless a subaccount has a `problems:` tag of its own:
+
+```journal
+account assets:bank:overdraft  ; type: C, problems: negative-cash
+```
+
+On an account, the tag hides the findings about the account itself, such as [Negative cash balance](#negative-cash-balance) or [Unknown account tag value](#unknown-account-tag-value), and leaves that account out of [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred). It doesn't hide findings on the transactions that post to the account. Findings about a file and line, such as an `include` or an `assert` rule, can't be hidden.
+
+### Everything before a date
+
+To hide old findings in bulk, set a cutoff at the bottom of the Problems drawer, under **Ignore problems through**. Click **Set…**, pick a date and confirm. Every warning and info on a transaction dated on or before that day is hidden. Findings about accounts aren't affected, because they describe balances as of today. [Due in a closed period](#due-in-a-closed-period) is never hidden by the date, because the closed period is what it is about.
+
+If the ledger has a closing date (`closed-through`, see [Closed periods](../accounting/reconciliation-and-closing.md#closing-a-month-or-quarter-closed-periods)), **Use closing date** sets the cutoff to it in one click. The two dates are separate settings: changing one doesn't change the other. **Clear** removes the cutoff.
+
+The cutoff is saved as `ignore-problems-through` in the ledger's [`ledgeline.toml`](../settings/settings-files.md), which Ledgeline creates if it isn't there.
+
+[Customer name variants](#customer-name-variants) and [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) each sum up many transactions in one finding. A hidden transaction is left out before they are counted, so the finding's count and names change, or it goes away when fewer than two spellings (or no transactions) are left.
+
+The [Unknowns](review.md) review queue leaves out a transaction whose Uncategorized finding is hidden, by the tag or the date, so it counts the same transactions as the drawer.
+
+### Seeing what is hidden
+
+The bottom of the drawer says how many findings are hidden, for example **3 hidden · Show**. Click **Show** to list them in place, each marked with why it is hidden. Click **Hide** to put them away again. To bring one back for good, remove its id from the `problems:` tag, or move the cutoff earlier.
+
+### Check ids
+
+| Check | Id |
+| --- | --- |
+| [Unbalanced](#unbalanced) | `unbalanced` (an error) |
+| [Balance assertion](#balance-assertion) | `assertion` (an error) |
+| [Assert directive](#assert-directive) | `assert-rule` |
+| [Syntax hledger 2 refuses](#syntax-hledger-2-refuses) | `strict-syntax` (an error) |
+| [Included CSV not read](#included-csv-not-read) | `csv-include` |
+| [Lot tracking](#lot-tracking) | `lots` (an error) |
+| [Automatic posting rule](#automatic-posting-rule) | `auto-rule` (an error) |
+| [Unknown account in a rule](#unknown-account-in-a-rule) | `auto-account` |
+| [Unknown account tag value](#unknown-account-tag-value) | `account-tag` |
+| [Account declared more than once](#account-declared-more-than-once) | `duplicate-account-declaration` |
+| [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | `kpi-type-mismatch` |
+| [Customer name variants](#customer-name-variants) | `customer-name-variants` |
+| [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | `recurring-billing-clearing` |
+| [Stock checks](#stock-checks) | `stock-missing-basis`, `stock-negative`, `stock-unpriced` |
+| [Pending](#pending) | `pending` |
+| [Uncategorized](#uncategorized) | `uncategorized` |
+| [Negative cash balance](#negative-cash-balance) | `negative-cash` |
+| [Missing description](#missing-description) | `missing-description` |
+| [Future date](#future-date) | `future-date` |
+| [In transit](#in-transit) | `in-transit` |
+| [Broken match](#broken-match) | `broken-match` |
+| [Unusual clearing posting](#unusual-clearing-posting) | `unusual-clearing` |
+| [Posting to a closed account](#posting-to-a-closed-account) | `posted-after-closed` |
+| [Recognition file included](#recognition-file-included) | `recognition-file-included` |
+| [Duplicate recognition entry](#duplicate-recognition-entry) | `recognition-duplicate` |
+| [Schedule total mismatch](#schedule-total-mismatch) | `recognition-sum` |
+| [Schedule without a rule or source](#schedule-without-a-rule-or-source) | `recognition-orphan` |
+| [Due in a closed period](#due-in-a-closed-period) | `recognition-closed-due` |
+| [Undeclared account in a schedule](#undeclared-account-in-a-schedule) | `recognition-rule-account` |
 
 ## The checks
 
@@ -42,6 +129,7 @@ The checks run on the whole journal, whatever the filter bar says.
 | [Automatic posting rule](#automatic-posting-rule) | error | transaction |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | warning | account |
 | [Unknown account tag value](#unknown-account-tag-value) | warning | account |
+| [Account declared more than once](#account-declared-more-than-once) | warning | account |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | warning | account |
 | [Customer name variants](#customer-name-variants) | warning | transaction |
 | [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) | info | transaction |
@@ -199,6 +287,18 @@ A disagreement with the name alone is not reported, because it is often delibera
 This warning is advice. Ledgeline still classifies the account by the type you declared, so until you fix it the account appears on the balance sheet, and anything posted to it directly, including a projection, is booked as an asset. When this warning fires, the separate "tag is ignored" warnings for the same account are left out, since fixing the type fixes those too.
 
 The tags are explained on [Accounts](../settings/accounts.md), [Balance sheet](../reports/balance-sheet.md), [Income statement](../reports/income-statement.md) and [Holdings](../holdings/index.md).
+
+### Account declared more than once
+
+The same account has more than one `account` directive. This often happens when each year's file declares its accounts at the top and the main journal includes both, or when a file is included twice. The message names the account and every file and line that declares it.
+
+hledger accepts this and reads the directives as one account, and so does Ledgeline:
+
+- Tags from every declaration apply, so `note: first` on one and `note: second` on the other both match.
+- The account's position and order come from the first declaration.
+- If the declarations give different types, hledger doesn't take the first. It ranks the types `A`, `L`, `E`, `R`, `X`, `C`, `V`, `G` and uses the one that comes latest in that list, whichever declaration has it. `type: C` and `type: A` give Cash; `type: L` and `type: E` give Equity. The message tells you which type is used.
+
+Settings → Accounts shows and edits the first declaration and lists where the others are. A tag on another declaration still applies, so an edit on the first may not be the whole story. Keep one declaration and delete the others. To keep them on purpose, add `problems: duplicate-account-declaration` to any of the account's declarations. The **Ignore problems through** date doesn't hide this warning, because a declaration has no date.
 
 ### Startup metric role on the wrong type
 

@@ -41,8 +41,13 @@ const KINDS: ReadonlySet<string> = new Set<AutoRuleProblem["kind"]>(["refused", 
 
 function decodeProblem(raw: unknown, context: string): AutoRuleProblem {
     const value = obj(raw, context);
-    const kind = str(value.kind, `${context}.kind`);
-    if (!KINDS.has(kind)) throw new ApiShapeError(`${context}: unknown problem kind ${JSON.stringify(kind)}`);
+    let kind = str(value.kind, `${context}.kind`);
+    // Only ever shown (its message says what is wrong), so a kind from a newer
+    // engine is read as a refusal rather than failing the whole listing.
+    if (!KINDS.has(kind)) {
+        console.warn(`[decode] ${context}: unknown problem kind ${JSON.stringify(kind)}, shown as "refused"`);
+        kind = "refused";
+    }
     return Object.freeze({
         kind: kind as AutoRuleProblem["kind"],
         message: str(value.message, `${context}.message`),

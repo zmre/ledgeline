@@ -145,6 +145,15 @@ pub fn respond<E: RustEmbed>(app: &AppIdentity, uri: &Uri) -> Response {
     }
     match E::get(path) {
         Some(file) => asset_response(path, file.data),
+        // A build asset this binary does not have (a page loaded from an older
+        // build asking for its chunks): a real 404, so the SPA reports a failed
+        // load it can retry, instead of parsing the HTML shell as JavaScript.
+        None if path.split('/').any(|segment| segment == "_app") => (
+            StatusCode::NOT_FOUND,
+            "Not found: this build of the app has no such file. Reload the window to load \
+             the current version.\n",
+        )
+            .into_response(),
         // Unknown non-asset path → hand SvelteKit's client-side router the shell.
         None => shell_response::<E>(app),
     }
@@ -242,6 +251,20 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("no-store")
         );
+    }
+
+    /// A stale page asking for a chunk this build lacks gets a 404, not the
+    /// HTML shell (which the browser would try to run as a module); a deep
+    /// link still gets the shell.
+    #[test]
+    fn a_missing_build_asset_is_a_404_and_a_deep_link_is_the_shell() {
+        let missing: Uri = "/_app/immutable/chunks/gone.js".parse().expect("uri");
+        assert_eq!(
+            respond::<TestSpa>(&APP, &missing).status(),
+            StatusCode::NOT_FOUND
+        );
+        let deep: Uri = "/settings".parse().expect("uri");
+        assert_eq!(respond::<TestSpa>(&APP, &deep).status(), StatusCode::OK);
     }
 
     /// The other half of SEC-13: hardening the shell must not cost the assets

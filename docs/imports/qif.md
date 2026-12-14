@@ -117,7 +117,7 @@ A trade with no security or no share count is written as the money it moves, wit
 
 ## Importing again
 
-QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including **Update transactions that changed in the source app** (`--update-changed`).
+QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal).
 
 A transfer's id ignores which side it was read from, so importing one account's file and then the other account's file doesn't write the transfer twice.
 

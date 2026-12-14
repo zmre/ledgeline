@@ -13,7 +13,7 @@ use mail_parser::MessageParser;
 use scraper::Html;
 
 use crate::error::ReceiptError;
-use crate::receipt::Receipt;
+use crate::receipt::{Receipt, Symbols};
 
 /// The subject every receipt starts with (Apple ends it with a full stop).
 pub const RECEIPT_SUBJECT: &str = "Your receipt from Apple";
@@ -33,6 +33,14 @@ pub fn is_receipt(subject: Option<&str>, from: Option<&str>) -> bool {
 /// A receipt email that can't be read or matches neither layout. The
 /// arithmetic checks are separate ([`Receipt::check`]).
 pub fn parse_email(bytes: &[u8]) -> Result<Option<Receipt>, ReceiptError> {
+    parse_email_in(bytes, &Symbols::default())
+}
+
+/// [`parse_email`], reading currency symbols as `symbols` says.
+///
+/// # Errors
+/// As [`parse_email`].
+pub fn parse_email_in(bytes: &[u8], symbols: &Symbols) -> Result<Option<Receipt>, ReceiptError> {
     let message = MessageParser::new()
         .parse(bytes)
         .ok_or(ReceiptError::NotMime)?;
@@ -45,7 +53,7 @@ pub fn parse_email(bytes: &[u8]) -> Result<Option<Receipt>, ReceiptError> {
         return Ok(None);
     }
     let html = message.body_html(0).ok_or(ReceiptError::NoHtml)?;
-    parse_html(&html).map(Some)
+    parse_html_in(&html, symbols).map(Some)
 }
 
 /// A receipt's HTML → the receipt, by whichever layout it is.
@@ -53,12 +61,20 @@ pub fn parse_email(bytes: &[u8]) -> Result<Option<Receipt>, ReceiptError> {
 /// # Errors
 /// Neither layout, or a field the layout requires is missing or unreadable.
 pub fn parse_html(html: &str) -> Result<Receipt, ReceiptError> {
+    parse_html_in(html, &Symbols::default())
+}
+
+/// [`parse_html`], reading currency symbols as `symbols` says.
+///
+/// # Errors
+/// As [`parse_html`].
+pub fn parse_html_in(html: &str, symbols: &Symbols) -> Result<Receipt, ReceiptError> {
     let doc = Html::parse_document(html);
     let has = |css: &str| html::selector(css).map(|s| doc.select(&s).next().is_some());
     if has("div.aapl-desktop-div td.item-cell")? {
-        itemized::parse(&doc)
+        itemized::parse(&doc, symbols)
     } else if has("div.billing-information")? && has("td.subscription-lockup__content")? {
-        renewal::parse(&doc)
+        renewal::parse(&doc, symbols)
     } else {
         Err(ReceiptError::UnknownLayout)
     }

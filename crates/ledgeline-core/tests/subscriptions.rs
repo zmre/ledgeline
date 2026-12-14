@@ -174,6 +174,29 @@ fn payroll_withholding_is_not_a_subscription() {
 }
 
 #[test]
+fn a_payout_through_a_gain_typed_account_is_not_a_subscription() {
+    // Monthly fund payouts net of a fee: a regular expense leg at a steady
+    // amount, beside a `type: G` gain leg. G is a subtype of revenue, so the
+    // income guard holds whatever the account is called.
+    let mut text = String::from("account trading:realised  ; type: G\n\n");
+    for month in 1..=6 {
+        text.push_str(&format!(
+            "2026-{month:02}-10 Fund payout\n    trading:realised  $-500.00\n    expenses:fees  $25.00\n    assets:bank:checking\n\n"
+        ));
+    }
+    let journal = parse_journal(&text, "gain.journal").expect("parses");
+    let report = detect_subscriptions(
+        &journal,
+        &SubscriptionOpts {
+            as_of: AS_OF,
+            ..SubscriptionOpts::default()
+        },
+    )
+    .expect("detection succeeds");
+    assert!(find(&report.monthly, "Fund payout").is_none());
+}
+
+#[test]
 fn a_coincidental_yearly_pair_at_a_frequent_merchant_is_not_annual() {
     // Two Safeway trips a year apart total $252.80 each — an exact annual match
     // on both date and price. It is still just groceries: the pair explains only

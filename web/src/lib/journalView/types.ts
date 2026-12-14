@@ -280,6 +280,18 @@ export interface CommoditySummary {
     categories: RootCategory[];
 }
 
+/**
+ * One commodity's debit and credit totals: the selected accounts' postings
+ * (every posting with none selected) at cost, each rounded to display before
+ * summing, as the xlsx export rounds them. Both unsigned.
+ */
+export interface DebitCreditTotal {
+    commodity: string;
+    style: AmountStyle;
+    debit: Dec;
+    credit: Dec;
+}
+
 /** `GET /api/journal/summary` — the footer, the big numbers and the chart selectors for one filter. */
 export interface JournalSummary {
     generation: string;
@@ -296,6 +308,8 @@ export interface JournalSummary {
     /** Deepest account under the account selection; at least 1. */
     maxDepth: number;
     primary: string | null;
+    /** The footer's debit and credit totals, most-used commodity first. Empty for an empty view, or from an older engine. */
+    debitCredit: DebitCreditTotal[];
     /** The review queues' sizes for the toolbar badges, or null from an engine that predates them. */
     review: ReviewCounts | null;
     /** Posted recognition entries hidden from the rows but still in every figure; 0 otherwise. */

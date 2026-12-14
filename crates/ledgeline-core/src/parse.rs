@@ -361,6 +361,9 @@ struct Ctx<'v> {
     commodity_styles: Vec<(Commodity, AmountStyle)>,
     commodity_tags: Vec<(Commodity, Vec<(String, String)>)>,
     accounts: Vec<AccountDeclaration>,
+    /// Account name → its index in [`Self::accounts`], so a repeated
+    /// `account` directive merges into the first ([`Self::declare`]).
+    account_index: HashMap<String, usize>,
     aliases: Vec<AliasDirective>,
     /// Indices into [`Self::aliases`] of the aliases in force **right here**.
     ///
@@ -442,6 +445,7 @@ impl<'v> Ctx<'v> {
             commodity_styles: Vec::new(),
             commodity_tags: Vec::new(),
             accounts: Vec::new(),
+            account_index: HashMap::new(),
             aliases: Vec::new(),
             alias_scope: Vec::new(),
             alias_rules: Vec::new(),
@@ -476,7 +480,11 @@ impl<'v> Ctx<'v> {
             time_transactions: self.time_transactions,
             periodic_transactions: self.periodic_transactions,
             auto_rules: self.auto_rules,
-            accounts: self.accounts,
+            accounts: self
+                .accounts
+                .into_iter()
+                .map(settle_repeated_type)
+                .collect(),
             aliases: self.aliases,
             commodity_styles: self.commodity_styles,
             commodity_tags: self.commodity_tags,
@@ -492,6 +500,26 @@ impl<'v> Ctx<'v> {
         // After `finish`, so an assignment reads canonical commodities.
         crate::assignments::resolve_journal(&mut journal)?;
         Ok(journal)
+    }
+
+    /// Record an `account` directive. A repeat of an account declared
+    /// already is legal in hledger and merged into the first: its tags and
+    /// aliases join the first's, and the directive itself is kept in
+    /// [`AccountDeclaration::repeats`] (hledger 2.0 and 1.52: `accounts
+    /// --declared` lists the account once, at its first position, and every
+    /// declaration's tags match). [`settle_repeated_type`] then picks the
+    /// type, once every directive is in.
+    fn declare(&mut self, decl: AccountDeclaration) {
+        if let Some(&at) = self.account_index.get(&decl.name.0) {
+            let first = &mut self.accounts[at];
+            first.tags.extend(decl.tags.iter().cloned());
+            first.aliases.extend(decl.aliases.iter().cloned());
+            first.repeats.push(decl);
+        } else {
+            self.account_index
+                .insert(decl.name.0.clone(), self.accounts.len());
+            self.accounts.push(decl);
+        }
     }
 
     /// The accounts declared `type: G` so far, which hledger 2 sets aside
@@ -871,19 +899,14 @@ impl<'a> JournalStyles<'a> {
     }
 
     /// The decimal mark an amount in `commodity` (empty for a bare number) is
-    /// read with, in [`parse_amount`]'s order: a bare number takes the `D`
-    /// commodity's mark; otherwise the commodity's declared mark, then the
+    /// read with, in [`parse_amount`]'s order: the declared mark of the
+    /// commodity (the `D` commodity for a bare number), then the
     /// `decimal-mark` directive's. `.` when none applies, which the parser
     /// infers from a lone mark anyway.
     #[must_use]
     pub fn decimal_mark_for(&self, commodity: &Commodity) -> char {
         let style = match self.default_commodity {
-            Some(default) if commodity.0.is_empty() => {
-                return self
-                    .declared_style(default)
-                    .and_then(|style| style.decimal_mark)
-                    .unwrap_or('.');
-            }
+            Some(default) if commodity.0.is_empty() => self.declared_style(default),
             _ => self.declared_style(commodity),
         };
         style
@@ -1135,7 +1158,7 @@ fn parse_journal_source(
                         .iter()
                         .map(|alias| AliasRule::plain(alias, &written)),
                 );
-                ctx.accounts.push(decl);
+                ctx.declare(decl);
                 i = next;
                 continue;
             }
@@ -1486,6 +1509,77 @@ pub(crate) fn split_account_name(body: &str) -> Option<(String, Option<&str>, us
     }
 }
 
+/// hledger's precedence among the `type:` codes of an account declared more
+/// than once: the highest wins, whichever directive says it. hledger 2.0 and
+/// 1.52 both keep the declared types in a map keyed by type and read it back
+/// in its key order, so the later key wins: `type: C` then `type: A` is Cash,
+/// `type: L` then `type: E` is Equity, `type: X` then `type: A` is Expense.
+/// Its key order is `A L E R X C V G U M`. A spelling hledger does not read
+/// (our plurals, `income`) ranks as the type it means. `None`: not a type.
+fn hledger_type_rank(value: &str) -> Option<u8> {
+    use crate::reports::account_types::{AccountType, parse_account_type_tag};
+    let key = value.trim().to_lowercase();
+    match key.as_str() {
+        "u" | "unrealisedgain" => return Some(8),
+        "m" | "imbalance" => return Some(9),
+        _ => {}
+    }
+    Some(match parse_account_type_tag(&key)? {
+        AccountType::Asset => 0,
+        AccountType::Liability => 1,
+        AccountType::Equity => 2,
+        AccountType::Revenue => 3,
+        AccountType::Expense => 4,
+        AccountType::Cash => 5,
+        AccountType::Conversion => 6,
+        AccountType::Gain => 7,
+    })
+}
+
+/// For an account declared more than once, move the `type:` tag hledger takes
+/// to the front of the merged tags' `type:` tags, so every reader that takes
+/// the first `type:` tag (`account_types::account_decls_from` and the rest)
+/// gets hledger's answer. Each directive counts with its own first `type:`
+/// tag (hledger reads `type: A, type: L` on one line as Asset); among the
+/// directives, the highest [`hledger_type_rank`] wins, the earliest on a tie.
+/// Nothing else moves; an account declared once is returned as it was.
+fn settle_repeated_type(mut decl: AccountDeclaration) -> AccountDeclaration {
+    if decl.repeats.is_empty() {
+        return decl;
+    }
+    let is_type = |(key, _): &(String, String)| key == "type";
+    // Each directive's own tags sit in the merged list one after another, the
+    // first directive's first.
+    let own_len = decl.tags.len() - decl.repeats.iter().map(|r| r.tags.len()).sum::<usize>();
+    let mut offsets = vec![0];
+    offsets.extend(decl.repeats.iter().scan(own_len, |at, repeat| {
+        let start = *at;
+        *at += repeat.tags.len();
+        Some(start)
+    }));
+    let lengths = std::iter::once(own_len).chain(decl.repeats.iter().map(|r| r.tags.len()));
+    let mut winner: Option<(u8, usize)> = None;
+    for (start, len) in offsets.iter().copied().zip(lengths) {
+        let Some(at) = decl.tags[start..start + len].iter().position(is_type) else {
+            continue;
+        };
+        let Some(rank) = hledger_type_rank(&decl.tags[start + at].1) else {
+            continue;
+        };
+        if winner.is_none_or(|(best, _)| rank > best) {
+            winner = Some((rank, start + at));
+        }
+    }
+    let first = decl.tags.iter().position(is_type);
+    if let (Some((_, from)), Some(to)) = (winner, first)
+        && from != to
+    {
+        let tag = decl.tags.remove(from);
+        decl.tags.insert(to, tag);
+    }
+    decl
+}
+
 fn parse_account_directive(
     line: &str,
     line_no: u32,
@@ -1511,6 +1605,7 @@ fn parse_account_directive(
         comment_lines: 0,
         subdirectives: Vec::new(),
         aliases,
+        repeats: Vec::new(),
         // `account` directives are always top-level, so the keyword sits at
         // column 1 (hledger reports the same).
         position: SourcePos {
@@ -4808,11 +4903,22 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
     }
 
     // A bare number adopts the default commodity and its full style (including
-    // its precision) from a `D` directive, if one is in effect.
+    // its precision) from a `D` directive, if one is in effect. Its decimal
+    // mark follows the same order as any other amount: the commodity's
+    // declared style (a later `commodity` directive outranks the `D`
+    // specimen), then the `decimal-mark` directive, then the literal itself.
+    // A `D` specimen with no mark (`D 1000 EUR`) used to force `.`, so
+    // `1,50` under `decimal-mark ,` read as 150.
     if symbol.is_empty()
         && let Some((commodity, style)) = amt.default_commodity
     {
-        let quantity = Dec::parse(&number, style.decimal_mark.unwrap_or('.'))?;
+        let declared = amt.styles.get(commodity).unwrap_or(style);
+        let decimal_mark = declared
+            .decimal_mark
+            .or(style.decimal_mark)
+            .or(amt.default_mark)
+            .or_else(|| analyze_number(&number, None).0);
+        let quantity = Dec::parse_with_mark(&number, decimal_mark)?;
         return Ok(Amount {
             commodity_as_written: None,
             commodity: commodity.clone(),

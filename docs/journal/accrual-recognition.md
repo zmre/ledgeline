@@ -153,7 +153,7 @@ To have entries posted without opening the overlay, turn on **Post due recogniti
 
 Once a month is closed, entries dated in it shouldn't change. **Close books through…** in [Settings → Books](../settings/settings-files.md#books) records the date as `closed-through` under `[books]` in `ledgeline.toml`. It asks first and creates the file if there isn't one.
 
-An entry that falls due on or before that date is listed apart, as "Closed periods", unchecked. Checking it posts the missed entries as **one adjustment per schedule, dated today**, never into the closed month.
+An entry that falls due on or before that date is listed apart, as "Closed periods", unchecked. Checking it posts the missed entries as **one adjustment per schedule, dated today**, never into the closed month. See also [Closing a month or quarter](../accounting/reconciliation-and-closing.md#closing-a-month-or-quarter-closed-periods).
 
 ## Changing a schedule: restatement
 

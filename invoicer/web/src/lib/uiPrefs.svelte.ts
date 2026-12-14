@@ -1,5 +1,5 @@
 // The UI prefs the invoicer shares with Ledgeline:
-// the theme and text size, and two of the payment-matching settings. They live
+// the theme and text size, and three of the payment-matching settings. They live
 // in the shared `ui-prefs.toml`, or in the open books' `ledgeline.toml` for a
 // key pinned to them ("Use for these books only").
 //
@@ -26,7 +26,7 @@ import type {AppearancePrefs} from "#ui/theme/appearance.svelte.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 import type {UpdatePrefs} from "#ui/update/checker.svelte.js";
 import {send} from "./editorApi.js";
-import {clampMatching, defaultMatching, MATCHING_KEYS, type Matching, type MatchingKey} from "./matching.js";
+import {cleanMatching, defaultMatching, MATCHING_KEYS, type Matching, type MatchingKey} from "./matching.js";
 
 export {MATCHING_KEYS, type Matching, type MatchingKey};
 
@@ -230,7 +230,7 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
             const skipped = prefs.skippedUpdateVersion;
             this.#skippedUpdateVersion = typeof skipped === "string" && skipped !== "" ? skipped : null;
         }
-        this.matching = Object.fromEntries(MATCHING_KEYS.map((k) => [k, k in prefs ? clampMatching(k, prefs[k]) : this.matching[k]])) as Matching;
+        this.matching = Object.fromEntries(MATCHING_KEYS.map((k) => [k, k in prefs ? cleanMatching(k, prefs[k]) : this.matching[k]])) as Matching;
         if (answer.storage !== undefined) this.#storage = answer.storage;
         if (Array.isArray(answer.localKeys)) this.#localKeys = answer.localKeys.filter((k): k is string => typeof k === "string");
     }

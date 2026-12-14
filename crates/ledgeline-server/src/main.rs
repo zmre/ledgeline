@@ -89,6 +89,18 @@ pub(crate) struct Cli {
     /// posture the packaged app uses.
     #[arg(long = "allow-origin", value_name = "ORIGIN")]
     pub(crate) allow_origin: Vec<String>,
+
+    /// Log more to stderr: -v info, -vv debug, -vvv trace. Without it only
+    /// errors and warnings are printed (every server error with its request,
+    /// every crash). `$LEDGELINE_LOG` or `$RUST_LOG` take an EnvFilter
+    /// directive instead, e.g. `LEDGELINE_LOG=debug`.
+    #[arg(short = 'v', long = "verbose", action = clap::ArgAction::Count, global = true)]
+    pub(crate) verbose: u8,
+
+    /// Debug logging plus one line per HTTP request, and the full text of each
+    /// server error. Debug lines can include account names, payees and amounts.
+    #[arg(long, global = true)]
+    pub(crate) debug: bool,
 }
 
 /// The non-interactive jobs this binary can be asked to do.
@@ -199,6 +211,10 @@ fn main() -> ExitCode {
         return code;
     }
     let cli = Cli::parse();
+    ledgeline_shell::logging::init(ledgeline_shell::logging::LogOptions {
+        verbose: cli.verbose,
+        debug: cli.debug,
+    });
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

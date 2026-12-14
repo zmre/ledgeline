@@ -27,6 +27,10 @@ In a tracker's detail, **Set a goal** (<kbd>G</kbd>) takes an amount and a perio
 
 The card on Metrics measures the goal's period: a weekly goal gives a weekly card with a ring toward it.
 
+## Income and liabilities
+
+Income and liability entries are negative in hledger, so their goals are too: `~ monthly` with `(income:freelance)  $-4000`. A negative goal is reached by going further below zero, so $-4500 reaches it and $-3000 doesn't. The ring and the streak count it that way.
+
 ## Rest days
 
 `~ every weekday` sets a goal for Monday to Friday only. Weekends have no goal, so they're rest days: a [Streak](display-types.md#streak) with `of=goal` skips them instead of counting them as missed. The Metrics card does the same.

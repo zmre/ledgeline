@@ -13,6 +13,7 @@ import {filters} from "#lib/stores/filters.svelte.js";
 import {running} from "#lib/stores/running.svelte.js";
 import {FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
 import {showRows, VIEW_GENERATION, wireAmount} from "#lib/testing/journalViewFixture.js";
+import {journalView} from "#lib/stores/journalView.svelte.js";
 import TransactionTable from "./TransactionTable.svelte";
 
 const USD: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
@@ -90,6 +91,14 @@ describe("COMPONENT TransactionTable running balance", () => {
         render(TransactionTable);
         const headers = screen.getAllByRole("columnheader").map((th) => th.textContent?.trim());
         expect(headers.slice(-3)).toEqual(["Amount", "Change", "Balance"]);
+    });
+
+    it("says the Balance column counts matching transactions only while a search is on", async () => {
+        await showRows(TXNS, {}, {pin: PIN, running: RUNNING});
+        render(TransactionTable);
+        expect(screen.getByTestId("running-balance-header").title).toContain("over the whole journal");
+        journalView.sync(FAKE_ENGINE, VIEW_GENERATION, {from: null, to: null, accounts: new Set(), query: "rent"}, PIN);
+        await vi.waitFor(() => expect(screen.getByTestId("running-balance-header").title).toContain("counting matching transactions only"));
     });
 
     it("shows a touching row's change and balance, negatives in the negative colour", async () => {

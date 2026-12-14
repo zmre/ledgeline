@@ -37,7 +37,7 @@
 //! `ParseError::Located` names the file it was reading and that name is not
 //! the caller's to have.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,7 @@ use super::rename::{RenameError, RenameSummary, base_token, rename_account};
 use super::{AccountDoc, AccountEdit, AccountError, AccountLine, AccountPlan};
 use crate::edit::{EditError, Fingerprint, JournalEditor};
 use crate::journals::{self, JournalTarget};
-use crate::model::Journal;
+use crate::model::{AccountDeclaration, Journal};
 use crate::new_ledger::{ACCOUNTS_FILE, ACCOUNTS_FILE_HEADER};
 use crate::parse::parse_journal_in;
 use crate::vault::{Revision, Vault, VaultError, VaultPath};
@@ -314,6 +314,11 @@ pub struct WireAccount {
     tags: Vec<WireTag>,
     /// The comment's free-text note, or empty.
     note: String,
+    /// A later declaration of an account declared earlier (in this file or
+    /// another). hledger merges the two; the editor shows and writes the
+    /// first, and lists these beside it. Always `false` in a save's answer,
+    /// which describes one file only; the listing that follows has it.
+    repeat: bool,
 }
 
 /// One tag.
@@ -587,6 +592,13 @@ pub fn listing(books: Books<'_>, journal: &Journal, editable: bool, today: &str)
 ///   pressed.
 fn account_files(books: Books<'_>, journal: &Journal) -> Vec<WireAccountFile> {
     let targets = books.targets(journal);
+    // Where each later declaration of an account declared already sits.
+    let repeats: HashSet<(&Path, u32)> = journal
+        .accounts
+        .iter()
+        .flat_map(|decl| &decl.repeats)
+        .map(|repeat| (repeat.source_file.as_path(), repeat.position.line))
+        .collect();
     let listed: Vec<&PathBuf> = if journal.accounts.is_empty() {
         let empty: Vec<&PathBuf> = journal
             .source_files
@@ -606,6 +618,7 @@ fn account_files(books: Books<'_>, journal: &Journal) -> Vec<WireAccountFile> {
                 journal
                     .accounts
                     .iter()
+                    .flat_map(AccountDeclaration::directives)
                     .any(|decl| &&decl.source_file == path)
             })
             .collect()
@@ -623,6 +636,7 @@ fn account_files(books: Books<'_>, journal: &Journal) -> Vec<WireAccountFile> {
                 target,
                 &AccountDoc::parse(&text),
                 Fingerprint::of_bytes(text.as_bytes()).token(),
+                |line| repeats.contains(&(key.as_path(), line)),
             ))
         })
         .collect()
@@ -647,8 +661,9 @@ fn holds_no_transactions(
 }
 
 /// One account line as the wire carries it.
-fn wire_account(journal_id: &str, line: &AccountLine) -> WireAccount {
+fn wire_account(journal_id: &str, line: &AccountLine, repeat: bool) -> WireAccount {
     WireAccount {
+        repeat,
         journal_id: journal_id.to_string(),
         index: line.index,
         line: line.line,
@@ -668,12 +683,17 @@ fn wire_account(journal_id: &str, line: &AccountLine) -> WireAccount {
 /// The file listing a save answers with. Note what it re-reads: nothing. The
 /// document is the text just written and the revision is its fingerprint, so
 /// the client's next save is against bytes this response describes exactly.
-fn file_response(target: &JournalTarget, doc: &AccountDoc, revision: String) -> WireAccountFile {
+fn file_response(
+    target: &JournalTarget,
+    doc: &AccountDoc,
+    revision: String,
+    repeat: impl Fn(u32) -> bool,
+) -> WireAccountFile {
     WireAccountFile {
         accounts: doc
             .lines()
             .iter()
-            .map(|line| wire_account(&target.id, line))
+            .map(|line| wire_account(&target.id, line, repeat(line.line)))
             .collect(),
         journal_id: target.id.clone(),
         label: target.label.clone(),
@@ -709,6 +729,7 @@ impl PlannedFile {
             &self.target,
             &AccountDoc::parse(&self.new_text),
             Fingerprint::of_bytes(self.new_text.as_bytes()).token(),
+            |_| false,
         )
     }
 }

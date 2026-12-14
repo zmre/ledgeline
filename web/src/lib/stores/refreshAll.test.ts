@@ -181,7 +181,7 @@ describe("UNIT refreshAll — the plan", () => {
         expect(refreshPlan({openRulesId: "a.rules", unsaved: []})).toEqual([...REFRESH_TARGETS]);
     });
 
-    it("names the journal, the rules index, the open document, the aliases, the accounts, the hledger config, the capabilities, the prices and the holdings", () => {
+    it("names the journal, the rules index, the open document, the aliases, the accounts, the hledger config, the capabilities, the import's dry run, the prices and the holdings", () => {
         // The list IS the definition of "everything". Pinning it is what makes
         // dropping one a failing test rather than a quiet regression — the exact
         // shape of the bug this module was written for.
@@ -191,6 +191,7 @@ describe("UNIT refreshAll — the plan", () => {
             "hledgerConf",
             "holdings",
             "importCapabilities",
+            "importRun",
             "journal",
             "openRules",
             "prices",

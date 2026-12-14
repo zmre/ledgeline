@@ -39,7 +39,7 @@ export interface LocalTable {
 }
 
 /** The total words the engine recognizes by default (`[invoicer.words]` may add more). */
-export const DEFAULT_TOTAL_WORDS = ["Subtotal", "Total", "Total due", "Balance due", "Amount due"];
+export const DEFAULT_TOTAL_WORDS = ["Subtotal", "Total", "Total due", "Balance due", "Amount due", "Grand total"];
 
 const pow10 = (n: number): bigint => 10n ** BigInt(n);
 
@@ -118,6 +118,25 @@ export function round(d: Dec, scale = 2): bigint {
 
 const mul = (a: Dec, b: Dec): Dec => ({m: a.m * b.m, s: a.s + b.s});
 
+/** A duration quantity (`0:50`, `1:02:30`) in seconds, or null when it isn't one. */
+export function parseDuration(text: string): bigint | null {
+    const match = /^(-?)(\d+):([0-5]\d)(?::([0-5]\d))?$/.exec(plain(text));
+    if (match === null) return null;
+    const seconds = BigInt(match[2]) * 3600n + BigInt(match[3]) * 60n + BigInt(match[4] ?? "0");
+    return match[1] === "-" ? -seconds : seconds;
+}
+
+/** Cents of `seconds` hours at `rate`, rounded half away from zero, as the engine's exact `H:MM` billing. */
+function durationCents(seconds: bigint, rate: Dec): bigint {
+    // rate × seconds / 3600, to cents: (rate.m × seconds × 100) / (10^rate.s × 3600).
+    const numerator = rate.m * seconds * 100n;
+    const denominator = pow10(rate.s) * 3600n;
+    const q = numerator / denominator;
+    const r = numerator % denominator;
+    if ((r < 0n ? -r : r) * 2n >= denominator) return numerator < 0n ? q - 1n : q + 1n;
+    return q;
+}
+
 /** Cents as money in the table's style, sign before the symbol: `-$1,637.21`. */
 export function formatMoney(cents: bigint, commodity = "$"): string {
     const negative = cents < 0n;
@@ -130,9 +149,15 @@ export function formatMoney(cents: bigint, commodity = "$"): string {
     return negative ? `-${body}` : body;
 }
 
-/** Whether `text` is one of the total words. */
+/** Whether `text` is one of the total words, give or take a trailing colon or `(…)` note (`Total (USD):`). */
 function isTotalWord(text: string, words: readonly string[]): boolean {
-    const t = plain(text).toLowerCase();
+    const t = plain(text)
+        .replace(/:+\s*$/, "")
+        .replace(/(\S)\s*\([^()]*\)\s*$/, "$1")
+        .replace(/:+\s*$/, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
     return words.some((w) => w.toLowerCase() === t);
 }
 
@@ -190,10 +215,12 @@ export function computeTable(roles: readonly Role[], rows: readonly (readonly st
                 return;
             }
         }
+        const seconds = parseDuration(qty);
         const q = parseMoney(qty);
         const r = parseMoney(rate);
         let cents: bigint | null = null;
-        if (q !== null && r !== null) cents = round(mul(q.value, r.value));
+        if (seconds !== null && r !== null) cents = durationCents(seconds, r.value);
+        else if (q !== null && r !== null) cents = round(mul(q.value, r.value));
         else {
             const written = parseMoney(amount);
             if (written !== null) cents = round(written.value);

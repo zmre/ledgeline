@@ -7,14 +7,14 @@
     import InfoTip from "#ui/components/InfoTip.svelte";
     import type {AmountStyle} from "#lib/domain/types.js";
     import type {TopTxn} from "#lib/reports/insightsTypes.js";
+    import {shortDay, shortMonth} from "#lib/format/dates.js";
+    import {localToday} from "#lib/stores/filters.svelte.js";
     import {fmt} from "./format";
     import {METRIC_HELP} from "./metricHelp";
 
     let {rows, base, styles, testid}: {rows: TopTxn[]; base: string; styles: ReadonlyMap<string, AmountStyle>; testid?: string} = $props();
 
-    const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    /** `2026-11` → "Nov". */
-    const shortMonth = (month: string): string => SHORT_MONTHS[Number(month.slice(5, 7)) - 1] ?? month;
+    const today = localToday();
 </script>
 
 <div class="card border border-base-content/5 bg-base-200 shadow-sm" data-testid={testid}>
@@ -40,7 +40,7 @@
                                 title="Show {recognition.count} recognition entries in the journal"
                                 data-testid="top-txn-recognition"
                             >
-                                <span class="block truncate">Recognition, {shortMonth(recognition.month)}</span>
+                                <span class="block truncate">Recognition, {shortMonth(recognition.month, today)}</span>
                                 <span class="text-xs text-muted">
                                     {recognition.count}
                                     {recognition.count === 1 ? "entry" : "entries"} · {recognition.month}
@@ -49,7 +49,7 @@
                         {:else}
                             <span class="min-w-0">
                                 <span class="block truncate" title={row.description}>{row.description || "(no description)"}</span>
-                                <span class="text-xs text-muted">{row.date}</span>
+                                <span class="text-xs text-muted">{shortDay(row.date, today)}</span>
                             </span>
                         {/if}
                         <span class="font-mono whitespace-nowrap tabular-nums">{fmt(base, row.amount, styles)}</span>

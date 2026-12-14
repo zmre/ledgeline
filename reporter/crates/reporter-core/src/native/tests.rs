@@ -5,6 +5,7 @@
 //! trial balance balances; the ledger closes at the balance).
 
 use ledgeline_core::Dec;
+use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::vault::{MemVault, VaultPath};
 use proptest::prelude::*;
 
@@ -167,9 +168,31 @@ fn a_bad_aging_match_setting_is_an_error_not_the_default() {
     let error = run(&books, "aging receivable")
         .expect_err("bad")
         .to_string();
-    assert!(error.contains("`invoice-tag` or `fifo`"), "{error}");
+    assert!(
+        error.contains("one of `links`, `invoice-tag`, `fifo`"),
+        "{error}"
+    );
     // Commands that don't match payments don't care.
     run(&books, "trial-balance").expect("runs");
+}
+
+/// Without `[reporter] aging-match`, the books' pinned `[ui]
+/// receivableMatching` (shared with Ledgeline and Ledgeline Invoicer)
+/// decides; `aging-match` still wins over it.
+#[test]
+fn the_shared_receivable_matching_pin_is_read_and_aging_match_wins() {
+    let pinned = |toml: &str| {
+        inputs(
+            &[("books.journal", BOOKS), ("ledgeline.toml", toml)],
+            &["books.journal"],
+        )
+    };
+    let links = pinned("[ui]\nreceivableMatching = \"links\"\n");
+    assert_eq!(links.aging_match(), Ok(Matching::Links));
+    let both = pinned("[reporter]\naging-match = \"fifo\"\n[ui]\nreceivableMatching = \"links\"\n");
+    assert_eq!(both.aging_match(), Ok(Matching::Fifo));
+    let bad = pinned("[ui]\nreceivableMatching = \"oldest\"\n");
+    assert!(bad.aging_match().is_err());
 }
 
 #[test]

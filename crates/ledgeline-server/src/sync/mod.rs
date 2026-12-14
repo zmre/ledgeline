@@ -730,7 +730,7 @@ pub(crate) async fn diagnostics_route(
             HeaderValue::from_static("text/plain; charset=utf-8"),
         )
         .body(Body::from(text))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error)))
 }
 
 #[derive(Deserialize)]

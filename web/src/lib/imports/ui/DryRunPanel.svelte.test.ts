@@ -105,7 +105,7 @@ describe("COMPONENT DryRunPanel — the equivalent command line", () => {
 
     it("is not offered when hledger refused the import", () => {
         // There is no import to reproduce, so there is no command to copy.
-        mount({ok: false, stderr: "hledger: Error: could not parse date\n"});
+        mount({ok: false, stderr: "hledger: Error: could not parse date\n", rulesRevision: null});
 
         expect(screen.queryByTestId("imports-cli-command")).toBeNull();
         expect(screen.queryByTestId("imports-copy-cli-command")).toBeNull();
@@ -165,7 +165,7 @@ describe("COMPONENT DryRunPanel — rows matched by id", () => {
                 unchanged: 0,
                 statusChanged: [],
                 statusChangedTotal: 0,
-                conflicting: [{id: "FIT0002", diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
+                conflicting: [{id: "FIT0002", index: 4, diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
                 conflictingTotal: 1,
             },
         });
@@ -176,6 +176,14 @@ describe("COMPONENT DryRunPanel — rows matched by id", () => {
         expect(conflicts.textContent).toContain("FIT0002");
         expect(conflicts.textContent).toContain("-35.60");
         expect(conflicts.textContent).toContain("-32.10");
+        // A row per conflict, with the journal's side and the statement's, and
+        // no choice: a CSV import never replaces a row the journal holds.
+        expect(screen.getAllByTestId("conflict-row")).toHaveLength(1);
+        expect(screen.getByTestId("conflict-existing").textContent).toContain("-35.60");
+        expect(screen.getByTestId("conflict-incoming").textContent).toContain("-32.10");
+        expect(conflicts.textContent).toContain("In the statement");
+        expect(screen.queryByTestId("conflict-use")).toBeNull();
+        expect(screen.getByTestId("conflict-open")).toBeTruthy();
         // The engine already excluded conflicting rows from `count`/`entries` —
         // this panel only ever reports that fact, never recomputes it.
         expect(screen.getByTestId("imports-dry-run-status").textContent).toBe(run.status);

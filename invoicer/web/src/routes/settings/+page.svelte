@@ -23,6 +23,7 @@
     import {page} from "$app/state";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import AppearancePanel from "#ui/theme/AppearancePanel.svelte";
+    import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import BooksSettings from "#lib/components/settings/BooksSettings.svelte";
     import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
@@ -185,65 +186,68 @@
     </header>
 
     <div role="tabpanel" id="settings-panel-{tab}" aria-labelledby="settings-tab-{tab}" tabindex="-1" class="flex flex-col gap-4">
-        {#if tab === "appearance"}
-            <AppearancePanel
-                theme={uiPrefs.theme}
-                uiScale={uiPrefs.uiScale}
-                onTheme={(id) => (uiPrefs.theme = id)}
-                onScale={(percent) => (uiPrefs.uiScale = percent)}
-                canPin={uiPrefs.canPin}
-                isPinned={(key) => uiPrefs.isPinned(key)}
-                pin={(key, pinned) => uiPrefs.pin(key, pinned)}
-                pinLabel="Use for these books only"
-            >
-                {#snippet intro()}
-                    <p class="text-sm text-base-content/70" data-testid="appearance-shared">
-                        Shared with Ledgeline: a change here changes it there too{uiPrefs.canPin ? ", unless you keep it for these books only" : ""}. Changes
-                        apply at once.
-                    </p>
-                {/snippet}
-                {#snippet themePinnedNote()}These books have their own theme.{/snippet}
-            </AppearancePanel>
-            {#if uiPrefs.failure !== null}
-                <div role="alert" class="alert alert-soft text-sm alert-error" data-testid="appearance-failure">{settingsMessage(uiPrefs.failure)}</div>
-            {/if}
-            {#if updates.available}
-                <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">
-                    <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>
-                    <p class="text-sm text-base-content/70">Shared with Ledgeline: one answer covers both apps.</p>
-                    <UpdateSettings checker={updates} />
-                </section>
-            {/if}
-        {:else}
-            {#if editor.loadError !== null}
-                <div role="alert" class="alert alert-soft alert-error" data-testid="settings-load-error">
-                    <span>{editor.loadError}</span>
-                    <button type="button" class="btn btn-sm" onclick={() => void editor.load()}>Try again</button>
-                </div>
-            {:else if editor.page === null}
-                <span class="loading loading-md loading-spinner" aria-label="Loading the settings"></span>
-            {:else}
-                {#if editor.conflict !== null}
-                    <ConflictNotice
-                        theirs={null}
-                        what="settings file"
-                        busy={editor.saving}
-                        onReload={() => void editor.reloadTheirs()}
-                        onKeepMine={() => void editor.keepMine()}
-                    />
-                {/if}
-                {#if editor.saveError !== null}
-                    <div role="alert" class="alert alert-soft alert-error" data-testid="settings-save-error">{settingsMessage(editor.saveError)}</div>
-                {/if}
+        <!-- A panel that throws while rendering shows its message here; the tabs keep working. -->
+        <ErrorBoundary label={tab === "appearance" ? "The Appearance settings" : "The Books settings"} testid="settings-panel-error" resetKey={tab}>
+            {#if tab === "appearance"}
+                <AppearancePanel
+                    theme={uiPrefs.theme}
+                    uiScale={uiPrefs.uiScale}
+                    onTheme={(id) => (uiPrefs.theme = id)}
+                    onScale={(percent) => (uiPrefs.uiScale = percent)}
+                    canPin={uiPrefs.canPin}
+                    isPinned={(key) => uiPrefs.isPinned(key)}
+                    pin={(key, pinned) => uiPrefs.pin(key, pinned)}
+                    pinLabel="Use for these books only"
+                >
+                    {#snippet intro()}
+                        <p class="text-sm text-base-content/70" data-testid="appearance-shared">
+                            Shared with Ledgeline: a change here changes it there too{uiPrefs.canPin ? ", unless you keep it for these books only" : ""}.
+                            Changes apply at once.
+                        </p>
+                    {/snippet}
+                    {#snippet themePinnedNote()}These books have their own theme.{/snippet}
+                </AppearancePanel>
                 {#if uiPrefs.failure !== null}
-                    <div role="alert" class="alert alert-soft text-sm alert-error">{settingsMessage(uiPrefs.failure)}</div>
+                    <div role="alert" class="alert alert-soft text-sm alert-error" data-testid="appearance-failure">{settingsMessage(uiPrefs.failure)}</div>
                 {/if}
-                {#if editor.savedNote !== null && !editor.dirty}
-                    <div role="status" class="text-sm text-success" data-testid="settings-saved">{editor.savedNote}</div>
+                {#if updates.available}
+                    <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-updates-title" data-testid="settings-updates">
+                        <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>
+                        <p class="text-sm text-base-content/70">Shared with Ledgeline: one answer covers both apps.</p>
+                        <UpdateSettings checker={updates} />
+                    </section>
                 {/if}
-                <BooksSettings {editor} prefs={uiPrefs} />
+            {:else}
+                {#if editor.loadError !== null}
+                    <div role="alert" class="alert alert-soft alert-error" data-testid="settings-load-error">
+                        <span>{editor.loadError}</span>
+                        <button type="button" class="btn btn-sm" onclick={() => void editor.load()}>Try again</button>
+                    </div>
+                {:else if editor.page === null}
+                    <span class="loading loading-md loading-spinner" aria-label="Loading the settings"></span>
+                {:else}
+                    {#if editor.conflict !== null}
+                        <ConflictNotice
+                            theirs={null}
+                            what="settings file"
+                            busy={editor.saving}
+                            onReload={() => void editor.reloadTheirs()}
+                            onKeepMine={() => void editor.keepMine()}
+                        />
+                    {/if}
+                    {#if editor.saveError !== null}
+                        <div role="alert" class="alert alert-soft alert-error" data-testid="settings-save-error">{settingsMessage(editor.saveError)}</div>
+                    {/if}
+                    {#if uiPrefs.failure !== null}
+                        <div role="alert" class="alert alert-soft text-sm alert-error">{settingsMessage(uiPrefs.failure)}</div>
+                    {/if}
+                    {#if editor.savedNote !== null && !editor.dirty}
+                        <div role="status" class="text-sm text-success" data-testid="settings-saved">{editor.savedNote}</div>
+                    {/if}
+                    <BooksSettings {editor} prefs={uiPrefs} />
+                {/if}
             {/if}
-        {/if}
+        </ErrorBoundary>
     </div>
 </div>
 

@@ -209,6 +209,7 @@ impl AppState {
             Arc::clone(&self.inner.theme),
             self.inner.page_templates.clone(),
         )?);
+        folder.set_receivable_matching(prefs::receivable_matching(self));
         folder.warm();
         #[cfg(feature = "server")]
         {
@@ -328,6 +329,11 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
     // MERGE SEAM (assistant): `/api/ai/*`, behind the same token.
     #[cfg(feature = "ai")]
     let api = api.merge(crate::ai::routes());
+    // The SPA's uncaught errors onto stderr (`ledgeline_shell::client_log`).
+    let api = api.route(
+        "/api/client-log",
+        ledgeline_shell::client_log::route::<AppState>(),
+    );
     let api = security::protect(api, &security, &[]);
     let router = Router::new()
         .merge(api)

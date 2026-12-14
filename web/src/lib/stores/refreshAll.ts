@@ -18,6 +18,10 @@
 //     simply never been loaded before;
 //   - the import capabilities probe, which is what decides whether the New
 //     Transactions screen is usable at all;
+//   - the import's candidate cards and its dry run, when one is on screen.
+//     Rules files are not journal sources, so an edit to one moved nothing
+//     the button re-read, and the cards and the preview kept showing what the
+//     old rules made of the statement;
 //   - the Holdings tab's report and trend, and the price status beside them.
 //     Both are keyed on `(nonce, url[, scope])`, none of which a press moves,
 //     and they are the surface most likely to be stale: the prices under them
@@ -58,6 +62,7 @@ import {settings} from "./settings.svelte";
 export const REFRESH_TARGETS = [
     "journal",
     "importCapabilities",
+    "importRun",
     "rulesIndex",
     "openRules",
     "aliases",
@@ -127,6 +132,12 @@ async function reload(name: RefreshTargetName, serverUrl: string, state: Refresh
             return journal.refresh({force: true});
         case "importCapabilities":
             return importStore.reloadCapabilities(serverUrl);
+        case "importRun":
+            // The candidate cards and the dry run on screen, so a rules file
+            // edited in another editor shows up in both. The dry run's request
+            // carries the review edits, which the re-run replays rather than
+            // discards.
+            return importStore.reloadRun();
         case "rulesIndex":
             return rulesStore.reloadIndex(serverUrl);
         case "openRules":

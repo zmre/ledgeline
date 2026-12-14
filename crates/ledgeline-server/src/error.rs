@@ -142,6 +142,36 @@ impl AppError {
     }
 }
 
+/// The `500` for a response that could not be assembled (`Response::builder`
+/// refusing a header). Unreachable with the constant headers every caller
+/// passes, but never a bodyless `500`: the client shows the sentence.
+pub(crate) fn response_build_failed(error: &axum::http::Error) -> Response {
+    AppError::Internal(format!(
+        "Internal error: the server could not assemble its response ({error})."
+    ))
+    .into_response()
+}
+
+/// How many lines of an external tool's stderr an error message carries.
+pub(crate) const TOOL_OUTPUT_LINES: usize = 15;
+
+/// The last [`TOOL_OUTPUT_LINES`] lines of `stderr` (hledger's own message is
+/// at the end; a long parse error or a stack of warnings before it would
+/// otherwise make the sentence too long for the SPA to show), with a note
+/// saying how many lines were left out.
+pub(crate) fn tool_output_tail(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr.trim_end().lines().collect();
+    if lines.len() <= TOOL_OUTPUT_LINES {
+        return lines.join("\n");
+    }
+    let omitted = lines.len() - TOOL_OUTPUT_LINES;
+    format!(
+        "… ({omitted} earlier line{} omitted)\n{}",
+        if omitted == 1 { "" } else { "s" },
+        lines[omitted..].join("\n")
+    )
+}
+
 /// Seconds a client should wait before retrying a [`AppError::NotDownloaded`].
 /// Short: a journal is small, and the download was already asked for.
 const NOT_DOWNLOADED_RETRY_SECS: &str = "2";
@@ -151,9 +181,22 @@ impl IntoResponse for AppError {
     /// the status, `Content-Type: text/plain; charset=utf-8`, and the message
     /// as the body. See the module docs for why it is not JSON. A
     /// [`AppError::NotDownloaded`] adds a `Retry-After`.
+    ///
+    /// An [`AppError::Internal`] also carries its message in the response's
+    /// extensions, where the shell's logging layer
+    /// (`ledgeline_shell::security::log_server_errors`) finds it and logs it
+    /// with the request's method and path: a `500` is our bug, and its sentence
+    /// is the one thing a bug report needs.
     fn into_response(self) -> Response {
         let retry = matches!(self, Self::NotDownloaded(_));
-        let mut response = (self.status(), self.to_string()).into_response();
+        let internal = matches!(self, Self::Internal(_));
+        let message = self.to_string();
+        let mut response = (self.status(), message.clone()).into_response();
+        if internal {
+            response
+                .extensions_mut()
+                .insert(ledgeline_shell::logging::ErrorMessage(message));
+        }
         if retry {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
@@ -232,6 +275,9 @@ impl From<EditError> for AppError {
                 Self::NotDownloaded(message)
             }
             EditError::Io(_)
+            // Half-landed and named: the message lists the files that hold
+            // the new text, which is the one thing the user must be told.
+            | EditError::PartiallySaved { .. }
             | EditError::Parse(_)
             | EditError::Decimal(_)
             | EditError::Internal(_) => Self::Internal(message),
@@ -304,6 +350,40 @@ mod tests {
     use super::*;
     use ledgeline_core::decimal::DecError;
     use ledgeline_core::rules::ItemId;
+
+    #[test]
+    fn tool_output_keeps_the_last_lines_and_counts_the_rest() {
+        assert_eq!(tool_output_tail("one\ntwo\n"), "one\ntwo");
+        let long: String = (1..=20).map(|n| format!("line {n}\n")).collect();
+        let tail = tool_output_tail(&long);
+        assert!(
+            tail.starts_with("… (5 earlier lines omitted)\nline 6\n"),
+            "{tail}"
+        );
+        assert!(tail.ends_with("line 20"), "{tail}");
+        assert_eq!(tail.lines().count(), TOOL_OUTPUT_LINES + 1);
+    }
+
+    /// An internal error carries its sentence twice: as the body the SPA
+    /// shows, and as the extension the shell's log line reads.
+    #[test]
+    fn an_internal_error_carries_its_message_for_the_log() {
+        let response = AppError::Internal("Internal error: kaboom".into()).into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let logged = response
+            .extensions()
+            .get::<ledgeline_shell::logging::ErrorMessage>()
+            .map(|message| message.0.clone());
+        assert_eq!(logged.as_deref(), Some("Internal error: kaboom"));
+        let client = AppError::BadRequest("nope".into()).into_response();
+        assert!(
+            client
+                .extensions()
+                .get::<ledgeline_shell::logging::ErrorMessage>()
+                .is_none(),
+            "a client error is the request's fault and is not logged as ours"
+        );
+    }
 
     /// The status table in full. It used to live in two private functions in
     /// two modules; this is the test neither of them had.

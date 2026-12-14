@@ -21,9 +21,12 @@
     let {
         view,
         reference,
+        error = null,
         styles,
     }: {
         view: DataView;
+        /** Why the last load failed, shown (quietly) in the error branch. */
+        error?: Error | null;
         /** The held reference, or null before the first load / on a failure. */
         reference: AccountReference | null;
         styles: ReadonlyMap<string, AmountStyle>;
@@ -66,7 +69,9 @@
         <!-- Deliberately quiet. This is a reference figure, not the edit: losing
              it must not stop someone setting a budget they already know they
              want. -->
-        <p class="py-2 text-xs text-muted">Couldn't load recent activity for this account.</p>
+        <p class="py-2 text-xs text-muted" data-testid="reference-strip-error">
+            Couldn't load recent activity for this account{error === null ? "." : `: ${error.message}`}
+        </p>
     {:else if periods.length === 0}
         <p class="py-2 text-xs text-muted">No activity in this account yet.</p>
     {:else}

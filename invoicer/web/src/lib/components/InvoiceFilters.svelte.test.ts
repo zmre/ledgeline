@@ -22,6 +22,14 @@ describe("COMPONENT InvoiceFilters", () => {
         expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({paidFrom: "", paidTo: ""}), {replace: false});
     });
 
+    it("shows the dashboard's commodity as a chip that removes itself", async () => {
+        const onChange = vi.fn();
+        render(InvoiceFilters, {query: query("status=open&commodity=%E2%82%AC"), customers, onChange, onJump: vi.fn(), onClear: vi.fn()});
+        expect(screen.getByTestId("invoice-filter-commodity").textContent).toContain("In €");
+        await fireEvent.click(screen.getByTestId("invoice-filter-commodity-remove"));
+        expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({commodity: "", status: "open"}), {replace: false});
+    });
+
     it("has no paid chip without the range", () => {
         render(InvoiceFilters, {query: query("status=paid"), customers, onChange: vi.fn(), onJump: vi.fn(), onClear: vi.fn()});
         expect(screen.queryByTestId("invoice-filter-paid")).toBeNull();

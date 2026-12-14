@@ -124,6 +124,8 @@ The columns follow the same rules as the [export](export.md):
 
 Debit and credit shows every posting of every transaction, whatever the rows mode says.
 
+While the Debit and Credit columns show, the footer totals them. See [The totals footer](#the-totals-footer).
+
 In a narrower window the headers read **Dr** and **Cr**. With a [running balance](running-balances.md) pinned in a narrow window, four amount columns don't fit, so the table shows signed amounts, and the Amount header's tooltip says why.
 
 ### With a running balance
@@ -132,12 +134,12 @@ While a running balance is pinned, Change and Balance sit on the header line. A 
 
 ### Settings
 
-The **Transactions** section of **Settings → Journal** has two choices:
+The **Transactions** section of **Settings → Journal** has two choices, and the **Running balance** section a third (see [Showing it automatically](running-balances.md#showing-it-automatically)):
 
 - **Rows**: **Auto** or **Compact**. Compact keeps every transaction on one line until you press <kbd>d</kbd> or <kbd>l</kbd>.
 - **Amounts**: **Signed** or **Debit and credit**.
 
-Each choice has a "Use for this ledger only" box, so a business ledger can show debits and credits while your household ledger doesn't. See [Keeping a setting for one ledger](../settings/settings-files.md#keeping-a-setting-for-one-ledger). The keys are `journalRows`, `journalAmounts` and `journalDetail` (what <kbd>d</kbd> switches), listed under [The keys](../settings/settings-files.md#the-keys).
+Each choice has a "Use for this ledger only" box, so a business ledger can show debits and credits while your household ledger doesn't. See [Keeping a setting for one ledger](../settings/settings-files.md#keeping-a-setting-for-one-ledger). The keys are `journalRows`, `journalAmounts`, `journalAutoRunning` and `journalDetail` (what <kbd>d</kbd> switches), listed under [The keys](../settings/settings-files.md#the-keys).
 
 While posting lines can show, the View menu keeps the Accounts and Amount columns on, because the posting lines use them. To turn either off, choose Compact rows and Signed amounts, and turn off Show every posting.
 
@@ -171,6 +173,8 @@ The top of the card shows the payee, the amount and a row of details: the date, 
 - one row per posting, with an account, a commodity, an amount and a posting comment (⋯ adds one);
 - tags, one chip each;
 - the comment, which can run over several lines.
+
+Type amounts with either decimal mark: `12,50` and `12.50` are both twelve and a half, and `1.234,50` and `1,234.50` are both the same thousand. Amounts show in the commodity's own mark. Only a single separator before exactly three digits could be read two ways, and the commodity's mark decides it: `1,234` is 1234 in dollars written `$1,000.00` and 1.234 in euros written `1.000,00 €`. Grouping that isn't in threes, such as `12,34,567`, is refused with a message.
 
 Leave one posting's amount blank and hledger infers it, as it would in the file. The blank amount shows the value it balances to in grey and stays blank when you save. Its commodity can't be changed until you type an amount. **Add posting** adds a row and the ✕ removes one.
 
@@ -245,12 +249,25 @@ The footer under the table shows:
 
 - How many transactions match the filters.
 - The date range they cover.
-- An **Export .xlsx** button, described in [Exporting the journal](export.md).
+- An **Export** menu, to save the filtered transactions as an Excel workbook or an hledger journal. See [Exporting the journal](export.md).
+- Debit and credit totals, while the table shows Debit and Credit columns.
 - The **Visible Journal Total**.
 
 The Visible Journal Total is income minus expenses across the filtered transactions, in the journal's main commodity. Expenses pull it negative and income pulls it positive, so a refund cancels the charge it reverses. When you filter by accounts, only postings to those accounts count. Filter to one store and the total is your net spending there.
 
 A dash means the filtered postings net to exactly zero, or there are none.
+
+### Debit and credit totals
+
+With **Debit and credit** amounts on, the footer also totals the two columns, one line per commodity:
+
+> Totals for assets:receivable &nbsp; Debits $12,400.00 · Credits $9,150.00 · Net Dr $3,250.00
+
+- **Which postings count.** With accounts selected in the filter, only the postings to those accounts count, and the label names them. With none selected, every posting of every filtered transaction counts, and the label says just "Totals". Debits then equal credits, apart from virtual postings in parentheses, which don't have to balance.
+- **Net.** The difference shows only when debits and credits differ, on the side it falls: **Net Dr** for more debits, **Net Cr** for more credits. For an asset account filtered to one customer, Net Dr is what that customer still owes.
+- **Costs and rounding.** An amount with a price counts at its cost, as in the columns. Each amount is rounded to its commodity's display precision before it is added, the same way the [Excel export](export.md#costs-and-other-commodities) adds them, so the footer and the downloaded file agree to the cent.
+
+The totals cover every filtered transaction, not just the rows on screen. They don't show with signed amounts, or in the narrow card layout, which has no Debit and Credit columns.
 
 ## Related pages
 

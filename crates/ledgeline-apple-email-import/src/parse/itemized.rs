@@ -14,7 +14,7 @@ use super::html::{
     parse_payment, parse_renews, query_param, selector, text,
 };
 use crate::error::ReceiptError;
-use crate::receipt::{ContentId, DocumentNo, Layout, LineItem, Money, OrderId, Receipt};
+use crate::receipt::{ContentId, DocumentNo, Layout, LineItem, Money, OrderId, Receipt, Symbols};
 
 /// What one `<tr>` of the desktop copy is.
 enum Row<'a> {
@@ -25,7 +25,7 @@ enum Row<'a> {
     },
 }
 
-pub(super) fn parse(doc: &Html) -> Result<Receipt, ReceiptError> {
+pub(super) fn parse(doc: &Html, symbols: &Symbols) -> Result<Receipt, ReceiptError> {
     let desktop = doc
         .select(&selector("div.aapl-desktop-div")?)
         .next()
@@ -61,11 +61,11 @@ pub(super) fn parse(doc: &Html) -> Result<Receipt, ReceiptError> {
             })
         })
         .flatten()
-        .map(|(store, cell, price)| item(store, cell, price))
+        .map(|(store, cell, price)| item(store, cell, price, symbols))
         .collect::<Result<Vec<_>, _>>()?;
     let (items, prices): (Vec<LineItem>, Vec<Money>) = rows.into_iter().unzip();
 
-    let totals = totals(desktop)?;
+    let totals = totals(desktop, symbols)?;
     let currency = one_currency(prices.iter().chain(totals.all()))?;
     Ok(Receipt {
         layout: Layout::Itemized,
@@ -131,6 +131,7 @@ fn item(
     store: Option<String>,
     cell: ElementRef<'_>,
     price: ElementRef<'_>,
+    symbols: &Symbols,
 ) -> Result<(LineItem, Money), ReceiptError> {
     let span = |class: &str| first_text(cell, &format!("span.{class}"));
     let title = span("title")?.ok_or(ReceiptError::Missing("item title"))?;
@@ -156,7 +157,7 @@ fn item(
         .filter(|href| href.contains("reportAProblem"))
         .find_map(|href| query_param(href, "a"))
         .and_then(ContentId::new);
-    let price = parse_money("price", &text(price))?;
+    let price = parse_money("price", &text(price), symbols)?;
     Ok((
         LineItem {
             store,
@@ -190,7 +191,7 @@ impl Totals {
 
 /// The `Subtotal` / `Tax` / `TOTAL` rows: a label cell, a money cell. Any
 /// other labelled money row (store credit, a gift card) is refused.
-fn totals(desktop: ElementRef<'_>) -> Result<Totals, ReceiptError> {
+fn totals(desktop: ElementRef<'_>, symbols: &Symbols) -> Result<Totals, ReceiptError> {
     let table = selector("table")?;
     let labelled: Vec<(String, String)> = desktop
         .select(&selector("tr")?)
@@ -200,7 +201,8 @@ fn totals(desktop: ElementRef<'_>) -> Result<Totals, ReceiptError> {
                 [first, .., last] if first.select(&table).next().is_none() => {
                     let label = text(*first);
                     let value = text(*last);
-                    (!label.is_empty() && Money::parse(&value).is_some()).then_some((label, value))
+                    (!label.is_empty() && Money::parse_in(&value, symbols).is_some())
+                        .then_some((label, value))
                 }
                 _ => None,
             }
@@ -210,7 +212,7 @@ fn totals(desktop: ElementRef<'_>) -> Result<Totals, ReceiptError> {
         labelled
             .iter()
             .find(|(label, _)| label.eq_ignore_ascii_case(name))
-            .map(|(_, value)| parse_money("total", value))
+            .map(|(_, value)| parse_money("total", value, symbols))
             .transpose()
     };
     if let Some((label, _)) = labelled

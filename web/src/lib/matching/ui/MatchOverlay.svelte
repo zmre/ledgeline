@@ -127,7 +127,7 @@
     /** The halves whose descriptions the card edits: both of a pair, a combination's single. */
     const editable = $derived(choice === null ? [] : combination ? [choice.a] : [choice.a, choice.b]);
     const dirty = $derived(editable.some((half) => describe(half).trim() !== half.txn.description));
-    const sides = $derived<readonly string[]>(editable.map((half) => `${shortDate(half.txn.date)} · ${describe(half)}`));
+    const sides = $derived<readonly string[]>(editable.map((half) => `${shortDate(half.txn.date, today)} · ${describe(half)}`));
 
     // The completion list for the descriptions (D15's payees), as review loads it.
     $effect(() => {

@@ -208,7 +208,7 @@ fn benches(c: &mut Criterion) {
     // invoice's payment. The reconciler reloads the books, diffs their
     // payment state against the last, and mirrors `paid:` for what moved.
     let loaded = books.load().expect("loads");
-    let before = BookStates::build(loaded.journal(), Basis::of(&loaded));
+    let before = BookStates::build(loaded.journal(), Basis::of(&loaded), Default::default());
     let part_paid = index
         .docs()
         .find(|d| {
@@ -254,7 +254,7 @@ fn benches(c: &mut Criterion) {
         let loaded = books.load().expect("loads");
         let load = t.elapsed();
         let t = Instant::now();
-        let states = BookStates::build(loaded.journal(), Basis::of(&loaded));
+        let states = BookStates::build(loaded.journal(), Basis::of(&loaded), Default::default());
         let build = t.elapsed();
         let t = Instant::now();
         let only = all_changed(&states);
@@ -268,6 +268,7 @@ fn benches(c: &mut Criterion) {
             &ReconcileOptions {
                 only: Some(only),
                 dry_run: false,
+                matching: Default::default(),
             },
         );
         let mirror = t.elapsed();
@@ -289,7 +290,8 @@ fn benches(c: &mut Criterion) {
                     index.refresh(&vault, std::slice::from_ref(&part_path));
                     let start = Instant::now();
                     let loaded = books.load().expect("loads");
-                    let states = BookStates::build(loaded.journal(), Basis::of(&loaded));
+                    let states =
+                        BookStates::build(loaded.journal(), Basis::of(&loaded), Default::default());
                     let only = all_changed(&states);
                     let done = reconcile::reconcile_with(
                         &books,
@@ -299,6 +301,7 @@ fn benches(c: &mut Criterion) {
                         &ReconcileOptions {
                             only: Some(only),
                             dry_run: false,
+                            matching: Default::default(),
                         },
                     );
                     let elapsed = start.elapsed();
@@ -320,7 +323,7 @@ fn benches(c: &mut Criterion) {
     // `check`'s books half: every invoice against the books (the journal
     // already loaded, as `check` has it from opening).
     let loaded = books.load().expect("loads");
-    let states = BookStates::build(loaded.journal(), Basis::of(&loaded));
+    let states = BookStates::build(loaded.journal(), Basis::of(&loaded), Default::default());
     let found = reconcile::audit(&books, &index, &loaded, &states, None);
     assert!(
         found.is_empty(),

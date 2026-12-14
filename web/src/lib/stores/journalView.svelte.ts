@@ -97,7 +97,16 @@ let wantLayout = $state(false);
 /** The filtered count, from whichever answered first for this filter: the summary or a block. */
 let total = $state<number | null>(null);
 let blocks = $state.raw<ReadonlyMap<number, Block>>(new Map());
-let error = $state<string | null>(null);
+/**
+ * The last failure of a ROWS request, cleared by the next block that loads.
+ * Kept apart from the summary's: a block arriving says nothing about whether
+ * the footer's numbers loaded, and a summary arriving says nothing about the
+ * rows — with one error for both, each success wiped the other's failure, and
+ * a table whose first block failed sat on "Loading transactions" for good.
+ */
+let rowsError = $state<string | null>(null);
+/** The last failure of the summary or layout request, cleared by the next one that loads. */
+let summaryError = $state<string | null>(null);
 
 /** Bumped on every filter change; a response from an older epoch is dropped. */
 let epoch = 0;
@@ -112,8 +121,8 @@ function api(serverUrl: string): LedgelineApi {
     return new LedgelineApi(serverUrl);
 }
 
-function failed(cause: unknown): void {
-    error = cause instanceof Error ? cause.message : String(cause);
+function messageOf(cause: unknown): string {
+    return cause instanceof Error ? cause.message : String(cause);
 }
 
 /** The review badges' window: as of the browser's today, with the user's limit and lookback. */
@@ -128,9 +137,9 @@ async function loadSummary(target: ViewQuery, targetKey: string): Promise<void> 
         if (token !== summaryToken || targetKey !== key) return;
         summary = {key: targetKey, value};
         total = value.total;
-        error = null;
+        summaryError = null;
     } catch (cause) {
-        if (token === summaryToken) failed(cause);
+        if (token === summaryToken) summaryError = messageOf(cause);
     }
 }
 
@@ -140,9 +149,9 @@ async function loadLayout(target: ViewQuery, targetKey: string): Promise<void> {
         const value = decodeJournalLayout(await api(target.serverUrl).journalLayout(target.filter, target.pin, target.recognition));
         if (token !== layoutToken || targetKey !== key || !wantLayout) return;
         layout = {key: targetKey, value};
-        error = null;
+        summaryError = null;
     } catch (cause) {
-        if (token === layoutToken) failed(cause);
+        if (token === layoutToken) summaryError = messageOf(cause);
     }
 }
 
@@ -176,12 +185,12 @@ async function loadBlock(target: ViewQuery, block: number): Promise<void> {
         evict(next);
         blocks = next;
         total = page.total;
-        error = null;
+        rowsError = null;
         // The engine moved on (an edit elsewhere, a file change) before the
         // metadata poll noticed: catch the metadata up, which re-keys the view.
         if (page.generation !== target.generation) void journal.refresh();
     } catch (cause) {
-        if (startedEpoch === epoch) failed(cause);
+        if (startedEpoch === epoch) rowsError = messageOf(cause);
     } finally {
         pending.delete(ticket);
     }
@@ -226,9 +235,36 @@ export const journalView = {
     get total(): number | null {
         return total;
     },
-    /** The last request failure, cleared by the next success. */
+    /** The last request failure (the rows' first), cleared by the next success of the same kind. */
     get error(): string | null {
-        return error;
+        return rowsError ?? summaryError;
+    },
+    /** The last failure to load rows, or null. While it stands, the rows it was for are not coming. */
+    get rowsError(): string | null {
+        return rowsError;
+    },
+    /** The last failure to load the summary (or layout), or null. */
+    get summaryError(): string | null {
+        return summaryError;
+    },
+    /**
+     * Ask again after a failure: the summary, the layout when wanted, and the
+     * blocks around where the table last looked (the first block when the
+     * engine has not said how many rows there are).
+     */
+    retry(): void {
+        const target = query;
+        if (target === null || key === null) return;
+        rowsError = null;
+        summaryError = null;
+        void loadSummary(target, key);
+        if (wantLayout) void loadLayout(target, key);
+        const limit = total === null ? 1 : Math.ceil(total / BLOCK_SIZE);
+        const first = total === null ? 0 : Math.max(0, focusBlock - 1);
+        const last = total === null ? 0 : Math.min(focusBlock + 1, limit - 1);
+        for (let block = first; block <= last; block += 1) {
+            if (blocks.get(block)?.stamp !== stampOf(target)) void loadBlock(target, block);
+        }
     },
     /** The row at `position` in display order, or null while its block loads. */
     rowAt(position: number): JournalRow | null {
@@ -259,6 +295,8 @@ export const journalView = {
             total = null;
             focusBlock = 0;
             layout = null;
+            // The failure was the old list's; this one is being asked for now.
+            rowsError = null;
         }
         query = target;
         void loadSummary(target, nextKey);
@@ -343,7 +381,8 @@ export function resetJournalView(): void {
     wantLayout = false;
     total = null;
     blocks = new Map();
-    error = null;
+    rowsError = null;
+    summaryError = null;
     focusBlock = 0;
     pending.clear();
 }

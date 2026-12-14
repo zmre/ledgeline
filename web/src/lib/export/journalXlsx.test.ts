@@ -6,7 +6,7 @@ import {Workbook, type Worksheet} from "exceljs";
 import {dec, type Dec} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, Posting, Transaction} from "#lib/domain/types.js";
 import type {RunningCell} from "#lib/journalView/types.js";
-import {buildJournalWorkbook, journalGroups} from "./journalXlsx";
+import {buildJournalWorkbook, journalGroups, markerOf} from "./journalXlsx";
 
 const DOLLARS: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const SHARES: AmountStyle = {side: "R", spaced: true, precision: 4, decimalPoint: ".", digitGroups: null};
@@ -131,6 +131,38 @@ describe("UNIT export/journalXlsx", () => {
             ["AAPL", dec(25000, 4), null],
             ["$", null, dec(10000, 2)],
         ]);
+    });
+
+    it("marks a group with the transaction's one id: tag, else its tindex", () => {
+        const plain = (index: number, tags: [string, string][] = []): Transaction =>
+            txn(index, "2026-03-01", `t${index}`, [posting("a", [amount("$", dec(100, 2))]), posting("b", [amount("$", dec(-100, 2))])], {tags});
+        const markers = markerOf([
+            plain(1, [["id", "simplefin-ACT-9f3"]]),
+            // Two ids (a sync that added a second): no single one names it.
+            plain(2, [
+                ["id", "a"],
+                ["id", "b"],
+            ]),
+            // One id on two transactions: neither may use it.
+            plain(3, [["id", "dup"]]),
+            plain(4, [["id", "dup"]]),
+            // Would read as the importer's own rows.
+            plain(5, [["id", "TOTAL"]]),
+            plain(6),
+        ]);
+        expect([...markers.values()]).toEqual(["simplefin-ACT-9f3", "2", "3", "4", "5", "6"]);
+    });
+
+    it("never gives two groups one marker when an id looks like another transaction's number", () => {
+        const plain = (index: number, id?: string): Transaction =>
+            txn(index, "2026-03-01", `t${index}`, [posting("a", [amount("$", dec(1, 0))]), posting("b", [amount("$", dec(-1, 0))])], {
+                tags: id === undefined ? [] : [["id", id]],
+            });
+        // 10's id "20" clashes with 20's number, so 10 falls back to "10" — which clashes with 30's id.
+        const markers = markerOf([plain(10, "20"), plain(20), plain(30, "10"), plain(40, "q-1")]);
+        expect([...markers.values()]).toEqual(["10", "20", "30", "q-1"]);
+        expect(new Set(markers.values()).size).toBe(4);
+        expect(journalGroups([plain(40, "q-1")], styleOf)[0]).toMatchObject({index: 40, marker: "q-1"});
     });
 
     it("brackets virtual postings the way hledger writes them", () => {

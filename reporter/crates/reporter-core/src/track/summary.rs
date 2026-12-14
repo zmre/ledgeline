@@ -17,7 +17,9 @@
 //! latest reading.
 //!
 //! **Done.** With a goal, a period is done when its value reaches the goal
-//! (at most the goal, with something logged, when `better: down`). With none,
+//! (at most the goal, with something logged, when `better: down`). A negative
+//! goal (income or a liability, written the way hledger's budgets write it)
+//! is reached by going further below zero. With none,
 //! when anything was logged. `every weekday` goals make Saturday and Sunday
 //! rest days: neither counted nor breaking a streak.
 //!
@@ -343,10 +345,24 @@ impl Rule {
         match (value, self.goal) {
             (None, _) => false,
             (Some(value), None) => !value.is_zero(),
-            (Some(value), Some(goal)) => match self.better {
-                Some(Better::Down) => value <= goal,
-                _ => value >= goal,
-            },
+            (Some(value), Some(goal)) => {
+                // A negative goal is hledger's way of writing one for income
+                // or a liability (`~ monthly  income:pay  $-4000`): the
+                // entries are negative too, and "reaching" it means going
+                // further below zero. Compare both the other way up.
+                let (value, goal) = if goal < Dec::zero() {
+                    match (value.neg(), goal.neg()) {
+                        (Ok(value), Ok(goal)) => (value, goal),
+                        _ => return false,
+                    }
+                } else {
+                    (value, goal)
+                };
+                match self.better {
+                    Some(Better::Down) => value <= goal,
+                    _ => value >= goal,
+                }
+            }
         }
     }
 
@@ -603,6 +619,31 @@ account fitness:run  ; track: sum, unit: mi
         // A weekly goal doesn't judge days: any entry is a done dot.
         let done: Vec<bool> = card.days.iter().map(|d| d.done).collect();
         assert_eq!(done, [false, false, false, false, true, false, true]);
+    }
+
+    #[test]
+    fn a_negative_goal_is_reached_below_zero() {
+        // Income: entries and the goal are negative, as hledger writes them.
+        let text = "\
+account income:freelance  ; track: money
+
+~ weekly
+    (income:freelance)  $-1000
+
+2026-11-24 invoice paid
+    (income:freelance)  $-1200
+2026-12-01 invoice paid
+    (income:freelance)  $-400
+";
+        let card = card_of(text, "income:freelance", "2026-12-03");
+        assert_eq!(card.goal, Some(Dec::new(-1000, 0)));
+        assert_eq!(card.value, Some(Dec::new(-400, 0)));
+        assert!(!card.done, "$400 of $1000 isn't there yet");
+        assert_eq!(
+            card.streak.map(|s| (s.current, s.best)),
+            Some((1, 1)),
+            "last week's $1200 reached it"
+        );
     }
 
     #[test]

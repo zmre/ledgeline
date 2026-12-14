@@ -37,7 +37,7 @@
         if (imeComposing(event)) return;
         if (event.key === "Enter") {
             event.preventDefault();
-            void track.logTyped(tracker);
+            if (!event.repeat) void track.logTyped(tracker);
         } else if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();

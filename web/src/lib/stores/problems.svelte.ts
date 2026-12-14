@@ -16,14 +16,24 @@
 //
 // A row's own flags arrive embedded in its row (`/api/journal/rows`), so
 // nothing here is indexed per transaction any more.
+//
+// What the user hid (a `problems:` tag, `[books] ignore-problems-through`) is
+// left out of both answers and counted in `hidden`; "Show" asks the list again
+// with the hidden findings marked in place.
 
+import {untrack} from "svelte";
 import {LedgelineApi} from "#lib/api/native.js";
-import {decodeDiagnostics, type DiagnosticsPayload} from "#lib/api/journalViewDecode.js";
+import {decodeDiagnostics, type DiagnosticsPayload, type HiddenProblems} from "#lib/api/journalViewDecode.js";
 import type {Problem, Severity} from "#lib/checks/engine.js";
 
 let all = $state.raw<Problem[]>([]);
 let count = $state(0);
 let worst = $state<Severity | null>(null);
+let hidden = $state.raw<HiddenProblems>({count: 0, byTag: 0, byDate: 0, through: null, closedThrough: null});
+/** Whether the drawer lists the hidden findings too. */
+let showHidden = $state(false);
+/** Why the last list load failed, or null; cleared by the next attempt. */
+let listError = $state<string | null>(null);
 
 interface Target {
     serverUrl: string;
@@ -32,8 +42,10 @@ interface Target {
 }
 
 /** The newest (server, generation, today) the layout asked about. */
-let target: Target | null = null;
+let target = $state.raw<Target | null>(null);
 const keyOf = (t: Target): string => `${t.serverUrl}\u0000${t.generation}\u0000${t.today}`;
+/** The list's key: the count's, plus whether hidden findings are in it. */
+const listKeyOf = (t: Target): string => `${keyOf(t)}\u0000${showHidden ? "hidden" : ""}`;
 /** What the held count and list answer, and what is in flight for each. */
 let countKey: string | null = null;
 let countRequested: string | null = null;
@@ -53,28 +65,36 @@ export interface FocusRequest {
 let focusRequest = $state<FocusRequest | null>(null);
 let nonce = 0;
 
-async function fetchPayload(t: Target, limit?: number): Promise<DiagnosticsPayload> {
-    return decodeDiagnostics(await new LedgelineApi(t.serverUrl).diagnostics(t.today, limit));
+async function fetchPayload(t: Target, limit?: number, withHidden = false): Promise<DiagnosticsPayload> {
+    return decodeDiagnostics(await new LedgelineApi(t.serverUrl).diagnostics(t.today, limit, withHidden));
 }
 
-/** Fetch the whole list for the current target, unless it is held or in flight. */
+/**
+ * Fetch the whole list for the current target, unless it is held or in
+ * flight. A failure is kept in `listError`, so the drawer can say so and offer
+ * a retry instead of a spinner that never stops.
+ */
 async function loadList(): Promise<void> {
     const t = target;
     if (t === null) return;
-    const key = keyOf(t);
+    const key = listKeyOf(t);
     if (key === listKey || key === listRequested) return;
     listRequested = key;
+    listError = null;
     const token = ++listToken;
     try {
-        const payload = await fetchPayload(t);
+        const payload = await fetchPayload(t, undefined, showHidden);
         if (token !== listToken) return;
         all = payload.problems;
         count = payload.count;
         worst = payload.maxSeverity;
+        hidden = payload.hidden;
         listKey = key;
-        countKey = key;
+        countKey = keyOf(t);
     } catch (error) {
-        if (token === listToken && import.meta.env.DEV) console.debug("[problems] list load failed", error);
+        if (token !== listToken) return;
+        listError = error instanceof Error && error.message !== "" ? error.message : "The problem list could not be loaded.";
+        if (import.meta.env.DEV) console.debug("[problems] list load failed", error);
     } finally {
         if (token === listToken) listRequested = null;
     }
@@ -85,9 +105,35 @@ export const problems = {
     get all(): Problem[] {
         return all;
     },
-    /** True while the drawer's list does not yet describe the current journal. */
+    /** True while the drawer's list does not yet describe the current journal (and no load has failed). */
     get listLoading(): boolean {
-        return target !== null && listKey !== keyOf(target);
+        return target !== null && listKey !== listKeyOf(target) && listError === null;
+    },
+    /** Why the drawer's list could not be loaded, or null. */
+    get listError(): string | null {
+        return listError;
+    },
+    /** Try the list again after a failure. */
+    retry(): Promise<void> {
+        listError = null;
+        return loadList();
+    },
+    /** How many findings are hidden and why, the cutoff, and `closed-through`. */
+    get hidden(): HiddenProblems {
+        return hidden;
+    },
+    /** Whether the list includes the hidden findings (each marked with why). */
+    get showHidden(): boolean {
+        return showHidden;
+    },
+    set showHidden(show: boolean) {
+        if (show === showHidden) return;
+        showHidden = show;
+        if (drawerOpen) void loadList();
+    },
+    /** The generation the held figures describe: what a write from the drawer must name. */
+    get generation(): string | null {
+        return target?.generation ?? null;
     },
     get count(): number {
         return count;
@@ -103,9 +149,13 @@ export const problems = {
      * (stale beats blank for an advisory badge) and is retried by the next call.
      */
     async load(serverUrl: string, generation: string, today: string): Promise<void> {
-        target = {serverUrl, generation, today};
-        if (drawerOpen) return loadList();
-        const t = target;
+        // Callers run this from an `$effect`. `target` is reactive state (the
+        // drawer's loading flag reads it), so reading it back here would make
+        // the caller's effect depend on what it just wrote and rerun forever:
+        // keep the new value in a local, and let `loadList` read untracked.
+        const t: Target = {serverUrl, generation, today};
+        target = t;
+        if (drawerOpen) return untrack(loadList);
         const key = keyOf(t);
         if (key === countKey || key === countRequested) return;
         countRequested = key;
@@ -115,6 +165,7 @@ export const problems = {
             if (token !== countToken) return;
             count = payload.count;
             worst = payload.maxSeverity;
+            hidden = payload.hidden;
             countKey = key;
         } catch (error) {
             if (token === countToken && import.meta.env.DEV) console.debug("[problems] load failed", error);

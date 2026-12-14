@@ -57,6 +57,7 @@
       "value": "22.3"
     }
   ],
+  "matching": "invoice-tag",
   "open": [
     {
       "account": null,
@@ -67,6 +68,8 @@
       "date": "2026-11-01",
       "days_past_due": -14,
       "due": "2026-12-01",
+      "listed": true,
+      "matched_by": null,
       "number": "202",
       "outstanding": "1500.00",
       "path": "invoices/2026-11-01 Fabrikam Invoice 202.md",
@@ -81,12 +84,15 @@
       "date": "2026-11-16",
       "days_past_due": -29,
       "due": "2026-12-16",
+      "listed": true,
+      "matched_by": null,
       "number": "207",
       "outstanding": "3000.00",
       "path": "invoices/2026-11-16 Customer X Invoice 207.md",
       "source": "markdown"
     }
   ],
+  "positions": [],
   "today": "2026-11-17",
   "unapplied": []
 }

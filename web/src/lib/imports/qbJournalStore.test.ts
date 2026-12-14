@@ -73,6 +73,27 @@ const PREVIEW_MAPPED = {
     idMatches: {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0},
 };
 
+/** Two rows the journal holds differently: `441` can be replaced, `33` only differs in its status. */
+const PREVIEW_CONFLICTS = {
+    ...PREVIEW_MAPPED,
+    idMatches: {
+        new: 0,
+        unchanged: 0,
+        conflicting: [
+            {
+                id: "441",
+                index: 2,
+                date: "2025-11-17",
+                description: "Ridgeline Partners, LP",
+                updatable: true,
+                diffs: [{field: "posting 1 amount", existing: "$70000.00", incoming: "$74999.71"}],
+            },
+            {id: "33", index: 3, date: "2026-01-06", description: "Card charge", updatable: false, diffs: [{field: "status", existing: "*", incoming: ""}]},
+        ],
+        conflictingTotal: 2,
+    },
+};
+
 const ALIASES = {
     editable: true,
     files: [{journalId: "main.journal", label: "main.journal", revision: "rev-1", writable: true, aliases: []}],
@@ -232,21 +253,62 @@ describe("UNIT qbJournalStore — commit", () => {
         expect(store.commitResult?.ordering.files[0]?.inOrder).toBe(false);
     });
 
-    it("sends only the stage id and the update choice — no journalId, per the pipeline's own contract", async () => {
+    it("sends only the stage id when every row keeps the journal's version — no journalId, per the pipeline's own contract", async () => {
         const {store, fetchMock} = await freshStore({"/api/import/qb-journal/commit": COMMIT});
         await store.commitStage("http://engine.test", "s1");
 
-        expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({stageId: "s1", updateChanged: false});
+        expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({stageId: "s1"});
     });
 
-    it("updating changed rows is off by default and sent when chosen", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/commit": {...COMMIT, updated: 1}});
-        expect(store.updateChanged).toBe(false);
-        store.setUpdateChanged(true);
+    it("keeps every row by default and sends the rows chosen to take the export's version", async () => {
+        const {store, fetchMock} = await freshStore({
+            "/api/import/qb-journal/s1": PREVIEW_CONFLICTS,
+            "/api/import/qb-journal/commit": {...COMMIT, updated: 1, updatedIds: ["441"]},
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        expect(store.isUpdating("441")).toBe(false);
+        store.setUpdate("441", true);
+        expect(store.updateCount).toBe(1);
         await store.commitStage("http://engine.test", "s1");
 
-        expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({stageId: "s1", updateChanged: true});
-        expect(store.commitResult?.updated).toBe(1);
+        expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({stageId: "s1", updateIds: ["441"]});
+        expect(store.commitResult?.updatedIds).toEqual(["441"]);
+        // Applied, so the choice is spent.
+        expect(store.updateCount).toBe(0);
+    });
+
+    it("chooses every replaceable row at once, and none", async () => {
+        const {store} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        await store.ensurePreview("http://engine.test", "s1");
+        store.setUpdateAll(true);
+        expect(store.isUpdating("441")).toBe(true);
+        // Not replaceable: never chosen, even by "all".
+        expect(store.isUpdating("33")).toBe(false);
+        store.setUpdateAll(false);
+        expect(store.updateCount).toBe(0);
+    });
+
+    it("drops a choice for a row that no longer conflicts once the preview is read again", async () => {
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        await store.ensurePreview("http://engine.test", "s1");
+        store.setUpdate("441", true);
+        fetchMock.mockImplementation((url: string) =>
+            Promise.resolve(url.endsWith("/version") ? json("1.52") : url.endsWith("/qb-journal/s1") ? json(PREVIEW_MAPPED) : new Response("", {status: 404}))
+        );
+        await store.refreshPreview("http://engine.test", "s1");
+        expect(store.isUpdating("441")).toBe(false);
+    });
+
+    it("re-reads the preview when a choice went stale under the commit", async () => {
+        const {store, fetchMock} = await freshStore({
+            "/api/import/qb-journal/s1": PREVIEW_CONFLICTS,
+            "/api/import/qb-journal/commit": new Response("QuickBooks transaction 441 no longer differs from the journal", {status: 409}),
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        store.setUpdate("441", true);
+        await store.commitStage("http://engine.test", "s1");
+        expect(store.commitView).toBe("error");
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(2);
     });
 
     it("surfaces the 400 refusal naming unmapped accounts as an error, not a thrown crash", async () => {
@@ -337,7 +399,6 @@ describe("UNIT qbJournalStore — review edits", () => {
         await store.commitStage("http://engine.test", "s1");
         expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({
             stageId: "s1",
-            updateChanged: false,
             overrides: [{id: "1042", fingerprint: "qb-1042", ops: [REVIEWED]}],
             journalEdits: [{index: 7, fingerprint: "j7", ops: [REVIEWED]}],
         });
@@ -363,5 +424,30 @@ describe("UNIT qbJournalStore — review edits", () => {
         await store.refreshPreview("http://engine.test", "s1");
         expect(store.overrides.map((override) => override.fingerprint)).toEqual(["qb-1042-b"]);
         expect(store.lastReplay?.kept).toHaveLength(1);
+    });
+});
+
+describe("UNIT qbJournalStore — following the journal", () => {
+    it("reads the preview again when the journal's generation moves on, not on the first sighting", async () => {
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        await store.ensurePreview("http://engine.test", "s1");
+        const reads = (): number => calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length;
+
+        await store.followJournal("http://engine.test", "s1", "g1");
+        expect(reads()).toBe(1);
+        await store.followJournal("http://engine.test", "s1", "g1");
+        expect(reads()).toBe(1);
+        await store.followJournal("http://engine.test", "s1", "g2");
+        expect(reads()).toBe(2);
+    });
+
+    it("keeps the preview on screen when a re-read it was not asked for fails", async () => {
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        await store.ensurePreview("http://engine.test", "s1");
+        await store.followJournal("http://engine.test", "s1", "g1");
+        fetchMock.mockImplementation((url: string) => Promise.resolve(url.endsWith("/version") ? json("1.52") : new Response("down", {status: 500})));
+        await store.followJournal("http://engine.test", "s1", "g2");
+        expect(store.previewView).toBe("data");
+        expect(store.preview?.idMatches?.conflictingTotal).toBe(2);
     });
 });

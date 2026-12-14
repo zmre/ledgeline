@@ -23,6 +23,7 @@ use crate::reports::{
     parse_bs_term_tag, parse_cf_section_tag, parse_is_section_tag, parse_kpi_tag,
 };
 use crate::title::{journal_title, main_file_name};
+use crate::view::suppress::Suppression;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -600,7 +601,7 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
 /// the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 15] = [
+pub const DIAGNOSTIC_RULES: [&str; 16] = [
     "unbalanced",
     "assertion",
     "assert-rule",
@@ -610,6 +611,7 @@ pub const DIAGNOSTIC_RULES: [&str; 15] = [
     "auto-rule",
     "auto-account",
     "account-tag",
+    "duplicate-account-declaration",
     "kpi-type-mismatch",
     "recurring-billing-clearing",
     "customer-name-variants",
@@ -919,7 +921,120 @@ pub fn journal_to_tag_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
         journal,
         &AccountTypes::from_declared(declared.clone()),
     ));
+    findings.extend(duplicate_declaration_diagnostics(journal));
     findings
+}
+
+/// The rule id of [`duplicate_declaration_diagnostics`].
+pub const DUPLICATE_ACCOUNT_DECLARATION: &str = "duplicate-account-declaration";
+
+/// `duplicate-account-declaration`: an account with more than one `account`
+/// directive, one warning per account in declaration order, naming every
+/// `file:line` it is declared at.
+///
+/// hledger accepts a repeat without a word (`check --strict` passes), and
+/// Ledgeline reads it the way hledger does ([`AccountDeclaration::repeats`]),
+/// so nothing is wrong with the numbers. It is still worth a warning: the
+/// declarations can disagree (a type, a tag), only one of them is the one an
+/// editor changes, and the usual cause is a copied header (each year's file
+/// declaring the same accounts) that nobody meant to keep twice.
+///
+/// Account-anchored, so the account's `problems:` tag hides it, and the
+/// `ignore-problems-through` cutoff never does: a declaration has no date.
+fn duplicate_declaration_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
+    journal
+        .accounts
+        .iter()
+        .filter(|decl| !decl.repeats.is_empty())
+        .map(|decl| {
+            let name = &decl.name.0;
+            // `file:line` per distinct line, with how many times it was read:
+            // a file included twice declares everything in it twice, at the
+            // same line.
+            let mut sites: Vec<(String, usize)> = Vec::new();
+            for directive in decl.directives() {
+                let site = format!(
+                    "{}:{}",
+                    journal_relative_name(journal, &directive.source_file),
+                    directive.position.line
+                );
+                match sites.iter_mut().find(|(seen, _)| *seen == site) {
+                    Some((_, count)) => *count += 1,
+                    None => sites.push((site, 1)),
+                }
+            }
+            let places: Vec<String> = sites
+                .iter()
+                .map(|(site, count)| match count {
+                    1 => site.clone(),
+                    n => format!("{site} (read {n} times: its file is included more than once)"),
+                })
+                .collect();
+            let places = match places.as_slice() {
+                [only] => only.clone(),
+                [first, second] => format!("{first} and {second}"),
+                [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+                [] => String::new(),
+            };
+            // The types the directives write, when they disagree (all of them
+            // are among the merged tags).
+            let mut written = decl
+                .tags
+                .iter()
+                .filter(|(key, _)| key == ACCOUNT_TYPE_TAG)
+                .map(|(_, value)| value.trim().to_lowercase());
+            let first_written = written.next();
+            let disagree = written.any(|value| Some(value) != first_written);
+            let taken = decl
+                .tags
+                .iter()
+                .find(|(key, _)| key == ACCOUNT_TYPE_TAG)
+                .map(|(_, value)| value.trim());
+            let types = match (disagree, taken) {
+                (true, Some(taken)) => format!(
+                    " Their `type:` tags disagree; hledger uses `type: {taken}`, so Ledgeline \
+                     does too."
+                ),
+                _ => String::new(),
+            };
+            WireDiagnostic {
+                txn_index: None,
+                account: Some(name.clone()),
+                rule: DUPLICATE_ACCOUNT_DECLARATION,
+                severity: DIAGNOSTIC_WARNING,
+                message: format!(
+                    "account '{name}' is declared {} times: at {places}. hledger reads them as \
+                     one account, with the tags of every declaration.{types} Keep one \
+                     declaration and delete the others; until then, the Accounts editor changes \
+                     the first.",
+                    decl.repeats.len() + 1,
+                ),
+            }
+        })
+        .collect()
+}
+
+/// `file`, for a message: its path relative to the main journal's folder
+/// when it is inside it (`2025/accounts.journal`), else its bare file name.
+/// Never an absolute path (see [`WireJournalInfo`]'s `file`).
+fn journal_relative_name(journal: &Journal, file: &Path) -> String {
+    let main = journal.source_files.first();
+    let file = if file.as_os_str().is_empty() {
+        main.map_or(Path::new(&journal.source_name), PathBuf::as_path)
+    } else {
+        file
+    };
+    let relative = main
+        .and_then(|main| main.parent())
+        .and_then(|dir| file.strip_prefix(dir).ok())
+        .filter(|rest| !rest.as_os_str().is_empty());
+    match relative {
+        Some(rest) => rest.to_string_lossy().replace('\\', "/"),
+        None => file.file_name().map_or_else(
+            || file.to_string_lossy().into_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
+    }
 }
 
 /// `kpi-type-mismatch`: an account that DECLARES a readable `kpi:` role whose
@@ -981,8 +1096,21 @@ fn with_article(ty: AccountType) -> String {
 /// is reported with them, by [`journal_to_tag_diagnostics`].)
 #[must_use]
 pub fn journal_to_saas_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
-    let mut findings = billing_clearing_diagnostics(journal);
-    findings.extend(customer_variant_diagnostics(journal));
+    journal_to_saas_diagnostics_with(journal, &Suppression::none())
+}
+
+/// [`journal_to_saas_diagnostics`], leaving out what `suppression` hides
+/// BEFORE grouping: a transaction whose tags or date hide the rule is not
+/// counted (nor named, nor anchored to), and a recurring account whose
+/// `problems:` tag (own or inherited) hides `recurring-billing-clearing` has
+/// no finding at all.
+#[must_use]
+pub fn journal_to_saas_diagnostics_with(
+    journal: &Journal,
+    suppression: &Suppression,
+) -> Vec<WireDiagnostic> {
+    let mut findings = billing_clearing_diagnostics(journal, suppression);
+    findings.extend(customer_variant_diagnostics(journal, suppression));
     findings
 }
 
@@ -1011,7 +1139,11 @@ fn moves(
 ///
 /// Transaction-anchored (the drawer keeps exactly one anchor and the
 /// transaction is the useful one), so the account is named in the message.
-fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
+fn billing_clearing_diagnostics(
+    journal: &Journal,
+    suppression: &Suppression,
+) -> Vec<WireDiagnostic> {
+    const RULE: &str = "recurring-billing-clearing";
     let declared = declared_kpi_roles(&journal.accounts);
     if !declared.values().any(|role| *role == KpiRole::Recurring) {
         return Vec::new();
@@ -1022,10 +1154,11 @@ fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     // account → (first position, count).
     let mut seen: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for (position, txn) in journal.transactions.iter().enumerate() {
-        if !txn
-            .postings
-            .iter()
-            .any(|posting| moves(posting, &resolve, KpiRole::DeferredRevenue, false))
+        if suppression.hides_txn(journal, position, RULE).is_some()
+            || !txn
+                .postings
+                .iter()
+                .any(|posting| moves(posting, &resolve, KpiRole::DeferredRevenue, false))
         {
             continue;
         }
@@ -1034,6 +1167,7 @@ fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             .iter()
             .filter(|posting| moves(posting, &resolve, KpiRole::Recurring, true))
             .map(|posting| posting.account.0.as_str())
+            .filter(|account| !suppression.account_hides(account, RULE))
             .collect();
         for account in debited {
             seen.entry(account).or_insert((position, 0)).1 += 1;
@@ -1047,7 +1181,7 @@ fn billing_clearing_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             WireDiagnostic {
                 txn_index: Some(first),
                 account: None,
-                rule: "recurring-billing-clearing",
+                rule: RULE,
                 severity: DIAGNOSTIC_INFO,
                 message: format!(
                     "recurring-revenue account '{account}' is debited against deferred revenue \
@@ -1100,11 +1234,18 @@ fn customer_key(name: &str) -> String {
 /// says so — once per group, in first-appearance order, anchored to the first
 /// transaction of the earliest variant and naming every variant with its first
 /// transaction's date and description.
-fn customer_variant_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
+fn customer_variant_diagnostics(
+    journal: &Journal,
+    suppression: &Suppression,
+) -> Vec<WireDiagnostic> {
+    const RULE: &str = "customer-name-variants";
     // Each distinct value with its first position, in first-seen order.
     let mut first_seen: Vec<(&str, usize)> = Vec::new();
     let mut known: HashSet<&str> = HashSet::new();
     for (position, txn) in journal.transactions.iter().enumerate() {
+        if suppression.hides_txn(journal, position, RULE).is_some() {
+            continue;
+        }
         // A tag set carrying `customer-id:` is keyed by the id, so its
         // `customer:` is only a display name and two spellings of it are the
         // same customer to the startup metrics: never a finding.
@@ -1148,7 +1289,7 @@ fn customer_variant_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
             WireDiagnostic {
                 txn_index: Some(members[0].1),
                 account: None,
-                rule: "customer-name-variants",
+                rule: RULE,
                 severity: DIAGNOSTIC_WARNING,
                 message: format!(
                     "customer names {} differ only by case, punctuation or a legal suffix; \

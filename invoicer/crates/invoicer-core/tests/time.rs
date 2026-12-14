@@ -570,6 +570,34 @@ fn entries_filter_lock_and_edit() {
     );
 }
 
+/// A time account's `customer:` matches its customer the way every other
+/// path does (case and surrounding spaces aside): the accounts view finds
+/// it, and billing and the unbilled report name it.
+#[test]
+fn a_customer_tag_matches_case_and_spacing_aside() {
+    let books = books();
+    let accounts_file = books.root.join("time-accounts.journal");
+    let text = std::fs::read_to_string(&accounts_file).expect("reads");
+    std::fs::write(
+        &accounts_file,
+        text.replace("customer: Initech Inc", "customer: initech INC "),
+    )
+    .expect("writes");
+    let time = books.time();
+    let session = books.session();
+    let book = time.require().expect("book");
+    let view = accounts::view(&time, &book, session.index(), "2026-11");
+    let initech = view
+        .accounts
+        .iter()
+        .find(|r| r.account == "clients:initech")
+        .expect("initech");
+    assert!(initech.customer_found, "{initech:#?}");
+    let found =
+        invoicer_core::time::link::customer_named(session.index(), "initech INC ").expect("named");
+    assert_eq!(found.ledger_customer, "Initech Inc");
+}
+
 #[test]
 fn accounts_resolve_tags_with_their_source_and_rename() {
     let books = books();

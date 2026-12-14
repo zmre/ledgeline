@@ -222,10 +222,15 @@
     // scope, fetched while it is on.
     let lotsView = $state(false);
     const lotsKey = $derived({url: settings.serverUrl, changes: journal.changes, scope: stockScope});
-    $effect(() => {
+    function loadLots(): void {
         const {url, scope, changes} = lotsKey;
-        if (url === null || !lotsView || holdingsTab.value !== "stocks") return;
+        if (url === null) return;
         void holdingsLots.load(url, {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, changes});
+    }
+    $effect(() => {
+        void lotsKey;
+        if (!lotsView || holdingsTab.value !== "stocks") return;
+        untrack(loadLots);
     });
 
     // "Track lots" (`T`): the `lots:` tag on a commodity's declaration.
@@ -381,21 +386,25 @@
                                 </button>
                             </div>
                         </div>
-                        {#if holdingsLots.value !== null}
-                            <HoldingsLotsTable
-                                report={holdingsLots.value}
-                                styleOf={(commodity) => styleOf(journal.reportStyles, commodity)}
-                                onTrack={canTrack ? (symbol) => openTrack(symbol) : undefined}
-                            />
-                        {:else if holdingsLots.error !== null}
-                            <div class="alert alert-error" role="alert" data-testid="holdings-lots-error">
-                                Couldn't load the lots: {holdingsLots.error.message}
-                            </div>
-                        {:else}
-                            <p class="flex items-center gap-2 text-sm text-muted" role="status">
-                                <span class="loading loading-xs loading-spinner"></span> Loading lots…
-                            </p>
-                        {/if}
+                        <!-- Error first (AsyncSection): a failed reload must not leave the
+                             previous scope's lots on screen as if they were current. -->
+                        <AsyncSection
+                            view={holdingsLots.view}
+                            value={holdingsLots.value}
+                            error={holdingsLots.error}
+                            testid="holdings-lots-error"
+                            label="the lots"
+                            loadingLabel="Loading lots"
+                            onRetry={loadLots}
+                        >
+                            {#snippet children(lots)}
+                                <HoldingsLotsTable
+                                    report={lots}
+                                    styleOf={(commodity) => styleOf(journal.reportStyles, commodity)}
+                                    onTrack={canTrack ? (symbol) => openTrack(symbol) : undefined}
+                                />
+                            {/snippet}
+                        </AsyncSection>
                     {:else if positions.shown.length === 0}
                         <div class="card bg-base-200" data-testid="holdings-empty">
                             <div class="card-body items-center py-16 text-center">

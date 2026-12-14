@@ -106,6 +106,30 @@ fn with_no_declaration_the_mark_is_a_decimal_mark_as_in_hledger() {
     );
 }
 
+/// A bare number under `D` reads its decimal mark in the same order as any
+/// other amount: the commodity's declared mark, then `decimal-mark`, then the
+/// literal. A `D` specimen with no mark of its own (which hledger refuses, and
+/// Ledgeline reads on) used to force `.`, turning `1,50` into 150.
+#[test]
+fn a_bare_number_under_d_takes_the_decimal_mark_directive_when_d_has_none() {
+    let bare = |head: &str| {
+        let text = format!("{head}\n\n2026-08-03 x\n    expenses:food    1,50\n    assets:bank\n");
+        amounts(&parsed(&text))[0].2
+    };
+    assert_eq!(bare("decimal-mark ,\nD 1000 EUR"), Dec::new(150, 2));
+    // With nothing declared, the literal's own lone mark decides, as for an
+    // undeclared commodity.
+    assert_eq!(bare("D 1000 EUR"), Dec::new(150, 2));
+    // A later `commodity` directive outranks the `D` specimen's mark.
+    assert_eq!(
+        bare("D 1000.00 EUR\ncommodity 1.000,00 EUR"),
+        Dec::new(150, 2)
+    );
+    // The specimen's own mark still applies when nothing outranks it
+    // (hledger reads `1,50` under `D 1,000.00 EUR` as 150 too).
+    assert_eq!(bare("D 1,000.00 EUR"), Dec::new(150, 0));
+}
+
 /// hledger's `bal -O csv` balances, `{account: quantity}`, or `None` when
 /// hledger refuses the journal.
 fn hledger_balances(text: &str) -> Option<BTreeMap<String, Dec>> {

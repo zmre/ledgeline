@@ -11,6 +11,7 @@
 use super::entries::Billed;
 use super::{Qty, TimeBooks, TimeOpError, Written};
 use crate::index::DocumentIndex;
+use crate::notes::same_name;
 use ledgeline_core::time::accounts::{AccountsDoc, by_segment};
 use ledgeline_core::time::files::{TimeFiles, rename_plan};
 use ledgeline_core::time::model::{Resolved, TimeBook, ancestors_and_self};
@@ -119,9 +120,9 @@ pub fn view(
         .map(|account| {
             let customer = inherited(&account.name, account.customer.as_ref());
             let customer_found = customer.as_ref().is_some_and(|c| {
-                customers
-                    .iter()
-                    .any(|n| n.ledger_customer == c.value || n.contact.title == c.value)
+                customers.iter().any(|n| {
+                    same_name(&n.ledger_customer, &c.value) || same_name(&n.contact.title, &c.value)
+                })
             });
             let mut warnings = Vec::new();
             if account

@@ -25,6 +25,22 @@
         "text": "$0.00",
         "count": 0
       },
+      "unfiled_overdue": {
+        "amount": "0",
+        "text": "$0.00",
+        "count": 0
+      },
+      "unapplied": {
+        "amount": "0",
+        "text": "$0.00",
+        "count": 0
+      },
+      "not_itemised": null,
+      "balance": null,
+      "matched": {
+        "number": 0,
+        "fifo": 0
+      },
       "scale": {
         "amount": "10000",
         "text": "$10,000"
@@ -37,7 +53,12 @@
           "to": null,
           "amount": "9700.00",
           "text": "$9,700.00",
-          "count": 3
+          "count": 3,
+          "unfiled": {
+            "amount": "0",
+            "text": "$0.00",
+            "count": 0
+          }
         },
         {
           "key": "1-30",
@@ -46,7 +67,12 @@
           "to": 30,
           "amount": "0",
           "text": "$0.00",
-          "count": 0
+          "count": 0,
+          "unfiled": {
+            "amount": "0",
+            "text": "$0.00",
+            "count": 0
+          }
         },
         {
           "key": "31-60",
@@ -55,7 +81,12 @@
           "to": 60,
           "amount": "0",
           "text": "$0.00",
-          "count": 0
+          "count": 0,
+          "unfiled": {
+            "amount": "0",
+            "text": "$0.00",
+            "count": 0
+          }
         },
         {
           "key": "61-90",
@@ -64,7 +95,12 @@
           "to": 90,
           "amount": "0",
           "text": "$0.00",
-          "count": 0
+          "count": 0,
+          "unfiled": {
+            "amount": "0",
+            "text": "$0.00",
+            "count": 0
+          }
         },
         {
           "key": "91+",
@@ -73,7 +109,12 @@
           "to": null,
           "amount": "0",
           "text": "$0.00",
-          "count": 0
+          "count": 0,
+          "unfiled": {
+            "amount": "0",
+            "text": "$0.00",
+            "count": 0
+          }
         }
       ],
       "oldest_overdue": null,
@@ -183,5 +224,6 @@
   ],
   "dso_days": 90,
   "paid_window_days": 30,
+  "matching": "invoice-tag",
   "open_ledgeline": false
 }

@@ -41,11 +41,41 @@ export function encodeDec(d: Dec): WireDec {
     return {mantissa: d.m.toString(), places: d.p};
 }
 
+// ---------------------------------------------------------------------------
+// Decimal marks
+// ---------------------------------------------------------------------------
+
+/** The two decimal marks hledger knows. */
+export type DecimalMark = "." | ",";
+
+/** Each commodity's decimal mark, and the journal's (its dominant commodity's): set by the journal store on every load. */
+let commodityMarks: ReadonlyMap<string, DecimalMark> = new Map();
+let journalMark: DecimalMark = ".";
+
 /**
- * Exact Dec → a plain decimal string for an input field (no grouping, no
- * rounding — unlike formatDec which caps at 2 places). `{m: 5624n, p: 2}` → "56.24".
+ * Record the open journal's decimal marks: `styles` per commodity (the
+ * engine's report styles) and the dominant commodity's as the journal's.
+ * Amount inputs are read and prefilled in these marks.
  */
-export function decToInput(d: Dec): string {
+export function setInputMarks(styles: ReadonlyMap<string, {decimalPoint: string}>, dominant: string): void {
+    const marks = new Map<string, DecimalMark>();
+    for (const [commodity, style] of styles) marks.set(commodity, style.decimalPoint === "," ? "," : ".");
+    commodityMarks = marks;
+    journalMark = marks.get(dominant) ?? ".";
+}
+
+/** The decimal mark amounts in `commodity` are written with: its own, else the journal's. */
+export function markFor(commodity?: string): DecimalMark {
+    const key = commodity?.trim() ?? "";
+    return (key === "" ? undefined : commodityMarks.get(key)) ?? journalMark;
+}
+
+/**
+ * Exact Dec → a plain decimal string for an input field, in `mark` (no
+ * grouping, no rounding — unlike formatDec which caps at 2 places).
+ * `{m: 5624n, p: 2}` → "56.24", or "56,24" with `,`.
+ */
+export function decToInput(d: Dec, mark: DecimalMark = journalMark): string {
     const negative = d.m < 0n;
     const digits = (negative ? -d.m : d.m).toString();
     const sign = negative ? "-" : "";
@@ -53,26 +83,90 @@ export function decToInput(d: Dec): string {
     const padded = digits.padStart(d.p + 1, "0");
     const intPart = padded.slice(0, padded.length - d.p);
     const fracPart = padded.slice(padded.length - d.p);
-    return `${sign}${intPart}.${fracPart}`;
+    return `${sign}${intPart}${mark}${fracPart}`;
+}
+
+/** Whether `whole` is digits grouped by `separator` as thousands: 1–3 digits, then groups of exactly 3. */
+function wellGrouped(whole: string, separator: string): boolean {
+    const [first = "", ...rest] = whole.split(separator);
+    return /^\d{1,3}$/.test(first) && rest.every((group) => /^\d{3}$/.test(group));
+}
+
+type AmountRead = {dec: Dec} | {problem: string} | null;
+
+/** {@link parseAmountInput}'s reading, or why `raw` can't be read (`null`: blank). */
+function readAmount(raw: string, mark: DecimalMark): AmountRead {
+    const s = raw.trim().replace(/[\s\u00a0\u202f]/g, "");
+    if (s === "" || s === "-" || s === "+") return null;
+    const signed = /^([+-]?)([\d.,]*)$/.exec(s);
+    if (signed === null) return {problem: `"${raw.trim()}" is not a valid amount.`};
+    const body = signed[2] ?? "";
+    const other = mark === "." ? "," : ".";
+    const ambiguous = {
+        problem: `"${raw.trim()}" could be read two ways. This journal writes "${mark}" as the decimal mark, so write it like 1${other}234${mark}50, or without the "${other}".`,
+    };
+    const lastDot = body.lastIndexOf(".");
+    const lastComma = body.lastIndexOf(",");
+    let decimal: string | null = null;
+    if (lastDot >= 0 && lastComma >= 0) {
+        // Both marks: the last one is the decimal mark, once, and the other
+        // groups thousands before it (`1,234.50`, `1.234,50`).
+        decimal = lastDot > lastComma ? "." : ",";
+    } else if (lastDot >= 0 || lastComma >= 0) {
+        const separator = lastDot >= 0 ? "." : ",";
+        const count = body.split(separator).length - 1;
+        const [whole = "", fraction = ""] = body.split(separator);
+        if (count > 1) decimal = null;
+        // One separator not followed by exactly three digits can't group
+        // thousands: it is the decimal mark, in either journal (`12,50`,
+        // `1.5`). Nor can one after a whole part of `0`, a leading zero or
+        // more than three digits (`0.125`, `1234.567`).
+        else if (fraction.length !== 3 || whole === "" || whole.startsWith("0") || whole.length > 3) decimal = separator;
+        // `1,234` / `1.234`: the journal's mark decides.
+        else decimal = separator === mark ? separator : null;
+    }
+    const at = decimal === null ? -1 : body.lastIndexOf(decimal);
+    const whole = at < 0 ? body : body.slice(0, at);
+    const fraction = at < 0 ? "" : body.slice(at + 1);
+    // The grouping separator: the other mark, or with no decimal mark the
+    // one the whole part has.
+    const group = decimal === "." ? "," : decimal === "," ? "." : whole.includes(",") ? "," : ".";
+    // A separator after the decimal mark, or a second decimal mark.
+    if (!/^\d*$/.test(fraction) || (decimal !== null && whole.includes(decimal))) return ambiguous;
+    if (whole.includes(group) && !wellGrouped(whole, group)) return ambiguous;
+    const wholeDigits = whole.split(group).join("");
+    if (!/^\d*$/.test(wholeDigits)) return ambiguous;
+    if (wholeDigits === "" && fraction === "") return {problem: `"${raw.trim()}" is not a valid amount.`};
+    const digits = (wholeDigits + fraction).replace(/^0+(?=\d)/, "");
+    const sign = signed[1] === "-" ? -1n : 1n;
+    return {dec: {m: sign * BigInt(digits === "" ? "0" : digits), p: fraction.length}};
 }
 
 /**
- * Parse a user-typed amount into an exact Dec, or null when it isn't a number.
- * Spaces and commas (thousands grouping) are stripped; `.` is the decimal mark
- * (the fractional-digit count becomes the Dec's precision). An empty/sign-only
- * string is null — that's how the popup marks a posting's elided/inferred leg.
+ * Parse a user-typed amount into an exact Dec, or null when it isn't one.
+ *
+ * Either mark reads as the decimal mark wherever only one reading is
+ * possible: `12,50` and `12.50` are both 12.5, and `1,234.50` and
+ * `1.234,50` both 1234.5. `mark` (the commodity's or journal's, see
+ * {@link markFor}) decides the one case that could go either way, a single
+ * separator before exactly three digits: `1,234` is 1234 in a `.` journal
+ * and 1.234 in a `,` one. Spaces are digit grouping. Grouping that isn't in
+ * threes (`12,34,567`) is refused rather than guessed; it used to be
+ * stripped, so `12,50` in a decimal-comma journal was 1250.
+ *
+ * The fractional-digit count becomes the Dec's precision. An empty or
+ * sign-only string is null — that's how the popup marks a posting's
+ * elided/inferred leg; {@link amountInputProblem} says why anything else is.
  */
-export function parseAmountInput(raw: string): Dec | null {
-    const s = raw.trim().replace(/[\s,]/g, "");
-    if (s === "" || s === "-" || s === "+") return null;
-    const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(s);
-    if (match === null) return null;
-    const intPart = match[2] ?? "";
-    const fracPart = match[3] ?? "";
-    if (intPart === "" && fracPart === "") return null;
-    const digits = (intPart + fracPart).replace(/^0+(?=\d)/, "");
-    const sign = match[1] === "-" ? -1n : 1n;
-    return {m: sign * BigInt(digits === "" ? "0" : digits), p: fracPart.length};
+export function parseAmountInput(raw: string, mark: DecimalMark = journalMark): Dec | null {
+    const read = readAmount(raw, mark);
+    return read !== null && "dec" in read ? read.dec : null;
+}
+
+/** Why `raw` isn't an amount {@link parseAmountInput} reads, for a message; null when it is one or is blank. */
+export function amountInputProblem(raw: string, mark: DecimalMark = journalMark): string | null {
+    const read = readAmount(raw, mark);
+    return read !== null && "problem" in read ? read.problem : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +201,7 @@ export function lotToForm(lot: AmountLot, fallbackCommodity: string): LotForm {
     return {
         date: lot.date ?? "",
         label: lot.label ?? "",
-        cost: lot.cost === undefined ? "" : decToInput(lot.cost.qty),
+        cost: lot.cost === undefined ? "" : decToInput(lot.cost.qty, markFor(lot.cost.commodity)),
         costCommodity: lot.cost?.commodity ?? fallbackCommodity,
         total: lot.cost !== undefined && !lot.cost.per,
     };
@@ -118,7 +212,8 @@ export function lotToWire(lot: LotForm, fallbackCommodity: string): WireLot {
     const wire: WireLot = {};
     if (lot.date.trim() !== "") wire.date = lot.date.trim();
     if (lot.label.trim() !== "") wire.label = lot.label.trim();
-    const cost = parseAmountInput(lot.cost);
+    const costCommodity = lot.costCommodity.trim() || fallbackCommodity;
+    const cost = parseAmountInput(lot.cost, markFor(costCommodity));
     if (cost !== null) {
         wire.cost = {kind: lot.total ? "total" : "unit", amount: {commodity: lot.costCommodity.trim() || fallbackCommodity, quantity: encodeDec(cost)}};
     }
@@ -130,8 +225,10 @@ export function lotLabel(lot: LotForm, fallbackCommodity: string): string {
     const parts: string[] = [];
     if (lot.date.trim() !== "") parts.push(lot.date.trim());
     if (lot.label.trim() !== "") parts.push(`"${lot.label.trim()}"`);
-    const cost = parseAmountInput(lot.cost);
-    if (cost !== null) parts.push(`${lot.costCommodity.trim() || fallbackCommodity}${decToInput(cost)}`);
+    const costCommodity = lot.costCommodity.trim() || fallbackCommodity;
+    const mark = markFor(costCommodity);
+    const cost = parseAmountInput(lot.cost, mark);
+    if (cost !== null) parts.push(`${costCommodity}${decToInput(cost, mark)}`);
     const body = parts.join(", ");
     return lot.total && cost !== null ? `{{${body}}}` : `{${body}}`;
 }
@@ -232,7 +329,7 @@ function assertionToWire(assertion: NonNullable<Posting["balanceAssertion"]>): W
 /** A balance assertion as the journal writes it, e.g. `== $500.00` or `=* 10 EUR`. */
 export function assertionLabel(assertion: WireBalanceAssertion): string {
     const op = `${assertion.total ? "==" : "="}${assertion.inclusive ? "*" : ""}`;
-    const qty = decToInput({m: BigInt(assertion.amount.quantity.mantissa), p: assertion.amount.quantity.places});
+    const qty = decToInput({m: BigInt(assertion.amount.quantity.mantissa), p: assertion.amount.quantity.places}, markFor(assertion.amount.commodity));
     return `${op} ${assertion.amount.commodity}${qty}`;
 }
 
@@ -245,7 +342,7 @@ function postingToForm(posting: Posting): PostingForm {
         account: posting.account,
         // An elided leg stays blank: prefilling the inferred value would
         // write it out on save and stop the leg auto-balancing.
-        amount: first === undefined || posting.elided === true ? "" : decToInput(first.qty),
+        amount: first === undefined || posting.elided === true ? "" : decToInput(first.qty, markFor(first.commodity)),
         commodity: first === undefined ? "" : first.commodity,
         status: posting.status,
         comment: posting.comment,
@@ -256,7 +353,7 @@ function postingToForm(posting: Posting): PostingForm {
     if (posting.elided !== true && first?.lot !== undefined) row.lot = lotToForm(first.lot, first.cost?.commodity ?? "");
     if (posting.elided === true) {
         row.elided = true;
-        row.inferred = first !== undefined && posting.amounts.length === 1 ? decToInput(first.qty) : "";
+        row.inferred = first !== undefined && posting.amounts.length === 1 ? decToInput(first.qty, markFor(first.commodity)) : "";
     }
     return row;
 }
@@ -320,9 +417,9 @@ export function formToBody(form: TxnForm, defaultCommodity: string, position?: I
         if (row.status !== "unmarked") posting.status = row.status;
         if (row.comment.trim() !== "") posting.comment = row.comment.trimEnd();
         if (row.type !== "regular") posting.type = row.type;
-        const qty = parseAmountInput(row.amount);
+        const commodity = row.commodity.trim() || fallbackCommodity;
+        const qty = parseAmountInput(row.amount, markFor(commodity));
         if (qty !== null) {
-            const commodity = row.commodity.trim() || fallbackCommodity;
             const amount: WirePostingAmount = {commodity, quantity: encodeDec(qty)};
             if (row.cost !== null) amount.cost = row.cost;
             if (row.lot !== undefined && row.lot !== null) amount.lot = lotToWire(row.lot, fallbackCommodity);
@@ -366,9 +463,8 @@ export function validateForm(form: TxnForm): string[] {
     const withAccount = form.postings.filter((p) => p.account.trim() !== "");
     if (withAccount.length === 0) errors.push("Add at least one posting with an account.");
     for (const row of withAccount) {
-        if (row.amount.trim() !== "" && parseAmountInput(row.amount) === null) {
-            errors.push(`"${row.amount}" is not a valid amount.`);
-        }
+        const problem = amountInputProblem(row.amount, markFor(row.commodity));
+        if (problem !== null) errors.push(problem);
         if (row.balanceAssertion !== null && parseAmountInput(row.amount) === null && row.elided !== true) {
             errors.push(`"${row.account.trim()}" has a balance assertion, which needs an amount on that posting — give it an amount, or remove the assertion.`);
         }
@@ -394,8 +490,13 @@ export function lotErrors(account: string, amount: string, lot: LotForm): string
     if (label.includes('"') || [...label].some((c) => c.charCodeAt(0) < 32))
         errors.push(`The lot label on "${account}" can't contain double quotes or line breaks.`);
     if (lot.cost.trim() !== "") {
-        const cost = parseAmountInput(lot.cost);
-        if (cost === null) errors.push(`The lot cost "${lot.cost}" on "${account}" is not a valid amount.`);
+        const mark = markFor(lot.costCommodity);
+        const cost = parseAmountInput(lot.cost, mark);
+        const ambiguous = /^[+-]?[\d.,\s]+$/.test(lot.cost.trim()) ? amountInputProblem(lot.cost, mark) : null;
+        if (cost === null)
+            errors.push(
+                ambiguous !== null ? `The lot cost on "${account}": ${ambiguous}` : `The lot cost "${lot.cost}" on "${account}" is not a valid amount.`
+            );
         else if (cost.m < 0n) errors.push(`The lot cost on "${account}" can't be negative.`);
     }
     return errors;
@@ -561,9 +662,9 @@ export function addComment(form: ReviewForm): string {
 }
 
 /** Two typed amounts denote the same number (`5.5` and `5.50` do; blank only equals blank). */
-function sameAmount(a: string, b: string): boolean {
-    const x = parseAmountInput(a);
-    const y = parseAmountInput(b);
+function sameAmount(a: string, b: string, mark: DecimalMark): boolean {
+    const x = parseAmountInput(a, mark);
+    const y = parseAmountInput(b, mark);
     if (x === null || y === null) return x === y && a.trim() === b.trim();
     const places = Math.max(x.p, y.p);
     return x.m * 10n ** BigInt(places - x.p) === y.m * 10n ** BigInt(places - y.p);
@@ -594,7 +695,7 @@ export function isSplit(original: Transaction, form: ReviewForm): boolean {
         const now = form.postings[at];
         return (
             now === undefined ||
-            !sameAmount(was.amount, now.amount) ||
+            !sameAmount(was.amount, now.amount, markFor(was.commodity)) ||
             (parseAmountInput(now.amount) !== null && was.commodity.trim() !== now.commodity.trim()) ||
             was.status !== now.status ||
             was.type !== now.type ||

@@ -162,6 +162,7 @@ fn open_books(
 ) -> Result<Arc<OpenBooks>, OpenFailure> {
     let _entered = runtime.enter();
     let books = OpenBooks::open(journal, true)?;
+    books.use_matching(app_dirs);
     books.install_starters();
     books.reconcile_all();
     recents::record(app_dirs, books.journal());

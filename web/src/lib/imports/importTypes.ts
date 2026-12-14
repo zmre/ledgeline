@@ -248,9 +248,36 @@ export interface StagedFile {
      * Saying "1 note this build doesn't understand" is the honest middle.
      */
     readonly unknownNoteCount: number;
-    /** Ranked best-first. EMPTY is a legitimate answer — see `noCandidates`. */
+    /**
+     * Ranked best-first at staging. EMPTY is a legitimate answer — see
+     * `noCandidates`. Refreshed in place later (see `mergeCandidates`), so
+     * after a rules edit the order is the one on screen, not a ranking.
+     */
     readonly candidates: readonly RulesCandidate[];
+    /**
+     * An opaque token for the rules files the cards were ranked over: each
+     * card's file and its includes, and which rules files exist. Compared for
+     * equality only, against `POST /api/import/rules-revision`; a different
+     * answer there means the cards are out of date. Null from an engine that
+     * cannot rank them again, and for a whole-book export, which has no cards.
+     */
+    readonly candidatesRevision: string | null;
     readonly defaults: StageDefaults;
+}
+
+/** `POST /api/import/rules-revision`, decoded. */
+export interface RulesRevisions {
+    /** The dry run's rules files as they are now; compare with `DryRunOk.rulesRevision`. */
+    readonly rulesRevision: string | null;
+    /** The candidate cards' rules files as they are now; compare with `StagedFile.candidatesRevision`. */
+    readonly candidatesRevision: string | null;
+}
+
+/** `POST /api/import/candidates`, decoded. */
+export interface CandidatesRefresh {
+    /** Best first, or null when the revision asked about was still current and nothing was ranked. */
+    readonly candidates: readonly RulesCandidate[] | null;
+    readonly candidatesRevision: string;
 }
 
 /**
@@ -318,8 +345,27 @@ export interface FieldDiff {
 export interface Conflict {
     /** The row id, as the rules file wrote it. */
     readonly id: string;
+    /**
+     * The journal transaction carrying this id (its tindex), for showing it
+     * whole or opening it. Good for the journal generation the answer was
+     * computed against only. Null from an engine that predates it.
+     */
+    readonly index: number | null;
     /** Every disagreement, in field order. */
     readonly diffs: readonly FieldDiff[];
+}
+
+/** A whole-book import's conflict: also what a person recognises it by, and whether it can be replaced. */
+export interface QbConflict extends Conflict {
+    /** The journal copy's date and description. */
+    readonly date: string;
+    readonly description: string;
+    /**
+     * Whether "Use the export's" would replace anything: false when more than
+     * one journal transaction carries the id, or when only the status, code or
+     * note differ (a replacement keeps the journal's).
+     */
+    readonly updatable: boolean;
 }
 
 /**
@@ -388,6 +434,24 @@ export interface DryRunOk {
     readonly overrides: number;
     /** "plus 2 reviewed edits" beside the equivalent command line, or null when there are none. */
     readonly cliNote: string | null;
+    /**
+     * An opaque token for the rules files this run read (the chosen file and
+     * everything it `include`s), compared for equality only against
+     * `POST /api/import/rules-revision`. A different answer there means the
+     * rules changed under this preview. Null from an engine that predates it.
+     */
+    readonly rulesRevision: string | null;
+    /**
+     * Why id matching is off although the rows carry an `id:` tag: the engine's
+     * parser could not read hledger's proposal (its error). A commit of this
+     * import is refused, since it could not keep already-held rows out. Null
+     * otherwise.
+     */
+    readonly idMatchingUnavailable: string | null;
+    /** Why `txns` is empty although there are entries: the proposal could not be read back for review. Null otherwise. */
+    readonly reviewUnavailable: string | null;
+    /** CSV records the rules file itself dropped (an `if … skip`, an `end`), or null when none were. */
+    readonly skippedByRules: number | null;
 }
 
 /** One account rewrite an alias performed on this import. */
@@ -473,6 +537,8 @@ export interface ConfWritten {
 export interface DryRunFailed {
     readonly ok: false;
     readonly stderr: string;
+    /** As `DryRunOk.rulesRevision`: an edit that fixes the rules file re-runs a refused preview too. */
+    readonly rulesRevision: string | null;
 }
 
 export type DryRunResult = DryRunOk | DryRunFailed;
@@ -564,7 +630,7 @@ export interface QbSample {
 export interface QbIdMatches {
     readonly new: number;
     readonly unchanged: number;
-    readonly conflicting: readonly Conflict[];
+    readonly conflicting: readonly QbConflict[];
     readonly conflictingTotal: number;
 }
 
@@ -615,8 +681,10 @@ export interface QbOrdering {
 /** `POST /api/import/qb-journal/commit` — what was written. */
 export interface QbCommitResult {
     readonly imported: number;
-    /** Conflicting transactions replaced with the export's version; 0 unless the commit asked for `updateChanged`. */
+    /** Conflicting transactions replaced with the export's version; 0 unless the commit named some (`updateIds`) or all (`updateChanged`). */
     readonly updated: number;
+    /** Which ids were replaced, in export order. */
+    readonly updatedIds: readonly string[];
     readonly idMatches: QbIdMatches;
     readonly ordering: QbOrdering;
     /** Review overrides applied to the written transactions. */

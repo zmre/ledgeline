@@ -676,7 +676,10 @@ pub fn booking_of(
             })
         })
         .collect::<Result<_, BooksError>>()?;
-    let due = header.due().map(String::from);
+    // Always a `due:`: with no due date and no terms the invoice is due on
+    // receipt (its date), the rule the views count overdue by; left out,
+    // the books would read it as due 30 days later.
+    let due = header.due_on().map(String::from);
     let document = tag_text(path.as_str()).ok_or_else(|| invalid("the file has no name"))?;
     let mut tags = vec![(super::spec::DOCUMENT_TAG.to_string(), document)];
     if let Some(due) = &due {

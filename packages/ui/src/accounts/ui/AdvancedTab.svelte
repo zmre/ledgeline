@@ -118,7 +118,7 @@
                         </td>
                     </tr>
                 {/each}
-                {#each removedRows as tag (tag.name)}
+                {#each removedRows as tag, i (i)}
                     <tr class="line-through opacity-60">
                         <td class="font-mono">{tag.name}</td>
                         <td class="font-mono">{tag.value}</td>

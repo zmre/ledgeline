@@ -1034,9 +1034,11 @@ const decimal = (value: number | null, places = 1): SaasValue => ({kind: "number
 
 const TWELVE: Dec = dec(12, 0);
 
-/** Gross margin % of one month, or null without COGS or revenue. */
+/** Gross margin % of one month, or null without COGS or without positive revenue. */
 function monthMargin(month: SaasMonth): number | null {
-    if (month.cogs === null || month.revenue.m === 0n) return null;
+    // None at zero or negative revenue, as the engine's own margin (a refund
+    // month's "margin" over negative revenue is no percentage).
+    if (month.cogs === null || month.revenue.m <= 0n) return null;
     const revenue = toNumber(month.revenue);
     return ((revenue - toNumber(month.cogs)) / revenue) * 100;
 }
@@ -1205,7 +1207,7 @@ const DEFINITIONS: [string, string, string, "recurring" | "customers" | "busines
         "recurring",
     ],
     [
-        "Closed through",
+        "Metrics through",
         "The last month with any recurring revenue recorded on or before the span's end; later months are marked (open) and no metric uses them",
         "kpi: recurring",
         "recurring",

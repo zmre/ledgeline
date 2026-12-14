@@ -192,7 +192,7 @@ A new transaction opens with the description focused, so you can start typing at
 | <kbd>a</kbd> | Open the journal's account picker |
 | <kbd>b</kbd> | Pin the one filtered account's running balance, or unpin it |
 
-<kbd>b</kbd> works when exactly one account is in the filter, or when a [running balance](running-balances.md) is already pinned. On the Holdings page, which has no search box, <kbd>/</kbd> opens the account picker instead.
+<kbd>b</kbd> works when exactly one account is in the filter, or when a [running balance](running-balances.md) is already showing. On an automatic running balance (the chip says "(auto)"), <kbd>b</kbd> turns the automatic setting off. On the Holdings page, which has no search box, <kbd>/</kbd> opens the account picker instead.
 
 ## Holdings
 

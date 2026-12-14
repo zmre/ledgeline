@@ -10,7 +10,9 @@ import {
     count,
     days,
     isDashboard,
+    listable,
     listHref,
+    matchingText,
     paidDaysParam,
     paidDaysQuery,
     paidWindowLabel,
@@ -19,6 +21,7 @@ import {
     recentEventText,
     recentStatus,
     share,
+    unfiledHash,
 } from "./dashboard.js";
 import {golden} from "./dashboardGolden.js";
 
@@ -42,6 +45,8 @@ describe("UNIT dashboard", () => {
         expect(listHref(base, {aged: "31-60"})).toBe("/app/invoices?aged=31-60");
         expect(listHref(base, {aged: "91+"})).toBe("/app/invoices?aged=91%2B");
         expect(listHref(base, {customer: "Customer X", status: "overdue"})).toBe("/app/invoices?status=overdue&customer=Customer+X");
+        expect(listHref(base, {status: "open", commodity: "€"})).toBe("/app/invoices?status=open&commodity=%E2%82%AC");
+        expect(listHref(base, {status: "open", commodity: undefined})).toBe("/app/invoices?status=open");
         expect(listHref(base, {customer: ""})).toBe("/app/invoices");
     });
 
@@ -137,5 +142,20 @@ describe("UNIT dashboard", () => {
         expect(count(3, "entry", "entries")).toBe("3 entries");
         expect(bucketName({key: "current", label: "Current"})).toBe("Not yet due");
         expect(bucketName({key: "91+", label: "91+"})).toBe("91+ days past due");
+    });
+
+    it("links what the list can't show to the explanation, by commodity", () => {
+        expect(unfiledHash("$")).toBe("#unfiled-%24");
+        expect(unfiledHash("ACME 1")).toBe("#unfiled-ACME%201");
+        expect(listable({count: 3, amount: "1", text: "$1"}, {count: 2})).toBe(true);
+        expect(listable({count: 2, amount: "1", text: "$1"}, {count: 2})).toBe(false);
+        expect(listable({count: 0, amount: "0", text: "$0"}, {count: 0})).toBe(false);
+    });
+
+    it("says how payments are matched, in each mode", () => {
+        expect(matchingText("links")).toContain("Only match: links");
+        expect(matchingText("fifo")).toContain("oldest open invoice");
+        expect(matchingText("invoice-tag")).toContain("the invoice number it names");
+        expect(matchingText(undefined)).toBe(matchingText("invoice-tag"));
     });
 });

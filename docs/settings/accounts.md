@@ -136,6 +136,8 @@ Saving an undeclared account adds a new `account` line. It goes right after the 
 
 Ledgeline finds the files that already hold `account` directives and lists only those. It never guesses from file names.
 
+An account can be declared more than once, for example when each year's file declares the same accounts. hledger reads all the declarations as one account with every declaration's tags. The table lists the account once. Opening it shows and edits the first declaration, and lists where the others are. [Problems](../journal/problems.md#account-declared-more-than-once) warns about each such account and explains which type hledger uses when the declarations disagree.
+
 When your journal declares no accounts yet, the tab offers to create `accounts.journal`. Pressing **Create accounts.journal** writes that file next to your main journal, with a short comment header, and then appends `include accounts.journal` to the end of the main journal. The file is written first, so a failure on the second step leaves an unused file rather than a journal that can't be read. Ledgeline won't create the file if your journal already declares accounts, and it never overwrites an existing `accounts.journal`.
 
 A new declaration goes into the file that declares its nearest parent, so a new customer account lands beside the others. Otherwise it goes into the last file in the list. Right after you create `accounts.journal`, that is the new file. You can pick another on the Advanced tab.
@@ -188,7 +190,7 @@ Reports use hledger's account types to decide whether an account is an asset, a 
 
 1. The account's own `type:` tag.
 2. The `type:` tag of its nearest declared parent. A `type: L` on `liabilities` covers `liabilities:visa`.
-3. A guess from the name, the same convention hledger uses. A top-level name starting with `asset`, `liabilit`, `equity`, `revenue` or `income`, or `expense` gives that type. An asset account with a segment named `cash`, `bank`, `checking`, `chequing`, `savings`, `saving` or `current` is treated as Cash.
+3. A guess from the name, the same one hledger 2 makes. The top-level name must be one of these words exactly, in any case: `asset` or `assets`; `liability`, `liabilities`, `debt` or `debts`; `equity`; `income`, `incomes`, `revenue` or `revenues`; `expense` or `expenses`. So `debts:visa` is a liability, but `incometax:federal` gets no type. An asset account with a segment named `cash`, `bank`, `check`, `checking`, `cheque`, `chequing`, `savings`, `saving` or `current` is treated as Cash. Under `equity`, a second segment of `trading`, `trade(s)` or `conversion` is Conversion. Under an income root, a second segment such as `gains`, `losses` or `capital gains` is Gain.
 4. For a parent row that a depth limit creates, the type its declared children agree on.
 
 If none of these steps gives an account a type, the type-based reports leave it out. If a report shows zero where you expect money, check the account's type here first. This matters most for charts of accounts that don't use English root names, such as `activo` or `gastos`. Those get nothing from step 3 and need a `type:` tag.

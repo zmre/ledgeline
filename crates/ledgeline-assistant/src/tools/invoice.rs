@@ -63,16 +63,28 @@ fn same(a: Dec, b: Dec) -> bool {
     a.sub(b).is_ok_and(|d| d.mantissa == 0)
 }
 
-/// Whether `value` is written in `text` (as `14.99`, `$14.99`, `1,234.50`…).
+/// Whether `value` is written in `text` (as `14.99`, `$14.99`, `1,234.50`,
+/// `14,99 €`, `1.234,50`…).
+///
+/// Each number in the text is read both ways, `.` as the decimal mark and
+/// `,` as the decimal mark, strictly ([`Dec::parse_strict`]): the other
+/// separator may only group thousands in threes. Stripping every comma, as
+/// this once did, turned a receipt's `12,99 €` into 1299, so a model that
+/// misread 12.99 as 1299 passed the check.
 fn appears(text: &str, value: Dec) -> bool {
-    let plain = plain(value.abs().unwrap_or(value));
-    let digits: String = text.chars().filter(|c| *c != ',').collect();
-    digits.match_indices(&plain).any(|(at, _)| {
-        let before = digits[..at].chars().next_back();
-        let after = digits[at + plain.len()..].chars().next();
-        !before.is_some_and(|c| c.is_ascii_digit() || c == '.')
-            && !after.is_some_and(|c| c.is_ascii_digit())
-    })
+    let value = value.abs().unwrap_or(value);
+    crate::proposal::number_literals(text)
+        .into_iter()
+        .flat_map(|literal| {
+            // `Qty 2 14.99` joins into one literal over the space; its parts
+            // are numbers too.
+            std::iter::once(literal).chain(literal.split([' ', '\u{a0}']))
+        })
+        .any(|literal| {
+            ['.', ',']
+                .iter()
+                .any(|mark| Dec::parse_strict(literal, *mark).is_ok_and(|read| read == value))
+        })
 }
 
 #[async_trait]
@@ -242,5 +254,15 @@ mod tests {
         assert!(appears(text, Dec::new(123_021, 2)), "grouping is ignored");
         assert!(!appears(text, Dec::new(99, 2)), "0.99 is not inside 9.99");
         assert!(!appears(text, Dec::new(30_21, 2)));
+    }
+
+    #[test]
+    fn decimal_comma_attachments_match_their_value_not_a_hundredfold_one() {
+        let text = "Kaffee 12,99 €\nKuchen 2 3,50 €\nSumme 1.234,56 €";
+        assert!(appears(text, Dec::new(1299, 2)));
+        assert!(!appears(text, Dec::new(1299, 0)), "12,99 is not 1299");
+        assert!(appears(text, Dec::new(350, 2)));
+        assert!(appears(text, Dec::new(123_456, 2)));
+        assert!(!appears(text, Dec::new(123_456, 0)));
     }
 }

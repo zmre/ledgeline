@@ -425,6 +425,9 @@ async fn entries(
             "source": entries.to_source_string(),
             "command": blocks::command_line(&entries, &journals.paths),
             "grid": table.to_grid_json(),
+            // What the list can't say by itself: a historical report's
+            // balances include entries before its start.
+            "note": spec.entries_note(),
         })))
     })
     .await

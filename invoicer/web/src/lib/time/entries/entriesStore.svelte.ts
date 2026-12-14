@@ -15,6 +15,8 @@ export const STALE: readonly string[] = ["conflict", "external-change", "locked"
 export class EntriesStore {
     list = $state<EntryList | null>(null);
     error = $state<Error | null>(null);
+    /** A live reload that failed while the older list stays on screen. */
+    refreshError = $state<Error | null>(null);
     /** The ids picked for a bulk action. */
     readonly selected = new SvelteSet<string>();
     /** Everyone seen in any list this session: the person filter's choices survive a filter by person. */
@@ -42,6 +44,7 @@ export class EntriesStore {
                 if (mine !== this.#latest) return;
                 this.list = list;
                 this.error = null;
+                this.refreshError = null;
                 for (const person of peopleOf(list.entries)) this.people.add(person);
                 // A selected line that left the list can't be acted on.
                 const ids = list.entries.map((e) => e.id);
@@ -49,8 +52,9 @@ export class EntriesStore {
             },
             (e: unknown) => {
                 if (mine !== this.#latest) return;
-                if (this.list === null) this.error = e instanceof Error ? e : new Error(String(e));
-                else console.warn("time entries:", e);
+                const failure = e instanceof Error ? e : new Error(String(e));
+                if (this.list === null) this.error = failure;
+                else this.refreshError = failure;
             }
         );
     }

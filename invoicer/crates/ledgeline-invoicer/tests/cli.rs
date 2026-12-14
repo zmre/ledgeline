@@ -1708,6 +1708,7 @@ fn config_shows_the_new_settings_and_the_shared_matching() {
     assert_eq!(
         config["matching"],
         serde_json::json!({
+            "receivableMatching": "invoice-tag",
             "settlementLookbackDays": 180,
             "settlementLeadDays": 4,
         })
@@ -1717,7 +1718,7 @@ fn config_shows_the_new_settings_and_the_shared_matching() {
         books.file("ledgeline.toml"),
         settings.replace(
             "number-start = 201\n",
-            "number-start = 201\ndefault-terms = 15\ndefault-template = \"/invoices/tpl/myco-default.html\"\n\n[ui]\nsettlementLeadDays = 9\n",
+            "number-start = 201\ndefault-terms = 15\ndefault-template = \"/invoices/tpl/myco-default.html\"\n\n[ui]\nsettlementLeadDays = 9\nreceivableMatching = \"fifo\"\n",
         ),
     )
     .expect("writes");
@@ -1737,9 +1738,11 @@ fn config_shows_the_new_settings_and_the_shared_matching() {
     // The books' pin wins over the shared file, which wins over the default.
     assert_eq!(config["matching"]["settlementLookbackDays"], 365);
     assert_eq!(config["matching"]["settlementLeadDays"], 9);
+    assert_eq!(config["matching"]["receivableMatching"], "fifo");
     let text = books.text(&["config"]);
     assert!(text.contains("default-terms = 15\n"), "{text}");
     assert!(text.contains("# settlementLeadDays = 9\n"), "{text}");
+    assert!(text.contains("# receivableMatching = \"fifo\"\n"), "{text}");
     assert!(!text.contains("settlementToleranceBps"), "{text}");
 }
 

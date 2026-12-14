@@ -10,6 +10,7 @@
     import {settings} from "#lib/stores/settings.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {defaultFilter, filters} from "#lib/stores/filters.svelte.js";
+    import {effectivePin} from "#lib/journal/runningBalance.js";
     import {toggleSubtreeRoot} from "./treeSelect";
     import AccountTreeSelect from "./AccountTreeSelect.svelte";
     import DateRangePicker from "./DateRangePicker.svelte";
@@ -80,15 +81,23 @@
         }
     });
 
-    const pin = $derived(filters.value.pin ?? null);
+    /** The running balance on show: the explicit pin, or the automatic one (`journalAutoRunning`). */
+    const pin = $derived(effectivePin(filters.value, settings.journalAutoRunning));
+
+    /** Hide the running balance: unpin, or for the automatic one, turn the preference off. */
+    function hidePin(): void {
+        if (pin?.auto === true) settings.journalAutoRunning = false;
+        else filters.unpin();
+    }
 
     /**
-     * `b`: unpin when pinned; otherwise pin the one account the filter is on.
-     * Off (and so absent from the help sheet) when neither applies — with two
-     * accounts selected there is no telling which one was meant.
+     * `b`: hide the running balance when one shows; otherwise pin the one
+     * account the filter is on. Off (and so absent from the help sheet) when
+     * neither applies — with two accounts selected there is no telling which
+     * one was meant.
      */
     function togglePin(): void {
-        if (pin !== null) filters.unpin();
+        if (pin !== null) hidePin();
         else if (accounts.size === 1) filters.pin([...accounts][0]);
     }
 
@@ -185,7 +194,7 @@
                 </span>
             {/if}
             {#if pin !== null}
-                <RunningPinChip {pin} />
+                <RunningPinChip {pin} onRemove={hidePin} />
             {/if}
             <button type="button" class="btn btn-ghost btn-xs" onclick={resetAll}>Reset all</button>
         </div>

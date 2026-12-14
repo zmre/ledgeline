@@ -9,6 +9,7 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AppearancePanel from "#ui/theme/AppearancePanel.svelte";
+    import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import AssistantSettingsPanel from "#ui/assistant/ui/AssistantSettingsPanel.svelte";
@@ -68,24 +69,32 @@
         <button type="button" class="btn btn-sm" data-control onclick={close} data-testid="settings-done">Done</button>
     </div>
     <div class="flex min-h-0 flex-1 flex-col gap-4 p-4">
-        {#if section === "general"}
-            <AppearancePanel theme={uiPrefs.theme} uiScale={uiPrefs.uiScale} onTheme={(id) => (uiPrefs.theme = id)} onScale={(s) => (uiPrefs.uiScale = s)} />
-            {#if app.folder?.open === true}
-                <section class="mt-6 flex flex-col gap-1" aria-label="This folder">
-                    <h3 class="font-semibold">This folder</h3>
-                    <RememberLastReport />
-                    <p class="text-xs text-base-content/60">Saved in the folder's <code>ledgeline.toml</code>.</p>
-                </section>
-            {/if}
-        {:else if section === "accounts"}
-            {#if accountsShown}
-                <AccountsSettings />
+        <!-- A section that throws while rendering shows its message here; the tabs keep working. -->
+        <ErrorBoundary label="The {SECTIONS.find((s) => s.id === section)?.label ?? 'these'} settings" testid="settings-panel-error" resetKey={section}>
+            {#if section === "general"}
+                <AppearancePanel
+                    theme={uiPrefs.theme}
+                    uiScale={uiPrefs.uiScale}
+                    onTheme={(id) => (uiPrefs.theme = id)}
+                    onScale={(s) => (uiPrefs.uiScale = s)}
+                />
+                {#if app.folder?.open === true}
+                    <section class="mt-6 flex flex-col gap-1" aria-label="This folder">
+                        <h3 class="font-semibold">This folder</h3>
+                        <RememberLastReport />
+                        <p class="text-xs text-base-content/60">Saved in the folder's <code>ledgeline.toml</code>.</p>
+                    </section>
+                {/if}
+            {:else if section === "accounts"}
+                {#if accountsShown}
+                    <AccountsSettings />
+                {:else}
+                    <p class="text-base-content/70">Open a folder with your journals to edit its accounts.</p>
+                {/if}
             {:else}
-                <p class="text-base-content/70">Open a folder with your journals to edit its accounts.</p>
+                <!-- MERGE SEAM (assistant): the assistant's profiles, shared with Ledgeline. -->
+                <AssistantSettingsPanel status={assistantStatus} />
             {/if}
-        {:else}
-            <!-- MERGE SEAM (assistant): the assistant's profiles, shared with Ledgeline. -->
-            <AssistantSettingsPanel status={assistantStatus} />
-        {/if}
+        </ErrorBoundary>
     </div>
 </section>

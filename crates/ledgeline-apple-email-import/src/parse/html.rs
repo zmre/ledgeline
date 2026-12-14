@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use scraper::{ElementRef, Selector};
 
 use crate::error::ReceiptError;
-use crate::receipt::{Currency, Money, Payment};
+use crate::receipt::{Currency, Money, Payment, Symbols};
 
 /// A CSS selector. The ones used here are constants, so a failure is a bug,
 /// but it is reported as a rejected receipt rather than a panic.
@@ -71,8 +71,12 @@ pub(crate) fn parse_renews(line: &str) -> Option<Result<NaiveDate, ReceiptError>
         .map(|date| parse_date("renewal date", date))
 }
 
-pub(crate) fn parse_money(field: &'static str, text: &str) -> Result<Money, ReceiptError> {
-    Money::parse(text).ok_or_else(|| ReceiptError::bad(field, clean(text)))
+pub(crate) fn parse_money(
+    field: &'static str,
+    text: &str,
+    symbols: &Symbols,
+) -> Result<Money, ReceiptError> {
+    Money::parse_in(text, symbols).ok_or_else(|| ReceiptError::bad(field, clean(text)))
 }
 
 /// The one currency all of a receipt's amounts share.

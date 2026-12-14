@@ -1,0 +1,3 @@
+"txnidx","date","code","description","account","amount","total"
+"2","2026-01-05","","coffee (same day 1)","assets:bank:checking","$-4.50","$-4.50"
+"3","2026-01-05","","lunch (same day 2)","assets:bank:checking","$-12.25","$-16.75"

@@ -204,6 +204,16 @@ fn table_problems_and_recalc() {
         &SPEC[..SPEC.find("\n## Payment").expect("payment")]
     );
     assert!(codes(&parse(&after_total)).contains(&ProblemCode::RowsAfterTotal));
+    let repeated_sum = format!(
+        "{}| **Amount payable** | | | **$8,350** | |\n",
+        &SPEC[..SPEC.find("\n## Payment").expect("payment")]
+    );
+    let problems = parse(&repeated_sum).problems(&Words::default(), &usd());
+    assert!(
+        problems.iter().any(|p| p.code == ProblemCode::SuspectRow
+            && p.severity == crate::problem::Severity::Warning),
+        "{problems:?}"
+    );
     let bad_header = SPEC.replace(
         "| Description                  | Qty |",
         "| Description                  | Item |",

@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {
+    declarationsOf,
     combinedSave,
     declarations,
     defaultTargetFile,
@@ -72,6 +73,34 @@ function info(over: Partial<AccountInfo> = {}): AccountInfo {
         ...over,
     };
 }
+
+describe("declarations", () => {
+    const decl = (journalId: string, index: number, name: string, repeat?: boolean) => ({
+        journalId,
+        index,
+        line: index + 1,
+        name,
+        tags: [],
+        note: "",
+        ...(repeat === undefined ? {} : {repeat}),
+    });
+    const file = (journalId: string, accounts: ReturnType<typeof decl>[]) => ({journalId, label: journalId, revision: "r", writable: true, accounts});
+
+    it("keeps the first declaration of an account declared twice, as the engine marks it", () => {
+        // main.journal is listed first but its declaration is the later one.
+        const files = [
+            file("main.journal", [decl("main.journal", 0, "assets:x", true)]),
+            file("accounts.journal", [decl("accounts.journal", 0, "assets:x", false)]),
+        ];
+        expect(declarations(files).get("assets:x")?.journalId).toBe("accounts.journal");
+        expect(declarationsOf("assets:x", files).map((e) => e.journalId)).toEqual(["accounts.journal", "main.journal"]);
+    });
+
+    it("keeps the first in listing order without the engine's mark", () => {
+        const files = [file("a.journal", [decl("a.journal", 0, "assets:x"), decl("a.journal", 1, "assets:x")])];
+        expect(declarations(files).get("assets:x")?.index).toBe(0);
+    });
+});
 
 describe("mergedRows", () => {
     it("merges declared accounts with every known name, sorted", () => {

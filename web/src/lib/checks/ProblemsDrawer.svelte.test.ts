@@ -54,6 +54,10 @@ vi.mock("#lib/stores/problems.svelte.js", () => ({
         set drawerOpen(open: boolean) {
             state.drawerOpen = open;
         },
+        hidden: {count: 0, byTag: 0, byDate: 0, through: null, closedThrough: null},
+        showHidden: false,
+        listError: null,
+        generation: "g1",
         requestFocus,
     },
 }));

@@ -51,6 +51,19 @@ function oneOf<T extends string>(allowed: readonly T[], raw: unknown, context: s
     return value as T;
 }
 
+/**
+ * [`oneOf`] for a value that is only ever SHOWN: one this build does not know
+ * (an engine from a newer version) reads as `fallback`, with a console
+ * warning, instead of failing the whole response. Never for a value that
+ * feeds a write — those stay strict.
+ */
+function shownOneOf<T extends string, F extends T | null>(allowed: readonly T[], raw: unknown, context: string, fallback: F): T | F {
+    const value = str(raw, context);
+    if ((allowed as readonly string[]).includes(value)) return value as T;
+    console.warn(`[decode] ${context}: unknown value ${JSON.stringify(value)}, shown as ${JSON.stringify(fallback)}`);
+    return fallback;
+}
+
 const optStr = (raw: unknown, context: string): string | null => (raw === undefined || raw === null ? null : str(raw, context));
 
 function whole(raw: unknown, context: string): number {
@@ -119,12 +132,12 @@ export function decodeAccrualStatus(raw: unknown): AccrualStatus | null {
         generation: str(body.generation, "accrual.generation"),
         basis: Object.freeze({
             value: oneOf(["cash", "accrual"] as const, basis.value, "accrual.basis.value"),
-            source: oneOf(["books", "inferred"] as const, basis.source, "accrual.basis.source"),
+            source: shownOneOf(["books", "inferred"] as const, basis.source, "accrual.basis.source", "inferred"),
         }),
         reason: Object.freeze({
-            kind: oneOf(["basis", "declared", "inferred", "none"] as const, reason.kind, "accrual.reason.kind"),
+            kind: shownOneOf(["basis", "declared", "inferred", "none"] as const, reason.kind, "accrual.reason.kind", "none"),
             account: optStr(reason.account, "accrual.reason.account"),
-            role: reason.role === undefined || reason.role === null ? null : oneOf(ACCRUAL_ROLES, reason.role, "accrual.reason.role"),
+            role: reason.role === undefined || reason.role === null ? null : shownOneOf(ACCRUAL_ROLES, reason.role, "accrual.reason.role", null),
         }),
         roles,
         file:

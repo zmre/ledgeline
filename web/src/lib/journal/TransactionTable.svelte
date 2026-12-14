@@ -110,6 +110,9 @@
     // Rem row geometry at the live root size (`listGeometry`), so a zoom
     // re-derives the window, and EFFECT 2 re-anchors the cursor.
     const geometry = $derived(listGeometry(containerWidth, rootPx()));
+    /** Out: whether the table draws Debit and Credit columns right now (bind it). */
+    let {debitCreditShown = $bindable(false)}: {debitCreditShown?: boolean} = $props();
+
     const mode = $derived(geometry.mode);
     const pitch = $derived(geometry.pitch);
     const rowHeight = $derived(geometry.rowHeight);
@@ -282,6 +285,11 @@
     });
     /** Auto and detail keep Accounts and Amount on (the View menu disables them); cards keep the user's columns. */
     const columns = $derived(mode === "table" ? effectiveColumns(settings.columns, requestedRows) : settings.columns);
+    // Tell the page whether Debit and Credit columns are drawn, so the footer
+    // totals them exactly when they are on screen.
+    $effect(() => {
+        debitCreditShown = debitCredit && columns.amount;
+    });
 
     // Review: the badges' counts come with the view's summary
     // (they ignore the filter); the stripes' window test runs here, against
@@ -1410,8 +1418,21 @@
                 ? "rounded-lg border border-base-300"
                 : "h-[calc(100dvh-9rem-var(--ll-chrome-top))] min-h-64 grow overflow-y-auto rounded-lg border border-base-300 md:h-auto md:min-h-0"}
         >
+            {#if journalView.rowsError !== null}
+                <!-- A failed rows request never answers: without this the
+                     spinner (or the skeleton rows) would wait for good. -->
+                <div class="flex justify-center p-4" data-testid="journal-rows-error">
+                    <div class="alert flex max-w-xl flex-col items-start gap-2 rounded-box px-4 py-3 text-sm alert-error" role="alert">
+                        <span class="font-semibold">Couldn't load these transactions.</span>
+                        <span class="break-words">{journalView.rowsError}</span>
+                        <button type="button" class="btn btn-sm" onclick={() => journalView.retry()}>Retry</button>
+                    </div>
+                </div>
+            {/if}
             {#if journalView.total === null}
-                <div class="flex justify-center p-8" aria-label="Loading transactions"><span class="loading loading-spinner"></span></div>
+                {#if journalView.rowsError === null}
+                    <div class="flex justify-center p-8" aria-label="Loading transactions"><span class="loading loading-spinner"></span></div>
+                {/if}
             {:else if total === 0}
                 <div class="p-8 text-center text-sm text-muted">No transactions match the current filters.</div>
             {:else if mode === "table"}
@@ -1459,7 +1480,15 @@
                             {/if}
                             {#if pinned !== null}
                                 <th class="text-right" title="What the row did to {pinned}">Change</th>
-                                <th class="text-right" title="{pinned}'s balance after the row, over the whole journal">Balance</th>
+                                <th
+                                    class="text-right"
+                                    title={journalView.query?.filter.query
+                                        ? `${pinned}'s balance after the row, counting matching transactions only`
+                                        : `${pinned}'s balance after the row, over the whole journal`}
+                                    data-testid="running-balance-header"
+                                >
+                                    Balance
+                                </th>
                             {/if}
                         </tr>
                     </thead>

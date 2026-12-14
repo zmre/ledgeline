@@ -24,7 +24,7 @@
 
 use super::ReportError;
 use super::account_types::{
-    AccountType, AccountTypes, account_decls, cash_predicate, declared_types, resolve_account_type,
+    AccountType, AccountTypes, account_decls, cash_predicate, declared_types, is_account_type,
 };
 use super::accounts::account_matches;
 use super::aggregate::effective_date;
@@ -458,7 +458,7 @@ fn cost_of_living_total(
 ) -> Result<MixedAmount, ReportError> {
     let mut sum = MixedAmount::new();
     for (account, ma) in direct {
-        if resolve_account_type(account, declared) != Some(AccountType::Expense) {
+        if !is_account_type(account, declared, AccountType::Expense) {
             continue;
         }
         if cost_exclude
@@ -696,7 +696,8 @@ fn account_changes(
     // Union of in-category account names seen in either period.
     let mut names: BTreeSet<String> = BTreeSet::new();
     for account in curr_totals.keys().chain(prev_totals.keys()) {
-        if resolve_account_type(account, declared) == Some(category) {
+        // Subtypes fold in: a `type: G` gain account is revenue.
+        if is_account_type(account, declared, category) {
             names.insert(account.clone());
         }
     }
@@ -1732,6 +1733,27 @@ mod tests {
         assert_eq!(report.investment.current.gain, Some(Dec::zero()));
         assert_eq!(report.investment.current.gain_pct, None);
         assert_eq!(report.investment.previous.gain_pct, None);
+    }
+
+    /// A `type: G` gain account is revenue: its change is listed with the
+    /// revenue changes, wherever in the tree it lives.
+    #[test]
+    fn a_gain_typed_account_is_a_revenue_change() {
+        let j = crate::parse_journal(
+            "account trading:realised  ; type: G\n\n\
+             2025-01-02 Sold\n    trading:realised  $-10.00\n    assets:bank:checking\n\n\
+             2025-01-08 Sold\n    trading:realised  $-30.00\n    assets:bank:checking\n",
+            "gain.journal",
+        )
+        .expect("parses");
+        let report = run(&j);
+        let gain = report
+            .revenue_changes
+            .iter()
+            .find(|row| row.account == "trading:realised")
+            .expect("the gain account is a revenue change");
+        assert_eq!(gain.current, Dec::new(3_000, 2));
+        assert_eq!(gain.previous, Dec::new(1_000, 2));
     }
 
     #[test]

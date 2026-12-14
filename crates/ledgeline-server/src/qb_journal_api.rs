@@ -33,8 +33,9 @@
 //!   reports (never overwrites) ids it holds differently — the same "ask,
 //!   don't guess" and "a hand-edit outranks a re-download" policies the CSV
 //!   path's [`reimport`] already encodes, reused rather than re-derived.
-//!   Unless the request sets `updateChanged`: then those ids are replaced in
-//!   place with the export's version (see [`replacements`]). Off by default,
+//!   Unless the request sets `updateChanged` (every such id) or `updateIds`
+//!   (just those): then they are replaced in place with the export's version
+//!   (see [`replacements`] and [`UpdateScope`]). Off by default,
 //!   because the usual reason an imported transaction differs is that its
 //!   unknown accounts were categorized by hand afterwards.
 //!
@@ -84,6 +85,7 @@ use crate::edit_api::{self, infer_style, json_body};
 use crate::error::{AppError, editing_disabled};
 use crate::import_api::{self, WireMove};
 use crate::import_review::{StagedEdit, StagedPlace, StagedText, WireQbOverride, WireStagedTxn};
+use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
 use crate::security::no_store_json as no_store;
 use crate::stage::StageId;
@@ -242,10 +244,27 @@ pub(crate) struct WireQbIdMatches {
     pub(crate) conflicting_total: usize,
 }
 
+/// One id the journal already holds differently.
+///
+/// Every string that is the user's own text (the id, the journal's
+/// description, each side of a diff) goes through [`reported`], as the CSV
+/// path's conflicts do.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireQbConflict {
     id: String,
+    /// The journal transaction carrying this id (its tindex), so the client
+    /// can show it whole or open it in the editor. Valid for the journal
+    /// generation this answer was computed against only.
+    index: u32,
+    /// The journal copy's date and description: what a person recognises.
+    date: String,
+    description: String,
+    /// Whether choosing "use the export's" would replace anything. `false`
+    /// for an id more than one journal transaction carries, and for a
+    /// difference only in the fields a replacement keeps (status, code,
+    /// secondary date, header comment). See [`replacement_for`].
+    updatable: bool,
     diffs: Vec<WireQbFieldDiff>,
 }
 
@@ -267,8 +286,10 @@ struct WireQbFieldDiff {
 pub(crate) struct WireQbCommit {
     pub(crate) imported: usize,
     /// Conflicting ids replaced with the export's version. Always `0` unless
-    /// the request set `updateChanged`.
+    /// the request set `updateChanged` or named ids in `updateIds`.
     pub(crate) updated: usize,
+    /// Which ids those were, in export order.
+    pub(crate) updated_ids: Vec<String>,
     pub(crate) id_matches: WireQbIdMatches,
     pub(crate) ordering: WireQbOrdering,
     /// How many review overrides the written transactions carry.
@@ -313,6 +334,11 @@ pub(crate) struct WireQbCommitRequest {
     /// instead of only reporting them. Absent means `false`.
     #[serde(default)]
     update_changed: bool,
+    /// Replace only these conflicting ids with the export's version; every
+    /// other conflict is reported and left alone. Exclusive with
+    /// `updateChanged`. Absent means none.
+    #[serde(default)]
+    update_ids: Option<Vec<String>>,
     /// Review edits to the export's transactions, keyed by
     /// Trans #, applied after a fingerprint check. Absent means none.
     #[serde(default)]
@@ -321,6 +347,85 @@ pub(crate) struct WireQbCommitRequest {
     /// route's `edits` — written in the same edit and save.
     #[serde(default)]
     journal_edits: Vec<BatchEditIn>,
+}
+
+/// Which conflicting ids a commit replaces with the export's version.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) enum UpdateScope {
+    /// Report every conflict, replace none: the default.
+    #[default]
+    None,
+    /// Replace every conflict that can be replaced (`updateChanged`).
+    All,
+    /// Replace exactly these ids (`updateIds`): a per-row choice.
+    Only(std::collections::BTreeSet<String>),
+}
+
+impl UpdateScope {
+    /// The scope a commit request asks for.
+    ///
+    /// # Errors
+    /// `400` when the request sets both `updateChanged` and `updateIds`: the
+    /// two say different things, and guessing which was meant could replace
+    /// a hand-edit the user chose to keep.
+    fn from_request(update_changed: bool, update_ids: Option<&[String]>) -> Result<Self, AppError> {
+        match (update_changed, update_ids) {
+            (true, Some(_)) => Err(AppError::BadRequest(
+                "send either updateChanged or updateIds, not both".to_string(),
+            )),
+            (true, None) => Ok(Self::All),
+            (false, Some(ids)) if !ids.is_empty() => Ok(Self::Only(ids.iter().cloned().collect())),
+            (false, _) => Ok(Self::None),
+        }
+    }
+
+    /// Whether this scope replaces `id`, given that it conflicts.
+    fn covers(&self, id: &str) -> bool {
+        match self {
+            Self::None => false,
+            Self::All => true,
+            Self::Only(ids) => ids.contains(id),
+        }
+    }
+
+    /// Whether `row` is written by a commit under this scope: every new
+    /// transaction, and each conflicting one the scope covers.
+    fn writes(&self, row: &Classified) -> bool {
+        match row.classification {
+            RowClassification::New => true,
+            RowClassification::Conflicting { .. } => self.covers(&row.id),
+            RowClassification::Unchanged | RowClassification::StatusOnly { .. } => false,
+        }
+    }
+
+    /// Refuse an `Only` scope naming an id this commit cannot replace.
+    ///
+    /// # Errors
+    /// `400` for an id not in the export; `409` for one in the export that
+    /// the journal no longer holds differently, since that means the journal
+    /// changed after the preview the choice was made on.
+    fn check(&self, built: &[Classified], source: ImportSource) -> Result<(), AppError> {
+        let Self::Only(ids) = self else {
+            return Ok(());
+        };
+        let label = source.label();
+        for id in ids {
+            let Some(row) = built.iter().find(|row| row.id == *id) else {
+                return Err(AppError::BadRequest(format!(
+                    "{label} transaction {:?} is not in this export",
+                    clip(id)
+                )));
+            };
+            if !matches!(row.classification, RowClassification::Conflicting { .. }) {
+                return Err(AppError::Conflict(format!(
+                    "{label} transaction {} no longer differs from the journal; preview the \
+                     import again",
+                    row.id
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The review that rides on a QuickBooks commit. Empty for the
@@ -409,7 +514,14 @@ fn preview_of(
             let row = &built[at];
             StagedPlace::Qb(row.id.clone(), classification_word(&row.classification))
         });
-        (Some(wire_id_matches(&built)), txns)
+        (
+            Some(wire_id_matches(
+                &snapshot.journal,
+                &built,
+                &Redactor::for_journal(state),
+            )),
+            txns,
+        )
     } else {
         (None, Vec::new())
     };
@@ -489,7 +601,7 @@ fn staged_text(built: &[Classified]) -> Result<StagedText, AppError> {
 
 /// Apply a commit's review overrides to the transactions it is
 /// about to write. Each must name a Trans # this commit WRITES — a new one, or
-/// a changed one under `updateChanged` — and echo the fingerprint the preview
+/// a changed one the [`UpdateScope`] covers — and echo the fingerprint the preview
 /// gave it; the edited transaction then replaces the built one.
 ///
 /// # Errors
@@ -499,7 +611,7 @@ fn apply_overrides(
     styles: &Journal,
     built: &mut [Classified],
     overrides: &[WireQbOverride],
-    update_changed: bool,
+    scope: &UpdateScope,
     source: ImportSource,
 ) -> Result<(), AppError> {
     if overrides.is_empty() {
@@ -521,10 +633,7 @@ fn apply_overrides(
                     ))
                 })?;
             let row = &built[position];
-            let written = row.classification == RowClassification::New
-                || (update_changed
-                    && matches!(row.classification, RowClassification::Conflicting { .. }));
-            if !written {
+            if !scope.writes(row) {
                 return Err(AppError::BadRequest(format!(
                     "{label} transaction {} is not written by this commit, so it cannot carry a \
                      review edit",
@@ -561,6 +670,22 @@ fn apply_overrides(
 /// A client's string, bounded for an error body.
 fn clip(value: &str) -> String {
     value.chars().take(120).collect()
+}
+
+/// The longest user string a conflict carries: the bound the CSV path's
+/// conflicts use too.
+const MAX_FIELD_CHARS: usize = 128;
+
+/// A journal's or an export's own text, made safe for a response body the
+/// way the CSV path's conflicts are: any path this server knows rewritten to
+/// its handle, then bounded, with a visible `…` when clipped.
+fn reported(redactor: &Redactor, value: &str) -> String {
+    let redacted = redactor.apply(value);
+    let mut clipped: String = redacted.chars().take(MAX_FIELD_CHARS).collect();
+    if clipped.len() < redacted.len() {
+        clipped.push('\u{2026}');
+    }
+    clipped
 }
 
 fn wire_sample(txn: &QbTransaction) -> WireQbSample {
@@ -645,7 +770,12 @@ fn build_and_classify(
         .collect()
 }
 
-fn wire_id_matches(built: &[Classified]) -> WireQbIdMatches {
+fn wire_id_matches(
+    journal: &Journal,
+    built: &[Classified],
+    redactor: &Redactor,
+) -> WireQbIdMatches {
+    let index = reimport::build_index(journal, reimport::ID_TAG);
     let mut new = 0;
     let mut unchanged = 0;
     let mut conflicting = Vec::new();
@@ -658,15 +788,26 @@ fn wire_id_matches(built: &[Classified]) -> WireQbIdMatches {
             // exhaustively, rather than behind a wildcard that would hide a
             // change to `classify`'s status-mapping rule.
             RowClassification::StatusOnly { .. } => {}
-            RowClassification::Conflicting { diffs, .. } => {
+            RowClassification::Conflicting {
+                index: existing,
+                diffs,
+            } => {
+                let held = index.get(&row.id).map(|(txn, _)| txn);
                 conflicting.push(WireQbConflict {
-                    id: row.id.clone(),
+                    id: reported(redactor, &row.id),
+                    index: existing.0,
+                    date: held.map(|txn| txn.date.clone()).unwrap_or_default(),
+                    description: held
+                        .map(|txn| reported(redactor, &txn.description))
+                        .unwrap_or_default(),
+                    updatable: replacement_for(&index, &row.id, &row.transaction).is_some(),
                     diffs: diffs
                         .iter()
                         .map(|diff| WireQbFieldDiff {
+                            // Our own phrase, not the user's own text.
                             field: diff.field.clone(),
-                            existing: diff.existing.clone(),
-                            incoming: diff.incoming.clone(),
+                            existing: reported(redactor, &diff.existing),
+                            incoming: reported(redactor, &diff.incoming),
                         })
                         .collect(),
                 });
@@ -799,7 +940,7 @@ fn build_transaction(
         .postings
         .iter()
         .map(|posting| build_posting(journal, posting, aliases, commodity, customer_lines))
-        .collect();
+        .collect::<Result<_, _>>()?;
     let postings = merge_same_account_postings(&qb_txn.id, postings)?;
     Ok(Transaction {
         account_prefix: None,
@@ -921,9 +1062,16 @@ fn build_posting(
     aliases: &[&AliasDirective],
     commodity: &Commodity,
     customer_lines: &CustomerLines,
-) -> Posting {
-    let account = resolve_account(&posting.account, aliases)
-        .expect("caller guarantees every account resolves before building a transaction");
+) -> Result<Posting, AppError> {
+    // The caller checks every account resolves before building anything, so
+    // this is a broken invariant, reported as one rather than a panic.
+    let account = resolve_account(&posting.account, aliases).ok_or_else(|| {
+        AppError::Internal(format!(
+            "Internal error: the QuickBooks account {:?} has no account in the journal, \
+             though every account was checked before the import was built.",
+            posting.account
+        ))
+    })?;
     let name_is_customer = customer_lines.takes_customer(&account);
     let money = Amount {
         commodity_as_written: None,
@@ -937,7 +1085,7 @@ fn build_posting(
         Some(units) => units_amount(journal, units, money),
         None => money,
     };
-    Posting {
+    Ok(Posting {
         account_as_written: None,
         status: Status::Unmarked,
         ptype: PostingType::Regular,
@@ -951,7 +1099,7 @@ fn build_posting(
         generated: None,
         elided: false,
         lot: None,
-    }
+    })
 }
 
 /// A posting of plain money: one amount with no cost. Only these merge.
@@ -1071,10 +1219,11 @@ fn posting_comment(posting: &QbPosting, name_is_customer: bool) -> String {
 
 fn run_commit(state: &AppState, request: &WireQbCommitRequest) -> Result<WireQbCommit, AppError> {
     let (_, stage) = resolve_stage(state, &request.stage_id)?;
-    commit_journal(
+    let scope = UpdateScope::from_request(request.update_changed, request.update_ids.as_deref())?;
+    commit_scoped(
         state,
         stage.journal(),
-        request.update_changed,
+        &scope,
         &QbReview {
             overrides: &request.overrides,
             journal_edits: &request.journal_edits,
@@ -1099,23 +1248,36 @@ pub(crate) fn commit_journal(
     update_changed: bool,
     review: &QbReview<'_>,
 ) -> Result<WireQbCommit, AppError> {
+    let scope = if update_changed {
+        UpdateScope::All
+    } else {
+        UpdateScope::None
+    };
+    commit_scoped(state, parsed, &scope, review)
+}
+
+/// [`commit_journal`] with a per-id [`UpdateScope`] instead of the CLI's
+/// all-or-nothing flag.
+fn commit_scoped(
+    state: &AppState,
+    parsed: &QbJournal,
+    scope: &UpdateScope,
+    review: &QbReview<'_>,
+) -> Result<WireQbCommit, AppError> {
     crate::review_api::check_edits(review.journal_edits)?;
     let (snapshot, mut built) = classify_parsed(state, parsed)?;
-    let id_matches = wire_id_matches(&built);
+    scope.check(&built, parsed.source)?;
+    let id_matches = wire_id_matches(&snapshot.journal, &built, &Redactor::for_journal(state));
     apply_overrides(
         &snapshot.raw,
         &mut built,
         review.overrides,
-        update_changed,
+        scope,
         parsed.source,
     )?;
     let (new, changed): (Vec<Classified>, Vec<Classified>) = built
         .into_iter()
-        .filter(|row| {
-            row.classification == RowClassification::New
-                || (update_changed
-                    && matches!(row.classification, RowClassification::Conflicting { .. }))
-        })
+        .filter(|row| scope.writes(row))
         .partition(|row| row.classification == RowClassification::New);
     let changed: Vec<(String, Transaction)> = changed
         .into_iter()
@@ -1137,14 +1299,16 @@ pub(crate) fn commit_journal(
         })
         .collect();
     let new_transactions: Vec<Transaction> = new.into_iter().map(|row| row.transaction).collect();
+    // Resolved against the journal before the write: an addition never moves
+    // an id from one transaction to another, so the ids the write replaces
+    // are these.
+    let updated_ids = replaced_ids(&snapshot.journal, &changed);
 
-    if new_transactions.is_empty()
-        && replacements(&snapshot.journal, &changed).is_empty()
-        && review.journal_edits.is_empty()
-    {
+    if new_transactions.is_empty() && updated_ids.is_empty() && review.journal_edits.is_empty() {
         return Ok(WireQbCommit {
             imported: 0,
             updated: 0,
+            updated_ids: Vec::new(),
             id_matches,
             ordering: qb_ordering(&snapshot, &[], 0),
             overrides: 0,
@@ -1173,9 +1337,14 @@ pub(crate) fn commit_journal(
     // fresh here so the ordering check sees the bytes it just wrote.
     let ordering = qb_ordering(&state.snapshot(), &touched, sorted);
 
+    let redactor = Redactor::for_journal(state);
     Ok(WireQbCommit {
         imported,
         updated,
+        updated_ids: updated_ids
+            .iter()
+            .map(|id| reported(&redactor, id))
+            .collect(),
         id_matches,
         ordering,
         overrides: review.overrides.len(),
@@ -1207,29 +1376,50 @@ fn replacements(
     let index = reimport::build_index(journal, reimport::ID_TAG);
     changed
         .iter()
-        .filter_map(|(id, incoming)| {
-            let (existing, 1) = index.get(id)? else {
-                return None;
-            };
-            let transaction = Transaction {
-                index: existing.index,
-                status: existing.status,
-                code: existing.code.clone(),
-                date2: existing.date2.clone(),
-                comment: existing.comment.clone(),
-                ..incoming.clone()
-            };
-            matches!(
-                reimport::classify(&index, id, &transaction, false),
-                RowClassification::Conflicting { .. }
-            )
-            .then(|| edit_api::Replacement {
-                index: existing.index,
-                label: format!("{id} — {} {}", transaction.date, transaction.description),
-                transaction,
-            })
-        })
+        .filter_map(|(id, incoming)| replacement_for(&index, id, incoming))
         .collect()
+}
+
+/// The ids of `changed` that [`replacements`] would replace, in order.
+fn replaced_ids(journal: &Journal, changed: &[(String, Transaction)]) -> Vec<String> {
+    let index = reimport::build_index(journal, reimport::ID_TAG);
+    changed
+        .iter()
+        .filter(|(id, incoming)| replacement_for(&index, id, incoming).is_some())
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// What replacing the journal's copy of `id` with `incoming` would write, or
+/// `None` when it would not be replaced: the id is carried by other than
+/// exactly one transaction, or the only differences are in the fields a
+/// replacement keeps. The one rule both the commit ([`replacements`]) and
+/// the preview's per-conflict `updatable` follow.
+fn replacement_for(
+    index: &reimport::IdIndex<'_>,
+    id: &str,
+    incoming: &Transaction,
+) -> Option<edit_api::Replacement> {
+    let (existing, 1) = index.get(id)? else {
+        return None;
+    };
+    let transaction = Transaction {
+        index: existing.index,
+        status: existing.status,
+        code: existing.code.clone(),
+        date2: existing.date2.clone(),
+        comment: existing.comment.clone(),
+        ..incoming.clone()
+    };
+    matches!(
+        reimport::classify(index, id, &transaction, false),
+        RowClassification::Conflicting { .. }
+    )
+    .then(|| edit_api::Replacement {
+        index: existing.index,
+        label: format!("{id} — {} {}", transaction.date, transaction.description),
+        transaction,
+    })
 }
 
 /// [`classify_report`]'s result: the three id-match counts, plus every
@@ -1274,7 +1464,7 @@ pub(crate) fn classify_report(
     parsed: &QbJournal,
 ) -> Result<QbClassifyReport, AppError> {
     let (snapshot, built) = classify_parsed(state, parsed)?;
-    let matches = wire_id_matches(&built);
+    let matches = wire_id_matches(&snapshot.journal, &built, &Redactor::default());
     let changed: Vec<(String, Transaction)> = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))

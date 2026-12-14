@@ -76,6 +76,7 @@ const RAW_NAMES = [
     "settlementLookbackDays",
     "settlementToleranceBps",
     "settlementLeadDays",
+    "receivableMatching",
     "uiScale",
     "ledgeline.toml",
     "[invoicer",
@@ -494,7 +495,7 @@ test.describe("Settings (:5196, cash books)", () => {
 
     test("no 'Use for these books only' pin in browser mode", async ({page}) => {
         await openSettings(page);
-        for (const key of ["settlementLookbackDays", "settlementLeadDays"]) {
+        for (const key of ["receivableMatching", "settlementLookbackDays", "settlementLeadDays"]) {
             await expect(page.getByTestId(`pin-${key}`)).toHaveCount(0);
         }
         await expect(page.getByTestId("settings-matching-shared")).toContainText("shared with Ledgeline");

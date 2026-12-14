@@ -167,6 +167,10 @@ pub struct Show {
     pub row_average: bool,
     /// Not `-N`: show [`DataTable::totals`].
     pub grand_total: bool,
+    /// `-t`: a balance report in tree mode, where a parent row's amounts
+    /// already include its listed children's. hledger 2's `balance` is flat
+    /// by default, and there a parent row holds only its own postings.
+    pub tree: bool,
 }
 
 impl Default for Show {
@@ -175,6 +179,7 @@ impl Default for Show {
             row_total: false,
             row_average: false,
             grand_total: true,
+            tree: false,
         }
     }
 }

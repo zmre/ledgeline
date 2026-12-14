@@ -364,7 +364,113 @@ fn account(text: &str) -> Result<String, String> {
             "\"{name}\" is not an account name (no double spaces or ';')"
         ));
     }
+    // `(acct)` and `[acct]` on a posting line make it a virtual posting,
+    // which hledger leaves out of the balance check: never the model's call.
+    if name.starts_with(['(', '[']) {
+        return Err(format!(
+            "\"{name}\" is not an account name Ledgeline will propose (a leading '(' or '[' \
+             makes a virtual posting)"
+        ));
+    }
     Ok(name)
+}
+
+/// A comment the model wrote: one line, and no `date:`/`date2:` tag or
+/// `[2026-01-02]` bracketed date, which would move the transaction or a
+/// posting to another date than the one the proposal shows.
+fn model_comment(text: &str) -> Result<String, String> {
+    let comment = one_line("a comment", text, 500)?;
+    let date_tag = comment
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .any(|word| word.starts_with("date:") || word.starts_with("date2:"));
+    let bracketed = comment.match_indices('[').any(|(at, _)| {
+        comment[at + 1..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit() || c == '=')
+    });
+    if date_tag || bracketed {
+        return Err(format!(
+            "\"{comment}\" sets a date in a comment (a date: or date2: tag, or [DATE]); give \
+             the transaction's date instead"
+        ));
+    }
+    Ok(comment)
+}
+
+/// The numeric literals in `text`: digits, joined by single separators
+/// (`.`, `,`, `'`, `_`, a space) that are followed by a digit. `$1,234.50`
+/// has one, `10 AAPL @ $5` two, `{$10, 2026-01-01}` four.
+pub(crate) fn number_literals(text: &str) -> Vec<&str> {
+    let bytes: Vec<(usize, char)> = text.char_indices().collect();
+    let is_separator = |c: char| matches!(c, '.' | ',' | '\'' | '_' | ' ' | '\u{a0}');
+    let mut literals = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !bytes[at].1.is_ascii_digit() {
+            at += 1;
+            continue;
+        }
+        let start = bytes[at].0;
+        let mut end = at;
+        while end + 1 < bytes.len() {
+            let next = bytes[end + 1].1;
+            if next.is_ascii_digit() {
+                end += 1;
+            } else if is_separator(next)
+                && bytes.get(end + 2).is_some_and(|(_, c)| c.is_ascii_digit())
+            {
+                end += 2;
+            } else {
+                break;
+            }
+        }
+        let stop = bytes.get(end + 1).map_or(text.len(), |(i, _)| *i);
+        literals.push(&text[start..stop]);
+        at = end + 1;
+    }
+    literals
+}
+
+/// Refuse a number in a model's `amount` that the books' decimal mark would
+/// read differently than it reads: `$2,99` in books whose `$` is written
+/// `$1,000.00` parses as $299.00, a hundred times what was meant.
+/// `marks` are the decimal marks the parser applied to this text's amounts;
+/// with none (every mark inferred from the literal) nothing is misread.
+fn check_grouping(text: &str, marks: &[char]) -> Result<(), String> {
+    if marks.is_empty() {
+        return Ok(());
+    }
+    for literal in number_literals(text) {
+        if !marks
+            .iter()
+            .any(|mark| ledgeline_core::Dec::parse_strict(literal, *mark).is_ok())
+        {
+            let shown: Vec<String> = marks.iter().map(|m| format!("'{m}'")).collect();
+            return Err(format!(
+                "\"{text}\" is ambiguous in these books: their decimal mark is {}, and any \
+                 other separator may only group thousands in threes",
+                shown.join(" or ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The decimal marks the parser read `amounts` (and their costs) with.
+fn marks_of<'a>(amounts: impl IntoIterator<Item = &'a ledgeline_core::model::Amount>) -> Vec<char> {
+    let mut marks: Vec<char> = amounts
+        .into_iter()
+        .flat_map(|a| {
+            std::iter::once(a)
+                .chain(a.cost.as_ref().map(|c| &c.amount))
+                .filter_map(|a| a.style.decimal_mark)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    marks.sort_unstable();
+    marks.dedup();
+    marks
 }
 
 fn iso_date(text: &str) -> Result<String, String> {
@@ -381,11 +487,14 @@ fn commodity_header(journal: &Journal) -> String {
     let mut header: String = journal
         .commodity_styles
         .iter()
-        .map(|(commodity, _)| {
-            format!(
-                "commodity {}\n",
-                styles.amount(&commodity.0, ledgeline_core::Dec::new(1_000, 0))
-            )
+        .map(|(commodity, style)| {
+            // At least one place, so the directive carries its decimal mark:
+            // `commodity $1,000` declares none, and the proposal's `$2,99`
+            // was then read as 2.99 here but as 299 in the books.
+            let specimen = ledgeline_core::Dec::new(1_000, 0)
+                .rounded(style.precision.max(1))
+                .unwrap_or(ledgeline_core::Dec::new(1_000, 0));
+            format!("commodity {}\n", styles.amount(&commodity.0, specimen))
         })
         .collect();
     if let Some(mark) = journal.decimal_mark {
@@ -448,7 +557,7 @@ fn parse_transaction(
         one_line("a description", description, 300)?
     );
     if let Some(comment) = comment.filter(|c| !c.trim().is_empty()) {
-        text.push_str(&format!("  ; {}", one_line("a comment", comment, 500)?));
+        text.push_str(&format!("  ; {}", model_comment(comment)?));
     }
     text.push('\n');
     for posting in postings {
@@ -467,7 +576,7 @@ fn parse_transaction(
         };
         let comment = match posting.comment.as_deref().map(str::trim) {
             None | Some("") => String::new(),
-            Some(comment) => format!("  ; {}", one_line("a comment", comment, 500)?),
+            Some(comment) => format!("  ; {}", model_comment(comment)?),
         };
         text.push_str(&format!("    {name}{amount}{comment}\n"));
     }
@@ -476,6 +585,25 @@ fn parse_transaction(
     let [transaction] = journal.transactions.as_slice() else {
         return Err("that text is not exactly one transaction".to_string());
     };
+    // The description must be only a description: a `;` would start a
+    // comment (and could carry a `date:` tag past `model_comment`), and a
+    // leading `*`/`!` or `(…)` would set a status or code the proposal
+    // doesn't show.
+    let description = description.trim();
+    if transaction.description != description
+        || transaction.status != Status::Unmarked
+        || !transaction.code.is_empty()
+    {
+        return Err(format!(
+            "\"{description}\" is not a description Ledgeline will propose (no ';', and no \
+             leading status mark or (code))"
+        ));
+    }
+    for (input, parsed) in postings.iter().zip(&transaction.postings) {
+        if let Some(text) = input.amount.as_deref() {
+            check_grouping(text.trim(), &marks_of(&parsed.amounts))?;
+        }
+    }
     let known: Vec<&str> = ctx.known.iter().map(String::as_str).collect();
     for posting in &transaction.postings {
         for amount in posting.amounts.iter().chain(
@@ -510,6 +638,17 @@ fn parse_transaction(
     Ok(transaction.clone())
 }
 
+/// A transaction tag name the model may set: never `date:`/`date2:`, which
+/// would date the transaction other than as the proposal shows it.
+fn txn_tag_name(name: &str) -> Result<String, String> {
+    match one_line("a tag name", name, 60)? {
+        date if date == "date" || date == "date2" => Err(format!(
+            "a {date}: tag would move the transaction's date; set the date instead"
+        )),
+        name => Ok(name),
+    }
+}
+
 fn status(text: &str) -> Result<Status, String> {
     match text.trim() {
         "cleared" | "*" => Ok(Status::Cleared),
@@ -536,13 +675,13 @@ fn edit_op(ctx: &Ctx, target: &Transaction, op: &OpInput) -> Result<EditOp, Stri
             account: account(name)?,
         },
         OpInput::SetTag { name, value } => EditOp::SetTxnTag {
-            name: one_line("a tag name", name, 60)?,
+            name: txn_tag_name(name)?,
             value: value
                 .as_deref()
                 .map(|v| one_line("a tag value", v, 300))
                 .transpose()?,
         },
-        OpInput::SetComment { value } => EditOp::SetTxnComment(one_line("a comment", value, 500)?),
+        OpInput::SetComment { value } => EditOp::SetTxnComment(model_comment(value)?),
         OpInput::ReplacePostings { postings, with } => {
             let parsed = parse_transaction(ctx, &target.date, &target.description, None, with)
                 .map_err(|error| format!("the replacement postings: {error}"))?;
@@ -772,6 +911,9 @@ fn price_currencies(ctx: &Ctx, commodity: &str, prices: &[PriceInput]) -> Result
     // The header holds this proposal's directives, these prices among them:
     // only the copies parsed last are this edit's.
     let ours = &parsed.prices[parsed.prices.len().saturating_sub(prices.len())..];
+    for (input, parsed) in prices.iter().zip(ours) {
+        check_grouping(input.price.trim(), &marks_of([&parsed.price]))?;
+    }
     let problems: Vec<String> = ours
         .iter()
         .filter_map(|p| {
@@ -896,7 +1038,7 @@ fn expand_bulk(
         }
         BulkOp::SetTag { name, value } => {
             let op = EditOp::SetTxnTag {
-                name: one_line("a tag name", name, 60)?,
+                name: txn_tag_name(name)?,
                 value: value
                     .as_deref()
                     .map(|v| one_line("a tag value", v, 300))
@@ -2380,6 +2522,93 @@ mod tests {
         );
     }
 
+    fn one(
+        ctx: &Ctx,
+        amount: &str,
+        account: &str,
+        comment: Option<&str>,
+    ) -> Result<Transaction, String> {
+        parse_transaction(
+            ctx,
+            "2026-03-15",
+            "x",
+            None,
+            &[
+                PostingInput {
+                    account: account.into(),
+                    amount: Some(amount.into()),
+                    comment: comment.map(str::to_string),
+                },
+                posting("assets:b", None),
+            ],
+        )
+    }
+
+    #[test]
+    fn an_amount_the_books_mark_would_misread_is_refused() {
+        // `$2,99` in books that write `$1,000.00` would be $299.00.
+        let error = one(&ctx(), "$2,99", "expenses:a", None).expect_err("refused");
+        assert!(error.contains("ambiguous"), "{error}");
+        for bad in ["$1,5", "$12,34,567.00", "$1.234,50"] {
+            assert!(one(&ctx(), bad, "expenses:a", None).is_err(), "{bad}");
+        }
+        let ok = one(&ctx(), "$1,234.50", "expenses:a", None).expect("thousands parse");
+        assert_eq!(
+            ok.postings[0].amounts[0].quantity,
+            ledgeline_core::Dec::new(123_450, 2)
+        );
+        // Decimal-comma books: `1.234,50 €` reads, `0.99 €` doesn't.
+        let euro = parse_journal(
+            "commodity 1.000,00 €\n\n2026-03-14 x\n    a  1,00 €\n    b\n",
+            "test",
+        )
+        .expect("parses");
+        let euro = Ctx::of(&euro, "");
+        let ok = one(&euro, "1.234,50 €", "expenses:a", None).expect("parses");
+        assert_eq!(
+            ok.postings[0].amounts[0].quantity,
+            ledgeline_core::Dec::new(123_450, 2)
+        );
+        assert!(one(&euro, "0.99 €", "expenses:a", None).is_err());
+        // A cost and a lot date are numbers too, and read fine.
+        assert!(
+            number_literals("10 AAPL @ $1,234.50") == ["10", "1,234.50"],
+            "{:?}",
+            number_literals("10 AAPL @ $1,234.50")
+        );
+        assert_eq!(
+            number_literals("{$10, 2026-01-01}"),
+            ["10", "2026", "01", "01"]
+        );
+    }
+
+    #[test]
+    fn virtual_postings_and_date_tags_are_not_proposed() {
+        for account in ["(assets:cash)", "[assets:cash]"] {
+            let error = one(&ctx(), "$1", account, None).expect_err("refused");
+            assert!(error.contains("virtual"), "{error}");
+        }
+        for comment in [
+            "date:2026-04-01",
+            "paid, date2:2026-04-01",
+            "[2026-04-01]",
+            "[=2026-04-01]",
+        ] {
+            let error = one(&ctx(), "$1", "expenses:a", Some(comment)).expect_err(comment);
+            assert!(error.contains("date"), "{error}");
+        }
+        assert!(one(&ctx(), "$1", "expenses:a", Some("updated: yes, see [note]")).is_ok());
+        let tag = edit_op(
+            &ctx(),
+            &books().transactions[0],
+            &OpInput::SetTag {
+                name: "date2".into(),
+                value: Some("2026-04-01".into()),
+            },
+        );
+        assert!(tag.is_err());
+    }
+
     #[test]
     fn edits_must_name_the_transaction_they_mean() {
         let journal = books();
@@ -3015,5 +3244,352 @@ mod tests {
         assert_eq!(declared_name("account  my bank\t; x"), Some((9, "my bank")));
         assert_eq!(declared_name("accounts x"), None);
         assert_eq!(declared_name("account"), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // What a proposal writes: amounts in either decimal mark, balancing,
+    // accounts, commodities, and the exact journal text.
+    // -----------------------------------------------------------------------
+
+    /// `edit` applied to `books` in memory: the journal's new text.
+    fn written(books: &str, edit: &EditInput) -> Result<String, String> {
+        let mut editor =
+            JournalEditor::from_text("/tmp/x.journal", books).map_err(|e| e.to_string())?;
+        apply_edits(&mut editor, &[edit])?;
+        Ok(editor.text())
+    }
+
+    fn add(postings: Vec<PostingInput>) -> EditInput {
+        EditInput::AddTransaction {
+            date: "2026-03-15".into(),
+            description: "Corner Shop".into(),
+            postings,
+            comment: None,
+        }
+    }
+
+    #[test]
+    fn an_added_transaction_is_written_exactly() {
+        let text = written(
+            BOOKS,
+            &EditInput::AddTransaction {
+                date: "2026-03-15".into(),
+                description: "Corner Shop".into(),
+                postings: vec![
+                    PostingInput {
+                        account: "expenses:groceries".into(),
+                        amount: Some("$12.50".into()),
+                        comment: Some("receipt: 0042".into()),
+                    },
+                    posting("assets:cash", None),
+                ],
+                comment: Some("shop: corner".into()),
+            },
+        )
+        .expect("applies");
+        // Appended in date order; the inferred amount is written out.
+        assert_eq!(
+            text,
+            "commodity $1,000.00\n\n2026-03-14 Apple\n    liabilities:card  -$30.21\n    \
+             expenses:apple\n\n2026-03-15 Corner Shop  ; shop: corner\n    \
+             expenses:groceries  $12.50  ; receipt: 0042\n    assets:cash         $-12.50\n"
+        );
+    }
+
+    #[test]
+    fn a_split_writes_exactly_the_new_postings_in_place() {
+        let text = written(
+            BOOKS,
+            &EditInput::EditTransaction {
+                index: 1,
+                date: "2026-03-14".into(),
+                description: "Apple".into(),
+                ops: vec![OpInput::ReplacePostings {
+                    postings: vec![1],
+                    with: vec![
+                        posting("expenses:icloud", Some("$2.99")),
+                        posting("expenses:apps", Some("$27.22")),
+                    ],
+                }],
+            },
+        )
+        .expect("applies");
+        assert_eq!(
+            text,
+            "commodity $1,000.00\n\n2026-03-14 Apple\n    liabilities:card  -$30.21\n    \
+             expenses:icloud  $2.99\n    expenses:apps    $27.22\n"
+        );
+    }
+
+    #[test]
+    fn decimal_comma_books_read_and_write_their_own_mark() {
+        let books = "decimal-mark ,\ncommodity 1.000,00 EUR\n\n2026-03-14 Bakery\n    \
+                     expenses:food  4,50 EUR\n    assets:cash\n";
+        let euro = Ctx::of(&parse_journal(books, "test").expect("parses"), "");
+        let read = |amount: &str| {
+            one(&euro, amount, "expenses:food", None).map(|t| t.postings[0].amounts[0].quantity)
+        };
+        assert_eq!(read("2,99 EUR"), Ok(ledgeline_core::Dec::new(299, 2)));
+        assert_eq!(
+            read("1.234,50 EUR"),
+            Ok(ledgeline_core::Dec::new(123_450, 2))
+        );
+        assert_eq!(read("-3 EUR"), Ok(ledgeline_core::Dec::new(-3, 0)));
+        // A '.' as the decimal mark here would read as a thousands group.
+        for misread in ["2.99 EUR", "1,234.50 EUR", "12.34.567 EUR"] {
+            let error = read(misread).expect_err(misread);
+            assert!(error.contains("ambiguous"), "{misread}: {error}");
+        }
+        let text = written(
+            books,
+            &add(vec![
+                posting("expenses:food", Some("2,99 EUR")),
+                posting("assets:cash", None),
+            ]),
+        )
+        .expect("applies");
+        assert!(
+            text.ends_with(
+                "2026-03-15 Corner Shop\n    expenses:food  2,99 EUR\n    assets:cash    -2,99 EUR\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn decimal_point_books_take_negatives_and_whole_amounts() {
+        let read = |amount: &str| {
+            one(&ctx(), amount, "expenses:a", None).map(|t| t.postings[0].amounts[0].quantity)
+        };
+        assert_eq!(read("$3"), Ok(ledgeline_core::Dec::new(3, 0)));
+        assert_eq!(read("-$2.99"), Ok(ledgeline_core::Dec::new(-299, 2)));
+        assert_eq!(read("$-2.99"), Ok(ledgeline_core::Dec::new(-299, 2)));
+        assert_eq!(read("$1,000"), Ok(ledgeline_core::Dec::new(1_000, 0)));
+    }
+
+    #[test]
+    fn balancing_and_missing_amounts() {
+        // One amountless posting is inferred; two can't be.
+        let two = written(
+            BOOKS,
+            &add(vec![posting("expenses:a", None), posting("assets:b", None)]),
+        )
+        .expect_err("two inferred");
+        assert!(
+            two.contains("more than one posting with no amount"),
+            "{two}"
+        );
+        // Every amount given, not summing to zero: the editor refuses.
+        let off = written(
+            BOOKS,
+            &add(vec![
+                posting("expenses:a", Some("$1")),
+                posting("assets:b", Some("$-2")),
+            ]),
+        )
+        .expect_err("unbalanced");
+        assert!(off.contains("does not balance"), "{off}");
+        // A single posting with an amount can't balance either.
+        assert!(written(BOOKS, &add(vec![posting("expenses:a", Some("$1"))])).is_err());
+        assert!(written(BOOKS, &add(vec![])).is_err());
+    }
+
+    #[test]
+    fn commodities_the_books_lack_or_mix_are_refused() {
+        let error = written(
+            BOOKS,
+            &add(vec![
+                posting("assets:broker", Some("10 AAPL @ $5")),
+                posting("assets:b", None),
+            ]),
+        )
+        .expect_err("no AAPL");
+        assert!(error.contains("no commodity \"AAPL\""), "{error}");
+        let bare = written(
+            BOOKS,
+            &add(vec![
+                posting("expenses:a", Some("5")),
+                posting("assets:b", None),
+            ]),
+        )
+        .expect_err("no commodity");
+        assert!(bare.contains("has no commodity"), "{bare}");
+
+        let multi = "commodity $1,000.00\ncommodity 1.0000 AAPL\n\n2026-03-14 Apple\n    \
+                     liabilities:card  -$30.21\n    expenses:apple\n";
+        // At a cost it balances in dollars, and is written as given.
+        let text = written(
+            multi,
+            &add(vec![
+                posting("assets:broker", Some("10 AAPL @ $5")),
+                posting("assets:bank", None),
+            ]),
+        )
+        .expect("applies");
+        assert!(
+            text.ends_with(
+                "2026-03-15 Corner Shop\n    assets:broker  10 AAPL @ $5\n    assets:bank    $-50\n"
+            ),
+            "{text}"
+        );
+        // Two commodities and no cost: the inferred posting would hold both,
+        // which the editor won't write.
+        let mixed = written(
+            multi,
+            &add(vec![
+                posting("assets:broker", Some("10 AAPL")),
+                posting("assets:x", Some("$5")),
+                posting("assets:b", None),
+            ]),
+        )
+        .expect_err("mixed");
+        assert!(mixed.contains("multiple commodity"), "{mixed}");
+    }
+
+    /// An account the books never declared is written: the proposal's
+    /// `hledger check accounts` (when the books passed it before) is what
+    /// refuses it, at staging.
+    #[test]
+    fn an_undeclared_account_is_written_and_left_to_the_accounts_check() {
+        let text = written(
+            BOOKS,
+            &add(vec![
+                posting("expenses:nowhere", Some("$1")),
+                posting("assets:b", None),
+            ]),
+        )
+        .expect("applies");
+        assert!(text.contains("    expenses:nowhere  $1\n"), "{text}");
+    }
+
+    #[test]
+    fn a_description_is_only_a_description() {
+        for description in [
+            "Corner Shop ; date:2026-04-01",
+            "Corner Shop ; recognition: r1",
+            "* Corner Shop",
+            "! Corner Shop",
+            "(42) Corner Shop",
+        ] {
+            let error = written(
+                BOOKS,
+                &EditInput::AddTransaction {
+                    date: "2026-03-15".into(),
+                    description: description.into(),
+                    postings: vec![posting("expenses:a", Some("$1")), posting("assets:b", None)],
+                    comment: None,
+                },
+            )
+            .expect_err(description);
+            assert!(
+                error.contains("not a description"),
+                "{description}: {error}"
+            );
+        }
+        // Renaming one to carry a comment is refused by the editor's read-back.
+        let rename = written(
+            BOOKS,
+            &EditInput::EditTransaction {
+                index: 1,
+                date: "2026-03-14".into(),
+                description: "Apple".into(),
+                ops: vec![OpInput::SetDescription {
+                    value: "Apple ; date:2026-05-01".into(),
+                }],
+            },
+        );
+        assert!(rename.is_err(), "{rename:?}");
+        // Payee | note is an ordinary description.
+        assert!(
+            written(
+                BOOKS,
+                &EditInput::AddTransaction {
+                    date: "2026-03-15".into(),
+                    description: "Corner Shop | milk".into(),
+                    postings: vec![posting("expenses:a", Some("$1")), posting("assets:b", None),],
+                    comment: None,
+                },
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_bulk_tag_never_sets_a_date() {
+        for name in ["date", "date2"] {
+            let error = written(
+                BOOKS,
+                &EditInput::Bulk {
+                    query: "desc:Apple".into(),
+                    op: BulkOp::SetTag {
+                        name: name.into(),
+                        value: Some("2026-04-01".into()),
+                    },
+                },
+            )
+            .expect_err(name);
+            assert!(error.contains("move the transaction's date"), "{error}");
+        }
+        let text = written(
+            BOOKS,
+            &EditInput::Bulk {
+                query: "desc:Apple".into(),
+                op: BulkOp::SetTag {
+                    name: "reviewed".into(),
+                    value: Some("yes".into()),
+                },
+            },
+        )
+        .expect("applies");
+        assert!(
+            text.contains("2026-03-14 Apple  ; reviewed:yes\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn virtual_accounts_are_refused_everywhere_an_account_is_named() {
+        for bad in ["(assets:cash)", "[assets:cash]"] {
+            let set = written(
+                BOOKS,
+                &EditInput::EditTransaction {
+                    index: 1,
+                    date: "2026-03-14".into(),
+                    description: "Apple".into(),
+                    ops: vec![OpInput::SetPostingAccount {
+                        posting: 1,
+                        account: bad.into(),
+                    }],
+                },
+            )
+            .expect_err(bad);
+            assert!(set.contains("virtual"), "{set}");
+            let rename = written(
+                BOOKS,
+                &EditInput::Bulk {
+                    query: "desc:Apple".into(),
+                    op: BulkOp::RenameAccount {
+                        from: "expenses:apple".into(),
+                        to: bad.into(),
+                    },
+                },
+            )
+            .expect_err(bad);
+            assert!(rename.contains("virtual"), "{rename}");
+            let split = written(
+                BOOKS,
+                &EditInput::EditTransaction {
+                    index: 1,
+                    date: "2026-03-14".into(),
+                    description: "Apple".into(),
+                    ops: vec![OpInput::ReplacePostings {
+                        postings: vec![1],
+                        with: vec![posting(bad, Some("$30.21"))],
+                    }],
+                },
+            )
+            .expect_err(bad);
+            assert!(split.contains("virtual"), "{split}");
+        }
     }
 }

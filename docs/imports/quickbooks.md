@@ -107,7 +107,7 @@ This is what the [startup metrics](../reports/startup-metrics.md#customer-tags) 
 
 A tag value ends at a comma in hledger, so commas in a class, customer or vendor name are written as spaces: `Acme, Inc.` becomes `customer: Acme Inc.`.
 
-Re-importing an export made before this version updates those journal entries once. Earlier versions combined same-account lines with the same memo into one posting, so an entry whose lines name different customers now has more postings than your journal's copy (for example 4 → 6). It is reported as changed, and ticking **Update transactions that changed in QuickBooks** (below) splits it into the per-customer lines. After that, re-imports find it unchanged. A Name that only adds a `customer:` tag to a line that wasn't combined is not a change, so those entries keep their old comments.
+Re-importing an export made before this version updates those journal entries once. Earlier versions combined same-account lines with the same memo into one posting, so an entry whose lines name different customers now has more postings than your journal's copy (for example 4 → 6). It is reported as changed, and choosing **Use the export's** for it (below) splits it into the per-customer lines. After that, re-imports find it unchanged. A Name that only adds a `customer:` tag to a line that wasn't combined is not a change, so those entries keep their old comments.
 
 The result panel says how many transactions were imported. If any journal file ended up out of date order, it offers to re-sort that file. With **Settings → Journal → Keep in date order** on, Ledgeline re-sorts every file the import wrote to, and the panel says how many transactions moved.
 
@@ -117,11 +117,18 @@ Before writing, Ledgeline compares every transaction in the export with the tran
 
 - A transaction whose id isn't in the journal is written.
 - A transaction already in the journal, unchanged, is skipped.
-- A transaction already in the journal with different details is reported with the number of differing rows and left alone, unless you ask for it to be updated (below). From a terminal, each one is listed by id along with what differs, such as `postings: journal has 2, export has 18`.
+- A transaction already in the journal with different details is listed under **rows your journal holds differently** and left alone, unless you choose the export's version for it (below). From a terminal, each one is listed by id along with what differs, such as `postings: journal has 2, export has 18`.
 
 This means you can export **All dates** every time, or overlapping periods, without creating duplicates.
 
-To take QuickBooks' version of the transactions that differ, tick **Update transactions that changed in QuickBooks** before pressing **Import** (`--update-changed` from a terminal). Each one is replaced in place with the export's dates, description, postings and memos. Its cleared or pending status, code, secondary date and the comment beside its `id:` tag are kept, because QuickBooks doesn't export them. The option is off by default and has to be ticked for each import. Leave it off if you recategorize imported transactions by hand, because the update would put the export's accounts back.
+Each row in that list shows its Trans #, the journal's date and description, and a table of what differs: **Field**, **In your journal** and **In the QuickBooks export**, with the differing words highlighted. A date from another year shows its year, such as Nov 17, 2025. **Show whole transactions** shows the journal's transaction and the export's in full, side by side. **Open in journal** opens the journal's copy in the editor. If the journal has changed since the list was made, so that the transaction is no longer the one with that Trans #, Ledgeline reads the export again instead of opening the wrong one. The list also refreshes by itself whenever the journal changes.
+
+Each row has a choice: **Keep mine** (the default) or **Use the export's**. **Keep all mine** and **Use all the export's** set every row at once. Nothing is written until you press **Import**, which then replaces each row set to **Use the export's** with the export's dates, description, postings and memos (`--update-changed` from a terminal replaces every one). Its cleared or pending status, code, secondary date and the comment beside its `id:` tag are kept, because QuickBooks doesn't export them. Keep yours for any transaction you recategorized by hand, because the update would put the export's accounts back. The result panel lists the Trans # of each transaction it replaced.
+
+Some rows can't take the export's version, and say why:
+
+- More than one transaction in your journal has the same `id:` tag, so there is no way to tell which one to replace.
+- Only the status, code or comment differs. A replacement keeps all three, so it would change nothing.
 
 A difference usually means you edited the transaction after importing it, so Ledgeline keeps your version. That includes marking it cleared with `*`, and changing an account mapping after the first import. Both make the old transactions differ from what the export now produces. It also happens when the transaction changed in QuickBooks after you imported it, for example when someone added a line to a journal entry. Your journal keeps the old version until you update it.
 

@@ -195,6 +195,7 @@ fn account(addr: SocketAddr, security: Security, tls_cert: Option<PathBuf>) -> A
         username: USER.to_string(),
         mailbox: "All Mail".to_string(),
         tls_cert,
+        currency: None,
     }
 }
 
