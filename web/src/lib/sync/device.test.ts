@@ -2,8 +2,8 @@
 // never count as a problem, colour anything, or make a run read as failed.
 
 import {describe, expect, it} from "vitest";
-import {accountsSyncedHere, notHereConnectionIds, sourceNeedsAttention, sourceNotice, sourcesRunHere} from "./device";
-import {appleReceiptsWatch, conAuthProblem, fixtureRun, fixtureStatus, invoicesFetcher, payoutsFetcher, rejectedFetcher} from "./fixtures";
+import {accountsSyncedHere, approveText, notHereConnectionIds, sourceNeedsAttention, sourceNotice, sourcesRunHere} from "./device";
+import {appleReceiptsWatch, conAuthProblem, fixtureRun, fixtureStatus, invoicesFetcher, payoutsFetcher, rejectedFetcher, sharedFetcher} from "./fixtures";
 import {placedProblems} from "./problemAction";
 import {runToast, statusLine} from "./statusLine";
 import type {WireProblem, WireSyncStatus} from "./types";
@@ -40,6 +40,17 @@ describe("UNIT sync device sources", () => {
         expect(sourceNeedsAttention(appleReceiptsWatch())).toBe(false);
         const status = fixtureStatus();
         expect(sourcesRunHere(status).map((s) => s.id)).toEqual(["acme-invoices", "apple-receipts"]);
+    });
+
+    it("asks to allow a fetcher added on another device, as a state rather than a problem", () => {
+        expect(sourceNotice(sharedFetcher())).toMatchObject({type: "approve", hosts: ["api.example.com"], fingerprint: "0123456789abcdef"});
+        expect(sourceNeedsAttention(sharedFetcher())).toBe(false);
+        const status = fixtureStatus();
+        status.sources = [...status.sources, sharedFetcher()];
+        expect(sourcesRunHere(status).map((s) => s.id)).toEqual(["acme-invoices", "apple-receipts"]);
+        expect(approveText(["api.example.com"])).toBe("Added on another device — contacts api.example.com.");
+        expect(approveText(["a.test", "b.test", "c.test"])).toBe("Added on another device — contacts a.test, b.test and c.test.");
+        expect(approveText([])).toBe("Added on another device, and not allowed to run here yet.");
     });
 });
 

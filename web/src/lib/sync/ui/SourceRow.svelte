@@ -6,10 +6,16 @@
      "Not set up on this device" (the fetcher's sign-in lives on another
      device) is said quietly, with Set up here… and Dismiss: books are shared,
      and only one device may hold the secret. Dismissed, the notice goes and
-     a small Set up here… stays on the row. -->
+     a small Set up here… stays on the row.
+
+     "Added on another device — contacts api.example.com" (a fetcher this
+     device hasn't allowed: its recipe came with the shared books) is said
+     quietly too, with Allow on this device. Allow approves the recipe as
+     shown: if it changed since, the server refuses and the row shows the new
+     hosts. -->
 <script lang="ts">
     import {tick} from "svelte";
-    import {sourceNotice} from "../device";
+    import {approveText, sourceNotice} from "../device";
     import {KIND_LABELS, sourceLine, sourceReads} from "../sourceModel";
     import {syncStore} from "../syncStore.svelte";
     import type {WireSourceStatus} from "../types";
@@ -18,6 +24,7 @@
 
     const notice = $derived(sourceNotice(source));
     const notHere = $derived(notice.type === "notHere");
+    const unapproved = $derived(notice.type === "approve");
     const running = $derived(syncStore.sourceRunning(source.id));
     const warnings = $derived(source.lastResult?.warnings ?? []);
 
@@ -39,6 +46,7 @@
     const toggle = (enabled: boolean): Promise<void> => act(() => syncStore.patchSource(source.id, {enabled}));
     const runNow = (): Promise<void> => act(() => syncStore.runSource(source.id));
     const dismiss = (dismissed: boolean): Promise<void> => act(() => syncStore.dismiss("source", source.id, dismissed));
+    const allow = (fingerprint: string): Promise<void> => act(() => syncStore.approveSource(source.id, fingerprint));
     const remove = (): Promise<void> => act(() => syncStore.removeSource(source.id));
 
     async function askRemove(): Promise<void> {
@@ -77,9 +85,11 @@
         <span class="min-w-0 truncate font-mono text-xs text-muted" title={sourceReads(source)}>{sourceReads(source)}</span>
     </div>
     <span class="min-w-0 truncate font-mono text-xs text-muted" title="{source.rules} → {source.target}">{source.rules} → {source.target}</span>
-    <span class="text-xs text-muted" data-testid="sync-source-line">{notHere ? "Not set up on this device" : sourceLine(source, now)}</span>
+    <span class="text-xs text-muted" data-testid="sync-source-line">
+        {notHere ? "Not set up on this device" : unapproved ? "Not allowed on this device yet" : sourceLine(source, now)}
+    </span>
 
-    {#if warnings.length > 0 && !notHere}
+    {#if warnings.length > 0 && !notHere && !unapproved}
         <details class="text-xs">
             <summary class="cursor-pointer text-warning">Warnings from the last run</summary>
             <ul class="mt-1 list-disc pl-5 text-muted">
@@ -98,6 +108,14 @@
                 </div>
             </div>
             {#if showSetup}{@render signIn(notice.command, notice.problem.hint)}{/if}
+        </div>
+    {:else if notice.type === "approve"}
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted" data-testid="sync-source-approve">
+            <p title={notice.problem.message}>{approveText(notice.hosts)}</p>
+            {#if notice.fingerprint !== null}
+                {@const fingerprint = notice.fingerprint}
+                <button type="button" class="btn btn-ghost btn-xs" disabled={busy} onclick={() => void allow(fingerprint)}>Allow on this device</button>
+            {/if}
         </div>
     {:else if notice.type === "notHere" && showSetup}
         <div class="flex flex-col gap-1 text-sm text-muted">{@render signIn(notice.command, notice.problem.hint)}</div>
@@ -141,8 +159,8 @@
             <button
                 type="button"
                 class="btn btn-xs"
-                disabled={busy || running || syncStore.running || notHere}
-                title={notHere ? "Set it up on this device first" : undefined}
+                disabled={busy || running || syncStore.running || notHere || unapproved}
+                title={notHere ? "Set it up on this device first" : unapproved ? "Allow it on this device first" : undefined}
                 onclick={() => void runNow()}
             >
                 {#if running}<span class="loading loading-xs loading-spinner"></span>{/if}

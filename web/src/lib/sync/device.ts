@@ -4,7 +4,9 @@
 //
 // Everything that counts or colours problems — the header dot, the Problems
 // badge and drawer, the Sync now toast — asks these helpers first, so that
-// state never reads as something wrong. Pure; relative imports only.
+// state never reads as something wrong. A fetcher this device hasn't allowed
+// yet ("Added on another device") is the same kind of state: it waits for a
+// click here, and nothing is broken. Pure; relative imports only.
 
 import {hintCommand} from "./sourceModel";
 import type {WireConnection, WireProblem, WireSourceProblem, WireSourceStatus, WireSyncStatus} from "./types";
@@ -29,24 +31,38 @@ export type SourceNotice =
     | {type: "none"}
     /** Muted "Not set up on this device", unless dismissed; `command` is the sign-in to copy. */
     | {type: "notHere"; dismissed: boolean; command: string | null; problem: WireSourceProblem}
+    /** Muted "Added on another device — contacts …" with Allow on this device; `fingerprint` is what Allow approves. */
+    | {type: "approve"; hosts: string[]; fingerprint: string | null; problem: WireSourceProblem}
     | {type: "problem"; problem: WireSourceProblem; command: string | null};
+
+/** Problem codes that are a state of this device, not something wrong: never amber, never "failed". */
+const DEVICE_STATE_CODES: ReadonlySet<WireSourceProblem["code"]> = new Set(["notOnThisDevice", "needsApproval"]);
+export const isDeviceStateProblem = (p: WireSourceProblem): boolean => DEVICE_STATE_CODES.has(p.code);
 
 export function sourceNotice(source: WireSourceStatus): SourceNotice {
     const problem = source.problem;
     if (problem === undefined) return {type: "none"};
     const command = hintCommand(problem.hint);
     if (problem.code === "notOnThisDevice") return {type: "notHere", dismissed: source.dismissed === true, command, problem};
+    if (problem.code === "needsApproval") return {type: "approve", hosts: problem.hosts ?? [], fingerprint: problem.fingerprint ?? null, problem};
     return {type: "problem", problem, command};
+}
+
+/** "Added on another device — contacts api.example.com and 127.0.0.1:8080." */
+export function approveText(hosts: readonly string[]): string {
+    if (hosts.length === 0) return "Added on another device, and not allowed to run here yet.";
+    const list = hosts.length === 1 ? hosts[0] : `${hosts.slice(0, -1).join(", ")} and ${hosts[hosts.length - 1]}`;
+    return `Added on another device — contacts ${list}.`;
 }
 
 /** A source that runs on this device and has something wrong — what may colour the header dot. */
 export function sourceNeedsAttention(source: WireSourceStatus): boolean {
-    return source.enabled && source.problem !== undefined && source.problem.code !== "notOnThisDevice";
+    return source.enabled && source.problem !== undefined && !isDeviceStateProblem(source.problem);
 }
 
-/** Sources set up on this device: what Sync now runs here. */
+/** Sources set up (and allowed) on this device: what Sync now runs here. */
 export function sourcesRunHere(status: WireSyncStatus): WireSourceStatus[] {
-    return status.sources.filter((s) => s.problem?.code !== "notOnThisDevice");
+    return status.sources.filter((s) => s.problem === undefined || !isDeviceStateProblem(s.problem));
 }
 
 /** Linked accounts this device syncs: not under a connection that is set up elsewhere. */

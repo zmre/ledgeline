@@ -53,6 +53,13 @@ export function fakeSyncApi(status: WireSyncStatus = fixtureStatus()): FakeSyncA
         }),
         sourceFiles: vi.fn<SyncApi["sourceFiles"]>(async (kind) => fixtureSourceFiles(kind)),
         appleRules: vi.fn<SyncApi["appleRules"]>(async (path) => path),
+        approveSource: vi.fn<SyncApi["approveSource"]>(async (id) => {
+            const found = status.sources.find((s) => s.id === id);
+            if (found === undefined) throw new Error(`no source ${id}`);
+            const allowed = {...found};
+            delete allowed.problem;
+            return allowed;
+        }),
         dismiss: vi.fn<SyncApi["dismiss"]>(async () => undefined),
     };
 }

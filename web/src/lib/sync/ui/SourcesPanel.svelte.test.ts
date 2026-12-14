@@ -5,7 +5,7 @@
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {fakeSyncApi, startFakeSync, type FakeSyncApi} from "#lib/testing/fakeSyncApi.js";
-import {fixtureStatus, FIXTURE_NOW, payoutsFetcher, rejectedFetcher, revokedProblem} from "../fixtures";
+import {fixtureStatus, FIXTURE_NOW, payoutsFetcher, rejectedFetcher, revokedProblem, sharedFetcher} from "../fixtures";
 import {syncStore} from "../syncStore.svelte";
 import type {WireSyncStatus} from "../types";
 
@@ -84,6 +84,22 @@ describe("COMPONENT Sources", () => {
         expect(within(payouts).queryByTestId("sync-source-not-here")).toBeNull();
         await fireEvent.click(within(payouts).getByRole("button", {name: "Set up here…"}));
         expect(within(payouts).getByTestId("sync-source-command")).toBeTruthy();
+    });
+
+    it("asks to allow a fetcher added on another device, naming its hosts", async () => {
+        const status = fixtureStatus();
+        status.sources = [sharedFetcher()];
+        const api = await show(status);
+        const partner = row("partner-api");
+        expect(within(partner).getByTestId("sync-source-line").textContent).toBe("Not allowed on this device yet");
+        expect(within(partner).queryByTestId("sync-source-problem")).toBeNull();
+        expect(within(partner).getByRole("button", {name: "Run now"})).toHaveProperty("disabled", true);
+        const notice = within(partner).getByTestId("sync-source-approve");
+        expect(notice.textContent).toContain("Added on another device — contacts api.example.com.");
+        const allow = within(notice).getByRole("button", {name: "Allow on this device"});
+        expect(allow.tagName).toBe("BUTTON");
+        await fireEvent.click(allow);
+        expect(api.approveSource).toHaveBeenCalledWith("partner-api", "0123456789abcdef");
     });
 
     it("shows a rejected sign-in as a problem with the command to copy", async () => {
