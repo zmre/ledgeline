@@ -1319,6 +1319,9 @@ interface RawConvertNote {
     lines?: number;
     expected?: string;
     computed?: string;
+    receipts?: {label?: unknown; reason?: unknown}[];
+    more?: number;
+    notReceipts?: number;
 }
 
 interface RawStagePreview {
@@ -4662,6 +4665,21 @@ function decodeConvertNote(raw: RawConvertNote | undefined, context: string): Co
                 expected: str(raw.expected, `${context} expected`),
                 computed: str(raw.computed, `${context} computed`),
             });
+        case "receiptsSkipped": {
+            if (!Array.isArray(raw.receipts)) throw new ApiShapeError(`${context} receipts: expected an array`);
+            const receipts = raw.receipts.map((receipt, i) =>
+                Object.freeze({
+                    label: str(receipt?.label, `${context} receipts[${i}] label`),
+                    reason: str(receipt?.reason, `${context} receipts[${i}] reason`),
+                })
+            );
+            return Object.freeze({
+                kind: "receiptsSkipped" as const,
+                receipts: frozen(receipts),
+                more: num(raw.more, `${context} more`),
+                notReceipts: num(raw.notReceipts, `${context} notReceipts`),
+            });
+        }
         default:
             return null;
     }

@@ -235,6 +235,7 @@ describe("UNIT import wire decoders", () => {
                 {kind: "blankRowsDropped", count: 14},
                 {kind: "raggedRows", count: 2},
                 {kind: "balanceMismatch", expected: "100.00", computed: "99.00"},
+                {kind: "receiptsSkipped", receipts: [{label: "2026-10-16 MZZ0000002", reason: "no line items"}], more: 0, notReceipts: 1},
             ],
         });
         expect(file.notes.map((note) => note.kind)).toEqual([
@@ -247,8 +248,19 @@ describe("UNIT import wire decoders", () => {
             "blankRowsDropped",
             "raggedRows",
             "balanceMismatch",
+            "receiptsSkipped",
         ]);
+        expect(file.notes.at(-1)).toEqual({
+            kind: "receiptsSkipped",
+            receipts: [{label: "2026-10-16 MZZ0000002", reason: "no line items"}],
+            more: 0,
+            notReceipts: 1,
+        });
         expect(file.unknownNoteCount).toBe(0);
+    });
+
+    it("refuses a skipped-receipts note whose receipts are not a list", () => {
+        expect(() => decodeStagedFile({...STAGE_JSON, notes: [{kind: "receiptsSkipped", more: 0, notReceipts: 0}]})).toThrow(/receipts/);
     });
 
     it("counts a note kind it does not know instead of losing the whole import", () => {
@@ -904,6 +916,35 @@ describe("UNIT ConvertNote rendering", () => {
         expect(noteIsWarning(note)).toBe(true);
         expect(noteIsWarning({kind: "raggedRows", count: 1})).toBe(true);
         expect(noteIsWarning({kind: "preambleSkipped", lines: 1})).toBe(false);
+    });
+
+    it("names each skipped receipt and why, counts the rest, and imports on regardless", () => {
+        const note = {
+            kind: "receiptsSkipped",
+            receipts: [
+                {label: "2026-10-16 MZZ0000002", reason: "subtotal 9.99 + tax 0.52 is not the total 11.00"},
+                {label: "odd.eml", reason: "no line items"},
+            ],
+            more: 3,
+            notReceipts: 2,
+        } as const;
+        expect(noteText(note)).toBe(
+            "Skipped 5 Apple receipts that couldn't be read, so they aren't in this import: " +
+                "2026-10-16 MZZ0000002 (subtotal 9.99 + tax 0.52 is not the total 11.00); odd.eml (no line items); and 3 more. " +
+                "Skipped 2 emails that aren't Apple receipts."
+        );
+        expect(noteIsWarning(note)).toBe(true);
+    });
+
+    it("says one skipped receipt in the singular", () => {
+        const note = {kind: "receiptsSkipped", receipts: [{label: "2026-10-16 MZZ0000002", reason: "no line items"}], more: 0, notReceipts: 0} as const;
+        expect(noteText(note)).toBe("Skipped 1 Apple receipt that couldn't be read, so it isn't in this import: 2026-10-16 MZZ0000002 (no line items).");
+    });
+
+    it("treats other email in a mailbox as an aside, not a warning", () => {
+        const note = {kind: "receiptsSkipped", receipts: [], more: 0, notReceipts: 1} as const;
+        expect(noteText(note)).toBe("Skipped 1 email that isn't an Apple receipt.");
+        expect(noteIsWarning(note)).toBe(false);
     });
 
     it("summarises the preview, saying when it is only the first rows", () => {
