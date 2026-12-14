@@ -209,6 +209,63 @@ export function refuseFile(name: string, formats: readonly string[]): string | n
     return `Ledgeline doesn't read .${ext} files. It reads ${formatList(formats)}.`;
 }
 
+/** The name several dropped emails are uploaded under, once joined by {@link joinAsMbox}. */
+export const EMAIL_BATCH_NAME = "apple-receipts.mbox";
+
+/**
+ * Are these dropped files a batch of emails to join into one upload?
+ *
+ * Only when there are several and every one is a `.eml`: Apple receipt emails
+ * dragged out of Mail, which the engine turns into one CSV. Anything else
+ * keeps the one-file rule — five bank statements are five imports.
+ */
+export function isEmailBatch(names: readonly string[]): boolean {
+    return names.length > 1 && names.every((name) => fileExtension(name) === "eml");
+}
+
+const FROM = [0x46, 0x72, 0x6f, 0x6d, 0x20]; // "From "
+const NEWLINE = 0x0a;
+const QUOTE = 0x3e; // ">"
+const encoder = new TextEncoder();
+
+/**
+ * Several `.eml` files as one mbox (mboxrd): each message after a `From `
+ * separator line, and any body line that reads `From ` (after zero or more
+ * `>`) quoted with one more `>`, which the engine's mbox reader removes again.
+ *
+ * Bytes in, bytes out: an email need not be UTF-8, so it is never decoded.
+ */
+export function joinAsMbox(messages: readonly Uint8Array[]): Uint8Array {
+    const parts: Uint8Array[] = [];
+    for (const message of messages) {
+        parts.push(encoder.encode("From ledgeline Thu Jan  1 00:00:00 1970\n"));
+        let start = 0;
+        for (let i = 0; i < message.length; i++) {
+            if ((i === 0 || message[i - 1] === NEWLINE) && isQuotedFrom(message, i)) {
+                parts.push(message.subarray(start, i), Uint8Array.of(QUOTE));
+                start = i;
+            }
+        }
+        parts.push(message.subarray(start));
+        if (message.length === 0 || message[message.length - 1] !== NEWLINE) parts.push(Uint8Array.of(NEWLINE));
+        parts.push(Uint8Array.of(NEWLINE));
+    }
+    const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+    let offset = 0;
+    for (const part of parts) {
+        out.set(part, offset);
+        offset += part.length;
+    }
+    return out;
+}
+
+/** Does `bytes` read `>*From ` at `at`? */
+function isQuotedFrom(bytes: Uint8Array, at: number): boolean {
+    let i = at;
+    while (bytes[i] === QUOTE) i++;
+    return FROM.every((byte, k) => bytes[i + k] === byte);
+}
+
 /** "csv, tsv and ofx" — an Oxford-comma list for a sentence. */
 export function formatList(formats: readonly string[]): string {
     const names = formats.map((format) => `.${format}`);

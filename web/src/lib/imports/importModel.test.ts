@@ -43,6 +43,8 @@ import {
     deriveCsvPath,
     fileExtension,
     formatList,
+    isEmailBatch,
+    joinAsMbox,
     formatScore,
     formIsBusy,
     headerFilename,
@@ -666,6 +668,31 @@ describe("UNIT the dropped file", () => {
         expect(formats).toContain("qbo");
         expect(refuseFile("statement.qbo", formats)).toBeNull();
         expect(acceptAttribute(formats)).toContain(".qbo");
+    });
+
+    it("joins several .eml, and only .eml, into one upload", () => {
+        expect(isEmailBatch(["a.eml", "B.EML"])).toBe(true);
+        expect(isEmailBatch(["a.eml"])).toBe(false);
+        expect(isEmailBatch(["a.eml", "bank.csv"])).toBe(false);
+        expect(isEmailBatch(["a.csv", "b.csv"])).toBe(false);
+        expect(isEmailBatch([])).toBe(false);
+    });
+
+    it("writes emails as an mbox, quoting body lines that would split it", () => {
+        const bytes = (text: string) => new TextEncoder().encode(text);
+        const joined = new TextDecoder().decode(joinAsMbox([bytes("Subject: one\r\n\r\nFrom here on\r\n>From quoted\r\n"), bytes("Subject: two\n\nbody")]));
+        expect(joined).toBe(
+            "From ledgeline Thu Jan  1 00:00:00 1970\n" +
+                "Subject: one\r\n\r\n>From here on\r\n>>From quoted\r\n\n" +
+                "From ledgeline Thu Jan  1 00:00:00 1970\n" +
+                "Subject: two\n\nbody\n\n"
+        );
+    });
+
+    it("leaves bytes that are not UTF-8 as they were", () => {
+        const latin1 = Uint8Array.of(0x53, 0x3a, 0x20, 0xe9, 0x0a);
+        const joined = joinAsMbox([latin1]);
+        expect(Array.from(joined.subarray(joined.indexOf(0x0a) + 1, joined.indexOf(0x0a) + 6))).toEqual(Array.from(latin1));
     });
 
     it("lists formats as a sentence", () => {
