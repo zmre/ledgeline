@@ -6,7 +6,7 @@
      from this computer only, and says how to stop SimpleFIN itself. -->
 <script lang="ts">
     import {dismissible} from "#ui/keys/dismissible.js";
-    import {connectionNotHere} from "../device";
+    import {connectionNotHere, elsewhereText} from "../device";
     import type {ProblemEffect} from "../problemAction";
     import {syncStore} from "../syncStore.svelte";
     import type {WireConnection, WireLinkedAccount, WireRemoteAccount} from "../types";
@@ -48,6 +48,8 @@
     /** Set up on another device: a normal state for shared books, said quietly, never as a problem. */
     const notHere = $derived(connectionNotHere(connection));
     const label = $derived(notHere ? {label: "Not set up on this device", dot: "status-neutral"} : STATE[connection.state]);
+    /** Another device is running it right now: said quietly, never a problem. */
+    const heldElsewhere = $derived(elsewhereText(connection.syncingElsewhere));
 
     let menuOpen = $state(false);
     let confirmDisconnect = $state(false);
@@ -161,6 +163,10 @@
 
     {#if confirmDisconnect}
         <DisconnectConfirm {connection} onDone={() => (confirmDisconnect = false)} />
+    {/if}
+
+    {#if heldElsewhere !== null}
+        <p class="text-sm text-muted" role="status" data-testid="sync-connection-elsewhere">{heldElsewhere}</p>
     {/if}
 
     {#if notHere && connection.dismissed !== true}

@@ -205,6 +205,8 @@ pub fn mobile_dirs(cache_dir: Option<&str>, config_dir: Option<&str>) -> ledgeli
             .as_ref()
             .map_or_else(std::env::temp_dir, |dir| dir.join("tmp")),
         cache_dir: cache,
+        // Bank sync is hidden on the phone: no shared device files.
+        data_dir: None,
         hledger_bin: None,
         // A phone has no home directory that is the user's: no `~/.hledger.conf`.
         hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),

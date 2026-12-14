@@ -8,6 +8,7 @@ import {
     cleanDismissed,
     cleanUiPrefs,
     defaultUiPrefs,
+    isOptionalRelDir,
     isRelDir,
     isThemeId,
     legacyUiPatch,
@@ -152,11 +153,11 @@ describe("UNIT uiPrefs", () => {
         });
     });
 
-    it("defaults bank sync off, every 6 hours, into imports/sync, kept forever, reminding after 35 days, and cleans hand edits", () => {
+    it("defaults bank sync off, every 6 hours, with no keep folder, reminding after 35 days, and cleans hand edits", () => {
         expect(defaultUiPrefs()).toMatchObject({
             autoSync: false,
             autoSyncEveryHours: 6,
-            syncSourceDir: "imports/sync",
+            syncSourceDir: "",
             syncKeepSourceDays: 0,
             manualRemindDays: 35,
         });
@@ -167,9 +168,13 @@ describe("UNIT uiPrefs", () => {
             syncSourceDir: "bank/feeds",
             syncKeepSourceDays: 3650,
         });
-        for (const bad of ["", "/etc", "../outside", "a/../../b", " padded", "C:/x", 7]) {
-            expect(cleanUiPrefs({syncSourceDir: bad}).syncSourceDir).toBe("imports/sync");
+        for (const bad of ["/etc", "../outside", "a/../../b", " padded", "C:/x", 7]) {
+            expect(cleanUiPrefs({syncSourceDir: bad}).syncSourceDir).toBe("");
         }
+        expect(cleanUiPrefs({syncSourceDir: ""}).syncSourceDir).toBe("");
+        expect(isOptionalRelDir("")).toBe(true);
+        expect(isOptionalRelDir("../x")).toBe(false);
+        expect(isRelDir("")).toBe(false);
         expect(isRelDir("imports/sync")).toBe(true);
         expect(isRelDir("a\\..\\b")).toBe(false);
     });

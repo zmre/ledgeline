@@ -11,7 +11,17 @@ import {
     decodeSyncRun,
     decodeSyncStatus,
 } from "./decode";
-import {chaseRemote, fixtureManual, fixturePreviews, fixtureRun, fixtureSharePreview, fixtureStatus, CONNECTION_ID} from "./fixtures";
+import {
+    chaseRemote,
+    elsewhereRun,
+    fixtureManual,
+    fixturePreviews,
+    fixtureRun,
+    fixtureSharePreview,
+    fixtureStatus,
+    reporterElsewhere,
+    CONNECTION_ID,
+} from "./fixtures";
 
 /** Through JSON and back, as the wire would carry it. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -27,6 +37,20 @@ describe("UNIT sync decode", () => {
             connectionId: CONNECTION_ID,
             accounts: [chaseRemote()],
         });
+    });
+
+    it("reads what another device is running, on connections, sources and a run", () => {
+        expect(decodeSyncRun(wire(elsewhereRun()))).toEqual(elsewhereRun());
+        expect("syncingElsewhere" in decodeSyncRun(wire(fixtureRun()))).toBe(false);
+        const status = wire(fixtureStatus()) as {connections: Record<string, unknown>[]; sources: Record<string, unknown>[]};
+        status.connections[0].syncingElsewhere = reporterElsewhere();
+        status.sources[0].syncingElsewhere = {app: "some-future-app", since: 5};
+        const decoded = decodeSyncStatus(status);
+        expect(decoded.connections[0].syncingElsewhere).toEqual(reporterElsewhere());
+        expect(decoded.sources[0].syncingElsewhere).toEqual({app: "unknown", since: 5});
+        expect("syncingElsewhere" in decodeSyncStatus(wire(fixtureStatus())).connections[0]).toBe(false);
+        status.connections[0].syncingElsewhere = {app: "reporter"};
+        expect(() => decodeSyncStatus(status)).toThrow(/syncingElsewhere since/);
     });
 
     it("keeps the requested uncategorized count when the server sends it", () => {

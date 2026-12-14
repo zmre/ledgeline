@@ -233,10 +233,11 @@ pub enum Kind {
     Names { max: usize },
     /// Benchmark ticker symbols, deduplicated, in order.
     Tickers,
-    /// A folder relative to the journal's own (`syncSourceDir`): no `..`, no
-    /// leading `/`, no `\\`, no control characters, no empty or `.` part. The
-    /// value is untrusted (it may come from `ledgeline.toml`), so the sync
-    /// engine resolves it inside the journal's folder again before writing.
+    /// A folder relative to the journal's own (`syncSourceDir`), or `""` for
+    /// none: no `..`, no leading `/`, no `\\`, no control characters, no
+    /// empty or `.` part. The value is untrusted (it may come from
+    /// `ledgeline.toml`), so the sync engine resolves it inside the journal's
+    /// folder again before writing.
     RelDir { default: &'static str },
     /// A list of short text filters (`returnIncomeAccounts`: account-name
     /// fragments), deduplicated, in order. An empty list is a value: "none".
@@ -689,7 +690,7 @@ impl Kind {
             }
             Self::RelDir { .. } => {
                 let text = value.as_str().ok_or("must be a string")?;
-                check_rel_dir(text).map(|dir| (PrefValue::Text(dir), None))
+                check_optional_rel_dir(text).map(|dir| (PrefValue::Text(dir), None))
             }
             Self::Tickers => {
                 let entries = value.as_array().ok_or("must be a list of ticker symbols")?;
@@ -800,7 +801,7 @@ impl Kind {
             Self::RelDir { .. } => value
                 .as_str()
                 .ok_or("must be a folder inside the journal's folder")
-                .and_then(check_rel_dir)
+                .and_then(check_optional_rel_dir)
                 .map(PrefValue::Text),
             Self::FileId => match value {
                 Json::Null => Ok(PrefValue::FileId(None)),
@@ -927,6 +928,19 @@ fn check_name(text: &str) -> Result<String, &'static str> {
         return Err("has an entry with control characters");
     }
     Ok(trimmed.to_string())
+}
+
+/// [`check_rel_dir`], or `""` (blank) for "no folder": an optional
+/// [`Kind::RelDir`].
+///
+/// # Errors
+/// Why `text` is neither blank nor a folder inside the journal's folder.
+pub fn check_optional_rel_dir(text: &str) -> Result<String, &'static str> {
+    if text.trim().is_empty() {
+        Ok(String::new())
+    } else {
+        check_rel_dir(text)
+    }
 }
 
 /// A folder relative to the journal's folder, as [`Kind::RelDir`] accepts
@@ -2609,7 +2623,7 @@ mod tests {
                 "autoPricesWeeks": 6,
                 "autoSync": false,
                 "autoSyncEveryHours": 6,
-                "syncSourceDir": "imports/sync",
+                "syncSourceDir": "",
                 "syncKeepSourceDays": 0,
                 "manualRemindDays": 35,
                 "autoRecognize": false,
@@ -2775,7 +2789,6 @@ mod tests {
             ".",
             "C:\\x",
             "a\u{7}b",
-            "",
         ] {
             let (prefs, issues) = effective(
                 &format!(
@@ -2784,9 +2797,15 @@ mod tests {
                 ),
                 "",
             );
-            assert_eq!(prefs["syncSourceDir"], "imports/sync", "{hostile:?}");
+            assert_eq!(prefs["syncSourceDir"], "", "{hostile:?}");
             assert_eq!(issues.len(), 1, "{hostile:?}: {issues:?}");
         }
+        // Blank is "no keep folder", the default, and no issue.
+        let (prefs, issues) = effective("[ui]\nsyncSourceDir = \"\"\n", "");
+        assert_eq!(prefs["syncSourceDir"], "");
+        assert!(issues.is_empty(), "{issues:?}");
+        let patch = Patch::from_json(S, &json!({"syncSourceDir": ""})).expect("blank is allowed");
+        let _ = patch;
         assert!(Patch::from_json(S, &json!({"syncSourceDir": "../x"})).is_err());
         assert!(Patch::from_json(S, &json!({"autoSyncEveryHours": 2})).is_err());
         let patch = Patch::from_json(S, &json!({"syncSourceDir": "x/y"})).expect("ok");

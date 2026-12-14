@@ -178,17 +178,18 @@ The transaction date is the date the bank posted it. When the bank also reports 
 
 ### Where the downloaded files go
 
-Every sync saves what it imported as a plain CSV inside your journal's folder:
+Each sync imports what it downloaded from a private folder in Ledgeline's cache, never from your journal's folder. A copy of every file it fetched is kept in the cache for 30 days:
 
 ```
-imports/sync/<connection>/<account>-<id>/2026-11-14T0712.csv
+<cache>/sync/fetched/<books>/<connection>/<account>-<id>/2026-11-14T0712.csv
 ```
 
-- The folder is the **Save downloaded statements in** setting, `imports/sync` by default. It must be inside your journal's folder.
-- Every file is kept unless you say otherwise. Set **Keep them for** to a number of days and older files are deleted. They are only Ledgeline's copies of what it downloaded, and deleting them never touches your journal. 0, the default, keeps every file.
+- To keep your own copies, set **Keep fetched files in (optional)** to a folder inside your journal's folder. Each sync then also saves its CSV there, under the same `<connection>/<account>-<id>/` folders. It's empty by default, so nothing is written beside your journal.
+- Ledgeline never deletes the files in that folder. If it can't save to the folder, for example because it leads outside your journal's folder, the sync still imports and the copy is skipped. They are only copies of what it downloaded, and deleting them never touches your journal.
 - `hledger import` with the account's rules file reads these files the same way Ledgeline does, so you can check or repeat an import from a terminal.
-- Each sync writes a new file, and Ledgeline deletes the `.latest` file hledger leaves beside it. Duplicates are caught by id instead, so a transaction that arrives late still gets in.
-- Ledgeline writes no `.gitignore`. If your journal is in git, decide yourself whether to commit these files.
+- Duplicates are caught by id, so a transaction that arrives late still gets in.
+- A [watched file source](watched-files.md) never picks up the keep folder, even if its pattern covers it.
+- Ledgeline writes no `.gitignore`. If your journal is in git, decide yourself whether to commit the kept files.
 - Ledgeline never saves SimpleFIN's raw answers.
 
 ### What's in the sync file
@@ -355,7 +356,10 @@ If you only need a new token, use **Replace token…** instead. It keeps your li
 | Fetchers and watched files | `[[sync.source]]` entries in the same `[sync]` part of `ledgeline.toml`. **Sync now** and automatic sync run them after the linked accounts. |
 | Connections and sources you dismissed on this computer | `syncDismissed` in `ui-prefs.toml`, per ledger. Never in `ledgeline.toml`, so other computers still show them. |
 | Fetchers you allowed on this computer | `syncApproved` in `ui-prefs.toml`, per ledger, each with a fingerprint of its recipe. Never in `ledgeline.toml`, so the books can't allow their own fetchers. |
-| Request counts, recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs one extra fetch and the history list. |
+| When each connection and source last synced, how far it fetched, today's SimpleFIN requests, and what hledger needs to skip rows already imported | One `.ledgeline-sync-<device>.toml` per computer in the journal's folder, so every computer sharing the books sees them. Each computer writes only its own file. See [A ledger shared between computers](#a-ledger-shared-between-computers). |
+| This computer's device id | `sync-device-id` in Ledgeline's data folder (`$LEDGELINE_DATA_DIR` when set; the `data` folder of the Windows portable zip). |
+| Recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs the history list. |
+| Fetched CSVs | Ledgeline's cache, for 30 days (see [Where the downloaded files go](#where-the-downloaded-files-go)). |
 
 `ledgeline.toml` moves with your journal, so Ledgeline treats it as untrusted. It holds no secret and no server address, because the address comes from the keychain. Rules files, target files and the source folder named there must be inside the journal's folder. Otherwise Ledgeline skips that link and reports a [setup problem](#setup).
 
@@ -367,7 +371,9 @@ On a computer that has never been connected, the connection reads **Syncs on ano
 
 To sync from this computer as well, press **Sync from this computer too…** and paste a new setup token from your SimpleFIN account. A token works once, so each computer needs its own. The links, and so the transactions' ids, stay the same.
 
-If both computers sync, they can write the same transactions at nearly the same time, before iCloud has copied the other's changes across. That can duplicate transactions, or leave a conflicted copy of a file. Turn on [automatic sync](#sync-now-and-automatic-sync) on one computer only, as that computer's own setting rather than the ledger's, and use **Sync now** on the other only when the first one is off.
+When both computers sync, they take turns. Before a connection or source runs, Ledgeline marks it as running in this computer's `.ledgeline-sync-<device>.toml` and waits a few seconds for the other computers' files to arrive. If another computer, or Ledgeline Reporter, is already running it, this one skips it and the row reads **Syncing on another device**. That isn't a problem. The schedule is shared too: automatic sync runs a connection when it's due on any computer, starts from where any computer's last fetch reached, and counts every computer's SimpleFIN requests towards the daily limit. **Sync now** runs everything that isn't running elsewhere, due or not.
+
+The files take as long to arrive as your cloud folder takes to copy them, so two computers that sync within a few seconds of each other, before either sees the other's file, can still both run. Duplicates are still caught by id. Turning on [automatic sync](#sync-now-and-automatic-sync) on one computer only, as that computer's own setting rather than the ledger's, avoids even that.
 
 Once a computer has been connected, it remembers that. If its key goes missing later, it reads [Not connected on this computer](#not-connected) instead.
 
@@ -582,8 +588,6 @@ This is the same message the New transactions tab shows when it can't run hledge
 | Message | What to do |
 | --- | --- |
 | The rules file … isn't inside the journal's folder, or doesn't exist. | The link names a rules file that moved or that `ledgeline.toml` points outside your journal's folder. Use **Change…** in the account's drawer to pick the right one. |
-| The sync source folder … isn't inside the journal's folder. | **Save downloaded statements in** leads outside your journal's folder, perhaps through a symbolic link. Change it in Settings → Sync. |
-| The sync source folder couldn't be created. | Check the folder's permissions. |
 | No journal file is open, so there is nowhere to sync into. | Open a journal. |
 | No secure storage available on this computer… | On Linux, start a Secret Service such as GNOME Keyring or KWallet. |
 | The saved SimpleFIN access key on this computer is damaged. | Choose **Replace token…** from the connection's ⋯ menu and paste a new setup token. |

@@ -14,7 +14,15 @@
 //! - [`import`] — the headless import the host runs for it;
 //! - [`client`] — the [`FeedProvider`] seam and the reqwest SimpleFIN client;
 //! - [`secrets`] — the keychain behind [`SecretStore`];
-//! - [`state`] — `sync-state.json`, the disposable machine memory;
+//! - [`state`] — `sync-state.json`, the disposable machine memory (held
+//!   rows, history, problems: what is purely this device's);
+//! - [`device_id`], [`shared`] — this device's id, and the
+//!   `.ledgeline-sync-<device>.toml` files every device shares through the
+//!   books (times, requests, dedup state, claims);
+//! - [`claims`] — the lock across devices: claim, settle, renew, finish;
+//! - [`fetched`] — fetched CSVs in the cache, and the optional keep folder;
+//! - [`owner`] — Ledgeline's local heartbeat, so Reporter's auto sync idles;
+//! - [`api`] — the entry points a host calls: auto sync and Sync now;
 //! - [`auto`] — the pure planner and the scheduler's memory;
 //! - [`engine`] — one run: fetch → normalize → split → stage → dry run →
 //!   commit, plus the held-row actions;
@@ -46,13 +54,19 @@
 // passed by value rather than boxed at every `?`.
 #![allow(clippy::result_large_err)]
 
+pub mod api;
 pub mod auto;
+pub mod claims;
 pub mod client;
+pub mod device_id;
 pub mod engine;
+pub mod fetched;
 pub mod host;
 pub mod import;
 pub mod link;
+pub mod owner;
 pub mod secrets;
+pub mod shared;
 pub mod sources;
 pub mod state;
 pub mod wire;
@@ -185,6 +199,9 @@ pub struct SyncSession {
     running: AtomicBool,
     /// Read-modify-write of `sync-state.json`.
     state_lock: Mutex<()>,
+    /// How long a claim settles before the run checks who won
+    /// ([`claims::SETTLE`]; zero in tests).
+    settle: std::time::Duration,
     batches: Mutex<HashMap<String, CachedBatch>>,
     /// Where `sync-state.json` goes instead of the cache directory: the fake
     /// bridge's private folder, so an e2e or docs-screenshot run never writes
@@ -222,6 +239,7 @@ impl SyncSession {
             run_lock: tokio::sync::Mutex::new(()),
             running: AtomicBool::new(false),
             state_lock: Mutex::new(()),
+            settle: claims::SETTLE,
             batches: Mutex::default(),
             state_dir: None,
             #[cfg(feature = "test-fakes")]
@@ -282,6 +300,19 @@ impl SyncSession {
         );
         session.state_dir = Some(dir);
         session
+    }
+
+    /// This session settling claims for `settle` instead of
+    /// [`claims::SETTLE`] (tests use zero).
+    #[must_use]
+    pub fn with_settle(mut self, settle: std::time::Duration) -> Self {
+        self.settle = settle;
+        self
+    }
+
+    /// How long a claim settles.
+    pub fn settle(&self) -> std::time::Duration {
+        self.settle
     }
 
     pub fn provider(&self) -> &Arc<dyn FeedProvider> {
@@ -375,6 +406,33 @@ fn state_path<H: SyncHost>(state: &H) -> Option<std::path::PathBuf> {
     let cache = state.cache_dir();
     let dir = session.state_dir.as_deref().or(cache.as_deref());
     state::path_in(dir)
+}
+
+/// This device's view of the open books' device files: `None` with no
+/// journal open, or no local data dir to keep the device id in (or one that
+/// can't be written). Reads (and on first use makes) the device id.
+pub fn device_store<H: SyncHost>(state: &H) -> Option<Arc<shared::DeviceStore>> {
+    let location = state.books().storage()?;
+    let session = state.session();
+    // The fake bridge keeps its id in its private folder too.
+    let data_dir = session.state_dir.clone().or_else(|| state.data_dir())?;
+    let me = match device_id::load_or_create(&data_dir) {
+        Ok(me) => me,
+        Err(error) => {
+            eprintln!(
+                "ledgeline: the sync device id couldn't be read or made ({}); syncing \
+                 without shared state",
+                error.kind()
+            );
+            return None;
+        }
+    };
+    let cache = session.state_dir.clone().or_else(|| state.cache_dir());
+    Some(Arc::new(shared::DeviceStore::new(
+        me,
+        location,
+        cache.as_deref(),
+    )))
 }
 
 /// Read `sync-state.json`.
@@ -483,6 +541,13 @@ pub fn status<H: SyncHost>(state: &H, now: i64) -> Result<WireSyncStatus, SyncEr
     let ctx = link::Context::of(state, &snapshot);
     let dismissed = sources::dismissed_list(state);
     let is_dismissed = |kind: &str, id: &str| dismissed.contains(&sources::dismissed_key(kind, id));
+    // Every device's files, merged: shared times, requests and claims.
+    let store = device_store(state);
+    let shared = store.as_ref().map(|store| store.merged(now));
+    let held_elsewhere = |unit: ledgeline_core::feeds::devices::Unit<'_>| {
+        let (store, merged) = (store.as_ref()?, shared.as_ref()?);
+        claims::held_elsewhere(merged, unit, store.me(), now).map(wire::WireElsewhere::from)
+    };
 
     let mut accounts: Vec<WireLinkedAccount> = config
         .accounts
@@ -530,6 +595,13 @@ pub fn status<H: SyncHost>(state: &H, now: i64) -> Result<WireSyncStatus, SyncEr
         } else {
             ConnectionState::Ok
         };
+        let shared_success = shared
+            .as_ref()
+            .and_then(|merged| {
+                merged.progress(ledgeline_core::feeds::devices::Unit::Connection(&link.id))
+            })
+            .and_then(|progress| progress.last_success.as_ref())
+            .map(|success| success.at);
         connections.push(WireConnection {
             id: link.id.clone(),
             name: link.name.clone(),
@@ -539,12 +611,19 @@ pub fn status<H: SyncHost>(state: &H, now: i64) -> Result<WireSyncStatus, SyncEr
             connected,
             state: state_now,
             last_attempt: remembered.and_then(|c| c.last_attempt),
-            last_success: remembered.and_then(|c| c.last_success),
-            requests_today: remembered.map_or(0, |c| c.requests_on(&auto::utc_day(now))),
+            last_success: shared_success.max(remembered.and_then(|c| c.last_success)),
+            requests_today: remembered
+                .map_or(0, |c| c.requests_on(&auto::utc_day(now)))
+                .max(shared.as_ref().map_or(0, |merged| {
+                    ledgeline_core::feeds::devices::requests_today(merged, &link.id, now)
+                })),
             quota: QUOTA,
             problems,
             not_on_this_device: !connected && access.is_ok(),
             dismissed: is_dismissed("connection", &link.id),
+            syncing_elsewhere: held_elsewhere(ledgeline_core::feeds::devices::Unit::Connection(
+                &link.id,
+            )),
         });
     }
     // A link to a connection this file doesn't list reads as not connected.
@@ -582,10 +661,12 @@ pub fn status<H: SyncHost>(state: &H, now: i64) -> Result<WireSyncStatus, SyncEr
             .iter()
             .flat_map(|a| a.problems.iter().filter(|p| !quiet(&a.connection_id, p))),
     );
-    let sources = sources::statuses(state, &ctx, &config, &memory, &dismissed);
+    let sources = sources::statuses(state, &ctx, &config, &memory, &dismissed, |id| {
+        held_elsewhere(ledgeline_core::feeds::devices::Unit::Source(id))
+    });
     let next_auto = settings
         .auto_sync
-        .then(|| engine::next_auto(state, now, &config, &memory, &settings))
+        .then(|| engine::next_auto(state, now, &config, &memory, shared.as_ref(), &settings))
         .flatten();
     Ok(WireSyncStatus {
         auto_sync: settings.auto_sync,

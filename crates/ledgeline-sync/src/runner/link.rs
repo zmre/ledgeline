@@ -1465,6 +1465,7 @@ pub async fn link<H: SyncHost>(
         accounts: Vec::new(),
         problems: warnings,
         sources: Vec::new(),
+        syncing_elsewhere: Vec::new(),
     };
     for connection in connections {
         let ran = engine::run(
@@ -1476,6 +1477,8 @@ pub async fn link<H: SyncHost>(
                 accounts: keys.clone(),
                 reuse_preview: true,
                 sources: engine::Sources::None,
+                // The link wizard is Ledgeline's own.
+                app: ledgeline_core::feeds::devices::App::Ledgeline,
             },
         )
         .await;
@@ -1484,6 +1487,7 @@ pub async fn link<H: SyncHost>(
         run.quota_warning |= ran.quota_warning;
         run.accounts.extend(ran.accounts);
         run.problems.extend(ran.problems);
+        run.syncing_elsewhere.extend(ran.syncing_elsewhere);
     }
     Ok(run)
 }

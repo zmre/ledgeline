@@ -5,7 +5,7 @@
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {fakeSyncApi, startFakeSync, type FakeSyncApi} from "#lib/testing/fakeSyncApi.js";
-import {fixtureStatus, FIXTURE_NOW, payoutsFetcher, rejectedFetcher, revokedProblem, sharedFetcher} from "../fixtures";
+import {fixtureStatus, FIXTURE_NOW, payoutsFetcher, rejectedFetcher, reporterElsewhere, revokedProblem, sharedFetcher} from "../fixtures";
 import {syncStore} from "../syncStore.svelte";
 import type {WireSyncStatus} from "../types";
 
@@ -47,6 +47,17 @@ describe("COMPONENT Sources", () => {
         expect(within(acme).getByTestId("sync-source-line").textContent).toMatch(/Last run 7:12\sAM · 3 new/);
         expect(within(row("apple-receipts")).getByText("Warnings from the last run")).toBeTruthy();
         expect(screen.getByTestId("sync-now")).toBeTruthy();
+    });
+
+    it("says quietly when another device is running a source or connection", async () => {
+        const status = fixtureStatus();
+        status.sources = status.sources.map((s) => (s.id === "acme-invoices" ? {...s, syncingElsewhere: reporterElsewhere()} : s));
+        status.connections = status.connections.map((c) => ({...c, syncingElsewhere: {app: "ledgeline", since: FIXTURE_NOW - 30}}));
+        await show(status);
+        expect(within(row("acme-invoices")).getByTestId("sync-source-elsewhere").textContent).toBe("Syncing on another device, in Ledgeline Reporter");
+        expect(within(row("acme-invoices")).queryByTestId("sync-source-problem")).toBeNull();
+        expect(within(row("example-payouts")).queryByTestId("sync-source-elsewhere")).toBeNull();
+        expect(screen.getByTestId("sync-connection-elsewhere").textContent).toBe("Syncing on another device");
     });
 
     it("runs, pauses and removes a source (asking first)", async () => {

@@ -1,0 +1,447 @@
+//! The device files on disk: every `.ledgeline-sync-*.toml` in the books root
+//! read through the vault and merged, and this device's own file written
+//! atomically ([`ledgeline_core::feeds::devices`] holds the format, the merge
+//! and the rules; this is the I/O around them).
+//!
+//! # One writer per file
+//!
+//! A device writes only its own file. Two Ledgeline apps on one device
+//! (Ledgeline and Reporter) share the device id, and so the file: every
+//! read-modify-write takes an OS lock on a small **local** lock file in the
+//! cache dir first ([`DeviceStore::update`]). The lock is never taken on the
+//! synced file itself, because OS locks don't work across Dropbox or iCloud.
+//!
+//! # Nothing else in the books
+//!
+//! The device file is the one file sync state adds to the books. The lock,
+//! the heartbeat and the fetched CSVs all live in the cache.
+//!
+//! # Seams for the import hand-off
+//!
+//! hledger's dedup state for a source is staged beside the CSV it imports:
+//! [`dedup_seed`] gives the seed from every device's merged state, and
+//! [`DeviceStore::record_commit`] takes back what hledger left after a
+//! commit.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ledgeline_core::feeds::devices::{
+    self, ConnectionState, Dedup, DeviceFile, DeviceId, Merged, Parsed, SourceState, SyncDate,
+};
+use ledgeline_core::location::JournalLocation;
+use ledgeline_core::vault::VaultPath;
+use sha2::{Digest, Sha256};
+
+use super::import::DedupState;
+
+/// The most entries read from the books root when looking for device files.
+const MAX_ROOT_ENTRIES: usize = 20_000;
+
+/// The folder under the cache dir that sync's local files go in.
+pub const CACHE_FOLDER: &str = "sync";
+
+/// Which books, as a key that is safe in a file name: 16 hex digits of the
+/// SHA-256 of the books root's path. The cache's lock files, fetched CSVs and
+/// heartbeats are filed under it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BooksKey(String);
+
+impl BooksKey {
+    /// The key of the books `location` lives in (its root folder).
+    #[must_use]
+    pub fn of(location: &JournalLocation) -> Self {
+        Self::of_root(&location.key(&location.root_dir()))
+    }
+
+    /// The key of the books whose root folder is `root`.
+    #[must_use]
+    pub fn of_root(root: &Path) -> Self {
+        let digest = Sha256::digest(root.to_string_lossy().as_bytes());
+        Self(
+            digest
+                .iter()
+                .take(8)
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        )
+    }
+
+    /// The key's text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Every device file in the books, as read.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    /// The files that parsed, conflict copies included.
+    pub files: Vec<DeviceFile>,
+    /// One line per file skipped or entry dropped, safe to log.
+    pub warnings: Vec<String>,
+}
+
+impl Snapshot {
+    /// Every file merged as of `now`.
+    #[must_use]
+    pub fn merged(&self, now: i64) -> Merged {
+        devices::merge(&self.files, now)
+    }
+}
+
+/// One books folder's device files, from this device's side.
+#[derive(Debug, Clone)]
+pub struct DeviceStore {
+    me: DeviceId,
+    location: Arc<JournalLocation>,
+    books: BooksKey,
+    /// `<cache>/sync/locks/<books>.lock`; `None` without a cache dir (the
+    /// in-process run lock still serializes this app's own writes).
+    lock_file: Option<PathBuf>,
+}
+
+impl DeviceStore {
+    /// `me`'s view of the books at `location`, locking under `cache_dir`.
+    #[must_use]
+    pub fn new(me: DeviceId, location: Arc<JournalLocation>, cache_dir: Option<&Path>) -> Self {
+        let books = BooksKey::of(&location);
+        let lock_file = cache_dir.map(|cache| {
+            cache
+                .join(CACHE_FOLDER)
+                .join("locks")
+                .join(format!("{}.lock", books.as_str()))
+        });
+        Self {
+            me,
+            location,
+            books,
+            lock_file,
+        }
+    }
+
+    /// This device.
+    #[must_use]
+    pub fn me(&self) -> &DeviceId {
+        &self.me
+    }
+
+    /// The books' cache key.
+    #[must_use]
+    pub fn books(&self) -> &BooksKey {
+        &self.books
+    }
+
+    /// The books.
+    #[must_use]
+    pub fn location(&self) -> &Arc<JournalLocation> {
+        &self.location
+    }
+
+    /// My file's place in the vault.
+    fn my_path(&self) -> io::Result<VaultPath> {
+        self.location
+            .root_dir()
+            .child(&devices::file_name(&self.me))
+            .map_err(io::Error::other)
+    }
+
+    /// Every device file in the books root, parsed. A file that won't parse
+    /// (or can't be read) is skipped with a warning; the rest still count.
+    #[must_use]
+    pub fn read_all(&self) -> Snapshot {
+        let vault = self.location.vault();
+        let root = self.location.root_dir();
+        let mut snapshot = Snapshot::default();
+        let entries = match vault.list_dir(&root, Some(MAX_ROOT_ENTRIES)) {
+            Ok(entries) => entries,
+            Err(error) => {
+                snapshot.warnings.push(format!(
+                    "the books folder couldn't be listed for sync state ({})",
+                    error.kind()
+                ));
+                return snapshot;
+            }
+        };
+        let mut names: Vec<(String, VaultPath)> = entries
+            .into_iter()
+            .filter(|entry| entry.is_file())
+            .filter_map(|entry| {
+                let name = entry.path.file_name()?.to_string();
+                devices::is_device_file(&name).then_some((name, entry.path))
+            })
+            .collect();
+        names.sort();
+        let cap = u64::try_from(devices::MAX_FILE_BYTES).unwrap_or(u64::MAX);
+        for (name, path) in names {
+            let text = match vault.read_pinned(&path, Some(cap)) {
+                Ok((bytes, _)) => {
+                    String::from_utf8(bytes).map_err(|_| "it isn't UTF-8 text".to_string())
+                }
+                Err(error) => Err(format!("it couldn't be read ({})", error.kind())),
+            };
+            match text.map(|text| devices::parse(&text).map_err(|error| error.to_string())) {
+                Ok(Ok(Parsed { value, warnings })) => {
+                    snapshot
+                        .warnings
+                        .extend(warnings.into_iter().map(|w| format!("{name}: {w}")));
+                    snapshot.files.push(value);
+                }
+                Ok(Err(why)) | Err(why) => {
+                    snapshot.warnings.push(format!("{name} was skipped: {why}"));
+                }
+            }
+        }
+        snapshot
+    }
+
+    /// Every device file merged as of `now`.
+    #[must_use]
+    pub fn merged(&self, now: i64) -> Merged {
+        self.read_all().merged(now)
+    }
+
+    /// My own file as it is on disk, if it exists and parses.
+    fn read_mine(&self) -> io::Result<Option<DeviceFile>> {
+        let path = self.my_path()?;
+        let cap = u64::try_from(devices::MAX_FILE_BYTES).unwrap_or(u64::MAX);
+        match self.location.vault().read_pinned(&path, Some(cap)) {
+            Ok((bytes, _)) => Ok(String::from_utf8(bytes)
+                .ok()
+                .and_then(|text| devices::parse(&text).ok())
+                .map(|parsed| parsed.value)
+                .filter(|file| file.device == self.me)),
+            Err(error) if error.is_not_found() => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Hold the local write lock for the books while `job` runs.
+    fn locked<T>(&self, job: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let _guard = match &self.lock_file {
+            Some(path) => {
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                let file = File::options()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(path)?;
+                file.lock()?;
+                Some(file)
+            }
+            None => None,
+        };
+        job()
+        // The lock goes with the file handle.
+    }
+
+    /// Change my file with `change`, under the local write lock: read it
+    /// fresh, apply, prune old request times, and write it atomically only
+    /// when something changed.
+    ///
+    /// # Errors
+    /// The file couldn't be read or written.
+    pub fn update<T>(&self, now: i64, change: impl FnOnce(&mut DeviceFile) -> T) -> io::Result<T> {
+        self.locked(|| {
+            let before = self.read_mine()?;
+            let mut file = before
+                .clone()
+                .unwrap_or_else(|| DeviceFile::new(self.me.clone(), now));
+            let answer = change(&mut file);
+            file.prune_requests(now);
+            let unchanged = before.as_ref().is_some_and(|old| {
+                DeviceFile {
+                    updated: old.updated,
+                    ..file.clone()
+                } == *old
+            });
+            if !unchanged {
+                file.updated = now;
+                self.write(&file)?;
+            }
+            Ok(answer)
+        })
+    }
+
+    /// Write `seed` as my file if I have none yet (the migration), under the
+    /// local write lock. `seed` runs only when my file is missing, and
+    /// nothing is written when it answers `None`. Answers whether it wrote.
+    ///
+    /// # Errors
+    /// The file couldn't be read or written.
+    pub fn create_if_missing(&self, seed: impl FnOnce() -> Option<DeviceFile>) -> io::Result<bool> {
+        self.locked(|| {
+            let path = self.my_path()?;
+            if self.location.vault().stat(&path)?.is_some() {
+                return Ok(false);
+            }
+            match seed() {
+                Some(file) if file.device == self.me => {
+                    self.write(&file)?;
+                    Ok(true)
+                }
+                _ => Ok(false),
+            }
+        })
+    }
+
+    fn write(&self, file: &DeviceFile) -> io::Result<()> {
+        let path = self.my_path()?;
+        self.location
+            .vault()
+            .write_atomic(&path, devices::serialize(file).as_bytes())
+            .map(|_| ())
+            .map_err(io::Error::from)
+    }
+
+    /// Add what hledger left in the staging folder after a commit of
+    /// `source` ([`DedupState`]: `.seen.<csv>` and `.latest.<csv>`, each
+    /// when present) to my file. `seen` is added to mine, `latest` merges as
+    /// newest; times and claims are untouched (a run may commit several
+    /// CSVs, and [`devices::DeviceFile::record_run`] closes it). Answers the
+    /// lines it skipped, safe to log.
+    ///
+    /// # Errors
+    /// My file couldn't be read or written.
+    pub fn record_commit(
+        &self,
+        source: &str,
+        state: &DedupState,
+        now: i64,
+    ) -> io::Result<Vec<String>> {
+        let Parsed {
+            value: dedup,
+            warnings,
+        } = dedup_from_hledger(state.seen.as_deref(), state.latest.as_deref());
+        self.update(now, |file| {
+            let mine = file.sources.entry(source.to_string()).or_default();
+            mine.dedup.seen.extend(dedup.seen);
+            mine.dedup.latest = mine.dedup.latest.max(dedup.latest);
+        })?;
+        Ok(warnings)
+    }
+}
+
+/// What to stage as hledger's dedup state for `source` before its import:
+/// every device's merged `seen` and `latest` (`merged`), as hledger's own
+/// `.seen`/`.latest` text.
+#[must_use]
+pub fn dedup_seed(merged: &Merged, source: &str) -> DedupState {
+    let Some(state) = merged.sources.get(source) else {
+        return DedupState::default();
+    };
+    let dedup = &state.dedup;
+    DedupState {
+        seen: (!dedup.seen.is_empty()).then(|| devices::seen_text(&dedup.seen)),
+        latest: dedup
+            .latest
+            .map(|latest| devices::latest_text(latest.date, latest.count)),
+    }
+}
+
+/// hledger's `.seen`/`.latest` texts, read back as dedup state.
+#[must_use]
+pub fn dedup_from_hledger(seen_text: Option<&str>, latest_text: Option<&str>) -> Parsed<Dedup> {
+    let seen = seen_text.map(devices::parse_seen);
+    let latest = latest_text.map(devices::parse_latest);
+    let mut warnings = Vec::new();
+    let seen = seen.map_or_else(Default::default, |parsed| {
+        warnings.extend(parsed.warnings);
+        parsed.value
+    });
+    let latest = latest.and_then(|parsed| {
+        warnings.extend(parsed.warnings);
+        parsed.value
+    });
+    Parsed {
+        value: Dedup {
+            seen,
+            latest,
+            files: Vec::new(),
+        },
+        warnings,
+    }
+}
+
+// ===========================================================================
+// Migration from sync-state.json and the old syncSourceDir dedup files
+// ===========================================================================
+
+/// What one connection's old `sync-state.json` entry said.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LegacyConnection {
+    pub last_success: Option<i64>,
+    /// Requests by UTC day, `YYYY-MM-DD`.
+    pub requests: BTreeMap<String, u32>,
+}
+
+/// What one source's old state said: its last clean run from
+/// `sync-state.json`, and hledger's dedup files from the old
+/// `<syncSourceDir>/sources/<id>/` folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LegacySource {
+    pub last_success: Option<i64>,
+    pub seen_text: Option<String>,
+    pub latest_text: Option<String>,
+}
+
+/// The old per-device state for one books folder, by connection and source id.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Legacy {
+    pub connections: BTreeMap<String, LegacyConnection>,
+    pub sources: BTreeMap<String, LegacySource>,
+}
+
+/// My first device file, seeded from `legacy` as of `now` (`offset` seconds
+/// east of UTC turns a last success into the local date it fetched
+/// through), or `None` when there is nothing worth writing.
+#[must_use]
+pub fn seed_from_legacy(
+    me: &DeviceId,
+    legacy: &Legacy,
+    now: i64,
+    offset: i32,
+) -> Option<DeviceFile> {
+    let local_date = |epoch: i64| SyncDate::of_epoch(epoch + i64::from(offset));
+    let mut file = DeviceFile::new(me.clone(), now);
+    for (id, old) in &legacy.connections {
+        let mut state = ConnectionState::default();
+        state.progress.last_success = old.last_success;
+        state.progress.fetched_through = old.last_success.map(local_date);
+        // One timestamp per request, spread over the day's first seconds:
+        // only the day matters for the quota.
+        state.requests = old
+            .requests
+            .iter()
+            .filter_map(|(day, count)| Some((SyncDate::from_iso(day)?, *count)))
+            .flat_map(|(day, count)| (0..i64::from(count)).map(move |n| day.days() * 86_400 + n))
+            .collect();
+        if state != ConnectionState::default() {
+            file.connections.insert(id.clone(), state);
+        }
+    }
+    for (id, old) in &legacy.sources {
+        let Parsed { value: dedup, .. } =
+            dedup_from_hledger(old.seen_text.as_deref(), old.latest_text.as_deref());
+        let mut state = SourceState {
+            dedup,
+            ..SourceState::default()
+        };
+        state.progress.last_success = old.last_success;
+        if state != SourceState::default() {
+            file.sources.insert(id.clone(), state);
+        }
+    }
+    file.prune_requests(now);
+    (!file.connections.is_empty() || !file.sources.is_empty()).then_some(file)
+}
+
+#[cfg(test)]
+#[path = "shared_tests.rs"]
+pub(crate) mod tests;

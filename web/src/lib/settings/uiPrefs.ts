@@ -78,7 +78,8 @@ export const AUTO_PRICES_WEEKS_DEFAULT = 6;
 export const AUTO_SYNC_HOURS_RANGE = [3, 24] as const;
 export const AUTO_SYNC_HOURS_DEFAULT = 6;
 /** Where synced statements are saved, relative to the journal's folder. */
-export const SYNC_SOURCE_DIR_DEFAULT = "imports/sync";
+/** The keep folder for fetched files. Default empty: they stay only in the cache, for 30 days. */
+export const SYNC_SOURCE_DIR_DEFAULT = "";
 /** How long a synced statement is kept, 0 (forever)–3650 days. Default 0: nothing is deleted unless asked. */
 export const SYNC_KEEP_DAYS_RANGE = [0, 3650] as const;
 export const SYNC_KEEP_DAYS_DEFAULT = 0;
@@ -125,6 +126,9 @@ export const RECEIVABLE_MATCHING_DEFAULT: ReceivableMatching = "invoice-tag";
  * A folder inside the journal's folder (`RelDir` in ui_prefs.rs): relative,
  * no `..` step, no leading slash or drive, not empty.
  */
+/** Empty (no folder), or a folder inside the journal's folder ({@link isRelDir}). */
+export const isOptionalRelDir = (value: unknown): value is string => value === "" || isRelDir(value);
+
 export function isRelDir(value: unknown): value is string {
     if (typeof value !== "string") return false;
     const trimmed = value.trim();
@@ -257,9 +261,9 @@ export interface UiPrefs {
     autoSync: boolean;
     /** The most hours between background syncs, 3–24. Default 6. */
     autoSyncEveryHours: number;
-    /** Where synced statements are saved, relative to the journal's folder. Default `imports/sync`. */
+    /** "Keep fetched files in (optional)": a folder relative to the journal's folder where sync also saves what it fetched. Default empty: the cache only. */
     syncSourceDir: string;
-    /** Days a synced statement is kept, 0 (forever)–3650. Default 0. */
+    /** Days a synced statement is kept, 0 (forever)–3650. Default 0. Not used at the moment: nothing in the keep folder is deleted. */
     syncKeepSourceDays: number;
     /** Days without a new transaction before a manually imported account turns amber, 1–3650. Default 35. */
     manualRemindDays: number;
@@ -556,7 +560,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         autoPricesWeeks: wholeIn(parsed.autoPricesWeeks, AUTO_PRICES_WEEKS_RANGE, AUTO_PRICES_WEEKS_DEFAULT),
         autoSync: flag(parsed.autoSync, base.autoSync),
         autoSyncEveryHours: wholeIn(parsed.autoSyncEveryHours, AUTO_SYNC_HOURS_RANGE, AUTO_SYNC_HOURS_DEFAULT),
-        syncSourceDir: isRelDir(parsed.syncSourceDir) ? parsed.syncSourceDir : base.syncSourceDir,
+        syncSourceDir: isOptionalRelDir(parsed.syncSourceDir) ? parsed.syncSourceDir : base.syncSourceDir,
         syncKeepSourceDays: wholeIn(parsed.syncKeepSourceDays, SYNC_KEEP_DAYS_RANGE, SYNC_KEEP_DAYS_DEFAULT),
         manualRemindDays: wholeIn(parsed.manualRemindDays, MANUAL_REMIND_DAYS_RANGE, MANUAL_REMIND_DAYS_DEFAULT),
         autoRecognize: flag(parsed.autoRecognize, base.autoRecognize),

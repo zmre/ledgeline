@@ -2,8 +2,19 @@
 // never count as a problem, colour anything, or make a run read as failed.
 
 import {describe, expect, it} from "vitest";
-import {accountsSyncedHere, approveText, notHereConnectionIds, sourceNeedsAttention, sourceNotice, sourcesRunHere} from "./device";
-import {appleReceiptsWatch, conAuthProblem, fixtureRun, fixtureStatus, invoicesFetcher, payoutsFetcher, rejectedFetcher, sharedFetcher} from "./fixtures";
+import {accountsSyncedHere, approveText, elsewhereText, notHereConnectionIds, sourceNeedsAttention, sourceNotice, sourcesRunHere} from "./device";
+import {
+    appleReceiptsWatch,
+    conAuthProblem,
+    elsewhereRun,
+    fixtureRun,
+    fixtureStatus,
+    invoicesFetcher,
+    payoutsFetcher,
+    rejectedFetcher,
+    reporterElsewhere,
+    sharedFetcher,
+} from "./fixtures";
 import {placedProblems} from "./problemAction";
 import {runToast, statusLine} from "./statusLine";
 import type {WireProblem, WireSyncStatus} from "./types";
@@ -51,6 +62,21 @@ describe("UNIT sync device sources", () => {
         expect(approveText(["api.example.com"])).toBe("Added on another device — contacts api.example.com.");
         expect(approveText(["a.test", "b.test", "c.test"])).toBe("Added on another device — contacts a.test, b.test and c.test.");
         expect(approveText([])).toBe("Added on another device, and not allowed to run here yet.");
+    });
+});
+
+describe("UNIT sync device elsewhere", () => {
+    it("says quietly that another device is running it, naming Reporter", () => {
+        expect(elsewhereText(undefined)).toBeNull();
+        expect(elsewhereText(reporterElsewhere())).toBe("Syncing on another device, in Ledgeline Reporter");
+        expect(elsewhereText({app: "ledgeline", since: 1})).toBe("Syncing on another device");
+        expect(elsewhereText({app: "unknown", since: 1})).toBe("Syncing on another device");
+    });
+
+    it("never makes a run left to another device read as failed", () => {
+        expect(runToast(elsewhereRun())).toEqual({text: "Already syncing on another device.", review: 0, failed: false});
+        const mixed = {...fixtureRun(), syncingElsewhere: elsewhereRun().syncingElsewhere};
+        expect(runToast(mixed)).toMatchObject({text: "Synced 3 accounts · 9 new transactions · 2 syncing on another device", failed: false});
     });
 });
 

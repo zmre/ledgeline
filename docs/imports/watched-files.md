@@ -45,7 +45,7 @@ Skipping what was already imported is hledger's job, exactly as with `hledger im
 - **By date**: hledger's `.latest` file remembers the newest date imported, and rows on or before it are skipped.
 - **By id**, when the rules file has `dedup uid %id` and the CSV has an id column: hledger remembers every id it has imported and skips a row it has seen, whatever its date. Use it when a download can include an older row you haven't imported yet, which the date alone would skip.
 
-hledger keeps that progress per data file name. Ledgeline hands it every file of one source under the same stable name, and keeps the progress files with the source, so `chase-2026-03.csv` and `chase-2026-04 (1).csv` count as one stream: overlapping downloads import each row once.
+hledger keeps that progress per data file name. Ledgeline hands it every file of one source under the same stable name, so `chase-2026-03.csv` and `chase-2026-04 (1).csv` count as one stream: overlapping downloads import each row once. Between runs, the progress is kept in the `.ledgeline-sync-<device>.toml` files in your books, so every computer sharing them skips the same rows. See [A ledger shared between computers](bank-sync.md#a-ledger-shared-between-computers).
 
 Overlap is fine and even useful. Download a few days more than you need, and let hledger drop the repeats.
 
