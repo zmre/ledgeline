@@ -462,19 +462,6 @@ fn builder() -> reqwest::ClientBuilder {
         }))
 }
 
-/// Build the client `builder` describes, trusting the OS certificate store,
-/// else Mozilla's bundled roots. reqwest 0.13 fails to build where no OS
-/// store loads (a minimal Linux install, the nix build sandbox), as
-/// ledgeline-shell's `http_client` notes. `builder` is called again for the
-/// fallback, since `build` spends a `ClientBuilder`.
-pub(crate) fn build_client(
-    builder: impl Fn() -> reqwest::ClientBuilder,
-) -> std::result::Result<reqwest::Client, reqwest::Error> {
-    builder()
-        .build()
-        .or_else(|_| builder().tls_certs_only(bundled_roots()).build())
-}
-
 /// Mozilla's root set, as compiled into `webpki-root-certs`.
 fn bundled_roots() -> Vec<reqwest::Certificate> {
     webpki_root_certs::TLS_SERVER_ROOT_CERTS
@@ -489,7 +476,13 @@ impl Client {
     /// # Errors
     /// [`Error::Http`] when the TLS stack can't be set up.
     pub fn new(rate: Option<Rate>) -> Result<Self> {
-        let inner = build_client(builder)
+        // reqwest 0.13 trusts the OS certificate store, and building fails
+        // where none loads (a minimal Linux install, the nix build sandbox).
+        // There, trust Mozilla's bundled roots instead, as ledgeline-shell's
+        // `http_client` does.
+        let inner = builder()
+            .build()
+            .or_else(|_| builder().tls_certs_only(bundled_roots()).build())
             .map_err(|e| Error::Http(format!("could not start the HTTP client: {e}")))?;
         Ok(Self {
             inner,
