@@ -27,6 +27,14 @@
 //! **not on this device** — the normal state of books shared between people —
 //! and auto sync skips it without a word.
 //!
+//! A fetcher also needs this computer's **approval** before it runs: a
+//! recipe in shared books names hosts someone else chose. The approval
+//! (`syncApproved` in the global `ui-prefs.toml`, never in the books) binds
+//! the source to a fingerprint of the recipe and every file it pulls in, so
+//! a recipe that changes — a `git pull`, another person's edit — asks again.
+//! A source added or re-pointed through this computer's own UI is approved
+//! as it is saved. Watched files contact nobody and need no approval.
+//!
 //! # When auto sync runs one
 //!
 //! A fetcher at most once per `autoSyncEveryHours`, and at most
@@ -75,6 +83,10 @@ pub enum SourceProblemCode {
     /// The fetcher's login isn't in this computer's keychain. Normal for
     /// shared books: not an error, and auto sync skips it quietly.
     NotOnThisDevice,
+    /// The fetcher was added (or its recipe changed) somewhere else, and
+    /// this computer hasn't allowed it to run. Not an error either: auto sync
+    /// skips it quietly until someone allows it.
+    NeedsApproval,
     /// The recipe, rules file, journal file or watched path isn't there.
     MissingFile,
     /// A path leads outside the journal's folder (or somewhere hidden).
@@ -90,6 +102,14 @@ pub struct SourceProblem {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub hint: Option<String>,
+    /// `needsApproval`: the hosts the recipe would contact, as far as they
+    /// can be known before it runs.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub hosts: Vec<String>,
+    /// `needsApproval`: what an approval binds to. `POST …/approve` sends it
+    /// back, so a recipe that changed after it was shown is not approved.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub fingerprint: Option<String>,
 }
 
 impl SourceProblem {
@@ -98,6 +118,8 @@ impl SourceProblem {
             code,
             message: message.into(),
             hint: None,
+            hosts: Vec::new(),
+            fingerprint: None,
         }
     }
 
@@ -111,9 +133,18 @@ impl SourceProblem {
     }
 
     /// Whether a run that ended with this failed (a toast-worthy outcome).
-    /// "Not on this device" is a state, not a failure.
+    /// "Not on this device" and "needs approval" are states, not failures.
     pub(crate) fn fails_run(&self) -> bool {
-        self.code != SourceProblemCode::NotOnThisDevice
+        !self.code.is_state()
+    }
+}
+
+impl SourceProblemCode {
+    /// A state of this computer rather than something that went wrong:
+    /// auto sync skips the source quietly, and a stored one is stale as soon
+    /// as the state changes.
+    fn is_state(self) -> bool {
+        matches!(self, Self::NotOnThisDevice | Self::NeedsApproval)
     }
 }
 
@@ -228,11 +259,12 @@ pub(crate) fn statuses(
     memory: &super::state::SyncState,
     dismissed: &[String],
 ) -> Vec<SourceStatus> {
+    let approved = approved_list(state);
     config
         .sources
         .iter()
         .map(|source| {
-            let live = check(state, ctx, source).err();
+            let live = check(state, ctx, source, &approved).err();
             status_of(
                 source,
                 &remembered(state, memory, &source.id),
@@ -261,13 +293,9 @@ fn status_of(
         last_run: remembered.last_run.map(iso_time),
         last_result: remembered.last_result.clone(),
         // What is wrong now beats what was wrong last time; a stored
-        // "not on this device" is stale once the login is here.
-        problem: live.or_else(|| {
-            remembered
-                .problem
-                .clone()
-                .filter(|p| p.code != SourceProblemCode::NotOnThisDevice)
-        }),
+        // "not on this device" or "needs approval" is stale once the login
+        // is here and the fetcher allowed.
+        problem: live.or_else(|| remembered.problem.clone().filter(|p| !p.code.is_state())),
         dismissed: dismissed.contains(&dismissed_key("source", &source.id)),
     }
 }
@@ -315,6 +343,7 @@ fn check(
     state: &AppState,
     ctx: &link::Context,
     source: &SourceLink,
+    approved: &[String],
 ) -> Result<Ready, SourceProblem> {
     let location = ctx
         .location
@@ -339,38 +368,22 @@ fn check(
             ),
         ));
     }
-    let vault = location.vault();
-    let root = location.root_dir();
     let input = match source.kind {
         SourceKind::Fetcher => {
-            let recipe = source.recipe.as_deref().unwrap_or_default();
-            let path = root.join(recipe).map_err(|_| outside("recipe", recipe))?;
-            let real = match vault.canonicalize(&path) {
-                Ok(real) if real.starts_with(&root) && !hidden_below(&root, &real) => real,
-                Ok(_) => return Err(outside("recipe", recipe)),
-                Err(ledgeline_core::vault::VaultError::NotFound { .. }) => {
-                    return Err(missing("recipe", recipe));
-                }
-                Err(_) => return Err(outside("recipe", recipe)),
-            };
-            if !vault.is_file(&real) {
-                return Err(missing("recipe", recipe));
-            }
-            let local = vault.local_path(&real).ok_or_else(|| {
-                SourceProblem::error(
-                    "Fetchers only run where the books are on this computer's disk.",
-                )
-            })?;
-            let parsed = Recipe::from_file(&local, &[]).map_err(|error| {
-                SourceProblem::error(format!("The recipe {recipe:?} can't be read: {error}"))
-            })?;
-            if let Some(profile) = &parsed.auth {
+            let Loaded {
+                path,
+                recipe,
+                fingerprint,
+            } = load_recipe(location, source)?;
+            if let Some(profile) = &recipe.auth {
                 check_login(state, profile)?;
             }
-            Input::Recipe {
-                path: local,
-                recipe: Box::new(parsed),
+            // After the login: a fetcher that can't run here anyway is "not
+            // on this device", not a question about hosts.
+            if !approved.contains(&approval_key(&source.id, &fingerprint)) {
+                return Err(needs_approval(&recipe, fingerprint));
             }
+            Input::Recipe { path, recipe }
         }
         SourceKind::Csv | SourceKind::AppleEmail => {
             let pattern = source.watch.as_deref().unwrap_or_default();
@@ -379,12 +392,16 @@ fn check(
             } else {
                 "eml"
             };
-            let mut watched = watch::expand(&**vault, &root, pattern, extension).map_err(
-                |error| match error {
-                    WatchError::Missing => missing("watched path", pattern),
-                    WatchError::Outside => outside("watched path", pattern),
-                },
-            )?;
+            let mut watched = watch::expand(
+                &**location.vault(),
+                &location.root_dir(),
+                pattern,
+                extension,
+            )
+            .map_err(|error| match error {
+                WatchError::Missing => missing("watched path", pattern),
+                WatchError::Outside => outside("watched path", pattern),
+            })?;
             // Oldest first, so date-based dedup sees statements in the order
             // they were saved.
             watched
@@ -399,6 +416,144 @@ fn check(
         input,
         folder: format!("{}/{SOURCES_FOLDER}/{}", settings.source_dir, source.id),
     })
+}
+
+/// A fetcher's recipe, read.
+struct Loaded {
+    /// Its real path on this computer's disk.
+    path: PathBuf,
+    recipe: Box<Recipe>,
+    /// What an approval of it binds to ([`recipe_fingerprint`]).
+    fingerprint: String,
+}
+
+/// Resolve `source`'s recipe inside the journal's folder, read it, and
+/// fingerprint it. Touches neither the keychain nor the network.
+fn load_recipe(
+    location: &crate::location::JournalLocation,
+    source: &SourceLink,
+) -> Result<Loaded, SourceProblem> {
+    let vault = location.vault();
+    let root = location.root_dir();
+    let recipe = source.recipe.as_deref().unwrap_or_default();
+    let path = root.join(recipe).map_err(|_| outside("recipe", recipe))?;
+    let real = match vault.canonicalize(&path) {
+        Ok(real) if real.starts_with(&root) && !hidden_below(&root, &real) => real,
+        Ok(_) => return Err(outside("recipe", recipe)),
+        Err(ledgeline_core::vault::VaultError::NotFound { .. }) => {
+            return Err(missing("recipe", recipe));
+        }
+        Err(_) => return Err(outside("recipe", recipe)),
+    };
+    if !vault.is_file(&real) {
+        return Err(missing("recipe", recipe));
+    }
+    let local = vault.local_path(&real).ok_or_else(|| {
+        SourceProblem::error("Fetchers only run where the books are on this computer's disk.")
+    })?;
+    let unreadable = |error: &dyn std::fmt::Display| {
+        SourceProblem::error(format!("The recipe {recipe:?} can't be read: {error}"))
+    };
+    // Fingerprinted first: what then runs was read no earlier than this.
+    let fingerprint = recipe_fingerprint(source, &local).map_err(|error| unreadable(&error))?;
+    let parsed = Recipe::from_file(&local, &[]).map_err(|error| unreadable(&error))?;
+    Ok(Loaded {
+        path: local,
+        recipe: Box::new(parsed),
+        fingerprint,
+    })
+}
+
+/// The hex digits of a fingerprint kept: 64 bits, plenty to tell one
+/// version of a recipe from another.
+const FINGERPRINT_HEX: usize = 16;
+
+/// What an approval binds to: SHA-256 of the source's kind and recipe path,
+/// every line of the recipe with its `@file` includes expanded as the
+/// fetcher expands them, the `--body` files those lines read, and a local
+/// `--spec` (whose servers an operation calls). Any of them changing asks
+/// for approval again.
+fn recipe_fingerprint(
+    source: &SourceLink,
+    local: &std::path::Path,
+) -> Result<String, ledgeline_fetcher::Error> {
+    use sha2::{Digest, Sha256};
+    let dir = local.parent().unwrap_or(std::path::Path::new(""));
+    let expanded = ledgeline_fetcher::args::expand(&[format!("@{}", local.display())], dir)?;
+    let mut hasher = Sha256::new();
+    let mut part = |bytes: &[u8]| {
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+    };
+    part(source.kind.as_str().as_bytes());
+    part(source.recipe.as_deref().unwrap_or_default().as_bytes());
+    for arg in &expanded.args {
+        part(arg.value.as_bytes());
+        // A file an argument names, read as the recipe parser reads it
+        // (relative to the args file that wrote it).
+        let named = flag_value(&arg.value, "--body")
+            .and_then(|body| body.strip_prefix('@'))
+            .or_else(|| {
+                flag_value(&arg.value, "--spec")
+                    .filter(|v| !v.starts_with("https://") && !v.starts_with("http://"))
+            });
+        if let Some(file) = named {
+            // A file that can't be read fails the recipe itself (or, for a
+            // spec, its run); its absence is fingerprinted as absence.
+            part(&std::fs::read(arg.dir.join(file.trim())).unwrap_or_default());
+        }
+    }
+    let digest = hasher.finalize();
+    Ok(digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()
+        .chars()
+        .take(FINGERPRINT_HEX)
+        .collect())
+}
+
+/// The value of `--flag=value` or `--flag value` in one recipe line.
+fn flag_value<'a>(line: &'a str, flag: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix(flag)?;
+    rest.strip_prefix('=')
+        .or_else(|| rest.strip_prefix(' '))
+        .map(str::trim)
+}
+
+/// `syncApproved`'s entry for source `id` at `fingerprint`.
+fn approval_key(id: &str, fingerprint: &str) -> String {
+    format!("{id}:{fingerprint}")
+}
+
+/// "Allow it on this computer first", naming where it would go.
+fn needs_approval(recipe: &Recipe, fingerprint: String) -> SourceProblem {
+    let known = recipe.known_hosts();
+    let mut places: Vec<String> = known.hosts.clone();
+    if known.more {
+        places.push(if known.hosts.is_empty() {
+            "hosts it works out as it runs".to_string()
+        } else {
+            "others it works out as it runs".to_string()
+        });
+    }
+    let places = match places.as_slice() {
+        [] => "no host it names".to_string(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    SourceProblem {
+        hosts: known.hosts,
+        fingerprint: Some(fingerprint),
+        ..SourceProblem::new(
+            SourceProblemCode::NeedsApproval,
+            format!(
+                "This fetcher was added or changed somewhere else and isn't allowed on this \
+                 computer yet. It contacts {places}."
+            ),
+        )
+        .hint("Allow it on this computer to let Sync now and auto sync run it.")
+    }
 }
 
 /// Whether `path` has a hidden part below `root`.
@@ -511,8 +666,9 @@ async fn run_one(
         let snapshot = worker.snapshot();
         let ctx = link::Context::of(&worker, &snapshot);
         let memory = read_state(&worker);
+        let approved = approved_list(&worker);
         Ok((
-            check(&worker, &ctx, &wanted).map_err(Box::new),
+            check(&worker, &ctx, &wanted, &approved).map_err(Box::new),
             remembered(&worker, &memory, &wanted.id),
         ))
     })
@@ -526,7 +682,7 @@ async fn run_one(
     };
 
     let outcome = match checked {
-        Err(problem) if problem.code == SourceProblemCode::NotOnThisDevice && auto => return None,
+        Err(problem) if problem.code.is_state() && auto => return None,
         // Already recorded: the five-minute tick has nothing new to say.
         Err(problem) if auto && before.problem.as_ref() == Some(&*problem) => return None,
         Err(problem) => Outcome {
@@ -564,7 +720,7 @@ async fn run_one(
     let dismissed = dismissed_list(state);
     let memory = read_state(state);
     // This run's own problem, as it happened (a stored "not on this
-    // device" is otherwise read as stale).
+    // device" or "needs approval" is otherwise read as stale).
     Some(status_of(
         source,
         &remembered(state, &memory, &source.id),
@@ -952,9 +1108,19 @@ fn import_all(
 
 /// This computer's `syncDismissed` for the open ledger.
 pub(crate) fn dismissed_list(state: &AppState) -> Vec<String> {
+    pref_list(state, crate::ui_prefs::SYNC_DISMISSED)
+}
+
+/// This computer's `syncApproved` for the open ledger.
+fn approved_list(state: &AppState) -> Vec<String> {
+    pref_list(state, crate::ui_prefs::SYNC_APPROVED)
+}
+
+/// A list preference's entries, for the open ledger.
+fn pref_list(state: &AppState, key: &str) -> Vec<String> {
     crate::ui_prefs::current(state)
         .prefs()
-        .get(crate::ui_prefs::SYNC_DISMISSED)
+        .get(key)
         .and_then(serde_json::Value::as_array)
         .map(|items| {
             items
@@ -1066,6 +1232,7 @@ pub(crate) async fn create_route(
             enabled: body.enabled.unwrap_or(true),
         };
         write_config(&worker, |text| feed_config::upsert_source(text, &source))?;
+        approve_as_saved(&worker, &source)?;
         one_status(&worker, &id)
     })
     .await?;
@@ -1107,6 +1274,7 @@ pub(crate) async fn patch_route(
             .source(&id)
             .cloned()
             .ok_or_else(|| AppError::NotFound(format!("no sync source {id:?}")))?;
+        let chose_what_runs = patch.kind.is_some() || patch.recipe.is_some();
         if let Some(kind) = &patch.kind {
             source.kind = kind_of(kind)?;
         }
@@ -1133,6 +1301,11 @@ pub(crate) async fn patch_route(
             source.enabled = enabled;
         }
         write_config(&worker, |text| feed_config::upsert_source(text, &source))?;
+        // Only when this edit chose what runs: renaming or pausing a fetcher
+        // someone else added doesn't vouch for its recipe.
+        if chose_what_runs {
+            approve_as_saved(&worker, &source)?;
+        }
         one_status(&worker, &id)
     })
     .await?;
@@ -1157,6 +1330,13 @@ pub(crate) async fn delete_route(
             update_state(&worker, |memory| {
                 memory.sources.remove(&key);
             });
+        }
+        // A source added again under this id is a new question.
+        let mut approved = approved_list(&worker);
+        let before = approved.len();
+        approved.retain(|entry| !is_approval_of(entry, &id));
+        if approved.len() != before {
+            save_approved(&worker, approved)?;
         }
         Ok(())
     })
@@ -1304,6 +1484,98 @@ pub(crate) async fn apple_rules_route(
     Ok(Json(serde_json::json!({ "path": path })).into_response())
 }
 
+/// Whether `entry` of `syncApproved` is source `id`'s.
+fn is_approval_of(entry: &str, id: &str) -> bool {
+    entry
+        .strip_prefix(id)
+        .is_some_and(|rest| rest.starts_with(':'))
+}
+
+/// Replace this ledger's `syncApproved` with `list`.
+fn save_approved(state: &AppState, list: Vec<String>) -> Result<(), AppError> {
+    let patch = crate::ui_prefs::Patch::from_json(
+        crate::ui_prefs::SCHEMA,
+        &serde_json::json!({ crate::ui_prefs::SYNC_APPROVED: list }),
+    )
+    .map_err(AppError::from)?;
+    crate::ui_prefs::apply(state, &patch)?;
+    Ok(())
+}
+
+/// Approve source `id` at `fingerprint` on this computer, in place of any
+/// earlier approval of it.
+fn approve(state: &AppState, id: &str, fingerprint: &str) -> Result<(), AppError> {
+    let mut list = approved_list(state);
+    list.retain(|entry| !is_approval_of(entry, id));
+    list.push(approval_key(id, fingerprint));
+    save_approved(state, list)
+}
+
+/// A fetcher saved through this computer's own UI runs here: approve its
+/// recipe as it is now. A recipe that can't be read yet stays unapproved
+/// (its status says what is wrong first).
+fn approve_as_saved(state: &AppState, source: &SourceLink) -> Result<(), AppError> {
+    if source.kind != SourceKind::Fetcher {
+        return Ok(());
+    }
+    let Some(location) = state.snapshot().storage() else {
+        return Ok(());
+    };
+    match load_recipe(&location, source) {
+        Ok(loaded) => approve(state, &source.id, &loaded.fingerprint),
+        Err(_) => Ok(()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ApproveBody {
+    /// The fingerprint the user was shown (`problem.fingerprint`).
+    fingerprint: String,
+}
+
+/// `POST /api/sync/sources/{id}/approve` `{fingerprint}`: allow a fetcher
+/// to run on this computer. Saved to the global `ui-prefs.toml`
+/// (`syncApproved`, per ledger), never to the shared `ledgeline.toml`.
+/// Refused (409) when the recipe no longer matches `fingerprint`: what is
+/// approved is what the user saw. Answers the source's status.
+pub(crate) async fn approve_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    payload: Result<Json<ApproveBody>, JsonRejection>,
+) -> Result<Response, SyncReply> {
+    let body = json_body(payload)?;
+    let worker = state.clone();
+    let answer = blocking(move || {
+        let (config, _) = read_config(&worker)?;
+        let source = config
+            .source(&id)
+            .cloned()
+            .ok_or_else(|| AppError::NotFound(format!("no sync source {id:?}")))?;
+        if source.kind != SourceKind::Fetcher {
+            return Err(AppError::BadRequest(
+                "only a fetcher needs approval to run".to_string(),
+            ));
+        }
+        let location = worker
+            .snapshot()
+            .storage()
+            .ok_or_else(|| AppError::BadRequest("No journal file is open.".to_string()))?;
+        let loaded = load_recipe(&location, &source)
+            .map_err(|problem| AppError::Conflict(problem.message))?;
+        if loaded.fingerprint != body.fingerprint.trim() {
+            return Err(AppError::Conflict(
+                "The recipe changed after it was shown; look at it again before allowing it."
+                    .to_string(),
+            ));
+        }
+        approve(&worker, &id, &loaded.fingerprint)?;
+        one_status(&worker, &id)
+    })
+    .await?;
+    Ok(Json(answer).into_response())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct DismissBody {
@@ -1366,5 +1638,6 @@ pub(crate) fn routes() -> axum::Router<AppState> {
             axum::routing::patch(patch_route).delete(delete_route),
         )
         .route("/api/sync/sources/{id}/run", post(run_route))
+        .route("/api/sync/sources/{id}/approve", post(approve_route))
         .route("/api/sync/dismiss", post(dismiss_route))
 }
