@@ -240,11 +240,14 @@ and the commented examples show how to name the subscription Apple leaves
 unnamed (app and item both `Monthly`) by its price, and how to send a
 family member's card to a clearing account of its own.
 
-**Re-importing.** `hledger import` remembers the latest date it saw. Fetch
-with a few days of overlap; rows already imported are skipped. A receipt
-that arrives late with an earlier date than one already imported would be
-skipped too, so check the clearing balance. Each row also has a stable `id`
-(`<order id>-<line>`).
+**Re-importing.** Each row has a stable `id` (`<order id>-<line>`), and the
+example rules say `dedup uid %id`, so `hledger import` skips exactly the items
+it has already imported, including a receipt that arrives late with an
+earlier date than the last import. Fetch with as much overlap as you like.
+`dedup` needs a newer hledger than the 2.0 release (Ledgeline bundles one);
+with an older hledger, delete that line: import then remembers only the
+latest date it saw, so a late receipt dated earlier would be skipped, and
+the clearing balance is the check.
 
 ## The CSV
 

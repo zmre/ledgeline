@@ -19,6 +19,14 @@ skip 1
 fields date, order_id, document_no, line, lines, id, store, app, item, description, category, genre, subscription, renews, price, tax, amount, currency, receipt_total, apple_account, payment, apple_pay, device, content_id, comment
 
 date-format %Y-%m-%d
+
+# Each row's `id` (`<order id>-<line>`) never changes, so `hledger import`
+# skips the items it has already seen, even a receipt that arrives late with an
+# earlier date than the last import. Needs an hledger with `dedup` (Ledgeline
+# ships one); with an older hledger, delete this line and import with a few
+# days of overlap instead.
+dedup uid %id
+
 currency $
 code     %order_id
 account1 expenses:unknown
