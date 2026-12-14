@@ -254,22 +254,37 @@ const SPECS: &[Spec] = &[
         key: "dismissedSuggestions",
         kind: Kind::Names { max: 500 },
     },
+    // Sync connections and sources this computer was told to stop mentioning
+    // ("Not on this computer — don't remind me"), one `connection:<id>` or
+    // `source:<id>` entry each. Per ledger, and per computer: books shared
+    // between people often hold credentials on one machine only, so this is
+    // never read from the shared ledgeline.toml.
+    Spec {
+        key: SYNC_DISMISSED,
+        kind: Kind::Names { max: 500 },
+    },
 ];
+
+/// The key of the sync rows this computer has dismissed.
+pub const SYNC_DISMISSED: &str = "syncDismissed";
 
 /// The keys [`super::GLOBAL_FILE`] keeps per ledger
 /// ([`Schema::per_ledger`]). `lastProjectionId` is a file id relative to the
 /// journal's folder: kept at top level, the last scenario opened on ANY
 /// ledger — another book, a fixture a development build had open — was
 /// reopened on this one, where it does not exist. `dismissedSuggestions` names
-/// accounts, which likewise only exist in one ledger.
-pub const PER_LEDGER: &[&str] = &["lastProjectionId", "dismissedSuggestions"];
+/// accounts, which likewise only exist in one ledger; `syncDismissed` names
+/// one ledger's connections and sources.
+pub const PER_LEDGER: &[&str] = &["lastProjectionId", "dismissedSuggestions", SYNC_DISMISSED];
 
 /// Ledgeline's preferences.
 pub const SCHEMA: Schema = Schema {
     specs: SPECS,
     pinnable: PINNABLE,
     per_ledger: PER_LEDGER,
-    server_side: &[],
+    // The sync status reads it to mark rows dismissed, so in browser storage
+    // (the e2e and contract harnesses) a save is kept for the server too.
+    server_side: &[SYNC_DISMISSED],
 };
 
 /// The top of a [`super::LEDGER_FILE`] that linking a bank account creates

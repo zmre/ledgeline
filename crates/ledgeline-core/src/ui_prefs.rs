@@ -159,17 +159,17 @@ const WRITE_ATTEMPTS: usize = 3;
 
 /// Keys that must never be honoured from [`LEDGER_FILE`], named so a file that
 /// tries is told so rather than silently ignored. The update-check keys
-/// and Ledgeline's two holdings-lookup consents are schema keys too: they are
-/// read from [`GLOBAL_FILE`] only, so a cloned repository's file can't turn a
-/// network request on.
+/// are schema keys too: they are read from [`GLOBAL_FILE`] only, so a
+/// cloned repository's file can't turn a network request on.
 const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     "hledgerPath",
     "serverUrl",
     "serverToken",
     CHECK_FOR_UPDATES.key,
     SKIPPED_UPDATE_VERSION.key,
-    ledgeline::HOLDINGS_LOOKUPS.key,
-    ledgeline::INTRADAY_QUOTES.key,
+    // Which sync rows THIS computer hides: a shared file would hide them on
+    // every computer, including the one that holds the credentials.
+    ledgeline::SYNC_DISMISSED,
 ];
 
 /// Theme ids. A family id (`github`) follows the OS light/dark
@@ -2622,10 +2622,9 @@ mod tests {
         });
         // Past `json!`'s recursion limit, so added on their own.
         expected["dismissedSuggestions"] = json!([]);
+        expected["syncDismissed"] = json!([]);
         expected["journalAutoRunning"] = json!(false);
         expected["receivableMatching"] = json!("invoice-tag");
-        expected["holdingsLookups"] = json!("ask");
-        expected["intradayQuotes"] = json!(false);
         assert_eq!(prefs, expected);
     }
 
@@ -2955,29 +2954,24 @@ unknownKey = { deep = [1, 2] }
         assert_eq!(prefs["skippedUpdateVersion"], "0.5.0");
     }
 
-    /// Neither consent to sending holdings to Yahoo can come from a cloned
-    /// repository's `ledgeline.toml`; both are honoured from the global file.
     #[test]
-    fn the_holdings_lookup_consents_are_never_read_from_the_ledger_file() {
-        let ledger = "[ui]\nholdingsLookups = \"on\"\nintradayQuotes = true\n";
+    fn dismissed_sync_rows_are_per_computer_never_from_the_ledger_file() {
+        let ledger = "[ui]\nsyncDismissed = [\"connection:abc\"]\n";
         let (prefs, issues) = effective(ledger, "");
-        assert_eq!(prefs["holdingsLookups"], "ask", "the default, not the file");
-        assert_eq!(prefs["intradayQuotes"], false, "the default, not the file");
-        for key in ["ui.holdingsLookups", "ui.intradayQuotes"] {
-            assert!(
-                issues.iter().any(|issue| issue.key.as_deref() == Some(key)
-                    && issue.message.contains("never read")),
-                "an issue for {key}: {issues:?}"
-            );
-        }
-        assert!(
-            local_keys(S, &parse(ledger)).is_empty(),
-            "a save of either key goes to the global file"
+        assert_eq!(
+            prefs["syncDismissed"],
+            json!([]),
+            "the default, not the file"
         );
-        let (prefs, issues) = effective("", "holdingsLookups = \"off\"\nintradayQuotes = true\n");
-        assert!(issues.is_empty(), "{issues:?}");
-        assert_eq!(prefs["holdingsLookups"], "off");
-        assert_eq!(prefs["intradayQuotes"], true);
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.key.as_deref() == Some("ui.syncDismissed")),
+            "{issues:?}"
+        );
+        assert!(local_keys(S, &parse(ledger)).is_empty());
+        assert!(S.is_per_ledger("syncDismissed"));
+        assert!(S.is_server_side("syncDismissed"));
     }
 
     #[test]
