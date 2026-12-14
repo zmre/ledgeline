@@ -23,7 +23,7 @@ If the file is a QuickBooks Online Journal export, Ledgeline opens a different p
 
 Drag Apple's "Your receipt from Apple." emails out of Mail onto the panel, as `.eml` files, or drop a mailbox exported from Mail (the `mbox` file inside the exported `.mbox` folder). Several `.eml` dropped together become one import. Ledgeline turns the receipts into one CSV with a row per item, the same CSV the `ledgeline-apple-email-import` command writes, and then reads it like any other. A rules file with that CSV's `fields` line is the match. If you have none yet, **Create rules file…** starts from the rules that come with the importer: each item is booked to `expenses:unknown`, or by category, against `assets:clearing:apple`, the account your card's `APPLE.COM/BILL` charges should pay into. Change the accounts to your own.
 
-Other email is refused. So is the whole drop if any receipt in it can't be read or doesn't add up: the message names the receipt, so no receipt is left out without your knowing.
+Ledgeline imports the receipts it can read and skips the rest. A receipt that can't be read or doesn't add up is left out, and a warning above the preview names it by date and order number with the reason (the first five; the rest are counted). Book a skipped receipt by hand, or the clearing account comes up short. Emails in the drop that aren't Apple receipts are skipped too, and the preview says how many. Only a drop with nothing to import is refused: no Apple receipt in it, every receipt skipped, or every item free.
 
 ### A file with several accounts
 
