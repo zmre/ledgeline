@@ -684,7 +684,7 @@ async fn capabilities_describes_what_the_screen_may_offer() {
         body["formats"],
         json!([
             "csv", "tsv", "ssv", "ofx", "qfx", "qbo", "xls", "xlsx", "xlsm", "xlsb", "ods", "qif",
-            "qmtf"
+            "qmtf", "eml", "mbox"
         ]),
         "the accepted formats are the contract's list, in order"
     );
@@ -5386,4 +5386,128 @@ async fn a_stage_with_no_cards_still_has_a_settled_revision() {
     let tree = Tree::bare();
     let (_, id, revision) = staged_cards(&tree).await;
     assert_eq!(cards_revision_now(&tree, &id).await, revision);
+}
+
+// ---------------------------------------------------------------------------
+// Apple receipt emails
+// ---------------------------------------------------------------------------
+
+/// One of the receipt importer's own synthetic fixtures (invented orders, no
+/// real mail).
+fn apple_fixture(relative: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ledgeline-apple-email-import/tests/fixtures")
+        .join(relative);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Two messages as one mbox, the way the SPA joins several dropped `.eml`.
+fn apple_mbox(first: &str, second: &str) -> Vec<u8> {
+    let mut mbox = Vec::new();
+    for message in [first, second] {
+        mbox.extend_from_slice(b"From ledgeline Thu Jan  1 00:00:00 1970\n");
+        mbox.extend_from_slice(&apple_fixture(message));
+        mbox.extend_from_slice(b"\n");
+    }
+    mbox
+}
+
+/// The receipt importer's header, as the stage's preview reports it.
+fn apple_columns() -> Value {
+    json!(ledgeline_apple_email_import::csv::COLUMNS)
+}
+
+#[tokio::test]
+async fn an_apple_receipt_email_stages_as_the_receipt_csv() {
+    let tree = Tree::bare();
+    let (status, staged) = upload(
+        &tree,
+        "Your receipt from Apple..eml",
+        apple_fixture("good/itemized-mixed.eml"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{staged}");
+    assert_eq!(staged["format"], json!("csv"), "{staged}");
+    assert_eq!(staged["preview"]["header"], apple_columns(), "{staged}");
+    assert!(
+        staged["preview"]["rowCount"].as_u64().unwrap_or(0) >= 1,
+        "{staged}"
+    );
+    // Named for the rules file that ships with the importer, so a first
+    // import and a matched one save the CSV under the same name.
+    assert_eq!(
+        staged["defaults"]["csvPath"],
+        json!("apple-receipts.csv"),
+        "{staged}"
+    );
+}
+
+#[tokio::test]
+async fn several_receipts_in_one_mbox_become_one_csv() {
+    let tree = Tree::bare();
+    let (_, one) = upload(&tree, "a.eml", apple_fixture("good/itemized-mixed.eml")).await;
+    let (_, other) = upload(&tree, "b.eml", apple_fixture("good/renewal-annual.eml")).await;
+    let (status, both) = upload(
+        &tree,
+        "apple-receipts.mbox",
+        apple_mbox("good/itemized-mixed.eml", "good/renewal-annual.eml"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{both}");
+    assert_eq!(both["preview"]["header"], apple_columns(), "{both}");
+    let rows = |v: &Value| v["preview"]["rowCount"].as_u64().expect("rowCount");
+    assert_eq!(rows(&both), rows(&one) + rows(&other), "{both}");
+}
+
+#[tokio::test]
+async fn email_that_is_not_an_apple_receipt_is_refused_by_name() {
+    let tree = Tree::bare();
+    let (status, body) = upload(&tree, "news.eml", apple_fixture("other/marketing.eml")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(as_text(&body).contains("isn't an Apple receipt"), "{body}");
+}
+
+#[tokio::test]
+async fn a_receipt_that_does_not_add_up_refuses_the_whole_upload() {
+    let tree = Tree::bare();
+    let (status, body) = upload(
+        &tree,
+        "receipt.eml",
+        apple_fixture("bad/itemized-total-mismatch.eml"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        as_text(&body).contains("could not be read, so nothing was imported"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn the_bundled_apple_rules_file_is_the_candidate_for_a_receipt() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    std::fs::write(
+        tree.path("import/apple-receipts.csv.rules"),
+        ledgeline_apple_email_import::EXAMPLE_RULES,
+    )
+    .expect("write the apple rules");
+    let (status, staged) = upload(
+        &tree,
+        "receipt.eml",
+        apple_fixture("good/itemized-mixed.eml"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{staged}");
+    let candidates = staged["candidates"].as_array().expect("candidates");
+    assert_eq!(
+        candidates.first().map(|c| &c["id"]),
+        Some(&json!("import/apple-receipts.csv.rules")),
+        "{staged}"
+    );
+    assert_eq!(
+        staged["defaults"]["csvPath"],
+        json!("import/apple-receipts.csv"),
+        "{staged}"
+    );
 }

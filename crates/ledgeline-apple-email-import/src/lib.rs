@@ -6,17 +6,28 @@
 //! Parsing is deterministic and checks its own arithmetic: a receipt whose
 //! items don't add up to its subtotal, or whose subtotal plus tax isn't its
 //! total, is rejected rather than written.
+//!
+//! Features: `imap` (the IMAP source, its accounts file and the keychain) and
+//! `cli` (the command-line tool), both on by default. With neither, the crate
+//! is parsing and the CSV only: [`source::RawMessage`] in, [`process`], then
+//! [`csv::rows`] and [`csv::write`].
 
+#[cfg(feature = "imap")]
 pub mod config;
 pub mod csv;
 pub mod error;
 pub mod parse;
 pub mod receipt;
+#[cfg(feature = "imap")]
 pub mod secrets;
 pub mod source;
 pub mod tax;
 
 use std::collections::HashSet;
+
+/// `examples/apple-receipts.csv.rules`: hledger CSV rules for [`csv::write`]'s
+/// output, a starting point for an app to offer when it has none of its own.
+pub const EXAMPLE_RULES: &str = include_str!("../examples/apple-receipts.csv.rules");
 
 use crate::error::ReceiptError;
 use crate::receipt::{OrderId, Receipt, Symbols};

@@ -21,7 +21,7 @@
     // drag-and-drop is inherently pointer-only, so the panel carries no
     // semantics of its own and the accessible, keyboard-operable path is the
     // real `<button>` inside it. Marking it presentational is what says that.
-    import {acceptAttribute, formatList} from "../importModel";
+    import {acceptAttribute, EMAIL_BATCH_NAME, formatList, isEmailBatch, joinAsMbox} from "../importModel";
 
     let {
         formats,
@@ -67,22 +67,36 @@
         depth = Math.max(0, depth - 1);
     }
 
+    /**
+     * One upload from what was dropped or picked. An import is one statement
+     * into one CSV into one journal, so it is the first file — except several
+     * `.eml` (Apple receipts dragged out of Mail), which are joined into one
+     * mbox the engine reads as one CSV.
+     */
+    async function deliver(files: readonly File[]): Promise<void> {
+        if (isEmailBatch(files.map((file) => file.name))) {
+            const messages = await Promise.all(files.map(async (file) => new Uint8Array(await file.arrayBuffer())));
+            onFile(new File([joinAsMbox(messages) as BlobPart], EMAIL_BATCH_NAME));
+            return;
+        }
+        const file = files[0];
+        if (file !== undefined) onFile(file);
+    }
+
     function onDrop(event: DragEvent): void {
         halt(event);
         depth = 0;
-        const file = event.dataTransfer?.files?.[0];
-        // One file: an import is one statement into one CSV into one journal,
-        // and silently taking the first of five would be a guess.
-        if (file !== undefined) onFile(file);
+        void deliver(Array.from(event.dataTransfer?.files ?? []));
     }
 
     function onPick(event: Event): void {
         const target = event.currentTarget as HTMLInputElement;
-        const file = target.files?.[0];
+        // Copied out first: clearing `value` empties `files`.
+        const files = Array.from(target.files ?? []);
         // Cleared BEFORE the handler runs, so re-picking the same file fires
         // `change` again — see (3) above.
         target.value = "";
-        if (file !== undefined) onFile(file);
+        void deliver(files);
     }
 </script>
 
@@ -107,7 +121,7 @@
             it proposes before anything is written.
         </p>
         <button type="button" class="btn btn-primary btn-sm" onclick={() => input?.click()}>Choose file…</button>
-        <input bind:this={input} type="file" class="hidden" accept={acceptAttribute(formats)} onchange={onPick} />
+        <input bind:this={input} type="file" class="hidden" multiple accept={acceptAttribute(formats)} onchange={onPick} />
     {/if}
 </div>
 

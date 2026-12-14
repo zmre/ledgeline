@@ -100,6 +100,9 @@ gui = [
 
 [dependencies]
 ledgeline-core = { workspace = true }
+# Apple receipt emails dropped on Imports become a CSV in the stage: parsing and
+# the CSV writer only (the crate's `cli` and `imap` features stay off).
+ledgeline-apple-email-import = { workspace = true }
 # The binary's global allocator (`mimalloc` feature). Builds mimalloc's C with
 # `cc`; no system library, nothing to ship.
 mimalloc = { version = "0.1", default-features = false, optional = true }

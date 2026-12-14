@@ -158,7 +158,10 @@ async fn capabilities_offer_qif_and_qmtf() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    assert!(formats.ends_with(&["qif", "qmtf"]), "{formats:?}");
+    assert!(
+        formats.windows(2).any(|pair| pair == ["qif", "qmtf"]),
+        "{formats:?}"
+    );
 }
 
 #[tokio::test]
