@@ -15,7 +15,13 @@ function notHereStatus(): WireSyncStatus {
     return status;
 }
 
-const notConnected = (): WireProblem => ({...conAuthProblem(), code: "not-connected", message: "Not connected on this computer.", action: null, secondary: null});
+const notConnected = (): WireProblem => ({
+    ...conAuthProblem(),
+    code: "not-connected",
+    message: "Not connected on this computer.",
+    action: null,
+    secondary: null,
+});
 
 describe("UNIT sync device sources", () => {
     it("maps each source state to its notice", () => {

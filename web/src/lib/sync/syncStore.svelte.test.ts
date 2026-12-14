@@ -195,7 +195,13 @@ describe("UNIT syncStore", () => {
     it("keeps the dot off for a connection set up on another device, and on for sources run here", async () => {
         const {setStatus} = engine();
         const away = fixtureStatus();
-        away.connections = away.connections.map((c) => ({...c, state: "broken" as const, connected: false, notOnThisDevice: true, problems: [revokedProblem()]}));
+        away.connections = away.connections.map((c) => ({
+            ...c,
+            state: "broken" as const,
+            connected: false,
+            notOnThisDevice: true,
+            problems: [revokedProblem()],
+        }));
         away.sources = [];
         setStatus(away);
         stop = syncStore.start(FAKE_ENGINE);

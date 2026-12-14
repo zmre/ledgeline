@@ -149,7 +149,11 @@ export function devMockApi(): SyncApi {
             return clone(manual);
         },
         async createSource(body) {
-            const base = body.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "source";
+            const base =
+                body.label
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-+|-+$/g, "") || "source";
             let id = base;
             for (let n = 2; status.sources.some((s) => s.id === id); n++) id = `${base}-${n}`;
             const created: WireSourceStatus = {...body, id, enabled: body.enabled ?? true};

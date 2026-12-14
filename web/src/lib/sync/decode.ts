@@ -327,10 +327,12 @@ export function decodeSource(raw: unknown, ctx = "sync source"): WireSourceStatu
  * wrapped as `{files}` / `{paths}`, whichever the engine answers.
  */
 export function decodeSourceFiles(raw: unknown): string[] {
-    const list = Array.isArray(raw) ? raw : (() => {
-        const r = obj(raw, "sync source files");
-        return arr(r.files ?? r.paths, "sync source files");
-    })();
+    const list = Array.isArray(raw)
+        ? raw
+        : (() => {
+              const r = obj(raw, "sync source files");
+              return arr(r.files ?? r.paths, "sync source files");
+          })();
     return list.map((p, i) => str(p, `sync source files[${i}]`));
 }
 

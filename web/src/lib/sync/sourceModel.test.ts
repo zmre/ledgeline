@@ -63,7 +63,13 @@ describe("UNIT sync sourceModel draft", () => {
     });
 
     it("sends only the kind's fields, trimmed", () => {
-        const draft = {...emptyDraft("apple-email", "2026.journal"), label: " Apple ", watch: " inbox/apple ", rules: "apple-receipts.csv.rules", recipe: "stale.largs"};
+        const draft = {
+            ...emptyDraft("apple-email", "2026.journal"),
+            label: " Apple ",
+            watch: " inbox/apple ",
+            rules: "apple-receipts.csv.rules",
+            recipe: "stale.largs",
+        };
         expect(createBody(draft)).toEqual({
             kind: "apple-email",
             label: "Apple",

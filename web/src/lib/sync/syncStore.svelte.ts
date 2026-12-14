@@ -21,6 +21,7 @@
 // and the import sit behind `import.meta.env.DEV`, which a production build
 // replaces with `false` and drops along with the fixtures.
 
+import {SvelteSet} from "svelte/reactivity";
 import {classify} from "#lib/api/editFailure.js";
 import {NativeApiUnavailableError, SyncProblemError} from "#lib/api/native.js";
 import {pollWhileVisible} from "#lib/stores/visiblePoll.js";
@@ -77,7 +78,7 @@ let lastRun = $state.raw<WireSyncRun | null>(null);
 let lastRunError = $state.raw<SyncFailure | null>(null);
 let intent = $state.raw<PanelIntent | null>(null);
 /** Sources this window is running with Run now. */
-let sourcesRunning = $state.raw<ReadonlySet<string>>(new Set());
+const sourcesRunning = new SvelteSet<string>();
 
 const placed = $derived(status === null || !status.available ? [] : placedProblems(status));
 const worst = $derived(worstSeverity(placed.map((p) => p.problem)));
@@ -381,13 +382,11 @@ export const syncStore = {
     /** Run one source now. Writes on click, like Sync now. */
     async runSource(id: string): Promise<SyncOutcome<WireSourceStatus>> {
         if (sourcesRunning.has(id)) return {ok: false, failure: {message: "It's already running.", problem: null}};
-        sourcesRunning = new Set([...sourcesRunning, id]);
+        sourcesRunning.add(id);
         try {
             return await attempt((a) => a.runSource(id));
         } finally {
-            const rest = new Set(sourcesRunning);
-            rest.delete(id);
-            sourcesRunning = rest;
+            sourcesRunning.delete(id);
             await refresh();
         }
     },
@@ -438,7 +437,7 @@ export const syncStore = {
         lastRunError = null;
         intent = null;
         inFlight = null;
-        sourcesRunning = new Set();
+        sourcesRunning.clear();
     },
     /** Tests and the dev mock: show this status as if the engine had answered it. */
     setStatus(next: WireSyncStatus | null): void {

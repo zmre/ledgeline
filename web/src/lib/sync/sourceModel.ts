@@ -106,7 +106,13 @@ export const hasErrors = (errors: DraftErrors): boolean => Object.keys(errors).l
 
 /** `POST /api/sync/sources`: only the fields the kind uses, trimmed. */
 export function createBody(draft: SourceDraft): WireSourceCreate {
-    const body: WireSourceCreate = {kind: draft.kind, label: draft.label.trim(), rules: draft.rules.trim(), target: draft.target.trim(), enabled: draft.enabled};
+    const body: WireSourceCreate = {
+        kind: draft.kind,
+        label: draft.label.trim(),
+        rules: draft.rules.trim(),
+        target: draft.target.trim(),
+        enabled: draft.enabled,
+    };
     if (isFetcher(draft.kind)) body.recipe = draft.recipe.trim();
     else body.watch = draft.watch.trim();
     return body;
