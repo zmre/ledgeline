@@ -656,7 +656,7 @@ fn preview_of(
             Some(wire_id_matches(
                 &snapshot.journal,
                 &built,
-                &Redactor::for_journal(state),
+                &Redactor::for_journal(&snapshot.journal),
             )),
             txns,
         )
@@ -1443,7 +1443,11 @@ fn commit_scoped(
     crate::review_api::check_edits(review.journal_edits)?;
     let (snapshot, mut built) = classify_parsed(state, parsed, mode, &[])?;
     scope.check(&built, parsed.source)?;
-    let id_matches = wire_id_matches(&snapshot.journal, &built, &Redactor::for_journal(state));
+    let id_matches = wire_id_matches(
+        &snapshot.journal,
+        &built,
+        &Redactor::for_journal(&snapshot.journal),
+    );
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -1513,7 +1517,7 @@ fn commit_scoped(
     // fresh here so the ordering check sees the bytes it just wrote.
     let ordering = qb_ordering(&state.snapshot(), &touched, sorted);
 
-    let redactor = Redactor::for_journal(state);
+    let redactor = Redactor::for_journal(&state.snapshot().journal);
     Ok(WireQbCommit {
         imported,
         updated,

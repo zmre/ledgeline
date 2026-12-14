@@ -3327,6 +3327,7 @@ dependencies = [
  "dunce",
  "encoding_rs",
  "encoding_rs_io",
+ "getrandom 0.4.4",
  "itertools 0.15.0",
  "proptest",
  "proptest-derive",

@@ -12,5 +12,16 @@
 //! build) every step that would run it answers that this build cannot.
 
 pub mod error;
+pub mod handles;
+pub mod headless;
+pub mod stage;
 
 pub use error::{ImportError, TOOL_OUTPUT_LINES, editing_disabled, tool_output_tail};
+pub use handles::{
+    MAX_ID_BYTES, MAX_ID_COMPONENTS, ends_with_suffix, quoted, resolve_rules, unresolved,
+    validate_relative_id,
+};
+pub use headless::{
+    DedupState, HeadlessCommit, HeadlessImport, HeadlessPreview, MAX_SEEN_BYTES, MAX_UPLOAD_BYTES,
+    latest_name, seen_name,
+};

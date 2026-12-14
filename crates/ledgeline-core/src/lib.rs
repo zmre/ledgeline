@@ -104,6 +104,7 @@ pub mod qb_journal;
 pub mod qif;
 pub mod qif_import;
 pub mod query;
+pub mod redact;
 pub mod reimport;
 pub mod reports;
 pub mod review;

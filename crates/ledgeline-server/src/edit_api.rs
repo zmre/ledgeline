@@ -587,7 +587,9 @@ pub(crate) fn bound(slot: &mut Option<JournalEditor>) -> Result<&mut JournalEdit
 /// locked operations can bypass it (SEC-15). The redaction is built only on the
 /// error path, so a successful edit pays nothing for it.
 pub(crate) fn redacted<T>(state: &AppState, outcome: Result<T, AppError>) -> Result<T, AppError> {
-    outcome.map_err(|error| Redactor::for_journal(state).redact_error(error))
+    outcome.map_err(|error| {
+        AppError::from(Redactor::for_journal(&state.snapshot().journal).redact_error(error.into()))
+    })
 }
 
 fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddResponse, AppError> {

@@ -109,7 +109,7 @@ impl SyncHost for AppState {
     }
 
     fn redact_journal_paths(&self, text: &str) -> String {
-        Redactor::for_journal(self).apply(text)
+        Redactor::for_journal(&self.snapshot().journal).apply(text)
     }
 
     fn redact_dir(&self, text: &str, dir: &Path) -> String {

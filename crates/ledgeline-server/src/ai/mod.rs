@@ -168,7 +168,7 @@ impl AssistantHost for LedgelineHost {
     }
 
     fn redact(&self, text: &str) -> String {
-        Redactor::for_journal(&self.0).apply(text)
+        Redactor::for_journal(&self.0.snapshot().journal).apply(text)
     }
 
     fn resolve_hledger(&self) -> Result<Hledger, AiError> {
