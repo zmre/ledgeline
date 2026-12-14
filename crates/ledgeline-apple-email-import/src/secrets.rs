@@ -1,6 +1,6 @@
 //! The IMAP password: one OS keychain item per configured account, service
 //! [`SERVICE`], account = the config's account name. The same keyring 4
-//! stores as ledgeline-server's bank sync (`sync::secrets`). **There is no
+//! stores as ledgeline-sync's bank sync (`runner::secrets`). **There is no
 //! plaintext fallback**: no keychain, no fetch.
 //!
 //! The password is a [`Password`], whose `Debug` is redacted; nothing here

@@ -1,5 +1,6 @@
-//! When to sync: the pure planner [`plan_sync`], and the
-//! background loop [`run_forever`], copying the shape of `auto_prices.rs`.
+//! When to sync: the pure planner [`plan_sync`], and the scheduler's memory
+//! ([`SyncAuto`]) the host's background loop (Ledgeline's `sync::run_forever`)
+//! runs on, copying the shape of `auto_prices.rs`.
 //!
 //! # "Most recent end of day"
 //!
@@ -32,29 +33,29 @@ use ledgeline_core::reports::periods::{days_from_iso, iso_from_days};
 use tokio::sync::Notify;
 
 /// Auto runs stop at this many requests in a UTC day.
-pub(crate) const AUTO_MAX: u32 = 6;
+pub const AUTO_MAX: u32 = 6;
 /// Sync now warns from this many.
-pub(crate) const MANUAL_WARN: u32 = 12;
+pub const MANUAL_WARN: u32 = 12;
 /// Sync now refuses at this many.
-pub(crate) const MANUAL_MAX: u32 = 16;
+pub const MANUAL_MAX: u32 = 16;
 
 /// The longest window one request may ask for (SimpleFIN silently caps
 /// longer ones and adds a `gen.api` error).
-pub(crate) const CHUNK_DAYS: i64 = 90;
+pub const CHUNK_DAYS: i64 = 90;
 
 /// How far back each run re-reads past the last success: the Bridge filters
 /// by day, on a date it doesn't name, so an overlap catches late rows.
-pub(crate) const OVERLAP_DAYS: i64 = 5;
+pub const OVERLAP_DAYS: i64 = 5;
 
 /// The local hour after which today's overnight refresh is assumed done.
 const REFRESH_HOUR: i64 = 7;
 
 /// First check after launch, before jitter.
-pub(crate) const FIRST_CHECK: Duration = Duration::from_secs(45);
+pub const FIRST_CHECK: Duration = Duration::from_secs(45);
 /// The most jitter added to the first check.
-pub(crate) const JITTER_MAX: u64 = 600;
+pub const JITTER_MAX: u64 = 600;
 /// The wall-clock wake.
-pub(crate) const WAKE_EVERY: Duration = Duration::from_secs(5 * 60);
+pub const WAKE_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Network backoff: first step, doubling, capped.
 const BACKOFF_FIRST: i64 = 15 * 60;
@@ -65,7 +66,7 @@ const HOUR: i64 = 3_600;
 
 /// Who asked for a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub enum Mode {
     /// The background schedule.
     Auto,
     /// Sync now, I've fixed it, the first sync after linking.
@@ -74,15 +75,15 @@ pub(crate) enum Mode {
 
 /// The sync settings, effective for this ledger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SyncPrefs {
-    pub(crate) auto_sync: bool,
+pub struct SyncPrefs {
+    pub auto_sync: bool,
     /// Already clamped to `3..=24`.
-    pub(crate) every_hours: u32,
+    pub every_hours: u32,
 }
 
 /// Why a connection can't sync without the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum NeedsUser {
+pub enum NeedsUser {
     /// No keychain item on this machine.
     NotConnected,
     /// The last request was refused with 403: a new token is needed.
@@ -93,36 +94,36 @@ pub(crate) enum NeedsUser {
 
 /// One linked account, as the planner sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LinkFacts {
-    pub(crate) key: String,
-    pub(crate) remote_id: String,
+pub struct LinkFacts {
+    pub key: String,
+    pub remote_id: String,
     /// ISO.
-    pub(crate) start_date: String,
-    pub(crate) last_success: Option<i64>,
+    pub start_date: String,
+    pub last_success: Option<i64>,
 }
 
 /// One connection, as the planner sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ConnFacts {
-    pub(crate) id: String,
+pub struct ConnFacts {
+    pub id: String,
     /// Enabled links with valid paths.
-    pub(crate) links: Vec<LinkFacts>,
-    pub(crate) last_success: Option<i64>,
-    pub(crate) requests_today: u32,
-    pub(crate) quota_until: Option<i64>,
-    pub(crate) needs_user: Option<NeedsUser>,
+    pub links: Vec<LinkFacts>,
+    pub last_success: Option<i64>,
+    pub requests_today: u32,
+    pub quota_until: Option<i64>,
+    pub needs_user: Option<NeedsUser>,
 }
 
 /// A date window, epoch seconds, `[start, end)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Window {
-    pub(crate) start: i64,
-    pub(crate) end: i64,
+pub struct Window {
+    pub start: i64,
+    pub end: i64,
 }
 
 /// What one connection should do now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SyncPlan {
+pub enum SyncPlan {
     /// Auto-sync is off (auto runs only).
     Off,
     /// The journal can't be written.
@@ -145,17 +146,17 @@ pub(crate) enum SyncPlan {
 }
 
 /// The next UTC midnight after `now`.
-pub(crate) fn next_utc_midnight(now: i64) -> i64 {
+pub fn next_utc_midnight(now: i64) -> i64 {
     (now.div_euclid(DAY) + 1) * DAY
 }
 
 /// The UTC date of `now`, ISO — the quota's day.
-pub(crate) fn utc_day(now: i64) -> String {
+pub fn utc_day(now: i64) -> String {
     iso_from_days(now.div_euclid(DAY))
 }
 
 /// The local date of `now` at `offset` seconds east of UTC, ISO.
-pub(crate) fn local_day(now: i64, offset: i32) -> String {
+pub fn local_day(now: i64, offset: i32) -> String {
     iso_from_days((now + i64::from(offset)).div_euclid(DAY))
 }
 
@@ -193,7 +194,7 @@ fn link_start(link: &LinkFacts, offset: i32) -> i64 {
 }
 
 /// `[start, end)` cut into windows of at most [`CHUNK_DAYS`], oldest first.
-pub(crate) fn chunks(start: i64, end: i64) -> Vec<Window> {
+pub fn chunks(start: i64, end: i64) -> Vec<Window> {
     let step = CHUNK_DAYS * DAY;
     let mut windows = Vec::new();
     let mut at = start;
@@ -216,7 +217,7 @@ pub(crate) fn chunks(start: i64, end: i64) -> Vec<Window> {
 /// the user's attention, the quota and its pause, the network backoff, and
 /// the due rule. A manual run skips the setting, the backoff and the due rule,
 /// and has its own, higher quota ceiling.
-pub(crate) fn plan_sync(
+pub fn plan_sync(
     now: i64,
     offset: i32,
     mode: Mode,
@@ -281,7 +282,7 @@ pub(crate) fn plan_sync(
 
 /// The first check's delay for a random `seed`: [`FIRST_CHECK`] plus
 /// `seed % (JITTER_MAX + 1)` seconds.
-pub(crate) fn first_delay(seed: u64) -> Duration {
+pub fn first_delay(seed: u64) -> Duration {
     FIRST_CHECK + Duration::from_secs(seed % (JITTER_MAX + 1))
 }
 
@@ -291,8 +292,8 @@ pub(crate) fn first_delay(seed: u64) -> Duration {
 
 /// A backoff in force.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Backoff {
-    pub(crate) until: i64,
+pub struct Backoff {
+    pub until: i64,
     step: i64,
 }
 
@@ -303,11 +304,11 @@ struct RunState {
     last_run: Option<i64>,
 }
 
-/// The scheduler's per-process state, shared by every `AppState` clone.
+/// The scheduler's per-process state, shared by every clone of its host.
 #[derive(Debug, Default)]
-pub(crate) struct SyncAuto {
+pub struct SyncAuto {
     run: Mutex<RunState>,
-    pub(crate) wake: Notify,
+    pub wake: Notify,
 }
 
 impl SyncAuto {
@@ -316,12 +317,12 @@ impl SyncAuto {
     }
 
     /// Ask the loop to look now (sync settings changed).
-    pub(crate) fn wake(&self) {
+    pub fn wake(&self) {
         self.wake.notify_one();
     }
 
     /// The backoff for `connection`, if one is in force at `now`.
-    pub(crate) fn backoff_until(&self, connection: &str, now: i64) -> Option<i64> {
+    pub fn backoff_until(&self, connection: &str, now: i64) -> Option<i64> {
         self.run()
             .backoff
             .get(connection)
@@ -330,7 +331,7 @@ impl SyncAuto {
     }
 
     /// A transient failure at `now`: back off, twice as long as last time.
-    pub(crate) fn back_off(&self, connection: &str, now: i64) {
+    pub fn back_off(&self, connection: &str, now: i64) {
         let mut run = self.run();
         let step = run
             .backoff
@@ -346,37 +347,16 @@ impl SyncAuto {
     }
 
     /// A request got through: the next failure starts from the first step.
-    pub(crate) fn clear_backoff(&self, connection: &str) {
+    pub fn clear_backoff(&self, connection: &str) {
         self.run().backoff.remove(connection);
     }
 
-    pub(crate) fn record_run(&self, now: i64) {
+    pub fn record_run(&self, now: i64) {
         self.run().last_run = Some(now);
     }
 
-    pub(crate) fn last_run(&self) -> Option<i64> {
+    pub fn last_run(&self) -> Option<i64> {
         self.run().last_run
-    }
-}
-
-/// The background task: a jittered first check, then a run every
-/// [`WAKE_EVERY`] of wall-clock time (each a cheap local check unless
-/// something is due), or straight away on [`SyncAuto::wake`]. Each run
-/// re-reads the settings, so turning auto-sync off needs nothing cancelled.
-pub(crate) async fn run_forever(state: crate::AppState) {
-    let auto = state.sync().auto_arc();
-    let mut seed = [0u8; 8];
-    let seed = getrandom::fill(&mut seed).map_or(0, |()| u64::from_le_bytes(seed));
-    tokio::select! {
-        () = tokio::time::sleep(first_delay(seed)) => {}
-        () = auto.wake.notified() => {}
-    }
-    loop {
-        super::engine::run_auto(&state, super::now_seconds()).await;
-        tokio::select! {
-            () = tokio::time::sleep(WAKE_EVERY) => {}
-            () = auto.wake.notified() => {}
-        }
     }
 }
 

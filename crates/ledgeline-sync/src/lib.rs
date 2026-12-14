@@ -111,6 +111,7 @@ pub mod oauth;
 pub mod paging;
 pub mod progress;
 pub mod recipe;
+pub mod runner;
 pub mod shape;
 pub mod since;
 pub mod spec;

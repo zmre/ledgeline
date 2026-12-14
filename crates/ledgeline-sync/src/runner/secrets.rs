@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 
 /// The keychain service name every item is stored under.
-pub(crate) const SERVICE: &str = "ledgeline.sync";
+pub const SERVICE: &str = "ledgeline.sync";
 
 /// Why the store could not answer. Never carries the secret.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -42,7 +42,7 @@ pub enum SecretError {
 
 /// The sentence a missing keychain is reported with, in the wizard and in
 /// `setup` problems.
-pub(crate) const NO_SECURE_STORAGE: &str = "No secure storage available on this computer, so \
+pub const NO_SECURE_STORAGE: &str = "No secure storage available on this computer, so \
      Ledgeline can't keep a bank connection. On Linux, start a Secret Service such as GNOME \
      Keyring or KWallet, then try again.";
 
@@ -83,7 +83,7 @@ pub trait SecretStore: Send + Sync {
 
 /// The account name an item is stored under: the connection id, which
 /// `feeds::config` restricts to `[A-Za-z0-9_-]{1,64}`.
-pub(crate) fn item_name(connection: &str) -> String {
+pub fn item_name(connection: &str) -> String {
     format!("{SERVICE}.{connection}")
 }
 
@@ -324,8 +324,8 @@ impl SecretStore for KeyringStore {
     }
 }
 
-/// The store a fresh `AppState` uses: the keychain when this build has one.
-pub(crate) fn default_store() -> std::sync::Arc<dyn SecretStore> {
+/// The store a fresh [`super::SyncSession`] uses: the keychain when this build has one.
+pub fn default_store() -> std::sync::Arc<dyn SecretStore> {
     #[cfg(feature = "keychain")]
     {
         std::sync::Arc::new(KeyringStore::default())

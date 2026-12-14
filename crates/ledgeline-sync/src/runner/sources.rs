@@ -50,22 +50,19 @@ use std::sync::Arc;
 use ledgeline_core::feeds::config::{SourceKind, SourceLink, SyncConfig};
 use ledgeline_core::feeds::watch::{self, WatchError};
 use ledgeline_core::vault::{Entry, VaultPath};
-use ledgeline_sync::auth::Profiles;
-use ledgeline_sync::config::ProfileName;
-use ledgeline_sync::{Fetcher, Recipe, RunOptions};
 use serde::{Deserialize, Serialize};
 
 use super::auto::{self, Mode};
 use super::engine::{self, StagedFailure};
-use super::{link, read_state, update_state};
-use crate::AppState;
-use crate::import_api::{self, HeadlessImport};
-use crate::stage::MAX_UPLOAD_BYTES;
-use crate::ui_prefs::SyncSettings;
+use super::import::{HeadlessImport, MAX_UPLOAD_BYTES};
+use super::{SyncHost, SyncList, SyncSettings, link, read_state, update_state};
+use crate::auth::Profiles;
+use crate::config::ProfileName;
+use crate::{Fetcher, Recipe, RunOptions};
 
 /// The folder under `syncSourceDir` the sources' own folders go in, apart
 /// from the bank connections' (whose names are slugs too).
-pub(crate) const SOURCES_FOLDER: &str = "sources";
+pub const SOURCES_FOLDER: &str = "sources";
 
 /// The most warnings one run keeps.
 const MAX_WARNINGS: usize = 20;
@@ -134,7 +131,7 @@ impl SourceProblem {
 
     /// Whether a run that ended with this failed (a toast-worthy outcome).
     /// "Not on this device" and "needs approval" are states, not failures.
-    pub(crate) fn fails_run(&self) -> bool {
+    pub fn fails_run(&self) -> bool {
         !self.code.is_state()
     }
 }
@@ -192,38 +189,38 @@ pub struct SourceStatus {
 /// What a source remembers between runs, on this computer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SourceState {
+pub struct SourceState {
     #[serde(default)]
-    pub(crate) last_run: Option<i64>,
+    pub last_run: Option<i64>,
     #[serde(default)]
-    pub(crate) last_result: Option<LastResult>,
+    pub last_result: Option<LastResult>,
     #[serde(default)]
-    pub(crate) problem: Option<SourceProblem>,
+    pub problem: Option<SourceProblem>,
     /// A fetcher's runs by UTC day (today's only, after a run).
     #[serde(default)]
-    pub(crate) runs: BTreeMap<String, u32>,
+    pub runs: BTreeMap<String, u32>,
     /// A watched source's files (path, size, modified) when it last ran.
     #[serde(default)]
-    pub(crate) fingerprint: Option<u64>,
+    pub fingerprint: Option<u64>,
 }
 
 /// The [`super::state::SyncState::sources`] key for `id` in the open ledger:
 /// source ids are slugs, so two ledgers may well share one.
-pub(crate) fn state_key(state: &AppState, id: &str) -> Option<String> {
-    let location = state.snapshot().storage()?;
+pub fn state_key<H: SyncHost>(state: &H, id: &str) -> Option<String> {
+    let location = state.books().storage()?;
     Some(format!(
         "{}#{id}",
         location.key(location.main()).to_string_lossy()
     ))
 }
 
-fn remembered(state: &AppState, memory: &super::state::SyncState, id: &str) -> SourceState {
+fn remembered<H: SyncHost>(state: &H, memory: &super::state::SyncState, id: &str) -> SourceState {
     state_key(state, id)
         .and_then(|key| memory.sources.get(&key).cloned())
         .unwrap_or_default()
 }
 
-fn remember(state: &AppState, id: &str, change: impl FnOnce(&mut SourceState)) {
+fn remember<H: SyncHost>(state: &H, id: &str, change: impl FnOnce(&mut SourceState)) {
     let Some(key) = state_key(state, id) else {
         return;
     };
@@ -245,15 +242,15 @@ fn iso_time(epoch: i64) -> String {
 // ===========================================================================
 
 /// `syncDismissed`'s entry for a source or connection.
-pub(crate) fn dismissed_key(kind: &str, id: &str) -> String {
+pub fn dismissed_key(kind: &str, id: &str) -> String {
     format!("{kind}:{id}")
 }
 
 /// Every source's status: its definition, what this computer remembers, and
 /// what the disk and keychain say now (a missing file, a login not on this
 /// computer). Reads the keychain; runs nothing.
-pub(crate) fn statuses(
-    state: &AppState,
+pub fn statuses<H: SyncHost>(
+    state: &H,
     ctx: &link::Context,
     config: &SyncConfig,
     memory: &super::state::SyncState,
@@ -339,8 +336,8 @@ fn outside(what: &str, path: &str) -> SourceProblem {
 /// Resolve everything a run of `source` needs, with no network and no
 /// import: the rules file, the target, and the recipe (with its login on
 /// this computer) or the watched files.
-fn check(
-    state: &AppState,
+fn check<H: SyncHost>(
+    state: &H,
     ctx: &link::Context,
     source: &SourceLink,
     approved: &[String],
@@ -353,7 +350,7 @@ fn check(
         .discovery
         .as_ref()
         .ok_or_else(|| SourceProblem::error("No journal file is open."))?;
-    import_api::resolve_rules(discovery, &source.rules)
+    super::import::resolve_rules(discovery, &source.rules)
         .map_err(|_| missing("rules file", &source.rules))?;
     if !ctx
         .targets
@@ -410,7 +407,7 @@ fn check(
             Input::Files(watched.files)
         }
     };
-    let settings = crate::ui_prefs::sync_settings(state);
+    let settings = state.sync_settings();
     Ok(Ready {
         source: source.clone(),
         input,
@@ -419,18 +416,18 @@ fn check(
 }
 
 /// A fetcher's recipe, read.
-struct Loaded {
+pub struct Loaded {
     /// Its real path on this computer's disk.
-    path: PathBuf,
-    recipe: Box<Recipe>,
-    /// What an approval of it binds to ([`recipe_fingerprint`]).
-    fingerprint: String,
+    pub path: PathBuf,
+    pub recipe: Box<Recipe>,
+    /// What an approval of it binds to (`recipe_fingerprint`).
+    pub fingerprint: String,
 }
 
 /// Resolve `source`'s recipe inside the journal's folder, read it, and
 /// fingerprint it. Touches neither the keychain nor the network.
-fn load_recipe(
-    location: &crate::location::JournalLocation,
+pub fn load_recipe(
+    location: &ledgeline_core::location::JournalLocation,
     source: &SourceLink,
 ) -> Result<Loaded, SourceProblem> {
     let vault = location.vault();
@@ -476,10 +473,10 @@ const FINGERPRINT_HEX: usize = 16;
 fn recipe_fingerprint(
     source: &SourceLink,
     local: &std::path::Path,
-) -> Result<String, ledgeline_sync::Error> {
+) -> Result<String, crate::Error> {
     use sha2::{Digest, Sha256};
     let dir = local.parent().unwrap_or(std::path::Path::new(""));
-    let expanded = ledgeline_sync::args::expand(&[format!("@{}", local.display())], dir)?;
+    let expanded = crate::args::expand(&[format!("@{}", local.display())], dir)?;
     let mut hasher = Sha256::new();
     let mut part = |bytes: &[u8]| {
         hasher.update((bytes.len() as u64).to_le_bytes());
@@ -522,7 +519,7 @@ fn flag_value<'a>(line: &'a str, flag: &str) -> Option<&'a str> {
 }
 
 /// `syncApproved`'s entry for source `id` at `fingerprint`.
-fn approval_key(id: &str, fingerprint: &str) -> String {
+pub fn approval_key(id: &str, fingerprint: &str) -> String {
     format!("{id}:{fingerprint}")
 }
 
@@ -564,10 +561,10 @@ fn hidden_below(root: &VaultPath, path: &VaultPath) -> bool {
 }
 
 /// The keychain profiles this server reads fetcher logins from.
-fn profiles(state: &AppState) -> Profiles {
+fn profiles<H: SyncHost>(state: &H) -> Profiles {
     // Never the LEDGELINE_FETCHER_TOKEN_* environment: inside the app a
     // login is the keychain's, so what runs is what the user set up.
-    Profiles::new(state.sync().fetcher_store()).with_env(|_| None)
+    Profiles::new(state.session().fetcher_store()).with_env(|_| None)
 }
 
 /// The command that stores a login on this computer.
@@ -580,7 +577,7 @@ fn add_hint(profile: &str) -> String {
 
 /// Whether `profile` is in this computer's keychain: absent is
 /// "not on this device", a store that can't be read is an error.
-fn check_login(state: &AppState, profile: &ProfileName) -> Result<(), SourceProblem> {
+fn check_login<H: SyncHost>(state: &H, profile: &ProfileName) -> Result<(), SourceProblem> {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return Ok(());
     };
@@ -623,8 +620,8 @@ fn fingerprint(files: &[Entry]) -> u64 {
 /// Run the sources `only` names (every source when `None`; a disabled one
 /// only when named), in `mode`. The caller holds the sync run lock. Never
 /// fails: every outcome is in the answer and in `sync-state.json`.
-pub(crate) async fn run(
-    state: &AppState,
+pub async fn run<H: SyncHost>(
+    state: &H,
     now: i64,
     mode: Mode,
     config: &SyncConfig,
@@ -652,8 +649,8 @@ struct Outcome {
 
 /// Run one source. `None` when auto sync had nothing to do for it (not due,
 /// unchanged, not on this device): nothing is recorded then.
-async fn run_one(
-    state: &AppState,
+async fn run_one<H: SyncHost>(
+    state: &H,
     now: i64,
     mode: Mode,
     source: &SourceLink,
@@ -662,17 +659,18 @@ async fn run_one(
     let auto = mode == Mode::Auto;
     let worker = state.clone();
     let wanted = source.clone();
-    let checked = super::blocking(move || {
-        let snapshot = worker.snapshot();
-        let ctx = link::Context::of(&worker, &snapshot);
-        let memory = read_state(&worker);
-        let approved = approved_list(&worker);
-        Ok((
-            check(&worker, &ctx, &wanted, &approved).map_err(Box::new),
-            remembered(&worker, &memory, &wanted.id),
-        ))
-    })
-    .await;
+    let checked = state
+        .blocking(move || {
+            let snapshot = worker.books();
+            let ctx = link::Context::of(&worker, &snapshot);
+            let memory = read_state(&worker);
+            let approved = approved_list(&worker);
+            Ok((
+                check(&worker, &ctx, &wanted, &approved).map_err(Box::new),
+                remembered(&worker, &memory, &wanted.id),
+            ))
+        })
+        .await;
     let (checked, before) = match checked {
         Ok(checked) => checked,
         Err(error) => (
@@ -753,8 +751,8 @@ struct Csv {
 }
 
 /// Fetch or read, then import under the import lock.
-async fn run_ready(
-    state: &AppState,
+async fn run_ready<H: SyncHost>(
+    state: &H,
     now: i64,
     mode: Mode,
     ready: Ready,
@@ -813,7 +811,9 @@ async fn run_ready(
             let entries = entries.clone();
             let kind = ready.source.kind;
             let id = id.clone();
-            let read = super::blocking(move || Ok(read_files(&worker, &entries, kind, &id))).await;
+            let read = state
+                .blocking(move || Ok(read_files(&worker, &entries, kind, &id)))
+                .await;
             match read {
                 Ok((read, count, notes)) => {
                     inputs = read;
@@ -838,7 +838,9 @@ async fn run_ready(
     let worker = state.clone();
     let source = ready.source.clone();
     let folder = ready.folder.clone();
-    let imported = super::blocking(move || Ok(import_all(&worker, &source, &folder, inputs))).await;
+    let imported = state
+        .blocking(move || Ok(import_all(&worker, &source, &folder, inputs)))
+        .await;
     let (imported, problem, notes) = match imported {
         Ok(done) => done,
         Err(error) => (0, Some(SourceProblem::error(error.to_string())), Vec::new()),
@@ -863,12 +865,16 @@ async fn run_ready(
 /// The real path of `<folder>/<id>.csv` (which may not exist yet): where
 /// hledger keeps this source's dedup state, and so what a fetcher's
 /// `--since=latest` reads.
-fn data_file_path(state: &AppState, folder: &str, id: &str) -> Result<PathBuf, SourceProblem> {
+fn data_file_path<H: SyncHost>(
+    state: &H,
+    folder: &str,
+    id: &str,
+) -> Result<PathBuf, SourceProblem> {
     let location = state
-        .snapshot()
+        .books()
         .storage()
         .ok_or_else(|| SourceProblem::error("No journal file is open."))?;
-    let settings = crate::ui_prefs::sync_settings(state);
+    let settings = state.sync_settings();
     let dir = engine::books_folder(&location, folder, &settings.source_dir)
         .map_err(|problem| SourceProblem::error(problem.message))?;
     let local = location.vault().local_path(&dir).ok_or_else(|| {
@@ -878,14 +884,14 @@ fn data_file_path(state: &AppState, folder: &str, id: &str) -> Result<PathBuf, S
 }
 
 /// Run a recipe: the CSV, and the fetcher's warnings.
-async fn fetch(
-    state: &AppState,
+async fn fetch<H: SyncHost>(
+    state: &H,
     recipe_path: &std::path::Path,
     recipe: &Recipe,
     data_file: PathBuf,
 ) -> Result<(Vec<u8>, Vec<String>), SourceProblem> {
     let mut fetcher = Fetcher::new(profiles(state));
-    if let Some(cache) = &state.app_dirs().cache_dir {
+    if let Some(cache) = state.cache_dir() {
         fetcher = fetcher.with_cache_root(cache.join("fetcher"));
     }
     let options = RunOptions {
@@ -906,10 +912,10 @@ async fn fetch(
 }
 
 /// A fetch failure as a problem: a refused login is `needsLogin`.
-fn fetch_problem(recipe: &Recipe, error: &ledgeline_sync::Error) -> SourceProblem {
+fn fetch_problem(recipe: &Recipe, error: &crate::Error) -> SourceProblem {
     let text = error.to_string();
-    let refused = matches!(error, ledgeline_sync::Error::Auth(_))
-        || (matches!(error, ledgeline_sync::Error::Http(_))
+    let refused = matches!(error, crate::Error::Auth(_))
+        || (matches!(error, crate::Error::Http(_))
             && (text.contains(" returned 401") || text.contains(" returned 403")));
     match (&recipe.auth, refused) {
         (Some(profile), true) => SourceProblem::new(
@@ -924,14 +930,14 @@ fn fetch_problem(recipe: &Recipe, error: &ledgeline_sync::Error) -> SourceProble
 /// Read a watch's files through the vault: CSVs as they are, `.eml` files
 /// turned into one receipts CSV. Answers the CSVs to import, how many files
 /// were read, and warnings.
-fn read_files(
-    state: &AppState,
+fn read_files<H: SyncHost>(
+    state: &H,
     entries: &[Entry],
     kind: SourceKind,
     id: &str,
 ) -> (Vec<Csv>, usize, Vec<String>) {
     let mut warnings = Vec::new();
-    let Some(location) = state.snapshot().storage() else {
+    let Some(location) = state.books().storage() else {
         return (Vec::new(), 0, vec!["No journal file is open.".to_string()]);
     };
     let vault = location.vault();
@@ -982,7 +988,7 @@ fn read_files(
                 .collect();
             let outcome = ledgeline_apple_email_import::process(messages);
             for rejected in &outcome.rejected {
-                warnings.push(crate::import_mail::SkippedReceipt::from(rejected).to_string());
+                warnings.push(SkippedReceipt::from(rejected).to_string());
             }
             let rows = ledgeline_apple_email_import::csv::rows(
                 outcome.accepted.iter().map(|accepted| &accepted.receipt),
@@ -1012,8 +1018,8 @@ fn read_files(
 /// Import each CSV as `<folder>/<id>.csv`, in order. The caller holds
 /// `import_writes`. Answers transactions appended, the problem that stopped
 /// it (if any), and warnings.
-fn import_all(
-    state: &AppState,
+fn import_all<H: SyncHost>(
+    state: &H,
     source: &SourceLink,
     folder: &str,
     inputs: Vec<Csv>,
@@ -1023,7 +1029,7 @@ fn import_all(
     if inputs.is_empty() {
         return (0, None, warnings);
     }
-    if let Err(error) = import_api::resolve_hledger(state.app_dirs()) {
+    if let Err(error) = state.hledger() {
         return (
             0,
             Some(SourceProblem::error(format!(
@@ -1035,11 +1041,11 @@ fn import_all(
     // The source's own folder, where its stable data file and hledger's dedup
     // state live: resolved inside the journal's folder, then created.
     let made = state
-        .snapshot()
+        .books()
         .storage()
         .ok_or_else(|| SourceProblem::error("No journal file is open."))
         .and_then(|location| {
-            let settings = crate::ui_prefs::sync_settings(state);
+            let settings = state.sync_settings();
             engine::books_folder(&location, folder, &settings.source_dir)
                 .map_err(|problem| SourceProblem::error(problem.message))
         });
@@ -1050,12 +1056,10 @@ fn import_all(
     for Csv { name, bytes, ours } in inputs {
         let staged = if ours {
             String::from_utf8(bytes)
-                .map_err(|_| crate::error::AppError::BadRequest("the CSV isn't UTF-8".into()))
-                .and_then(|csv| {
-                    import_api::stage_headless(state, &format!("{}.csv", source.id), &csv)
-                })
+                .map_err(|_| super::SyncError::BadRequest("the CSV isn't UTF-8".into()))
+                .and_then(|csv| state.stage_csv(&format!("{}.csv", source.id), &csv))
         } else {
-            import_api::stage_headless_upload(state, &name, &bytes)
+            state.stage_upload(&name, &bytes)
         };
         let stage_id = match staged {
             Ok(id) => id,
@@ -1103,537 +1107,39 @@ fn import_all(
 }
 
 /// This computer's `syncDismissed` for the open ledger.
-pub(crate) fn dismissed_list(state: &AppState) -> Vec<String> {
-    pref_list(state, crate::ui_prefs::SYNC_DISMISSED)
+pub fn dismissed_list<H: SyncHost>(state: &H) -> Vec<String> {
+    state.sync_list(SyncList::Dismissed)
 }
 
 /// This computer's `syncApproved` for the open ledger.
-fn approved_list(state: &AppState) -> Vec<String> {
-    pref_list(state, crate::ui_prefs::SYNC_APPROVED)
-}
-
-/// A list preference's entries, for the open ledger.
-fn pref_list(state: &AppState, key: &str) -> Vec<String> {
-    crate::ui_prefs::current(state)
-        .prefs()
-        .get(key)
-        .and_then(serde_json::Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+pub fn approved_list<H: SyncHost>(state: &H) -> Vec<String> {
+    state.sync_list(SyncList::Approved)
 }
 
 /// Where fetcher logins are read from: the keychain, or a fake in tests.
-pub(crate) type FetcherStore = Arc<dyn ledgeline_sync::auth::SecretStore>;
+pub type FetcherStore = Arc<dyn crate::auth::SecretStore>;
 
-// ===========================================================================
-// Routes
-// ===========================================================================
-
-use axum::Json;
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
-use ledgeline_core::feeds::config as feed_config;
-
-use super::{SyncReply, blocking, now_seconds, read_config, writable, write_config};
-use crate::edit_api::json_body;
-use crate::error::AppError;
-
-/// The rules file for Apple receipt CSVs, as the crate ships it.
-const APPLE_RULES: &str = ledgeline_apple_email_import::EXAMPLE_RULES;
-
-/// `{"ok": true}`, for the routes with nothing else to say.
-fn ok() -> Response {
-    Json(serde_json::json!({ "ok": true })).into_response()
+/// One rejected receipt: `2026-10-18 MABC123XYZ` (or the email's name when
+/// not even the date and order id could be read), and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SkippedReceipt {
+    pub label: String,
+    pub reason: String,
 }
 
-/// The status of source `id` as `GET /api/sync/status` reports it.
-fn one_status(state: &AppState, id: &str) -> Result<SourceStatus, AppError> {
-    super::status(state, now_seconds())?
-        .sources
-        .into_iter()
-        .find(|source| source.id == id)
-        .ok_or_else(|| AppError::NotFound(format!("no sync source {id:?}")))
-}
-
-fn kind_of(text: &str) -> Result<SourceKind, AppError> {
-    SourceKind::parse(text).ok_or_else(|| {
-        AppError::BadRequest(format!(
-            "{text:?} isn't a source kind (fetcher, csv or apple-email)"
-        ))
-    })
-}
-
-/// `""` and absent both mean "none".
-fn non_empty(text: Option<String>) -> Option<String> {
-    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct CreateBody {
-    kind: String,
-    label: String,
-    #[serde(default)]
-    recipe: Option<String>,
-    #[serde(default)]
-    watch: Option<String>,
-    rules: String,
-    target: String,
-    #[serde(default)]
-    enabled: Option<bool>,
-}
-
-/// `POST /api/sync/sources`: add a source. Its id is the label's slug, made
-/// unique among this ledger's sources.
-pub(crate) async fn create_route(
-    State(state): State<AppState>,
-    payload: Result<Json<CreateBody>, JsonRejection>,
-) -> Result<Response, SyncReply> {
-    writable(&state)?;
-    let body = json_body(payload)?;
-    let worker = state.clone();
-    let answer = blocking(move || {
-        let kind = kind_of(&body.kind)?;
-        let label = ledgeline_core::feeds::sanitize(&body.label);
-        if label.is_empty() {
-            return Err(AppError::BadRequest("a source needs a name".to_string()));
+impl From<&ledgeline_apple_email_import::Rejected> for SkippedReceipt {
+    fn from(rejected: &ledgeline_apple_email_import::Rejected) -> Self {
+        Self {
+            label: rejected.label(),
+            reason: rejected.error.to_string(),
         }
-        let (config, _) = read_config(&worker)?;
-        let base = super::slug(&label);
-        let id = (1..1000)
-            .map(|n| {
-                if n == 1 {
-                    base.clone()
-                } else {
-                    format!("{base}-{n}")
-                }
-            })
-            .find(|id| config.source(id).is_none())
-            .ok_or_else(|| AppError::Conflict("too many sources with this name".to_string()))?;
-        let source = SourceLink {
-            id: id.clone(),
-            kind,
-            label,
-            recipe: non_empty(body.recipe),
-            watch: non_empty(body.watch),
-            rules: body.rules.trim().to_string(),
-            target: body.target.trim().to_string(),
-            enabled: body.enabled.unwrap_or(true),
-        };
-        write_config(&worker, |text| feed_config::upsert_source(text, &source))?;
-        approve_as_saved(&worker, &source)?;
-        one_status(&worker, &id)
-    })
-    .await?;
-    Ok(Json(answer).into_response())
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PatchBody {
-    #[serde(default)]
-    kind: Option<String>,
-    #[serde(default)]
-    label: Option<String>,
-    #[serde(default)]
-    recipe: Option<String>,
-    #[serde(default)]
-    watch: Option<String>,
-    #[serde(default)]
-    rules: Option<String>,
-    #[serde(default)]
-    target: Option<String>,
-    #[serde(default)]
-    enabled: Option<bool>,
-}
-
-/// `PATCH /api/sync/sources/{id}`: change some of a source's fields. An
-/// empty `recipe` or `watch` removes it.
-pub(crate) async fn patch_route(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    payload: Result<Json<PatchBody>, JsonRejection>,
-) -> Result<Response, SyncReply> {
-    writable(&state)?;
-    let patch = json_body(payload)?;
-    let worker = state.clone();
-    let answer = blocking(move || {
-        let (config, _) = read_config(&worker)?;
-        let mut source = config
-            .source(&id)
-            .cloned()
-            .ok_or_else(|| AppError::NotFound(format!("no sync source {id:?}")))?;
-        let chose_what_runs = patch.kind.is_some() || patch.recipe.is_some();
-        if let Some(kind) = &patch.kind {
-            source.kind = kind_of(kind)?;
-        }
-        if let Some(label) = &patch.label {
-            let label = ledgeline_core::feeds::sanitize(label);
-            if label.is_empty() {
-                return Err(AppError::BadRequest("a source needs a name".to_string()));
-            }
-            source.label = label;
-        }
-        if patch.recipe.is_some() {
-            source.recipe = non_empty(patch.recipe);
-        }
-        if patch.watch.is_some() {
-            source.watch = non_empty(patch.watch);
-        }
-        if let Some(rules) = patch.rules {
-            source.rules = rules.trim().to_string();
-        }
-        if let Some(target) = patch.target {
-            source.target = target.trim().to_string();
-        }
-        if let Some(enabled) = patch.enabled {
-            source.enabled = enabled;
-        }
-        write_config(&worker, |text| feed_config::upsert_source(text, &source))?;
-        // Only when this edit chose what runs: renaming or pausing a fetcher
-        // someone else added doesn't vouch for its recipe.
-        if chose_what_runs {
-            approve_as_saved(&worker, &source)?;
-        }
-        one_status(&worker, &id)
-    })
-    .await?;
-    Ok(Json(answer).into_response())
-}
-
-/// `DELETE /api/sync/sources/{id}`: stop importing from it. Its folder of
-/// imported data (and hledger's dedup state there) stays.
-pub(crate) async fn delete_route(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Response, SyncReply> {
-    writable(&state)?;
-    let worker = state.clone();
-    blocking(move || {
-        let (config, _) = read_config(&worker)?;
-        if config.source(&id).is_none() {
-            return Err(AppError::NotFound(format!("no sync source {id:?}")));
-        }
-        write_config(&worker, |text| feed_config::remove_source(text, &id))?;
-        if let Some(key) = state_key(&worker, &id) {
-            update_state(&worker, |memory| {
-                memory.sources.remove(&key);
-            });
-        }
-        // A source added again under this id is a new question.
-        let mut approved = approved_list(&worker);
-        let before = approved.len();
-        approved.retain(|entry| !is_approval_of(entry, &id));
-        if approved.len() != before {
-            save_approved(&worker, approved)?;
-        }
-        Ok(())
-    })
-    .await?;
-    Ok(ok())
-}
-
-/// `POST /api/sync/sources/{id}/run`: run this one source now, as **Sync
-/// now** would (a disabled one too: it was asked for by name).
-pub(crate) async fn run_route(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Response, SyncReply> {
-    writable(&state)?;
-    let reader = state.clone();
-    let wanted = id.clone();
-    blocking(move || {
-        read_config(&reader)?
-            .0
-            .source(&wanted)
-            .map(|_| ())
-            .ok_or_else(|| AppError::NotFound(format!("no sync source {wanted:?}")))
-    })
-    .await?;
-    let ran = engine::run(
-        &state,
-        now_seconds(),
-        &engine::Request {
-            mode: Mode::Manual,
-            connection: None,
-            accounts: Vec::new(),
-            reuse_preview: false,
-            sources: engine::Sources::Only(id.clone()),
-        },
-    )
-    .await;
-    let answer = match ran.sources.into_iter().find(|source| source.id == id) {
-        Some(status) => status,
-        None => {
-            let worker = state.clone();
-            blocking(move || one_status(&worker, &id)).await?
-        }
-    };
-    Ok(Json(answer).into_response())
-}
-
-#[derive(Deserialize)]
-pub(crate) struct FilesQuery {
-    kind: String,
-}
-
-/// `GET /api/sync/sources/files?kind=largs|rules|csv|eml`: the journal-relative
-/// files of that kind a source's setup may pick, sorted.
-pub(crate) async fn files_route(
-    State(state): State<AppState>,
-    Query(query): Query<FilesQuery>,
-) -> Result<Response, SyncReply> {
-    let worker = state.clone();
-    let files = blocking(move || {
-        let snapshot = worker.snapshot();
-        let Some(location) = snapshot.storage() else {
-            return Ok(Vec::new());
-        };
-        let pick = match query.kind.as_str() {
-            "largs" => watch::PickKind::Recipe,
-            "csv" => watch::PickKind::Csv,
-            "eml" => watch::PickKind::Email,
-            "rules" => {
-                let discovery = ledgeline_core::rules::discover_in(
-                    Arc::clone(location.vault()),
-                    location.main(),
-                );
-                return Ok(discovery.files.iter().map(|file| file.id.clone()).collect());
-            }
-            other => {
-                return Err(AppError::BadRequest(format!(
-                    "{other:?} isn't a file kind (largs, rules, csv or eml)"
-                )));
-            }
-        };
-        Ok(watch::candidates(
-            &**location.vault(),
-            location.main(),
-            pick,
-        ))
-    })
-    .await?;
-    Ok(Json(files).into_response())
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct AppleRulesBody {
-    path: String,
-}
-
-/// `POST /api/sync/sources/apple-rules` `{path}`: write the bundled Apple
-/// receipts rules file at `path` (journal-relative, `*.rules`, in a folder
-/// that exists) unless something is already there. Answers `{path}`, the file
-/// written or already present.
-pub(crate) async fn apple_rules_route(
-    State(state): State<AppState>,
-    payload: Result<Json<AppleRulesBody>, JsonRejection>,
-) -> Result<Response, SyncReply> {
-    writable(&state)?;
-    let body = json_body(payload)?;
-    let worker = state.clone();
-    let path = blocking(move || {
-        let path = body.path.trim().to_string();
-        feed_config::check_books_path("path", &path, false).map_err(AppError::BadRequest)?;
-        let snapshot = worker.snapshot();
-        let location = snapshot
-            .storage()
-            .ok_or_else(|| AppError::BadRequest("No journal file is open.".to_string()))?;
-        let discovery =
-            ledgeline_core::rules::discover_in(Arc::clone(location.vault()), location.main());
-        if discovery.resolve(&path).is_some() {
-            return Ok(path);
-        }
-        let refused = |why: &str| AppError::BadRequest(format!("{path:?} {why}"));
-        let new = discovery.resolve_new(&path).map_err(|refusal| {
-            use ledgeline_core::rules::CreateRefusal;
-            match refusal {
-                CreateRefusal::Exists => refused("already exists but isn't a rules file"),
-                CreateRefusal::DirectoryMissing => {
-                    refused("is in a folder that doesn't exist; create the folder first")
-                }
-                _ => refused("isn't a place for a rules file (a `.rules` name inside the books)"),
-            }
-        })?;
-        match new
-            .vault()
-            .create_new_shared(new.vault_path(), APPLE_RULES.as_bytes())
-        {
-            Ok(_) => Ok(path),
-            // Lost a race with another writer: something is there now.
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(path),
-            Err(error) => Err(AppError::Internal(format!(
-                "the rules file couldn't be written: {}",
-                error.kind()
-            ))),
-        }
-    })
-    .await?;
-    Ok(Json(serde_json::json!({ "path": path })).into_response())
-}
-
-/// Whether `entry` of `syncApproved` is source `id`'s.
-fn is_approval_of(entry: &str, id: &str) -> bool {
-    entry
-        .strip_prefix(id)
-        .is_some_and(|rest| rest.starts_with(':'))
-}
-
-/// Replace this ledger's `syncApproved` with `list`.
-fn save_approved(state: &AppState, list: Vec<String>) -> Result<(), AppError> {
-    let patch = crate::ui_prefs::Patch::from_json(
-        crate::ui_prefs::SCHEMA,
-        &serde_json::json!({ crate::ui_prefs::SYNC_APPROVED: list }),
-    )
-    .map_err(AppError::from)?;
-    crate::ui_prefs::apply(state, &patch)?;
-    Ok(())
-}
-
-/// Approve source `id` at `fingerprint` on this computer, in place of any
-/// earlier approval of it.
-fn approve(state: &AppState, id: &str, fingerprint: &str) -> Result<(), AppError> {
-    let mut list = approved_list(state);
-    list.retain(|entry| !is_approval_of(entry, id));
-    list.push(approval_key(id, fingerprint));
-    save_approved(state, list)
-}
-
-/// A fetcher saved through this computer's own UI runs here: approve its
-/// recipe as it is now. A recipe that can't be read yet stays unapproved
-/// (its status says what is wrong first).
-fn approve_as_saved(state: &AppState, source: &SourceLink) -> Result<(), AppError> {
-    if source.kind != SourceKind::Fetcher {
-        return Ok(());
-    }
-    let Some(location) = state.snapshot().storage() else {
-        return Ok(());
-    };
-    match load_recipe(&location, source) {
-        Ok(loaded) => approve(state, &source.id, &loaded.fingerprint),
-        Err(_) => Ok(()),
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ApproveBody {
-    /// The fingerprint the user was shown (`problem.fingerprint`).
-    fingerprint: String,
-}
-
-/// `POST /api/sync/sources/{id}/approve` `{fingerprint}`: allow a fetcher
-/// to run on this computer. Saved to the global `ui-prefs.toml`
-/// (`syncApproved`, per ledger), never to the shared `ledgeline.toml`.
-/// Refused (409) when the recipe no longer matches `fingerprint`: what is
-/// approved is what the user saw. Answers the source's status.
-pub(crate) async fn approve_route(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    payload: Result<Json<ApproveBody>, JsonRejection>,
-) -> Result<Response, SyncReply> {
-    let body = json_body(payload)?;
-    let worker = state.clone();
-    let answer = blocking(move || {
-        let (config, _) = read_config(&worker)?;
-        let source = config
-            .source(&id)
-            .cloned()
-            .ok_or_else(|| AppError::NotFound(format!("no sync source {id:?}")))?;
-        if source.kind != SourceKind::Fetcher {
-            return Err(AppError::BadRequest(
-                "only a fetcher needs approval to run".to_string(),
-            ));
-        }
-        let location = worker
-            .snapshot()
-            .storage()
-            .ok_or_else(|| AppError::BadRequest("No journal file is open.".to_string()))?;
-        let loaded = load_recipe(&location, &source)
-            .map_err(|problem| AppError::Conflict(problem.message))?;
-        if loaded.fingerprint != body.fingerprint.trim() {
-            return Err(AppError::Conflict(
-                "The recipe changed after it was shown; look at it again before allowing it."
-                    .to_string(),
-            ));
-        }
-        approve(&worker, &id, &loaded.fingerprint)?;
-        one_status(&worker, &id)
-    })
-    .await?;
-    Ok(Json(answer).into_response())
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct DismissBody {
-    kind: String,
-    id: String,
-    dismissed: bool,
-}
-
-/// `POST /api/sync/dismiss` `{kind: "connection"|"source", id, dismissed}`:
-/// stop (or resume) mentioning a connection or source on this computer.
-/// Saved to the global `ui-prefs.toml` (`syncDismissed`, per ledger), never
-/// to the shared `ledgeline.toml`.
-pub(crate) async fn dismiss_route(
-    State(state): State<AppState>,
-    payload: Result<Json<DismissBody>, JsonRejection>,
-) -> Result<Response, SyncReply> {
-    let body = json_body(payload)?;
-    let worker = state.clone();
-    blocking(move || {
-        if !matches!(body.kind.as_str(), "connection" | "source") {
-            return Err(AppError::BadRequest(
-                "`kind` is \"connection\" or \"source\"".to_string(),
-            ));
-        }
-        let safe = (1..=64).contains(&body.id.len())
-            && body
-                .id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
-        if !safe {
-            return Err(AppError::BadRequest(format!("{:?} isn't an id", body.id)));
-        }
-        let entry = dismissed_key(&body.kind, &body.id);
-        let mut list = dismissed_list(&worker);
-        list.retain(|item| *item != entry);
-        if body.dismissed {
-            list.push(entry);
-        }
-        let patch = crate::ui_prefs::Patch::from_json(
-            crate::ui_prefs::SCHEMA,
-            &serde_json::json!({ crate::ui_prefs::SYNC_DISMISSED: list }),
-        )
-        .map_err(AppError::from)?;
-        crate::ui_prefs::apply(&worker, &patch)?;
-        Ok(())
-    })
-    .await?;
-    Ok(ok())
-}
-
-/// The `/api/sync/sources/*` and `/api/sync/dismiss` routes.
-pub(crate) fn routes() -> axum::Router<AppState> {
-    use axum::routing::{get, post};
-    axum::Router::new()
-        .route("/api/sync/sources", post(create_route))
-        .route("/api/sync/sources/files", get(files_route))
-        .route("/api/sync/sources/apple-rules", post(apple_rules_route))
-        .route(
-            "/api/sync/sources/{id}",
-            axum::routing::patch(patch_route).delete(delete_route),
-        )
-        .route("/api/sync/sources/{id}/run", post(run_route))
-        .route("/api/sync/sources/{id}/approve", post(approve_route))
-        .route("/api/sync/dismiss", post(dismiss_route))
+/// "2026-10-18 MABC123XYZ wasn't imported: …", the warning a watched folder
+/// gives for it.
+impl std::fmt::Display for SkippedReceipt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} wasn't imported: {}", self.label, self.reason)
+    }
 }

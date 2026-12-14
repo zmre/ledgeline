@@ -143,7 +143,7 @@ pub struct WireProblem {
 const MAX_DETAIL_CHARS: usize = 2_000;
 
 /// `text` with control characters other than newline and tab removed, at
-/// most [`MAX_DETAIL_CHARS`] characters.
+/// most `MAX_DETAIL_CHARS` characters.
 #[must_use]
 pub fn clip(text: &str) -> String {
     text.chars()
@@ -362,7 +362,7 @@ impl WireProblem {
         let message = if lasting {
             format!(
                 "Can't reach SimpleFIN since {}.",
-                short_date(&crate::sync::iso_utc(since))
+                short_date(&super::iso_utc(since))
             )
         } else {
             format!("Couldn't reach {host}. Check your connection.")

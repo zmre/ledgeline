@@ -3215,7 +3215,6 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 name = "ledgeline"
 version = "0.5.0"
 dependencies = [
- "apple-native-keyring-store",
  "arc-swap",
  "async-trait",
  "axum",
@@ -3227,7 +3226,6 @@ dependencies = [
  "futures",
  "getrandom 0.4.4",
  "http-body-util",
- "keyring-core",
  "ledgeline",
  "ledgeline-apple-email-import",
  "ledgeline-assistant",
@@ -3255,9 +3253,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "windows-native-keyring-store",
  "wry",
- "zbus-secret-service-keyring-store",
  "zip",
 ]
 
@@ -3538,14 +3534,19 @@ name = "ledgeline-sync"
 version = "0.5.0"
 dependencies = [
  "apple-native-keyring-store",
+ "async-trait",
  "axum",
+ "base64 0.23.1",
  "chrono",
  "clap",
  "csv",
  "dirs 7.0.0",
  "futures",
+ "getrandom 0.4.4",
  "itertools 0.15.0",
  "keyring-core",
+ "ledgeline-apple-email-import",
+ "ledgeline-core",
  "reqwest",
  "rpassword",
  "serde",

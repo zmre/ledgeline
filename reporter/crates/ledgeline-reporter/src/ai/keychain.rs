@@ -6,9 +6,9 @@
 //! In browser mode (e2e) keys stay in memory. A build without `keychain`
 //! has no store and says so; there is no plaintext fallback.
 //!
-//! The keyring code mirrors Ledgeline's `sync::secrets::KeyringStore`
-//! (ledgeline-server), which Reporter can't depend on: one for the owner to
-//! move into `ledgeline-shell`.
+//! The keyring code mirrors `ledgeline_sync::runner::secrets::KeyringStore`
+//! (bank sync's store, which Reporter can depend on now): one for the owner
+//! to fold together.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};

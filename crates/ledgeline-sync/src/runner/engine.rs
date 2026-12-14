@@ -47,16 +47,16 @@ use serde::Deserialize;
 
 use super::auto::{self, ConnFacts, LinkFacts, Mode, NeedsUser, SyncPlan, SyncPrefs};
 use super::client::{AccountsQuery, FeedError};
+use super::import::{HeadlessImport, HeadlessPreview};
 use super::state::{AccountState, ConnState, RemoteSummary, SyncState};
 use super::wire::{
     Outcome, ProblemCode, Severity, WireBankBalance, WireHistory, WireProblem, WireRunAccount,
     WireSyncRun, manage_url,
 };
-use super::{SyncReply, access_for, link, read_config, read_state, slug, update_state};
-use crate::AppState;
-use crate::error::AppError;
-use crate::import_api::{self, HeadlessImport, HeadlessPreview};
-use crate::ui_prefs::{self, SyncSettings};
+use super::{
+    SyncError, SyncHost, SyncReply, SyncSettings, access_for, link, read_config, read_state, slug,
+    update_state,
+};
 
 const DAY: i64 = 86_400;
 
@@ -64,27 +64,27 @@ const DAY: i64 = 86_400;
 const STALE_DAYS: i64 = 14;
 
 /// The fallback account a rules file without `account2` uses.
-pub(crate) const DEFAULT_FALLBACK: &str = "expenses:unknown";
+pub const DEFAULT_FALLBACK: &str = "expenses:unknown";
 
 /// What to run.
 #[derive(Debug, Clone)]
-pub(crate) struct Request {
-    pub(crate) mode: Mode,
+pub struct Request {
+    pub mode: Mode,
     /// One connection, or all.
-    pub(crate) connection: Option<String>,
+    pub connection: Option<String>,
     /// These account keys only; empty = every linked account.
-    pub(crate) accounts: Vec<String>,
+    pub accounts: Vec<String>,
     /// Use the link preview's batch when it's fresh and covers the run
     /// (`link` only: the first sync right after the preview). A user's
     /// **Sync now** always asks the bank again.
-    pub(crate) reuse_preview: bool,
+    pub reuse_preview: bool,
     /// Which `[[sync.source]]` entries run, after the bank links.
-    pub(crate) sources: Sources,
+    pub sources: Sources,
 }
 
 /// The sources a run includes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Sources {
+pub enum Sources {
     /// None: a run about bank links only.
     None,
     /// Every enabled source, after the bank links.
@@ -103,9 +103,9 @@ impl Drop for Running<'_> {
 }
 
 /// A background tick: a run in [`Mode::Auto`] when the setting is on.
-pub(crate) async fn run_auto(state: &AppState, now: i64) {
+pub async fn run_auto<H: SyncHost>(state: &H, now: i64) {
     let reader = state.clone();
-    let Ok(settings) = super::blocking(move || Ok(ui_prefs::sync_settings(&reader))).await else {
+    let Ok(settings) = state.blocking(move || Ok(reader.sync_settings())).await else {
         return;
     };
     if !settings.auto_sync {
@@ -127,18 +127,19 @@ pub(crate) async fn run_auto(state: &AppState, now: i64) {
 
 /// One run at `now`. Never fails: every outcome is in the answer and in
 /// `sync-state.json`.
-pub(crate) async fn run(state: &AppState, now: i64, request: &Request) -> WireSyncRun {
-    let session = state.sync();
+pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyncRun {
+    let session = state.session();
     let _one_at_a_time = session.run_lock().lock().await;
     session.set_running(true);
     let _running = Running(session);
 
     let reader = state.clone();
-    let gathered = super::blocking(move || {
-        let (config, _) = read_config(&reader)?;
-        Ok((config, ui_prefs::sync_settings(&reader)))
-    })
-    .await;
+    let gathered = state
+        .blocking(move || {
+            let (config, _) = read_config(&reader)?;
+            Ok((config, reader.sync_settings()))
+        })
+        .await;
     let (config, settings) = match gathered {
         Ok(gathered) => gathered,
         Err(error) => {
@@ -252,13 +253,13 @@ fn failed_account(link: &AccountLink, outcome: Outcome, problem: WireProblem) ->
 
 /// A link that passed every check, with what its import needs.
 #[derive(Debug, Clone)]
-pub(crate) struct ReadyLink {
-    pub(crate) link: AccountLink,
-    pub(crate) key: String,
+pub struct ReadyLink {
+    pub link: AccountLink,
+    pub key: String,
     /// The CSV header, from the rules file's own `fields` line.
-    pub(crate) columns: FeedColumns,
+    pub columns: FeedColumns,
     /// The rules file's `account2`: where an uncategorized row lands.
-    pub(crate) fallback: String,
+    pub fallback: String,
 }
 
 /// Check one link's paths inside the journal's folder (`ledgeline.toml` is
@@ -267,12 +268,12 @@ pub(crate) struct ReadyLink {
 /// # Errors
 /// A `setup` problem for a rules file that doesn't resolve, a `target`
 /// problem for a journal file that isn't a writable part of this journal.
-pub(crate) fn ready(ctx: &link::Context, link: &AccountLink) -> Result<ReadyLink, WireProblem> {
+pub fn ready(ctx: &link::Context, link: &AccountLink) -> Result<ReadyLink, WireProblem> {
     let key = link.key();
     let discovery = ctx.discovery.as_ref().ok_or_else(|| {
         WireProblem::setup("No journal file is open, so there is nowhere to sync into.")
     })?;
-    let rules = import_api::resolve_rules(discovery, &link.rules)
+    let rules = super::import::resolve_rules(discovery, &link.rules)
         .ok()
         .and(discovery.resolve(&link.rules))
         .ok_or_else(|| {
@@ -307,7 +308,7 @@ pub(crate) fn ready(ctx: &link::Context, link: &AccountLink) -> Result<ReadyLink
 /// A file written before `mcc`, `mcc_name` and `extra` existed names only the
 /// first seven. Its names are kept and the three new columns get their
 /// defaults: the CSV still has them, at the end, where hledger ignores them.
-pub(crate) fn columns_of(rules_text: &str) -> FeedColumns {
+pub fn columns_of(rules_text: &str) -> FeedColumns {
     let fields = RulesDoc::parse(rules_text)
         .settings()
         .fields
@@ -348,7 +349,7 @@ pub(crate) fn columns_of(rules_text: &str) -> FeedColumns {
 /// Whether a rules file's text reads the sync CSV: ten fields, or the seven
 /// of a file written before `mcc`/`mcc_name`/`extra`, and the sixth (the id)
 /// written as the transaction's `id:` tag.
-pub(crate) fn fits_sync(rules_text: &str) -> bool {
+pub fn fits_sync(rules_text: &str) -> bool {
     let fields = RulesDoc::parse(rules_text)
         .settings()
         .fields
@@ -358,7 +359,7 @@ pub(crate) fn fits_sync(rules_text: &str) -> bool {
 }
 
 /// The planner's view of `connection`, from the config and the state file.
-pub(crate) fn conn_facts(
+pub fn conn_facts(
     connection: &str,
     links: &[ReadyLink],
     memory: &SyncState,
@@ -398,14 +399,14 @@ pub(crate) fn conn_facts(
 
 /// When the background schedule next has something to do, for the status
 /// line: the soonest of every connection's next due time.
-pub(crate) fn next_auto(
-    state: &AppState,
+pub fn next_auto<H: SyncHost>(
+    state: &H,
     now: i64,
     config: &SyncConfig,
     memory: &SyncState,
     settings: &SyncSettings,
 ) -> Option<i64> {
-    let snapshot = state.snapshot();
+    let snapshot = state.books();
     let ctx = link::Context::of(state, &snapshot);
     let prefs = SyncPrefs {
         auto_sync: settings.auto_sync,
@@ -422,7 +423,7 @@ pub(crate) fn next_auto(
                 .filter_map(|link| ready(&ctx, link).ok())
                 .collect();
             let facts = conn_facts(&connection.id, &links, memory, now, true);
-            let backoff = state.sync().auto().backoff_until(&connection.id, now);
+            let backoff = state.session().auto().backoff_until(&connection.id, now);
             match auto::plan_sync(
                 now,
                 super::local_offset(now),
@@ -455,8 +456,8 @@ struct AccountRun {
 
 /// The `[start, end)` dates of a run's fetch, the accounts asked for, and
 /// what came back, for one connection.
-async fn run_connection(
-    state: &AppState,
+async fn run_connection<H: SyncHost>(
+    state: &H,
     now: i64,
     request: &Request,
     connection: &ConnectionLink,
@@ -476,22 +477,23 @@ async fn run_connection(
     // Local checks first: paths, the keychain, the plan. No network.
     let reader = state.clone();
     let conn_id = connection.id.clone();
-    let checked = super::blocking(move || {
-        let snapshot = reader.snapshot();
-        let ctx = link::Context::of(&reader, &snapshot);
-        let (ready_links, broken): (Vec<_>, Vec<_>) = links
-            .into_iter()
-            .filter(|link| link.enabled)
-            .map(|link| ready(&ctx, &link).map_err(|problem| (link, problem)))
-            .partition(Result::is_ok);
-        let ready_links: Vec<ReadyLink> = ready_links.into_iter().flatten().collect();
-        let broken: Vec<(AccountLink, WireProblem)> =
-            broken.into_iter().filter_map(Result::err).collect();
-        let access = access_for(&reader, &conn_id);
-        let memory = read_state(&reader);
-        Ok((ready_links, broken, access, memory))
-    })
-    .await;
+    let checked = state
+        .blocking(move || {
+            let snapshot = reader.books();
+            let ctx = link::Context::of(&reader, &snapshot);
+            let (ready_links, broken): (Vec<_>, Vec<_>) = links
+                .into_iter()
+                .filter(|link| link.enabled)
+                .map(|link| ready(&ctx, &link).map_err(|problem| (link, problem)))
+                .partition(Result::is_ok);
+            let ready_links: Vec<ReadyLink> = ready_links.into_iter().flatten().collect();
+            let broken: Vec<(AccountLink, WireProblem)> =
+                broken.into_iter().filter_map(Result::err).collect();
+            let access = access_for(&reader, &conn_id);
+            let memory = read_state(&reader);
+            Ok((ready_links, broken, access, memory))
+        })
+        .await;
     let Ok((ready_links, broken, access, memory)) = checked else {
         return out;
     };
@@ -517,7 +519,7 @@ async fn run_connection(
         auto_sync: settings.auto_sync,
         every_hours: settings.every_hours,
     };
-    let backoff = state.sync().auto().backoff_until(&connection.id, now);
+    let backoff = state.session().auto().backoff_until(&connection.id, now);
     let plan = auto::plan_sync(
         now,
         offset,
@@ -585,12 +587,12 @@ async fn run_connection(
     out.quota_warning = fetched.requests_today >= auto::MANUAL_WARN;
     let batch = match fetched.result {
         Ok(batch) => {
-            state.sync().auto().clear_backoff(&connection.id);
+            state.session().auto().clear_backoff(&connection.id);
             batch
         }
         Err(error) => {
             if error.is_transient() {
-                state.sync().auto().back_off(&connection.id, now);
+                state.session().auto().back_off(&connection.id, now);
             }
             let problem = update_state(state, |memory| {
                 let conn = memory.connections.entry(connection.id.clone()).or_default();
@@ -716,7 +718,7 @@ async fn run_connection(
         let balance = feed_account.and_then(|account| balance_check(state, ready, account, offset));
         let key = ready.key.clone();
         let fetched_ids_known: HashSet<String> = {
-            let snapshot = state.snapshot();
+            let snapshot = state.books();
             dupes::known_ids(&snapshot.raw)
         };
         let recorded = update_state(state, |memory| {
@@ -830,8 +832,8 @@ struct Fetched {
 
 /// Fetch `windows` in order, counting each request against the day's quota
 /// before it is sent, and merge them. Stops at the first failure.
-async fn fetch_windows(
-    state: &AppState,
+async fn fetch_windows<H: SyncHost>(
+    state: &H,
     now: i64,
     connection: &str,
     access: &AccessUrl,
@@ -843,7 +845,9 @@ async fn fetch_windows(
     let mut requests_today = 0;
     if reuse_preview
         && let Some(start) = windows.iter().map(|w| w.start).min()
-        && let Some(cached) = state.sync().fresh_batch(connection, now, start, &accounts)
+        && let Some(cached) = state
+            .session()
+            .fresh_batch(connection, now, start, &accounts)
     {
         return Fetched {
             result: Ok(cached),
@@ -861,7 +865,7 @@ async fn fetch_windows(
             accounts: accounts.clone(),
         };
         requests_today = count_request(state, connection, now);
-        match state.sync().provider().accounts(access, &query).await {
+        match state.session().provider().accounts(access, &query).await {
             Ok(batch) => {
                 merged = Some(match merged {
                     None => batch,
@@ -884,7 +888,7 @@ async fn fetch_windows(
 
 /// Count one request for `connection` on `now`'s UTC day, persisted before
 /// it is sent; answer the day's count.
-pub(crate) fn count_request(state: &AppState, connection: &str, now: i64) -> u32 {
+pub fn count_request<H: SyncHost>(state: &H, connection: &str, now: i64) -> u32 {
     update_state(state, |memory| {
         let conn = memory
             .connections
@@ -900,8 +904,8 @@ pub(crate) fn count_request(state: &AppState, connection: &str, now: i64) -> u32
 ///
 /// # Errors
 /// The problem to show.
-pub(crate) async fn fetch_balances(
-    state: &AppState,
+pub async fn fetch_balances<H: SyncHost>(
+    state: &H,
     connection: &str,
     access: &AccessUrl,
     now: i64,
@@ -914,13 +918,16 @@ pub(crate) async fn fetch_balances(
         balances_only: true,
         ..AccountsQuery::default()
     };
-    match state.sync().provider().accounts(access, &query).await {
+    match state.session().provider().accounts(access, &query).await {
         Ok(batch) => {
             let mut remote = remote_summaries(&batch);
             for summary in &mut remote {
                 if let Some(url) = summary.currency_url.clone()
-                    && let Ok(Some(symbol)) =
-                        state.sync().provider().currency_symbol(access, &url).await
+                    && let Ok(Some(symbol)) = state
+                        .session()
+                        .provider()
+                        .currency_symbol(access, &url)
+                        .await
                 {
                     summary.currency = symbol;
                 }
@@ -989,7 +996,7 @@ fn merge(mut earlier: FeedBatch, later: FeedBatch) -> FeedBatch {
 }
 
 /// The accounts a batch lists, for the Accounts tab and the wizard.
-pub(crate) fn remote_summaries(batch: &FeedBatch) -> Vec<RemoteSummary> {
+pub fn remote_summaries(batch: &FeedBatch) -> Vec<RemoteSummary> {
     batch
         .accounts
         .iter()
@@ -1044,7 +1051,7 @@ fn errlist(batch: &FeedBatch) -> Vec<String> {
 }
 
 /// The problem for a failed request.
-pub(crate) fn feed_error_problem(
+pub fn feed_error_problem(
     error: &FeedError,
     connection: &str,
     host: &str,
@@ -1162,8 +1169,8 @@ fn account_problems(
 }
 
 /// Normalize, split and import one account, under the import lock.
-async fn import_account(
-    state: &AppState,
+async fn import_account<H: SyncHost>(
+    state: &H,
     now: i64,
     offset: i32,
     ready: &ReadyLink,
@@ -1177,77 +1184,78 @@ async fn import_account(
     let account = account.clone();
     let connection_name = connection_name.to_string();
     let settings = settings.clone();
-    super::blocking(move || {
-        let snapshot = worker.snapshot();
-        let journal = &snapshot.raw;
-        let known = dupes::known_ids(journal);
-        let normalized = normalize(
-            &account,
-            &NormalizeOptions {
-                start_date: &ready.link.start_date,
-                account_short: &ready.key,
-                columns: &ready.columns,
-                utc_offset_seconds: offset,
-            },
-        );
-        let data_through = normalized.rows.iter().map(|row| row.date.clone()).max();
-        let fetched = fetched_ids(&account, &ready.key);
-        let split = dupes::split(
-            normalized.rows,
-            journal,
-            &ready.link.journal_account,
-            &known,
-            &fetched,
-        );
-        let mut run = AccountRun {
-            held: split.held,
-            already: split.already.len(),
-            data_through,
+    state
+        .blocking(move || {
+            let snapshot = worker.books();
+            let journal = &snapshot.raw;
+            let known = dupes::known_ids(journal);
+            let normalized = normalize(
+                &account,
+                &NormalizeOptions {
+                    start_date: &ready.link.start_date,
+                    account_short: &ready.key,
+                    columns: &ready.columns,
+                    utc_offset_seconds: offset,
+                },
+            );
+            let data_through = normalized.rows.iter().map(|row| row.date.clone()).max();
+            let fetched = fetched_ids(&account, &ready.key);
+            let split = dupes::split(
+                normalized.rows,
+                journal,
+                &ready.link.journal_account,
+                &known,
+                &fetched,
+            );
+            let mut run = AccountRun {
+                held: split.held,
+                already: split.already.len(),
+                data_through,
+                ..AccountRun::default()
+            };
+            if split.fresh.is_empty() {
+                return Ok(run);
+            }
+            match import_rows(
+                &worker,
+                now,
+                offset,
+                &ready,
+                &split.fresh,
+                &connection_name,
+                &settings,
+            ) {
+                Ok(imported) => {
+                    run.added = imported.added;
+                    run.uncategorized = imported.uncategorized;
+                }
+                Err(failure) => {
+                    run.outcome = Some(failure.outcome);
+                    run.problem = failure.problem;
+                }
+            }
+            Ok(run)
+        })
+        .await
+        .unwrap_or_else(|error| AccountRun {
+            outcome: Some(Outcome::Failed),
+            problem: Some(WireProblem::other(error.to_string(), Severity::Error)),
             ..AccountRun::default()
-        };
-        if split.fresh.is_empty() {
-            return Ok(run);
-        }
-        match import_rows(
-            &worker,
-            now,
-            offset,
-            &ready,
-            &split.fresh,
-            &connection_name,
-            &settings,
-        ) {
-            Ok(imported) => {
-                run.added = imported.added;
-                run.uncategorized = imported.uncategorized;
-            }
-            Err(failure) => {
-                run.outcome = Some(failure.outcome);
-                run.problem = failure.problem;
-            }
-        }
-        Ok(run)
-    })
-    .await
-    .unwrap_or_else(|error| AccountRun {
-        outcome: Some(Outcome::Failed),
-        problem: Some(WireProblem::other(error.to_string(), Severity::Error)),
-        ..AccountRun::default()
-    })
+        })
 }
 
 /// What an import appended.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Imported {
-    pub(crate) added: usize,
-    pub(crate) uncategorized: usize,
+pub struct Imported {
+    pub added: usize,
+    pub uncategorized: usize,
 }
 
 /// Why an import wrote nothing.
 #[derive(Debug, Clone)]
-pub(crate) struct Failure {
-    pub(crate) outcome: Outcome,
-    pub(crate) problem: Option<WireProblem>,
+pub struct Failure {
+    pub outcome: Outcome,
+    pub problem: Option<WireProblem>,
 }
 
 impl Failure {
@@ -1261,12 +1269,7 @@ impl Failure {
 
 /// The folder an account's CSVs go in, journal-relative:
 /// `<syncSourceDir>/<connection>/<account>-<key prefix>`.
-pub(crate) fn source_folder(
-    source_dir: &str,
-    connection_name: &str,
-    label: &str,
-    key: &str,
-) -> String {
+pub fn source_folder(source_dir: &str, connection_name: &str, label: &str, key: &str) -> String {
     let prefix: String = key.chars().take(6).collect();
     format!(
         "{source_dir}/{}/{}-{prefix}",
@@ -1281,8 +1284,8 @@ pub(crate) fn source_folder(
 /// # Errors
 /// A [`Failure`]: a conflict is `skipped` with no problem (the next run
 /// retries); everything else is `failed` with its problem.
-pub(crate) fn import_rows(
-    state: &AppState,
+pub fn import_rows<H: SyncHost>(
+    state: &H,
     now: i64,
     offset: i32,
     ready: &ReadyLink,
@@ -1296,10 +1299,10 @@ pub(crate) fn import_rows(
             problem: None,
         });
     }
-    if let Err(error) = import_api::resolve_hledger(state.app_dirs()) {
+    if let Err(error) = state.hledger() {
         return Err(Failure::failed(WireProblem::hledger(&error.to_string())));
     }
-    let location = state.snapshot().storage().ok_or_else(|| {
+    let location = state.books().storage().ok_or_else(|| {
         Failure::failed(WireProblem::setup(
             "No journal file is open, so there is nowhere to sync into.",
         ))
@@ -1334,7 +1337,8 @@ pub(crate) fn import_rows(
         })?;
     let csv_path = format!("{folder}/{name}");
     let csv = to_csv(rows, &ready.columns);
-    let stage_id = import_api::stage_headless(state, &name, &csv)
+    let stage_id = state
+        .stage_csv(&name, &csv)
         .map_err(|error| Failure::failed(WireProblem::other(error.to_string(), Severity::Error)))?;
     let import = HeadlessImport {
         stage_id,
@@ -1363,7 +1367,7 @@ pub(crate) fn import_rows(
     };
     // Every fetch is a new file; a `.latest` marker would only ever hide a
     // late-arriving row from a later, hand-run import of this CSV.
-    if let Ok(marker) = dir.child(&crate::stage::latest_name(&name)) {
+    if let Ok(marker) = dir.child(&super::import::latest_name(&name)) {
         let _ = vault.remove_file(&marker);
     }
     prune(&**vault, &dir, now, offset, settings.keep_days);
@@ -1379,8 +1383,8 @@ pub(crate) fn import_rows(
 ///
 /// # Errors
 /// A `setup` problem.
-pub(crate) fn books_folder(
-    location: &crate::location::JournalLocation,
+pub fn books_folder(
+    location: &ledgeline_core::location::JournalLocation,
     folder: &str,
     source_dir: &str,
 ) -> Result<VaultPath, WireProblem> {
@@ -1407,13 +1411,13 @@ pub(crate) fn books_folder(
 
 /// Why [`import_staged`] wrote nothing.
 #[derive(Debug)]
-pub(crate) enum StagedFailure {
+pub enum StagedFailure {
     /// hledger refused the rules (its stderr, redacted).
     Rules(String),
     /// The journal changed mid-import: retry next time.
     Conflict,
     /// Anything else the import said.
-    App(AppError),
+    App(SyncError),
 }
 
 /// A staged CSV through the import screen's own dry run and commit: `None`
@@ -1422,11 +1426,11 @@ pub(crate) enum StagedFailure {
 ///
 /// # Errors
 /// [`StagedFailure`].
-pub(crate) fn import_staged(
-    state: &AppState,
+pub fn import_staged<H: SyncHost>(
+    state: &H,
     import: &HeadlessImport,
 ) -> Result<Option<(usize, String)>, StagedFailure> {
-    let entries = match import_api::headless_dry_run(state, import) {
+    let entries = match state.dry_run(import) {
         Ok(HeadlessPreview::Proposed { count: 0, .. }) => return Ok(None),
         Ok(HeadlessPreview::Proposed { entries, .. }) => entries,
         Ok(HeadlessPreview::Failed { stderr }) => return Err(StagedFailure::Rules(stderr)),
@@ -1435,7 +1439,7 @@ pub(crate) fn import_staged(
     #[cfg(feature = "test-fakes")]
     {
         use std::sync::atomic::Ordering;
-        let injected = &state.sync().inject_conflicts;
+        let injected = &state.session().inject_conflicts;
         if injected
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
@@ -1443,19 +1447,19 @@ pub(crate) fn import_staged(
             return Err(StagedFailure::Conflict);
         }
     }
-    match import_api::headless_commit(state, import) {
+    match state.commit(import) {
         Ok(added) => Ok(Some((added, entries))),
-        Err(AppError::Conflict(_)) => Err(StagedFailure::Conflict),
+        Err(SyncError::Conflict(_)) => Err(StagedFailure::Conflict),
         Err(error) => Err(StagedFailure::App(error)),
     }
 }
 
 /// An import error as a problem: the target, hledger, or anything else.
-fn app_error_problem(error: &AppError, ready: &ReadyLink) -> WireProblem {
+fn app_error_problem(error: &SyncError, ready: &ReadyLink) -> WireProblem {
     let text = error.to_string();
     if text.contains("cannot be imported into") || text.contains("is not a journal") {
         WireProblem::target(&ready.link.target, &ready.key).detail(text)
-    } else if text.contains("hledger") && matches!(error, AppError::Unavailable(_)) {
+    } else if text.contains("hledger") && matches!(error, SyncError::Unavailable(_)) {
         WireProblem::hledger(&text)
     } else {
         WireProblem::other(
@@ -1524,11 +1528,7 @@ fn count_fallback(entries: &str, fallback: &str) -> usize {
 /// `account`'s balance in `journal` at the end of `date`, summed across its
 /// subaccounts: `(quantity, a sample amount for its commodity and style)`,
 /// or `None` when it holds more than one commodity (or none).
-pub(crate) fn ledger_balance(
-    journal: &Journal,
-    account: &str,
-    date: &str,
-) -> Option<(Dec, Amount)> {
+pub fn ledger_balance(journal: &Journal, account: &str, date: &str) -> Option<(Dec, Amount)> {
     let prefix = format!("{account}:");
     let mut sums: BTreeMap<String, (Dec, Amount)> = BTreeMap::new();
     for txn in journal.transactions.iter() {
@@ -1565,7 +1565,7 @@ pub(crate) fn ledger_balance(
 
 /// `quantity` for display, in `sample`'s commodity and the journal's style
 /// for it (digit groups included): `$32,292.23`.
-pub(crate) fn render_like(journal: &Journal, quantity: Dec, sample: &Amount) -> String {
+pub fn render_like(journal: &Journal, quantity: Dec, sample: &Amount) -> String {
     // The `commodity` directive's style when there is one: a sample posting
     // may be an elided one, whose inferred amount has no style of its own.
     let style = journal
@@ -1584,8 +1584,8 @@ pub(crate) fn render_like(journal: &Journal, quantity: Dec, sample: &Amount) -> 
 /// The bank's balance against the ledger's on the bank's balance date:
 /// `(bank, ledger, difference)` with the difference `None` when they agree or
 /// can't be compared.
-fn balance_check(
-    state: &AppState,
+fn balance_check<H: SyncHost>(
+    state: &H,
     ready: &ReadyLink,
     account: &FeedAccount,
     offset: i32,
@@ -1600,7 +1600,7 @@ fn balance_check(
         amount: account.balance.clone(),
         date: date.clone(),
     };
-    let snapshot = state.snapshot();
+    let snapshot = state.books();
     let Some((ledger, sample)) =
         ledger_balance(&snapshot.journal, &ready.link.journal_account, &date)
     else {
@@ -1628,7 +1628,7 @@ fn balance_check(
 /// What the user decided about a held row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum HeldAction {
+pub enum HeldAction {
     /// Import anyway: a one-row CSV through the same path.
     Import,
     /// It's a duplicate: record the row's id on the existing transaction.
@@ -1640,8 +1640,8 @@ pub(crate) enum HeldAction {
 /// # Errors
 /// `404` for an unknown account or row; `409` when the transaction it matched
 /// has changed; the import's problem as `422`.
-pub(crate) async fn resolve_held(
-    state: &AppState,
+pub async fn resolve_held<H: SyncHost>(
+    state: &H,
     now: i64,
     key: &str,
     held_id: &str,
@@ -1649,21 +1649,22 @@ pub(crate) async fn resolve_held(
 ) -> Result<(), SyncReply> {
     let reader = state.clone();
     let wanted_key = key.to_string();
-    let (link, memory) = super::blocking(move || {
-        let (config, _) = read_config(&reader)?;
-        let link = config
-            .account(&wanted_key)
-            .cloned()
-            .ok_or_else(|| AppError::NotFound(format!("no linked account {wanted_key:?}")))?;
-        Ok((link, read_state(&reader)))
-    })
-    .await?;
+    let (link, memory) = state
+        .blocking(move || {
+            let (config, _) = read_config(&reader)?;
+            let link = config
+                .account(&wanted_key)
+                .cloned()
+                .ok_or_else(|| SyncError::NotFound(format!("no linked account {wanted_key:?}")))?;
+            Ok((link, read_state(&reader)))
+        })
+        .await?;
     let held = memory
         .accounts
         .get(key)
         .and_then(|account| account.held.iter().find(|h| h.row.id == held_id))
         .cloned()
-        .ok_or_else(|| AppError::NotFound(format!("no held transaction {held_id:?}")))?;
+        .ok_or_else(|| SyncError::NotFound(format!("no held transaction {held_id:?}")))?;
     let connection_name = read_config(state)?
         .0
         .connection(&link.connection)
@@ -1675,26 +1676,27 @@ pub(crate) async fn resolve_held(
             let _imports = state.import_writes().lock().await;
             let worker = state.clone();
             let row = held.row.clone();
-            let outcome = super::blocking(move || {
-                let snapshot = worker.snapshot();
-                let ctx = link::Context::of(&worker, &snapshot);
-                let ready =
-                    ready(&ctx, &link).map_err(|problem| AppError::BadRequest(problem.message))?;
-                if dupes::known_ids(&snapshot.raw).contains(&row.id) {
-                    return Ok(Ok(Imported::default()));
-                }
-                let settings = ui_prefs::sync_settings(&worker);
-                Ok(import_rows(
-                    &worker,
-                    now,
-                    super::local_offset(now),
-                    &ready,
-                    std::slice::from_ref(&row),
-                    &connection_name,
-                    &settings,
-                ))
-            })
-            .await?;
+            let outcome = state
+                .blocking(move || {
+                    let snapshot = worker.books();
+                    let ctx = link::Context::of(&worker, &snapshot);
+                    let ready = ready(&ctx, &link)
+                        .map_err(|problem| SyncError::BadRequest(problem.message))?;
+                    if dupes::known_ids(&snapshot.raw).contains(&row.id) {
+                        return Ok(Ok(Imported::default()));
+                    }
+                    let settings = worker.sync_settings();
+                    Ok(import_rows(
+                        &worker,
+                        now,
+                        super::local_offset(now),
+                        &ready,
+                        std::slice::from_ref(&row),
+                        &connection_name,
+                        &settings,
+                    ))
+                })
+                .await?;
             match outcome {
                 Ok(imported) => {
                     forget_held(state, key, held_id, now, imported.added);
@@ -1702,7 +1704,7 @@ pub(crate) async fn resolve_held(
                 }
                 Err(failure) => Err(failure.problem.map_or_else(
                     || {
-                        SyncReply::App(AppError::Conflict(
+                        SyncReply::App(SyncError::Conflict(
                             "the journal changed while importing; try again".to_string(),
                         ))
                     },
@@ -1714,16 +1716,17 @@ pub(crate) async fn resolve_held(
             let worker = state.clone();
             let existing = held.existing.clone();
             let id = held.row.id.clone();
-            super::blocking(move || {
-                mark_duplicate(
-                    &worker,
-                    existing.index,
-                    &existing.date,
-                    &existing.description,
-                    &id,
-                )
-            })
-            .await?;
+            state
+                .blocking(move || {
+                    mark_duplicate(
+                        &worker,
+                        existing.index,
+                        &existing.date,
+                        &existing.description,
+                        &id,
+                    )
+                })
+                .await?;
             forget_held(state, key, held_id, now, 0);
             Ok(())
         }
@@ -1733,17 +1736,18 @@ pub(crate) async fn resolve_held(
 /// Record `id` as one more `id:` tag on the transaction at `index`, through
 /// the transaction editor, after checking it is still the one the row was
 /// held against.
-fn mark_duplicate(
-    state: &AppState,
+fn mark_duplicate<H: SyncHost>(
+    state: &H,
     index: usize,
     date: &str,
     description: &str,
     id: &str,
-) -> Result<(), AppError> {
-    let index =
-        Tindex(u32::try_from(index).map_err(|_| AppError::NotFound("no such transaction".into()))?);
-    let mut guard = crate::edit_api::lock_editor(state)?;
-    let editor = crate::edit_api::bound(&mut guard)?;
+) -> Result<(), SyncError> {
+    let index = Tindex(
+        u32::try_from(index).map_err(|_| SyncError::NotFound("no such transaction".into()))?,
+    );
+    let mut guard = state.lock_editor()?;
+    let editor = state.bound(&mut guard)?;
     let same = editor
         .journal()
         .transactions
@@ -1751,14 +1755,14 @@ fn mark_duplicate(
         .find(|txn| txn.index == index)
         .is_some_and(|txn| txn.date == date && txn.description == description);
     if !same {
-        return Err(AppError::Conflict(
+        return Err(SyncError::Conflict(
             "The transaction this row matched has changed since. Sync again to re-check it."
                 .to_string(),
         ));
     }
     let fingerprint = editor
         .transaction_fingerprint(index)
-        .ok_or_else(|| AppError::NotFound("no such transaction".to_string()))?;
+        .ok_or_else(|| SyncError::NotFound("no such transaction".to_string()))?;
     editor
         .apply_batch(&[(
             index,
@@ -1768,12 +1772,12 @@ fn mark_duplicate(
                 value: id.to_string(),
             }],
         )])
-        .map_err(|error| AppError::BadRequest(error.to_string()))?;
-    crate::edit_api::save_and_publish(state, &mut guard)
+        .map_err(|error| SyncError::BadRequest(error.to_string()))?;
+    state.save_and_publish(&mut guard)
 }
 
 /// Drop a resolved held row and note the outcome.
-fn forget_held(state: &AppState, key: &str, held_id: &str, now: i64, added: usize) {
+fn forget_held<H: SyncHost>(state: &H, key: &str, held_id: &str, now: i64, added: usize) {
     update_state(state, |memory| {
         let account: &mut AccountState = memory.accounts.entry(key.to_string()).or_default();
         account.held.retain(|held| held.row.id != held_id);
@@ -1802,11 +1806,11 @@ fn forget_held(state: &AppState, key: &str, held_id: &str, now: i64, added: usiz
 /// with codes, the last response's error list, the app version. Never the
 /// access URL — and run through `redact` anyway, so a stray one would be
 /// scrubbed.
-pub(crate) fn diagnostics(state: &AppState, connection: &str) -> Result<String, AppError> {
+pub fn diagnostics<H: SyncHost>(state: &H, connection: &str) -> Result<String, SyncError> {
     let (config, _) = read_config(state)?;
     let link = config
         .connection(connection)
-        .ok_or_else(|| AppError::NotFound(format!("no connection {connection:?}")))?;
+        .ok_or_else(|| SyncError::NotFound(format!("no connection {connection:?}")))?;
     let memory = read_state(state);
     let empty = ConnState::default();
     let remembered = memory.connections.get(connection).unwrap_or(&empty);
@@ -1856,8 +1860,8 @@ pub(crate) fn diagnostics(state: &AppState, connection: &str) -> Result<String, 
             problem.message
         ));
     }
-    let text = crate::redact::scrub_credentials(&text);
-    Ok(crate::redact::Redactor::for_journal(state).apply(&text))
+    let text = super::scrub_credentials(&text);
+    Ok(state.redact_journal_paths(&text))
 }
 
 #[cfg(test)]

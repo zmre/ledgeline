@@ -10,7 +10,7 @@
 //!   the manual file pinned to the bytes it planned from, and rolls every
 //!   write back if a later one fails.
 //! - **`ledgeline.toml`** through `feeds::config`'s `toml_edit` writers and
-//!   `ui_prefs`' pinned writer and lock. Linking may create the file.
+//!   the host's pinned writer and lock ([`super::SyncHost::edit_ledger_text`]). Linking may create the file.
 //! - **A new account** gets an `account` declaration with its type and, when
 //!   asked, an opening-balance transaction, appended to the link's target
 //!   file (decision: the target, so the account's first lines sit where its
@@ -49,25 +49,27 @@ use super::wire::{
     WireManualAccount, WireManualRules, WireProblem, WireRemoteAccount, WireRulesChoice,
     WireShareDiffs, WireSharePreview, WireSuggestion, WireSyncRun, manage_url,
 };
-use super::{SyncReply, access_for, blocking, read_config, read_state, update_state, write_config};
-use crate::error::AppError;
-use crate::{AppState, JournalLocation, Snapshot};
+use super::{
+    Books, SyncError, SyncHost, SyncReply, access_for, read_config, read_state, update_state,
+    write_config,
+};
+use ledgeline_core::location::JournalLocation;
 
 /// What a request needs to know about the open journal, read once.
-pub(crate) struct Context {
+pub struct Context {
     /// The journal as served (auto postings applied): balances.
-    pub(crate) journal: Arc<Journal>,
+    pub journal: Arc<Journal>,
     /// The journal as written: ids, the transactions files hold.
-    pub(crate) raw: Arc<Journal>,
-    pub(crate) location: Option<Arc<JournalLocation>>,
-    pub(crate) discovery: Option<Discovery>,
-    pub(crate) targets: Vec<JournalTarget>,
+    pub raw: Arc<Journal>,
+    pub location: Option<Arc<JournalLocation>>,
+    pub discovery: Option<Discovery>,
+    pub targets: Vec<JournalTarget>,
     /// [`Context::sync_rules`], read once: every linked account lists it.
     sync_rules: std::sync::OnceLock<Vec<WireRulesChoice>>,
 }
 
 impl Context {
-    pub(crate) fn of(_state: &AppState, snapshot: &Snapshot) -> Self {
+    pub fn of<H: SyncHost>(_state: &H, snapshot: &Books) -> Self {
         let location = snapshot.storage();
         let discovery = location.as_ref().map(|location| {
             ledgeline_core::rules::discover_in(Arc::clone(location.vault()), location.main())
@@ -178,8 +180,8 @@ fn categories_of(ctx: &Context, rules_id: &str) -> Option<String> {
 }
 
 /// One linked account as the status shows it.
-pub(crate) fn linked_account(
-    _state: &AppState,
+pub fn linked_account<H: SyncHost>(
+    _state: &H,
     ctx: &Context,
     config: &SyncConfig,
     memory: &SyncState,
@@ -240,8 +242,8 @@ pub(crate) fn linked_account(
 }
 
 /// The provider's accounts on `connection` that no link names.
-pub(crate) fn unlinked_accounts(
-    _state: &AppState,
+pub fn unlinked_accounts<H: SyncHost>(
+    _state: &H,
     ctx: &Context,
     config: &SyncConfig,
     memory: &SyncState,
@@ -502,10 +504,10 @@ fn last_date(journal: &Journal, account: &str) -> Option<String> {
 // ===========================================================================
 
 /// A fresh connection id: a v4 UUID from the OS random source.
-fn new_connection_id() -> Result<String, AppError> {
+fn new_connection_id() -> Result<String, SyncError> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| {
-        AppError::Internal("the operating system's random source is unavailable".into())
+        SyncError::Internal("the operating system's random source is unavailable".into())
     })?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -542,27 +544,28 @@ fn is_bridge(host: &str) -> bool {
 /// # Errors
 /// A `422` problem when the token can't be used or claimed, or the keychain
 /// isn't there; `404` for an unknown `existing`.
-pub(crate) async fn connect(
-    state: &AppState,
+pub async fn connect<H: SyncHost>(
+    state: &H,
     setup_token: &str,
     name: Option<&str>,
     existing: Option<&str>,
 ) -> Result<serde_json::Value, SyncReply> {
-    let session = state.sync();
+    let session = state.session();
     let secrets = Arc::clone(session.secrets());
-    blocking(move || {
-        secrets
-            .check()
-            .map_err(|error| AppError::BadRequest(error.to_string()))
-    })
-    .await
-    .map_err(|error| WireProblem::setup(error.to_string()))?;
+    state
+        .blocking(move || {
+            secrets
+                .check()
+                .map_err(|error| SyncError::BadRequest(error.to_string()))
+        })
+        .await
+        .map_err(|error| WireProblem::setup(error.to_string()))?;
     let token = decode_setup_token_with(setup_token, session.loopback_http())
         .map_err(|error| WireProblem::setup(error.to_string()))?;
     if let Some(id) = existing {
         let (config, _) = read_config(state)?;
         if config.connection(id).is_none() {
-            return Err(AppError::NotFound(format!("no connection {id:?}")).into());
+            return Err(SyncError::NotFound(format!("no connection {id:?}")).into());
         }
     }
     let now = super::now_seconds();
@@ -594,43 +597,46 @@ pub(crate) async fn connect(
     let conn_id = id.clone();
     let host = access.host.clone();
     let is_new = existing.is_none();
-    blocking(move || {
-        worker
-            .sync()
-            .secrets()
-            .set(&conn_id, &secret)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
-        if is_new {
-            let link = ConnectionLink {
-                id: conn_id.clone(),
-                name: display.clone(),
-                kind: DEFAULT_KIND.to_string(),
-            };
-            if let Err(error) =
-                write_config(&worker, |text| feed_config::upsert_connection(text, &link))
-            {
-                // Nothing points at the key; don't leave it behind.
-                let _ = worker.sync().secrets().delete(&conn_id);
-                return Err(error);
+    state
+        .blocking(move || {
+            worker
+                .session()
+                .secrets()
+                .set(&conn_id, &secret)
+                .map_err(|error| SyncError::BadRequest(error.to_string()))?;
+            if is_new {
+                let link = ConnectionLink {
+                    id: conn_id.clone(),
+                    name: display.clone(),
+                    kind: DEFAULT_KIND.to_string(),
+                };
+                if let Err(error) =
+                    write_config(&worker, |text| feed_config::upsert_connection(text, &link))
+                {
+                    // Nothing points at the key; don't leave it behind.
+                    let _ = worker.session().secrets().delete(&conn_id);
+                    return Err(error);
+                }
             }
-        }
-        update_state(&worker, |memory| {
-            memory.connected_here.insert(conn_id.clone());
-            let conn = memory.connections.entry(conn_id.clone()).or_default();
-            conn.problems.clear();
-            conn.failing_since = None;
-            conn.host = Some(host.clone());
-        });
-        worker.sync().forget_batch(&conn_id);
-        Ok(())
-    })
-    .await
-    .map_err(|error| WireProblem::setup(error.to_string()))?;
+            update_state(&worker, |memory| {
+                memory.connected_here.insert(conn_id.clone());
+                let conn = memory.connections.entry(conn_id.clone()).or_default();
+                conn.problems.clear();
+                conn.failing_since = None;
+                conn.host = Some(host.clone());
+            });
+            worker.session().forget_batch(&conn_id);
+            Ok(())
+        })
+        .await
+        .map_err(|error| WireProblem::setup(error.to_string()))?;
 
     let listed = engine::fetch_balances(state, &id, &access, now).await;
     let reader = state.clone();
     let conn_id = id.clone();
-    let accounts = blocking(move || Ok(accounts_for(&reader, &conn_id))).await?;
+    let accounts = state
+        .blocking(move || Ok(accounts_for(&reader, &conn_id)))
+        .await?;
     let mut answer = serde_json::json!({ "connectionId": id, "accounts": accounts });
     match listed {
         Err(problem) => answer["problem"] = serde_json::to_value(problem).unwrap_or_default(),
@@ -647,8 +653,8 @@ pub(crate) async fn connect(
 }
 
 /// Every remote account remembered for `connection`, with suggestions.
-fn accounts_for(state: &AppState, connection: &str) -> Vec<WireRemoteAccount> {
-    let snapshot = state.snapshot();
+fn accounts_for<H: SyncHost>(state: &H, connection: &str) -> Vec<WireRemoteAccount> {
+    let snapshot = state.books();
     let ctx = Context::of(state, &snapshot);
     let memory = read_state(state);
     let linked: HashMap<String, String> = read_config(state)
@@ -683,25 +689,28 @@ fn accounts_for(state: &AppState, connection: &str) -> Vec<WireRemoteAccount> {
 ///
 /// # Errors
 /// `404` for an unknown connection; the problem as `422`.
-pub(crate) async fn remote_accounts(
-    state: &AppState,
+pub async fn remote_accounts<H: SyncHost>(
+    state: &H,
     id: &str,
 ) -> Result<Vec<WireRemoteAccount>, SyncReply> {
     let reader = state.clone();
     let wanted = id.to_string();
-    let access = blocking(move || {
-        let (config, _) = read_config(&reader)?;
-        if config.connection(&wanted).is_none() {
-            return Err(AppError::NotFound(format!("no connection {wanted:?}")));
-        }
-        Ok(access_for(&reader, &wanted))
-    })
-    .await?;
+    let access = state
+        .blocking(move || {
+            let (config, _) = read_config(&reader)?;
+            if config.connection(&wanted).is_none() {
+                return Err(SyncError::NotFound(format!("no connection {wanted:?}")));
+            }
+            Ok(access_for(&reader, &wanted))
+        })
+        .await?;
     let access = access?.ok_or_else(|| WireProblem::not_connected(id))?;
     engine::fetch_balances(state, id, &access, super::now_seconds()).await?;
     let reader = state.clone();
     let wanted = id.to_string();
-    Ok(blocking(move || Ok(accounts_for(&reader, &wanted))).await?)
+    Ok(state
+        .blocking(move || Ok(accounts_for(&reader, &wanted)))
+        .await?)
 }
 
 // ===========================================================================
@@ -711,7 +720,7 @@ pub(crate) async fn remote_accounts(
 /// `{type, openingBalance, openingDate}`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct NewAccount {
+pub struct NewAccount {
     #[serde(rename = "type")]
     kind: String,
     opening_balance: String,
@@ -721,7 +730,7 @@ pub(crate) struct NewAccount {
 /// Which rules file a link reads with.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum RulesChoice {
+pub enum RulesChoice {
     New { name: String },
     Existing { id: String },
 }
@@ -729,14 +738,14 @@ pub(crate) enum RulesChoice {
 /// `{manualRulesId}`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ShareChoice {
+pub struct ShareChoice {
     manual_rules_id: String,
 }
 
 /// One `WireLinkRequest`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct LinkRequest {
+pub struct LinkRequest {
     connection_id: String,
     remote_id: String,
     label: String,
@@ -940,8 +949,8 @@ fn include_before_guard(text: &str, categories: &str) -> Result<String, WireProb
 }
 
 /// Check one link request, plan its rules (and share), but write nothing.
-fn check(
-    state: &AppState,
+fn check<H: SyncHost>(
+    state: &H,
     ctx: &Context,
     request: LinkRequest,
 ) -> Result<CheckedLink, WireProblem> {
@@ -1086,8 +1095,8 @@ fn check(
 /// Transactions for each connection a set of links names, enough for every
 /// link's start date: a fresh cached batch when it covers them... always
 /// fetched with transactions here (a cached batch is balances only).
-async fn batches_for(
-    state: &AppState,
+async fn batches_for<H: SyncHost>(
+    state: &H,
     links: &[CheckedLink],
     now: i64,
 ) -> HashMap<String, Result<FeedBatch, WireProblem>> {
@@ -1102,7 +1111,8 @@ async fn batches_for(
     for (connection, links) in by_connection {
         let reader = state.clone();
         let wanted = connection.clone();
-        let access = blocking(move || Ok(access_for(&reader, &wanted)))
+        let access = state
+            .blocking(move || Ok(access_for(&reader, &wanted)))
             .await
             .unwrap_or_else(|error| Err(WireProblem::setup(error.to_string())));
         let access = match access {
@@ -1130,7 +1140,10 @@ async fn batches_for(
         let end =
             days_from_iso(&auto::local_day(now, offset)) * 86_400 - i64::from(offset) + 86_400;
         let accounts: Vec<String> = links.iter().map(|l| l.request.remote_id.clone()).collect();
-        if let Some(cached) = state.sync().fresh_batch(&connection, now, start, &accounts) {
+        if let Some(cached) = state
+            .session()
+            .fresh_batch(&connection, now, start, &accounts)
+        {
             out.insert(connection, Ok(cached));
             continue;
         }
@@ -1148,7 +1161,7 @@ async fn batches_for(
                 balances_only: false,
                 accounts: accounts.clone(),
             };
-            match state.sync().provider().accounts(&access, &query).await {
+            match state.session().provider().accounts(&access, &query).await {
                 Ok(batch) => {
                     merged = Some(match merged {
                         None => batch,
@@ -1192,7 +1205,7 @@ async fn batches_for(
             None => {
                 let batch = merged.unwrap_or_default();
                 state
-                    .sync()
+                    .session()
                     .remember_batch(&connection, now, start, batch.clone());
                 Ok(batch)
             }
@@ -1208,20 +1221,21 @@ async fn batches_for(
 ///
 /// # Errors
 /// A transport failure of the blocking pool.
-pub(crate) async fn preview(
-    state: &AppState,
+pub async fn preview<H: SyncHost>(
+    state: &H,
     requests: Vec<LinkRequest>,
 ) -> Result<Vec<WireLinkPreview>, SyncReply> {
     let reader = state.clone();
-    let checked: Vec<(String, Result<CheckedLink, WireProblem>)> = blocking(move || {
-        let snapshot = reader.snapshot();
-        let ctx = Context::of(&reader, &snapshot);
-        Ok(requests
-            .into_iter()
-            .map(|request| (request.remote_id.clone(), check(&reader, &ctx, request)))
-            .collect())
-    })
-    .await?;
+    let checked: Vec<(String, Result<CheckedLink, WireProblem>)> = state
+        .blocking(move || {
+            let snapshot = reader.books();
+            let ctx = Context::of(&reader, &snapshot);
+            Ok(requests
+                .into_iter()
+                .map(|request| (request.remote_id.clone(), check(&reader, &ctx, request)))
+                .collect())
+        })
+        .await?;
     let now = super::now_seconds();
     let usable: Vec<CheckedLink> = checked
         .iter()
@@ -1238,25 +1252,26 @@ pub(crate) async fn preview(
         .collect();
     let batches = batches_for(state, &usable, now).await;
     let worker = state.clone();
-    Ok(blocking(move || {
-        let snapshot = worker.snapshot();
-        let ctx = Context::of(&worker, &snapshot);
-        Ok(checked
-            .into_iter()
-            .map(|(remote_id, checked)| match checked {
-                Err(problem) => failed_preview(remote_id, problem),
-                Ok(link) => match batches.get(&link.request.connection_id) {
-                    Some(Ok(batch)) => preview_one(&worker, &ctx, &link, batch, now),
-                    Some(Err(problem)) => failed_preview(remote_id, problem.clone()),
-                    None => failed_preview(
-                        remote_id,
-                        WireProblem::other("Nothing was fetched.", Severity::Error),
-                    ),
-                },
-            })
-            .collect())
-    })
-    .await?)
+    Ok(state
+        .blocking(move || {
+            let snapshot = worker.books();
+            let ctx = Context::of(&worker, &snapshot);
+            Ok(checked
+                .into_iter()
+                .map(|(remote_id, checked)| match checked {
+                    Err(problem) => failed_preview(remote_id, problem),
+                    Ok(link) => match batches.get(&link.request.connection_id) {
+                        Some(Ok(batch)) => preview_one(&worker, &ctx, &link, batch, now),
+                        Some(Err(problem)) => failed_preview(remote_id, problem.clone()),
+                        None => failed_preview(
+                            remote_id,
+                            WireProblem::other("Nothing was fetched.", Severity::Error),
+                        ),
+                    },
+                })
+                .collect())
+        })
+        .await?)
 }
 
 fn failed_preview(remote_id: String, problem: WireProblem) -> WireLinkPreview {
@@ -1274,8 +1289,8 @@ fn failed_preview(remote_id: String, problem: WireProblem) -> WireLinkPreview {
 }
 
 /// One link's dry run over `batch`.
-fn preview_one(
-    state: &AppState,
+fn preview_one<H: SyncHost>(
+    state: &H,
     ctx: &Context,
     link: &CheckedLink,
     batch: &FeedBatch,
@@ -1347,21 +1362,22 @@ fn preview_one(
 
 /// `hledger print` of `csv` with the link's rules (and any categories file it
 /// includes), from a private scratch folder.
-fn print_with(
-    state: &AppState,
+fn print_with<H: SyncHost>(
+    state: &H,
     ctx: &Context,
     link: &CheckedLink,
     csv: &str,
 ) -> Result<String, WireProblem> {
-    let hledger = crate::import_api::resolve_hledger(state.app_dirs())
+    let hledger = state
+        .hledger()
         .map_err(|error| WireProblem::hledger(&error.to_string()))?;
-    let scratch = state.stages().scratch().map_err(|error| {
+    let scratch = state.scratch().map_err(|error| {
         WireProblem::other(
             format!("no scratch folder ({})", error.kind()),
             Severity::Error,
         )
     })?;
-    let dir = scratch.path();
+    let dir = scratch.as_ref();
     let write = |name: &str, text: &str| {
         std::fs::write(dir.join(name), text).map_err(|error| {
             WireProblem::other(
@@ -1404,10 +1420,9 @@ fn print_with(
     if output.success() {
         Ok(output.stdout_lossy())
     } else {
-        let redactor = crate::redact::Redactor::default().hide_prefix(dir);
         Err(WireProblem::rules(
             &link.rules_id,
-            &redactor.apply(&output.stderr_lossy()),
+            &state.redact_dir(&output.stderr_lossy(), dir),
         ))
     }
 }
@@ -1419,8 +1434,8 @@ fn print_with(
 /// # Errors
 /// The first link that can't be checked or written, as a `422` problem; the
 /// links before it stay written.
-pub(crate) async fn link(
-    state: &AppState,
+pub async fn link<H: SyncHost>(
+    state: &H,
     requests: Vec<LinkRequest>,
 ) -> Result<WireSyncRun, SyncReply> {
     let mut keys = Vec::new();
@@ -1430,9 +1445,9 @@ pub(crate) async fn link(
         let _rules = state.rules_writes().lock().await;
         let _imports = state.import_writes().lock().await;
         let worker = state.clone();
-        let written =
-            blocking(move || {
-                let snapshot = worker.snapshot();
+        let written = state
+            .blocking(move || {
+                let snapshot = worker.books();
                 let ctx = Context::of(&worker, &snapshot);
                 Ok(check(&worker, &ctx, request)
                     .and_then(|checked| write_link(&worker, &ctx, checked)))
@@ -1475,8 +1490,8 @@ pub(crate) async fn link(
 
 /// Carry out one checked link. Every file write before a failure is rolled
 /// back.
-fn write_link(
-    state: &AppState,
+fn write_link<H: SyncHost>(
+    state: &H,
     ctx: &Context,
     checked: CheckedLink,
 ) -> Result<(String, String, Option<WireProblem>), WireProblem> {
@@ -1705,8 +1720,8 @@ fn with_note(mut problem: WireProblem, note: &str) -> WireProblem {
 ///
 /// Returns the step that puts the file back if a later step of the link
 /// fails, or `None` when nothing was written.
-fn declare_account(
-    state: &AppState,
+fn declare_account<H: SyncHost>(
+    state: &H,
     ctx: &Context,
     request: &LinkRequest,
     new: &NewAccount,
@@ -1736,7 +1751,8 @@ fn declare_account(
     let (before, _) = vault
         .read_pinned(&path, None)
         .map_err(|error| unwritable(&error.kind()))?;
-    let mut guard = crate::edit_api::lock_editor(state)
+    let mut guard = state
+        .lock_editor()
         .map_err(|error| WireProblem::setup(error.to_string()))?;
     let Some(editor) = guard.as_mut() else {
         return Err(WireProblem::setup(
@@ -1771,7 +1787,7 @@ fn declare_account(
         Ok(())
     })();
     if let Err(error) = edited {
-        let resynced = crate::edit_api::resync_from_disk(state, &mut guard);
+        let resynced = state.resync_from_disk(&mut guard);
         let problem = WireProblem::setup(format!(
             "The new account couldn't be added to {}: {error}",
             request.target
@@ -1781,7 +1797,7 @@ fn declare_account(
             Err(error) => with_note(problem, &format!("The journal didn't read back: {error}.")),
         });
     }
-    crate::edit_api::save_and_publish(state, &mut guard).map_err(|error| {
+    state.save_and_publish(&mut guard).map_err(|error| {
         WireProblem::setup(format!(
             "The new account couldn't be saved to {}: {error}",
             request.target
@@ -1844,8 +1860,8 @@ fn plain(quantity: Dec, mark: char) -> String {
 /// after the split; `Some(differences)` when they differ. `Ok(None)` when
 /// they match, or when there is no CSV to check against (the split is a byte
 /// partition, property-tested in core).
-fn identity_check(
-    state: &AppState,
+fn identity_check<H: SyncHost>(
+    state: &H,
     ctx: &Context,
     manual_id: &str,
     plan: &SharePlan,
@@ -1868,7 +1884,8 @@ fn identity_check(
     else {
         return Ok(None);
     };
-    let hledger = crate::import_api::resolve_hledger(state.app_dirs())
+    let hledger = state
+        .hledger()
         .map_err(|error| WireProblem::hledger(&error.to_string()))?;
     let print = |rules: &std::path::Path| {
         hledger
@@ -1888,17 +1905,17 @@ fn identity_check(
             .map_err(|error| WireProblem::hledger(&error.to_string()))
     };
     let before = print(&manual)?;
-    let scratch = state.stages().scratch().map_err(|error| {
+    let scratch = state.scratch().map_err(|error| {
         WireProblem::other(
             format!("no scratch folder ({})", error.kind()),
             Severity::Error,
         )
     })?;
     let file_name = manual_id.rsplit('/').next().unwrap_or(manual_id);
-    let rules = scratch.path().join(file_name);
+    let rules = scratch.as_ref().join(file_name);
     let written = std::fs::write(&rules, &plan.manual_new_text).and_then(|()| {
         std::fs::write(
-            scratch.path().join(categories_name(manual_id)),
+            scratch.as_ref().join(categories_name(manual_id)),
             &plan.categories_text,
         )
     });
@@ -1974,29 +1991,29 @@ fn categories_diff(text: &str, categories_id: &str) -> String {
 ///
 /// # Errors
 /// `404` for an unknown rules file; `400` when it can't be shared.
-pub(crate) fn share_preview(
-    state: &AppState,
+pub fn share_preview<H: SyncHost>(
+    state: &H,
     manual_id: &str,
-) -> Result<WireSharePreview, AppError> {
-    let snapshot = state.snapshot();
+) -> Result<WireSharePreview, SyncError> {
+    let snapshot = state.books();
     let ctx = Context::of(state, &snapshot);
     let discovery = ctx
         .discovery
         .as_ref()
-        .ok_or_else(|| AppError::Conflict("no journal file is open".to_string()))?;
+        .ok_or_else(|| SyncError::Conflict("no journal file is open".to_string()))?;
     let manual = discovery
         .resolve(manual_id)
-        .ok_or_else(|| AppError::NotFound(format!("no rules file {manual_id:?}")))?;
+        .ok_or_else(|| SyncError::NotFound(format!("no rules file {manual_id:?}")))?;
     let text = manual
         .path()
         .read_text()
-        .ok_or_else(|| AppError::Conflict(format!("{manual_id} couldn't be read")))?;
+        .ok_or_else(|| SyncError::Conflict(format!("{manual_id} couldn't be read")))?;
     let name = categories_name(manual_id);
     let plan = plan_share(&text, &name)
-        .map_err(|error| AppError::BadRequest(format!("{manual_id} can't be shared: {error}")))?;
+        .map_err(|error| SyncError::BadRequest(format!("{manual_id} can't be shared: {error}")))?;
     let categories_id = format!("{}{name}", dir_of(manual_id));
     let differences = identity_check(state, &ctx, manual_id, &plan)
-        .map_err(|problem| AppError::BadRequest(problem.message))?;
+        .map_err(|problem| SyncError::BadRequest(problem.message))?;
     Ok(WireSharePreview {
         manual_rules_id: manual_id.to_string(),
         categories_id: categories_id.clone(),
@@ -2022,24 +2039,43 @@ pub(crate) fn share_preview(
 // Account settings and manual accounts
 // ===========================================================================
 
+/// `PATCH /api/sync/accounts/{key}`'s body: the fields of one linked
+/// account to change.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountPatch {
+    #[serde(default)]
+    pub journal_account: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub rules: Option<String>,
+    #[serde(default)]
+    pub start_date: Option<String>,
+    #[serde(default)]
+    pub balance_sign: Option<i8>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
 /// `PATCH /api/sync/accounts/{key}`: change a link's mapping. Paths are
 /// checked as a link's are.
 ///
 /// # Errors
 /// `404` for an unknown key; `400` for a value that can't be used.
-pub(crate) fn patch_account(
-    state: &AppState,
+pub fn patch_account<H: SyncHost>(
+    state: &H,
     key: &str,
-    patch: &super::AccountPatch,
-) -> Result<(), AppError> {
+    patch: &AccountPatch,
+) -> Result<(), SyncError> {
     let (config, _) = read_config(state)?;
     let mut link = config
         .account(key)
         .cloned()
-        .ok_or_else(|| AppError::NotFound(format!("no linked account {key:?}")))?;
+        .ok_or_else(|| SyncError::NotFound(format!("no linked account {key:?}")))?;
     if let Some(account) = &patch.journal_account {
         if !account_name_ok(account) {
-            return Err(AppError::BadRequest(format!(
+            return Err(SyncError::BadRequest(format!(
                 "{account:?} isn't an account name"
             )));
         }
@@ -2053,11 +2089,11 @@ pub(crate) fn patch_account(
     }
     if let Some(date) = &patch.start_date {
         link.start_date =
-            iso_date(date).ok_or_else(|| AppError::BadRequest("startDate isn't a date".into()))?;
+            iso_date(date).ok_or_else(|| SyncError::BadRequest("startDate isn't a date".into()))?;
     }
     if let Some(sign) = patch.balance_sign {
         if !matches!(sign, 1 | -1) {
-            return Err(AppError::BadRequest(
+            return Err(SyncError::BadRequest(
                 "balanceSign must be 1 or -1".to_string(),
             ));
         }
@@ -2066,9 +2102,9 @@ pub(crate) fn patch_account(
     if let Some(enabled) = patch.enabled {
         link.enabled = enabled;
     }
-    let snapshot = state.snapshot();
+    let snapshot = state.books();
     let ctx = Context::of(state, &snapshot);
-    engine::ready(&ctx, &link).map_err(|problem| AppError::BadRequest(problem.message))?;
+    engine::ready(&ctx, &link).map_err(|problem| SyncError::BadRequest(problem.message))?;
     write_config(state, |text| feed_config::upsert_account(text, &link))?;
     if patch.balance_sign.is_some() || patch.journal_account.is_some() {
         update_state(state, |memory| {
@@ -2090,14 +2126,14 @@ pub(crate) fn patch_account(
 ///
 /// # Errors
 /// An unreadable `ledgeline.toml`.
-pub(crate) fn manual_accounts(
-    state: &AppState,
+pub fn manual_accounts<H: SyncHost>(
+    state: &H,
     now: i64,
-) -> Result<Vec<WireManualAccount>, AppError> {
+) -> Result<Vec<WireManualAccount>, SyncError> {
     let (config, _) = read_config(state)?;
     // Days without a new transaction before a nudged manual account is stale.
-    let remind_days = i64::from(crate::ui_prefs::sync_settings(state).remind_days);
-    let snapshot = state.snapshot();
+    let remind_days = i64::from(state.sync_settings().remind_days);
+    let snapshot = state.books();
     let linked: HashSet<&str> = config
         .accounts
         .iter()

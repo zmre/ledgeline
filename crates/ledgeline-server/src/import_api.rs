@@ -145,6 +145,7 @@ use crate::review_api::BatchEditIn;
 use crate::security::no_store_json as no_store;
 use crate::stage::{self, CardsInPlay, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
 use crate::workbook_sandbox;
+use ledgeline_sync::runner::import::{HeadlessImport, HeadlessPreview, ends_with_suffix};
 
 // ===========================================================================
 // Budgets
@@ -180,16 +181,6 @@ const PREVIEW_CELL_CHARS: usize = 200;
 /// reject it. Two hundred small files is a fraction of a second and is what
 /// discovery already permits.
 const MAX_PREFILTERED: usize = 200;
-
-/// Longest client-supplied relative handle accepted, in bytes. `PATH_MAX` on
-/// macOS; a handle longer than the platform's own limit cannot name a file that
-/// exists. Same number, and the same argument, as `rules_api::MAX_ID_BYTES`.
-const MAX_ID_BYTES: usize = 1024;
-
-/// How many `/`-separated components a handle may have. Matches
-/// `rules_api::MAX_ID_COMPONENTS`, which is the discovery scan's depth plus the
-/// file name — a cap below that would refuse a handle the scan itself produced.
-const MAX_ID_COMPONENTS: usize = 9;
 
 /// Longest accepted `X-Ledgeline-Filename`, in bytes. Comfortably past any real
 /// file name and short enough that a hostile header cannot make a response large
@@ -1145,72 +1136,16 @@ pub(crate) struct WireConfRequest {
 // Security layer 1: shape, before any filesystem call
 // ===========================================================================
 
-/// The caller's own string, escaped and clipped, ready for an error body.
-///
-/// `{:?}` escapes control characters, so a NUL or an ANSI escape sequence in a
-/// hostile handle reaches a terminal or a dialog as `\u{0}` rather than as
-/// itself. Byte-for-byte the argument `rules_api::quoted` makes.
-pub(crate) fn quoted(value: &str) -> String {
-    /// Long enough for any real handle, short enough that a hostile one cannot
-    /// make a response large.
-    const MAX_QUOTED_CHARS: usize = 120;
-    let clipped: String = value.chars().take(MAX_QUOTED_CHARS).collect();
-    if clipped.len() < value.len() {
-        format!("{clipped:?}…")
-    } else {
-        format!("{clipped:?}")
-    }
-}
+// The shape checks and the rules-file resolution live in
+// `ledgeline_sync::runner::import`, which bank sync's headless import uses
+// too; these keep this module's own error type.
+pub(crate) use ledgeline_sync::runner::import::quoted;
 
-/// Reject a relative handle that could not name a file inside the journal
-/// directory — on SHAPE alone, before anything touches the filesystem.
-///
-/// Refused: empty; over [`MAX_ID_BYTES`]; more than [`MAX_ID_COMPONENTS`]
-/// components; a leading `/`; a `\` anywhere (a Windows separator, which would
-/// make `..\` a traversal on one platform and a filename on another); an empty,
-/// `.` or `..` component; a `:` (a Windows drive letter, and an NTFS/macOS
-/// alternate data stream); any ASCII control character; and anything not ending
-/// in `suffix` when one is required.
-///
-/// **This is not what provides confinement.** For `rulesId` and `journalId` that
-/// is set membership; for `csvPath` it is [`resolve_destination`]. This layer
-/// exists so that a bug in one of those is not the only thing standing between a
-/// caller's string and a path.
+/// [`ledgeline_sync::runner::import::validate_relative_id`].
 fn validate_relative_id(id: &str, what: &str, suffix: Option<&str>) -> Result<(), AppError> {
-    let components: Vec<&str> = id.split('/').collect();
-    let well_formed = !id.is_empty()
-        && id.len() <= MAX_ID_BYTES
-        && !id.starts_with('/')
-        && !id.contains('\\')
-        && !id.contains(':')
-        && !ledgeline_core::text::has_ascii_control(id)
-        && components.len() <= MAX_ID_COMPONENTS
-        && components
-            .iter()
-            .all(|part| !part.is_empty() && *part != "." && *part != "..")
-        && suffix.is_none_or(|suffix| ends_with_suffix(id, suffix));
-    if well_formed {
-        return Ok(());
-    }
-    let requirement = suffix.map_or_else(String::new, |suffix| {
-        format!(", and it must end in `{suffix}`")
-    });
-    Err(AppError::BadRequest(format!(
-        "{} is not a usable {what}: it is a path relative to the journal directory, \
-         forward-slash separated, at most {MAX_ID_COMPONENTS} plain components and \
-         {MAX_ID_BYTES} bytes{requirement}",
-        quoted(id)
-    )))
-}
-
-/// Does `id` end in `suffix`, matched ASCII-case-insensitively?
-///
-/// Compared as BYTES: slicing a `&str` at a fixed offset from the end could land
-/// mid-code-point and panic, while `[u8]` has no such hazard and every suffix
-/// here is pure ASCII.
-fn ends_with_suffix(id: &str, suffix: &str) -> bool {
-    let (bytes, suffix) = (id.as_bytes(), suffix.as_bytes());
-    bytes.len() > suffix.len() && bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+    Ok(ledgeline_sync::runner::import::validate_relative_id(
+        id, what, suffix,
+    )?)
 }
 
 /// The upload's `X-Ledgeline-Filename`, as a bare name.
@@ -1343,16 +1278,17 @@ fn argument_field(value: &str, what: &str) -> Result<String, AppError> {
 // Security layers 2 and 3: resolution
 // ===========================================================================
 
-/// The `404` every resolution failure returns.
-///
-/// **Identical for every cause**, so the route cannot be used to tell "not
-/// there" from "not a regular file" from "outside the root". It names the
-/// caller's own handle and nothing else.
+/// [`ledgeline_sync::runner::import::unresolved`]: the `404` every
+/// resolution failure returns.
 pub(crate) fn unresolved(what: &str, id: &str) -> AppError {
-    AppError::NotFound(format!(
-        "no {what} {} is available beside this journal",
-        quoted(id)
-    ))
+    ledgeline_sync::runner::import::unresolved(what, id).into()
+}
+
+/// [`ledgeline_sync::runner::import::resolve_rules`].
+pub(crate) fn resolve_rules(discovery: &Discovery, id: &str) -> Result<RulesPath, AppError> {
+    Ok(ledgeline_sync::runner::import::resolve_rules(
+        discovery, id,
+    )?)
 }
 
 /// The open journal's storage — its vault and main file — or the `404` that says
@@ -1473,17 +1409,6 @@ fn resolve_destination(location: &JournalLocation, csv_path: &str) -> Result<Vau
 /// The refusal of a new CSV name Windows could not hold.
 fn not_portable_csv(error: &ledgeline_core::vault::VaultPathError) -> AppError {
     AppError::BadRequest(format!("{error}. Choose another name for the CSV."))
-}
-
-/// Resolve a `rulesId` through the discovery scan — the only id → rules-file
-/// resolution in this codebase, by exact string equality against a set scanned
-/// in this request.
-pub(crate) fn resolve_rules(discovery: &Discovery, id: &str) -> Result<RulesPath, AppError> {
-    validate_relative_id(id, "rules file id", Some(".rules"))?;
-    discovery
-        .resolve(id)
-        .map(|found| found.path().clone())
-        .ok_or_else(|| unresolved("rules file", id))
 }
 
 /// Resolve a `stageId` through the staging area — see [`crate::stage`].
@@ -6078,39 +6003,22 @@ pub fn run_cli_import(state: &AppState, args: &CliImport) -> Result<CliRunReport
 // Bank sync: the same import, headless, from a CSV Ledgeline wrote
 // ===========================================================================
 
-/// One headless import of a sync CSV: the four handles a dry run takes.
-///
 /// Bank sync imports through exactly this pipeline — stage, [`run_dry_run`],
 /// [`run_commit`] — as [`run_cli_import`] does, with the very request types
 /// the routes deserialize, so a synced row lands exactly as the same CSV
-/// imported by hand would. Nothing here re-implements the import.
-pub(crate) struct HeadlessImport {
-    pub(crate) stage_id: String,
-    pub(crate) rules_id: String,
-    pub(crate) csv_path: String,
-    pub(crate) journal_id: String,
-}
-
-impl HeadlessImport {
-    fn request(&self) -> WireDryRunRequest {
-        WireDryRunRequest {
-            stage_id: self.stage_id.clone(),
-            rules_id: self.rules_id.clone(),
-            csv_path: self.csv_path.clone(),
-            journal_id: self.journal_id.clone(),
-            balance: None,
-            balance_account: None,
-            overrides: Vec::new(),
-        }
+/// imported by hand would. Nothing here re-implements the import. The handles
+/// ([`HeadlessImport`]) and the answer ([`HeadlessPreview`]) are
+/// `ledgeline-sync`'s, which asks for this through `SyncHost`.
+fn headless_request(import: &HeadlessImport) -> WireDryRunRequest {
+    WireDryRunRequest {
+        stage_id: import.stage_id.clone(),
+        rules_id: import.rules_id.clone(),
+        csv_path: import.csv_path.clone(),
+        journal_id: import.journal_id.clone(),
+        balance: None,
+        balance_account: None,
+        overrides: Vec::new(),
     }
-}
-
-/// What a headless dry run proposed.
-pub(crate) enum HeadlessPreview {
-    /// hledger's proposal: the entries the commit would append, and how many.
-    Proposed { count: usize, entries: String },
-    /// hledger refused (most often the rules file); its stderr, redacted.
-    Failed { stderr: String },
 }
 
 /// Stage `csv` (already a header-plus-rows CSV Ledgeline wrote) under the
@@ -6143,7 +6051,7 @@ pub(crate) fn headless_dry_run(
     state: &AppState,
     import: &HeadlessImport,
 ) -> Result<HeadlessPreview, AppError> {
-    Ok(match run_dry_run(state, &import.request())? {
+    Ok(match run_dry_run(state, &headless_request(import))? {
         WireDryRun::Proposed(proposal) => HeadlessPreview::Proposed {
             count: proposal.count,
             entries: proposal.entries,
@@ -6163,7 +6071,7 @@ pub(crate) fn headless_commit(
     run_commit(
         state,
         &WireCommitRequest {
-            plan: import.request(),
+            plan: headless_request(import),
             write_assertion: false,
             journal_edits: Vec::new(),
         },

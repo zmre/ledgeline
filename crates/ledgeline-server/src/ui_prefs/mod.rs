@@ -159,23 +159,11 @@ pub(crate) fn return_income(state: &AppState) -> ledgeline_core::holdings::Retur
         .unwrap_or_default()
 }
 
-/// Bank sync's four settings, effective for `state`'s current journal. In
-/// browser mode — the e2e and live-contract harnesses — these are the
-/// defaults, so auto-sync is off and nothing reaches the network unasked.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SyncSettings {
-    pub(crate) auto_sync: bool,
-    /// Clamped to `3..=24` by the spec.
-    pub(crate) every_hours: u32,
-    /// Checked by [`ledgeline_core::ui_prefs::check_rel_dir`]; still resolved
-    /// inside the journal's folder before use.
-    pub(crate) source_dir: String,
-    /// `0` = keep forever.
-    pub(crate) keep_days: u32,
-    /// `manualRemindDays`: a manual account's row turns amber after this
-    /// many days with no new transaction.
-    pub(crate) remind_days: u32,
-}
+/// Bank sync's settings, effective for `state`'s current journal
+/// ([`sync_settings`]). In browser mode — the e2e and live-contract harnesses
+/// — these are the defaults, so auto-sync is off and nothing reaches the
+/// network unasked.
+pub(crate) use ledgeline_sync::runner::SyncSettings;
 
 /// Whether `autoRecognize` is on for `state`'s journal. Off in
 /// browser mode, like every background writer.

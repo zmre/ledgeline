@@ -16,7 +16,7 @@
 //! - **HTTPS only**, with certificates verified (rustls, the platform roots
 //!   first, as `yahoo::http_client` does). Plain `http://` is accepted only
 //!   for a loopback host, and only on a state built with
-//!   `AppState::with_sync_loopback_http` (tests).
+//!   `SyncSession::with_loopback_http` (tests, the `test-fakes` feature).
 //! - **Our own User-Agent**, `Ledgeline/<version> (+https://github.com/zmre/ledgeline)`.
 //!   SimpleFIN Bridge's Cloudflare edge answers 403 to agents it doesn't know,
 //!   which looks exactly like "token already used"; [`FeedError::EdgeBlocked`]
@@ -32,14 +32,14 @@ use ledgeline_core::feeds::FeedBatch;
 use ledgeline_core::feeds::simplefin::{AccessUrl, SetupToken, parse_accounts};
 
 /// The User-Agent every SimpleFIN request sends.
-pub(crate) const USER_AGENT: &str = concat!(
+pub const USER_AGENT: &str = concat!(
     "Ledgeline/",
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/zmre/ledgeline)"
 );
 
 /// How long one request may take.
-pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// What one `/accounts` request asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -116,7 +116,7 @@ impl FeedError {
     }
 }
 
-/// A bank feed. `Send + Sync` and `dyn`, so `AppState` can hold one and tests
+/// A bank feed. `Send + Sync` and `dyn`, so a host can hold one and tests
 /// can hand it a fake.
 #[async_trait]
 pub trait FeedProvider: Send + Sync {
@@ -200,8 +200,8 @@ impl SimpleFinClient {
 
     /// [`Self::new`] with a different timeout (tests).
     #[must_use]
-    pub(crate) fn with_timeout(allow_loopback_http: bool, timeout: Duration) -> Self {
-        let client = crate::http_client::build(|| {
+    pub fn with_timeout(allow_loopback_http: bool, timeout: Duration) -> Self {
+        let client = crate::http::build_client(|| {
             reqwest::Client::builder()
                 .user_agent(USER_AGENT)
                 .timeout(timeout)
