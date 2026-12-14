@@ -1,12 +1,13 @@
 <!-- Settings → Sync, modelled on PricesSettingsPanel: the
-     auto-sync toggle and interval, where synced statements are saved and for
-     how long, "Use for this ledger only", and the connections with Disconnect.
+     auto-sync toggle and interval, the optional folder that keeps a copy of
+     what sync fetched, "Use for this ledger only", and the connections with
+     Disconnect.
 
      The direct-to-bank option is deliberately absent. -->
 <script lang="ts">
     import {onMount} from "svelte";
     import {resolve} from "$app/paths";
-    import {AUTO_SYNC_HOURS_RANGE, isRelDir, MANUAL_REMIND_DAYS_RANGE, SYNC_KEEP_DAYS_RANGE} from "#lib/settings/uiPrefs.js";
+    import {AUTO_SYNC_HOURS_RANGE, isOptionalRelDir, MANUAL_REMIND_DAYS_RANGE} from "#lib/settings/uiPrefs.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {syncStore} from "../syncStore.svelte";
     import DisconnectConfirm from "./DisconnectConfirm.svelte";
@@ -27,7 +28,7 @@
     const pinned = $derived(settings.isPinned("autoSync"));
 
     let folder = $state(settings.syncSourceDir);
-    const folderOk = $derived(isRelDir(folder.trim()));
+    const folderOk = $derived(isOptionalRelDir(folder.trim()));
 
     let confirming = $state<string | null>(null);
     const connections = $derived(syncStore.status?.connections ?? []);
@@ -86,11 +87,12 @@
     </label>
 
     <label class="flex flex-col gap-1">
-        <span>Save downloaded statements in</span>
+        <span>Keep fetched files in (optional)</span>
         <input
             type="text"
             class="input w-80 max-w-full font-mono input-sm {folderOk ? '' : 'input-error'}"
             spellcheck="false"
+            placeholder="imports/fetched"
             bind:value={folder}
             onchange={() => {
                 if (folderOk) settings.syncSourceDir = folder.trim();
@@ -98,28 +100,9 @@
             data-testid="sync-folder"
         />
         <span class="text-xs {folderOk ? 'text-muted' : 'text-error-text'}">
-            {folderOk ? "Relative to your journal's folder." : "Use a folder inside your journal's folder, like imports/sync."}
-        </span>
-    </label>
-
-    <label class="flex flex-wrap items-center gap-3">
-        <span>Keep them for</span>
-        <span class="flex items-center gap-3">
-            <input
-                type="number"
-                class="input w-24 input-sm"
-                min={SYNC_KEEP_DAYS_RANGE[0]}
-                max={SYNC_KEEP_DAYS_RANGE[1]}
-                step="1"
-                value={settings.syncKeepSourceDays}
-                onchange={(e) => {
-                    settings.syncKeepSourceDays = e.currentTarget.valueAsNumber;
-                    e.currentTarget.value = String(settings.syncKeepSourceDays);
-                }}
-                data-testid="sync-keep"
-            />
-            <span>days</span>
-            <span class="text-xs text-muted">{settings.syncKeepSourceDays === 0 ? "0 keeps every one" : "older ones are deleted"}</span>
+            {folderOk
+                ? "Relative to your journal's folder. Leave it empty to keep them only in Ledgeline's cache, for 30 days."
+                : "Use a folder inside your journal's folder, like imports/fetched."}
         </span>
     </label>
 

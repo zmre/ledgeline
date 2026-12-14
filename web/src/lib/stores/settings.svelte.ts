@@ -34,7 +34,7 @@ import {
     AUTO_PRICES_WEEKS_RANGE,
     AUTO_SYNC_HOURS_DEFAULT,
     AUTO_SYNC_HOURS_RANGE,
-    isRelDir,
+    isOptionalRelDir,
     MANUAL_REMIND_DAYS_DEFAULT,
     MANUAL_REMIND_DAYS_RANGE,
     RECOGNITION_ROWS,
@@ -731,12 +731,12 @@ export const settings = {
         state.autoSyncEveryHours = wholeIn(hours, AUTO_SYNC_HOURS_RANGE, AUTO_SYNC_HOURS_DEFAULT);
         save({autoSyncEveryHours: state.autoSyncEveryHours});
     },
-    /** Where synced statements go, relative to the journal's folder. A value that is not a folder inside it is ignored. */
+    /** The optional keep folder for fetched files, relative to the journal's folder; empty for none. A value that is not a folder inside it is ignored. */
     get syncSourceDir(): string {
         return state.syncSourceDir;
     },
     set syncSourceDir(dir: string) {
-        if (!isRelDir(dir)) return;
+        if (!isOptionalRelDir(dir)) return;
         state.syncSourceDir = dir;
         save({syncSourceDir: dir});
     },
