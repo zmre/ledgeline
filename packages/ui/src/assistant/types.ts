@@ -268,9 +268,10 @@ export interface WireProposal {
      */
     includeChanges: IncludeChange[];
     /**
-     * What a host's own file proposal writes (Reporter): a
-     * report block, a whole report, or tracker entries. Absent on an ordinary
-     * change to the books (Ledgeline's every proposal).
+     * What a host's own file proposal writes: a report block, a whole
+     * report, or tracker entries (Reporter), or new import files, a fetcher
+     * recipe and its rules (Ledgeline). Absent on an ordinary change to the
+     * books.
      */
     kind?: ProposalKind;
     /** The report a `block` or `report` proposal writes, relative to the folder. */
@@ -278,9 +279,9 @@ export interface WireProposal {
 }
 
 /** A host file proposal's kind (absent: an ordinary change to the books). */
-export type ProposalKind = "block" | "report" | "entries";
+export type ProposalKind = "block" | "report" | "entries" | "files";
 
-export const PROPOSAL_KINDS: readonly ProposalKind[] = ["block", "report", "entries"];
+export const PROPOSAL_KINDS: readonly ProposalKind[] = ["block", "report", "entries", "files"];
 
 /** `POST …/approve`. */
 export type ApproveOutcome =
