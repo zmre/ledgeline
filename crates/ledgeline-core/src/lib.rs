@@ -83,6 +83,7 @@ pub mod grouped_csv;
 pub mod hledger;
 pub mod hledger_conf;
 pub mod holdings;
+pub mod import;
 pub mod journal_meta;
 pub mod journals;
 pub mod ledger_file;

@@ -242,32 +242,11 @@ pub enum SyncList {
 }
 
 /// A failed sync operation: the class of failure plus the sentence the user
-/// reads. The classes are Ledgeline's server's own, one for one, so a host
-/// maps them straight onto its responses; `Display` is the sentence.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum SyncError {
-    /// The request asked something that can't be answered. (`400`)
-    #[error("{0}")]
-    BadRequest(String),
-    /// What it names doesn't exist. (`404`)
-    #[error("{0}")]
-    NotFound(String),
-    /// The books changed under it: re-read and retry. (`409`)
-    #[error("{0}")]
-    Conflict(String),
-    /// Writing (or a tool it needs) isn't available here. (`501`)
-    #[error("{0}")]
-    EditingDisabled(String),
-    /// Not now: shutting down, or a tool is missing. (`503`)
-    #[error("{0}")]
-    Unavailable(String),
-    /// A file it needs isn't downloaded to this device yet. (`503`, retry)
-    #[error("{0}")]
-    NotDownloaded(String),
-    /// Something that can't fail for realistic data did. (`500`)
-    #[error("{0}")]
-    Internal(String),
-}
+/// reads. It is the import pipeline's own error
+/// ([`ledgeline_core::import::ImportError`]), so an import step's refusal
+/// reaches the runner unchanged, and a host maps the classes straight onto
+/// its responses; `Display` is the sentence.
+pub use ledgeline_core::import::ImportError as SyncError;
 
 /// A failure the wizard shows: an ordinary [`SyncError`], or a problem with
 /// its fix (`422 {problem}` from Ledgeline's server).

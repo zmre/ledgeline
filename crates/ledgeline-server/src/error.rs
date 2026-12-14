@@ -34,6 +34,7 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use ledgeline_core::EditError;
+use ledgeline_core::import::ImportError;
 use ledgeline_core::reports::ReportError;
 use ledgeline_core::rules::RulesError;
 use thiserror::Error;
@@ -82,25 +83,24 @@ pub(crate) enum AppError {
     Internal(String),
 }
 
-/// Bank sync's error, which names the same classes one for one (it lives in
-/// `ledgeline-sync`, which can't depend on this crate), so the status and
-/// the sentence come through unchanged in both directions.
-impl From<ledgeline_sync::runner::SyncError> for AppError {
-    fn from(error: ledgeline_sync::runner::SyncError) -> Self {
-        use ledgeline_sync::runner::SyncError as E;
+/// The import pipeline's error (`ledgeline_core::import`), which bank sync's
+/// runner uses as its `SyncError` too. It names the same classes one for one,
+/// so the status and the sentence come through unchanged in both directions.
+impl From<ImportError> for AppError {
+    fn from(error: ImportError) -> Self {
         match error {
-            E::BadRequest(message) => Self::BadRequest(message),
-            E::NotFound(message) => Self::NotFound(message),
-            E::Conflict(message) => Self::Conflict(message),
-            E::EditingDisabled(message) => Self::EditingDisabled(message),
-            E::Unavailable(message) => Self::Unavailable(message),
-            E::NotDownloaded(message) => Self::NotDownloaded(message),
-            E::Internal(message) => Self::Internal(message),
+            ImportError::BadRequest(message) => Self::BadRequest(message),
+            ImportError::NotFound(message) => Self::NotFound(message),
+            ImportError::Conflict(message) => Self::Conflict(message),
+            ImportError::EditingDisabled(message) => Self::EditingDisabled(message),
+            ImportError::Unavailable(message) => Self::Unavailable(message),
+            ImportError::NotDownloaded(message) => Self::NotDownloaded(message),
+            ImportError::Internal(message) => Self::Internal(message),
         }
     }
 }
 
-impl From<AppError> for ledgeline_sync::runner::SyncError {
+impl From<AppError> for ImportError {
     fn from(error: AppError) -> Self {
         match error {
             AppError::BadRequest(message) => Self::BadRequest(message),
@@ -125,10 +125,7 @@ impl From<AppError> for ledgeline_sync::runner::SyncError {
 /// shows verbatim. Two copies of this string is two copies of a user-facing
 /// sentence, and `tests/error_surface.rs` pins it.
 pub(crate) fn editing_disabled() -> AppError {
-    AppError::EditingDisabled(
-        "editing is not enabled: this server was started without a journal file bound to an editor"
-            .to_string(),
-    )
+    ledgeline_core::import::editing_disabled().into()
 }
 
 impl AppError {
@@ -163,14 +160,7 @@ impl AppError {
     /// that tells the client to retry. For the storage failures the handlers
     /// render themselves (a rules file, a projection, the journal).
     pub(crate) fn unless_not_downloaded(error: &std::io::Error, otherwise: Self) -> Self {
-        if error.kind() == std::io::ErrorKind::WouldBlock {
-            Self::NotDownloaded(format!(
-                "{otherwise}. The file is not downloaded to this device yet; its download was \
-                 requested, so try again shortly."
-            ))
-        } else {
-            otherwise
-        }
+        ImportError::unless_not_downloaded(error, otherwise.into()).into()
     }
 }
 
@@ -184,25 +174,7 @@ pub(crate) fn response_build_failed(error: &axum::http::Error) -> Response {
     .into_response()
 }
 
-/// How many lines of an external tool's stderr an error message carries.
-pub(crate) const TOOL_OUTPUT_LINES: usize = 15;
-
-/// The last [`TOOL_OUTPUT_LINES`] lines of `stderr` (hledger's own message is
-/// at the end; a long parse error or a stack of warnings before it would
-/// otherwise make the sentence too long for the SPA to show), with a note
-/// saying how many lines were left out.
-pub(crate) fn tool_output_tail(stderr: &str) -> String {
-    let lines: Vec<&str> = stderr.trim_end().lines().collect();
-    if lines.len() <= TOOL_OUTPUT_LINES {
-        return lines.join("\n");
-    }
-    let omitted = lines.len() - TOOL_OUTPUT_LINES;
-    format!(
-        "… ({omitted} earlier line{} omitted)\n{}",
-        if omitted == 1 { "" } else { "s" },
-        lines[omitted..].join("\n")
-    )
-}
+pub(crate) use ledgeline_core::import::tool_output_tail;
 
 /// Seconds a client should wait before retrying a [`AppError::NotDownloaded`].
 /// Short: a journal is small, and the download was already asked for.
@@ -282,98 +254,23 @@ impl From<ReportError> for AppError {
     }
 }
 
-/// The `EditError` → HTTP table, moved here verbatim from `edit_api`.
-///
-/// A `409` is the one the client must act on: it means the file changed under
-/// us and the edit did NOT land.
+/// The `EditError` → HTTP table: the import pipeline's
+/// (`From<EditError> for ImportError`), so the two can't drift. A `409` is the
+/// one the client must act on: the file changed under us and the edit did NOT
+/// land.
 impl From<EditError> for AppError {
     fn from(error: EditError) -> Self {
-        let message = error.to_string();
-        match error {
-            EditError::ExternalChange => Self::Conflict(message),
-            EditError::Unbalanced(_)
-            | EditError::Unsupported(_)
-            | EditError::ParseInvalidAfterEdit(_)
-            | EditError::RoundTripMismatch(_)
-            | EditError::LineRefused { .. }
-            // A refusal the user can read and act on, never a fault: an
-            // automatic write would have reached a shared file outside the
-            // books (#157).
-            | EditError::OutsideFolder { .. } => Self::BadRequest(message),
-            EditError::TransactionNotFound(_) | EditError::PostingNotFound { .. } => {
-                Self::NotFound(message)
-            }
-            EditError::Io(ref io) if io.kind() == std::io::ErrorKind::WouldBlock => {
-                Self::NotDownloaded(message)
-            }
-            EditError::Io(_)
-            // Half-landed and named: the message lists the files that hold
-            // the new text, which is the one thing the user must be told.
-            | EditError::PartiallySaved { .. }
-            | EditError::Parse(_)
-            | EditError::Decimal(_)
-            | EditError::Internal(_) => Self::Internal(message),
-            // Reached only if a `BulkTransaction` escapes unwrapped — in the
-            // current wiring `edit_api::apply_additions` always destructures it
-            // (to recover the attributable index) before any `EditError` of
-            // this shape reaches a `?`/`From` conversion, so this arm exists
-            // for exhaustiveness rather than a route anything takes today. A
-            // `BulkTransaction` is exactly its wrapped failure, just attributed
-            // to one input transaction, so it gets the SAME classification —
-            // with THIS variant's own message (which names the batch position).
-            EditError::BulkTransaction { source, .. } => Self::from(*source).with_message(message),
-        }
+        ImportError::from(error).into()
     }
 }
 
-/// The `RulesError` → HTTP table, mirroring [`From<EditError>`] above.
-///
-/// Every variant but one is the client's fault: a stale item id, a duplicated
-/// or omitted one, a construct the edit policy will not rewrite, a value this
-/// engine will not write, an arrangement in which two constructs would re-parse
-/// as one. The exception is `RoundTripMismatch`, which stays a `500`.
-///
-/// # Why `RoundTripMismatch` is still a `500`
-///
-/// It was ROUTINELY reachable, and that was the bug rather than the mapping.
-/// A conditional table's extent ends at a blank line, so a table written at EOF
-/// carried no terminator; appending a rule after one produced text in which the
-/// new block re-parsed as further table rows, `verify` refused (correctly), and
-/// an ordinary "add a rule" answered `500` with a sentence naming nothing the
-/// user could do. The engine now supplies that blank line the moment the table
-/// stops being last, exactly as it already supplied a missing final newline.
-///
-/// What remains behind `RoundTripMismatch` is genuinely ours: the rendered text
-/// did not match what the plan renders, or the re-parse did not tile.
-/// [`rules_api`](crate::rules_api) verifies [`RulesDoc::apply`]'s own output —
-/// the only supported way to use the pair — so no request body can reach either
-/// without a bug in this codebase. `500` is the honest answer to that.
-///
-/// The caller-caused half moved to `WouldMergeConstructs`, a `400`: some extents
-/// are ended by the KIND of the next line (a bare `if` with no assignments reads
-/// any column-1 line beneath it as another matcher), where there is no
-/// terminator to supply and the arrangement really is the caller's to change.
-/// Its sentence names the offending position and what to do instead.
-///
-/// There is deliberately no `409` row: `RulesError` never observes the
-/// filesystem (it is `Clone`/`PartialEq` precisely because it carries no
-/// [`std::io::Error`]), so optimistic-concurrency conflicts are raised by
-/// [`rules_api`](crate::rules_api), which is the layer that read the bytes.
-///
-/// [`RulesDoc::apply`]: ledgeline_core::rules::RulesDoc::apply
+/// The `RulesError` → HTTP table: the import pipeline's
+/// (`From<RulesError> for ImportError`, which argues each row). Every variant
+/// but `RoundTripMismatch` (a `500`: only a bug in this codebase reaches it)
+/// is the client's fault, a `400`.
 impl From<RulesError> for AppError {
     fn from(error: RulesError) -> Self {
-        let message = error.to_string();
-        match error {
-            RulesError::UnknownItem(_)
-            | RulesError::DuplicateItem(_)
-            | RulesError::MissingItems(_)
-            | RulesError::NotEditable { .. }
-            | RulesError::Invalid(_)
-            | RulesError::BomMustLeadDocument
-            | RulesError::WouldMergeConstructs(_) => Self::BadRequest(message),
-            RulesError::RoundTripMismatch => Self::Internal(message),
-        }
+        ImportError::from(error).into()
     }
 }
 
@@ -382,19 +279,6 @@ mod tests {
     use super::*;
     use ledgeline_core::decimal::DecError;
     use ledgeline_core::rules::ItemId;
-
-    #[test]
-    fn tool_output_keeps_the_last_lines_and_counts_the_rest() {
-        assert_eq!(tool_output_tail("one\ntwo\n"), "one\ntwo");
-        let long: String = (1..=20).map(|n| format!("line {n}\n")).collect();
-        let tail = tool_output_tail(&long);
-        assert!(
-            tail.starts_with("… (5 earlier lines omitted)\nline 6\n"),
-            "{tail}"
-        );
-        assert!(tail.ends_with("line 20"), "{tail}");
-        assert_eq!(tail.lines().count(), TOOL_OUTPUT_LINES + 1);
-    }
 
     /// An internal error carries its sentence twice: as the body the SPA
     /// shows, and as the extension the shell's log line reads.
