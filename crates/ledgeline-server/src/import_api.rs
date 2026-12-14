@@ -436,16 +436,57 @@ impl From<&StatementMeta> for WireStatement {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum WireNote {
-    SheetChosen { name: String, of: usize },
-    StatementChosen { of: usize },
-    DatesFromSerial { count: usize },
-    EncodingGuessed { label: String },
-    DelimiterSniffed { delimiter: String },
-    PreambleSkipped { lines: usize },
-    TrailerSkipped { lines: usize },
-    BlankRowsDropped { count: usize },
-    RaggedRows { count: usize },
-    BalanceMismatch { expected: String, computed: String },
+    SheetChosen {
+        name: String,
+        of: usize,
+    },
+    StatementChosen {
+        of: usize,
+    },
+    DatesFromSerial {
+        count: usize,
+    },
+    EncodingGuessed {
+        label: String,
+    },
+    DelimiterSniffed {
+        delimiter: String,
+    },
+    PreambleSkipped {
+        lines: usize,
+    },
+    TrailerSkipped {
+        lines: usize,
+    },
+    BlankRowsDropped {
+        count: usize,
+    },
+    RaggedRows {
+        count: usize,
+    },
+    BalanceMismatch {
+        expected: String,
+        computed: String,
+    },
+    /// Apple receipt email left out of the upload: rejected receipts (the
+    /// first few by name, the rest counted in `more`) and emails that are not
+    /// Apple receipts. The rest of the upload imports.
+    #[serde(rename_all = "camelCase")]
+    ReceiptsSkipped {
+        receipts: Vec<crate::import_mail::SkippedReceipt>,
+        more: usize,
+        not_receipts: usize,
+    },
+}
+
+impl From<crate::import_mail::Skipped> for WireNote {
+    fn from(skipped: crate::import_mail::Skipped) -> Self {
+        Self::ReceiptsSkipped {
+            receipts: skipped.receipts,
+            more: skipped.more,
+            not_receipts: skipped.not_receipts,
+        }
+    }
 }
 
 impl From<&ConvertNote> for WireNote {
@@ -2430,11 +2471,15 @@ fn stage_upload(
     statement: usize,
 ) -> Result<WireStage, AppError> {
     // Apple receipt email becomes the receipt importer's CSV here, and from
-    // then on is staged and ranked exactly like a CSV download.
-    let receipts;
-    let (name, bytes) = if crate::import_mail::is_mail(name) {
+    // then on is staged and ranked exactly like a CSV download. What it left
+    // out rides along as one more note.
+    let mut receipts;
+    let mut mail_note = None;
+    let is_mail = crate::import_mail::is_mail(name);
+    let (name, bytes) = if is_mail {
         receipts = crate::import_mail::receipts_csv(name, bytes).map_err(AppError::BadRequest)?;
-        (crate::import_mail::UPLOAD_NAME, receipts.as_slice())
+        mail_note = receipts.skipped.take().map(WireNote::from);
+        (crate::import_mail::UPLOAD_NAME, receipts.csv.as_slice())
     } else {
         (name, bytes)
     };
@@ -2485,7 +2530,15 @@ fn stage_upload(
             .map(WireStatementChoice::from)
             .collect(),
         statement_index: tabular.statement_index,
-        notes: tabular.notes.iter().map(WireNote::from).collect(),
+        notes: tabular
+            .notes
+            .iter()
+            // The receipts CSV is our own comma-separated file: nothing about
+            // its delimiter was guessed.
+            .filter(|note| !(is_mail && matches!(note, ConvertNote::DelimiterSniffed { .. })))
+            .map(WireNote::from)
+            .chain(mail_note)
+            .collect(),
         candidates,
         candidates_revision: Some(candidates_revision),
         defaults,

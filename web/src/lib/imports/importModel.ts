@@ -33,6 +33,7 @@ import type {
     ImportCapabilities,
     JournalTarget,
     RulesCandidate,
+    SkippedReceipt,
     SkippedRows,
     StagedFile,
     StageDefaults,
@@ -501,11 +502,39 @@ export function noteText(note: ConvertNote): string {
             return `${note.count} row${note.count === 1 ? " has" : "s have"} a different number of columns than the header.`;
         case "balanceMismatch":
             return `The file's own arithmetic doesn't add up: it says ${note.expected}, its rows total ${note.computed}. Something was misread — check the preview before importing.`;
+        case "receiptsSkipped":
+            return receiptsSkippedText(note.receipts, note.more, note.notReceipts);
     }
 }
 
-/** Which notes are a warning rather than an aside. Both are real failures, not guesses. */
+/**
+ * "Skipped 2 Apple receipts that couldn't be read, so they aren't in this
+ * import: 2026-10-18 MABC123XYZ (why); … and 3 more. Skipped 1 email that isn't
+ * an Apple receipt." Either sentence alone when the other has nothing to say.
+ */
+function receiptsSkippedText(receipts: readonly SkippedReceipt[], more: number, notReceipts: number): string {
+    const sentences: string[] = [];
+    const rejected = receipts.length + more;
+    if (rejected > 0) {
+        const named = receipts.map((receipt) => `${receipt.label} (${receipt.reason})`).join("; ");
+        const tail = more > 0 ? `; and ${more} more` : "";
+        const one = rejected === 1;
+        sentences.push(
+            `Skipped ${rejected} Apple receipt${one ? "" : "s"} that couldn't be read, so ${one ? "it isn't" : "they aren't"} in this import: ${named}${tail}.`
+        );
+    }
+    if (notReceipts > 0) {
+        sentences.push(notReceipts === 1 ? "Skipped 1 email that isn't an Apple receipt." : `Skipped ${notReceipts} emails that aren't Apple receipts.`);
+    }
+    return sentences.join(" ");
+}
+
+/**
+ * Which notes are a warning rather than an aside: real failures, not guesses. A
+ * receipt left out of an import is one; other email in a mailbox is not.
+ */
 export function noteIsWarning(note: ConvertNote): boolean {
+    if (note.kind === "receiptsSkipped") return note.receipts.length + note.more > 0;
     return note.kind === "raggedRows" || note.kind === "balanceMismatch";
 }
 

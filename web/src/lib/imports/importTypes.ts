@@ -128,7 +128,26 @@ export type ConvertNote =
     | {readonly kind: "trailerSkipped"; readonly lines: number}
     | {readonly kind: "blankRowsDropped"; readonly count: number}
     | {readonly kind: "raggedRows"; readonly count: number}
-    | {readonly kind: "balanceMismatch"; readonly expected: string; readonly computed: string};
+    | {readonly kind: "balanceMismatch"; readonly expected: string; readonly computed: string}
+    | {
+          readonly kind: "receiptsSkipped";
+          /** The first few rejected receipts, by name. */
+          readonly receipts: readonly SkippedReceipt[];
+          /** Rejected receipts beyond `receipts`, counted rather than named. */
+          readonly more: number;
+          /** Emails in the upload that are not Apple receipts at all. */
+          readonly notReceipts: number;
+      };
+
+/**
+ * An Apple receipt email left out of an upload: `label` is "2026-10-18
+ * MABC123XYZ" (or the email's name when even that could not be read), `reason`
+ * the importer's own words.
+ */
+export interface SkippedReceipt {
+    readonly label: string;
+    readonly reason: string;
+}
 
 /** The first rows of the converted CSV, as a table. */
 export interface StagePreview {
