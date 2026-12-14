@@ -315,7 +315,7 @@ impl StagedText {
         let mut seen = HashSet::new();
         let mut batch = Vec::with_capacity(edits.len());
         for edit in edits {
-            check_op_list(edit.ops).map_err(|error| prefixed(error, &edit.label))?;
+            check_op_list(edit.ops).map_err(|error| prefixed(error.into(), &edit.label))?;
             if edit.ops.is_empty() {
                 return Err(AppError::BadRequest(format!(
                     "{}: an override needs at least one op",
@@ -337,7 +337,8 @@ impl StagedText {
             if fingerprint.token() != edit.fingerprint {
                 return Err(stale_staged(&edit.label));
             }
-            let ops = engine_ops(styles, edit.ops).map_err(|error| prefixed(error, &edit.label))?;
+            let ops = engine_ops(styles, edit.ops)
+                .map_err(|error| prefixed(error.into(), &edit.label))?;
             batch.push((txn.index, fingerprint.clone(), ops));
         }
         self.editor

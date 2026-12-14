@@ -59,11 +59,9 @@
 //! counts served postings instead; the batch follows the engine's own
 //! [`EditOp::SetPostingAccount`].
 
-use crate::edit_api::{
-    AddRequest, COMMENT, MAX_CODE_BYTES, MAX_COMMENT_BYTES, MAX_DATE_BYTES, MAX_DESCRIPTION_BYTES,
-    NONE, StatusIn, TAB, bound, build_transaction, check_text, json_body, lock_editor, redacted,
-    refuse_generated, save_and_publish,
-};
+use crate::edit_api::{bound, json_body, lock_editor, redacted, save_and_publish};
+// The batch wire, its checks and the review row live in `ledgeline-core`,
+// shared with the import's review step; re-exported for this crate's routes.
 use crate::error::AppError;
 use crate::journal_api::{
     DiagnosticsEntry, conditional, dated_etag, flags_of, not_modified, ok_json, position_of,
@@ -77,14 +75,16 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
-use ledgeline_core::model::{Journal, Tindex};
-use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
-use ledgeline_core::review::{
-    self, QueueKind, QueueOpts, ReviewIndex, ReviewState, Suggestion, SuggestionSource, is_unknown,
-    similarity_key,
+use ledgeline_core::Fingerprint;
+pub(crate) use ledgeline_core::edit_wire::{
+    BatchEditIn, EditOpIn, MAX_BATCH, ReviewRow, WireSuggestion, apply_edits, check_edits,
+    check_fingerprint, check_op_list, engine_ops, stale,
 };
-use ledgeline_core::view::rows::{Row, RowContext};
-use ledgeline_core::{EditError, EditOp, Fingerprint};
+use ledgeline_core::model::{Journal, Tindex};
+use ledgeline_core::review::{
+    self, QueueKind, QueueOpts, ReviewIndex, ReviewState, is_unknown, similarity_key,
+};
+use ledgeline_core::view::rows::RowContext;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -93,52 +93,13 @@ use std::sync::Arc;
 /// Unknowns page at 100; a client raising its limit gets at most this.
 const MAX_QUEUE_PAGE: usize = 500;
 
-/// The most transactions one batch may edit: a card plus every similar
-/// candidate ([`review::SIMILAR_CAP`]), with room to spare.
-pub(crate) const MAX_BATCH: usize = 1_000;
-
 /// The most indices `?queue=` may list — a generous bound on a review run, so
 /// a hostile URL cannot make the server build an enormous set.
 const MAX_QUEUE_INDICES: usize = 10_000;
 
-/// The longest tag name a batch may write. Tag names are words; this only
-/// keeps a hostile body from writing a megabyte one.
-const MAX_TAG_NAME_BYTES: usize = 256;
-
 // ---------------------------------------------------------------------------
 // Rows with review markers
 // ---------------------------------------------------------------------------
-
-/// A journal row plus its review markers: what `/api/journal/rows`,
-/// `/api/transactions/{index}` and every route here serve. See the module
-/// docs for what `unknown` and `reviewed` mean.
-#[derive(Serialize)]
-pub(crate) struct ReviewRow<'a> {
-    #[serde(flatten)]
-    row: Row<'a>,
-    unknown: bool,
-    reviewed: bool,
-}
-
-impl<'a> ReviewRow<'a> {
-    /// `row` (the transaction at `position`) with the markers `index` holds
-    /// for it.
-    pub(crate) fn at(index: &ReviewIndex, position: usize, row: Row<'a>) -> Self {
-        let state = index.state_at(position);
-        Self::marked(row, state, index.unknown_at(position))
-    }
-
-    /// `row` with the markers for a transaction in `state` that is, or is
-    /// not, [`is_unknown`]. `pub(crate)`: an import's staged transactions
-    /// are in no review index, so they are judged directly.
-    pub(crate) fn marked(row: Row<'a>, state: Option<&ReviewState>, unknown: bool) -> Self {
-        Self {
-            row,
-            unknown: unknown && state != Some(&ReviewState::Ignored),
-            reviewed: state.is_some_and(ReviewState::is_tagged),
-        }
-    }
-}
 
 /// A row as a review route serves it: a [`ReviewRow`] plus the fingerprint a
 /// batch must echo back to edit it.
@@ -345,69 +306,6 @@ pub(crate) struct QueueQuery {
     limit: Option<usize>,
     max_days: Option<u32>,
     offset: Option<usize>,
-}
-
-/// One suggested category. `pub(crate)`: an import's staged
-/// transactions carry the same chips.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WireSuggestion {
-    account: String,
-    /// A rename reviewed transactions with this key received, or null.
-    description: Option<String>,
-    source: &'static str,
-    /// Basis points out of 10000.
-    confidence: u32,
-    /// Strong enough for the one-keystroke chip (at least 50%).
-    strong: bool,
-    /// How many transactions back it up.
-    count: usize,
-    /// A recurring charge's usual amount and funding account, for a
-    /// transaction that does not exist yet. Only
-    /// `GET /api/review/suggest` fills it in, and it is left off otherwise,
-    /// so a queue item's suggestions read exactly as before.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    recurring: Option<WireRecurringFill>,
-}
-
-/// `{amount: {commodity, quantity}, account}`: what an add form fills in
-/// from a recurring charge. The amount is the edit wire's own shape, so it
-/// goes straight back into a posting.
-#[derive(Serialize)]
-pub(crate) struct WireRecurringFill {
-    amount: WireFillAmount,
-    account: String,
-}
-
-#[derive(Serialize)]
-struct WireFillAmount {
-    commodity: String,
-    quantity: reports_api::WireDec,
-}
-
-impl From<Suggestion> for WireSuggestion {
-    fn from(suggestion: Suggestion) -> Self {
-        Self {
-            strong: suggestion.is_strong(),
-            recurring: suggestion.recurring.map(|fill| WireRecurringFill {
-                amount: WireFillAmount {
-                    commodity: fill.commodity.0,
-                    quantity: fill.quantity.into(),
-                },
-                account: fill.account,
-            }),
-            source: match suggestion.source {
-                SuggestionSource::ExactKey => "exactKey",
-                SuggestionSource::RuleFile => "ruleFile",
-                SuggestionSource::PayeePrefix => "payeePrefix",
-                SuggestionSource::Recurring => "recurring",
-            },
-            account: suggestion.account,
-            description: suggestion.description,
-            confidence: suggestion.confidence,
-            count: suggestion.count,
-        }
-    }
 }
 
 /// One queued card: its row, fingerprint, similarity key and suggestions.
@@ -946,115 +844,6 @@ fn cached(
 // POST /api/transactions/batch
 // ---------------------------------------------------------------------------
 
-/// One op on the wire, tagged by `op` (camelCase). See [`EditOp`].
-///
-/// ```json
-/// {"op": "setDescription", "description": "Blue Bottle Coffee"}
-/// {"op": "setPostingAccount", "posting": 0, "account": "expenses:food:coffee"}
-/// {"op": "setTxnTag", "name": "reviewed", "value": "2026-10-30"}
-/// {"op": "setTxnTag", "name": "reviewed", "value": null}
-/// {"op": "setTxnComment", "comment": "birthday\nsplit with Sam"}
-/// {"op": "setDate", "date": "2026-10-12"}
-/// {"op": "setDate2", "date2": "2026-10-14"}
-/// {"op": "setDate2", "date2": null}
-/// {"op": "setStatus", "status": "cleared"}
-/// {"op": "setCode", "code": "1042"}
-/// {"op": "setCode", "code": null}
-/// {"op": "setPostingComment", "posting": 1, "comment": "gift card\nask Sam"}
-/// {"op": "setPostingComment", "posting": 1, "comment": null}
-/// {"op": "removePostingAssertion", "posting": 1}
-/// {"op": "setPostingTag", "posting": 1, "name": "match", "value": "k7f3a2"}
-/// {"op": "setPostingTag", "posting": 1, "name": "match", "value": null}
-/// {"op": "addPostingTagValue", "posting": 1, "name": "nomatch", "value": "r4x9q1"}
-/// {"op": "removePostingTagValue", "posting": 1, "name": "nomatch", "value": "r4x9q1"}
-/// {"op": "replace", "transaction": { …the PUT /api/transactions/{index} body… }}
-/// ```
-///
-/// A `null` (or absent) `date2`, `code` or posting `comment` removes it, and
-/// a `null` (or absent) `setPostingTag` value removes every occurrence of the
-/// tag on that posting. The posting-tag ops touch only the tag they
-/// name, on the posting's own comment; `addPostingTagValue` and
-/// `removePostingTagValue` keep a tag's other values (`nomatch:a, nomatch:b`).
-/// `setTxnComment` and `setPostingComment` take several lines, joined by
-/// `\n`.
-#[derive(Deserialize)]
-#[serde(tag = "op", rename_all = "camelCase")]
-pub(crate) enum EditOpIn {
-    SetDescription {
-        description: String,
-    },
-    SetPostingAccount {
-        posting: usize,
-        account: String,
-    },
-    SetTxnTag {
-        name: String,
-        #[serde(default)]
-        value: Option<String>,
-    },
-    SetTxnComment {
-        comment: String,
-    },
-    SetDate {
-        date: String,
-    },
-    SetDate2 {
-        #[serde(default)]
-        date2: Option<String>,
-    },
-    SetStatus {
-        status: StatusIn,
-    },
-    SetCode {
-        #[serde(default)]
-        code: Option<String>,
-    },
-    SetPostingComment {
-        posting: usize,
-        #[serde(default)]
-        comment: Option<String>,
-    },
-    RemovePostingAssertion {
-        posting: usize,
-    },
-    SetPostingTag {
-        posting: usize,
-        name: String,
-        #[serde(default)]
-        value: Option<String>,
-    },
-    AddPostingTagValue {
-        posting: usize,
-        name: String,
-        value: String,
-    },
-    RemovePostingTagValue {
-        posting: usize,
-        name: String,
-        value: String,
-    },
-    Replace {
-        transaction: AddRequest,
-    },
-}
-
-/// One transaction's edits: the fingerprint it was shown with, and its ops in
-/// order.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BatchEditIn {
-    index: u32,
-    fingerprint: String,
-    ops: Vec<EditOpIn>,
-}
-
-impl BatchEditIn {
-    /// The transaction this edit names.
-    pub(crate) fn index(&self) -> Tindex {
-        Tindex(self.index)
-    }
-}
-
 /// `{edits: [{index, fingerprint, ops}]}`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1068,166 +857,6 @@ pub(crate) struct BatchRequest {
 struct BatchBody<'a> {
     generation: &'a str,
     edited: Vec<ReviewTxn<'a>>,
-}
-
-/// The `409` for a transaction whose text changed since the client read it.
-pub(crate) fn stale(index: u32) -> AppError {
-    AppError::Conflict(format!(
-        "transaction #{index} changed since it was loaded (another tab or an external edit); \
-         nothing was saved — reload it and try again"
-    ))
-}
-
-/// The ops' free text checked the way every other write path checks it: no
-/// control characters that could end a journal line, and a sane length. The
-/// engine refuses what hledger could not read back (a comma in a tag value);
-/// this refuses what should never reach it.
-fn check_ops(edit: &BatchEditIn) -> Result<(), AppError> {
-    check_op_list(&edit.ops)
-}
-
-/// [`check_ops`] over a bare op list — what an import's override carries:
-/// the same ops, aimed at a staged transaction rather than a
-/// journal one.
-pub(crate) fn check_op_list(ops: &[EditOpIn]) -> Result<(), AppError> {
-    for op in ops {
-        match op {
-            EditOpIn::SetDescription { description } => {
-                check_text("a description", description, MAX_DESCRIPTION_BYTES, TAB)?;
-            }
-            EditOpIn::SetPostingAccount { account, .. } => {
-                check_text("an account name", account, MAX_ACCOUNT_BYTES, NONE)?;
-            }
-            EditOpIn::SetTxnTag { name, value } | EditOpIn::SetPostingTag { name, value, .. } => {
-                check_tag(name, value.as_deref())?;
-            }
-            EditOpIn::AddPostingTagValue { name, value, .. }
-            | EditOpIn::RemovePostingTagValue { name, value, .. } => {
-                check_tag(name, Some(value))?;
-            }
-            EditOpIn::SetTxnComment { comment } => {
-                check_text("a comment", comment, MAX_COMMENT_BYTES, COMMENT)?;
-            }
-            EditOpIn::SetDate { date } => check_text("a date", date, MAX_DATE_BYTES, NONE)?,
-            EditOpIn::SetDate2 { date2 } => {
-                if let Some(date2) = date2 {
-                    check_text("a secondary date", date2, MAX_DATE_BYTES, NONE)?;
-                }
-            }
-            EditOpIn::SetCode { code } => {
-                if let Some(code) = code {
-                    check_text("a code", code, MAX_CODE_BYTES, TAB)?;
-                }
-            }
-            EditOpIn::SetPostingComment { comment, .. } => {
-                if let Some(comment) = comment {
-                    check_text("a comment", comment, MAX_COMMENT_BYTES, COMMENT)?;
-                }
-            }
-            EditOpIn::SetStatus { .. } | EditOpIn::RemovePostingAssertion { .. } => {}
-            EditOpIn::Replace { transaction } => refuse_generated(transaction)?,
-        }
-    }
-    Ok(())
-}
-
-/// A tag name and value checked as [`check_op_list`] checks them.
-fn check_tag(name: &str, value: Option<&str>) -> Result<(), AppError> {
-    check_text("a tag name", name, MAX_TAG_NAME_BYTES, NONE)?;
-    match value {
-        Some(value) => check_text("a tag value", value, MAX_COMMENT_BYTES, NONE),
-        None => Ok(()),
-    }
-}
-
-/// The engine's ops for one wire edit. A `replace` body is built against the
-/// editor's journal, so its amounts take the journal's own styles.
-pub(crate) fn engine_ops(journal: &Journal, ops: &[EditOpIn]) -> Result<Vec<EditOp>, AppError> {
-    ops.iter()
-        .map(|op| {
-            Ok(match op {
-                EditOpIn::SetDescription { description } => {
-                    EditOp::SetDescription(description.clone())
-                }
-                EditOpIn::SetPostingAccount { posting, account } => EditOp::SetPostingAccount {
-                    posting: *posting,
-                    account: account.clone(),
-                },
-                EditOpIn::SetTxnTag { name, value } => EditOp::SetTxnTag {
-                    name: name.clone(),
-                    value: value.clone(),
-                },
-                EditOpIn::SetTxnComment { comment } => EditOp::SetTxnComment(comment.clone()),
-                EditOpIn::SetDate { date } => EditOp::SetDate(date.clone()),
-                EditOpIn::SetDate2 { date2 } => EditOp::SetDate2(date2.clone()),
-                EditOpIn::SetStatus { status } => EditOp::SetStatus((*status).into()),
-                EditOpIn::SetCode { code } => EditOp::SetCode(code.clone()),
-                EditOpIn::SetPostingComment { posting, comment } => EditOp::SetPostingComment {
-                    posting: *posting,
-                    comment: comment.clone(),
-                },
-                EditOpIn::RemovePostingAssertion { posting } => {
-                    EditOp::RemovePostingAssertion { posting: *posting }
-                }
-                EditOpIn::SetPostingTag {
-                    posting,
-                    name,
-                    value,
-                } => EditOp::SetPostingTag {
-                    posting: *posting,
-                    name: name.clone(),
-                    value: value.clone(),
-                },
-                EditOpIn::AddPostingTagValue {
-                    posting,
-                    name,
-                    value,
-                } => EditOp::AddPostingTagValue {
-                    posting: *posting,
-                    name: name.clone(),
-                    value: value.clone(),
-                },
-                EditOpIn::RemovePostingTagValue {
-                    posting,
-                    name,
-                    value,
-                } => EditOp::RemovePostingTagValue {
-                    posting: *posting,
-                    name: name.clone(),
-                    value: value.clone(),
-                },
-                EditOpIn::Replace { transaction } => {
-                    let built = Box::new(build_transaction(journal, transaction)?);
-                    if transaction.lots_as_sent() {
-                        EditOp::ReplaceWithLots(built)
-                    } else {
-                        EditOp::Replace(built)
-                    }
-                }
-            })
-        })
-        .collect()
-}
-
-/// An [`EditOp`] failure as HTTP, naming the transaction it belongs to: a
-/// stale fingerprint is the `409` [`stale`] words, anything else keeps its
-/// usual status with `transaction #N: ` in front.
-fn attributed(error: EditError, edits: &[BatchEditIn]) -> AppError {
-    match error {
-        EditError::BulkTransaction { index, source } => {
-            let Some(edit) = edits.get(index) else {
-                return AppError::from(*source);
-            };
-            match *source {
-                EditError::ExternalChange => stale(edit.index),
-                source => {
-                    let message = format!("transaction #{}: {source}", edit.index);
-                    AppError::from(source).with_message(message)
-                }
-            }
-        }
-        other => AppError::from(other),
-    }
 }
 
 /// `POST /api/transactions/batch` — apply every edit as one: one lock,
@@ -1296,69 +925,6 @@ fn batch_locked(state: &AppState, request: &BatchRequest) -> Result<Bytes, AppEr
     let snapshot = state.snapshot();
     drop(guard);
     edited_body(&snapshot, &indices, fingerprints)
-}
-
-/// The checks a batch's edits pass before the editor is locked: at most
-/// [`MAX_BATCH`] of them, and every op's free text sane. Shared with an
-/// import's `journalEdits`, which are the same edits riding on
-/// a commit; an empty list is fine there.
-pub(crate) fn check_edits(edits: &[BatchEditIn]) -> Result<(), AppError> {
-    if edits.len() > MAX_BATCH {
-        return Err(AppError::BadRequest(format!(
-            "a batch may edit at most {MAX_BATCH} transactions, got {}",
-            edits.len()
-        )));
-    }
-    edits.iter().try_for_each(check_ops)
-}
-
-/// `edit`'s fingerprint against the transaction's `current` one: a `404` when
-/// there is no such transaction, the `409` [`stale`] words when it changed.
-pub(crate) fn check_fingerprint(
-    edit: &BatchEditIn,
-    current: Option<&Fingerprint>,
-) -> Result<(), AppError> {
-    match current {
-        None => Err(AppError::NotFound(format!(
-            "no transaction with index {}",
-            edit.index
-        ))),
-        Some(current) if current.token() != edit.fingerprint => Err(stale(edit.index)),
-        Some(_) => Ok(()),
-    }
-}
-
-/// Check every edit's fingerprint against `editor` and apply them all as ONE
-/// [`JournalEditor::apply_batch`] — in memory; the caller saves. Returns the
-/// edited transactions' indices, in request order.
-///
-/// On any error `editor` is unchanged (`apply_batch` is atomic), so there is
-/// nothing to re-sync. `pub(crate)`: an import's commit applies its
-/// `journalEdits` through this, under the same lock as its own write.
-pub(crate) fn apply_edits(
-    editor: &mut ledgeline_core::JournalEditor,
-    edits: &[BatchEditIn],
-) -> Result<Vec<Tindex>, AppError> {
-    let indices: Vec<Tindex> = edits.iter().map(BatchEditIn::index).collect();
-    // Checked here, by token, so a stale one is named before any op is built;
-    // the engine checks the same fingerprints again inside `apply_batch`.
-    let current = editor.transaction_fingerprints(&indices);
-    let mut batch = Vec::with_capacity(edits.len());
-    for (edit, fingerprint) in edits.iter().zip(current) {
-        check_fingerprint(edit, fingerprint.as_ref())?;
-        let Some(fingerprint) = fingerprint else {
-            continue;
-        };
-        batch.push((
-            Tindex(edit.index),
-            fingerprint,
-            engine_ops(editor.journal(), &edit.ops)?,
-        ));
-    }
-    editor
-        .apply_batch(&batch)
-        .map_err(|error| attributed(error, edits))?;
-    Ok(indices)
 }
 
 /// The batch's `200` body over the new `snapshot`. The markers are judged

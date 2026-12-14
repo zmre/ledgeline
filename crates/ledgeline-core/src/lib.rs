@@ -77,6 +77,7 @@ pub mod display;
 // without one.
 pub mod dirscan;
 pub mod edit;
+pub mod edit_wire;
 pub mod export;
 pub mod feeds;
 pub mod grouped_csv;
