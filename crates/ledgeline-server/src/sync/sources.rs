@@ -50,9 +50,9 @@ use std::sync::Arc;
 use ledgeline_core::feeds::config::{SourceKind, SourceLink, SyncConfig};
 use ledgeline_core::feeds::watch::{self, WatchError};
 use ledgeline_core::vault::{Entry, VaultPath};
-use ledgeline_fetcher::auth::Profiles;
-use ledgeline_fetcher::config::ProfileName;
-use ledgeline_fetcher::{Fetcher, Recipe, RunOptions};
+use ledgeline_sync::auth::Profiles;
+use ledgeline_sync::config::ProfileName;
+use ledgeline_sync::{Fetcher, Recipe, RunOptions};
 use serde::{Deserialize, Serialize};
 
 use super::auto::{self, Mode};
@@ -476,10 +476,10 @@ const FINGERPRINT_HEX: usize = 16;
 fn recipe_fingerprint(
     source: &SourceLink,
     local: &std::path::Path,
-) -> Result<String, ledgeline_fetcher::Error> {
+) -> Result<String, ledgeline_sync::Error> {
     use sha2::{Digest, Sha256};
     let dir = local.parent().unwrap_or(std::path::Path::new(""));
-    let expanded = ledgeline_fetcher::args::expand(&[format!("@{}", local.display())], dir)?;
+    let expanded = ledgeline_sync::args::expand(&[format!("@{}", local.display())], dir)?;
     let mut hasher = Sha256::new();
     let mut part = |bytes: &[u8]| {
         hasher.update((bytes.len() as u64).to_le_bytes());
@@ -906,10 +906,10 @@ async fn fetch(
 }
 
 /// A fetch failure as a problem: a refused login is `needsLogin`.
-fn fetch_problem(recipe: &Recipe, error: &ledgeline_fetcher::Error) -> SourceProblem {
+fn fetch_problem(recipe: &Recipe, error: &ledgeline_sync::Error) -> SourceProblem {
     let text = error.to_string();
-    let refused = matches!(error, ledgeline_fetcher::Error::Auth(_))
-        || (matches!(error, ledgeline_fetcher::Error::Http(_))
+    let refused = matches!(error, ledgeline_sync::Error::Auth(_))
+        || (matches!(error, ledgeline_sync::Error::Http(_))
             && (text.contains(" returned 401") || text.contains(" returned 403")));
     match (&recipe.auth, refused) {
         (Some(profile), true) => SourceProblem::new(
@@ -1129,7 +1129,7 @@ fn pref_list(state: &AppState, key: &str) -> Vec<String> {
 }
 
 /// Where fetcher logins are read from: the keychain, or a fake in tests.
-pub(crate) type FetcherStore = Arc<dyn ledgeline_fetcher::auth::SecretStore>;
+pub(crate) type FetcherStore = Arc<dyn ledgeline_sync::auth::SecretStore>;
 
 // ===========================================================================
 // Routes

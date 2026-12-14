@@ -17,9 +17,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::{DateTime, NaiveDate, TimeDelta};
-use ledgeline_fetcher::auth::{MemoryStore, Profiles};
-use ledgeline_fetcher::http::Clock;
-use ledgeline_fetcher::{Fetcher, Output, Recipe, RunOptions};
+use ledgeline_sync::auth::{MemoryStore, Profiles};
+use ledgeline_sync::http::Clock;
+use ledgeline_sync::{Fetcher, Output, Recipe, RunOptions};
 use serde_json::{Value, json};
 
 mod common;

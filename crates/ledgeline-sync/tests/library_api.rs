@@ -17,13 +17,13 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use chrono::NaiveDate;
 use common::FakeClock;
-use ledgeline_fetcher::auth::{
+use ledgeline_sync::auth::{
     Credential, CredentialKind, LoginCheck, MemoryStore, Profile, ProfileStatus, Profiles, Secret,
     SecretStore,
 };
-use ledgeline_fetcher::config::{ProfileName, Since};
-use ledgeline_fetcher::http::{Clock, RetryPolicy};
-use ledgeline_fetcher::{Fetcher, Progress, Recipe, RunOptions, WaitReason, since};
+use ledgeline_sync::config::{ProfileName, Since};
+use ledgeline_sync::http::{Clock, RetryPolicy};
+use ledgeline_sync::{Fetcher, Progress, Recipe, RunOptions, WaitReason, since};
 use serde_json::json;
 
 #[derive(Default)]

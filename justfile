@@ -440,7 +440,7 @@ version-set version:
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline-assistant, ledgeline, ledgeline-invoicer-core,
 # ledgeline-invoicer, ledgeline-reporter-core, ledgeline-reporter,
-# ledgeline-fetcher.
+# ledgeline-sync.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build

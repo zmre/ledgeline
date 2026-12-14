@@ -3,9 +3,9 @@
 //! (`--group` with `--slots`) and into one row (`--slots`), then written as
 //! CSV. Made-up data.
 
-use ledgeline_fetcher::Recipe;
-use ledgeline_fetcher::csv_out;
-use ledgeline_fetcher::shape::{self, Row};
+use ledgeline_sync::Recipe;
+use ledgeline_sync::csv_out;
+use ledgeline_sync::shape::{self, Row};
 use serde_json::{Value, json};
 
 const COLUMNS: &str = "--columns=date,sha,user=author.login,ext=ext(files.filename),\

@@ -9,9 +9,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use chrono::{DateTime, TimeDelta, Utc};
-use ledgeline_fetcher::cache::{Cache, CacheKey, Entry, Lookup};
-use ledgeline_fetcher::config::{CacheSettings, ProfileName, Ttl};
-use ledgeline_fetcher::http::{Client, PreparedRequest};
+use ledgeline_sync::cache::{Cache, CacheKey, Entry, Lookup};
+use ledgeline_sync::config::{CacheSettings, ProfileName, Ttl};
+use ledgeline_sync::http::{Client, PreparedRequest};
 use serde_json::json;
 use url::Url;
 
@@ -188,7 +188,7 @@ async fn removing_a_profile_removes_its_folder_only() {
 #[test]
 fn keys_cover_method_and_body() {
     let get = req("https://h.test/s");
-    let post = PreparedRequest::new(ledgeline_fetcher::http::Method::POST, get.url.clone());
+    let post = PreparedRequest::new(ledgeline_sync::http::Method::POST, get.url.clone());
     let a = CacheKey::for_request(&post.clone().with_json_body(&json!({"q": 1})), None);
     let b = CacheKey::for_request(&post.with_json_body(&json!({"q": 2})), None);
     assert_ne!(a, b);

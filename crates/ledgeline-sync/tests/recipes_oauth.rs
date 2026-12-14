@@ -13,10 +13,10 @@ use axum::extract::{RawQuery, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use common::{crate_dir, hledger, hledger_print, normalized};
-use ledgeline_fetcher::auth::{Credential, MemoryStore, Profile, Profiles, Secret, SecretStore};
-use ledgeline_fetcher::config::ProfileName;
-use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials, TokenMethod};
-use ledgeline_fetcher::{Fetcher, Output, Recipe, RunOptions};
+use ledgeline_sync::auth::{Credential, MemoryStore, Profile, Profiles, Secret, SecretStore};
+use ledgeline_sync::config::ProfileName;
+use ledgeline_sync::oauth::{ClientAuth, ClientCredentials, TokenMethod};
+use ledgeline_sync::{Fetcher, Output, Recipe, RunOptions};
 use serde_json::json;
 
 #[derive(Default)]

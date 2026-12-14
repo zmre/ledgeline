@@ -12,10 +12,10 @@ use axum::response::IntoResponse;
 use axum::routing::{any, get};
 use chrono::{DateTime, TimeDelta, Utc};
 use futures::future::BoxFuture;
-use ledgeline_fetcher::Error;
-use ledgeline_fetcher::auth::{Credential, Profile, Secret};
-use ledgeline_fetcher::config::Rate;
-use ledgeline_fetcher::http::{Client, Clock, PreparedRequest, RetryPolicy, USER_AGENT};
+use ledgeline_sync::Error;
+use ledgeline_sync::auth::{Credential, Profile, Secret};
+use ledgeline_sync::config::Rate;
+use ledgeline_sync::http::{Client, Clock, PreparedRequest, RetryPolicy, USER_AGENT};
 use url::Url;
 
 /// A fixed point in time both the fake clock and the server's reset
@@ -585,7 +585,7 @@ async fn json_bodies_get_a_content_type() {
     let base = serve(echo()).await;
     let clock = Arc::new(FakeClock::default());
     let req = PreparedRequest::new(
-        ledgeline_fetcher::http::Method::POST,
+        ledgeline_sync::http::Method::POST,
         base.join("echo").expect("join"),
     )
     .with_json_body(&serde_json::json!({"q": 1}));

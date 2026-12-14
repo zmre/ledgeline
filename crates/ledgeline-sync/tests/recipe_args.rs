@@ -5,8 +5,8 @@ use std::fs;
 use std::path::Path;
 
 use chrono::NaiveDate;
-use ledgeline_fetcher::Recipe;
-use ledgeline_fetcher::config::{
+use ledgeline_sync::Recipe;
+use ledgeline_sync::config::{
     Column, JsonPath, Paging, ProfileName, Rate, Since, Slots, Template, Ttl, Until,
 };
 

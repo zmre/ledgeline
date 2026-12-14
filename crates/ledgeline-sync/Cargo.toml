@@ -1,6 +1,6 @@
 [package]
-name = "ledgeline-fetcher"
-description = "Fetches records from REST APIs into a CSV for hledger rules files, driven by args-file recipes. A library and a CLI."
+name = "ledgeline-sync"
+description = "Ledgeline's bank sync and imports engine (SimpleFIN, the keychain, the sync runner) and ledgeline-fetcher, which fetches records from REST APIs into a CSV for hledger rules files. A library and a CLI."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

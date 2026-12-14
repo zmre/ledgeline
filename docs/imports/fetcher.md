@@ -120,7 +120,7 @@ The kinds are `bearer`, `header` (with `--header-name`), `basic` (with `--userna
 
 ## Bundled recipes
 
-The Ledgeline repository has these in [`crates/ledgeline-fetcher/recipes/`](https://github.com/zmre/ledgeline/tree/main/crates/ledgeline-fetcher/recipes), each a `.largs` with its `.rules`. Copy the pair (and any shared file it includes) into your books folder and edit the rules file's account names. Only `ramp-transactions` has been run against the real service; the others are written from each API's public documentation, so compare a first run with the service's own export.
+The Ledgeline repository has these in [`crates/ledgeline-sync/recipes/`](https://github.com/zmre/ledgeline/tree/main/crates/ledgeline-sync/recipes), each a `.largs` with its `.rules`. Copy the pair (and any shared file it includes) into your books folder and edit the rules file's account names. Only `ramp-transactions` has been run against the real service; the others are written from each API's public documentation, so compare a first run with the service's own export.
 
 | Recipe | What it imports |
 | --- | --- |

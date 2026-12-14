@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use ledgeline_fetcher::config::JsonPath;
-use ledgeline_fetcher::spec::{self, LoadOptions, ParamLocation, Spec};
+use ledgeline_sync::config::JsonPath;
+use ledgeline_sync::spec::{self, LoadOptions, ParamLocation, Spec};
 use url::Url;
 
 fn fixtures() -> &'static Path {

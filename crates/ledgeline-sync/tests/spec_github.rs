@@ -4,8 +4,8 @@
 
 use std::path::Path;
 
-use ledgeline_fetcher::config::JsonPath;
-use ledgeline_fetcher::spec::{self, LoadOptions, Spec};
+use ledgeline_sync::config::JsonPath;
+use ledgeline_sync::spec::{self, LoadOptions, Spec};
 
 async fn github() -> Spec {
     let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/spec"));

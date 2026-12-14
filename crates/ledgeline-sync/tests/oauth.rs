@@ -17,11 +17,11 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use chrono::TimeDelta;
 use common::FakeClock;
-use ledgeline_fetcher::auth::{Credential, MemoryStore, Profile, Profiles, SecretStore};
-use ledgeline_fetcher::config::ProfileName;
-use ledgeline_fetcher::http::{Client, PreparedRequest, RetryPolicy};
-use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials, TokenMethod};
-use ledgeline_fetcher::{Fetcher, Recipe, RunOptions};
+use ledgeline_sync::auth::{Credential, MemoryStore, Profile, Profiles, SecretStore};
+use ledgeline_sync::config::ProfileName;
+use ledgeline_sync::http::{Client, PreparedRequest, RetryPolicy};
+use ledgeline_sync::oauth::{ClientAuth, ClientCredentials, TokenMethod};
+use ledgeline_sync::{Fetcher, Recipe, RunOptions};
 use serde_json::json;
 use url::Url;
 
@@ -167,7 +167,7 @@ async fn serve() -> Arc<Server> {
 fn creds(token_server: &Server, client_auth: ClientAuth) -> ClientCredentials {
     ClientCredentials {
         client_id: CLIENT_ID.into(),
-        client_secret: ledgeline_fetcher::auth::Secret::new(SECRET),
+        client_secret: ledgeline_sync::auth::Secret::new(SECRET),
         token_url: format!("http://{}/oauth/token", token_server.addr),
         scope: Some("read write".into()),
         client_auth,
@@ -183,7 +183,7 @@ fn profile(api: &Server, creds: ClientCredentials) -> Profile {
 fn client(clock: &Arc<FakeClock>, profile: Profile) -> Client {
     Client::new(None)
         .expect("client")
-        .with_clock(Arc::clone(clock) as Arc<dyn ledgeline_fetcher::http::Clock>)
+        .with_clock(Arc::clone(clock) as Arc<dyn ledgeline_sync::http::Clock>)
         .with_retry(RetryPolicy {
             max_attempts: 2,
             ..RetryPolicy::default()
@@ -617,7 +617,7 @@ async fn run_list(
     s: &Server,
     profiles: &Profiles,
     clock: &Arc<FakeClock>,
-) -> ledgeline_fetcher::Output {
+) -> ledgeline_sync::Output {
     let args: Vec<String> = [
         format!("--url=http://{}/list", s.addr),
         "--auth=acme".to_string(),
@@ -634,7 +634,7 @@ async fn run_list(
     tokio::time::timeout(
         Duration::from_secs(30),
         Fetcher::new(profiles.clone())
-            .with_clock(Arc::clone(clock) as Arc<dyn ledgeline_fetcher::http::Clock>)
+            .with_clock(Arc::clone(clock) as Arc<dyn ledgeline_sync::http::Clock>)
             .run(&recipe, &RunOptions::default()),
     )
     .await
@@ -708,7 +708,7 @@ async fn a_401_replaces_the_stored_token() {
     .into();
     let recipe = Recipe::from_args(&args, &std::env::temp_dir()).expect("recipe");
     let err = Fetcher::new(profiles.clone())
-        .with_clock(Arc::clone(&clock) as Arc<dyn ledgeline_fetcher::http::Clock>)
+        .with_clock(Arc::clone(&clock) as Arc<dyn ledgeline_sync::http::Clock>)
         .run(&recipe, &RunOptions::default())
         .await
         .expect_err("401");
@@ -780,22 +780,22 @@ async fn a_token_stored_for_other_credentials_is_ignored() {
 async fn a_failing_token_store_is_a_warning_not_an_error() {
     struct ReadOnly(MemoryStore);
     impl SecretStore for ReadOnly {
-        fn check(&self) -> Result<(), ledgeline_fetcher::auth::SecretError> {
+        fn check(&self) -> Result<(), ledgeline_sync::auth::SecretError> {
             Ok(())
         }
-        fn get(&self, a: &str) -> Result<Option<String>, ledgeline_fetcher::auth::SecretError> {
+        fn get(&self, a: &str) -> Result<Option<String>, ledgeline_sync::auth::SecretError> {
             self.0.get(a)
         }
-        fn set(&self, a: &str, v: &str) -> Result<(), ledgeline_fetcher::auth::SecretError> {
+        fn set(&self, a: &str, v: &str) -> Result<(), ledgeline_sync::auth::SecretError> {
             if a.starts_with(".token.") {
-                Err(ledgeline_fetcher::auth::SecretError::Failed(
+                Err(ledgeline_sync::auth::SecretError::Failed(
                     "the keychain refused: locked".into(),
                 ))
             } else {
                 self.0.set(a, v)
             }
         }
-        fn delete(&self, a: &str) -> Result<(), ledgeline_fetcher::auth::SecretError> {
+        fn delete(&self, a: &str) -> Result<(), ledgeline_sync::auth::SecretError> {
             self.0.delete(a)
         }
     }
@@ -824,12 +824,12 @@ async fn checking_a_login_fetches_and_keeps_a_token() {
     let (store, profiles) = stored_profiles(&s).await;
     let clock = clock();
     let fetcher = Fetcher::new(profiles.clone())
-        .with_clock(Arc::clone(&clock) as Arc<dyn ledgeline_fetcher::http::Clock>);
+        .with_clock(Arc::clone(&clock) as Arc<dyn ledgeline_sync::http::Clock>);
     let check = fetcher
         .check_login(&ProfileName("acme".into()))
         .await
         .expect("check");
-    assert_eq!(check, ledgeline_fetcher::auth::LoginCheck::TokenReady);
+    assert_eq!(check, ledgeline_sync::auth::LoginCheck::TokenReady);
     assert_eq!(s.fetches(), 1);
     assert!(s.api_auth().is_empty(), "the API wasn't called");
     assert_eq!(stored(&store).expect("kept")["access_token"], "tok-1");
@@ -843,7 +843,7 @@ async fn checking_a_login_fetches_and_keeps_a_token() {
     ));
     store.delete(TOKEN_ACCOUNT).expect("delete");
     let err = Fetcher::new(profiles)
-        .with_clock(clock as Arc<dyn ledgeline_fetcher::http::Clock>)
+        .with_clock(clock as Arc<dyn ledgeline_sync::http::Clock>)
         .check_login(&ProfileName("acme".into()))
         .await
         .expect_err("refused");

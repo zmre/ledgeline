@@ -1,6 +1,13 @@
-//! `ledgeline-fetcher`: REST APIs to CSV for hledger rules files.
+//! `ledgeline-sync`: Ledgeline's bank sync and imports engine, and the
+//! `ledgeline-fetcher` CLI.
 //!
-//! A recipe (an args file, by convention `.largs`; `@file` references
+//! An app embeds this crate to sync without Ledgeline's server: Ledgeline
+//! hosts it, and so can Ledgeline Reporter. It never depends on the `ledgeline`
+//! server crate.
+//!
+//! # The fetcher
+//!
+//! REST APIs to CSV for hledger rules files. A recipe (an args file, by convention `.largs`; `@file` references
 //! allowed) names a call, how to page it, where the records are, an
 //! optional per-record detail call, and how to flatten records into rows.
 //! The CLI writes CSV to stdout so a rules file can say
@@ -39,12 +46,12 @@
 //! use std::path::Path;
 //! use std::sync::Arc;
 //!
-//! use ledgeline_fetcher::auth::{self, Credential, Profile, Profiles, Secret};
-//! use ledgeline_fetcher::config::ProfileName;
-//! use ledgeline_fetcher::progress::Progress;
-//! use ledgeline_fetcher::{Fetcher, Recipe, RunOptions};
+//! use ledgeline_sync::auth::{self, Credential, Profile, Profiles, Secret};
+//! use ledgeline_sync::config::ProfileName;
+//! use ledgeline_sync::progress::Progress;
+//! use ledgeline_sync::{Fetcher, Recipe, RunOptions};
 //!
-//! # async fn in_app(secret_from_a_form: String) -> ledgeline_fetcher::Result<()> {
+//! # async fn in_app(secret_from_a_form: String) -> ledgeline_sync::Result<()> {
 //! // The OS keychain (`auth::MemoryStore` in tests). Leave out the
 //! // LEDGELINE_FETCHER_TOKEN_* environment override inside an app.
 //! let profiles = Profiles::new(auth::default_store()).with_env(|_| None);

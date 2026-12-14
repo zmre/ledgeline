@@ -176,7 +176,7 @@ impl SyncSession {
         Self::with(
             Arc::new(SimpleFinClient::new(false)),
             secrets::default_store(),
-            ledgeline_fetcher::auth::default_store(),
+            ledgeline_sync::auth::default_store(),
             false,
         )
     }

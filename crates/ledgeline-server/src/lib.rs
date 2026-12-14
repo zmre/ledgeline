@@ -1413,7 +1413,7 @@ impl AppState {
     #[must_use]
     pub fn with_fetcher_store(
         mut self,
-        store: Arc<dyn ledgeline_fetcher::auth::SecretStore>,
+        store: Arc<dyn ledgeline_sync::auth::SecretStore>,
     ) -> Self {
         self.sync = Arc::new(self.sync.with_fetcher_store(store));
         self

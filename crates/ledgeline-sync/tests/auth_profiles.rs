@@ -4,13 +4,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ledgeline_fetcher::Error;
-use ledgeline_fetcher::auth::{
+use ledgeline_sync::Error;
+use ledgeline_sync::auth::{
     self, Credential, CredentialKind, INDEX_ACCOUNT, MemoryStore, Profile, ProfileStatus,
     ProfileSummary, Profiles, Secret, SecretStore, UnavailableStore,
 };
-use ledgeline_fetcher::config::ProfileName;
-use ledgeline_fetcher::http::PreparedRequest;
+use ledgeline_sync::config::ProfileName;
+use ledgeline_sync::http::PreparedRequest;
 use url::Url;
 
 fn name(s: &str) -> ProfileName {

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use futures::future::BoxFuture;
-use ledgeline_fetcher::http::Clock;
+use ledgeline_sync::http::Clock;
 
 /// Time only moves when the client sleeps (pacing, retries).
 pub struct FakeClock {

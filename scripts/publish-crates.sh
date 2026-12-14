@@ -2,7 +2,7 @@
 # Publish ledgeline-core, ledgeline-shell, ledgeline-assistant,
 # ledgeline-apple-email-import, ledgeline,
 # ledgeline-invoicer-core, ledgeline-invoicer, ledgeline-reporter-core,
-# ledgeline-reporter and ledgeline-fetcher to crates.io.
+# ledgeline-reporter and ledgeline-sync to crates.io.
 #
 #   scripts/publish-crates.sh --dry-run   package and verify-build all ten
 #   scripts/publish-crates.sh             ...and upload them
@@ -23,7 +23,8 @@
 # ledgeline-reporter-core before ledgeline-reporter; Reporter also needs
 # ledgeline-assistant, already ahead of it; ledgeline needs
 # ledgeline-apple-email-import, which needs ledgeline-shell, and
-# ledgeline-fetcher, which depends on none of them).
+# ledgeline-sync, which needs ledgeline-core and
+# ledgeline-apple-email-import).
 #
 # # The SPA
 #
@@ -107,6 +108,6 @@ echo "==> cargo publish $mode"
 # shellcheck disable=SC2086 # $mode is empty or one word
 nix develop path:. --command cargo publish $mode \
   -p ledgeline-core -p ledgeline-shell -p ledgeline-assistant \
-  -p ledgeline-apple-email-import -p ledgeline-fetcher -p ledgeline \
+  -p ledgeline-apple-email-import -p ledgeline-sync -p ledgeline \
   -p ledgeline-invoicer-core -p ledgeline-invoicer \
   -p ledgeline-reporter-core -p ledgeline-reporter --allow-dirty

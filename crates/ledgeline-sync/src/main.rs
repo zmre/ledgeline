@@ -16,12 +16,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use ledgeline_fetcher::auth::{
+use ledgeline_sync::auth::{
     self, Credential, Profile, ProfileStatus, ProfileSummary, Profiles, Secret,
 };
-use ledgeline_fetcher::config::ProfileName;
-use ledgeline_fetcher::oauth::{ClientAuth, ClientCredentials, TokenMethod};
-use ledgeline_fetcher::{Error, Fetcher, Recipe, Result, RunOptions, since};
+use ledgeline_sync::config::ProfileName;
+use ledgeline_sync::oauth::{ClientAuth, ClientCredentials, TokenMethod};
+use ledgeline_sync::{Error, Fetcher, Recipe, Result, RunOptions, since};
 
 const NAME: &str = "ledgeline-fetcher";
 
@@ -448,7 +448,7 @@ async fn remove_profile(name: ProfileName) -> Result<Done> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledgeline_fetcher::auth::CredentialKind;
+    use ledgeline_sync::auth::CredentialKind;
 
     #[test]
     fn auth_list_lines() {

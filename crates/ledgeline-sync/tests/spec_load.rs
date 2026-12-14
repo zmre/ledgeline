@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
-use ledgeline_fetcher::spec::{self, LoadOptions};
+use ledgeline_sync::spec::{self, LoadOptions};
 
 const SPEC: &str = r#"{"openapi": "3.0.0", "servers": [{"url": "/v1"}],
   "paths": {"/x": {"get": {"operationId": "x", "responses": {}}}}}"#;

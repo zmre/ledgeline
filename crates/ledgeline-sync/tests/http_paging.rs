@@ -8,9 +8,9 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use futures::TryStreamExt;
-use ledgeline_fetcher::config::{JsonPath, Paging};
-use ledgeline_fetcher::http::{Client, Method, PreparedRequest, Response};
-use ledgeline_fetcher::paging::pages;
+use ledgeline_sync::config::{JsonPath, Paging};
+use ledgeline_sync::http::{Client, Method, PreparedRequest, Response};
+use ledgeline_sync::paging::pages;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -23,10 +23,10 @@ async fn serve(app: Router) -> Url {
     Url::parse(&format!("http://{addr}/")).expect("url")
 }
 
-fn items(r: &Response, path: &str) -> ledgeline_fetcher::Result<usize> {
+fn items(r: &Response, path: &str) -> ledgeline_sync::Result<usize> {
     let body = r.json()?;
     Ok(
-        ledgeline_fetcher::jsonpath::get(&body, &JsonPath(path.into()))
+        ledgeline_sync::jsonpath::get(&body, &JsonPath(path.into()))
             .and_then(Value::as_array)
             .map_or(0, Vec::len),
     )
@@ -37,7 +37,7 @@ async fn collect(
     paging: Paging,
     first: PreparedRequest,
     path: &'static str,
-) -> ledgeline_fetcher::Result<Vec<Value>> {
+) -> ledgeline_sync::Result<Vec<Value>> {
     pages(client, paging, first, move |r| items(r, path))
         .map_ok(|(_, r)| r.json().expect("json"))
         .try_collect()

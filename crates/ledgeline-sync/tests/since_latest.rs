@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use chrono::NaiveDate;
-use ledgeline_fetcher::config::Since;
-use ledgeline_fetcher::since::{self, resolve};
+use ledgeline_sync::config::Since;
+use ledgeline_sync::since::{self, resolve};
 
 fn d(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").expect("date")

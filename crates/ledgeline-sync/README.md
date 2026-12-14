@@ -1,6 +1,17 @@
-# ledgeline-fetcher
+# ledgeline-sync
 
-Turns REST API calls into a CSV that an hledger rules file can read. A rules
+Ledgeline's bank sync and imports engine, and the `ledgeline-fetcher`
+command. `cargo install ledgeline-sync` installs `ledgeline-fetcher`.
+
+The library is what Ledgeline and Ledgeline Reporter run bank sync with: the
+SimpleFIN client, the keychain, the sync runner and the sync sources
+(fetcher recipes, watched CSV folders and Apple receipt emails). An app hosts
+it by implementing its `SyncHost` trait. The rest of this page is about the
+fetcher.
+
+## ledgeline-fetcher
+
+`ledgeline-fetcher` turns REST API calls into a CSV that an hledger rules file can read. A rules
 file runs it as a source command:
 
 ```
@@ -25,7 +36,7 @@ it needs: argument parsing and the hidden secret prompt. A GUI embedding
 the crate leaves it out and keeps the keychain:
 
 ```toml
-ledgeline-fetcher = { version = "0.5", default-features = false, features = ["keychain"] }
+ledgeline-sync = { version = "0.5", default-features = false, features = ["keychain"] }
 ```
 
 Without `keychain` too, only the environment tokens work: there is nowhere

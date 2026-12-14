@@ -20,8 +20,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use ledgeline::{AppDirs, AppState, MemoryStore, router_with_state};
-use ledgeline_fetcher::auth::{Credential, Profile, Profiles, Secret, SecretStore};
-use ledgeline_fetcher::config::ProfileName;
+use ledgeline_sync::auth::{Credential, Profile, Profiles, Secret, SecretStore};
+use ledgeline_sync::config::ProfileName;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -43,7 +43,7 @@ const NOW: i64 = 1_788_264_000;
 struct Tree {
     dir: TempDir,
     state: AppState,
-    logins: Arc<ledgeline_fetcher::auth::MemoryStore>,
+    logins: Arc<ledgeline_sync::auth::MemoryStore>,
 }
 
 impl Tree {
@@ -56,7 +56,7 @@ impl Tree {
         .expect("copy the sample journal");
         let dirs = AppDirs::under(dir.path().join("app"));
         dirs.create_all().expect("app dirs");
-        let logins = Arc::new(ledgeline_fetcher::auth::MemoryStore::new());
+        let logins = Arc::new(ledgeline_sync::auth::MemoryStore::new());
         let state = AppState::from_journal_path(dir.path().join("sample.journal"))
             .expect("opens")
             .with_app_dirs(dirs)

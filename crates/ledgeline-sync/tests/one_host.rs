@@ -10,9 +10,9 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use axum::routing::get;
-use ledgeline_fetcher::auth::{MemoryStore, Profiles};
-use ledgeline_fetcher::spec::LoadOptions;
-use ledgeline_fetcher::{Fetcher, Output, Recipe, RunOptions};
+use ledgeline_sync::auth::{MemoryStore, Profiles};
+use ledgeline_sync::spec::LoadOptions;
+use ledgeline_sync::{Fetcher, Output, Recipe, RunOptions};
 use serde_json::json;
 
 const TOKEN: &str = "one-host-token";
@@ -129,7 +129,7 @@ fn recipe(list_url: &str, extra: &[String]) -> Recipe {
     Recipe::from_args(&args, &std::env::temp_dir()).expect("recipe")
 }
 
-async fn run(home: &Server, recipe: &Recipe) -> ledgeline_fetcher::Result<Output> {
+async fn run(home: &Server, recipe: &Recipe) -> ledgeline_sync::Result<Output> {
     fetcher(home).run(recipe, &RunOptions::default()).await
 }
 
@@ -137,7 +137,7 @@ fn auth() -> String {
     "--auth=acme".to_string()
 }
 
-fn refused(err: &ledgeline_fetcher::Error, away: &Server) {
+fn refused(err: &ledgeline_sync::Error, away: &Server) {
     let msg = err.to_string();
     assert!(msg.contains("refused to contact"), "{msg}");
     assert!(msg.contains(&away.addr), "{msg}");

@@ -385,8 +385,9 @@ cargo install ledgeline-invoicer
 # and the Nix install bring their own.
 cargo install ledgeline-reporter
 
-# The REST API to CSV fetcher hledger rules files run as a source command.
-cargo install ledgeline-fetcher
+# The REST API to CSV fetcher hledger rules files run as a source command
+# (installs the `ledgeline-fetcher` command).
+cargo install ledgeline-sync
 ```
 
 | Crate                     | Directory                          | What it is                                   |
@@ -399,7 +400,7 @@ cargo install ledgeline-fetcher
 | `ledgeline-invoicer`      | `invoicer/crates/ledgeline-invoicer/` | Ledgeline Invoicer (the binary)           |
 | `ledgeline-reporter-core` | `reporter/crates/reporter-core/`   | Reporter's report model, grammar and engines |
 | `ledgeline-reporter`      | `reporter/crates/ledgeline-reporter/` | Ledgeline Reporter (the binary)           |
-| `ledgeline-fetcher`       | `crates/ledgeline-fetcher/`        | REST APIs to CSV for hledger (lib and CLI)   |
+| `ledgeline-sync`          | `crates/ledgeline-sync/`           | Bank sync and imports engine, and the `ledgeline-fetcher` CLI |
 
 Package and directory names differ on purpose: cargo does not tie them
 together, and the package name is what a user types. `invoicer-core` is
