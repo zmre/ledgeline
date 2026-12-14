@@ -13,7 +13,7 @@
 // Plain TypeScript (no runes), so nativeDecode.ts can name these types and
 // node-only tests can exercise every helper.
 
-import {PIE_DIMENSIONS, type PieDimension} from "#lib/holdings/profileTypes.js";
+import {LOOKUP_PREFS, PIE_DIMENSIONS, type LookupPref, type PieDimension} from "#lib/holdings/profileTypes.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** Journal table column toggles (defaults: Date, Status, Description, Accounts, Amount). */
@@ -205,6 +205,19 @@ export interface UiPrefs {
     /** What the Holdings pie is divided by: one slice per holding (the default), or per asset class / sector / … */
     holdingsPieDimension: PieDimension;
     /**
+     * May the pie's category views send held tickers to Yahoo Finance for the
+     * classifications commodity tags leave open? `ask` until the user answers
+     * the prompt the first category view shows. Global only: the engine never
+     * reads it from ledgeline.toml, and refuses the lookup unless it is `on`.
+     */
+    holdingsLookups: LookupPref;
+    /**
+     * Holdings' "Intraday values" checkbox: on a 1W/1M view of today, ask
+     * Yahoo Finance for a delayed quote on every held stock. Off by default;
+     * global only, and the engine refuses the request while it is off.
+     */
+    intradayQuotes: boolean;
+    /**
      * The Projections tab's last-loaded scenario FILE, by its relative id
      * (`plans/projection-series-a.journal`), reopened on the next mount. Null
      * when nothing has been loaded, which is the seed-from-the-journal case. A
@@ -320,6 +333,8 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "budgetGapsOpen",
     "startupMoreOpen",
     "holdingsPieDimension",
+    "holdingsLookups",
+    "intradayQuotes",
     "lastProjectionId",
     "benchmarks",
     "reviewRecentLimit",
@@ -455,6 +470,8 @@ export const defaultUiPrefs = (): UiPrefs => ({
     budgetGapsOpen: false,
     startupMoreOpen: false,
     holdingsPieDimension: "holding",
+    holdingsLookups: "ask",
+    intradayQuotes: false,
     lastProjectionId: null,
     benchmarks: [],
     reviewRecentLimit: REVIEW_RECENT_LIMIT,
@@ -519,6 +536,8 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         holdingsPieDimension: PIE_DIMENSIONS.includes(parsed.holdingsPieDimension as PieDimension)
             ? (parsed.holdingsPieDimension as PieDimension)
             : base.holdingsPieDimension,
+        holdingsLookups: LOOKUP_PREFS.includes(parsed.holdingsLookups as LookupPref) ? (parsed.holdingsLookups as LookupPref) : base.holdingsLookups,
+        intradayQuotes: flag(parsed.intradayQuotes, base.intradayQuotes),
         // A file id has no closed set to validate against, and the engine
         // re-validates its shape on every request anyway.
         lastProjectionId: typeof parsed.lastProjectionId === "string" && parsed.lastProjectionId !== "" ? parsed.lastProjectionId : null,

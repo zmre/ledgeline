@@ -41,9 +41,28 @@ risk rating for funds and not for single stocks.
 ## Where the data comes from
 
 1. **Tags on your `commodity` directives.** These always win.
-2. **Yahoo Finance**, for any view a commodity's tags leave open. Yahoo is
-   asked under the commodity's [`yahoo:` tag](prices.md#the-yahoo-tag) when it has one,
-   the same way a price update is.
+2. **Yahoo Finance**, for any view a commodity's tags leave open, if you
+   allow it. Yahoo is asked under the commodity's
+   [`yahoo:` tag](prices.md#the-yahoo-tag) when it has one, the same way a
+   price update is.
+
+## Asking before looking anything up
+
+Looking a holding up sends its ticker symbol to Yahoo Finance, so Ledgeline
+asks first. The first time you choose a view other than **By holding**, the pie
+asks *Look up missing classifications on Yahoo Finance?* and nothing is sent
+until you answer:
+
+- **Look them up** sends the tickers your tags don't fully classify, now and on
+  later visits.
+- **Use tags only** sends nothing. The pie is drawn from your tags alone, and a
+  line above it says *Tags only — Yahoo lookups are off*, with a **Look up on
+  Yahoo** button in case you change your mind.
+
+Ledgeline remembers the answer for every ledger. Change it in Settings → Prices.
+It is kept in `ui-prefs.toml` only: a `ledgeline.toml` that comes with a shared
+ledger can't turn it on. With lookups off, answers saved by earlier lookups
+aren't used either.
 
 Value nothing classifies goes into an **(unclassified)** slice, drawn in a faded
 grey after every other slice. A private fund Yahoo doesn't know lands there,

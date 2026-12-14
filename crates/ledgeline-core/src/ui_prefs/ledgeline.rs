@@ -25,6 +25,24 @@ const PIE_DIMENSIONS: &[&str] = &[
     "risk",
 ];
 
+/// Whether the Holdings pie may send held tickers to Yahoo Finance to look up
+/// the classifications their commodity tags leave open: `"ask"` until the
+/// user answers the prompt the first category view shows. Global only, never
+/// read from [`super::LEDGER_FILE`] (`FORBIDDEN_LEDGER_KEYS`): it consents to
+/// sending what the user holds off the machine.
+pub const HOLDINGS_LOOKUPS: Spec = Spec {
+    key: "holdingsLookups",
+    kind: Kind::Choice {
+        allowed: &["ask", "on", "off"],
+        default: "ask",
+    },
+};
+
+/// Whether Holdings shows intraday values on its 1W/1M views, which asks Yahoo
+/// Finance for a delayed quote on every held stock. Off until checked; global
+/// only, as [`HOLDINGS_LOOKUPS`].
+pub const INTRADAY_QUOTES: Spec = flag("intradayQuotes", false);
+
 /// The keys [`super::pin`] may write into [`super::LEDGER_FILE`]: what a
 /// person would want to tell one ledger from another by. The automatic price
 /// update keys are here because "fetch prices for my real books, but
@@ -121,6 +139,8 @@ const SPECS: &[Spec] = &[
             default: "holding",
         },
     },
+    HOLDINGS_LOOKUPS,
+    INTRADAY_QUOTES,
     Spec {
         key: "lastProjectionId",
         kind: Kind::FileId,

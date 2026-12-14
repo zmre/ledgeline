@@ -10,7 +10,9 @@
 //! 2. **Yahoo Finance** `quoteSummary` ([`crate::yahoo_profile`]), looked up
 //!    under the commodity's `yahoo:` tag exactly as the price update does
 //!    ([`crate::prices_api::yahoo_ticker`]). Only for symbols whose tags leave
-//!    some dimension open.
+//!    some dimension open, and only once the user has said yes to sending
+//!    their tickers to Yahoo (`holdingsLookups = "on"`, global only). Until
+//!    then the answer is tags alone, `yahoo: "off"`, and the cache is not read.
 //!
 //! # The cache: `commodity-profiles.json`
 //!
@@ -53,6 +55,7 @@ use crate::reports_api::unix_now;
 use crate::security::no_store_json;
 use crate::sidecar::{FETCH_CONCURRENCY, Sidecar, SidecarCache, parse_symbol_list};
 use crate::tickers::Tickers;
+use crate::ui_prefs;
 use crate::yahoo_profile::{ProfileError, ProfileFeed, YahooProfile};
 
 /// The cache format. A file with any other version is ignored and replaced.
@@ -103,6 +106,10 @@ pub(crate) enum YahooStatus {
     Partial,
     /// None could — Yahoo is unreachable, refusing, or rate-limiting.
     Unavailable,
+    /// Some symbols wanted Yahoo data, but the user has not said yes to
+    /// sending their tickers there (`holdingsLookups`), so every profile is
+    /// from its tags alone and nothing was asked.
+    Off,
 }
 
 #[derive(Serialize)]
@@ -208,6 +215,26 @@ pub(crate) async fn profiles(
 ) -> Result<Response, AppError> {
     let symbols = parse_symbol_list(query.symbols.as_deref(), MAX_SYMBOLS)?;
     let planned = plan(&state.snapshot().journal, &symbols);
+
+    // No consent, no Yahoo: neither a request nor an earlier answer from the
+    // cache, so "tags only" means exactly that.
+    if !ui_prefs::holdings_lookups(&state) {
+        let yahoo = if planned.iter().any(|plan| plan.wants_yahoo) {
+            YahooStatus::Off
+        } else {
+            YahooStatus::Ok
+        };
+        return Ok(no_store_json(WireProfiles {
+            yahoo,
+            profiles: planned
+                .into_iter()
+                .map(|plan| WireProfile {
+                    breakdown: resolve(&plan.tags, None),
+                    symbol: plan.symbol,
+                })
+                .collect(),
+        }));
+    }
 
     let profiles = state.profiles();
     let cached = profiles.cache.snapshot(&state).await?;

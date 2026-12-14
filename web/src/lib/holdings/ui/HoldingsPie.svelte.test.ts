@@ -12,7 +12,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {dec, type Dec} from "#lib/domain/money.js";
 import type {Holding} from "#lib/holdings/types.js";
 import {settings} from "#lib/stores/settings.svelte.js";
-import {connectFakeEngine, FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
+import {connectFakeEngine, FAKE_ENGINE, keepUiPrefsOnFakeEngine, routes, uiPrefsBody} from "#lib/testing/fakeEngine.js";
 import HoldingsPie from "./HoldingsPie.svelte";
 
 const format = (qty: Dec): string => `$${(Number(qty.m) / 10 ** qty.p).toFixed(2)}`;
@@ -78,6 +78,8 @@ async function engine(answer: unknown | (() => Promise<Response>)): Promise<void
         const url = String(input);
         requests.push(url.replace(FAKE_ENGINE, ""));
         if (url.endsWith("/version")) return Promise.resolve(new Response(JSON.stringify("1.52"), {status: 200}));
+        // The consents' saves: the engine keeps the view state (`keepUiPrefsOnFakeEngine`).
+        if (url.endsWith("/api/ui-prefs")) return Promise.resolve(new Response(JSON.stringify(uiPrefsBody()), {status: 200}));
         if (!url.includes("/api/holdings/profiles")) return Promise.resolve(new Response("no route", {status: 404}));
         if (typeof answer === "function") return (answer as () => Promise<Response>)();
         if (answer instanceof Response) return Promise.resolve(answer);
@@ -90,8 +92,12 @@ const legend = (): string => screen.getByTestId("holdings-pie-legend").textConte
 const select = (): HTMLSelectElement => screen.getByTestId("holdings-pie-dimension") as HTMLSelectElement;
 const options = (): string[] => [...select().options].map((o) => o.value);
 
-beforeEach(() => {
+beforeEach(async () => {
+    await keepUiPrefsOnFakeEngine();
+    await engine(PROFILES);
     settings.holdingsPieDimension = "holding";
+    // Consent given, as most tests assume; "asks before looking anything up" takes it back.
+    await settings.setHoldingsLookups("on");
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -221,6 +227,58 @@ describe("COMPONENT HoldingsPie", () => {
             await vi.waitFor(() => expect(arcs()).toHaveLength(2));
 
             expect(arcs().map((arc) => arc.getAttribute("opacity") ?? "1")).toEqual(["1", "0.35"]);
+        });
+    });
+
+    describe("asks before looking anything up", () => {
+        const prompt = (): HTMLElement | null => screen.queryByTestId("holdings-pie-lookup-prompt");
+
+        it("asks the first time a category view is chosen, and fetches nothing until answered", async () => {
+            await settings.setHoldingsLookups("ask");
+            await engine(PROFILES);
+            render(HoldingsPie, {holdings: portfolio(), format});
+            expect(prompt()).toBeNull();
+            await fireEvent.change(select(), {target: {value: "sector"}});
+            await vi.waitFor(() => expect(prompt()).toBeTruthy());
+            expect(prompt()?.textContent).toContain("sector: …");
+            expect(profileRequests()).toHaveLength(0);
+
+            await fireEvent.click(screen.getByTestId("holdings-pie-lookup-yes"));
+            await vi.waitFor(() => expect(legend()).toContain("Technology"));
+            expect(settings.holdingsLookups).toBe("on");
+            expect(prompt()).toBeNull();
+            expect(profileRequests()).toHaveLength(1);
+        });
+
+        it("never asks when the engine leaves the view state to the browser: tags only, with no way to say yes", async () => {
+            await settings.setHoldingsLookups("ask");
+            vi.stubGlobal("fetch", routes({"/api/ui-prefs": {...uiPrefsBody(), storage: "browser"}}));
+            await settings.loadUiPrefs(FAKE_ENGINE);
+            await engine({...TAGS_ONLY, yahoo: "off"});
+            settings.holdingsPieDimension = "sector";
+            render(HoldingsPie, {holdings: portfolio(), format});
+            await vi.waitFor(() => expect(legend()).toContain("Diversified"));
+            expect(prompt()).toBeNull();
+            expect(screen.getByTestId("holdings-pie-yahoo-hint").textContent).toContain("Yahoo lookups are off");
+            expect(screen.queryByRole("button", {name: "Look up on Yahoo"})).toBeNull();
+        });
+
+        it("'Use tags only' remembers the no, and saying yes later asks again for the same report", async () => {
+            await settings.setHoldingsLookups("ask");
+            await engine({...TAGS_ONLY, yahoo: "off"});
+            settings.holdingsPieDimension = "sector";
+            render(HoldingsPie, {holdings: portfolio(), format});
+            await vi.waitFor(() => expect(prompt()).toBeTruthy());
+
+            await fireEvent.click(screen.getByTestId("holdings-pie-lookup-no"));
+            await vi.waitFor(() => expect(legend()).toContain("Diversified"));
+            expect(settings.holdingsLookups).toBe("off");
+            expect(screen.getByTestId("holdings-pie-yahoo-hint").textContent).toContain("Yahoo lookups are off");
+
+            await engine(PROFILES);
+            await fireEvent.click(screen.getByRole("button", {name: "Look up on Yahoo"}));
+            await vi.waitFor(() => expect(legend()).toContain("Technology"));
+            expect(profileRequests()).toHaveLength(1);
         });
     });
 });

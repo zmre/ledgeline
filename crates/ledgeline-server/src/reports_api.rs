@@ -4792,9 +4792,12 @@ pub(crate) async fn holdings(
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
+    // Quotes already cached (by a refresh before the box was cleared, or a
+    // close fetch) are shown only while "Intraday values" is checked.
+    let intraday = crate::ui_prefs::intraday_quotes(&state);
     compute(move || {
         let journal = &snapshot.journal;
-        let want_live = parse_live(query.live.as_deref())?;
+        let want_live = parse_live(query.live.as_deref())? && intraday;
         // `holdings_scope` validates `valueIn` by scanning the whole journal for
         // a price route, so it belongs on the blocking side with the report.
         let scope = with_selection(
@@ -4999,9 +5002,12 @@ pub(crate) async fn holdings_series_report(
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
+    // Quotes already cached (by a refresh before the box was cleared, or a
+    // close fetch) are shown only while "Intraday values" is checked.
+    let intraday = crate::ui_prefs::intraday_quotes(&state);
     compute(move || {
         let journal = &snapshot.journal;
-        let want_live = parse_live(query.live.as_deref())?;
+        let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
         let (scope, window) = stocks_series_request(journal, query, return_income)?;
         let live = want_live
@@ -5101,9 +5107,12 @@ pub(crate) async fn other_holdings_report(
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
+    // Quotes already cached (by a refresh before the box was cleared, or a
+    // close fetch) are shown only while "Intraday values" is checked.
+    let intraday = crate::ui_prefs::intraday_quotes(&state);
     compute(move || {
         let journal = &snapshot.journal;
-        let want_live = parse_live(query.live.as_deref())?;
+        let want_live = parse_live(query.live.as_deref())? && intraday;
         let scope = with_selection(
             holdings_scope(
                 journal,
@@ -5153,9 +5162,12 @@ pub(crate) async fn other_holdings_series_report(
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
+    // Quotes already cached (by a refresh before the box was cleared, or a
+    // close fetch) are shown only while "Intraday values" is checked.
+    let intraday = crate::ui_prefs::intraday_quotes(&state);
     compute(move || {
         let journal = &snapshot.journal;
-        let want_live = parse_live(query.live.as_deref())?;
+        let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
         let scope = with_selection(
             holdings_scope(

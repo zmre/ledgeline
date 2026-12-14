@@ -1,7 +1,15 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import type {GainPeriod, HoldingsScope} from "#lib/holdings/types.js";
 import {localToday} from "./filters.svelte";
-import {defaultScope, holdingsData, holdingsScope, holdingsTab, liveFor, otherHoldingsData, trendQuery} from "./holdings.svelte";
+import {defaultScope, holdingsData, holdingsScope, holdingsTab, intradayWindow, liveFor, otherHoldingsData, trendQuery} from "./holdings.svelte";
+import {keepUiPrefsOnFakeEngine} from "#lib/testing/fakeEngine.js";
+
+/** Set "Intraday values" as the engine would hand it over, keeping whatever `fetch` the test has stubbed. */
+async function intradayChecked(on: boolean): Promise<void> {
+    const fetch = globalThis.fetch;
+    await keepUiPrefsOnFakeEngine({intradayQuotes: on});
+    vi.stubGlobal("fetch", fetch);
+}
 
 describe("UNIT holdings scope store (module state, reset between tests)", () => {
     beforeEach(() => {
@@ -116,10 +124,14 @@ describe("UNIT holdings filter", () => {
         expect(holdingsScope.forTab("other")).not.toBe(before);
     });
 
-    it("live only for a 1wk/1mo window ending today", () => {
+    it("live only for a 1wk/1mo window ending today, with intraday values checked", async () => {
+        expect(liveFor({...defaultScope(), gainPeriod: "1wk"})).toBe(false);
+        expect(intradayWindow({...defaultScope(), gainPeriod: "1wk"})).toBe(true);
+        await intradayChecked(true);
         expect(liveFor({...defaultScope(), gainPeriod: "1wk"})).toBe(true);
         expect(liveFor({...defaultScope(), gainPeriod: "12mo"})).toBe(false);
         expect(liveFor({...defaultScope(), gainPeriod: "1mo", asOf: "2020-01-01"})).toBe(false);
+        await intradayChecked(false);
     });
 });
 
@@ -159,9 +171,18 @@ describe("UNIT holdings requests under a filter", () => {
         expect(reportUrls("/api/holdings/series")[0].searchParams.get("anchor")).toBe("5yr");
     });
 
-    it("sends live=1 on every read of a 1wk window ending today", async () => {
+    it("sends live=1 on every read of a 1wk window ending today, once intraday values are checked", async () => {
         await holdingsData.load("http://engine.test", today({gainPeriod: "1wk"}));
-        expect(urls.map((url) => url.searchParams.get("live"))).toEqual(["1", "1"]);
+        expect(urls.map((url) => url.searchParams.get("live"))).toEqual([null, null]);
+
+        await intradayChecked(true);
+        try {
+            urls = [];
+            await holdingsData.load("http://engine.test", today({gainPeriod: "1wk"}));
+            expect(urls.map((url) => url.searchParams.get("live"))).toEqual(["1", "1"]);
+        } finally {
+            await intradayChecked(false);
+        }
     });
 
     it("filters the Other series by rows=, never its table, and only while Other is on screen", async () => {

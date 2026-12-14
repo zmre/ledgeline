@@ -12,6 +12,7 @@
 // the value the component was handed. Wiring the real store to fake bytes is
 // what makes that assertable.
 
+import {defaultUiPrefs, type UiPrefs} from "#lib/settings/uiPrefs.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import {vi} from "vitest";
 
@@ -106,4 +107,21 @@ export async function connectFakeEngine(table: Record<string, unknown> = {}): Pr
     // signal every `onServerReady` latch keys on — so a second call silently
     // re-fires every mount-time fetch in the tree.
     if (settings.serverUrl === null) await settings.setServerUrl(FAKE_ENGINE);
+}
+
+/** A `GET`/`PATCH /api/ui-prefs` answer: the engine keeps the view state in its files. */
+export function uiPrefsBody(prefs: Partial<UiPrefs> = {}): Record<string, unknown> {
+    return {prefs: {...defaultUiPrefs(), ...prefs}, storage: "files", localKeys: [], issues: []};
+}
+
+/**
+ * Have `settings` keep its view state on the fake engine (the desktop's
+ * "server" mode) rather than in the browser, so a consent the engine enforces
+ * (`holdingsLookups`, `intradayQuotes`) is offered and saved by `PATCH`. The
+ * test's own `fetch` must then answer `/api/ui-prefs` (`uiPrefsBody`) for the
+ * saves to succeed. Takes the engine's values for `prefs`, defaults elsewhere.
+ */
+export async function keepUiPrefsOnFakeEngine(prefs: Partial<UiPrefs> = {}): Promise<void> {
+    vi.stubGlobal("fetch", routes({"/api/ui-prefs": uiPrefsBody(prefs)}));
+    await settings.loadUiPrefs(FAKE_ENGINE);
 }

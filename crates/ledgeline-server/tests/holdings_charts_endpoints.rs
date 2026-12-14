@@ -154,6 +154,9 @@ P 2026-03-31 VTI $230.00
 P 2026-03-31 AAPL $160.00
 ";
 
+/// The global preferences file under the tree's app dir.
+const GLOBAL_PREFS: &str = "app/config/ui-prefs.toml";
+
 struct Tree {
     dir: TempDir,
     state: AppState,
@@ -165,6 +168,10 @@ impl Tree {
         let dir = TempDir::new().expect("temp dir");
         std::fs::write(dir.path().join("main.journal"), MAIN).expect("write journal");
         std::fs::write(dir.path().join("prices.journal"), PRICES).expect("write prices");
+        // "Intraday values" checked: without it the route asks Yahoo nothing.
+        std::fs::create_dir_all(dir.path().join("app/config")).expect("config dir");
+        std::fs::write(dir.path().join(GLOBAL_PREFS), "intradayQuotes = true\n")
+            .expect("write ui-prefs");
         let quote_requests = Arc::clone(&feed.quote_requests);
         let state = AppState::from_journal_path(dir.path().join("main.journal"))
             .expect("the scratch journal opens")
@@ -482,6 +489,46 @@ async fn a_refresh_fetches_every_held_symbol_once_and_then_serves_the_cache() {
     let (status, _) = tree.post("/api/prices/intraday", "").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(tree.requests(), 2);
+}
+
+/// Every held ticker would go to Yahoo: with "intraday values" unchecked —
+/// the default — the route asks nothing and answers an empty round.
+#[tokio::test]
+async fn unchecked_intraday_values_send_nothing_to_yahoo() {
+    let tree = Tree::quotes();
+    std::fs::write(tree.dir.path().join(GLOBAL_PREFS), "").expect("clear ui-prefs");
+    let body = tree.refresh("{}").await;
+    assert_eq!(tree.requests(), 0, "no quote was asked for");
+    assert_eq!(
+        body,
+        json!({"quotes": [], "skipped": [], "rateLimited": false})
+    );
+}
+
+/// Quotes cached while "Intraday values" was checked are not shown once it is
+/// cleared, whatever a client still sends.
+#[tokio::test]
+async fn cleared_intraday_values_ignore_live_and_the_cached_quotes() {
+    let tree = Tree::quotes();
+    let today = today();
+    tree.refresh("{}").await;
+    let live = tree
+        .get(&format!("/api/holdings?asOf={today}&live=1"))
+        .await;
+    assert!(live["liveAt"].as_i64().is_some(), "checked: live");
+
+    std::fs::write(tree.dir.path().join(GLOBAL_PREFS), "").expect("clear ui-prefs");
+    let report = tree
+        .get(&format!("/api/holdings?asOf={today}&live=1"))
+        .await;
+    assert_eq!(report["liveAt"], Value::Null);
+    assert_eq!(dec(&report["totals"]["marketValue"]), 2940.0);
+    let series = tree
+        .get(&format!(
+            "/api/holdings/series?asOf={today}&interval=daily&count=2&live=1"
+        ))
+        .await;
+    assert_eq!(series["liveAt"], Value::Null);
 }
 
 #[tokio::test]

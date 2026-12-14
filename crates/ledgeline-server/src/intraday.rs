@@ -7,7 +7,8 @@
 //!
 //! Not a price feed and not a monitor. There is no polling loop: the page asks
 //! ([`refresh`], `POST /api/prices/intraday`) when it opens a 1wk/1mo view of
-//! today, and the report GETs only ever READ the cache (`live=1`, see
+//! today with "intraday values" checked — and the route sends nothing unless
+//! that setting (`intradayQuotes`, global only) is on, and the report GETs only ever READ the cache (`live=1`, see
 //! `reports_api`). Nothing here is ever written to a journal or a prices file
 //! — the quotes reach a report as same-day `P` directives appended in memory
 //! for one computation (`ledgeline_core::holdings::live`), and are gone when
@@ -43,6 +44,7 @@ use crate::prices_api::{self, WirePriceSymbol};
 use crate::reports_api::{WireDec, compute, today_utc};
 use crate::security::no_store_json as no_store;
 use crate::tickers::{self, Tickers};
+use crate::ui_prefs;
 use crate::yahoo::{Instrument, MarketQuote, YahooError};
 
 /// How long a fetched quote (or close) keeps its ticker from being asked
@@ -258,6 +260,16 @@ pub(crate) async fn refresh(
     body: Bytes,
 ) -> Result<Response, AppError> {
     let request = parse_request(&body)?;
+    // Every held ticker goes to Yahoo here: only once the user has checked
+    // "intraday values" (`intradayQuotes`, global only). Until then the answer
+    // is an empty round, which the page reads as "nothing new".
+    if !ui_prefs::intraday_quotes(&state) {
+        return Ok(no_store(WireIntradayResponse {
+            quotes: Vec::new(),
+            skipped: Vec::new(),
+            rate_limited: false,
+        }));
+    }
     let reader = state.clone();
     let Json(symbols) = compute(move || requested_symbols(&reader, request)).await?;
     let body = refresh_symbols(&state, symbols, now_seconds()).await;

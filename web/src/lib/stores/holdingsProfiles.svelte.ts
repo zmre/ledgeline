@@ -14,7 +14,7 @@
 
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeHoldingsProfiles} from "#lib/api/nativeDecode.js";
-import type {HoldingsProfiles} from "#lib/holdings/profileTypes.js";
+import type {HoldingsProfiles, LookupPref} from "#lib/holdings/profileTypes.js";
 import type {Holding} from "#lib/holdings/types.js";
 import {createResource} from "./resource.svelte";
 
@@ -22,8 +22,12 @@ const resource = createResource<readonly string[], HoldingsProfiles>(async (serv
     decodeHoldingsProfiles(await new LedgelineApi(serverUrl).getHoldingsProfiles(symbols))
 );
 
-/** What the last `ensure` asked for, so the same report is never asked about twice. */
-let asked: {serverUrl: string; nonce: number; holdings: readonly Holding[]} | null = null;
+/**
+ * What the last `ensure` asked for, so the same report is never asked about
+ * twice — under the same lookup consent: the engine answers tags only until
+ * `holdingsLookups` is "on", so a changed answer asks again.
+ */
+let asked: {serverUrl: string; nonce: number; holdings: readonly Holding[]; lookups: LookupPref} | null = null;
 
 export const holdingsProfiles = {
     /** The last successful answer, or null before one. May describe an earlier report while a newer one loads. */
@@ -37,17 +41,17 @@ export const holdingsProfiles = {
         return resource.error;
     },
 
-    /** Load classifications for `holdings`, unless this exact report was already asked about. */
-    async ensure(serverUrl: string, nonce: number, holdings: readonly Holding[]): Promise<void> {
-        if (asked !== null && asked.serverUrl === serverUrl && asked.nonce === nonce && asked.holdings === holdings) return;
-        asked = {serverUrl, nonce, holdings};
+    /** Load classifications for `holdings`, unless this exact report was already asked about under `lookups`. */
+    async ensure(serverUrl: string, nonce: number, holdings: readonly Holding[], lookups: LookupPref): Promise<void> {
+        if (asked !== null && asked.serverUrl === serverUrl && asked.nonce === nonce && asked.holdings === holdings && asked.lookups === lookups) return;
+        asked = {serverUrl, nonce, holdings, lookups};
         const symbols = holdings.map((holding) => holding.symbol).filter((symbol, i, all) => all.indexOf(symbol) === i);
         await resource.load(serverUrl, symbols.sort());
     },
 
     /** Ask again for `holdings` regardless (the Retry button). */
-    async reload(serverUrl: string, nonce: number, holdings: readonly Holding[]): Promise<void> {
+    async reload(serverUrl: string, nonce: number, holdings: readonly Holding[], lookups: LookupPref): Promise<void> {
         asked = null;
-        await this.ensure(serverUrl, nonce, holdings);
+        await this.ensure(serverUrl, nonce, holdings, lookups);
     },
 };

@@ -19,7 +19,7 @@ Settings has up to twelve tabs. Press <kbd>1</kbd>–<kbd>9</kbd> to switch betw
 | Automatic postings | The `=` auto-posting rules in your journal: add, edit and delete them, see what each one added, and whether `--auto` is on | [Automatic postings](../journal/automatic-postings.md) |
 | Projections | Which scenario file the Projections tab opens when Ledgeline starts. A change applies at once. None means the tab reopens the last scenario, or starts from your journal | [Your default scenario](../projections/index.md#your-default-scenario) |
 | Appearance | The colour theme and the interface scale | [Themes](themes.md) |
-| Prices | Whether stock prices are kept up to date in the background, and how many past weeks get a weekly price | [Automatic price updates](../holdings/prices.md#automatic-price-updates) |
+| Prices | Whether stock prices are kept up to date in the background, how many past weeks get a weekly price, and whether Holdings may send your tickers to Yahoo Finance for classifications and intraday values | [Automatic price updates](../holdings/prices.md#automatic-price-updates) |
 | Sync | Whether linked bank accounts sync in the background and how often, where downloaded statements are saved and for how long, and your SimpleFIN connections, with **Disconnect…** | [Bank sync](../imports/bank-sync.md#sync-now-and-automatic-sync) |
 | Books | The closed-through date, and the recognition and invoice matching preferences | [`[books]`](settings-files.md#books) |
 | Assistant | Whether the optional assistant is on, and its profiles: which model server it talks to, and what it may do with your books | [Assistant](../assistant.md) |

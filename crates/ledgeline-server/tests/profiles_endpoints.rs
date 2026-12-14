@@ -19,7 +19,7 @@ use axum::body::Body;
 use axum::http::{HeaderName, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use ledgeline::{
-    AccessToken, AppState, AssetMix, ProfileError, ProfileFeed, Security, YahooProfile,
+    AccessToken, AppDirs, AppState, AssetMix, ProfileError, ProfileFeed, Security, YahooProfile,
     router_with_security, router_with_state,
 };
 use serde_json::{Value, json};
@@ -125,6 +125,13 @@ commodity 1.0000 HOUSEFUND  ; assetclass: real estate, sector: Real Estate, indu
     assets:cash
 ";
 
+/// Write the tree's global `ui-prefs.toml` (under `app/`, where
+/// [`AppDirs::under`] looks) with `text`.
+fn consent(root: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(root.join("app/config")).expect("config dir");
+    std::fs::write(root.join("app/config/ui-prefs.toml"), text).expect("write ui-prefs");
+}
+
 struct Tree {
     dir: TempDir,
 }
@@ -133,6 +140,7 @@ impl Tree {
     fn new() -> Self {
         let dir = TempDir::new().expect("temp dir");
         std::fs::write(dir.path().join("main.journal"), JOURNAL).expect("write journal");
+        consent(dir.path(), "holdingsLookups = \"on\"\n");
         Self { dir }
     }
 
@@ -141,6 +149,7 @@ impl Tree {
     fn state(&self, feed: Arc<FakeFeed>) -> AppState {
         AppState::from_journal_path(self.dir.path().join("main.journal"))
             .expect("the scratch journal opens")
+            .with_app_dirs(AppDirs::under(self.dir.path().join("app")))
             .with_profile_source(feed)
     }
 
@@ -289,6 +298,57 @@ async fn no_symbols_is_an_empty_answer() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, json!({"yahoo": "ok", "profiles": []}));
     assert_eq!(feed.calls(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Consent
+// ---------------------------------------------------------------------------
+
+/// Until the user says yes, nothing goes to Yahoo and an earlier answer in the
+/// cache is not read either: the pie is the journal's tags, and says so.
+#[tokio::test]
+async fn without_consent_nothing_is_looked_up_and_the_tags_stand_alone() {
+    for answer in [
+        "",
+        "holdingsLookups = \"ask\"\n",
+        "holdingsLookups = \"off\"\n",
+    ] {
+        let tree = Tree::new();
+        let feed = FakeFeed::new([("AAPL", Answer::Found(apple()))]);
+        let (_, first) = get(tree.state(feed.clone()), ALL).await;
+        assert_eq!(first["yahoo"], json!("ok"), "consented: {first}");
+        assert!(tree.cache().is_some());
+
+        consent(tree.dir.path(), answer);
+        let feed = FakeFeed::new([("AAPL", Answer::Found(apple()))]);
+        let (status, body) = get(tree.state(feed.clone()), ALL).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["yahoo"], json!("off"), "{answer:?}: {body}");
+        assert_eq!(feed.calls(), 0, "{answer:?}: nothing asked");
+        assert_eq!(
+            profile(&body, "AAPL")["breakdown"]["sector"],
+            json!([]),
+            "{answer:?}: the cached Yahoo answer is not used"
+        );
+        assert_eq!(
+            labels(&profile(&body, "BAL")["breakdown"]["sector"]),
+            vec![l("Diversified", 1.0)],
+            "{answer:?}: tags still classify"
+        );
+    }
+}
+
+/// Fully tagged holdings want nothing from Yahoo, so the answer is plain "ok".
+#[tokio::test]
+async fn without_consent_a_fully_tagged_request_is_ok() {
+    let tree = Tree::new();
+    consent(tree.dir.path(), "");
+    let (_, body) = get(
+        tree.state(FakeFeed::new([])),
+        "/api/holdings/profiles?symbols=HOUSEFUND",
+    )
+    .await;
+    assert_eq!(body["yahoo"], json!("ok"), "{body}");
 }
 
 // ---------------------------------------------------------------------------
@@ -448,7 +508,9 @@ async fn a_read_only_session_caches_in_memory_only() {
     let journal =
         ledgeline_core::parse::parse_journal(JOURNAL, &path.to_string_lossy()).expect("parses");
     let feed = FakeFeed::new([("AAPL", Answer::Found(apple()))]);
-    let state = AppState::from_journal(&journal).with_profile_source(feed.clone());
+    let state = AppState::from_journal(&journal)
+        .with_app_dirs(AppDirs::under(tree.dir.path().join("app")))
+        .with_profile_source(feed.clone());
     get(state.clone(), "/api/holdings/profiles?symbols=AAPL").await;
     get(state, "/api/holdings/profiles?symbols=AAPL").await;
     assert_eq!(feed.calls(), 1, "cached in memory");
@@ -554,8 +616,13 @@ commodity 1.00000000 BTC  ; yahoo: BTC-USD
 ",
     )
     .expect("write journal");
+    consent(
+        dir.path(),
+        "holdingsLookups = \"on\"\nintradayQuotes = true\n",
+    );
     let state = AppState::from_journal_path(dir.path().join("main.journal"))
         .expect("the scratch journal opens")
+        .with_app_dirs(AppDirs::under(dir.path().join("app")))
         .with_profile_source(FakeFeed::new([("BTC-USD", Answer::Fail)]))
         .with_price_source(Arc::new(CoinChart));
 

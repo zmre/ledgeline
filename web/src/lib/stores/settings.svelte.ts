@@ -22,7 +22,7 @@
 import {HledgerApi, SETTINGS_STORAGE_KEY} from "#lib/api/client.js";
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeUiPrefsState} from "#lib/api/nativeDecode.js";
-import type {PieDimension} from "#lib/holdings/profileTypes.js";
+import type {LookupPref, PieDimension} from "#lib/holdings/profileTypes.js";
 import type {CheckPref} from "#ui/update/update.js";
 import {
     applyPatch,
@@ -293,33 +293,53 @@ let changedDuringPin: UiPrefsPatch | null = null;
  * Saves go out one at a time, in order: each absolute value must land after
  * the one before it, or a burst of zoom presses could save an older scale.
  */
-let saving: Promise<void> = Promise.resolve();
+let saving: Promise<boolean> = Promise.resolve(true);
 
-/** Send the pending save now. Resolves once it has been answered (or has failed, which is reported, not thrown). */
-function flushUiPrefs(): Promise<void> {
+/**
+ * Send the pending save now. Resolves once it has been answered — true, or
+ * true with nothing to send — or has failed: false, reported in the notices,
+ * never thrown.
+ */
+function flushUiPrefs(): Promise<boolean> {
     // A failure is reported inside `sendPending`; one that escaped it must not
     // wedge every later save behind a rejected promise.
-    saving = saving.catch(() => undefined).then(sendPending);
+    saving = saving.catch(() => false).then(sendPending);
     return saving;
 }
 
-async function sendPending(): Promise<void> {
+async function sendPending(): Promise<boolean> {
     if (pendingTimer !== null) clearTimeout(pendingTimer);
     pendingTimer = null;
     const body = pending;
     pending = {};
-    if (uiServerUrl === null || Object.keys(body).length === 0) return;
+    if (uiServerUrl === null || Object.keys(body).length === 0) return true;
     try {
         // The answer is NOT applied to the state: the user may have changed
         // more since this went out, and applying it would undo that.
         const answer = decodeUiPrefsState(await new LedgelineApi(uiServerUrl).patchUiPrefs(body));
         uiNotices = describeIssues(answer.issues);
         uiLocalKeys = answer.localKeys;
+        return true;
     } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause);
         uiNotices = [...uiNotices.filter((n) => !n.startsWith("Couldn't save")), `Couldn't save view settings: ${message}`];
         console.warn("[settings] saving UI preferences failed", cause);
+        return false;
     }
+}
+
+/**
+ * Save a consent the ENGINE enforces, and show it only once the engine has it.
+ * Showing it first would let whatever reacts to it (the pie's lookup, the
+ * intraday refresh) ask the engine while it still reads the old value — and
+ * be refused. A failed save shows nothing (the notice says why), and in
+ * "local" mode there is no engine to tell, so nothing changes: the controls
+ * are hidden there (`engineKeepsPrefs`).
+ */
+async function saveBeforeShowing(patch: Pick<UiPrefs, "holdingsLookups"> | Pick<UiPrefs, "intradayQuotes">): Promise<void> {
+    if (uiMode === "local") return;
+    save(patch);
+    if (await flushUiPrefs()) Object.assign(state, patch);
 }
 
 function applyUiPrefs(prefs: UiPrefs): void {
@@ -455,6 +475,15 @@ export const settings = {
     get canPinToLedger(): boolean {
         return uiInFiles;
     },
+    /**
+     * Whether the engine keeps the view state, and so can be told the
+     * holdings consents it enforces (`holdingsLookups`, `intradayQuotes`).
+     * False in "local" mode, where those controls are hidden: the engine
+     * never hears them and refuses the lookups regardless.
+     */
+    get engineKeepsPrefs(): boolean {
+        return uiInFiles;
+    },
     /** Whether the open ledger's own `ledgeline.toml` sets `key` — the per-ledger checkbox's state. Reactive. */
     isPinned(key: PinnableUiPrefKey): boolean {
         return uiLocalKeys.includes(key);
@@ -551,6 +580,22 @@ export const settings = {
     set holdingsPieDimension(dimension: PieDimension) {
         state.holdingsPieDimension = dimension;
         save({holdingsPieDimension: dimension});
+    },
+    /** May the pie's category views look holdings up on Yahoo — see the field. */
+    get holdingsLookups(): LookupPref {
+        return state.holdingsLookups;
+    },
+    /** Takes effect once the engine has it: it refuses the lookup until it reads "on". */
+    async setHoldingsLookups(pref: LookupPref): Promise<void> {
+        await saveBeforeShowing({holdingsLookups: pref});
+    },
+    /** Holdings' "Intraday values" checkbox — see the field. */
+    get intradayQuotes(): boolean {
+        return state.intradayQuotes;
+    },
+    /** Takes effect once the engine has it: it refuses the refresh until it reads true. */
+    async setIntradayQuotes(on: boolean): Promise<void> {
+        await saveBeforeShowing({intradayQuotes: on});
     },
     /** The Projections tab's last-loaded scenario file id — see the field. */
     get lastProjectionId(): string | null {

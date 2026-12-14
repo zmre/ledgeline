@@ -278,6 +278,49 @@ describe("COMPONENT settings — saves that must not be lost", () => {
         await vi.waitFor(() => expect(fake.current()).toMatchObject({theme: "nord", uiScale: 125}));
     });
 
+    it("shows a holdings consent only once the engine has it, so nothing reacting to it is refused", async () => {
+        const fake = engine();
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        for (const [set, read, engineValue] of [
+            [() => settings.setHoldingsLookups("on"), () => settings.holdingsLookups, () => fake.current().holdingsLookups],
+            [() => settings.setIntradayQuotes(true), () => settings.intradayQuotes, () => fake.current().intradayQuotes],
+        ] as const) {
+            const before = read();
+            const seen: unknown[] = [];
+            const saving = set();
+            // Not yet: the PATCH is still on its way.
+            seen.push(read());
+            await saving;
+            expect(seen).toEqual([before]);
+            expect(read()).toBe(engineValue());
+            expect(read()).not.toBe(before);
+        }
+    });
+
+    it("leaves a holdings consent as it was when the engine refuses the save", async () => {
+        engine({patchStatus: 500});
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        await settings.setHoldingsLookups("on");
+        await settings.setIntradayQuotes(true);
+        expect(settings.holdingsLookups).toBe("ask");
+        expect(settings.intradayQuotes).toBe(false);
+        expect(settings.uiPrefsNotices.some((n) => n.startsWith("Couldn't save"))).toBe(true);
+    });
+
+    it("offers no holdings consent when the engine leaves the view state to the browser", async () => {
+        const fake = engine({storage: "browser"});
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        expect(settings.engineKeepsPrefs).toBe(false);
+        await settings.setHoldingsLookups("on");
+        await settings.setIntradayQuotes(true);
+        expect(settings.holdingsLookups).toBe("ask");
+        expect(settings.intradayQuotes).toBe(false);
+        expect(patches(fake.calls)).toHaveLength(0);
+    });
+
     it("sends saves one at a time, so the last value wins", async () => {
         const fake = engine();
         const settings = await loadWith({serverUrl: ENGINE});

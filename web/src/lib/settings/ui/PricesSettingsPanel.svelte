@@ -1,5 +1,7 @@
 <script lang="ts">
-    // Settings → Prices: automatic stock price updates.
+    // Settings → Prices: automatic stock price updates, and the two consents
+    // to sending held tickers to Yahoo (classification lookups, intraday
+    // quotes). The consents are global only, so they are never pinnable.
     //
     // The engine does the work (`auto_prices.rs`); this panel only edits its
     // two settings. Both are pinnable, like the theme: "Use for this ledger
@@ -125,6 +127,45 @@
         {/if}
     </div>
 </section>
+
+{#if settings.engineKeepsPrefs}
+    <section class="mt-8 flex max-w-3xl flex-col gap-4" data-testid="settings-holdings-lookups">
+        <h2 class="text-base font-semibold">Sharing your holdings with Yahoo Finance</h2>
+        <p class="text-sm text-muted">
+            Prices are fetched only when you click <span class="font-medium">Update prices</span> or turn on the automatic updates above. These two send the
+            ticker symbols you hold to Yahoo Finance too, and are off until you turn them on. Both are kept for every ledger, never in a ledger's
+            <code>ledgeline.toml</code>.
+        </p>
+        <label class="flex cursor-pointer items-center gap-3">
+            <input
+                type="checkbox"
+                class="toggle toggle-primary"
+                checked={settings.holdingsLookups === "on"}
+                onchange={(e) => void settings.setHoldingsLookups(e.currentTarget.checked ? "on" : "off")}
+                data-testid="prices-holdings-lookups"
+            />
+            <span>
+                Look up sector, asset class and other classifications your commodity tags leave open
+                {#if settings.holdingsLookups === "ask"}<span class="text-sm text-muted">
+                        (you'll be asked the first time you divide the Holdings pie by one)
+                    </span>{/if}
+            </span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-3">
+            <input
+                type="checkbox"
+                class="toggle toggle-primary"
+                checked={settings.intradayQuotes}
+                onchange={(e) => void settings.setIntradayQuotes(e.currentTarget.checked)}
+                data-testid="prices-intraday"
+            />
+            <span>Show intraday values on Holdings' 1W and 1M views (delayed quotes, refreshed every few minutes while the page is open)</span>
+        </label>
+        <p class="text-sm text-muted">
+            Comparing against a benchmark such as SPY fetches that fund's history only, which says nothing about what you hold, so it needs no setting.
+        </p>
+    </section>
+{/if}
 
 <section class="mt-8 flex max-w-3xl flex-col gap-4" data-testid="settings-return-income">
     <div class="flex flex-wrap items-baseline justify-between gap-2">

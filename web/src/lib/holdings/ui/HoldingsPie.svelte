@@ -6,6 +6,10 @@
      category, risk) split each holding's value by its classification from
      GET /api/holdings/profiles (commodity tags over Yahoo Finance), fetched
      the first time one is chosen — see #lib/holdings/categories.ts.
+     - looking holdings up on Yahoo sends their tickers off the machine, so the
+       first category view asks first (`holdingsLookups`, "ask" until
+       answered) and fetches nothing until then. "Tags only" is a full answer:
+       the engine then classifies from commodity tags alone (`yahoo: "off"`).
      - colors: the theme's categorical chart tokens via `chartColors` — every
        slot the theme defines, in fixed order, plus muted gray for the folded tail, and that gray
        at partial opacity for "(unclassified)": value nothing classifies is
@@ -81,13 +85,20 @@
 
     const dimension = $derived(settings.holdingsPieDimension);
     const category = $derived(dimension === "holding" ? null : dimension);
+    // An engine that does not keep the view state never hears a yes and
+    // answers tags only, so there it is "off" with no question to ask.
+    const lookups = $derived(settings.engineKeepsPrefs ? settings.holdingsLookups : "off");
+    /** A category view is showing and the user has not yet said whether to look holdings up. */
+    const asking = $derived(category !== null && lookups === "ask");
 
-    // Fetch classifications only once a category view is showing, and once per
-    // report (the store dedupes on the rows' identity).
+    // Fetch classifications only once a category view is showing and the
+    // lookup question is answered, and once per report and answer (the store
+    // dedupes on the rows' identity and the consent). `lookups` changes only
+    // once the engine has it (`saveBeforeShowing`), so this never asks early.
     $effect(() => {
         const url = settings.serverUrl;
         const nonce = settings.serverNonce;
-        if (category !== null && url !== null) void holdingsProfiles.ensure(url, nonce, holdings);
+        if (category !== null && url !== null && lookups !== "ask") void holdingsProfiles.ensure(url, nonce, holdings, lookups);
     });
 
     const profiles = $derived(holdingsProfiles.value);
@@ -114,13 +125,14 @@
 
     const yahooHint = $derived.by((): string | null => {
         if (category === null || profiles === null) return null;
+        if (profiles.yahoo === "off") return "Tags only — Yahoo lookups are off";
         if (profiles.yahoo === "unavailable") return "Couldn't reach Yahoo — showing tag data only";
         if (profiles.yahoo === "partial") return "Yahoo didn't answer for some holdings — they show tag data only";
         return null;
     });
 
     const retry = (): void => {
-        if (settings.serverUrl !== null) void holdingsProfiles.reload(settings.serverUrl, settings.serverNonce, holdings);
+        if (settings.serverUrl !== null) void holdingsProfiles.reload(settings.serverUrl, settings.serverNonce, holdings, lookups);
     };
 
     const describe = (slice: CategorySlice): string => {
@@ -223,12 +235,45 @@
                 Couldn't refresh classifications{holdingsProfiles.error === null ? "" : `: ${holdingsProfiles.error.message}`}.
                 <button type="button" class="link" onclick={retry}>Retry</button>
             </span>
-        {:else if yahooHint !== null}
-            <span class="text-xs text-muted" data-testid="holdings-pie-yahoo-hint">{yahooHint}</span>
+        {:else if yahooHint !== null && !asking}
+            <span class="text-xs text-muted" data-testid="holdings-pie-yahoo-hint">
+                {yahooHint}{#if profiles?.yahoo === "off" && settings.engineKeepsPrefs}.
+                    <button type="button" class="link" onclick={() => void settings.setHoldingsLookups("on")}>Look up on Yahoo</button>
+                {/if}
+            </span>
         {/if}
     </div>
 
-    {#if category !== null && profiles === null}
+    {#if asking && category !== null}
+        <!-- The one-time question, in the pie's own space so nothing below jumps. -->
+        <div
+            class="flex min-h-56 w-full flex-col items-center justify-center gap-2 px-4 text-center text-sm sm:min-h-64"
+            role="group"
+            aria-labelledby="holdings-pie-lookup-title"
+            data-testid="holdings-pie-lookup-prompt"
+        >
+            <p id="holdings-pie-lookup-title" class="font-medium">Look up missing classifications on Yahoo Finance?</p>
+            <p class="max-w-md text-xs text-muted">
+                This sends the ticker symbols of holdings your commodity tags don't classify to Yahoo Finance. To classify them yourself instead, tag the
+                commodity, e.g.
+                <code class="text-base-content/80">commodity VTI&nbsp;&nbsp;; {DIMENSION_TAGS[category]}: …</code>
+            </p>
+            <div class="flex gap-2">
+                <button
+                    type="button"
+                    class="btn btn-primary btn-xs"
+                    data-testid="holdings-pie-lookup-yes"
+                    onclick={() => void settings.setHoldingsLookups("on")}
+                >
+                    Look them up
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs" data-testid="holdings-pie-lookup-no" onclick={() => void settings.setHoldingsLookups("off")}>
+                    Use tags only
+                </button>
+            </div>
+            <p class="text-xs text-muted">Remembered; change it in Settings → Prices.</p>
+        </div>
+    {:else if category !== null && profiles === null}
         <!-- No answer yet: hold the pie's own height so nothing below jumps when it lands. -->
         <div class="flex h-56 w-full flex-col items-center justify-center gap-2 text-sm text-muted sm:h-64" data-testid="holdings-pie-pending">
             {#if failed}

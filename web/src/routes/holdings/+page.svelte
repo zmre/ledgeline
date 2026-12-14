@@ -87,9 +87,12 @@
     const otherScope = $derived(holdingsScope.forTab("other"));
     const loadKey = $derived({url: settings.serverUrl, nonce: settings.serverNonce, changes: journal.changes, scope: stockScope});
     const otherLoadKey = $derived({url: settings.serverUrl, nonce: settings.serverNonce, changes: journal.changes, scope: otherScope});
+    // The loads run untracked: what they read on the way out (the "Intraday
+    // values" setting, via `liveFor`) must not become a reason to reload —
+    // ticking it reloads once, through `intradayToggled`.
     $effect(() => {
         const {url, scope} = loadKey;
-        if (url !== null) void holdingsData.load(url, scope);
+        if (url !== null) untrack(() => void holdingsData.load(url, scope));
     });
     // Which symbols need a quote follows the journal's commodities and prices,
     // so re-read it when the journal changes. Never at mount: `ensureStatus`
@@ -117,7 +120,7 @@
     });
     $effect(() => {
         const {url, scope} = otherLoadKey;
-        if (url !== null && otherOpened) void otherHoldingsData.load(url, scope);
+        if (url !== null && otherOpened) untrack(() => void otherHoldingsData.load(url, scope));
     });
 
     // Intraday: once a 1wk/1mo, as-of-today Stocks load has
@@ -125,13 +128,15 @@
     // loads already carry `live=1` for such a scope — only if any came back.
     // `intraday.refresh` paces itself (one POST per server per few minutes, one
     // in flight), so the reload this triggers asks again and is refused. A
-    // journal with no stock to quote is not asked at all.
+    // journal with no stock to quote is not asked at all. The "Intraday
+    // values" setting is read untracked: ticking it reloads (`intradayToggled`)
+    // only once the engine has the setting, and that reload re-runs this.
     $effect(() => {
         const url = settings.serverUrl;
         const loaded = holdingsData.scope;
         const ready = holdingsData.status === "ready";
         const symbols = pricesStore.status.value?.symbols;
-        if (url === null || !ready || loaded === null || !liveFor(loaded) || symbols?.length === 0) return;
+        if (url === null || !ready || loaded === null || !untrack(() => liveFor(loaded)) || symbols?.length === 0) return;
         untrack(() => {
             void intraday.refresh(url).then((fresh) => {
                 const now = holdingsScope.value;
@@ -141,6 +146,14 @@
             });
         });
     });
+    /** "Intraday values" was ticked or cleared, and the engine has it: reload with or without `live=1`. */
+    function intradayToggled(): void {
+        const url = settings.serverUrl;
+        if (url === null) return;
+        void holdingsData.load(url, holdingsScope.value);
+        if (otherOpened) void otherHoldingsData.load(url, holdingsScope.value);
+    }
+
     // A muted aside on the chart when a live quote was wanted and Yahoo refused.
     const liveHint = $derived(intraday.rateLimited && liveFor(holdingsScope.value) ? "live quotes paused (rate limited)" : null);
 
@@ -283,7 +296,7 @@
 <svelte:head><title>Ledgeline — Holdings</title></svelte:head>
 
 <div class="flex flex-col gap-3">
-    <ScopeBar {accountNames} {holdingOptions} holdingNoun={holdingsTab.value === "stocks" ? "holdings" : "assets"} />
+    <ScopeBar {accountNames} {holdingOptions} holdingNoun={holdingsTab.value === "stocks" ? "holdings" : "assets"} onIntradayToggle={intradayToggled} />
     <div class="flex flex-wrap items-center justify-between gap-2">
         <HoldingsTabs bind:tab={holdingsTab.value} />
         {#if holdingsTab.value === "stocks"}
