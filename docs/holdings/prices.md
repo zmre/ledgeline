@@ -199,7 +199,7 @@ A read-only journal is never written to.
 - A stock Yahoo has nothing new for, such as on a market holiday or for a
   delisted ticker, is asked about once per trading day, not every hour.
 - [Today's delayed quotes](index.md#the-value-over-time-chart) on the 1 week
-  and 1 month views use the same pacing, skip any stock priced in the last 15
+  and 1 month views, once you tick **Intraday values**, use the same pacing, skip any stock priced in the last 15
   minutes, and stop for 15 minutes after a *too many requests*. They are never
   written to the prices file.
 

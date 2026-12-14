@@ -122,6 +122,28 @@ pub(crate) fn auto_price_prefs(state: &AppState) -> AutoPricePrefs {
     }
 }
 
+/// Whether the user said yes to sending held tickers to Yahoo for the
+/// Holdings pie's classifications (`holdingsLookups = "on"`). Global only, so
+/// a ledger's `ledgeline.toml` can't say yes; off in browser mode.
+pub(crate) fn holdings_lookups(state: &AppState) -> bool {
+    current(state)
+        .prefs()
+        .get("holdingsLookups")
+        .and_then(Json::as_str)
+        == Some("on")
+}
+
+/// Whether the user checked "intraday values" on Holdings
+/// (`intradayQuotes`), which lets `POST /api/prices/intraday` ask Yahoo.
+/// Global only; off in browser mode.
+pub(crate) fn intraday_quotes(state: &AppState) -> bool {
+    current(state)
+        .prefs()
+        .get("intradayQuotes")
+        .and_then(Json::as_bool)
+        .unwrap_or(false)
+}
+
 /// The `returnIncomeAccounts` setting, effective for `state`'s
 /// current journal: which income accounts' credits are return on the
 /// holdings they buy. Reads only, like [`current`].

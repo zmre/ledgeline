@@ -4,10 +4,12 @@
 // store, to pin that a tick lands in the scope and shows as a removable chip.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
-import {tick} from "svelte";
+import {flushSync, tick} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import {defaultScope, holdingsScope, holdingsTab} from "#lib/stores/holdings.svelte.js";
+import {settings} from "#lib/stores/settings.svelte.js";
+import {keepUiPrefsOnFakeEngine} from "#lib/testing/fakeEngine.js";
 import HoldingsSelect from "./HoldingsSelect.svelte";
 import ScopeBar from "./ScopeBar.svelte";
 import type {HoldingOption} from "./selection";
@@ -121,5 +123,37 @@ describe("COMPONENT ScopeBar holdings filter", () => {
         await fireEvent.click(screen.getByRole("button", {name: "Stop charting VTI"}));
         expect(holdingsScope.value.holdings.size).toBe(0);
         expect(screen.queryByTestId("holdings-filter-chips")).toBeNull();
+    });
+});
+
+describe("COMPONENT ScopeBar intraday values", () => {
+    const toggle = (): HTMLInputElement | null => screen.queryByTestId("holdings-intraday-toggle");
+
+    beforeEach(async () => {
+        holdingsScope.replace(defaultScope());
+        // Offered only when the engine keeps the view state: it is the engine that enforces it.
+        await keepUiPrefsOnFakeEngine({intradayQuotes: false});
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("shows only on a 1wk/1mo window ending today, off by default", () => {
+        render(ScopeBar, {accountNames: []});
+        expect(toggle()).toBeNull();
+        holdingsScope.setGainPeriod("1wk");
+        flushSync();
+        expect(toggle()?.checked).toBe(false);
+        holdingsScope.setAsOf("2020-01-01");
+        flushSync();
+        expect(toggle()).toBeNull();
+    });
+
+    it("a tick saves the setting, then tells the page to reload", async () => {
+        const onIntradayToggle = vi.fn();
+        holdingsScope.setGainPeriod("1mo");
+        render(ScopeBar, {accountNames: [], onIntradayToggle});
+        await fireEvent.click(toggle() as HTMLInputElement);
+        await vi.waitFor(() => expect(onIntradayToggle).toHaveBeenCalledOnce());
+        expect(settings.intradayQuotes).toBe(true);
     });
 });

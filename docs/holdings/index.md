@@ -273,7 +273,10 @@ tab the menu lists that tab's rows. The pick is part of the URL
 (`?hold=VTI,AAPL`).
 
 **Today's prices on short periods.** On **1 week** and **1 month**, with the
-as-of date set to today, the page fetches one delayed quote per holding and uses it everywhere: table,
+as-of date set to today, an **Intraday values** box appears beside the period.
+It is off until you tick it, because it sends the ticker of every stock you hold
+to Yahoo Finance. Ledgeline remembers your choice, and you can also change it in
+Settings → Prices. With it ticked, the page fetches one delayed quote per holding and uses it everywhere: table,
 totals, gains and the chart's last point. The chart heading says when the quote
 was taken ("live 2:35 PM (delayed)"). These quotes are held in memory and never written to your
 prices file. A holding priced in the last 15 minutes, by this or by

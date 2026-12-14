@@ -8,7 +8,8 @@
     import AccountTreeSelect from "#lib/filters/AccountTreeSelect.svelte";
     import type {GainPeriod} from "#lib/holdings/types.js";
     import {GAIN_PERIODS} from "#lib/holdings/ui/gainPeriod.js";
-    import {holdingsScope} from "#lib/stores/holdings.svelte.js";
+    import {holdingsScope, intradayWindow} from "#lib/stores/holdings.svelte.js";
+    import {settings} from "#lib/stores/settings.svelte.js";
     import HoldingsSelect from "./HoldingsSelect.svelte";
     import type {HoldingOption} from "./selection";
     import {scopeSummary} from "./view";
@@ -17,13 +18,21 @@
         accountNames,
         holdingOptions = [],
         holdingNoun = "holdings",
+        onIntradayToggle,
     }: {
         accountNames: string[];
         /** The tab's report rows, as the Holdings dropdown lists them (empty before the report lands). */
         holdingOptions?: readonly HoldingOption[];
         /** What a row is on this tab, for the dropdown's wording. */
         holdingNoun?: string;
+        /** "Intraday values" changed, and the engine has the new setting. */
+        onIntradayToggle?: () => void;
     } = $props();
+
+    async function toggleIntraday(on: boolean): Promise<void> {
+        await settings.setIntradayQuotes(on);
+        onIntradayToggle?.();
+    }
 
     const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
     // type=date emits "" while clearing — ignore until a full valid ISO date.
@@ -97,6 +106,22 @@
                 {/each}
             </select>
         </label>
+        {#if intradayWindow(holdingsScope.value) && settings.engineKeepsPrefs}
+            <!-- Off by default: refreshing intraday quotes sends every held ticker to Yahoo. -->
+            <label
+                class="flex w-full cursor-pointer items-center gap-2 text-xs text-muted sm:w-auto"
+                title="Ask Yahoo Finance for delayed quotes on your holdings, so today's value moves with the market"
+            >
+                <input
+                    type="checkbox"
+                    class="checkbox checkbox-xs"
+                    checked={settings.intradayQuotes}
+                    onchange={(e) => void toggleIntraday(e.currentTarget.checked)}
+                    data-testid="holdings-intraday-toggle"
+                />
+                Intraday values
+            </label>
+        {/if}
         <label class="flex w-full items-center gap-2 sm:w-auto">
             <span class="w-10 shrink-0 text-xs text-muted sm:w-auto">As of</span>
             <input

@@ -55,7 +55,7 @@ import {
     type PricesUpdateResponse,
     type IntradayResponse,
 } from "#lib/holdings/pricesTypes.js";
-import {CATEGORY_DIMENSIONS, PIE_DIMENSIONS} from "#lib/holdings/profileTypes.js";
+import {CATEGORY_DIMENSIONS, LOOKUP_PREFS, PIE_DIMENSIONS} from "#lib/holdings/profileTypes.js";
 import {
     AUTO_SYNC_HOURS_DEFAULT,
     COLUMN_KEYS,
@@ -5224,6 +5224,10 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         budgetGapsOpen: bool("budgetGapsOpen"),
         startupMoreOpen: bool("startupMoreOpen"),
         holdingsPieDimension: decodeEnum(PIE_DIMENSIONS, prefs.holdingsPieDimension as string | undefined, "ui-prefs holdingsPieDimension"),
+        // Absent from an engine older than the consents: not yet asked, not checked.
+        holdingsLookups:
+            prefs.holdingsLookups === undefined ? "ask" : decodeEnum(LOOKUP_PREFS, prefs.holdingsLookups as string | undefined, "ui-prefs holdingsLookups"),
+        intradayQuotes: prefs.intradayQuotes === undefined ? false : bool("intradayQuotes"),
         lastProjectionId: decodeNullableStr(prefs.lastProjectionId as string | null | undefined, "ui-prefs lastProjectionId"),
         benchmarks: (() => {
             if (!Array.isArray(prefs.benchmarks)) throw new ApiShapeError("ui-prefs benchmarks: expected an array");
@@ -5758,7 +5762,7 @@ interface RawHoldingsProfiles {
     profiles?: RawSymbolProfile[];
 }
 
-const YAHOO_STATUSES: readonly YahooStatus[] = ["ok", "partial", "unavailable"];
+const YAHOO_STATUSES: readonly YahooStatus[] = ["ok", "partial", "unavailable", "off"];
 
 function decodeCategoryWeights(raw: RawCategoryWeight[] | undefined, context: string): readonly CategoryWeight[] {
     // An absent dimension is "nothing known", which is exactly what an empty

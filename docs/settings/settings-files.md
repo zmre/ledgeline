@@ -283,6 +283,8 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `budgetGapsOpen` | `false` | The Budget tab's "not budgeted" section |
 | `startupMoreOpen` | `false` | The "More metrics" list under the startup figures |
 | `holdingsPieDimension` | `"holding"` | `"holding"`, `"assetClass"`, `"sector"`, `"industry"`, `"securityType"`, `"category"` or `"risk"` |
+| `holdingsLookups` | `"ask"` | `"ask"`, `"on"` or `"off"`: whether the Holdings pie may send your tickers to Yahoo Finance to look up the classifications your tags leave open. `"ask"` means you haven't answered yet. `ui-prefs.toml` only. See [Asking before looking anything up](../holdings/allocation.md#asking-before-looking-anything-up) |
+| `intradayQuotes` | `false` | The Holdings **Intraday values** box: fetch delayed quotes for every stock you hold on the 1 week and 1 month views. `ui-prefs.toml` only |
 | `lastProjectionId` | none | The scenario file the Projections tab reopens, such as `"plans/series-a.journal"`. `""` means none. The path is relative to the journal's folder, so in `ui-prefs.toml` Ledgeline saves it per ledger, under `[ledgers."<path to main journal>"]`. If it is set at the top level, Ledgeline ignores it |
 | `benchmarks` | `[]` | Ticker symbols such as `"SPY"`, at most 32 |
 | `reviewRecentLimit` | `50` | 1 to 1000 |

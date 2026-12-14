@@ -18,6 +18,7 @@ import {DEFAULT_GAIN_PERIOD, anchorFor, gainSinceFor, isIntradayWindow, trendWin
 import {filterParam, sameScope, toggledSelection} from "#lib/holdings/ui/selection.js";
 import type {HoldingsUrlState} from "#lib/holdings/ui/urlCodec.js";
 import {localToday} from "./filters.svelte";
+import {settings} from "./settings.svelte";
 import type {DataView, LoadStatus} from "./loadState";
 import {createResource} from "./resource.svelte";
 
@@ -211,13 +212,19 @@ interface HoldingsPayload {
     trend: HoldingsSeries;
 }
 
+/** Whether `scope` is a window intraday values apply to: 1wk/1mo, ending today. Where the "Intraday values" checkbox shows. */
+export function intradayWindow(scope: HoldingsScope): boolean {
+    return isIntradayWindow(scope.gainPeriod, scope.asOf, localToday());
+}
+
 /**
- * Whether `scope` reads intraday quotes (`live=1`): a 1wk/1mo window ending
- * today. Always sent when it does — the GET never reaches the network,
- * and with no cached quote the engine answers exactly as without it.
+ * Whether `scope` reads intraday quotes (`live=1`): an intraday window with
+ * "Intraday values" checked (`intradayQuotes`, off by default — refreshing
+ * them sends every held ticker to Yahoo). The GET itself never reaches the
+ * network, and with no cached quote the engine answers exactly as without it.
  */
 export function liveFor(scope: HoldingsScope): boolean {
-    return isIntradayWindow(scope.gainPeriod, scope.asOf, localToday());
+    return settings.intradayQuotes && intradayWindow(scope);
 }
 
 /** The series request for `scope` on either tab: the window, the y-axis anchor, the filter and the live flag. */

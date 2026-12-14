@@ -14,6 +14,16 @@ export type PieDimension = "holding" | CategoryDimension;
 
 export const PIE_DIMENSIONS: readonly PieDimension[] = ["holding", ...CATEGORY_DIMENSIONS];
 
+/**
+ * Whether the category views may send held tickers to Yahoo for what the
+ * commodity tags leave open (`holdingsLookups`): `ask` until the user answers
+ * the prompt the first category view shows. Mirrors `HOLDINGS_LOOKUPS` in
+ * `ledgeline-core/src/ui_prefs/ledgeline.rs`.
+ */
+export const LOOKUP_PREFS = ["ask", "on", "off"] as const;
+
+export type LookupPref = (typeof LOOKUP_PREFS)[number];
+
 /** One label's share of a holding, 0 < weight ≤ 1. */
 export interface CategoryWeight {
     label: string;
@@ -33,10 +43,11 @@ export interface SymbolProfile {
 
 /**
  * How the Yahoo half of an answer went. `ok` also covers "nothing needed
- * Yahoo" and "served from cache"; the other two mean some holdings are shown
- * from their commodity tags alone.
+ * Yahoo" and "served from cache"; the others mean some holdings are shown
+ * from their commodity tags alone — `off` because the user has not said yes
+ * to looking them up (`holdingsLookups`).
  */
-export type YahooStatus = "ok" | "partial" | "unavailable";
+export type YahooStatus = "ok" | "partial" | "unavailable" | "off";
 
 export interface HoldingsProfiles {
     yahoo: YahooStatus;
