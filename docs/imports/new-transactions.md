@@ -11,13 +11,19 @@ The New Transactions tab imports one statement file into your journal. Ledgeline
 
 ## Drop a statement
 
-Drag a file onto the dashed panel, or press **Choose file…** to pick one. Ledgeline takes one file at a time, because one import is one statement going into one journal. If the file is in a format it can't read, such as a PDF, Ledgeline refuses it and says why.
+Drag a file onto the dashed panel, or press **Choose file…** to pick one. Ledgeline takes one file at a time, because one import is one statement going into one journal. (Apple receipt emails are the exception: see below.) If the file is in a format it can't read, such as a PDF, Ledgeline refuses it and says why.
 
 ![The New Transactions tab before a drop: the dashed drop panel with its Choose file button](images/new-transactions.png)
 
 Ledgeline converts the file to a CSV and shows a short preview of the rows it read. It also reports anything it had to guess, such as the delimiter, the text encoding, or which sheet of a workbook it read. If the statement's own totals don't match its rows, it says so, which usually means a column was misread.
 
 If the file is a QuickBooks Online Journal export, Ledgeline opens a different panel. See [Importing from QuickBooks](quickbooks.md).
+
+### Apple receipt emails
+
+Drag Apple's "Your receipt from Apple." emails out of Mail onto the panel, as `.eml` files, or drop a mailbox exported from Mail (the `mbox` file inside the exported `.mbox` folder). Several `.eml` dropped together become one import. Ledgeline turns the receipts into one CSV with a row per item, the same CSV the `ledgeline-apple-email-import` command writes, and then reads it like any other. A rules file with that CSV's `fields` line is the match. If you have none yet, **Create rules file…** starts from the rules that come with the importer: each item is booked to `expenses:unknown`, or by category, against `assets:clearing:apple`, the account your card's `APPLE.COM/BILL` charges should pay into. Change the accounts to your own.
+
+Other email is refused. So is the whole drop if any receipt in it can't be read or doesn't add up: the message names the receipt, so no receipt is left out without your knowing.
 
 ### A file with several accounts
 
