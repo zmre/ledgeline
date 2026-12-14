@@ -118,8 +118,10 @@ fn a_worker_over_its_memory_budget_dies_rather_than_allocating() {
         output.status
     );
     assert!(output.stdout.is_empty(), "and must not have answered");
+    // Generous: a debug build takes ~17 s here and a loaded CI mac ~36 s. The
+    // bound only has to catch a worker that grinds on until it is killed.
     assert!(
-        started.elapsed() < Duration::from_secs(30),
+        started.elapsed() < Duration::from_secs(90),
         "it dies at the oversized request, not after a struggle"
     );
     #[cfg(unix)]
