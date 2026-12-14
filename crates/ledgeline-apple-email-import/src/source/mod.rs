@@ -2,8 +2,10 @@
 //! folder of `.eml` ([`dir`]) or an mbox ([`mbox`]).
 
 pub mod dir;
+#[cfg(feature = "imap")]
 pub mod imap;
 pub mod mbox;
+#[cfg(feature = "imap")]
 mod tls;
 
 /// One email's raw bytes and where they came from (for messages).

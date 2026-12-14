@@ -300,6 +300,15 @@ digits after it is the decimal mark, and any other separator must group
 thousands in threes (`1.234,56 €`, `$1,234.50`). A number that fits neither,
 such as `€ 4,9`, rejects the receipt instead of being misread.
 
+## As a library
+
+The `imap` feature (the IMAP source, the accounts file and the keychain) and
+the `cli` feature (this command) are on by default. An app that only needs to
+turn emails it already has into the CSV depends on the crate with
+`default-features = false`: `source::RawMessage` in, `process`, then
+`csv::rows` and `csv::write`. Ledgeline's Imports screen does this when an
+Apple receipt `.eml` or mbox is dropped on it.
+
 ## Not supported yet
 
 Refunds and credits, Apple Store hardware orders, receipts paid partly with

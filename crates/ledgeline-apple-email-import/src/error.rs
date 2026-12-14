@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::receipt::Cents;
+#[cfg(feature = "imap")]
 use crate::secrets::SecretError;
 
 /// Why one receipt email was not turned into rows.
@@ -58,6 +59,7 @@ pub enum Error {
         "no password in the keychain for account {0:?}; run `ledgeline-apple-email-import auth set {0}`"
     )]
     NoPassword(String),
+    #[cfg(feature = "imap")]
     #[error(transparent)]
     Secret(#[from] SecretError),
     #[error("IMAP: {0}")]
@@ -77,6 +79,7 @@ impl Error {
     }
 }
 
+#[cfg(feature = "imap")]
 impl From<async_imap::error::Error> for Error {
     fn from(error: async_imap::error::Error) -> Self {
         Error::Imap(error.to_string())
