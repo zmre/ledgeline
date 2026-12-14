@@ -24,6 +24,14 @@ The fetcher is built into Ledgeline, and it is also a command-line program for u
 
 **Sync now** (and automatic sync, if it's on) runs every fetcher after your linked bank accounts. Each run fetches what is new since the last import, reads it through the rules file and writes the new entries, the same way [New transactions](new-transactions.md) does. A fetcher whose login is missing shows **needs login** with the command that adds it.
 
+### Allowing a fetcher on each device
+
+A fetcher in shared books contacts whatever hosts its recipe names, and the recipe came with the books, from whoever added it. So each device asks before it runs a fetcher it didn't set up. The row reads "Added on another device — contacts api.example.com", naming the hosts the recipe would reach, and **Run now** waits. **Allow on this device** lets **Sync now** and automatic sync run it here. Until then, automatic sync skips it without a message, and **Sync now** leaves it out without calling the run a failure.
+
+The approval covers the recipe as it was when you allowed it: the `.largs` file, every file it includes with `@`, its `--body` files and a local `--spec`. If any of them changes, for example after a `git pull` or another person's edit, the fetcher asks again and names the hosts the new version contacts. If the recipe changed after the notice appeared, **Allow on this device** refuses and the row shows the new version. A fetcher you add, or point at a different recipe, on this device is allowed as you save it.
+
+Approvals are saved in this device's `ui-prefs.toml` (`syncApproved`, per ledger), never in the shared `ledgeline.toml`. Watched folders only read files in your books, so they need no approval.
+
 Ledgeline runs the recipe itself. It never runs a rules file's `source | ledgeline-fetcher …` line, or any other `source … |` command, because that would let a file run arbitrary programs. The bundled rules files start with that line for use with hledger on its own; delete it from the copy you use in Ledgeline.
 
 ## The .largs format

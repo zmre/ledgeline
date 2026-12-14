@@ -323,6 +323,8 @@ Each one is listed under **Sources**, with when it last ran and what it brought 
 
 A fetcher whose sign-in is saved on another device reads "Not set up on this device", the same as a bank connection whose access key lives elsewhere. That isn't a problem: nothing shows on the header's sync icon or the Problems page. **Set up here…** shows the command that signs in on this device, and **Dismiss** hides the notice on this device only; **Set up here…** stays on the row.
 
+A fetcher someone added on another device reads "Added on another device — contacts …", naming the hosts its recipe reaches. It doesn't run here until you press **Allow on this device**, and it asks again whenever its recipe changes. See [Allowing a fetcher on each device](fetcher.md#allowing-a-fetcher-on-each-device).
+
 ## Changing or removing a link
 
 **Change a mapping.** In the account's drawer, **Change…** edits the journal account, the file it writes into, and the rules file. The rules file is typed as a path relative to your journal's folder, and must be one that reads the sync format. **Edit** beside the rules file opens Edit Rules.
@@ -352,6 +354,7 @@ If you only need a new token, use **Replace token…** instead. It keeps your li
 | Sync settings | `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays`, in `ui-prefs.toml` or a ledger's `ledgeline.toml`, like other [settings](../settings/settings-files.md#the-keys). |
 | Fetchers and watched files | `[[sync.source]]` entries in the same `[sync]` part of `ledgeline.toml`. **Sync now** and automatic sync run them after the linked accounts. |
 | Connections and sources you dismissed on this computer | `syncDismissed` in `ui-prefs.toml`, per ledger. Never in `ledgeline.toml`, so other computers still show them. |
+| Fetchers you allowed on this computer | `syncApproved` in `ui-prefs.toml`, per ledger, each with a fingerprint of its recipe. Never in `ledgeline.toml`, so the books can't allow their own fetchers. |
 | Request counts, recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs one extra fetch and the history list. |
 
 `ledgeline.toml` moves with your journal, so Ledgeline treats it as untrusted. It holds no secret and no server address, because the address comes from the keychain. Rules files, target files and the source folder named there must be inside the journal's folder. Otherwise Ledgeline skips that link and reports a [setup problem](#setup).
@@ -369,6 +372,8 @@ If both computers sync, they can write the same transactions at nearly the same 
 Once a computer has been connected, it remembers that. If its key goes missing later, it reads [Not connected on this computer](#not-connected) instead.
 
 A connection or fetcher whose login is on another computer can be dismissed on this one, so it stops being mentioned here. The choice is saved in this computer's `ui-prefs.toml` (`syncDismissed`), not in the shared `ledgeline.toml`, so the computer that syncs is unaffected. Automatic sync skips such connections and fetchers without a message.
+
+A fetcher added on another computer also needs your approval on this one before it runs, because its recipe decides which hosts are contacted. Press **Allow on this device** on its row once you've checked the hosts it names. The approval is saved in this computer's `ui-prefs.toml` (`syncApproved`) and lapses when the recipe changes. See [Allowing a fetcher on each device](fetcher.md#allowing-a-fetcher-on-each-device).
 
 ## From a terminal
 
