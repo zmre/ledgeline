@@ -801,7 +801,7 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
     );
     assert_eq!(appended, expected, "appended:\n{appended}");
 
-    // The rules files, the CSVs (no `.latest` beside them), the config.
+    // The rules files, no CSVs in the books, the config.
     let rules = tree.read("checking.sync.csv.rules");
     assert!(rules.contains("currency $\n"), "{rules}");
     assert!(
@@ -810,13 +810,11 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
         ),
         "{rules}"
     );
-    let csvs = files_under(&tree.path("imports/sync"));
-    assert_eq!(csvs.len(), 2, "{csvs:?}");
-    assert!(csvs.iter().all(|f| f.ends_with(".csv")), "{csvs:?}");
-    assert!(
-        csvs.iter()
-            .any(|f| f.contains("/simplefin-bridge/act-lakeside-checking-"))
-    );
+    // The fetched CSVs were imported from a private folder in the cache, never
+    // the books, and that folder is gone once the import is done.
+    assert!(!tree.path("imports/sync").exists());
+    let leftover = files_under(&tree.path("app/cache/sync-import"));
+    assert!(leftover.is_empty(), "{leftover:?}");
     let toml = tree.read("ledgeline.toml");
     assert!(toml.starts_with(LEDGER_TOML), "[ui] untouched:\n{toml}");
     let config = sync_config(&toml);
