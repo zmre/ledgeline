@@ -533,7 +533,7 @@ fn check_text(key: &str, text: &str) -> Result<(), String> {
 
 /// 1–64 of `[A-Za-z0-9_-]`: safe inside the keychain key
 /// `ledgeline.sync.<id>`, whatever a hostile file says.
-fn check_connection_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_connection_id(id: &str) -> Result<(), String> {
     let safe = (1..=64).contains(&id.len())
         && id
             .bytes()
@@ -547,7 +547,7 @@ fn check_connection_id(id: &str) -> Result<(), String> {
 
 /// A source id: the same alphabet as a connection id, since it names a
 /// folder and a state key.
-fn check_source_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_source_id(id: &str) -> Result<(), String> {
     check_connection_id(id)
         .map_err(|_| "the source id isn't 1–64 letters, digits, `-` or `_`".into())
 }
