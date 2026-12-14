@@ -348,6 +348,8 @@ For the three changes asked for most, the assistant has shortcuts that take only
 
 When your books declare their accounts, the shortcuts declare any new account too, with the type of the one it replaces. Each shortcut's proposal also carries the checks that should hold, such as "the number of transactions doesn't change" for a recategorize. Shortcut proposals are staged, checked and shown exactly like any other.
 
+The assistant can also propose **new import files**: a fetcher recipe (`.largs`) and the rules file that reads its CSV, for importing from an API. These are whole new files inside your books folder, never a change to one that exists, and the card shows each in full. See [Asking the assistant to write one](imports/fetcher.md#asking-the-assistant-to-write-one) for what is checked. Undo removes them.
+
 A proposal that can't be staged never reaches you. Ledgeline tells the assistant which edit was wrong and how: an edit of the wrong shape gets the shape it should have had, and one that doesn't apply gets the posting or amount that went wrong, or how much the transaction is out of balance. Every problem is listed at once, and the assistant is told to fix just those and try again. You see each attempt in the chat as a refused tool call.
 
 ### The checks

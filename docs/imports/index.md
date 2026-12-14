@@ -11,7 +11,7 @@ The Imports screen turns a statement you downloaded into transactions in your jo
 
 Imports has three tabs. Press <kbd>1</kbd>–<kbd>3</kbd> to switch between them. A plain link to Imports opens New Transactions.
 
-- [Accounts](bank-sync.md) lists your bank and card accounts: the ones linked through SimpleFIN Bridge, which sync new transactions for you, and the ones you import by hand, with when each last had a transaction. The desktop app only.
+- [Accounts](bank-sync.md) lists your bank and card accounts: the ones linked through SimpleFIN Bridge, which sync new transactions for you, and the ones you import by hand, with when each last had a transaction. It also holds the [API fetchers](fetcher.md) and [watched files](watched-files.md) that sync imports alongside your banks. The desktop app only.
 - [New Transactions](new-transactions.md) is where you drop a statement file, choose the rules file that reads it, preview the proposed transactions and write them.
 - [Edit Rules](rules-editor.md) lists the `*.rules` files beside your journal and lets you edit their settings, column mapping, default accounts and `if` rules.
 
@@ -44,12 +44,14 @@ Ledgeline refuses PDF statements. The numbers in a PDF aren't reliably where the
 
 There is no raw text editor for rules files or journals. The Edit Rules tab covers the settings, the column mapping, the two default accounts and an ordered list of `if` rules. The tab shows anything it can't model safely as read-only and saves it byte for byte. For everything else, open the file in your editor.
 
-Ledgeline also never runs a rules file's `source ... | COMMAND` line, because that would let a file run arbitrary programs. [Security](../development/imports-internals.md#security) in the developer notes explains the full set of guards.
+Ledgeline also never runs a rules file's `source ... | COMMAND` line, because that would let a file run arbitrary programs. To import from an API, Ledgeline runs the [fetcher](fetcher.md) itself instead. [Security](../development/imports-internals.md#security) in the developer notes explains the full set of guards.
 
 ## Pages in this section
 
 - [New transactions](new-transactions.md): drop a statement, check the preview, write it.
 - [Bank sync](bank-sync.md): link accounts through SimpleFIN Bridge so new transactions arrive on their own, and fix a connection when it breaks.
+- [Importing from an API](fetcher.md): fetch records from Stripe, Mercury, Ramp, GitHub and other APIs with a `.largs` recipe and its rules file, or have the assistant write them.
+- [Watch for files](watched-files.md): import CSV downloads or Apple receipt emails from a folder in your books on every sync.
 - [Creating a rules file](create-rules.md): let Ledgeline draft a rules file for a statement that has none.
 - [Editing rules](rules-editor.md): what the rules editor can change and what it leaves alone.
 - [Importing from QuickBooks](quickbooks.md): bring in a QuickBooks Online Journal export and map its accounts.
