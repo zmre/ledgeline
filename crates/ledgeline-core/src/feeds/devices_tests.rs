@@ -68,6 +68,7 @@ fn it_reads_every_field() {
         conn.progress.running,
         Some(Claim {
             started: at("2026-12-14T15:01:40Z"),
+            renewed: None,
             expires: at("2026-12-14T15:11:40Z"),
             app: App::Reporter,
         })
@@ -424,11 +425,8 @@ running = {{ started = 2026-12-14T16:00:00Z, expires = 2026-12-14T16:05:00Z }}
     let file = parse_ok(&text).value;
     let merged = merge([&file], now());
     let progress = merged.progress(Unit::Connection("c")).expect("merged");
-    assert_eq!(
-        progress.last_success.as_ref().map(|s| s.at),
-        Some(now()),
-        "a future success counts as now"
-    );
+    assert_eq!(progress.last_success, None, "a future success is dropped");
+    assert_eq!(merged.warnings.len(), 1, "{:?}", merged.warnings);
     assert_eq!(
         progress.fetched_through,
         Some(date("2026-12-15")),
@@ -819,7 +817,8 @@ fn renewing_outlives_the_ttl_and_clearing_removes_the_claim() {
         .progress(Unit::Source("s"))
         .and_then(|p| p.running)
         .expect("claim");
-    assert_eq!(claim.started, now() + 120);
+    assert_eq!(claim.started, now(), "started stays: it orders the settle");
+    assert_eq!(claim.renewed, Some(now() + 120));
     assert_eq!(claim.expires, now() + 120 + CLAIM_TTL_SECS);
     assert_eq!(file.updated, now() + 120);
     // Renewed, it survives past the first expiry...
@@ -1056,13 +1055,14 @@ mod properties {
         (
             proptest::option::of(time()),
             proptest::option::of(0..=(MAX_EPOCH / DAY)),
-            proptest::option::of((time(), time(), 0..4_u8)),
+            proptest::option::of((time(), proptest::option::of(time()), time(), 0..4_u8)),
         )
             .prop_map(|(last_success, through, running)| Progress {
                 last_success,
                 fetched_through: through.map(SyncDate::from_days),
-                running: running.map(|(started, expires, app)| Claim {
+                running: running.map(|(started, renewed, expires, app)| Claim {
                     started,
+                    renewed,
                     expires,
                     app: [App::Ledgeline, App::Reporter, App::Cli, App::Unknown][usize::from(app)],
                 }),
@@ -1165,4 +1165,139 @@ mod properties {
             prop_assert_eq!(merge([&a, &b], now), merge([&b, &a], now));
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Lead's follow-ups: renewal, hostile last_success and latest
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_renewed_claim_keeps_its_place_in_the_settle_and_shows_started() {
+    let mut a = DeviceFile::new(id(A), now());
+    let mut b = DeviceFile::new(id(B), now());
+    b.set_claim(Unit::Source("s"), App::Ledgeline, now());
+    a.set_claim(Unit::Source("s"), App::Reporter, now() + 1);
+    // B renews long after starting; it still started first.
+    let later = now() + CLAIM_TTL_SECS + 300;
+    b.renew_claim(Unit::Source("s"), later - 60);
+    a.renew_claim(Unit::Source("s"), later - 60);
+    let merged = merge([&a, &b], later);
+    assert_eq!(
+        settle_winner(&merged, Unit::Source("s"), later),
+        Some(id(B))
+    );
+    assert_eq!(
+        claim_status(&merged, Unit::Source("s"), &id(A), later),
+        ClaimStatus::HeldElsewhere {
+            device: id(B),
+            app: App::Ledgeline,
+            since: now()
+        }
+    );
+    // The renewal round-trips through the file.
+    assert_eq!(parse_ok(&serialize(&b)).value, b);
+    assert!(serialize(&b).contains("renewed = "));
+}
+
+#[test]
+fn the_cap_runs_from_the_later_of_started_and_renewed() {
+    let text = format!(
+        r#"
+version = 1
+device = "{B}"
+[connection.renewed]
+running = {{ started = 2026-12-14T14:00:00Z, renewed = 2026-12-14T14:58:00Z, expires = 2036-01-01T00:00:00Z }}
+[connection.stale]
+running = {{ started = 2026-12-14T14:00:00Z, expires = 2036-01-01T00:00:00Z }}
+[connection.future]
+running = {{ started = 2026-12-14T14:00:00Z, renewed = 2026-12-14T16:00:00Z, expires = 2026-12-14T16:10:00Z }}
+[connection.bad]
+running = {{ started = 2026-12-14T14:00:00Z, renewed = "soon", expires = 2026-12-14T16:10:00Z }}
+"#
+    );
+    let parsed = parse_ok(&text);
+    assert_eq!(parsed.warnings.len(), 1, "{:?}", parsed.warnings);
+    assert_eq!(parsed.value.connections["bad"].progress.running, None);
+    let merged = merge([&parsed.value], now());
+    let claims = |c: &str| merged.connections[c].progress.claims.clone();
+    assert_eq!(
+        claims("renewed").first().map(|c| c.expires),
+        Some(at("2026-12-14T15:08:00Z")),
+        "renewed + TTL"
+    );
+    assert!(claims("stale").is_empty(), "started + TTL passed long ago");
+    assert!(
+        claims("future").is_empty(),
+        "renewed in the future: ignored"
+    );
+}
+
+#[test]
+fn a_far_future_last_success_does_not_stop_auto_sync() {
+    let text = format!(
+        r#"
+version = 1
+device = "{B}"
+[connection.c]
+last_success = 9999-12-31T23:59:59Z
+[source.s]
+last_success = 9999-01-01T00:00:00Z
+files = [{{ path = "hostile.csv", size = 1, modified = 2026-12-01T00:00:00Z }}]
+"#
+    );
+    let hostile = parse_ok(&text).value;
+    for later in [now(), now() + 400 * DAY] {
+        let merged = merge([&hostile], later);
+        assert!(is_due(&merged, Unit::Connection("c"), 24, later));
+        assert!(is_due(&merged, Unit::Source("s"), 24, later));
+        assert_eq!(merged.warnings.len(), 2, "{:?}", merged.warnings);
+    }
+    // An honest device's files beat the hostile file's.
+    let honest = source_file(A, "2026-12-14T10:00:00Z", "2026-12-13", &[]);
+    let merged = merge([&hostile, &honest], now());
+    assert_eq!(merged.sources["s"].dedup.files[0].path, "aaaaaaaaaaaa.csv");
+    // A fast clock within the skew still counts: not due right after.
+    let mut fast = DeviceFile::new(id(A), now());
+    fast.record_run(
+        Unit::Connection("c"),
+        now() + CLOCK_SKEW_SECS,
+        None,
+        Dedup::default(),
+    );
+    assert!(!is_due(
+        &merge([&fast], now()),
+        Unit::Connection("c"),
+        24,
+        now()
+    ));
+}
+
+#[test]
+fn a_latest_after_tomorrow_is_dropped() {
+    let with_latest = |device: &str, day: &str| {
+        let mut file = DeviceFile::new(id(device), now());
+        file.sources.entry("s".into()).or_default().dedup.latest = Some(Latest {
+            date: date(day),
+            count: 1,
+        });
+        file
+    };
+    let hostile = with_latest(B, "9999-12-31");
+    let honest = with_latest(A, "2026-12-13");
+    let merged = merge([&hostile, &honest], now());
+    assert_eq!(
+        merged.sources["s"].dedup.latest.map(|l| l.date),
+        Some(date("2026-12-13"))
+    );
+    assert_eq!(merged.warnings.len(), 1, "{:?}", merged.warnings);
+    assert!(merged.warnings[0].contains("bbbbbbbbbbbb"));
+    // Tomorrow (UTC) is still allowed: a local date can be ahead.
+    let tomorrow = with_latest(A, "2026-12-15");
+    assert_eq!(
+        merge([&tomorrow], now()).sources["s"]
+            .dedup
+            .latest
+            .map(|l| l.date),
+        Some(date("2026-12-15"))
+    );
 }

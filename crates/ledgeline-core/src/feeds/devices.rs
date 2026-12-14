@@ -60,10 +60,15 @@
 //!   warning, so one damaged section hides nothing else;
 //! - connection and source ids follow the same rules as in `ledgeline.toml`.
 //!
-//! [`merge`] then clamps what a broken clock or a hostile file could abuse: a
-//! time more than [`CLOCK_SKEW_SECS`] in the future counts as now, a claim
-//! lasts at most [`CLAIM_TTL_SECS`] from its start, and a claim that starts in
-//! the future is ignored. So no file can hold the lock forever.
+//! [`merge`] then limits what a broken clock or a hostile file could abuse:
+//! - a `last_success` more than [`CLOCK_SKEW_SECS`] in the future is dropped,
+//!   so no file can say "synced just now" forever;
+//! - a request time that far ahead counts as now;
+//! - `fetched_through` is capped at tomorrow (UTC), and a `latest` dated after
+//!   tomorrow is dropped, so hledger can't be made to skip every row;
+//! - a claim lasts at most [`CLAIM_TTL_SECS`] from its start or last renewal,
+//!   and one started or renewed in the future is ignored, so no file can hold
+//!   the lock forever.
 //!
 //! The device id is always the one *inside* the file. A cloud conflict copy
 //! (`… (conflicted copy).toml`, `… 2.toml`) is merged like any other file,
@@ -260,9 +265,12 @@ impl fmt::Display for SyncDate {
 /// "This device is running this unit until `expires`."
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Claim {
-    /// When the claim was made, epoch seconds.
+    /// When the claim was made, epoch seconds. Orders the settle.
     pub started: i64,
-    /// When it lapses unless renewed, epoch seconds.
+    /// When it was last renewed, epoch seconds, if ever.
+    pub renewed: Option<i64>,
+    /// When it lapses unless renewed, epoch seconds. [`merge`] caps it at
+    /// the later of `started` and `renewed`, plus [`CLAIM_TTL_SECS`].
     pub expires: i64,
     /// The app that made it.
     pub app: App,
@@ -596,8 +604,14 @@ fn read_claim(table: &dyn TableLike, context: &str, warnings: &mut Warnings) -> 
     let item = table.get("running")?;
     let claim = item.as_table_like().and_then(|running| {
         let time = |key| running.get(key)?.as_datetime().and_then(epoch_of);
+        // `renewed` is optional, but one that isn't a time spoils the claim.
+        let renewed = match running.get("renewed") {
+            None => None,
+            Some(_) => Some(time("renewed")?),
+        };
         Some(Claim {
             started: time("started")?,
+            renewed,
             expires: time("expires")?,
             app: running
                 .get("app")
@@ -607,7 +621,7 @@ fn read_claim(table: &dyn TableLike, context: &str, warnings: &mut Warnings) -> 
     });
     if claim.is_none() {
         warnings.push(format!(
-            "{context}: `running` needs `started` and `expires` times; ignored"
+            "{context}: `running` needs `started` and `expires` times (and `renewed`, if any, a time); ignored"
         ));
     }
     claim
@@ -843,6 +857,9 @@ fn progress_table(progress: &Progress) -> Table {
     if let Some(claim) = progress.running {
         let mut inline = InlineTable::new();
         inline.insert("started", datetime_of(claim.started).into());
+        if let Some(renewed) = claim.renewed {
+            inline.insert("renewed", datetime_of(renewed).into());
+        }
         inline.insert("expires", datetime_of(claim.expires).into());
         inline.insert("app", claim.app.as_str().into());
         table.insert("running", inline_item(inline));
@@ -960,7 +977,7 @@ fn datetime_of(epoch: i64) -> Datetime {
 /// The newest `last_success`, and the device that recorded it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Success {
-    /// Epoch seconds, clamped to now.
+    /// Epoch seconds, at most [`CLOCK_SKEW_SECS`] ahead of the merge's now.
     pub at: i64,
     /// Who recorded it ("Imported 2 h ago on another device").
     pub device: DeviceId,
@@ -975,7 +992,8 @@ pub struct HeldClaim {
     pub app: App,
     /// When it was made, epoch seconds.
     pub started: i64,
-    /// When it lapses, capped at `started` + [`CLAIM_TTL_SECS`].
+    /// When it lapses, capped at the later of `started` and `renewed`, plus
+    /// [`CLAIM_TTL_SECS`].
     pub expires: i64,
 }
 
@@ -1017,6 +1035,9 @@ pub struct Merged {
     pub connections: BTreeMap<String, MergedConnection>,
     /// By source id.
     pub sources: BTreeMap<String, MergedSource>,
+    /// What the merge dropped as impossible (a `last_success` in the future,
+    /// a `latest` after tomorrow), sorted, safe to log.
+    pub warnings: Vec<String>,
 }
 
 impl Merged {
@@ -1030,24 +1051,39 @@ impl Merged {
     }
 }
 
-/// A time more than [`CLOCK_SKEW_SECS`] ahead of `now` counts as `now`.
-fn clamp_time(time: i64, now: i64) -> i64 {
-    if time > now.saturating_add(CLOCK_SKEW_SECS) {
-        now
-    } else {
-        time
-    }
+/// Whether `time` is more than [`CLOCK_SKEW_SECS`] ahead of `now`.
+fn in_the_future(time: i64, now: i64) -> bool {
+    time > now.saturating_add(CLOCK_SKEW_SECS)
 }
 
-/// A claim as the merge sees it: ignored if it starts in the future, capped
-/// at its TTL, gone once expired.
+/// A request time more than [`CLOCK_SKEW_SECS`] ahead of `now` counts as
+/// `now` (it still counts against today's quota).
+fn clamp_time(time: i64, now: i64) -> i64 {
+    if in_the_future(time, now) { now } else { time }
+}
+
+/// The latest date a `fetched_through` or `latest` may name: tomorrow, UTC
+/// (a local date can be a day ahead of UTC).
+fn latest_date_allowed(now: i64) -> SyncDate {
+    SyncDate(now.div_euclid(DAY) + 1)
+}
+
+/// A `last_success` the merge believes: one in the future is dropped, so a
+/// static file can't say "synced just now" forever.
+fn believable_success(time: Option<i64>, now: i64) -> Option<i64> {
+    time.filter(|t| !in_the_future(*t, now))
+}
+
+/// A claim as the merge sees it: ignored if it starts or was renewed in the
+/// future, capped at TTL after its later of the two, gone once expired.
 fn live_claim(device: &DeviceId, claim: &Claim, now: i64) -> Option<HeldClaim> {
-    if claim.started > now.saturating_add(CLOCK_SKEW_SECS) {
+    let renewed = claim.renewed.unwrap_or(claim.started);
+    if in_the_future(claim.started, now) || in_the_future(renewed, now) {
         return None;
     }
     let expires = claim
         .expires
-        .min(claim.started.saturating_add(CLAIM_TTL_SECS));
+        .min(claim.started.max(renewed).saturating_add(CLAIM_TTL_SECS));
     (expires > now).then(|| HeldClaim {
         device: device.clone(),
         app: claim.app,
@@ -1057,8 +1093,20 @@ fn live_claim(device: &DeviceId, claim: &Claim, now: i64) -> Option<HeldClaim> {
 }
 
 /// Fold one device's progress into the merged one.
-fn merge_progress(into: &mut MergedProgress, device: &DeviceId, from: &Progress, now: i64) {
-    if let Some(at) = from.last_success.map(|t| clamp_time(t, now)) {
+fn merge_progress(
+    into: &mut MergedProgress,
+    (device, unit): (&DeviceId, &str),
+    from: &Progress,
+    now: i64,
+    warnings: &mut Vec<String>,
+) {
+    let success = believable_success(from.last_success, now);
+    if success.is_none() && from.last_success.is_some() {
+        warnings.push(format!(
+            "device {device}, {unit}: `last_success` is in the future; ignored"
+        ));
+    }
+    if let Some(at) = success {
         let newer = into
             .last_success
             .as_ref()
@@ -1070,10 +1118,10 @@ fn merge_progress(into: &mut MergedProgress, device: &DeviceId, from: &Progress,
             });
         }
     }
-    let latest_allowed = SyncDate(now.div_euclid(DAY) + 1);
-    into.fetched_through = into
-        .fetched_through
-        .max(from.fetched_through.map(|d| d.min(latest_allowed)));
+    into.fetched_through = into.fetched_through.max(
+        from.fetched_through
+            .map(|d| d.min(latest_date_allowed(now))),
+    );
     if let Some(claim) = from
         .running
         .as_ref()
@@ -1091,10 +1139,10 @@ fn claim_order(a: &HeldClaim, b: &HeldClaim) -> std::cmp::Ordering {
 ///
 /// | Field | Merged as |
 /// |---|---|
-/// | `last_success` | newest (clamped to now) |
+/// | `last_success` | newest (one in the future is dropped, with a warning) |
 /// | `fetched_through` | newest (at most tomorrow, UTC) |
 /// | `seen` | union |
-/// | `latest` | newest date; same date → larger count |
+/// | `latest` | newest date; same date → larger count (after tomorrow: dropped, with a warning) |
 /// | `files` | the entry with the newest `last_success` (ties: lower device id) |
 /// | `requests` | every device's, with conflict copies of one device counted once |
 /// | `running` | every unexpired claim, with its device |
@@ -1112,7 +1160,14 @@ pub fn merge<'a>(files: impl IntoIterator<Item = &'a DeviceFile>, now: i64) -> M
         let device = &file.device;
         for (id, state) in &file.connections {
             let entry = merged.connections.entry(id.clone()).or_default();
-            merge_progress(&mut entry.progress, device, &state.progress, now);
+            let unit = format!("connection.{id}");
+            merge_progress(
+                &mut entry.progress,
+                (device, &unit),
+                &state.progress,
+                now,
+                &mut merged.warnings,
+            );
             let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
             for time in &state.requests {
                 *counts.entry(clamp_time(*time, now)).or_default() += 1;
@@ -1125,14 +1180,27 @@ pub fn merge<'a>(files: impl IntoIterator<Item = &'a DeviceFile>, now: i64) -> M
         }
         for (id, state) in &file.sources {
             let entry = merged.sources.entry(id.clone()).or_default();
-            merge_progress(&mut entry.progress, device, &state.progress, now);
+            let unit = format!("source.{id}");
+            merge_progress(
+                &mut entry.progress,
+                (device, &unit),
+                &state.progress,
+                now,
+                &mut merged.warnings,
+            );
             let dedup = &mut entry.dedup;
             dedup.seen.extend(state.dedup.seen.iter().cloned());
-            dedup.latest = dedup.latest.max(state.dedup.latest);
-            let at = state
-                .progress
-                .last_success
-                .map_or(i64::MIN, |t| clamp_time(t, now));
+            let latest = state
+                .dedup
+                .latest
+                .filter(|latest| latest.date <= latest_date_allowed(now));
+            if latest.is_none() && state.dedup.latest.is_some() {
+                merged.warnings.push(format!(
+                    "device {device}, {unit}: `latest` is after tomorrow; ignored"
+                ));
+            }
+            dedup.latest = dedup.latest.max(latest);
+            let at = believable_success(state.progress.last_success, now).unwrap_or(i64::MIN);
             let replace = files_from
                 .get(id.as_str())
                 .is_none_or(|(old_at, old_device)| {
@@ -1169,6 +1237,8 @@ pub fn merge<'a>(files: impl IntoIterator<Item = &'a DeviceFile>, now: i64) -> M
         progress.claims.sort_by(claim_order);
         progress.claims.dedup();
     }
+    merged.warnings.sort();
+    merged.warnings.dedup();
     merged
 }
 
@@ -1310,20 +1380,16 @@ impl DeviceFile {
     pub fn set_claim(&mut self, unit: Unit<'_>, app: App, now: i64) {
         self.progress_mut(unit).running = Some(Claim {
             started: now,
+            renewed: None,
             expires: now.saturating_add(CLAIM_TTL_SECS),
             app,
         });
         self.updated = now;
     }
 
-    /// Renew my claim on `unit`: `started` and `expires` both move to now
-    /// (and now + [`CLAIM_TTL_SECS`]). False when I hold no claim on it.
-    ///
-    /// `started` moves too because [`merge`] caps every claim at `started` +
-    /// [`CLAIM_TTL_SECS`] (so a static hostile file can't hold the lock), and
-    /// a run longer than that must stay locked. The settle order is unaffected
-    /// in practice: settling happens seconds after a fresh claim, and a device
-    /// that sees this claim held skips the unit before claiming.
+    /// Renew my claim on `unit`: `renewed` = now and `expires` = now +
+    /// [`CLAIM_TTL_SECS`]; `started` stays, so the settle order doesn't
+    /// change. False when I hold no claim on it.
     pub fn renew_claim(&mut self, unit: Unit<'_>, now: i64) -> bool {
         let Some(claim) = self
             .progress_mut_existing(unit)
@@ -1331,7 +1397,7 @@ impl DeviceFile {
         else {
             return false;
         };
-        claim.started = now;
+        claim.renewed = Some(now);
         claim.expires = now.saturating_add(CLAIM_TTL_SECS);
         self.updated = now;
         true
