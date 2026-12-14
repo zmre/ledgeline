@@ -9,7 +9,7 @@ use ledgeline_assistant::config::Tier;
 /// changes, so eval results can be tied to the prompt they were measured
 /// with.
 pub(crate) static LEDGELINE_PROMPT: PromptText = PromptText {
-    version: 7,
+    version: 8,
     app: "Ledgeline",
     docs: "ledgeline",
     base: BASE,
@@ -78,7 +78,10 @@ fn tier_text(tier: Tier) -> &'static str {
              move_amount_into_price\"); search only for what the tool \
              schemas don't already show. If a proposal is refused or a check \
              fails, read the error, fix only what it names, and try again (up \
-             to three times) before asking the user."
+             to three times) before asking the user. To set up an import from \
+             an API, read the fetcher docs (search_docs \"fetcher largs\") \
+             and propose the new .largs recipe and its .rules file together \
+             with propose_import_files."
         }
     }
 }
@@ -190,5 +193,13 @@ mod tests {
         assert!(prompt.contains("call show_transaction"), "{prompt}");
         assert!(prompt.contains("fix only what it names, and try again"));
         assert!(!system(Tier::Read, &tools, "", 10).contains("try again"));
+    }
+
+    #[test]
+    fn proposing_points_api_imports_at_the_fetcher_docs() {
+        let prompt = system(Tier::Propose, &[], "", 10);
+        assert!(prompt.contains("propose_import_files"), "{prompt}");
+        assert!(prompt.contains("fetcher largs"), "{prompt}");
+        assert!(!system(Tier::Read, &[], "", 10).contains("propose_import_files"));
     }
 }

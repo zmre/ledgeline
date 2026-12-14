@@ -46,6 +46,21 @@ describe("COMPONENT ProposalCard", () => {
         expect(card().textContent).toContain("Proposed tracker entries");
     });
 
+    it("shows every new file of an import-files proposal open, in full", async () => {
+        const files = ["imports/payouts.largs", "imports/payouts.rules"].map((id) => ({
+            id,
+            diff: `--- ${id}\n+++ ${id}\n@@ -0,0 +1,2 @@\n+first line of ${id}\n+second line\n`,
+        }));
+        mount(proposalBody({kind: "files", report: null, files}));
+        await screen.findByTestId("proposal-approve");
+        expect(card().getAttribute("data-kind")).toBe("files");
+        expect(card().textContent).toContain("Proposed new files");
+        const diffs = screen.getAllByTestId("proposal-diff");
+        expect(diffs.map((d) => d.hasAttribute("open"))).toEqual([true, true]);
+        expect(diffs[1].textContent).toContain("+first line of imports/payouts.rules");
+        expect(screen.queryByTestId("proposal-open-report")).toBeNull();
+    });
+
     it("offers Open report on an applied block only when the host opens reports", async () => {
         const applied = proposalBody({kind: "block", report: "reports/health.md", state: {state: "applied", changeset: "c1"}, approvable: false});
         const item = proposalItem({state: {state: "applied", changeset: "c1"}, approvable: false});

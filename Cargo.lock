@@ -3232,6 +3232,7 @@ dependencies = [
  "ledgeline-apple-email-import",
  "ledgeline-assistant",
  "ledgeline-core",
+ "ledgeline-fetcher",
  "ledgeline-shell",
  "mimalloc",
  "muda",
