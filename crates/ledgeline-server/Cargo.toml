@@ -191,6 +191,11 @@ rfd = { version = "0.18", optional = true }
 # in the tree as a tao dependency, so cargo unifies it and it costs no new build.
 url = { version = "2", optional = true }
 
+# Fingerprints a fetcher's recipe for this computer's approval of it
+# (`sync::sources`); `tests/spa_shell_csp.rs` re-derives the shell's script
+# hashes with it too. Already in the tree via ledgeline-fetcher, so no new crate.
+sha2 = "0.11"
+
 # Bank sync: the OS keychain (the `keychain` feature). keyring 4's
 # shape: `keyring-core` for the API plus only the native store per platform,
 # picked by hand rather than through the `keyring` facade (whose `v1` feature
@@ -250,10 +255,6 @@ http-body-util = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Isolated temp dirs for the store unit tests.
 tempfile = "3"
-# `tests/spa_shell_csp.rs` re-derives the shell's script hashes independently
-# of `ledgeline-shell`, which owns the production ones. Same version, so no new
-# crate.
-sha2 = "0.11"
 # `tests/error_surface.rs` captures the server-error log lines. The same
 # versions `ledgeline-shell` logs through, so no new crate.
 tracing = "0.1"

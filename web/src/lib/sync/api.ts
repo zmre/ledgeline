@@ -58,6 +58,8 @@ export interface SyncApi {
     sourceFiles(kind: SourceFileKind): Promise<string[]>;
     /** Write the bundled Apple receipts rules file; answers the books-relative path written. */
     appleRules(path: string): Promise<string>;
+    /** Allow a fetcher on this device, as `fingerprint` (the one shown) describes it. 409 when the recipe changed since. */
+    approveSource(id: string, fingerprint: string): Promise<WireSourceStatus>;
     /** Hide or bring back a "Not set up on this device" notice. The answer is not needed: the status is re-read. */
     dismiss(body: WireDismiss): Promise<void>;
 }
@@ -91,6 +93,7 @@ export function liveSyncApi(serverUrl: string): SyncApi {
         runSource: async (id) => decodeSource(await slow.syncRunSource(id)),
         sourceFiles: async (kind) => decodeSourceFiles(await api.syncSourceFiles(kind)),
         appleRules: async (path) => decodeAppleRules(await api.syncAppleRules(path), path),
+        approveSource: async (id, fingerprint) => decodeSource(await api.syncApproveSource(id, {fingerprint})),
         dismiss: async (body) => void (await api.syncDismiss(body)),
     };
 }

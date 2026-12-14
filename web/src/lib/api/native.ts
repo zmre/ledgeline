@@ -20,6 +20,7 @@ import type {
     WireLinkRequest,
     WireManualUpdate,
     WireProblem,
+    WireSourceApprove,
     WireSourceCreate,
     WireSourcePatch,
 } from "#lib/sync/types.js";
@@ -2730,6 +2731,11 @@ export class LedgelineApi {
     /** Books-relative files a source picker may suggest. */
     syncSourceFiles(kind: SourceFileKind): Promise<unknown> {
         return this.getJson(`/api/sync/sources/files?kind=${encodeURIComponent(kind)}`);
+    }
+
+    /** Allow a fetcher on this device (stored per device): → `WireSourceStatus`. 409 when the recipe changed since it was shown. */
+    syncApproveSource(id: string, body: WireSourceApprove): Promise<unknown> {
+        return this.syncWrite("POST", `/api/sync/sources/${encodeURIComponent(id)}/approve`, body);
     }
 
     /** Hide or bring back a "Not set up on this device" notice (stored per device). */

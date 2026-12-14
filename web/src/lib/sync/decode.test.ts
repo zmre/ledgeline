@@ -57,6 +57,10 @@ describe("UNIT sync decode", () => {
         expect(decodeSource({...bare, dismissed: true}).dismissed).toBe(true);
         expect(() => decodeSource({...bare, kind: "ftp"})).toThrow(/kind/);
         expect(() => decodeSource({...bare, problem: {code: "nope", message: "x"}})).toThrow(/problem code/);
+        const approve = {code: "needsApproval", message: "m", hosts: ["api.example.com"], fingerprint: "0123456789abcdef"};
+        expect(decodeSource({...bare, problem: approve}).problem).toEqual(approve);
+        expect(decodeSource({...bare, problem: {code: "error", message: "m"}}).problem).toEqual({code: "error", message: "m"});
+        expect(() => decodeSource({...bare, problem: {...approve, hosts: [1]}})).toThrow(/hosts/);
         const status = wire(fixtureStatus()) as {connections: Record<string, unknown>[]};
         status.connections[0].notOnThisDevice = true;
         status.connections[0].dismissed = false;

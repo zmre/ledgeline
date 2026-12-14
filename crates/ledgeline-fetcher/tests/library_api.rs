@@ -147,6 +147,49 @@ fn a_recipe_from_text_is_the_same_as_from_its_file() {
 }
 
 #[test]
+fn a_recipe_names_the_hosts_it_contacts_before_it_runs() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base = "--records=items\n--date=d\n--columns=date,id\n";
+    let hosts = |text: &str| {
+        Recipe::from_text(&format!("{text}{base}"), dir.path(), &[])
+            .expect("recipe")
+            .known_hosts()
+    };
+
+    let plain =
+        hosts("--url=https://API.example.test/list\n--detail-url=http://127.0.0.1:8080/d/${id}\n");
+    assert_eq!(plain.hosts, ["127.0.0.1:8080", "api.example.test"]);
+    assert!(!plain.more);
+
+    // A host built from a placeholder is only known when it runs.
+    let built = hosts("--url=https://api.example.test/list\n--detail-url=${link}\n");
+    assert_eq!(built.hosts, ["api.example.test"]);
+    assert!(built.more);
+
+    // A local spec gives the operation its server; `--server` replaces it.
+    std::fs::write(
+        dir.path().join("api.json"),
+        json!({
+            "openapi": "3.0.0",
+            "servers": [{"url": "https://spec.example.test/v1"}],
+            "paths": {"/list": {"get": {"operationId": "list"}}}
+        })
+        .to_string(),
+    )
+    .expect("write");
+    let local = hosts("--spec=api.json\n--op=list\n");
+    assert_eq!(local.hosts, ["spec.example.test"]);
+    assert!(!local.more);
+    let served = hosts("--spec=api.json\n--op=list\n--server=https://ghe.example.test\n");
+    assert_eq!(served.hosts, ["ghe.example.test"]);
+
+    // A downloaded spec: its host, and an operation server not known yet.
+    let remote = hosts("--spec=https://specs.example.test/api.json\n--op=list\n");
+    assert_eq!(remote.hosts, ["specs.example.test"]);
+    assert!(remote.more);
+}
+
+#[test]
 fn rules_files_follow_the_recipe_file() {
     let cwd = Path::new("/books");
     let args = vec!["@imports/x.largs".to_string(), "--since=latest".to_string()];

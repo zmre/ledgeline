@@ -279,7 +279,7 @@ export function decodeSyncStatus(raw: unknown): WireSyncStatus {
 }
 
 const SOURCE_KINDS: readonly SourceKind[] = ["fetcher", "csv", "apple-email"];
-const SOURCE_PROBLEM_CODES: readonly SourceProblemCode[] = ["needsLogin", "notOnThisDevice", "missingFile", "outsideFolder", "error"];
+const SOURCE_PROBLEM_CODES: readonly SourceProblemCode[] = ["needsLogin", "notOnThisDevice", "needsApproval", "missingFile", "outsideFolder", "error"];
 
 /** An optional field: absent (or null) is absent; present must be the right type. */
 function maybe<T>(value: unknown, read: (v: unknown) => T): T | undefined {
@@ -316,6 +316,10 @@ export function decodeSource(raw: unknown, ctx = "sync source"): WireSourceStatu
         out.problem = {code: oneOf(SOURCE_PROBLEM_CODES, problem.code, `${ctx} problem code`), message: str(problem.message, `${ctx} problem message`)};
         const hint = maybe(problem.hint, (v) => str(v, `${ctx} problem hint`));
         if (hint !== undefined) out.problem.hint = hint;
+        const hosts = maybe(problem.hosts, (v) => arr(v, `${ctx} problem hosts`).map((h, i) => str(h, `${ctx} problem hosts[${i}]`)));
+        if (hosts !== undefined) out.problem.hosts = hosts;
+        const fingerprint = maybe(problem.fingerprint, (v) => str(v, `${ctx} problem fingerprint`));
+        if (fingerprint !== undefined) out.problem.fingerprint = fingerprint;
     }
     const dismissed = maybe(s.dismissed, (v) => bool(v, `${ctx} dismissed`));
     if (dismissed !== undefined) out.dismissed = dismissed;

@@ -413,6 +413,26 @@ export function payoutsFetcher(): WireSourceStatus {
     };
 }
 
+/** A fetcher another device added to the shared books: this device hasn't allowed it yet. */
+export function sharedFetcher(): WireSourceStatus {
+    return {
+        id: "partner-api",
+        kind: "fetcher",
+        label: "Partner API",
+        recipe: "imports/fetch/partner-api.largs",
+        rules: "imports/rules/partner-api.rules",
+        target: "2026.journal",
+        enabled: true,
+        problem: {
+            code: "needsApproval",
+            message: "This fetcher was added or changed somewhere else and isn't allowed on this computer yet. It contacts api.example.com.",
+            hint: "Allow it on this computer to let Sync now and auto sync run it.",
+            hosts: ["api.example.com"],
+            fingerprint: "0123456789abcdef",
+        },
+    };
+}
+
 /** A fetcher whose saved sign-in was rejected. */
 export function rejectedFetcher(): WireSourceStatus {
     return {

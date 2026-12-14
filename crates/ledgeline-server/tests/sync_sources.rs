@@ -394,6 +394,224 @@ async fn a_fetcher_whose_login_is_elsewhere_is_quiet_in_auto_and_said_in_manual(
     );
 }
 
+// ---------------------------------------------------------------------------
+// Fetchers this computer hasn't allowed
+// ---------------------------------------------------------------------------
+
+/// A local API that counts the requests it answers (an empty list each).
+async fn counting_api() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::routing::get;
+    use std::sync::atomic::AtomicUsize;
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr").to_string();
+    let app = axum::Router::new().route(
+        "/list",
+        get(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            async { json!({"items": []}).to_string() }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    (addr, hits)
+}
+
+/// A recipe with no login, so only the approval stands between it and the
+/// network.
+fn open_recipe(addr: &str) -> String {
+    format!(
+        "@shared.largs\n--url=http://{addr}/list\n--records=items\n--date=date\n--since=all\n\
+         --columns=date,id,amount,description\n"
+    )
+}
+
+const SHARED_TOML: &str = "[[sync.source]]\nid = \"partner\"\nkind = \"fetcher\"\n\
+                           label = \"Partner's API\"\nrecipe = \"fetch/partner.largs\"\n\
+                           rules = \"imports/partner.rules\"\ntarget = \"sample.journal\"\n";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetcher_from_the_shared_file_waits_for_this_computers_approval() {
+    let tree = Tree::new();
+    let (addr, hits) = counting_api().await;
+    tree.write("imports/partner.rules", DATE_RULES);
+    tree.write("fetch/shared.largs", "--header=Accept: application/json\n");
+    tree.write("fetch/partner.largs", &open_recipe(&addr));
+    // As if it arrived with a `git pull`: written straight into the file.
+    tree.write("ledgeline.toml", SHARED_TOML);
+
+    let source = tree.source("partner").await;
+    let problem = &source["problem"];
+    assert_eq!(problem["code"], "needsApproval", "{source}");
+    assert_eq!(problem["hosts"], json!([addr]), "{source}");
+    assert!(
+        problem["message"]
+            .as_str()
+            .is_some_and(|m| m.contains(&addr)),
+        "{source}"
+    );
+    let fingerprint = problem["fingerprint"].as_str().expect("fingerprint");
+    assert_eq!(fingerprint.len(), 16, "{fingerprint}");
+
+    // Auto sync skips it without a word; Sync now and Run report it, the
+    // run still ok; nothing is fetched.
+    tree.state.run_sync_once(NOW).await;
+    assert!(tree.source("partner").await.get("lastRun").is_none());
+    let run = tree.state.run_sync_now(NOW).await;
+    assert_eq!(run["ok"], true, "{run}");
+    assert_eq!(
+        run["sources"][0]["problem"]["code"], "needsApproval",
+        "{run}"
+    );
+    assert_eq!(
+        tree.run("partner").await["problem"]["code"],
+        "needsApproval"
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "fetched before approval");
+
+    // A stale fingerprint is refused, and approves nothing.
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/partner/approve",
+            Some(json!({"fingerprint": "0000000000000000"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        tree.source("partner").await["problem"]["code"],
+        "needsApproval"
+    );
+
+    // Approved: saved on this computer only, and the fetcher runs.
+    let toml = tree.read("ledgeline.toml");
+    let (status, approved) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/partner/approve",
+            Some(json!({ "fingerprint": fingerprint })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert_eq!(approved["id"], "partner");
+    assert!(approved.get("problem").is_none(), "{approved}");
+    assert_eq!(
+        tree.read("ledgeline.toml"),
+        toml,
+        "the shared file is untouched"
+    );
+    let global = tree.read("app/config/ui-prefs.toml");
+    assert!(
+        global.contains(&format!("partner:{fingerprint}")),
+        "{global}"
+    );
+    tree.run("partner").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "fetched once approved");
+
+    // An included file changes (a `git pull`): asked again, not run.
+    tree.write(
+        "fetch/shared.largs",
+        "--header=Accept: application/json\n--detail-url=https://elsewhere.example.test/${id}\n",
+    );
+    let changed = tree.source("partner").await;
+    assert_eq!(changed["problem"]["code"], "needsApproval", "{changed}");
+    assert_ne!(changed["problem"]["fingerprint"], fingerprint, "{changed}");
+    assert_eq!(
+        changed["problem"]["hosts"],
+        json!([addr, "elsewhere.example.test"]),
+        "{changed}"
+    );
+    tree.run("partner").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "not fetched once changed");
+
+    // The recipe itself changes, too.
+    tree.write("fetch/shared.largs", "--header=Accept: application/json\n");
+    assert!(tree.source("partner").await.get("problem").is_none());
+    tree.write(
+        "fetch/partner.largs",
+        &format!("{}--param=extra=1\n", open_recipe(&addr)),
+    );
+    assert_eq!(
+        tree.source("partner").await["problem"]["code"],
+        "needsApproval"
+    );
+
+    // Removing the source forgets its approval.
+    tree.call("DELETE", "/api/sync/sources/partner", None).await;
+    let global = tree.read("app/config/ui-prefs.toml");
+    assert!(!global.contains("partner:"), "{global}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetcher_saved_through_this_computer_is_approved() {
+    let tree = Tree::new();
+    let (addr, hits) = counting_api().await;
+    tree.write("imports/mine.rules", DATE_RULES);
+    tree.write("fetch/shared.largs", "\n");
+    tree.write("fetch/mine.largs", &open_recipe(&addr));
+    tree.write(
+        "fetch/other.largs",
+        &format!("{}--param=x=1\n", open_recipe(&addr)),
+    );
+    let added = tree
+        .add(json!({
+            "kind": "fetcher", "label": "Mine", "recipe": "fetch/mine.largs",
+            "rules": "imports/mine.rules", "target": "sample.journal"
+        }))
+        .await;
+    assert!(added.get("problem").is_none(), "{added}");
+    tree.run("mine").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Pausing or renaming doesn't vouch for a recipe that changed...
+    tree.write(
+        "fetch/mine.largs",
+        &format!("{}--param=y=2\n", open_recipe(&addr)),
+    );
+    let (status, renamed) = tree
+        .call(
+            "PATCH",
+            "/api/sync/sources/mine",
+            Some(json!({"label": "Still mine"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["problem"]["code"], "needsApproval", "{renamed}");
+
+    // ...choosing the recipe does.
+    let (status, repointed) = tree
+        .call(
+            "PATCH",
+            "/api/sync/sources/mine",
+            Some(json!({"recipe": "fetch/other.largs"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{repointed}");
+    assert!(repointed.get("problem").is_none(), "{repointed}");
+
+    // Watched files contact nobody: never asked.
+    tree.write("statements/a.csv", "date,id,amount,description\n");
+    tree.write(
+        "ledgeline.toml",
+        &format!(
+            "{}\n[[sync.source]]\nid = \"box\"\nkind = \"csv\"\nlabel = \"Box\"\n\
+         watch = \"statements/\"\nrules = \"imports/mine.rules\"\ntarget = \"sample.journal\"\n",
+            tree.read("ledgeline.toml")
+        ),
+    );
+    assert!(tree.source("box").await.get("problem").is_none());
+    let (status, _) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/box/approve",
+            Some(json!({"fingerprint": "x"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn a_simplefin_connection_without_its_key_here_is_not_on_this_device() {
     let tree = Tree::new();

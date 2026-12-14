@@ -299,15 +299,21 @@ export type SourceKind = "fetcher" | "csv" | "apple-email";
 
 /**
  * `notOnThisDevice`: the keychain profile isn't on this device — a normal state
- * for shared books, never an error. `needsLogin`: it is here, but was rejected.
+ * for shared books, never an error. `needsApproval`: the fetcher was added (or
+ * its recipe changed) elsewhere and this device hasn't allowed it to run — also
+ * a state, not an error. `needsLogin`: the profile is here, but was rejected.
  */
-export type SourceProblemCode = "needsLogin" | "notOnThisDevice" | "missingFile" | "outsideFolder" | "error";
+export type SourceProblemCode = "needsLogin" | "notOnThisDevice" | "needsApproval" | "missingFile" | "outsideFolder" | "error";
 
 export interface WireSourceProblem {
     code: SourceProblemCode;
     message: string;
     /** For `needsLogin` / `notOnThisDevice`: what to run to sign in, e.g. `ledgeline-fetcher auth add …`. */
     hint?: string;
+    /** `needsApproval`: the hosts the recipe contacts, as far as they are known before it runs. */
+    hosts?: string[];
+    /** `needsApproval`: what "Allow on this device" approves; sent back so a recipe that changed since is refused. */
+    fingerprint?: string;
 }
 
 export interface WireSourceResult {
@@ -351,6 +357,11 @@ export type WireSourcePatch = Partial<WireSourceCreate>;
 
 /** `GET /api/sync/sources/files?kind=…`: what the pickers suggest. */
 export type SourceFileKind = "largs" | "rules" | "csv" | "eml";
+
+/** `POST /api/sync/sources/{id}/approve`: allow a fetcher on this device, as it was shown. */
+export interface WireSourceApprove {
+    fingerprint: string;
+}
 
 /** `POST /api/sync/dismiss`: hide (or bring back) a "Not set up on this device" notice, on this device only. */
 export interface WireDismiss {

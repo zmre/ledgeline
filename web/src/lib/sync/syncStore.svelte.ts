@@ -398,6 +398,13 @@ export const syncStore = {
     appleRules(path: string): Promise<SyncOutcome<string>> {
         return attempt((a) => a.appleRules(path));
     },
+    /** Allow a fetcher added on another device to run here, as it was shown (`fingerprint`). */
+    async approveSource(id: string, fingerprint: string): Promise<SyncOutcome<WireSourceStatus>> {
+        const outcome = await attempt((a) => a.approveSource(id, fingerprint));
+        // Refused or not, the status is re-read: a changed recipe shows its new hosts.
+        await refresh();
+        return outcome;
+    },
     /** Hide (or bring back) a "Not set up on this device" notice, on this device only. */
     async dismiss(kind: "connection" | "source", id: string, dismissed: boolean): Promise<SyncOutcome<void>> {
         const outcome = await attempt((a) => a.dismiss({kind, id, dismissed}));

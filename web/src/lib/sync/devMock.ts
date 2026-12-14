@@ -182,6 +182,12 @@ export function devMockApi(): SyncApi {
         async appleRules(path) {
             return path;
         },
+        async approveSource(id) {
+            const allowed: WireSourceStatus = {...source(id)};
+            delete allowed.problem;
+            status = {...status, sources: status.sources.map((s) => (s.id === id ? allowed : s))};
+            return clone(allowed);
+        },
         async dismiss({kind, id, dismissed}) {
             if (kind === "source") status = {...status, sources: status.sources.map((s) => (s.id === id ? {...s, dismissed} : s))};
             else status = {...status, connections: status.connections.map((c) => (c.id === id ? {...c, dismissed} : c))};
