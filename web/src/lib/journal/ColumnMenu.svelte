@@ -1,6 +1,7 @@
 <script lang="ts">
     // The journal's View menu: the column checkboxes
-    // (`columns.*` ui-prefs), "Show every posting" (the `d` key) and the
+    // (`columns.*` ui-prefs), "Show every posting" (the `d` key), the automatic
+    // running balance (`journalAutoRunning`) and the
     // amounts style (Signed, or Debit and credit). In auto and detail rows the
     // Accounts and Amount checkboxes are disabled: posting lines draw their
     // accounts and amounts there, so the table keeps both on.
@@ -113,6 +114,18 @@
                     />
                     <span class="label-text grow text-sm">Show every posting</span>
                     <kbd class="kbd kbd-xs">d</kbd>
+                </label>
+            </li>
+            <li>
+                <label class="label cursor-pointer justify-start gap-2 py-1" title="Show the running balance whenever exactly one account is selected">
+                    <input
+                        type="checkbox"
+                        class="checkbox checkbox-xs"
+                        checked={settings.journalAutoRunning}
+                        onchange={() => (settings.journalAutoRunning = !settings.journalAutoRunning)}
+                        data-testid="view-menu-auto-running"
+                    />
+                    <span class="label-text grow text-sm">Running balance for one account</span>
                 </label>
             </li>
             <li class="menu-title px-1 pt-2 pb-1 text-xs" id="view-menu-amounts">Amounts</li>

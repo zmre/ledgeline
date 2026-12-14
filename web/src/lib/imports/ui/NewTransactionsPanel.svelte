@@ -23,7 +23,7 @@
     // reason: it is what says whether hledger can be run, and with no usable
     // hledger every affordance below it is an invitation to press a button that
     // cannot work. That is the state a new user hits.
-    import {onDestroy} from "svelte";
+    import {onDestroy, onMount} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import MatchOverlay from "#lib/matching/ui/MatchOverlay.svelte";
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
@@ -42,6 +42,7 @@
     import {journal} from "#lib/stores/journal.svelte.js";
     import {matches} from "#lib/stores/matches.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import {pollWhileVisible} from "#lib/stores/visiblePoll.js";
     import {provideRevealArm, reveal} from "#ui/ui/reveal.js";
 
     const sections = $derived(
@@ -74,6 +75,9 @@
      * `QbJournalPanel`, …) take it from context.
      */
     const arm = provideRevealArm();
+
+    /** How often the rules files behind the dry run and the cards on screen are checked: the journal poll's cadence. */
+    const RULES_POLL_MS = 5_000;
 
     /** `run`, once the reveal arm is armed: for every handler a press reaches. */
     function pressed<A extends unknown[]>(run: (...args: A) => void): (...args: A) => void {
@@ -116,6 +120,19 @@
             onDiscard: pressed((refs: readonly StagedRef[]) => void importStore.discardOverrides(refs)),
         };
     });
+
+    // Rules files are not journal sources, so the journal's live reload never
+    // sees one change. While a file is staged, ask on the journal poll's
+    // cadence (and at once on coming back to the window) whether the rules
+    // files under the screen still read the same: the dry run's, when one is
+    // on screen, which then re-runs; and the candidate cards', which are then
+    // ranked again in place. Not while the review overlay is open: its rows
+    // are the run's, and closing it re-runs.
+    onMount(() =>
+        pollWhileVisible(() => {
+            void importStore.pollRules(reviewLaunch.staged !== null);
+        }, RULES_POLL_MS)
+    );
 
     // Leaving the tab mid-run closes the run: the overlay is unmounted with this
     // panel, and a launch left behind would reopen it on the way back.

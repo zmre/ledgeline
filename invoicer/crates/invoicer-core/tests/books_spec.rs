@@ -320,3 +320,94 @@ fn the_deposit_account_and_inferred_revenue() {
         Some("revenue:b")
     );
 }
+
+/// With no due date and no terms the invoice is due on receipt, and the
+/// books say so: `due:` is its date, so the books and the invoice list
+/// agree on when it is overdue (left out, the books would read date + 30).
+#[test]
+fn an_invoice_without_terms_is_booked_due_on_its_date() {
+    let table = "\
+| Description | Qty | Rate   | Amount    |
+|:------------|----:|-------:|----------:|
+| Design      | 1   | $1,000 | $1,000.00 |
+|             |     | **Total due** | **$1,000.00** |
+";
+    let text = invoice("108", "Acme", "", table).replace("terms: 15\n", "");
+    let (books, index) = books(&[("invoices/108.md", &text)], JOURNAL);
+    let preview = books.preview(&index, "108").expect("previews");
+    assert!(
+        preview
+            .booking
+            .tags
+            .contains(&("due".to_string(), "2026-11-17".to_string())),
+        "{:?}",
+        preview.booking.tags
+    );
+}
+
+/// Each line is rounded to the commodity's display precision (two places
+/// when the books declare none), the total is the sum of the rounded
+/// lines, and a hand-written amount with more places than that is a
+/// mismatch until recalculation writes it rounded, after which it books.
+#[test]
+fn lines_round_to_the_commodity_and_the_total_is_their_sum() {
+    let table = |hosting: &str, support: &str, total: &str| {
+        format!(
+            "| Description | Qty | Rate | Amount | *Account* |\n|:--|--:|--:|--:|:--|\n\
+             | Hosting | | | {hosting} | revenue:projects |\n\
+             | Support | 3 | $3.335 | {support} | revenue:support |\n\
+             | **Total** | | | {total} | |\n"
+        )
+    };
+    let (books_, index) = books(
+        &[(
+            "invoices/1.md",
+            &invoice("1", "Acme", "", &table("$10.005", "$10.01", "$20.02")),
+        )],
+        JOURNAL,
+    );
+    let refused = books_.preview(&index, "1");
+    assert!(
+        matches!(&refused, Err(BooksError::Invalid { .. })),
+        "an over-precise amount is a mismatch until recalculated: {refused:?}"
+    );
+    let (books_, index) = books(
+        &[(
+            "invoices/1.md",
+            &invoice("1", "Acme", "", &table("$10.01", "$10.01", "$20.02")),
+        )],
+        JOURNAL,
+    );
+    let preview = books_.preview(&index, "1").expect("previews");
+    let lines: Vec<(&str, Dec)> = preview
+        .booking
+        .lines
+        .iter()
+        .map(|l| (l.account.as_str(), l.amount))
+        .collect();
+    // 3 × $3.335 is $10.005: $10.01 on its own line.
+    assert_eq!(
+        lines,
+        [
+            ("revenue:projects", Dec::new(1001, 2)),
+            ("revenue:support", Dec::new(1001, 2))
+        ]
+    );
+    let sum = lines
+        .iter()
+        .fold(Dec::zero(), |s, (_, a)| s.add(*a).expect("adds"));
+    assert_eq!(preview.booking.total, sum);
+    assert_eq!(preview.booking.total, Dec::new(2002, 2));
+
+    // A three-place commodity keeps three places: nothing to round.
+    let kwd = JOURNAL.replace("commodity $1,000.00", "commodity $1,000.000");
+    let (books_, index) = books(
+        &[(
+            "invoices/1.md",
+            &invoice("1", "Acme", "", &table("$10.005", "$10.005", "$20.010")),
+        )],
+        &kwd,
+    );
+    let preview = books_.preview(&index, "1").expect("previews");
+    assert_eq!(preview.booking.total, Dec::new(20_010, 3));
+}

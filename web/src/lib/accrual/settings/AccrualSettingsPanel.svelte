@@ -1,16 +1,24 @@
 <!-- Settings → Books: post due recognition
      entries in the background (`autoRecognize`), Close books through… (the
      explicit action that writes `[books] closed-through`), and the invoice
-     matcher's lookback and fee tolerance. Shown only with the accrual
+     matcher's settings: how unlinked payments are matched, the lookback, the
+     lead and the fee tolerance. Shown only with the accrual
      helpers on; the tab itself is hidden otherwise. -->
 <script lang="ts">
     import DateInput from "#ui/components/DateInput.svelte";
     import PinToggle from "#ui/components/PinToggle.svelte";
-    import {SETTLEMENT_LEAD_RANGE, SETTLEMENT_LOOKBACK_RANGE, SETTLEMENT_TOLERANCE_RANGE, type PinnableUiPrefKey} from "#lib/settings/uiPrefs.js";
+    import {
+        RECEIVABLE_MATCHINGS,
+        SETTLEMENT_LEAD_RANGE,
+        SETTLEMENT_LOOKBACK_RANGE,
+        SETTLEMENT_TOLERANCE_RANGE,
+        type PinnableUiPrefKey,
+        type ReceivableMatching,
+    } from "#lib/settings/uiPrefs.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {accrual} from "../store.svelte";
-    import {dayShort} from "../model";
+    import {shortDay} from "#lib/format/dates.js";
 
     const status = $derived(accrual.status);
     const closedThrough = $derived(status?.closedThrough ?? null);
@@ -46,6 +54,22 @@
         if (result.ok) closeDate = "";
         else if (result.failure.kind !== "conflict") failure = result.failure.message;
     }
+
+    /** Each way of matching unlinked payments: its option label and the one-line hint under the select. */
+    const MATCHING_CHOICES: Record<ReceivableMatching, {label: string; hint: string}> = {
+        "invoice-tag": {
+            label: "Link, then invoice number, then oldest first",
+            hint: "A payment's match: link if it has one, else the invoice number it names (invoice: tag), else the customer's oldest open invoice.",
+        },
+        links: {
+            label: "Links only",
+            hint: "Only match: links settle invoices. A payment without one stays an unapplied credit.",
+        },
+        fifo: {
+            label: "Oldest first",
+            hint: "Every payment pays the customer's oldest open invoice. Links and invoice numbers are ignored.",
+        },
+    };
 
     /** Basis points as a percent with one decimal: 300 → "3.0". */
     const percent = (bps: number): string => (bps / 100).toFixed(1);
@@ -133,8 +157,8 @@
                 <div class="flex flex-wrap items-center gap-2 rounded border border-warning/40 px-3 py-2 text-sm" role="alert" data-testid="books-confirm">
                     <span class="grow">
                         {#if confirming.date === null}
-                            Reopen every period? Recognition entries before {closedThrough === null ? "" : dayShort(closedThrough)} can be posted into their own months
-                            again.
+                            Reopen every period? Recognition entries before {closedThrough === null ? "" : shortDay(closedThrough, today)} can be posted into their
+                            own months again.
                         {:else}
                             Close the books through {confirming.date}? Ledgeline writes <code>closed-through = "{confirming.date}"</code> to this ledger's
                             <code>ledgeline.toml</code>, creating it if needed.
@@ -154,6 +178,28 @@
         <section class="flex flex-col gap-3">
             <h2 class="text-base font-semibold">Invoice matching</h2>
             <p class="text-sm text-muted">Ledgeline Invoicer matches payments to invoices with these same settings.</p>
+            <div class="flex flex-col gap-1">
+                <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <label class="flex flex-wrap items-center gap-3">
+                        <span>Match payments by</span>
+                        <select
+                            class="select w-96 max-w-full select-sm"
+                            value={settings.receivableMatching}
+                            onchange={(e) => (settings.receivableMatching = e.currentTarget.value as ReceivableMatching)}
+                            aria-describedby="books-receivable-matching-hint"
+                            data-testid="books-receivable-matching"
+                        >
+                            {#each RECEIVABLE_MATCHINGS as mode (mode)}
+                                <option value={mode}>{MATCHING_CHOICES[mode].label}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    {@render matchingPin("receivableMatching", "books-pin-receivable-matching")}
+                </div>
+                <p class="text-sm text-muted" id="books-receivable-matching-hint" data-testid="books-receivable-matching-hint">
+                    {MATCHING_CHOICES[settings.receivableMatching].hint}
+                </p>
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <label class="flex flex-wrap items-center gap-3">
                     <span>Look for payments up to</span>

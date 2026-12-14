@@ -580,6 +580,169 @@ async fn rows_honour_a_balance_commodity_and_fall_back_from_a_stale_one() {
     assert_eq!(stale, default, "an unknown commodity draws the default");
 }
 
+/// With a search the balance sums the matching transactions only, as
+/// `hledger reg -H assets:bank desc:euro` does (pinned against that register in
+/// core's `running_balance.rs`); a date range then only hides rows, and the
+/// first one in range opens at the matching balance before it.
+#[tokio::test]
+async fn rows_with_a_search_sum_only_the_matching_transactions() {
+    let state = running_state();
+    let eur = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&balanceCommodity=EUR&q=euro"),
+    )
+    .await;
+    assert_eq!(tindexes(&eur), vec![14, 8, 5]);
+    assert_eq!(
+        qty(&row_of(&eur, 5)["running"]["balance"]),
+        ("10000".into(), 2)
+    );
+    assert_eq!(
+        qty(&row_of(&eur, 8)["running"]["balance"]),
+        ("15000".into(), 2)
+    );
+
+    // In $, only the euro purchase's $-55.00 matched: not the $5,983.25 the
+    // whole journal holds at that point.
+    let usd = json(&state, &format!("{ALL_ROWS}&balance=assets%3Abank&q=euro")).await;
+    let buy = &row_of(&usd, 8)["running"];
+    assert_eq!(qty(&buy["change"]), ("-5500".into(), 2));
+    assert_eq!(qty(&buy["balance"]), ("-5500".into(), 2));
+    // Before it, nothing matching has moved the balance.
+    let deposit = &row_of(&usd, 5)["running"];
+    assert_eq!(deposit["touches"], false);
+    assert_eq!(qty(&deposit["balance"]), ("0".into(), 0));
+
+    // A date range hides the deposit; the purchase still opens at 100 EUR.
+    let from = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&balanceCommodity=EUR&q=euro&from=2026-01-12"),
+    )
+    .await;
+    assert_eq!(tindexes(&from), vec![14, 8]);
+    assert_eq!(
+        qty(&row_of(&from, 8)["running"]["balance"]),
+        ("15000".into(), 2)
+    );
+
+    // Without a search, a date range changes nothing about the balance.
+    let whole = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&from=2026-01-12"),
+    )
+    .await;
+    assert_eq!(
+        qty(&row_of(&whole, 8)["running"]["balance"]),
+        ("591925".into(), 2)
+    );
+}
+
+/// A search nothing in the pinned commodity matches still draws the column:
+/// every row at zero, never an error.
+#[tokio::test]
+async fn rows_with_a_search_that_misses_the_commodity_read_zero() {
+    let state = running_state();
+    let body = json(
+        &state,
+        &format!("{ALL_ROWS}&balance=assets%3Abank&q=same%20day&balanceCommodity=EUR"),
+    )
+    .await;
+    for row in body["rows"].as_array().expect("rows") {
+        assert_eq!(row["running"]["touches"], false);
+        assert!(row["running"]["balance"]["qty"]["m"] == "0");
+    }
+}
+
+/// The summary totals the selected accounts' debits and credits at cost,
+/// per commodity; with nothing selected every posting counts.
+#[tokio::test]
+async fn summary_totals_debits_and_credits_of_the_selected_accounts() {
+    let state = running_state();
+    let summary = |query: &str| {
+        let state = state.clone();
+        let uri = format!("/api/journal/summary?today=2026-03-01{query}");
+        async move { json(&state, &uri).await }
+    };
+    let food = summary("&accounts=expenses%3Afood").await;
+    let totals = food["debitCredit"].as_array().expect("debitCredit");
+    assert_eq!(totals.len(), 1);
+    assert_eq!(totals[0]["commodity"], "$");
+    // $4.50 + $12.25 + $10.00, all debits.
+    assert_eq!(qty_of(&totals[0]["debit"]), ("2675".into(), 2));
+    assert_eq!(qty_of(&totals[0]["credit"]), ("0".into(), 0));
+
+    // The euro purchase counts at its $55.00 cost: the $ side balances
+    // except for the one unbalanced virtual posting ($1.00).
+    let all = summary("").await;
+    let usd = all["debitCredit"]
+        .as_array()
+        .expect("debitCredit")
+        .iter()
+        .find(|entry| entry["commodity"] == "$")
+        .expect("a $ total")
+        .clone();
+    let (debit, credit) = (qty_of(&usd["debit"]), qty_of(&usd["credit"]));
+    let cents = |(m, p): (String, u64)| {
+        m.parse::<i64>().expect("int") * 10_i64.pow(2 - u32::try_from(p).expect("small"))
+    };
+    assert_eq!(cents(debit) - cents(credit), 100);
+}
+
+fn qty_of(dec: &Value) -> (String, u64) {
+    (
+        dec["m"].as_str().expect("mantissa").to_string(),
+        dec["p"].as_u64().expect("places"),
+    )
+}
+
+/// The hledger export reads the rows' filter and writes exactly those
+/// transactions, as text that parses back to them.
+#[tokio::test]
+async fn the_hledger_export_writes_the_filtered_transactions() {
+    let state = running_state();
+    let (status, headers, body) = get_with(
+        &state,
+        "/api/journal/export/hledger?today=2026-12-11&q=euro&from=2026-01-12",
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("text/plain; charset=utf-8")
+    );
+    let text = String::from_utf8(body).expect("utf-8");
+    assert!(text.contains("on 2026-12-11"), "{text}");
+    assert!(
+        text.contains(";   Dates: 2026-01-12 to the end\n"),
+        "{text}"
+    );
+    assert!(text.contains(";   Search: \"euro\"\n"), "{text}");
+    let back = parse_journal(&text, "export.journal").expect("the export parses");
+    let descriptions: Vec<&str> = back
+        .transactions
+        .iter()
+        .map(|txn| txn.description.as_str())
+        .collect();
+    assert_eq!(descriptions, ["buy euros at a cost", "euros back out"]);
+    // Partial: no assertion survives to fail.
+    assert!(!text.contains("= 0"), "{text}");
+
+    // The whole journal keeps its assertions.
+    let (_, _, whole) = get_with(&state, "/api/journal/export/hledger?today=2026-12-11", &[]).await;
+    let whole = String::from_utf8(whole).expect("utf-8");
+    assert!(
+        whole.contains("Every transaction in the journal: 16 transactions."),
+        "{whole}"
+    );
+    assert!(whole.contains("= $220.25"), "{whole}");
+
+    let (bad, _, _) = get_with(&state, "/api/journal/export/hledger?from=yesterday", &[]).await;
+    assert_eq!(bad, StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn rows_refuse_a_pin_on_an_account_with_no_postings() {
     let state = running_state();

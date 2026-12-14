@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {ApiTimeoutError, ApiUnreachableError} from "./client";
 import {classify} from "./editFailure";
-import {EngineRefusalError} from "./native";
+import {EngineError, EngineRefusalError} from "./native";
 
 describe("UNIT editFailure — classify", () => {
     // The whole point of EngineRefusalError (native.ts): a refusal surfaced on
@@ -17,6 +17,14 @@ describe("UNIT editFailure — classify", () => {
     it("maps a read-path engine refusal to `validation`, never to `network`", () => {
         const sentence = "cannot value these holdings in 'XYZZY': no price directive or cost annotation connects any holding in scope to it";
         expect(classify(new EngineRefusalError(sentence))).toEqual({kind: "validation", message: sentence});
+    });
+
+    // A 500 with the engine's sentence ("the import was undone because …") is
+    // the engine answering: its own kind, so nobody is told to check the
+    // connection.
+    it("maps a 5xx engine sentence to `server`, never to `network`", () => {
+        const sentence = "Internal error: the server could not assemble its response.";
+        expect(classify(new EngineError(sentence, 500))).toEqual({kind: "server", message: sentence});
     });
 
     it("still maps genuine connectivity failures (and timeouts, their subclass) to `network`", () => {

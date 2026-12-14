@@ -343,7 +343,12 @@ impl DocumentIndex {
         let mut found: Vec<&IndexedDoc> = self
             .docs
             .values()
-            .filter(|d| filter.doc_type.is_none_or(|t| d.header.doc_type == Some(t)))
+            // No `type:` is an invoice, in every filter.
+            .filter(|d| {
+                filter
+                    .doc_type
+                    .is_none_or(|t| d.header.doc_type.unwrap_or(DocType::Invoice) == t)
+            })
             .filter(|d| filter.status.is_none_or(|s| d.header.status == Some(s)))
             .filter(|d| {
                 wanted.as_deref().is_none_or(|w| {

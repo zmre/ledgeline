@@ -27,7 +27,6 @@ import type {
     BalanceCheck,
     CandidateSignals,
     CommitResult,
-    Conflict,
     ConvertNote,
     DryRunResult,
     IdMatches,
@@ -373,6 +372,31 @@ export function defaultBalanceAccount(candidate: RulesCandidate | null): string 
 }
 
 /** The candidate with this id, or null — the store's lookup, here so it is tested. */
+/**
+ * The candidate cards after a rules edit: `ranked` (best first, as the engine
+ * ranked them again) laid over the cards `onScreen`.
+ *
+ * The order policy, and why: a card the user is looking at, or about to
+ * click, must not jump because a rules file was saved. So the cards keep the
+ * order they have on screen and each is updated in place (sample, score,
+ * signals, accounts), even when its new score would now rank it elsewhere.
+ * A rules file that ranks for the first time (made since the drop, or fixed so
+ * that hledger reads the statement with it) is appended at the end, in the
+ * engine's order. A card whose file no longer ranks (deleted, or broken so
+ * hledger refuses it) is removed. Selection is not this function's business:
+ * the store keeps the chosen id whatever happens to its card, and a card that
+ * comes back is chosen again because its id still is.
+ */
+export function mergeCandidates(onScreen: readonly RulesCandidate[], ranked: readonly RulesCandidate[]): readonly RulesCandidate[] {
+    const fresh = new Map(ranked.map((candidate) => [candidate.id, candidate]));
+    const shown = new Set(onScreen.map((candidate) => candidate.id));
+    const kept = onScreen.flatMap((candidate) => {
+        const next = fresh.get(candidate.id);
+        return next === undefined ? [] : [next];
+    });
+    return Object.freeze([...kept, ...ranked.filter((candidate) => !shown.has(candidate.id))]);
+}
+
 export function candidateById(staged: StagedFile | null, id: string | null): RulesCandidate | null {
     if (staged === null || id === null) return null;
     return staged.candidates.find((candidate) => candidate.id === id) ?? null;
@@ -621,14 +645,37 @@ export function idMatchesSummary(idMatches: IdMatches | null): string | null {
     return parts.length === 0 ? null : parts.join(" ");
 }
 
-/** One conflicting row's disagreements, as a single readable line. */
-export function conflictDetail(conflict: Conflict): string {
-    return conflict.diffs.map((diff) => `${diff.field}: ${diff.existing} → ${diff.incoming}`).join("; ");
+/**
+ * Whether `Write changes` may be offered at all. A failed dry run blocks it, and
+ * so does one whose rows carry an id the engine could not match on: the commit
+ * would be refused, because it could not keep rows the journal already holds out.
+ */
+export function canWrite(dryRun: DryRunResult | null): boolean {
+    return dryRun !== null && dryRun.ok && dryRun.idMatchingUnavailable === null;
 }
 
-/** Whether `Write changes` may be offered at all. A failed dry run blocks it. */
-export function canWrite(dryRun: DryRunResult | null): boolean {
-    return dryRun !== null && dryRun.ok;
+/** The note for CSV rows the rules file's own `skip`/`end` dropped, or null when none were. */
+export function skippedByRulesNote(count: number | null): string | null {
+    if (count === null || count === 0) return null;
+    return `${count} row${count === 1 ? "" : "s"} of this file ${count === 1 ? "was" : "were"} skipped by a rule in the rules file (a skip or end rule), so ${count === 1 ? "it is" : "they are"} not in this import.`;
+}
+
+/**
+ * Why the engine could not do part of its job on this proposal, one sentence
+ * each, or an empty list. Both happen only when its parser cannot read what
+ * hledger proposed; the import itself may still be fine.
+ */
+export function unavailableNotes(run: {readonly idMatchingUnavailable: string | null; readonly reviewUnavailable: string | null}): readonly string[] {
+    const notes: string[] = [];
+    if (run.idMatchingUnavailable !== null) {
+        notes.push(
+            `These rows carry an id, but Ledgeline could not read hledger's proposal to check which of them your journal already holds, so writing is blocked to avoid duplicates. ${run.idMatchingUnavailable}`
+        );
+    }
+    if (run.reviewUnavailable !== null) {
+        notes.push(`These transactions can't be reviewed row by row, because Ledgeline could not read them back: ${run.reviewUnavailable}`);
+    }
+    return notes;
 }
 
 /**

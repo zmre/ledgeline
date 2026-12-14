@@ -6,6 +6,10 @@
 //! - [`csv`] — one row per posting, byte-compatible with hledger 1.52's
 //!   `print -O csv`. The lossless-enough path to anything that reads a
 //!   posting-row CSV, including Ledgeline's own grouped-CSV importer.
+//! - [`journal`] — a plain hledger journal of the transactions a filter keeps,
+//!   with canonical names and the directives it needs to read alone. Unlike
+//!   the two above it writes no `=` rule postings: hledger can carry the
+//!   journal itself, so nothing needs flattening.
 //!
 //! Both are pure: they take a parsed [`Journal`] and return text. Neither runs
 //! hledger. Both apply the journal's `=` auto-posting rules first
@@ -14,6 +18,7 @@
 //! without their postings would not balance to the same totals.
 
 pub mod csv;
+pub mod journal;
 mod loss;
 pub mod qif;
 

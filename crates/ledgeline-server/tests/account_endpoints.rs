@@ -209,6 +209,70 @@ async fn the_listing_reports_names_tags_and_notes() {
 
 /// The root journal is offered even with no accounts at all, because it is
 /// where a first one goes.
+/// An account declared in two files (each year's file declaring it, legal in
+/// hledger): the listing keeps both lines, marks the later one `repeat` so the
+/// editor writes the first, and the overview and `/accountnames` name it once.
+#[tokio::test]
+async fn a_repeated_declaration_is_marked_and_listed_once() {
+    let dir = TempDir::new().expect("temp dir");
+    std::fs::write(
+        dir.path().join("2025.journal"),
+        "account assets:bank:checking  ; type: C\naccount expenses:food\n",
+    )
+    .expect("write 2025");
+    std::fs::write(
+        dir.path().join("2026.journal"),
+        "account assets:bank:checking  ; type: A\n",
+    )
+    .expect("write 2026");
+    std::fs::write(
+        dir.path().join("main.journal"),
+        "include 2025.journal\ninclude 2026.journal\n",
+    )
+    .expect("write main");
+    let state = AppState::from_journal_path(dir.path().join("main.journal")).expect("opens");
+    let tree = Tree { dir, state };
+    let (status, body) = get(&tree, "/api/accounts").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let entries: Vec<(String, String, bool)> = body["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .flat_map(|file| file["accounts"].as_array().expect("accounts").iter())
+        .map(|entry| {
+            (
+                entry["journalId"].as_str().expect("id").to_string(),
+                entry["name"].as_str().expect("name").to_string(),
+                entry["repeat"].as_bool().expect("repeat"),
+            )
+        })
+        .collect();
+    assert!(
+        entries.contains(&("2025.journal".into(), "assets:bank:checking".into(), false)),
+        "{entries:?}"
+    );
+    assert!(
+        entries.contains(&("2026.journal".into(), "assets:bank:checking".into(), true)),
+        "{entries:?}"
+    );
+    let overview: Vec<&str> = body["accounts"]
+        .as_array()
+        .expect("accounts")
+        .iter()
+        .filter_map(|info| info["name"].as_str())
+        .filter(|name| *name == "assets:bank:checking")
+        .collect();
+    assert_eq!(overview.len(), 1, "{body}");
+    let checking = body["accounts"]
+        .as_array()
+        .expect("accounts")
+        .iter()
+        .find(|info| info["name"] == "assets:bank:checking")
+        .expect("listed");
+    // hledger's type: `C` outranks `A`.
+    assert_eq!(checking["type"], json!("C"), "{checking}");
+}
+
 #[tokio::test]
 async fn a_journal_with_no_accounts_still_offers_its_root() {
     let tree = Tree::with("2026-01-01 x\n    a  $1\n    b\n");

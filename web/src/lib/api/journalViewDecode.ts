@@ -15,6 +15,7 @@ import type {
     CashBalancesView,
     ChartData,
     CommoditySummary,
+    DebitCreditTotal,
     JournalLayout,
     JournalRow,
     JournalSummary,
@@ -107,12 +108,46 @@ export function decodeCashBalances(raw: unknown): CashBalancesView {
 // `/api/diagnostics` — every problem the badge counts and the drawer lists
 // ---------------------------------------------------------------------------
 
+/** What the user hid from the list (a `problems:` tag, the `ignore-problems-through` cutoff), and the dates involved. */
+export interface HiddenProblems {
+    /** Every hidden finding. */
+    count: number;
+    byTag: number;
+    byDate: number;
+    /** `[books] ignore-problems-through`, or null when unset. */
+    through: string | null;
+    /** `[books] closed-through`, or null: what "use the closing date" sets the cutoff to. */
+    closedThrough: string | null;
+}
+
 /** What `/api/diagnostics` answers: the whole list's size and worst severity, plus (up to `limit`) the entries. */
 export interface DiagnosticsPayload {
-    /** Every finding, even when `problems` was truncated by a `limit`. */
+    /** Every visible finding, even when `problems` was truncated by a `limit`. */
     count: number;
     maxSeverity: Severity | null;
     problems: Problem[];
+    hidden: HiddenProblems;
+}
+
+const NO_HIDDEN: HiddenProblems = Object.freeze({count: 0, byTag: 0, byDate: 0, through: null, closedThrough: null});
+
+const isDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/**
+ * The `hidden` block, leniently: an engine from before hiding existed has
+ * none, and a junk field costs that field, never the badge.
+ */
+function decodeHidden(raw: unknown): HiddenProblems {
+    if (typeof raw !== "object" || raw === null) return NO_HIDDEN;
+    const hidden = raw as Raw;
+    const count = (value: unknown): number => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : 0);
+    return Object.freeze({
+        count: count(hidden.count),
+        byTag: count(hidden.byTag),
+        byDate: count(hidden.byDate),
+        through: isDate(hidden.through) ? hidden.through : null,
+        closedThrough: isDate(hidden.closedThrough) ? hidden.closedThrough : null,
+    });
 }
 
 const SEVERITIES: ReadonlySet<string> = new Set<Severity>(["error", "warning", "info"]);
@@ -137,15 +172,19 @@ function decodeProblem(raw: unknown): Problem | null {
     if (typeof entry.severity !== "string" || !SEVERITIES.has(entry.severity)) return null;
     if (typeof entry.message !== "string" || entry.message.trim() === "") return null;
     const severity = entry.severity as Severity;
+    const hidden = entry.hidden === "tag" || entry.hidden === "date" ? entry.hidden : undefined;
     if (entry.tindex !== undefined) {
         if (!Number.isSafeInteger(entry.tindex) || (entry.tindex as number) < 1) return null;
         const problem: Problem = {txnIndex: entry.tindex as number, rule: entry.rule, severity, message: entry.message};
         if (typeof entry.date === "string") problem.date = entry.date;
         if (typeof entry.description === "string") problem.description = entry.description;
+        if (hidden !== undefined) problem.hidden = hidden;
         return Object.freeze(problem);
     }
     if (typeof entry.account !== "string" || entry.account.trim() === "") return null;
-    return Object.freeze({txnIndex: null, account: entry.account, rule: entry.rule, severity, message: entry.message});
+    const problem: Problem = {txnIndex: null, account: entry.account, rule: entry.rule, severity, message: entry.message};
+    if (hidden !== undefined) problem.hidden = hidden;
+    return Object.freeze(problem);
 }
 
 /**
@@ -170,7 +209,7 @@ export function decodeDiagnostics(raw: unknown): DiagnosticsPayload {
         seen.add(key);
         problems.push(problem);
     }
-    return Object.freeze({count, maxSeverity: worst as Severity | null, problems: Object.freeze(problems) as Problem[]});
+    return Object.freeze({count, maxSeverity: worst as Severity | null, problems: Object.freeze(problems) as Problem[], hidden: decodeHidden(body.hidden)});
 }
 
 // ---------------------------------------------------------------------------
@@ -596,6 +635,20 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
     if (perCommodity.length !== commodities.length) throw new ApiShapeError("journal summary: one perCommodity entry per commodity expected");
     const visibleNet = arr(body.visibleNet, "journal summary visibleNet").map((entry, i) => decodeAmount(entry, `journal summary visibleNet[${i}]`));
     const primary = body.primary === null ? null : str(body.primary, "journal summary primary");
+    // Absent from an older engine, and omitted when there is nothing to total.
+    const debitCredit =
+        body.debitCredit === undefined
+            ? []
+            : arr(body.debitCredit, "journal summary debitCredit").map((entry, i): DebitCreditTotal => {
+                  const context = `journal summary debitCredit[${i}]`;
+                  const value = obj(entry, context);
+                  return Object.freeze({
+                      commodity: str(value.commodity, `${context}.commodity`),
+                      style: decodeViewStyle(value.style, `${context}.style`),
+                      debit: decodeViewDec(value.debit, `${context}.debit`),
+                      credit: decodeViewDec(value.credit, `${context}.credit`),
+                  });
+              });
     const review = body.review === undefined ? null : decodeReviewCounts(body.review, "journal summary review");
     const transfers = body.transfers === undefined ? 0 : num(body.transfers, "journal summary transfers");
     if (!Number.isSafeInteger(transfers) || transfers < 0) throw new ApiShapeError(`journal summary: invalid transfers ${transfers}`);
@@ -608,6 +661,7 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
         perCommodity: Object.freeze(perCommodity) as CommoditySummary[],
         maxDepth: num(body.maxDepth, "journal summary maxDepth"),
         primary,
+        debitCredit: Object.freeze(debitCredit) as DebitCreditTotal[],
         review,
         recognitionHidden: hiddenCount(body.recognitionHidden, "journal summary recognitionHidden"),
         recognitionGrouped: hiddenCount(body.recognitionGrouped, "journal summary recognitionGrouped"),

@@ -62,7 +62,7 @@ The tags are how everything else finds the invoice:
 |--------------|----------------------------------|--------------------------------------------------------------------------------------------|
 | `invoice:`   | the transaction                  | The invoice number. Ledgeline's invoice matching uses it to pair the payment.              |
 | `document:`  | the transaction                  | The invoice file's path, so the books point back at it.                                    |
-| `due:`       | the transaction                  | The due date, for aging reports.                                                           |
+| `due:`       | the transaction                  | The due date, for aging reports. Always written: the invoice's date when it has no terms.  |
 | `reference:` | the transaction                  | The customer's reference, such as a purchase order.                                        |
 | `customer:`  | every posting                    | The customer's name in the books, so revenue by customer works in Ledgeline and `hledger`. |
 | `item:`      | every posting but the receivable | The rows the posting came from.                                                            |
@@ -75,7 +75,9 @@ A row booked to a deferral also gets its recognition schedule, which Ledgeline p
 
 ### Accrual books
 
-You record the payment the way you already do: import your bank statement or sync your bank in Ledgeline. Then link the payment to the invoice with Ledgeline's [invoice matching](../journal/invoice-matching.md), which ranks the invoice first because the `invoice:` tag and customer match.
+You record the payment the way you already do: import your bank statement or sync your bank in Ledgeline. With the default Matching payments without a link [setting](settings.md#payments), that is all: a payment to the receivable account pays the invoice whose number it names (`invoice:` tag), else the customer's oldest open invoice, and the invoice shows as paid.
+
+To pin a payment to one invoice, link it with Ledgeline's [invoice matching](../journal/invoice-matching.md), which ranks the invoice first because the `invoice:` tag and customer match. A link always wins. Links are optional unless you set Matching payments without a link to *Links only*.
 
 The invoicer never writes the payment itself. That would duplicate the transaction your bank import brings in.
 

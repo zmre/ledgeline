@@ -63,8 +63,28 @@ Anyone who can see the terminal can see the token, and with it reach the journal
 | `--host HOST` | The address to listen on. Default: `127.0.0.1`. |
 | `--port PORT` | The port. Default: 5000 with `--server`. `--port 0` picks any free port and prints it. |
 | `--allow-origin ORIGIN` | For development only: let a page served from exactly `ORIGIN`, such as `http://localhost:5173`, call the API. Repeatable. No wildcards. |
+| `-v`, `--verbose` | Print more to the terminal: `-v` for info, `-vv` for debug, `-vvv` for trace. See [Seeing what went wrong](#seeing-what-went-wrong). |
+| `--debug` | Debug output plus one line per request. |
 
 If the port is taken, Ledgeline stops with an error that names the address. Choose another with `--port`.
+
+## Seeing what went wrong
+
+Ledgeline writes errors to the terminal it was started from. This works for the desktop app too: start it from a terminal with `ledgeline my.journal` instead of from the Dock or Start menu. Without any option, it prints:
+
+- every request that failed on the server's side, with its method, its path and the first line of the error message,
+- every crash inside the server, with the file and line it happened at,
+- every error in the app's pages. The page sends each uncaught error to the server, which prints it with the page's address and the error's stack. The desktop window has no developer console, so this is where those errors show up.
+
+None of these lines include query strings, and server errors show only their first line, so account names and amounts from your journal stay out of the output unless an error message itself names them.
+
+For more detail, add `-v` (info), `-vv` (debug) or `--debug` (debug plus a line per request, with the full text of each server error). Debug lines can include account names, payees and amounts. `LEDGELINE_LOG` and `RUST_LOG` take a filter instead, such as `LEDGELINE_LOG=debug` or `LEDGELINE_LOG=ledgeline=debug,tower_http=info`. A flag on the command line wins over both.
+
+```sh
+ledgeline --debug ~/finance/2026.journal 2> ledgeline.log
+```
+
+When a page itself fails, Ledgeline shows the error's real message, the page's address, **Retry** and **Copy details**. If one part of a page fails, such as one tab in Settings, only that part shows the message, and the rest of the page keeps working. **Copy details** puts a short report on the clipboard for a bug report.
 
 ## Staying on this computer
 

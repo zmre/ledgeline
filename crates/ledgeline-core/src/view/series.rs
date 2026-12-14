@@ -26,12 +26,12 @@ use super::Classes;
 use super::filter::JournalFilter;
 use super::wire::{DeclaredStyles, WireDec, WireStyle, default_style, to_number};
 use crate::decimal::Dec;
-use crate::display::{MAX_DISPLAY_DECIMALS, format_amount};
-use crate::model::{AmountStyle, Journal, Transaction};
+use crate::display::{MAX_DISPLAY_DECIMALS, MAX_QUANTITY_DECIMALS, display_places, format_amount};
+use crate::model::{Amount, AmountStyle, Commodity, CostKind, Journal, Transaction};
 use crate::reports::accounts::clamp_account;
 use crate::reports::{AccountType, Interval, RootCategory, bucket_key, categorize, next_bucket};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The folded tail's label (`format/palette.ts` `OTHER_LABEL`).
 pub const OTHER: &str = "(other)";
@@ -284,6 +284,20 @@ pub struct Summary {
     max_depth: usize,
     /// `commodities[0]`, or null for an empty view.
     primary: Option<String>,
+    /// The debit and credit totals of the included postings, per commodity
+    /// ([`debit_credit_totals`]); empty until [`Summary::with_debit_credit`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    debit_credit: Vec<DebitCreditTotal>,
+}
+
+/// One commodity's debit and credit totals: what the journal footer shows
+/// under Debit and Credit columns. Both are unsigned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DebitCreditTotal {
+    commodity: String,
+    style: WireStyle,
+    debit: WireDec,
+    credit: WireDec,
 }
 
 struct Tally {
@@ -326,6 +340,94 @@ impl Summary {
             ..self
         }
     }
+
+    /// This summary carrying `totals` ([`debit_credit_totals`]).
+    #[must_use]
+    pub fn with_debit_credit(self, totals: Vec<DebitCreditTotal>) -> Self {
+        Self {
+            debit_credit: totals,
+            ..self
+        }
+    }
+}
+
+/// What a posting amount counts for in the debit and credit columns: its
+/// cost when it has one (a written `@`/`@@`, or a lot's basis), so a share
+/// purchase debits the brokerage what it credits the bank; otherwise the
+/// amount itself. Signed like the amount. The SPA's `rowValue`.
+fn at_cost(amount: &Amount) -> (&Commodity, Dec) {
+    let Some(cost) = amount.effective_cost() else {
+        return (&amount.commodity, amount.quantity);
+    };
+    let negative = amount.quantity.mantissa < 0;
+    let unit = cost.amount.quantity.abs().unwrap_or(cost.amount.quantity);
+    let magnitude = match cost.kind {
+        CostKind::Unit => amount
+            .quantity
+            .abs()
+            .and_then(|quantity| quantity.mul(unit))
+            .unwrap_or(unit),
+        CostKind::Total => unit,
+    };
+    let value = if negative {
+        magnitude.neg().unwrap_or(magnitude)
+    } else {
+        magnitude
+    };
+    (&cost.amount.commodity, value)
+}
+
+/// The debit and credit totals of every posting in `positions` that the
+/// account selection includes (every posting when none is selected), one
+/// entry per commodity, most postings first (ties by commodity).
+///
+/// Each amount is counted at cost ([`at_cost`]) and rounded to what its
+/// commodity displays at in `styles` (the report styles), capped as a
+/// quantity, BEFORE it is summed — exactly as the xlsx export's rows are, so
+/// the footer and a downloaded file agree to the cent. A positive amount is a
+/// debit, a negative one a credit; virtual postings count like any other.
+#[must_use]
+pub fn debit_credit_totals(
+    journal: &Journal,
+    positions: &[u32],
+    filter: &JournalFilter,
+    styles: &BTreeMap<Commodity, AmountStyle>,
+) -> Vec<DebitCreditTotal> {
+    let fallback = default_style();
+    let mut totals: HashMap<&Commodity, (usize, Dec, Dec)> = HashMap::new();
+    for txn in txns(journal, positions) {
+        for posting in &txn.postings {
+            if !filter.includes_account(&posting.account.0) {
+                continue;
+            }
+            for amount in &posting.amounts {
+                let (commodity, value) = at_cost(amount);
+                let style = styles.get(commodity).unwrap_or(&fallback);
+                let places = display_places(value, style.precision, MAX_QUANTITY_DECIMALS);
+                let shown = value.rounded(places).unwrap_or(value);
+                let total = totals
+                    .entry(commodity)
+                    .or_insert((0, Dec::zero(), Dec::zero()));
+                total.0 += 1;
+                if shown.mantissa < 0 {
+                    total.2 = add(total.2, shown.abs().unwrap_or(shown));
+                } else {
+                    total.1 = add(total.1, shown);
+                }
+            }
+        }
+    }
+    let mut ranked: Vec<(&Commodity, (usize, Dec, Dec))> = totals.into_iter().collect();
+    ranked.sort_by(|(a_name, a), (b_name, b)| b.0.cmp(&a.0).then_with(|| a_name.cmp(b_name)));
+    ranked
+        .into_iter()
+        .map(|(commodity, (_, debit, credit))| DebitCreditTotal {
+            commodity: commodity.0.clone(),
+            style: WireStyle::from(styles.get(commodity).unwrap_or(&fallback)),
+            debit: debit.into(),
+            credit: credit.into(),
+        })
+        .collect()
 }
 
 /// Compute the [`Summary`] for `positions` (display order) under `filter`.
@@ -417,6 +519,7 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
         per_commodity,
         max_depth,
         primary: ranked.first().map(|(symbol, _)| (*symbol).to_string()),
+        debit_credit: Vec::new(),
     }
 }
 

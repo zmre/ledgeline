@@ -23,7 +23,8 @@
     import PricesSettingsPanel from "#lib/settings/ui/PricesSettingsPanel.svelte";
     import AutoRulesPanel from "#lib/autoRules/ui/AutoRulesPanel.svelte";
     import ProjectionSettingsPanel from "#lib/projections/ui/ProjectionSettingsPanel.svelte";
-    import {defaultSettingsParams, paramsToSearch, searchToParams, type SettingsParams} from "#lib/settings/params.js";
+    import {defaultSettingsParams, paramsToSearch, searchToParams, TAB_LABELS, type SettingsParams} from "#lib/settings/params.js";
+    import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
     import SettingsTabs from "#lib/settings/ui/SettingsTabs.svelte";
     import SyncSettingsPanel from "#lib/sync/ui/SyncSettingsPanel.svelte";
     import JournalSettingsPanel from "#lib/settings/ui/JournalSettingsPanel.svelte";
@@ -78,34 +79,38 @@
 <div class="flex flex-col gap-3">
     <SettingsTabs bind:tab={params.tab} />
 
-    {#if params.tab === "aliases"}
-        <AliasPanel />
-    {:else if params.tab === "hledgerConf"}
-        <HledgerConfPanel />
-    {:else if params.tab === "auto"}
-        <!-- `rule` is the rule a generated posting linked to. -->
-        <AutoRulesPanel focus={params.rule} />
-    {:else if params.tab === "projections"}
-        <ProjectionSettingsPanel />
-    {:else if params.tab === "appearance"}
-        <AppearancePanel />
-    {:else if params.tab === "prices" && !isNative()}
-        <PricesSettingsPanel />
-    {:else if params.tab === "sync" && !isNative()}
-        <SyncSettingsPanel />
-    {:else if params.tab === "assistant"}
-        <!-- Always here; says when the assistant is off and how to turn it on. -->
-        <AssistantSettingsPanel status={assistantStatus} />
-    {:else if params.tab === "journal"}
-        <JournalSettingsPanel />
-    {:else if params.tab === "general"}
-        <GeneralSettingsPanel />
-    {:else if params.tab === "books"}
-        <!-- The panel itself says when the helpers are off (a restored ?tab=books). -->
-        <AccrualSettingsPanel />
-    {:else}
-        <AccountsPanel accountNames={journal.accountNames} />
-    {/if}
+    <!-- One panel throwing must not take the tab strip with it: its message
+         shows in its place, and another tab tries again. -->
+    <ErrorBoundary label="The {TAB_LABELS[params.tab]} settings" testid="settings-panel-error" resetKey={params.tab}>
+        {#if params.tab === "aliases"}
+            <AliasPanel />
+        {:else if params.tab === "hledgerConf"}
+            <HledgerConfPanel />
+        {:else if params.tab === "auto"}
+            <!-- `rule` is the rule a generated posting linked to. -->
+            <AutoRulesPanel focus={params.rule} />
+        {:else if params.tab === "projections"}
+            <ProjectionSettingsPanel />
+        {:else if params.tab === "appearance"}
+            <AppearancePanel />
+        {:else if params.tab === "prices" && !isNative()}
+            <PricesSettingsPanel />
+        {:else if params.tab === "sync" && !isNative()}
+            <SyncSettingsPanel />
+        {:else if params.tab === "assistant"}
+            <!-- Always here; says when the assistant is off and how to turn it on. -->
+            <AssistantSettingsPanel status={assistantStatus} />
+        {:else if params.tab === "journal"}
+            <JournalSettingsPanel />
+        {:else if params.tab === "general"}
+            <GeneralSettingsPanel />
+        {:else if params.tab === "books"}
+            <!-- The panel itself says when the helpers are off (a restored ?tab=books). -->
+            <AccrualSettingsPanel />
+        {:else}
+            <AccountsPanel accountNames={journal.accountNames} />
+        {/if}
+    </ErrorBoundary>
 </div>
 
 <ErrorToast message={journal.status === "error" ? journal.error : null} onRetry={() => void journal.refresh({force: true})} />

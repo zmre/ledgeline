@@ -259,7 +259,7 @@ describe("UNIT sync wizardModel notes", () => {
     });
 
     it("says how far back the bank goes", () => {
-        expect(historyNote(firstTechRemote(), "2026-06-01", FIXTURE_TODAY, "en-US")).toBe("First Tech only provides history back to Aug 20.");
+        expect(historyNote(firstTechRemote(), "2026-06-01", FIXTURE_TODAY)).toBe("First Tech only provides history back to Aug 20.");
         expect(historyNote(firstTechRemote(), "2026-09-01", FIXTURE_TODAY)).toBeNull();
     });
 

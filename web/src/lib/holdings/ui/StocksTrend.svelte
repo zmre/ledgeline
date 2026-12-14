@@ -145,6 +145,20 @@
                     if (serverUrl !== null) benchmarkLines.retry(serverUrl, scope, trend, symbol);
                 }}
             />
+            {#if benchmarkCatalog.error !== null}
+                <span class="flex items-center gap-1 text-xs text-muted" data-testid="benchmark-catalog-error">
+                    Couldn't load the benchmarks: {benchmarkCatalog.error.message}
+                    <button
+                        type="button"
+                        class="link"
+                        onclick={() => {
+                            if (serverUrl !== null) benchmarkCatalog.ensure(serverUrl);
+                        }}
+                    >
+                        Retry
+                    </button>
+                </span>
+            {/if}
         </div>
     {/snippet}
 </HoldingsTrend>

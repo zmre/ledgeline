@@ -11,6 +11,7 @@
 <script lang="ts">
     import {onMount} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import type {DataView} from "#ui/ui/dataView.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {EditorApiError} from "#lib/editorApi.js";
@@ -41,6 +42,8 @@
     const view = $derived<DataView>(error !== null ? "error" : rows !== null ? "data" : "loading");
 
     let latest = 0;
+    /** A live reload that failed while the older rows stay on screen. */
+    let refreshError = $state<Error | null>(null);
     function refresh(): void {
         const mine = ++latest;
         const wanted = names;
@@ -49,13 +52,14 @@
                 if (mine !== latest) return;
                 rows = linkedAccounts(answer, wanted);
                 error = null;
+                refreshError = null;
             })
             .catch((e: unknown) => {
                 if (mine !== latest) return;
                 // Before setup there are no time accounts: nothing to show.
                 if (e instanceof EditorApiError && e.code === "not-set-up") rows = [];
                 else if (rows === null) error = e instanceof Error ? e : new Error(String(e));
-                else console.warn("customer time:", e);
+                else refreshError = e instanceof Error ? e : new Error(String(e));
             });
     }
 
@@ -71,6 +75,7 @@
 </script>
 
 {#if rows === null || rows.length > 0}
+    <RefreshFailed error={refreshError} onRetry={retry} testid="customer-time-refresh-failed" />
     <AsyncSection
         {view}
         value={rows}

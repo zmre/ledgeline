@@ -19,7 +19,7 @@ pub mod tax;
 use std::collections::HashSet;
 
 use crate::error::ReceiptError;
-use crate::receipt::{OrderId, Receipt};
+use crate::receipt::{OrderId, Receipt, Symbols};
 use crate::source::RawMessage;
 
 /// A receipt that parsed and passed its checks.
@@ -72,8 +72,8 @@ enum Classified {
     Ignored,
 }
 
-fn classify(message: &RawMessage) -> Classified {
-    match parse::parse_email(&message.bytes) {
+fn classify(message: &RawMessage, symbols: &Symbols) -> Classified {
+    match parse::parse_email_in(&message.bytes, symbols) {
         Ok(None) => Classified::Ignored,
         Ok(Some(receipt)) => match receipt.check() {
             Ok(()) => Classified::Receipt(receipt),
@@ -86,10 +86,17 @@ fn classify(message: &RawMessage) -> Classified {
 /// Parse and check every message. The first copy of an order wins.
 #[must_use]
 pub fn process(messages: Vec<RawMessage>) -> Outcome {
+    process_in(messages, &Symbols::default())
+}
+
+/// [`process`], reading currency symbols as `symbols` says: one Apple
+/// account's storefront.
+#[must_use]
+pub fn process_in(messages: Vec<RawMessage>, symbols: &Symbols) -> Outcome {
     let (outcome, _) = messages.into_iter().fold(
         (Outcome::default(), HashSet::<OrderId>::new()),
         |(mut outcome, mut seen), message| {
-            match classify(&message) {
+            match classify(&message, symbols) {
                 Classified::Ignored => outcome.ignored += 1,
                 Classified::Receipt(receipt) if !seen.insert(receipt.order_id.clone()) => {
                     outcome.duplicates += 1;

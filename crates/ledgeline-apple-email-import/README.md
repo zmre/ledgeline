@@ -38,6 +38,7 @@ Both `fetch` and `parse` take these options:
 | `--rejects DIR`   | Save every rejected receipt's `.eml` here, to look at or report.           |
 | `--allow-partial` | Write the receipts that passed even if some were rejected, and exit 0.     |
 | `--keep-free`     | Keep $0.00 items (dropped by default).                                     |
+| `--currency CODE` | What `$` and `¥` on the receipts mean, such as `CAD`. See below.           |
 
 `fetch` also takes `--save-eml DIR`, which keeps each fetched receipt as
 `<date>-<order id>.eml` as a source document.
@@ -74,6 +75,7 @@ security = "starttls"           # starttls | tls (there is no plaintext option)
 username = "me@proton.me"
 mailbox = "All Mail"            # the default; people file receipts away
 tls_cert = "~/Library/Application Support/ledgeline/proton-bridge-cert.pem"
+currency = "CAD"                # optional: what $ and ¥ mean; see below
 
 [accounts.gmail]
 host = "imap.gmail.com"
@@ -283,9 +285,24 @@ the receipt's tax exactly. Apple's real rates differ by item type (video is
 taxed higher than apps), so a share can be off by a few cents. The CSV keeps
 `price` and `tax` apart, so you can redo the split.
 
+**Amounts in other storefronts.** The currency comes from the symbol, on
+either side of the number: `£` is GBP and `€` EUR. `$` and `¥` are shared by
+several currencies, so by default `$` is USD and `¥` JPY. The tool never
+reads your books, so it can't guess from them. If your Apple account buys
+from another storefront, say which currency its `$` or `¥` is: `currency =
+"CAD"` in the account's `[accounts.NAME]` table, or `--currency CAD` on
+`fetch` or `parse` (the flag wins over the setting, and is the only way to
+set it for `parse`). Every `$` and `¥` on that run's receipts is then that
+currency; `£` and `€` are never changed. The code must be three capital
+letters, such as `AUD`, `NZD`, `HKD`, `SGD` or `CNY`. The decimal mark comes from the number, because one currency is written several
+ways (`€4.99`, `€ 4,99`, `4,99 €`): the last `.` or `,` with exactly two
+digits after it is the decimal mark, and any other separator must group
+thousands in threes (`1.234,56 €`, `$1,234.50`). A number that fits neither,
+such as `€ 4,9`, rejects the receipt instead of being misread.
+
 ## Not supported yet
 
 Refunds and credits, Apple Store hardware orders, receipts paid partly with
 store credit or a gift card (these are rejected with a message), and
-non-USD storefronts (the currency comes from the receipt, but only USD is
-tested).
+non-USD storefronts (only USD is tested). A `$` or `¥` storefront other than
+the US or Japan needs `currency` or `--currency`, described above.

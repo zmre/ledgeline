@@ -927,6 +927,7 @@ fn fix_recognition_id(session: &mut Session, number: &str) -> Result<(), SampleE
 fn mirror(session: &mut Session) -> Result<(), SampleError> {
     let books = session.invoice_books();
     let loaded = books.load().map_err(|e| failed("the paid mirror")(&e))?;
+    let matching = session.matching();
     let (index, _) = session.parts_mut();
     let report = reconcile::reconcile(
         &books,
@@ -935,6 +936,7 @@ fn mirror(session: &mut Session) -> Result<(), SampleError> {
         &ReconcileOptions {
             only: None,
             dry_run: false,
+            matching,
         },
     );
     match report.failed.first() {

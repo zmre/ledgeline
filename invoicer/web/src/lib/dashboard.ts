@@ -17,9 +17,15 @@
 // | `customer=<name>`    | billed to the customer of that name (as the books name it)           |
 // | `paid_from=<date>`   | money received on or after that day (the paid figure)           |
 // | `paid_to=<date>`     | money received on or before that day                                 |
+// | `commodity=<symbol>` | in that commodity only (`$`): every figure is per commodity          |
 //
 // Parameters combine (`customer=Tailspin&status=overdue`). The bucket edges are
 // a setting (`[invoicer] aging-buckets`), so `aged=` takes any range.
+//
+// A figure counts what its list shows plus, as `unfiled`, what it can't:
+// receivables booked in the journal without an invoice file here (an import,
+// an opening balance). A figure that is all unfiled never links to the list,
+// which would be empty: it opens the panel's explanation (`unfiledHash`).
 
 /** An amount: plain decimal text (for drawing) and the journal's style. */
 export interface AmountView {
@@ -40,6 +46,8 @@ export interface BucketView extends PartView {
     label: string;
     from: number | null;
     to: number | null;
+    /** The part of it the invoice list can't show (booked without an invoice file here). */
+    unfiled: PartView;
 }
 
 /** The overdue item due longest ago. */
@@ -51,6 +59,8 @@ export interface OldestView {
     due: string;
     days_past_due: number;
     outstanding: string;
+    /** Whether the invoice list shows it. */
+    listed: boolean;
 }
 
 /** Days sales outstanding. */
@@ -69,6 +79,16 @@ export interface CommodityView {
     not_due: PartView;
     /** Booked in the journal without an invoice file: in the totals, not in the list. */
     unfiled: PartView;
+    /** The part of `overdue` the list can't show. */
+    unfiled_overdue: PartView;
+    /** Payments applied to no invoice: the customers' credit, a positive amount. */
+    unapplied: PartView;
+    /** What the books hold that can't be itemised (signed), when anything. */
+    not_itemised: AmountView | null;
+    /** The receivable accounts' balance: outstanding − unapplied + not itemised (accrual; null in cash books). */
+    balance: AmountView | null;
+    /** Invoices settled without a link: by the invoice number a payment names, and oldest first. */
+    matched: {number: number; fifo: number};
     /** The bar's full width: the total, or $10,000 when that is more. */
     scale: AmountView;
     buckets: BucketView[];
@@ -131,6 +151,33 @@ export interface Dashboard {
     paid_window_days: number;
     /** Whether this process can open the books in Ledgeline (the window). */
     open_ledgeline: boolean;
+    /** How unlinked payments are matched (`receivableMatching`). */
+    matching: Matching;
+}
+
+/** The shared `receivableMatching` preference's values. */
+export type Matching = "links" | "invoice-tag" | "fifo";
+
+/** How unlinked payments are matched, for people. */
+export function matchingText(matching: Matching | undefined): string {
+    switch (matching) {
+        case "links":
+            return "Only match: links settle invoices; a payment without one is an unapplied credit.";
+        case "fifo":
+            return "Every payment pays the customer's oldest open invoice.";
+        default:
+            return "A payment pays the invoice it links to, else the invoice number it names, else the customer's oldest open invoice.";
+    }
+}
+
+/** The fragment that opens a commodity's "not in the invoice list" explanation. */
+export function unfiledHash(commodity: string): string {
+    return `#unfiled-${encodeURIComponent(commodity)}`;
+}
+
+/** Whether a figure has rows the invoice list can show: its count less what can't be listed. */
+export function listable(part: PartView, unfiled: Pick<PartView, "count">): boolean {
+    return part.count - unfiled.count > 0;
 }
 
 /** Whether `body` is shaped like a dashboard. */
@@ -156,13 +203,14 @@ export interface ListFilter {
     customer?: string;
     paid_from?: string;
     paid_to?: string;
+    commodity?: string;
 }
 
 /** The invoice list at `base` (resolved `/invoices`), filtered: `?status=overdue`. */
 export function listHref(base: string, filter: ListFilter): string {
     const params = new URLSearchParams();
     // A fixed order, so a link reads the same however it was built.
-    for (const key of ["status", "aged", "customer", "paid_from", "paid_to"] as const) {
+    for (const key of ["status", "aged", "customer", "paid_from", "paid_to", "commodity"] as const) {
         const value = filter[key];
         if (value !== undefined && value !== "") params.set(key, value);
     }

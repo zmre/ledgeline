@@ -14,7 +14,7 @@
 
     let {account, highlight = false}: {account: WireManualAccount; highlight?: boolean} = $props();
 
-    const view = $derived(manualStale(account, localToday(), undefined, settings.manualRemindDays));
+    const view = $derived(manualStale(account, localToday(), settings.manualRemindDays));
     const link = $derived(safeUrl(account.downloadUrl ?? undefined));
 
     let editing = $state(false);

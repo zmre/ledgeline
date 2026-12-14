@@ -639,6 +639,14 @@ pub struct Transaction {
 /// An `account NAME  ; tags...` declaration, with the indented `;` lines
 /// directly under it, which hledger reads as the rest of its comment (see
 /// `parse::directives::account_comment_line` for the verified rules).
+///
+/// [`Journal::accounts`] holds ONE of these per account. An account declared
+/// more than once (in two included files, or twice in one file) is legal in
+/// hledger and merged the way hledger merges it: this entry is the FIRST
+/// directive (its position, file, comment and subdirectives; hledger takes the
+/// declaration order and `--positions` from it too), [`Self::tags`] are every
+/// directive's tags, and each later directive is kept, exactly as written, in
+/// [`Self::repeats`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountDeclaration {
     /// The declared account.
@@ -646,6 +654,12 @@ pub struct AccountDeclaration {
     /// Tags parsed from the declaration comment — the directive's own line,
     /// then each comment line under it — in file order, a repeated tag every
     /// time it is written; then one `alias` tag per `alias NAME` subdirective.
+    ///
+    /// For an account declared more than once: every directive's tags, in
+    /// declaration order (hledger 2 accumulates them), except that the
+    /// `type:` tag hledger takes is moved to the front of the `type:` tags,
+    /// so every reader that takes the first one agrees with hledger (see
+    /// `parse::settle_repeated_type`).
     pub tags: Vec<(String, String)>,
     /// Raw declaration comment, including a trailing newline, or empty. Mirrors
     /// hledger's `adicomment` (e.g. `"type: C\n"`): one line per comment line,
@@ -670,7 +684,26 @@ pub struct AccountDeclaration {
     /// value, then every indented `alias NAME` subdirective, in file order.
     /// Applied from the directive on, like an `alias NAME = ACCOUNT` directive
     /// (`crate::parse`); a subdirective also reads as an `alias:` tag.
+    /// Every directive's, for an account declared more than once.
     pub aliases: Vec<String>,
+    /// Every later `account` directive for the same account, in declaration
+    /// order, each exactly as written (its own tags, comment, position and
+    /// file; its own `repeats` empty). Empty for an account declared once,
+    /// which is the norm: a repeat is legal but worth a warning
+    /// (`duplicate-account-declaration`), and an editor that rewrites every
+    /// line naming the account (a rename) must visit these too
+    /// ([`Self::directives`]).
+    pub repeats: Vec<AccountDeclaration>,
+}
+
+impl AccountDeclaration {
+    /// Every `account` directive behind this entry, first to last: this one,
+    /// then its [`Self::repeats`]. Only position, file, comment and
+    /// subdirectives are per directive; the first item's tags are the merged
+    /// ones.
+    pub fn directives(&self) -> impl Iterator<Item = &AccountDeclaration> {
+        std::iter::once(self).chain(&self.repeats)
+    }
 }
 
 /// An `alias:` tag on a `commodity` directive (hledger 2): another symbol for
@@ -1206,7 +1239,9 @@ pub struct Journal {
     /// `= QUERY` auto-posting rules in file order. Parsed, carried and shown;
     /// applied only where [`AutoPostingRule`] says.
     pub auto_rules: Vec<AutoPostingRule>,
-    /// Account declarations in file order.
+    /// Account declarations, one per account, in first-declaration order: a
+    /// repeated `account` directive is merged into the account's first
+    /// ([`AccountDeclaration::repeats`]).
     pub accounts: Vec<AccountDeclaration>,
     /// `alias` directives in file order, every one recorded (applied ones and
     /// any Ledgeline could not apply alike) — see [`AliasDirective`].

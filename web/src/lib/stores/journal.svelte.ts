@@ -13,6 +13,7 @@
 // successful round, so the old metadata stays visible on error (the route shows
 // an error toast from `status`/`error`).
 
+import {setInputMarks} from "#lib/api/editMapping.js";
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeJournalInfo} from "#lib/api/nativeDecode.js";
 import type {CommodityStyles} from "#lib/api/normalize.js";
@@ -103,6 +104,8 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
             closedAccounts = info.closedAccounts;
             reportStyles = info.reportStyles;
             dominantCommodity = info.dominantCommodity;
+            // Amount inputs read and prefill in these marks.
+            setInputMarks(info.reportStyles, info.dominantCommodity);
             txnCount = info.txnCount;
             if (generation !== null) changes += 1;
             generation = info.generation;

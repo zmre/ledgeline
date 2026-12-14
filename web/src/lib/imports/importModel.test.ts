@@ -17,11 +17,13 @@
 import {describe, expect, it} from "vitest";
 import {ApiShapeError} from "#lib/api/client.js";
 import {
+    decodeCandidatesRefresh,
     decodeCommitResult,
     decodeConfWritten,
     decodeDryRun,
     decodeImportCapabilities,
     decodePrefs,
+    decodeRulesRevision,
     decodeSortResult,
     decodeStagedFile,
 } from "#lib/api/nativeDecode.js";
@@ -35,7 +37,6 @@ import {
     candidateById,
     candidateCards,
     canWrite,
-    conflictDetail,
     csvPathForRules,
     defaultBalanceAccount,
     defaultJournalId,
@@ -50,6 +51,7 @@ import {
     importAction,
     isInFlight,
     journalOptionLabel,
+    mergeCandidates,
     noCandidates,
     noteIsWarning,
     noteText,
@@ -61,7 +63,9 @@ import {
     scoreTone,
     shows,
     signalLines,
+    skippedByRulesNote,
     skippedWarning,
+    unavailableNotes,
     statementChoiceDetail,
     statementChoiceLabel,
     statementFacts,
@@ -135,7 +139,7 @@ const ID_MATCHES_JSON = {
     unchanged: 2,
     statusChanged: [{id: "FIT0001", from: "pending", to: "cleared", applied: true}],
     statusChangedTotal: 1,
-    conflicting: [{id: "FIT0002", diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
+    conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
     conflictingTotal: 1,
 };
 
@@ -276,6 +280,26 @@ describe("UNIT import wire decoders", () => {
         expect(older.defaults.uploadCsvPath).toBe(older.defaults.csvPath);
     });
 
+    it("reads the cards' revision, and none from an older engine", () => {
+        expect(decodeStagedFile({...STAGE_JSON, candidatesRevision: "c1"}).candidatesRevision).toBe("c1");
+        expect(decodeStagedFile(STAGE_JSON).candidatesRevision).toBeNull();
+    });
+
+    it("reads both rules revisions, and a cards revision an older engine never sent as null", () => {
+        expect(decodeRulesRevision({rulesRevision: "r1", candidatesRevision: "c1"})).toEqual({rulesRevision: "r1", candidatesRevision: "c1"});
+        expect(decodeRulesRevision({rulesRevision: null})).toEqual({rulesRevision: null, candidatesRevision: null});
+        expect(() => decodeRulesRevision(null)).toThrow(ApiShapeError);
+    });
+
+    it("reads a ranking, and an unchanged answer as no cards", () => {
+        const ranked = decodeCandidatesRefresh({candidates: STAGE_JSON.candidates, candidatesRevision: "c2"});
+        expect(ranked.candidates?.map((card) => card.id)).toEqual(STAGE_JSON.candidates.map((card) => card.id));
+        expect(ranked.candidatesRevision).toBe("c2");
+        expect(decodeCandidatesRefresh({candidates: null, candidatesRevision: "c1"}).candidates).toBeNull();
+        expect(() => decodeCandidatesRefresh({candidates: null})).toThrow(ApiShapeError);
+        expect(() => decodeCandidatesRefresh({candidates: {}, candidatesRevision: "c1"})).toThrow(ApiShapeError);
+    });
+
     it("names each account by its kind and last four", () => {
         const checking = {accountHint: "7592", accountType: "CHECKING", currency: "USD", ledgerBalance: "7033.77", transactions: 12};
         expect(statementChoiceLabel(checking, 0)).toBe("Checking …7592");
@@ -383,9 +407,16 @@ describe("UNIT import wire decoders", () => {
             unchanged: 2,
             statusChanged: [{id: "FIT0001", from: "pending", to: "cleared", applied: true}],
             statusChangedTotal: 1,
-            conflicting: [{id: "FIT0002", diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
+            conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
         });
+    });
+
+    it("reads a conflict with no index (an older engine) as null, and refuses a nonsense one", () => {
+        const older = decodeDryRun({...DRY_RUN_JSON, idMatches: {...ID_MATCHES_JSON, conflicting: [{id: "FIT0002", diffs: []}]}});
+        if (!older.ok) throw new Error("unreachable");
+        expect(older.idMatches?.conflicting[0]?.index).toBeNull();
+        expect(() => decodeDryRun({...DRY_RUN_JSON, idMatches: {...ID_MATCHES_JSON, conflicting: [{id: "FIT0002", index: 0, diffs: []}]}})).toThrow(/index/);
     });
 
     it("decodes a commit's idMatches, where applied reports what was actually written", () => {
@@ -1043,7 +1074,7 @@ describe("UNIT dry run rendering", () => {
             unchanged: 0,
             statusChanged: [],
             statusChangedTotal: 0,
-            conflicting: [{id: "FIT0002", diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
+            conflicting: [{id: "FIT0002", index: 4, diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
         });
         expect(summary).toContain("1");
@@ -1051,28 +1082,38 @@ describe("UNIT dry run rendering", () => {
     });
 
     it("counts conflicts by their real total, not the capped list length", () => {
-        const conflict: Conflict = {id: "x", diffs: [{field: "amount", existing: "1", incoming: "2"}]};
+        const conflict: Conflict = {id: "x", index: 1, diffs: [{field: "amount", existing: "1", incoming: "2"}]};
         const summary = idMatchesSummary({new: 0, unchanged: 0, statusChanged: [], statusChangedTotal: 0, conflicting: [conflict], conflictingTotal: 200});
         expect(summary).toContain("200");
     });
 
-    it("renders a conflict's diffs as one readable line", () => {
-        const line = conflictDetail({
-            id: "FIT0002",
-            diffs: [
-                {field: "amount", existing: "-35.60", incoming: "-32.10"},
-                {field: "description", existing: "COFFEE SHOP", incoming: "COFFEE SHOP #2"},
-            ],
-        });
-        expect(line).toContain("-35.60");
-        expect(line).toContain("-32.10");
-        expect(line).toContain("COFFEE SHOP #2");
-    });
-
     it("refuses to offer a write with no dry run or a failed one", () => {
         expect(canWrite(null)).toBe(false);
-        expect(canWrite({ok: false, stderr: "boom"})).toBe(false);
+        expect(canWrite({ok: false, stderr: "boom", rulesRevision: null})).toBe(false);
         expect(canWrite(decodeDryRun(DRY_RUN_JSON))).toBe(true);
+    });
+
+    it("blocks the write when the rows carry ids the engine could not match on", () => {
+        const run = decodeDryRun({...DRY_RUN_JSON, idMatchingUnavailable: "line 4: bad amount"});
+        expect(canWrite(run)).toBe(false);
+        expect(run.ok && unavailableNotes(run)[0]).toContain("line 4: bad amount");
+    });
+
+    it("says why rows cannot be reviewed, and nothing when they can", () => {
+        const run = decodeDryRun({...DRY_RUN_JSON, reviewUnavailable: "line 2: no date"});
+        expect(run.ok && unavailableNotes(run)).toEqual([expect.stringContaining("line 2: no date")]);
+        expect(canWrite(run)).toBe(true);
+        const plain = decodeDryRun(DRY_RUN_JSON);
+        expect(plain.ok && unavailableNotes(plain)).toEqual([]);
+    });
+
+    it("counts the rows the rules file itself skipped", () => {
+        expect(skippedByRulesNote(null)).toBeNull();
+        expect(skippedByRulesNote(0)).toBeNull();
+        expect(skippedByRulesNote(1)).toContain("1 row of this file was skipped by a rule");
+        expect(skippedByRulesNote(3)).toContain("3 rows");
+        const run = decodeDryRun({...DRY_RUN_JSON, records: {aligned: false, header: null, fields: null, rows: [], skippedByRules: 2}});
+        expect(run.ok && run.skippedByRules).toBe(2);
     });
 });
 
@@ -1222,5 +1263,34 @@ describe("the notes a statement export earns", () => {
         expect(noteText({kind: "blankRowsDropped", count: 1})).toContain("1 blank row was dropped");
         // The reason matters more than the count: it is why this is not pedantry.
         expect(noteText({kind: "blankRowsDropped", count: 1})).toContain("one unreadable record");
+    });
+});
+
+describe("UNIT mergeCandidates — the cards after a rules edit", () => {
+    const card = (id: string, score: number): ReturnType<typeof staged>["candidates"][number] => ({
+        ...staged().candidates[0]!,
+        id,
+        label: id,
+        score,
+    });
+
+    it("updates each card in place and keeps the order on screen, whatever the new scores", () => {
+        const merged = mergeCandidates([card("a", 0.9), card("b", 0.5)], [card("b", 0.99), card("a", 0.1)]);
+        expect(merged.map((c) => [c.id, c.score])).toEqual([
+            ["a", 0.1],
+            ["b", 0.99],
+        ]);
+    });
+
+    it("appends a file that ranks for the first time, in the engine's order, and drops one that no longer ranks", () => {
+        const merged = mergeCandidates(
+            [card("a", 0.9), card("b", 0.5), card("c", 0.3)],
+            [card("new2", 0.95), card("c", 0.3), card("new1", 0.2), card("a", 0.9)]
+        );
+        expect(merged.map((c) => c.id)).toEqual(["a", "c", "new2", "new1"]);
+    });
+
+    it("fills an empty list in the engine's order", () => {
+        expect(mergeCandidates([], [card("x", 0.9), card("y", 0.1)]).map((c) => c.id)).toEqual(["x", "y"]);
     });
 });

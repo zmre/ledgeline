@@ -11,8 +11,8 @@
 import {isZero, sub, toNumber, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import {absDec, fmt, ZERO} from "#lib/format/amounts.js";
-import {sentimentClass} from "#lib/format/sign.js";
-import type {MetricDelta, PayeeRow} from "#lib/reports/insightsTypes.js";
+import {NEUTRAL_CLASS, sentimentClass} from "#lib/format/sign.js";
+import type {ChangeRow, MetricDelta, PayeeRow} from "#lib/reports/insightsTypes.js";
 
 export {fmt, fmtSignedAmount, fmtSignedPct} from "#lib/format/amounts.js";
 export {signClass} from "#lib/format/sign.js";
@@ -164,4 +164,17 @@ export function burnBand(multiple: number): BurnBand {
     const [first, ...rest] = BURN_MULTIPLE_BANDS;
     if (multiple < first.upTo) return first;
     return rest.find((band) => multiple <= band.upTo) ?? rest[rest.length - 1];
+}
+
+/**
+ * A change row's badge: "ended", "new" when there is no previous amount to
+ * take a percent of (never a "0.0%" that reads as "no change"), else the
+ * arrow and the percent to one decimal, matching `deltaLine`'s "(12.3%)".
+ */
+export function changeBadge(row: ChangeRow, goodWhenUp: boolean): {text: string; klass: string} {
+    if (row.kind === "ended") return {text: "ended", klass: NEUTRAL_CLASS};
+    if (row.pct === null) return {text: "new", klass: NEUTRAL_CLASS};
+    const pct = row.pct;
+    const arrow = pct > 0 ? "▲" : pct < 0 ? "▼" : "";
+    return {text: `${arrow} ${Math.abs(pct).toFixed(1)}%`, klass: sentimentClass(pct, goodWhenUp)};
 }

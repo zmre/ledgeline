@@ -253,6 +253,25 @@ describe("COMPONENT the Settings page", () => {
         await waitFor(() => expect(prefsApi.pin).toHaveBeenCalledWith("settlementLeadDays", true));
     });
 
+    it("chooses how unlinked payments are matched from a select, with a hint, and pins it", async () => {
+        await mount();
+        const select = screen.getByRole("combobox", {name: "Matching payments without a link"}) as HTMLSelectElement;
+        expect(select.value).toBe("invoice-tag");
+        expect([...select.options].map((o) => o.value)).toEqual(["invoice-tag", "links", "fifo"]);
+        expect(screen.getByTestId("hint-receivableMatching").textContent).toContain("invoice number");
+        expect(screen.getByTestId("setting-receivableMatching-default")).toBeTruthy();
+
+        await fireEvent.change(select, {target: {value: "links"}});
+        expect(screen.getByTestId("hint-receivableMatching").textContent).toContain("unapplied credit");
+        expect(screen.getByTestId("setting-receivableMatching-changed")).toBeTruthy();
+        await fireEvent.click(screen.getByTestId("settings-save"));
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({receivableMatching: "links"}));
+        expect(api.save).not.toHaveBeenCalled();
+
+        await fireEvent.click(screen.getByTestId("pin-receivableMatching"));
+        await waitFor(() => expect(prefsApi.pin).toHaveBeenCalledWith("receivableMatching", true));
+    });
+
     it("turns the file name's chips into the setting", async () => {
         await mount();
         await fireEvent.click(screen.getByTestId("filename-remove-customer"));

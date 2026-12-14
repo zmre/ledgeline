@@ -66,9 +66,9 @@ The theme, the interface scale, the automatic price updates and the invoice matc
 - From then on, changing that setting while this ledger is open saves it in `ledgeline.toml`. Other ledgers keep using `ui-prefs.toml`.
 - Untick the box to go back to the shared value. Ledgeline removes the key from `[ui]`, along with any comment lines directly above it. The rest of the file stays, and Ledgeline never deletes the file, even if nothing is left in it.
 
-Only `theme`, `uiScale`, `autoPrices`, `autoPricesWeeks`, the five sync keys, `autoRecognize`, the three invoice matching keys, `autoSortJournal`, `journalRows` and `journalAmounts` can be kept this way from the app. The Prices tab keeps its two keys together, and the Sync tab keeps `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays` together. The Books tab keeps `autoRecognize`, and each of `settlementLookbackDays`, `settlementLeadDays` and `settlementToleranceBps` on its own, with a box under each. The Journal tab has a box for each of `journalRows`, `journalAmounts` and `autoSortJournal`. For any other key, add it to `ledgeline.toml` by hand.
+Only `theme`, `uiScale`, `autoPrices`, `autoPricesWeeks`, the five sync keys, `autoRecognize`, the four invoice matching keys, `autoSortJournal`, `journalRows`, `journalAmounts` and `journalAutoRunning` can be kept this way from the app. The Prices tab keeps its two keys together, and the Sync tab keeps `autoSync`, `autoSyncEveryHours`, `syncSourceDir`, `syncKeepSourceDays` and `manualRemindDays` together. The Books tab keeps `autoRecognize`, and each of `receivableMatching`, `settlementLookbackDays`, `settlementLeadDays` and `settlementToleranceBps` on its own, with a box under each. The Journal tab has a box for each of `journalRows`, `journalAmounts`, `journalAutoRunning` and `autoSortJournal`. For any other key, add it to `ledgeline.toml` by hand.
 
-Ledgeline Invoicer offers the same box, labelled "Use for these books only", for the theme, the text size and the same three matching keys. The two apps share this choice, so a key kept for a ledger in either app is kept for it in both.
+Ledgeline Invoicer offers the same box, labelled "Use for these books only", for the theme, the text size, `receivableMatching`, `settlementLookbackDays` and `settlementLeadDays`. The two apps share this choice, so a key kept for a ledger in either app is kept for it in both.
 
 Ledgeline won't write to a `ledgeline.toml` that is a symbolic link, is larger than 64 KiB, or isn't valid TOML. In that case the box can't be ticked, and a notice says why. The checkbox isn't offered when [view settings are kept in the browser](#keeping-view-settings-in-the-browser).
 
@@ -150,7 +150,7 @@ status = false   # nobody here uses ! and *
 Every key you list there overrides `ui-prefs.toml` in this ledger, and changes you make to those keys in the app are saved back to this file. Ledgeline edits values in place and keeps your comments, the order of the keys, and keys it doesn't know. Besides `[ui]`, it reads and writes two more tables:
 
 - `[sync]` holds [bank sync](../imports/bank-sync.md#where-things-are-kept) connections and account links. Linking an account writes there, and creates the file if the ledger has none.
-- `[books]` holds the [revenue and expense recognition](../journal/accrual-recognition.md) settings described below.
+- `[books]` holds the [revenue and expense recognition](../journal/accrual-recognition.md) settings and the [Problems](../journal/problems.md#everything-before-a-date) cutoff described below.
 
 Ledgeline Invoicer adds a third, `[invoicer]`, described [below](#invoicer). Ledgeline also reads an `[ai]` table, described [below](#choosing-the-assistant-for-one-ledger), but never writes it. Ledgeline reserves the rest of the file for future per-ledger settings.
 
@@ -158,7 +158,7 @@ To stop overriding a key, delete its line. The ledger then follows `ui-prefs.tom
 
 ### `[books]`
 
-These settings describe the books themselves, so they only ever live in the ledger's `ledgeline.toml`:
+These settings describe the books themselves, so they only ever live in the ledger's `ledgeline.toml`. `ignore-problems-through` works on any ledger; the others are about [revenue and expense recognition](../journal/accrual-recognition.md):
 
 ```toml
 [books]
@@ -168,6 +168,8 @@ basis = "accrual"
 recognition-file = "books/recognition.journal"
 # Entries on or before this date are never rewritten.
 closed-through = "2026-09-30"
+# Problems hides warnings and info on transactions on or before this date.
+ignore-problems-through = "2025-12-31"
 ```
 
 | Key | Allowed values | Written by |
@@ -175,6 +177,7 @@ closed-through = "2026-09-30"
 | `basis` | `"cash"` turns the [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) off; `"accrual"` turns them on. Absent, they follow the accounts. | You, by hand |
 | `recognition-file` | A path inside the journal's folder. It can't be the main journal, the budget file or a file the journal includes. | You, by hand |
 | `closed-through` | A date, `YYYY-MM-DD` | **Close books through…** in Settings → Books, which creates the file if needed. Or you, by hand. |
+| `ignore-problems-through` | A date, `YYYY-MM-DD`. [Problems](../journal/problems.md#everything-before-a-date) hides every warning and info on a transaction dated on or before it. Separate from `closed-through`. | **Ignore problems through** in the Problems drawer, which creates the file if needed. Or you, by hand. |
 
 Ledgeline checks each value the way it checks `[ui]`. It ignores a date that isn't one, a `basis` that isn't `cash` or `accrual`, or a path outside the folder, and a notice says why. None of these keys runs anything.
 
@@ -302,12 +305,14 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `settlementLookbackDays` | `180` | 0 to 3650: how far back [invoice matching](../journal/invoice-matching.md) looks. 0 means no limit |
 | `settlementToleranceBps` | `300` | 0 to 10000: how far a payment may fall short of its invoice and still be proposed, in hundredths of a percent (300 is 3%) |
 | `settlementLeadDays` | `4` | 0 to 60: how many days a payment may come before its invoice and still be proposed |
+| `receivableMatching` | `"invoice-tag"` | How a payment without a `match:` link is matched to invoices, for books imported without links. `"invoice-tag"`: its link, else the invoice number in its `invoice:` tag, else the customer's oldest open invoice. `"links"`: only links settle invoices, and an unlinked payment is an unapplied credit. `"fifo"`: every payment pays the customer's oldest open invoice. Shared with Ledgeline Invoicer and Reporter |
 | `autoSortJournal` | `false` | Re-sort a journal file by date after an import, a bank sync, an assistant change or a date edit writes to it. See [Re-sorting by date](../imports/new-transactions.md#re-sorting-by-date) |
 | `checkForUpdates` | `"ask"` | `"ask"`, `"on"` or `"off"`: whether Ledgeline and Ledgeline Invoicer check for a newer version when they start. `"ask"` means you haven't answered yet. `ui-prefs.toml` only. See [Checking for updates](updates.md) |
 | `skippedUpdateVersion` | none | The version you chose **Skip this version** for, such as `"0.5.0"`. That version and older aren't offered. `ui-prefs.toml` only |
 | `journalRows` | `"auto"` | How the journal lays out a transaction: `"compact"` is one line each; `"auto"` draws every transaction that is not a simple flow from one account to another as a header line plus a line per posting. See [Compact rows and posting lines](../journal/index.md#compact-rows-and-posting-lines) |
 | `journalDetail` | `false` | Show every posting of every transaction, whatever `journalRows` says. The journal's <kbd>d</kbd> key switches it. See [Showing every posting](../journal/index.md#showing-every-posting) |
 | `journalAmounts` | `"signed"` | `"signed"` shows one Amount column; `"debitCredit"` shows Debit and Credit columns and expands every transaction. Debits are positive amounts, credits negative ones shown without the sign, and an amount with a price is shown at its cost. See [Debit and credit](../journal/index.md#debit-and-credit) |
+| `journalAutoRunning` | `false` | Show the journal's running balance whenever exactly one account is selected in the filter, without pinning it. See [Showing it automatically](../journal/running-balances.md#showing-it-automatically) |
 
 ## Keeping view settings in the browser
 

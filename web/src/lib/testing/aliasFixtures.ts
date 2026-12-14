@@ -126,5 +126,9 @@ export function dryRun(aliases: AliasEffect | null): DryRunResult {
         records: {aligned: false, header: null, fields: null, rows: []},
         overrides: 0,
         cliNote: null,
+        idMatchingUnavailable: null,
+        reviewUnavailable: null,
+        skippedByRules: null,
+        rulesRevision: null,
     };
 }

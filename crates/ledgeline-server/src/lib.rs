@@ -68,6 +68,7 @@ mod import_review;
 mod intraday;
 mod invoicer_api;
 mod journal_api;
+mod journal_export_api;
 mod location;
 mod lots_api;
 mod match_api;
@@ -75,6 +76,7 @@ mod new_ledger_api;
 mod prefs;
 mod price_files;
 mod prices_api;
+mod problems_api;
 mod profiles_api;
 mod projection_cache;
 mod projections_api;
@@ -1680,6 +1682,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/journal/rows", get(journal_api::rows))
         .route("/api/journal/layout", get(journal_api::layout_route))
         .route("/api/journal/summary", get(journal_api::summary_route))
+        .route(
+            "/api/journal/export/hledger",
+            get(journal_export_api::export_hledger),
+        )
         .route("/api/journal/chart", get(journal_api::chart_route))
         .route("/api/journal/position", get(journal_api::position_route))
         .route("/api/journal/running", get(journal_api::running_route))
@@ -1882,6 +1888,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             "/api/books/closed-through",
             post(accrual_api::closed_through),
         )
+        // The Problems drawer's two "hide this" writes: a `problems:` tag on
+        // one transaction, and the `[books] ignore-problems-through` cutoff.
+        .route("/api/diagnostics/ignore", post(problems_api::ignore))
+        .route(
+            "/api/books/ignore-problems-through",
+            post(problems_api::ignore_through),
+        )
         .route("/api/settlements", get(accrual_api::settlements))
         .route(
             "/api/settlements/for/{index}",
@@ -1952,6 +1965,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             )),
         )
         .route("/api/import/dry-run", post(import_api::dry_run))
+        // Has a rules file in play changed since the dry run read it?
+        .route(
+            "/api/import/rules-revision",
+            post(import_api::rules_revision),
+        )
+        // The candidate cards ranked again, when a rules file under them moved.
+        .route("/api/import/candidates", post(import_api::candidates))
         // A dry run with one candidate rule appended to a temp
         // copy of the rules file. Writes nothing the user owns.
         .route("/api/import/rule-preview", post(import_api::rule_preview))
@@ -2102,7 +2122,14 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .merge(sync::routes())
         // The assistant. A build without it still answers its status,
         // so the SPA can tell "not in this build" from "not set up".
-        .merge(ai_routes());
+        .merge(ai_routes())
+        // The SPA's uncaught errors, onto this process's stderr log (the
+        // desktop webview has no console to read them in). Token-gated with
+        // the rest; size-capped and rate-limited by the shell.
+        .route(
+            "/api/client-log",
+            ledgeline_shell::client_log::route::<AppState>(),
+        );
 
     // Token-gate exactly the routes registered above, and put CORS for the
     // allowlisted origins over them — both `route_layer`s, so they skip the
@@ -2154,7 +2181,7 @@ fn serve(snapshot: &Snapshot, headers: &HeaderMap, body: &Bytes) -> Response {
     };
     // `Response::builder` only fails on a malformed header, and every header
     // here is either a constant or an already-validated `HeaderValue`.
-    response.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+    response.unwrap_or_else(|error| error::response_build_failed(&error))
 }
 
 /// Does the request's `If-None-Match` name `etag`?

@@ -112,7 +112,7 @@ A customer's page in the Invoicer has a **Time accounts** section listing every 
 
 An account's name or its month's hours opens Entries on that account this month, and its unbilled hours open its unbilled lines, whenever they were. **All time** opens all of the customer's time in Entries, and **Time accounts** opens this page. A customer that no time account names has no section, and neither does any customer before time tracking is set up.
 
-An account links to a customer when its `customer:` value is the customer's name in the books (its note's `ledger_customer`) or its title, the same match the Accounts page uses for **Create customer**.
+An account links to a customer when its `customer:` value is the customer's name in the books (its note's `ledger_customer`) or its title, ignoring case and spaces at either end (`initech inc` links to Initech Inc), the same match the Accounts page uses for **Create customer** and the Invoicer uses everywhere it matches a customer's name.
 
 ### Undeclared accounts
 

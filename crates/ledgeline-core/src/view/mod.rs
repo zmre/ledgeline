@@ -31,6 +31,7 @@ pub mod legs;
 pub mod rows;
 pub mod running;
 pub mod series;
+pub mod suppress;
 pub mod wire;
 
 use crate::model::Journal;

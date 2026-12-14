@@ -267,13 +267,17 @@ export function shareWidths(naturals: readonly number[], room: number): number[]
 
 export type RootCategory = "asset" | "liability" | "equity" | "revenue" | "expense" | "other";
 
-/** Categorize by hledger-convention root account name (assets*, liabilities*, equity*, revenues|income*, expenses*). */
+/**
+ * Categorize by hledger's root account name, matched as a WHOLE segment and
+ * case-insensitively, as hledger 2.0 infers it (the engine's `categorize`):
+ * `debts:card` is a liability, `incometax:federal` and `assetsx` are nothing.
+ */
 export function categorize(account: string): RootCategory {
     const root = account.split(":", 1)[0].toLowerCase();
-    if (root.startsWith("asset")) return "asset";
-    if (root.startsWith("liabilit")) return "liability";
-    if (root.startsWith("equity")) return "equity";
-    if (root.startsWith("revenue") || root.startsWith("income")) return "revenue";
-    if (root.startsWith("expense")) return "expense";
+    if (root === "asset" || root === "assets") return "asset";
+    if (root === "liability" || root === "liabilities" || root === "debt" || root === "debts") return "liability";
+    if (root === "equity") return "equity";
+    if (root === "income" || root === "incomes" || root === "revenue" || root === "revenues") return "revenue";
+    if (root === "expense" || root === "expenses") return "expense";
     return "other";
 }

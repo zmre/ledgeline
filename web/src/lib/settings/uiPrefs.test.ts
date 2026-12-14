@@ -31,7 +31,7 @@ describe("UNIT uiPrefs", () => {
 
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(42);
+        expect(UI_PREF_KEYS).toHaveLength(44);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });
@@ -78,10 +78,12 @@ describe("UNIT uiPrefs", () => {
             "settlementLookbackDays",
             "settlementToleranceBps",
             "settlementLeadDays",
+            "receivableMatching",
             "returnIncomeAccounts",
             "autoSortJournal",
             "journalRows",
             "journalAmounts",
+            "journalAutoRunning",
         ]);
         expect(isThemeId("tokyo-night-day")).toBe(true);
         expect(isThemeId("Nord")).toBe(false);
@@ -125,8 +127,19 @@ describe("UNIT uiPrefs", () => {
         expect(cleanUiPrefs({settlementLeadDays: "x"}).settlementLeadDays).toBe(4);
     });
 
+    it("defaults receivable matching to invoice numbers, keeps it pinnable, and cleans hand edits", () => {
+        expect(defaultUiPrefs().receivableMatching).toBe("invoice-tag");
+        expect(PINNABLE_UI_PREF_KEYS).toContain("receivableMatching");
+        expect(cleanUiPrefs({receivableMatching: "links"}).receivableMatching).toBe("links");
+        expect(cleanUiPrefs({receivableMatching: "fifo"}).receivableMatching).toBe("fifo");
+        expect(cleanUiPrefs({receivableMatching: "FIFO"}).receivableMatching).toBe("invoice-tag");
+        expect(cleanUiPrefs({receivableMatching: 1}).receivableMatching).toBe("invoice-tag");
+    });
+
     it("defaults the journal to auto rows, detail off and signed amounts, and cleans hand edits", () => {
-        expect(defaultUiPrefs()).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed"});
+        expect(defaultUiPrefs()).toMatchObject({journalRows: "auto", journalDetail: false, journalAmounts: "signed", journalAutoRunning: false});
+        expect(cleanUiPrefs({journalAutoRunning: true}).journalAutoRunning).toBe(true);
+        expect(cleanUiPrefs({journalAutoRunning: "yes"}).journalAutoRunning).toBe(false);
         expect(cleanUiPrefs({journalRows: "compact", journalDetail: true, journalAmounts: "debitCredit"})).toMatchObject({
             journalRows: "compact",
             journalDetail: true,

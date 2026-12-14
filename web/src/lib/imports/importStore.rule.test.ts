@@ -36,6 +36,9 @@ function dryRunWire(overrides: number): Record<string, unknown> {
         records: RECORDS,
         overrides,
         cliNote: null,
+        idMatchingUnavailable: null,
+        reviewUnavailable: null,
+        skippedByRules: null,
     };
 }
 

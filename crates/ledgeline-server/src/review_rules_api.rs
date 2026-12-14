@@ -301,13 +301,19 @@ fn csv_preview(
         Ok(outputs) => outputs,
         Err(failed) => return Ok(WireJournalRulePreview::Failed(failed)),
     };
-    let parse = |text: &str| {
-        ledgeline_core::parse_journal(text, "previewed").map_err(|_| {
-            AppError::Internal("a rule preview's output could not be read back".to_string())
-        })
-    };
+    let parse = |text: &str| ledgeline_core::parse_journal(text, "previewed");
+    // hledger accepted the rule but wrote something our parser refuses (a
+    // value the rule assigns, most often): the user's rule to fix, so a
+    // failed preview that says why rather than a server error.
     let (parsed_before, parsed_after, parsed_probe) =
-        (parse(&before)?, parse(&after)?, parse(&probe)?);
+        match (parse(&before), parse(&after), parse(&probe)) {
+            (Ok(before), Ok(after), Ok(probe)) => (before, after, probe),
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
+                return Ok(WireJournalRulePreview::Failed(
+                    import_api::unreadable_preview(&redactor.apply(&error.to_string())),
+                ));
+            }
+        };
     Ok(import_review::compare_runs(
         (&before, &parsed_before),
         (&after, &parsed_after),

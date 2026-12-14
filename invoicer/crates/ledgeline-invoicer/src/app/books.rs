@@ -283,6 +283,20 @@ impl OpenBooks {
 
     /// The session, locked. A panic while it was held leaves it usable: the
     /// session reads its files afresh before every write.
+    /// Read `receivableMatching` for these books (the books' pin, else
+    /// `app_dirs`' shared `ui-prefs.toml`, else the default; the default in
+    /// browser mode) and match unlinked payments by it. Before the first
+    /// reconcile, so the `paid:` mirrors follow the setting.
+    pub(crate) fn use_matching(&self, app_dirs: &ledgeline_shell::AppDirs) {
+        let mut session = self.session();
+        let matching = crate::matching::receivable_matching_in(
+            app_dirs,
+            &session,
+            &super::prefs::session_from_env(),
+        );
+        session.set_matching(matching);
+    }
+
     pub(crate) fn session(&self) -> MutexGuard<'_, Session> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -658,7 +672,8 @@ pub(crate) fn reopen(
     vault: &Arc<dyn Vault>,
     main: &VaultPath,
 ) -> Result<Option<Reconciled>, OpenError> {
-    *session = Session::open(Arc::clone(vault), main.clone())?;
+    let matching = session.matching();
+    *session = Session::open(Arc::clone(vault), main.clone())?.with_matching(matching);
     let _ = session.book_states();
     install_starters_in(session, None);
     Ok(reconcile_in(session, None))
@@ -732,6 +747,7 @@ pub(crate) fn reconcile_in(session: &mut Session, only: Option<Vec<String>>) -> 
         &ReconcileOptions {
             only,
             dry_run: false,
+            matching: states.matching(),
         },
     );
     log_reconciled(&report);

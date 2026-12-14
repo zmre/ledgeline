@@ -4,15 +4,16 @@
 //! [books]
 //! basis = "accrual"                          # or "cash"; overrides the gate
 //! closed-through = "2026-09-30"              # written by "Close books through…"
+//! ignore-problems-through = "2025-12-31"     # written by the Problems drawer
 //! recognition-file = "books/recognition.journal"   # hand-written only
 //! ```
 //!
 //! Values are validated like `[ui]`'s: `basis` is a closed set, the date is
 //! parsed, the path is confined when it is resolved
 //! ([`super::book::recognition_path`]). [`parse`] never fails as a whole: an
-//! unreadable value is dropped with a warning. Only `closed-through` is ever
-//! written, by [`with_closed_through`], through `toml_edit` so everything else
-//! comes back byte for byte.
+//! unreadable value is dropped with a warning. Only the two dates are ever
+//! written ([`with_books_date`]), through `toml_edit` so everything else comes
+//! back byte for byte.
 
 use super::{Basis, is_iso_date};
 use crate::ledger_file::{self, LEDGER_FILE, LedgerEditError, LedgerFile};
@@ -26,6 +27,9 @@ pub const BOOKS_TABLE: &str = "books";
 pub const BASIS_KEY: &str = "basis";
 /// `closed-through = "YYYY-MM-DD"`.
 pub const CLOSED_THROUGH_KEY: &str = "closed-through";
+/// `ignore-problems-through = "YYYY-MM-DD"`: the Problems drawer hides every
+/// non-error transaction finding dated on or before it.
+pub const IGNORE_PROBLEMS_THROUGH_KEY: &str = "ignore-problems-through";
 /// `recognition-file = "relative/path.journal"`.
 pub const RECOGNITION_FILE_KEY: &str = "recognition-file";
 
@@ -36,6 +40,9 @@ pub struct BooksConfig {
     pub basis: Option<Basis>,
     /// Books are closed through this date, inclusive.
     pub closed_through: Option<String>,
+    /// Problems on transactions dated through this date, inclusive, are hidden
+    /// (errors excepted). Independent of `closed_through`.
+    pub ignore_problems_through: Option<String>,
     /// Where the recognition file is, relative to the journal's folder.
     pub recognition_file: Option<String>,
     /// What was ignored and why.
@@ -110,12 +117,20 @@ fn of_document(document: &DocumentMut) -> BooksConfig {
             )),
         }
     }
-    if table.get(CLOSED_THROUGH_KEY).is_some() {
-        match text(CLOSED_THROUGH_KEY).filter(|date| is_iso_date(date)) {
-            Some(date) => config.closed_through = Some(date),
-            None => config.warnings.push(format!(
-                "books.{CLOSED_THROUGH_KEY} must be a date (YYYY-MM-DD); ignored"
-            )),
+    for (key, slot) in [
+        (CLOSED_THROUGH_KEY, &mut config.closed_through),
+        (
+            IGNORE_PROBLEMS_THROUGH_KEY,
+            &mut config.ignore_problems_through,
+        ),
+    ] {
+        if table.get(key).is_some() {
+            match text(key).filter(|date| is_iso_date(date)) {
+                Some(date) => *slot = Some(date),
+                None => config
+                    .warnings
+                    .push(format!("books.{key} must be a date (YYYY-MM-DD); ignored")),
+            }
         }
     }
     if table.get(RECOGNITION_FILE_KEY).is_some() {
@@ -133,9 +148,18 @@ fn of_document(document: &DocumentMut) -> BooksConfig {
 /// `None`), every other byte kept.
 ///
 /// # Errors
+/// As [`with_books_date`].
+pub fn with_closed_through(text: &str, date: Option<&str>) -> Result<String, BooksError> {
+    with_books_date(text, CLOSED_THROUGH_KEY, date)
+}
+
+/// `text` with `[books] <key>` set to `date` (or removed for `None`), every
+/// other byte kept. `key` is one of the two date keys.
+///
+/// # Errors
 /// [`BooksError::BadDate`] for a malformed date; [`BooksError::Malformed`]
 /// when `text` isn't TOML or `books` isn't a table.
-pub fn with_closed_through(text: &str, date: Option<&str>) -> Result<String, BooksError> {
+pub fn with_books_date(text: &str, key: &str, date: Option<&str>) -> Result<String, BooksError> {
     if let Some(date) = date
         && !is_iso_date(date)
     {
@@ -156,10 +180,10 @@ pub fn with_closed_through(text: &str, date: Option<&str>) -> Result<String, Boo
         .ok_or_else(|| BooksError::Malformed(format!("[{BOOKS_TABLE}] must be a table")))?;
     match date {
         Some(date) => {
-            table.insert(CLOSED_THROUGH_KEY, value(date));
+            table.insert(key, value(date));
         }
         None => {
-            table.remove(CLOSED_THROUGH_KEY);
+            table.remove(key);
         }
     }
     Ok(document.to_string())
@@ -189,9 +213,32 @@ pub fn set_closed_through(
     main: &VaultPath,
     date: Option<&str>,
 ) -> Result<(), BooksError> {
+    set_books_date(vault, main, CLOSED_THROUGH_KEY, date)
+}
+
+/// Set (or clear) `ignore-problems-through` — the Problems drawer's cutoff,
+/// which creates `ledgeline.toml` when it is missing, as
+/// [`set_closed_through`] does.
+///
+/// # Errors
+/// As [`set_closed_through`].
+pub fn set_ignore_problems_through(
+    vault: &dyn Vault,
+    main: &VaultPath,
+    date: Option<&str>,
+) -> Result<(), BooksError> {
+    set_books_date(vault, main, IGNORE_PROBLEMS_THROUGH_KEY, date)
+}
+
+fn set_books_date(
+    vault: &dyn Vault,
+    main: &VaultPath,
+    key: &str,
+    date: Option<&str>,
+) -> Result<(), BooksError> {
     let path = ledger_file::ledger_path(main).map_err(|_| BooksError::Unusable("has no place"))?;
     ledger_file::edit(vault, &path, BOOKS_HEADER, |text| {
-        with_closed_through(text, date)
+        with_books_date(text, key, date)
     })
     .map(|_| ())
     .map_err(|error| match error {
@@ -238,5 +285,38 @@ mod tests {
         assert!(cleared.starts_with(text));
         assert!(with_closed_through(text, Some("2026-13-01")).is_err());
         assert_eq!(with_closed_through(text, None).expect("no-op"), text);
+    }
+
+    #[test]
+    fn the_problems_cutoff_is_its_own_key() {
+        let config = parse(
+            "[books]\nclosed-through = \"2026-09-30\"\nignore-problems-through = \"2025-12-31\"\n",
+        );
+        assert_eq!(config.closed_through.as_deref(), Some("2026-09-30"));
+        assert_eq!(
+            config.ignore_problems_through.as_deref(),
+            Some("2025-12-31")
+        );
+        let bad = parse("[books]\nignore-problems-through = \"last year\"\n");
+        assert_eq!(bad.ignore_problems_through, None);
+        assert_eq!(bad.warnings.len(), 1);
+        assert!(bad.warnings[0].contains(IGNORE_PROBLEMS_THROUGH_KEY));
+    }
+
+    #[test]
+    fn writing_the_cutoff_keeps_every_other_byte() {
+        let text = "# mine\n[ui]\ntheme = \"dark\" # keep\n\n[books]\n# lock\nclosed-through = \"2026-09-30\" # note\n";
+        let set =
+            with_books_date(text, IGNORE_PROBLEMS_THROUGH_KEY, Some("2025-12-31")).expect("writes");
+        assert!(set.starts_with(text), "{set}");
+        let config = parse(&set);
+        assert_eq!(
+            config.ignore_problems_through.as_deref(),
+            Some("2025-12-31")
+        );
+        assert_eq!(config.closed_through.as_deref(), Some("2026-09-30"));
+        let cleared = with_books_date(&set, IGNORE_PROBLEMS_THROUGH_KEY, None).expect("clears");
+        assert_eq!(cleared, text);
+        assert!(with_books_date(text, IGNORE_PROBLEMS_THROUGH_KEY, Some("2025-02-30")).is_err());
     }
 }

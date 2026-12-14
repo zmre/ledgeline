@@ -150,6 +150,10 @@ export const SETTINGS: Readonly<Record<string, SettingLabel>> = {
         label: "Splitting a payment over rows",
         help: "In cash books, how a payment that doesn't cover the whole invoice is shared among its rows.",
     },
+    receivableMatching: {
+        label: "Matching payments without a link",
+        help: "Which invoice a payment pays when nothing links them, as in books imported from QuickBooks. The dashboard reads the books this way.",
+    },
     settlementLookbackDays: {
         label: "How far back to look for payments",
         help: "How many days after an invoice a payment may arrive and still be offered as its payment. 0 looks back forever.",

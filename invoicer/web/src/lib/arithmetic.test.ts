@@ -1,7 +1,7 @@
 // The display-only arithmetic against the Rust goldens
 // (invoicer-core tests/goldens.rs, ARCHITECTURE §3.2 and §3.3, the fixture's 108).
 import {describe, expect, it} from "vitest";
-import {computeTable, formatMoney, parseMoney, parsePercent, round, type Role} from "./arithmetic";
+import {computeTable, formatMoney, parseDuration, parseMoney, parsePercent, round, type Role} from "./arithmetic";
 
 const ROLES: Role[] = ["description", "quantity", "rate", "amount", "books"];
 const money = (rows: string[][], roles: Role[] = ROLES) => {
@@ -147,6 +147,26 @@ describe("arithmetic (display only), mirroring the Rust goldens", () => {
         }
         expect(parsePercent("8.25")).toEqual(parsePercent("8.25%"));
         expect(parseMoney("$12")?.explicitSign).toBe(false);
+    });
+
+    it("bills an H:MM quantity exactly, as the engine does", () => {
+        const roles: Role[] = ["description", "quantity", "rate", "amount"];
+        const table = computeTable(roles, [
+            ["Consulting", "0:50", "$300", ""],
+            ["Support", "1:02:30", "$120", ""],
+        ]);
+        expect(table.rows.map((row) => row.cents)).toEqual([25000n, 12500n]);
+        expect(parseDuration("0:5")).toBeNull();
+    });
+
+    it("reads a total label with a colon or a note as a total", () => {
+        const rows = [
+            ["Design", "2", "$100", "", ""],
+            ["**Total (USD):**", "", "", "", ""],
+        ];
+        expect(money(rows).table.rows[1].kind).toBe("total");
+        expect(money([rows[0], ["**Grand total**", "", "", "", ""]]).total).toBe("$200.00");
+        expect(parseDuration("0:60")).toBeNull();
     });
 
     it("rounds half away from zero, never through floats", () => {

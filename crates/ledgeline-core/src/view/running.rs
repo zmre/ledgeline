@@ -11,9 +11,14 @@
 //!   evaluates in, so the column cannot contradict an assertion mark, and it
 //!   is the order `hledger reg` lists postings in (pinned by the parity
 //!   golden in `tests/running_balance.rs`).
-//! - **The whole journal, always.** The balance is computed once over every
-//!   transaction; a filter only decides which rows are shown. Nothing before
-//!   the visible range is dropped (hledger's `-H`).
+//! - **The whole journal, or the matching transactions.** [`RunningBalance::build`]
+//!   sums every transaction; a date filter only decides which rows are shown,
+//!   and nothing before the visible range is dropped (hledger's `-H`).
+//!   [`RunningBalance::build_matching`] sums only the transactions a predicate
+//!   keeps — the journal view passes its filter WITHOUT the dates when there
+//!   is a search, so the column reads like `hledger reg -H ACCT desc:…`: the
+//!   matching postings before the range open it, the matching ones in it move
+//!   it, and nothing else does.
 //! - **Subtree.** The pinned root and every account under it
 //!   ([`account_matches`]), real, virtual and balanced-virtual postings alike,
 //!   generated (`--auto`) postings included when the snapshot has them.
@@ -238,6 +243,21 @@ impl RunningBalance {
     /// # Errors
     /// [`DecError`] when a running total overflows.
     pub fn build(journal: &Journal, order: &[PostingRef], root: &str) -> Result<Self, DecError> {
+        Self::build_matching(journal, order, root, |_| true)
+    }
+
+    /// The running balance of `root`'s subtree over only the transactions
+    /// `keep` accepts (by position in `journal.transactions`). A row `keep`
+    /// rejects neither moves the balance nor counts as touching it.
+    ///
+    /// # Errors
+    /// [`DecError`] when a running total overflows.
+    pub fn build_matching(
+        journal: &Journal,
+        order: &[PostingRef],
+        root: &str,
+        keep: impl Fn(u32) -> bool,
+    ) -> Result<Self, DecError> {
         // Per stream: (position, entry index, quantity), for the row table.
         let mut touches: Vec<Vec<(u32, u32, Dec)>> = Vec::new();
         let mut streams: Vec<Stream> = Vec::new();
@@ -246,7 +266,7 @@ impl RunningBalance {
         let mut asserting = Vec::new();
         for at in order {
             let (_, posting) = at.resolve(journal);
-            if !account_matches(root, &posting.account.0) {
+            if !account_matches(root, &posting.account.0) || !keep(at.position) {
                 continue;
             }
             if posting.balance_assertion.is_some() {

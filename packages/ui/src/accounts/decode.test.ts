@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {ApiShapeError} from "#ui/api/client.js";
 import {decodeAccountFilesResponse, decodeAccountListing, decodeRenamePreview} from "./decode";
 
@@ -52,8 +52,18 @@ describe("decodeAccountListing", () => {
         expect(listing.accounts[0]).toMatchObject({type: "C", figure: {value: "$10.00"}, spark: [1, 2, 3], sparkKind: "line", closed: "2026-06-30"});
     });
 
-    it("refuses an unknown type code", () => {
-        expect(() => decodeAccountListing({files: [], createFileName: "a", accounts: [{name: "x", type: "Q"}]})).toThrow(ApiShapeError);
+    // Only shown, never written: a type or source from a newer engine reads
+    // as unknown rather than failing the whole Accounts screen.
+    it("reads an unknown type code or source as untyped, with a warning", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const listing = decodeAccountListing({files: [], createFileName: "a", accounts: [{name: "x", type: "Q", typeSource: "oracle"}]});
+        expect(listing.accounts[0]).toMatchObject({name: "x", type: null, typeSource: "none"});
+        expect(warn).toHaveBeenCalledTimes(2);
+        warn.mockRestore();
+    });
+
+    it("still refuses a listing that is not one", () => {
+        expect(() => decodeAccountListing({createFileName: "a"})).toThrow(ApiShapeError);
     });
 });
 

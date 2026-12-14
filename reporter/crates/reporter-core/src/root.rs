@@ -352,8 +352,10 @@ impl Inputs {
     }
 
     /// How `aging` and `balances` match payments to invoices: `[reporter]
-    /// aging-match` in a hand-made `ledgeline.toml` (`invoice-tag`, the
-    /// default, or `fifo`), or why its value can't be used.
+    /// aging-match` in a hand-made `ledgeline.toml` (`invoice-tag`, `links`
+    /// or `fifo`), else the books' pinned `[ui] receivableMatching`, else the
+    /// shared preference (`invoice-tag` by default); or why a value can't be
+    /// used.
     ///
     /// # Errors
     /// The setting's value, when it is neither.
@@ -362,15 +364,19 @@ impl Inputs {
     }
 }
 
-/// `[reporter] aging-match`'s values.
-pub const AGING_MATCH_VALUES: [(&str, Matching); 2] =
-    [("invoice-tag", Matching::Tagged), ("fifo", Matching::Fifo)];
+/// `[reporter] aging-match`'s values: the shared `receivableMatching`
+/// preference's.
+pub const AGING_MATCH_VALUES: [(&str, Matching); 3] = Matching::NAMES;
 
 /// The folder a user opened: its vault, and what's worth computing once.
 #[derive(Debug)]
 pub struct ReportRoot {
     vault: Box<dyn Vault>,
     standalone: OnceLock<Vec<VaultPath>>,
+    /// The shared `receivableMatching` preference, as the app read it: what
+    /// `aging` and `balances` match by when the folder's `ledgeline.toml`
+    /// doesn't say.
+    receivable_matching: std::sync::RwLock<Matching>,
 }
 
 impl ReportRoot {
@@ -380,7 +386,18 @@ impl ReportRoot {
         Self {
             vault,
             standalone: OnceLock::new(),
+            receivable_matching: std::sync::RwLock::new(Matching::default()),
         }
+    }
+
+    /// Match payments as the shared `receivableMatching` preference says
+    /// when the folder's `ledgeline.toml` names no matching (pre-flights from
+    /// now on).
+    pub fn set_receivable_matching(&self, matching: Matching) {
+        *self
+            .receivable_matching
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = matching;
     }
 
     /// A root over a local folder, read as Ledgeline's desktop reads one: its
@@ -623,41 +640,46 @@ impl ReportRoot {
     }
 
     /// `[reporter] aging-match` from a hand-made `ledgeline.toml` at the
-    /// root (only read, never written): `invoice-tag` when there is no file
-    /// or no key, the matching it names, or why it can't be used (an
-    /// unreadable file, an unknown value). A typo must not silently change
-    /// an aging report's numbers, so it is an error, not the default.
+    /// root (only read, never written), else its `[ui] receivableMatching`
+    /// pin, else the shared preference ([`Self::set_receivable_matching`]);
+    /// or why a value can't be used (an unreadable file, an unknown value). A
+    /// typo must not silently change an aging report's numbers, so it is an
+    /// error, not the default.
     fn aging_match_setting(&self) -> Result<Matching, String> {
+        let shared = *self
+            .receivable_matching
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let path = VaultPath::root()
             .child(LEDGER_FILE)
             .map_err(|e| e.to_string())?;
         let document = match ledger_file::read(self.vault(), &path) {
-            LedgerFile::Missing => return Ok(Matching::Tagged),
+            LedgerFile::Missing => return Ok(shared),
             LedgerFile::Unusable(why) => return Err(format!("ledgeline.toml {why}")),
             LedgerFile::Present { document, .. } => document,
         };
-        let Some(item) = document.get("reporter").and_then(|t| t.get("aging-match")) else {
-            return Ok(Matching::Tagged);
+        let (item, name) = match document.get("reporter").and_then(|t| t.get("aging-match")) {
+            Some(item) => (item, "[reporter] aging-match"),
+            None => match document.get("ui").and_then(|t| t.get("receivableMatching")) {
+                Some(item) => (item, "[ui] receivableMatching"),
+                None => return Ok(shared),
+            },
         };
         let names = || {
             AGING_MATCH_VALUES
                 .iter()
                 .map(|(name, _)| format!("`{name}`"))
                 .collect::<Vec<_>>()
-                .join(" or ")
+                .join(", ")
         };
         let value = item.as_str().unwrap_or_default();
-        AGING_MATCH_VALUES
-            .iter()
-            .find(|(name, _)| *name == value)
-            .map(|(_, matching)| *matching)
-            .ok_or_else(|| {
-                format!(
-                    "ledgeline.toml: `[reporter] aging-match` should be {}, not `{}`",
-                    names(),
-                    value.escape_debug()
-                )
-            })
+        Matching::of_name(value).ok_or_else(|| {
+            format!(
+                "ledgeline.toml: `{name}` should be one of {}, not `{}`",
+                names(),
+                value.escape_debug()
+            )
+        })
     }
 
     /// `redactor`, also renaming each source read from outside the root —

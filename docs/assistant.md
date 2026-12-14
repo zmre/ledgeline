@@ -362,6 +362,8 @@ Ledgeline applies the proposal to a copy of your books in memory and checks the 
 
 Separately, an amount in a commodity your books don't have is refused before the proposal is staged, unless the proposal declares that commodity. So is an amount or a price with no currency at all (a house priced at `410000` rather than `$410,000.00`), when your books use currencies.
 
+An amount your books' decimal mark would read differently is refused too. In books that write `$1,000.00`, `$2,99` would be read as $299.00, so the assistant is asked to write `$2.99`; in books that write `1.000,00 €`, `0.99 €` is refused the same way. A separator other than the decimal mark may only group thousands in threes. A posting on a virtual account, written `(assets:cash)` or `[assets:cash]`, is refused, as is a comment that would set a different date (a `date:` or `date2:` tag, or a `[2026-04-01]` date).
+
 **Promised by the assistant** are the checks the proposal declares for itself, saying what must not change:
 
 - the balance of some accounts, in total or at every month end, optionally at cost or market value;

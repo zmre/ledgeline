@@ -221,6 +221,9 @@
                 // A dropped connection is the app bar's to report, not this
                 // file's; what is worth saying is that the FILE is now unreadable
                 // or gone, and that the table on screen is untouched by it.
+                // A server error carrying the engine's sentence is kind
+                // "server", not "network", so it is shown here rather than
+                // swallowed with the connection drops.
                 if (check.failure.kind === "network" || check.failure.kind === "unavailable") return;
                 diskNotice = {kind: "failed", message: check.failure.message};
                 return;

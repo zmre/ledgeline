@@ -160,7 +160,7 @@ export const keymap = {
             if (trace) recordKey(trace, event, "field", {layers, cached: active, fresh: decision, decision});
             if (decision.kind === "run") {
                 event.preventDefault();
-                decision.binding.run();
+                if (!(event.repeat && decision.binding.once === true)) decision.binding.run();
             }
             return;
         }
@@ -192,6 +192,8 @@ export const keymap = {
         // prevented then types "/" into the input we just focused.
         event.preventDefault();
         disarm();
+        // A held key's repeats are swallowed, not passed on to the page.
+        if (event.repeat && decision.binding.once === true) return;
         decision.binding.run();
     },
 

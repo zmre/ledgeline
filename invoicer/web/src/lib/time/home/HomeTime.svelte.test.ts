@@ -89,22 +89,20 @@ describe("COMPONENT HomeTime", () => {
         await screen.findByTestId("home-time-row");
     });
 
-    it("loads again when a file changes, keeping the figures if that fails", async () => {
+    it("loads again when a file changes, keeping the figures and saying so if that fails", async () => {
         const load = vi
             .fn<(t: string) => Promise<Figures | null>>()
             .mockResolvedValueOnce(figures())
             .mockResolvedValueOnce(figures({thisWeek: {from: "2026-11-23", end: "2026-11-29", total: 9000, billable: 0, share: 0}}))
             .mockRejectedValueOnce(new Error("gone"));
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         render(HomeTime, {links, load, today});
         await screen.findByTestId("home-time-row");
         noteChange(["time/pat/2026-11.timedot"]);
         await waitFor(() => expect(screen.getByTestId("home-time-hours-value").textContent).toBe("2h 30m"));
         noteChange([]);
-        await waitFor(() => expect(warn).toHaveBeenCalled());
+        await waitFor(() => expect(screen.getByTestId("home-time-refresh-failed").textContent).toContain("Couldn't refresh: gone."));
         expect(screen.getByTestId("home-time-hours-value").textContent).toBe("2h 30m");
         expect(screen.queryByTestId("home-time-error")).toBeNull();
-        warn.mockRestore();
     });
 
     it("hides when the time goes away", async () => {

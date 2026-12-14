@@ -127,30 +127,40 @@ export const benchmarkLines = {
 
 let catalog = $state.raw<BenchmarkCatalog | null>(null);
 let catalogUrl: string | null = null;
+/** Why the last catalog load failed, or null. */
+let catalogError = $state.raw<Error | null>(null);
 
 export const benchmarkCatalog = {
     /** The engine's catalog in slot order; null until loaded (or after a failed load). */
     get value(): BenchmarkCatalog | null {
         return catalog;
     },
+    /** The engine's reason the last load failed, or null; cleared by the next `ensure`. */
+    get error(): Error | null {
+        return catalogError;
+    },
     /** Load the catalog for `serverUrl` unless it is already loaded or loading. */
     ensure(serverUrl: string): void {
         if (catalogUrl === serverUrl) return;
         catalogUrl = serverUrl;
         catalog = null;
+        catalogError = null;
         new LedgelineApi(serverUrl)
             .benchmarkCatalog()
             .then((raw) => {
                 if (catalogUrl === serverUrl) catalog = decodeBenchmarkCatalog(raw);
             })
-            .catch(() => {
-                if (catalogUrl === serverUrl) catalogUrl = null;
+            .catch((cause: unknown) => {
+                if (catalogUrl !== serverUrl) return;
+                catalogUrl = null;
+                catalogError = cause instanceof Error ? cause : new Error(String(cause));
             });
     },
     /** Forget the catalog (tests). */
     reset(): void {
         catalog = null;
         catalogUrl = null;
+        catalogError = null;
     },
 };
 

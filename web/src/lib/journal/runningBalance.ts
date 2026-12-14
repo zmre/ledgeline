@@ -9,7 +9,33 @@ import {formatAmount, sub} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {RunningAssertion, RunningAssertionPoint, RunningInfo} from "#lib/journalView/types.js";
 import {addDays} from "#lib/reports/periods.js";
-import type {RunningPin} from "#lib/stores/filters.svelte.js";
+import type {JournalFilter, RunningPin} from "#lib/stores/filters.svelte.js";
+
+/** The running balance the journal shows: a pin, and whether it is the automatic one. */
+export interface EffectivePin extends RunningPin {
+    /**
+     * True when no account is pinned and the `journalAutoRunning` preference
+     * supplied this one. An auto pin lives only here: it is never stored in the
+     * filter, so it never reaches the URL, and Insights ignores it.
+     */
+    auto: boolean;
+}
+
+/**
+ * The running balance to show for `filter`.
+ *
+ * An explicit pin always wins. Without one, the automatic running balance
+ * (`auto`, the preference) shows the balance of the one selected account —
+ * only when exactly one is selected, since with two there is no telling which
+ * one was meant, and never in the calendar, which has no Balance column.
+ */
+export function effectivePin(filter: JournalFilter, auto: boolean): EffectivePin | null {
+    const pin = filter.pin ?? null;
+    if (pin !== null) return {account: pin.account, commodity: pin.commodity, auto: false};
+    if (!auto || filter.calendar === true || filter.accounts.size !== 1) return null;
+    const [account] = filter.accounts;
+    return {account, commodity: null, auto: true};
+}
 
 /**
  * The commodity the pinned columns are in.

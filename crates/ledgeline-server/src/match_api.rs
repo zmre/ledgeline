@@ -63,7 +63,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use ledgeline_core::matching::{
     self, IGNORE_VALUE, Linker, MATCH_TAG, MAX_LINK_MEMBERS, MatchError, MatchIds, MatchSettings,
     NOMATCH_TAG, PostingRef, Proposal, TxnOps,
@@ -705,7 +705,7 @@ fn ok(body: Bytes) -> Response {
             HeaderValue::from_static("application/json"),
         )
         .body(Body::from(body))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|error| crate::error::response_build_failed(&error))
 }
 
 /// A [`MatchError`] as HTTP: a posting that is not there is a `404`;

@@ -28,6 +28,20 @@ pub enum DecError {
     /// values, which is not a number rather than an infinite one.
     #[error("cannot divide by a count of zero")]
     DivideByZero,
+    /// [`Dec::parse_strict`] refused a literal whose separators could mean
+    /// two different numbers: `2,99` in books whose decimal mark is `.` is
+    /// either 2.99 written the other way or a mistyped 299, so neither is
+    /// guessed.
+    #[error(
+        "'{input}' is ambiguous: the decimal mark is '{mark}', and any other \
+         separator may only group whole digits in threes (like 1,234{mark}50)"
+    )]
+    AmbiguousNumber {
+        /// The literal as written.
+        input: String,
+        /// The decimal mark it was read with.
+        mark: char,
+    },
 }
 
 /// An exact decimal value: `mantissa / 10^places`.
@@ -317,6 +331,70 @@ impl Dec {
     /// digits (so `"5.00"` yields scale 2, not the normalized scale 0).
     pub fn parse(input: &str, decimal_mark: char) -> Result<Self, DecError> {
         Self::parse_with_mark(input, Some(decimal_mark))
+    }
+
+    /// Parse a number a person, a model or another program typed, refusing
+    /// anything whose separators could be read two ways.
+    ///
+    /// [`Dec::parse`] is hledger's reading and must stay lenient for journal
+    /// text: it drops every non-mark separator wherever it sits, so `2,99`
+    /// with a `.` mark is 299. That is right for a journal (hledger agrees)
+    /// and wrong for a form field, an invoice cell or a model's answer, where
+    /// the writer meant 2.99 and the books would silently hold 100 times it.
+    ///
+    /// Here the decimal mark may appear at most once and only digits may
+    /// follow it. Any other separator (`.`, `,`, space, no-break space, `_`,
+    /// `'`) is allowed only in the whole part, all the same character, as
+    /// well-formed groups: one to three digits, then groups of exactly three.
+    /// So with a `.` mark `1,234.50`, `1,234` and `1 234 567` parse, while
+    /// `2,99`, `1,5`, `12,34,567` and `1.234.567` are
+    /// [`DecError::AmbiguousNumber`]. Exponents are not accepted. A leading
+    /// `-` or `+` is.
+    pub fn parse_strict(input: &str, decimal_mark: char) -> Result<Self, DecError> {
+        let ambiguous = || DecError::AmbiguousNumber {
+            input: input.trim().to_string(),
+            mark: decimal_mark,
+        };
+        let invalid = || DecError::InvalidNumber(input.to_string());
+        let trimmed = input.trim();
+        let body = trimmed
+            .strip_prefix('-')
+            .or_else(|| trimmed.strip_prefix('+'))
+            .unwrap_or(trimmed)
+            .trim();
+        let is_separator =
+            |c: char| c != decimal_mark && matches!(c, '.' | ',' | ' ' | '_' | '\'' | '\u{a0}');
+        if body.is_empty()
+            || !body
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == decimal_mark || is_separator(c))
+        {
+            return Err(invalid());
+        }
+        let mut halves = body.splitn(2, decimal_mark);
+        let whole = halves.next().unwrap_or_default();
+        let fraction = halves.next().unwrap_or_default();
+        if fraction.contains(decimal_mark) {
+            return Err(ambiguous());
+        }
+        if fraction.chars().any(is_separator) {
+            return Err(ambiguous());
+        }
+        if whole.is_empty() && fraction.is_empty() {
+            return Err(invalid());
+        }
+        let mut separators = whole.chars().filter(|c| is_separator(*c));
+        if let Some(separator) = separators.next() {
+            if separators.any(|c| c != separator) {
+                return Err(ambiguous());
+            }
+            let mut groups = whole.split(separator);
+            let first = groups.next().unwrap_or_default();
+            if !(1..=3).contains(&first.len()) || groups.any(|group| group.len() != 3) {
+                return Err(ambiguous());
+            }
+        }
+        Self::parse(trimmed, decimal_mark)
     }
 
     /// Parse a numeric literal, where `decimal_mark` may be `None`.
@@ -1484,5 +1562,112 @@ mod tests {
         assert_eq!(Dec::new(25, 1).rounded_even(0).mantissa, 2);
         assert_eq!(Dec::new(30, 0).rounded_even(2), Dec::new(30, 0));
         assert_eq!(Dec::new(30, 0).rounded_even(2).places, 0);
+    }
+
+    #[test]
+    fn strict_parse_accepts_well_formed_groups_and_refuses_the_rest() {
+        let ok = |input: &str, mark: char| Dec::parse_strict(input, mark).expect(input);
+        assert_eq!(ok("1,234.50", '.'), Dec::new(123_450, 2));
+        assert_eq!(ok("1,234", '.'), Dec::new(1234, 0));
+        assert_eq!(ok("1 234 567", '.'), Dec::new(1_234_567, 0));
+        assert_eq!(ok("-12.5", '.'), Dec::new(-125, 1));
+        assert_eq!(ok("+.5", '.'), Dec::new(5, 1));
+        assert_eq!(ok("1.234,50", ','), Dec::new(123_450, 2));
+        assert_eq!(ok("12,50", ','), Dec::new(1250, 2));
+        assert_eq!(ok("0,83", ','), Dec::new(83, 2));
+        assert_eq!(ok("1\u{a0}000,5", ','), Dec::new(10_005, 1));
+        let ambiguous = |input: &str, mark: char| {
+            assert!(
+                matches!(
+                    Dec::parse_strict(input, mark),
+                    Err(DecError::AmbiguousNumber { .. })
+                ),
+                "{input:?} with {mark:?}: {:?}",
+                Dec::parse_strict(input, mark)
+            );
+        };
+        // The 100× misreadings the lenient parse makes.
+        ambiguous("2,99", '.');
+        ambiguous("1,5", '.');
+        ambiguous("0.83", ',');
+        ambiguous("8.5", ',');
+        // Malformed grouping, mixed separators, separators after the mark,
+        // a repeated mark.
+        ambiguous("12,34,567", '.');
+        ambiguous("1,234 567", '.');
+        ambiguous("1.234,5", '.');
+        ambiguous("1.234.567", '.');
+        ambiguous(",234", '.');
+        assert!(matches!(
+            Dec::parse_strict("1e3", '.'),
+            Err(DecError::InvalidNumber(_))
+        ));
+        assert!(matches!(
+            Dec::parse_strict("", '.'),
+            Err(DecError::InvalidNumber(_))
+        ));
+        assert!(matches!(
+            Dec::parse_strict("12abc", '.'),
+            Err(DecError::InvalidNumber(_))
+        ));
+    }
+
+    proptest::proptest! {
+        /// Anything the strict parse accepts, the lenient (hledger) parse reads
+        /// to the same value: strictness only ever refuses, never re-reads.
+        #[test]
+        fn strict_parse_agrees_with_the_lenient_one_when_it_accepts(
+            body in "[-+]?[0-9 ,.'_]{0,24}",
+            comma in proptest::bool::ANY,
+        ) {
+            let mark = if comma { ',' } else { '.' };
+            if let Ok(strict) = Dec::parse_strict(&body, mark) {
+                let lenient = Dec::parse(&body, mark).expect("strict implies lenient");
+                proptest::prop_assert_eq!(strict, lenient);
+                proptest::prop_assert_eq!(strict.places, lenient.places);
+            }
+        }
+
+        /// A number rendered with either mark and a grouping separator reads
+        /// back to itself.
+        #[test]
+        fn strict_parse_round_trips_grouped_renderings(
+            whole in 0u64..10_000_000_000,
+            cents in 0u32..100,
+            comma in proptest::bool::ANY,
+            negative in proptest::bool::ANY,
+        ) {
+            let (mark, group) = if comma { (',', '.') } else { ('.', ',') };
+            let digits = whole.to_string();
+            let mut grouped = String::new();
+            for (at, digit) in digits.chars().enumerate() {
+                if at > 0 && (digits.len() - at) % 3 == 0 {
+                    grouped.push(group);
+                }
+                grouped.push(digit);
+            }
+            let sign = if negative { "-" } else { "" };
+            let text = format!("{sign}{grouped}{mark}{cents:02}");
+            let expected = i128::from(whole) * 100 + i128::from(cents);
+            let expected = if negative { -expected } else { expected };
+            proptest::prop_assert_eq!(Dec::parse_strict(&text, mark), Ok(Dec::new(expected, 2)));
+        }
+
+        /// A lone non-mark separator followed by one, two or four-plus digits
+        /// is always refused: it is the "2,99 read as 299" shape.
+        #[test]
+        fn strict_parse_refuses_short_or_long_trailing_groups(
+            whole in 1u32..1000,
+            tail in "[0-9]{1,2}|[0-9]{4,6}",
+            comma in proptest::bool::ANY,
+        ) {
+            let (mark, other) = if comma { (',', '.') } else { ('.', ',') };
+            let text = format!("{whole}{other}{tail}");
+            let refused = matches!(
+                Dec::parse_strict(&text, mark),
+                Err(DecError::AmbiguousNumber { .. })
+            );
+            proptest::prop_assert!(refused, "{}", text);
+        }
     }
 }

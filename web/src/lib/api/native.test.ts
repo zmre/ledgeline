@@ -2,8 +2,10 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {ApiUnreachableError} from "./client";
 import {
     ConflictError,
+    EngineError,
     EngineRefusalError,
     LedgelineApi,
+    MAX_ERROR_BODY_CHARS,
     MAX_UPLOAD_BYTES,
     NATIVE_UNAVAILABLE_MESSAGE,
     NativeApiUnavailableError,
@@ -161,6 +163,26 @@ describe("UNIT LedgelineApi — query building", () => {
     });
 });
 
+describe("UNIT LedgelineApi — hledger journal export", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const filter = {from: "2026-01-01", to: null, accounts: new Set(["income", "assets:receivable"]), query: "alder"};
+
+    it("asks with the rows' filter and today, and returns the text", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(new Response("; Exported\n", {status: 200, headers: {"Content-Type": "text/plain; charset=utf-8"}}));
+        vi.stubGlobal("fetch", fetchMock);
+        const text = await new LedgelineApi("http://127.0.0.1:5000").journalHledger(filter, "2026-12-11");
+        expect(text).toBe("; Exported\n");
+        expect(lastUrl(fetchMock)).toBe(
+            "http://127.0.0.1:5000/api/journal/export/hledger?from=2026-01-01&accounts=assets%3Areceivable%2Cincome&q=alder&today=2026-12-11"
+        );
+    });
+
+    it("maps a 400 to EngineRefusalError", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("from: not a date", 400)));
+        await expect(new LedgelineApi("http://127.0.0.1:5000").journalHledger(filter, "2026-12-11")).rejects.toBeInstanceOf(EngineRefusalError);
+    });
+});
+
 describe("UNIT LedgelineApi — error taxonomy", () => {
     afterEach(() => vi.unstubAllGlobals());
 
@@ -189,8 +211,10 @@ describe("UNIT LedgelineApi — error taxonomy", () => {
         await expect(new LedgelineApi("http://127.0.0.1:5000").netWorth()).rejects.toBeInstanceOf(ApiUnreachableError);
     });
 
-    it("maps other non-2xx (e.g. 500) to ApiUnreachableError", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", {status: 500, statusText: "Internal Server Error"})));
+    it("maps other non-2xx without the engine's sentence (e.g. a bodyless 500, a 401) to ApiUnreachableError", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", {status: 500, statusText: "Internal Server Error"})));
+        await expect(new LedgelineApi("http://127.0.0.1:5000").cashFlow()).rejects.toBeInstanceOf(ApiUnreachableError);
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("missing token", {status: 401, statusText: "Unauthorized"})));
         await expect(new LedgelineApi("http://127.0.0.1:5000").cashFlow()).rejects.toBeInstanceOf(ApiUnreachableError);
     });
 
@@ -240,10 +264,26 @@ describe("UNIT LedgelineApi — error taxonomy", () => {
         await expect(promise).rejects.not.toThrow(/doctype/);
     });
 
-    it("refuses a body too long to read, rather than truncating it into a half sentence", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("x".repeat(501), {status: 400, statusText: "Bad Request"})));
+    // A long plain-text body is the engine's (a parse error with hledger's
+    // output under it): it is cut to fit, never swapped for the status line,
+    // which says nothing about what to fix.
+    it("truncates a long plain-text body rather than dropping it", async () => {
+        const long = `hledger: parse error at line 3:\n${"x".repeat(5000)}`;
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(long, {status: 400, statusText: "Bad Request"})));
+        const promise = new LedgelineApi("http://127.0.0.1:5000").otherHoldings();
 
-        await expect(new LedgelineApi("http://127.0.0.1:5000").otherHoldings()).rejects.toThrow(/responded 400 Bad Request/);
+        await expect(promise).rejects.toThrow(/^hledger: parse error at line 3:/);
+        await expect(promise).rejects.toSatisfy((error: Error) => error.message.length === MAX_ERROR_BODY_CHARS && error.message.endsWith("…"));
+    });
+
+    it("types a 5xx with the engine's sentence as EngineError, not an unreachable engine", async () => {
+        const sentence = "Internal error: the server hit a bug while answering this request (index out of bounds).";
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(sentence, {status: 500, statusText: "Internal Server Error"})));
+        const promise = new LedgelineApi("http://127.0.0.1:5000").otherHoldings();
+
+        await expect(promise).rejects.toBeInstanceOf(EngineError);
+        await expect(promise).rejects.not.toBeInstanceOf(ApiUnreachableError);
+        await expect(promise).rejects.toThrow(sentence);
     });
 });
 
@@ -386,10 +426,23 @@ describe("UNIT LedgelineApi — write error taxonomy", () => {
         await expect(promise).rejects.not.toThrow(/doctype/);
     });
 
-    it("refuses an over-long write error body rather than truncating it into a half sentence", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("x".repeat(501), {status: 500, statusText: "Internal Server Error"})));
+    it("keeps a long write error body, truncated, as an EngineError", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(new Response(`nothing was written: ${"x".repeat(5000)}`, {status: 500, statusText: "Internal Server Error"}))
+        );
+        const promise = new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1);
 
-        await expect(new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1)).rejects.toThrow(/responded 500 Internal Server Error/);
+        await expect(promise).rejects.toBeInstanceOf(EngineError);
+        await expect(promise).rejects.toThrow(/^nothing was written: x+…$/);
+    });
+
+    it("still reports a bodyless 500 as the status line", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", {status: 500, statusText: "Internal Server Error"})));
+        const promise = new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1);
+
+        await expect(promise).rejects.toBeInstanceOf(ApiUnreachableError);
+        await expect(promise).rejects.toThrow(/responded 500 Internal Server Error/);
     });
 
     it("falls back to the mapped status's own sentence when a proxy's HTML page answers it", async () => {
@@ -542,5 +595,54 @@ describe("UNIT LedgelineApi — the rest of the import routes", () => {
         // a persisted value that fails on the next import.
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("/nope is not an executable file", 400)));
         await expect(new LedgelineApi("http://127.0.0.1:5000").putPrefs({hledgerPath: "/nope"})).rejects.toThrow("not an executable");
+    });
+});
+
+describe("UNIT LedgelineApi — assistant proposal writes", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const base = "http://127.0.0.1:5000/api/ai/sessions/s%201/proposals/p%2F1";
+
+    it("approves the staged edits with an empty body, so the engine writes exactly what it staged", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse({applied: true, changeset: "c1", proposal: {}}));
+        vi.stubGlobal("fetch", fetchMock);
+        await new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1");
+        expect(lastUrl(fetchMock)).toBe(`${base}/approve`);
+        expect(lastInit(fetchMock).method).toBe("POST");
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({});
+    });
+
+    it("approves a subset by sending its indices", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse({applied: true, changeset: "c1", proposal: {}}));
+        vi.stubGlobal("fetch", fetchMock);
+        await new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1", [0, 2]);
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({edits: [0, 2]});
+    });
+
+    it("an empty subset is sent as one, never as the staged edits", async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse({applied: true, changeset: "c1", proposal: {}}));
+        vi.stubGlobal("fetch", fetchMock);
+        await new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1", []);
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({edits: []});
+    });
+
+    it("a refused approve is a ConflictError carrying the engine's sentence", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("a check failed: journal parses", 409)));
+        const approving = new LedgelineApi("http://127.0.0.1:5000").aiApprove("s 1", "p/1");
+        await expect(approving).rejects.toBeInstanceOf(ConflictError);
+        await expect(approving).rejects.toThrow("a check failed: journal parses");
+    });
+
+    it("discards and sends back on their own routes; send-back carries the comment only when given", async () => {
+        const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({turn: 3}));
+        vi.stubGlobal("fetch", fetchMock);
+        const api = new LedgelineApi("http://127.0.0.1:5000");
+        await api.aiDiscard("s 1", "p/1");
+        expect(lastUrl(fetchMock)).toBe(`${base}/discard`);
+        expect(lastInit(fetchMock).method).toBe("POST");
+        await api.aiSendBack("s 1", "p/1", "use expenses:software");
+        expect(lastUrl(fetchMock)).toBe(`${base}/send-back`);
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({comment: "use expenses:software"});
+        await api.aiSendBack("s 1", "p/1");
+        expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual({});
     });
 });

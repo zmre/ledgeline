@@ -28,5 +28,11 @@ hledger --version > "$OUT/HLEDGER_VERSION"
 RUNNING=fixtures/journal-view/errors/running
 hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv 'assets:bank' 'cur:\$' > "$RUNNING/reg-usd.csv"
 hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv 'assets:bank' 'cur:EUR' > "$RUNNING/reg-eur.csv"
+# The same register narrowed by a description query: the running balance over a
+# search. Captured from hledger 2.0.
+hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv 'assets:bank' 'desc:euro' 'cur:\$' > "$RUNNING/reg-q-euro-usd.csv"
+hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv 'assets:bank' 'desc:euro' 'cur:EUR' > "$RUNNING/reg-q-euro-eur.csv"
+hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv -b 2026-01-12 'assets:bank' 'desc:euro' 'cur:EUR' > "$RUNNING/reg-q-euro-eur-from.csv"
+hledger --no-conf -f "$RUNNING/main.journal" reg --ignore-assertions -E -H -O csv 'assets:bank' 'desc:same day' 'cur:\$' > "$RUNNING/reg-q-sameday-usd.csv"
 
 echo "regenerated $(ls "$OUT" | wc -l | tr -d ' ') files in $OUT ($(cat "$OUT/HLEDGER_VERSION"))"

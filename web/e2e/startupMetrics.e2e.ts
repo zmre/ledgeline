@@ -182,8 +182,8 @@ test("startup metrics: the export downloads a workbook with five sheets", async 
 // A custom span running past the last month with revenue booked. The
 // metrics stop at 2026-06 (the fixture's last recognition month) rather than
 // reading July as every customer churning, and the heading says so.
-test("startup metrics: a span past the books' last closed month says Closed through", async ({page}) => {
+test("startup metrics: a span past the books' last closed month says Metrics through", async ({page}) => {
     await page.goto("/reports?tab=insights&istart=2024-11-01&iend=2026-10-31");
-    await expect(page.getByTestId("startup-closed-through")).toContainText("Closed through 2026-06");
+    await expect(page.getByTestId("startup-closed-through")).toContainText("Metrics through 2026-06");
     await expect(page.getByTestId("insights-box-arr-big")).toHaveText("$70,200.00");
 });

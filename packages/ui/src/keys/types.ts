@@ -115,6 +115,11 @@ export interface Binding {
      * listed Cmd++). It still fires. Default: listed.
      */
     help?: boolean;
+    /**
+     * A held key fires once: its auto-repeats are swallowed. For bindings that
+     * write (a check-off, an undo), where each repeat would be another write.
+     */
+    once?: boolean;
 }
 
 /** What `Binding.within` returns. An `Element` satisfies it; so does a test's object literal. */

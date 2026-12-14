@@ -17,6 +17,7 @@
     import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
+    import ErrorBoundary from "#ui/errors/ErrorBoundary.svelte";
     import {formatKeys} from "#ui/keys/chord.js";
     import KeyHelp from "#ui/keys/KeyHelp.svelte";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -494,7 +495,11 @@
             <!-- An open assistant panel sits beside the page on a wide window, over it on a narrow one. -->
             <main class="mx-auto w-full max-w-[100rem] grow p-4 {assistantPanelShown ? 'xl:pr-[29rem]' : ''}">
                 {#if (settings.serverUrl === null || settings.uiPrefsReady) && !nativeBlocked}
-                    {@render children()}
+                    <!-- A page that throws while rendering shows its message here,
+                         under a working header, instead of taking the app down. -->
+                    <ErrorBoundary label="This page" testid="page-error" resetKey={page.url.pathname}>
+                        {@render children()}
+                    </ErrorBoundary>
                 {/if}
             </main>
         </div>

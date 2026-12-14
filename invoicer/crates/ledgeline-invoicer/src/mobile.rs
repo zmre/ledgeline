@@ -83,7 +83,7 @@ impl Served {
         native: Option<Arc<dyn Native>>,
         mbr_probe: Option<MbrProbe>,
     ) -> Result<Self, OpenRefused> {
-        let (books, unopened) = match open_books(&vault, &main, mbr_probe) {
+        let (books, unopened) = match open_books(&vault, &main, mbr_probe, &app_dirs) {
             Ok(books) => (Some(books), None),
             Err(failure) => {
                 let waiting = opening_not_downloaded(&*vault);
@@ -195,9 +195,11 @@ impl Served {
         let vault = Arc::clone(&self.vault);
         let main = self.main.clone();
         let probe = self.mbr_probe;
-        let reopened = tokio::task::spawn_blocking(move || open_books(&vault, &main, probe))
-            .await
-            .unwrap_or_else(|e| Err(OpenFailure::other(format!("the refresh failed: {e}"))));
+        let app_dirs = self.state.app_dirs().clone();
+        let reopened =
+            tokio::task::spawn_blocking(move || open_books(&vault, &main, probe, &app_dirs))
+                .await
+                .unwrap_or_else(|e| Err(OpenFailure::other(format!("the refresh failed: {e}"))));
         let mut refreshed = Refreshed {
             kind: RefreshKind::Reloaded,
             changed: Vec::new(),
@@ -270,8 +272,10 @@ fn open_books(
     vault: &Arc<dyn Vault>,
     main: &VaultPath,
     mbr_probe: Option<MbrProbe>,
+    app_dirs: &AppDirs,
 ) -> Result<Arc<OpenBooks>, OpenFailure> {
     let books = OpenBooks::open_in(Arc::clone(vault), main.clone(), mbr_probe)?;
+    books.use_matching(app_dirs);
     books.install_starters();
     books.reconcile_all();
     Ok(Arc::new(books))

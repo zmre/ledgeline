@@ -525,3 +525,37 @@ fn csv_cells_never_start_a_formula() {
         assert_eq!(format::csv_field(cell), want, "{cell:?}");
     }
 }
+
+/// `-t` marks a table as a tree (its parents include their children), the
+/// last of `-t`/`-l` winning; a flat balance whose names hledger did not
+/// shorten is not one.
+#[test]
+fn tree_mode_comes_from_the_flags_or_shortened_names() {
+    let spec = |source: &str| {
+        let words = shlex::split(source).expect("splits");
+        match DataSpec::from_words(&words).expect("valid") {
+            DataSpec::Hledger(spec) => spec,
+            other => panic!("not hledger: {other:?}"),
+        }
+    };
+    for version in VERSIONS {
+        let json = bytes(version, "bal_M_pivot");
+        let periodic = |source: &str| {
+            DataTable::from_hledger_json(&spec(source), &json)
+                .expect("builds")
+                .show
+                .tree
+        };
+        assert!(periodic("bal -M -t expenses"));
+        assert!(!periodic("bal -M expenses"));
+        assert!(!periodic("bal -M -t -l expenses"));
+        assert!(periodic("bal -M -l --tree expenses"));
+        let flat =
+            DataTable::from_hledger_json(&spec("bal"), &bytes(version, "bal")).expect("builds");
+        assert_eq!(
+            flat.show.tree,
+            flat.rows.iter().any(|r| r.label != r.name),
+            "{version}: a plain balance is a tree exactly when its names were shortened"
+        );
+    }
+}

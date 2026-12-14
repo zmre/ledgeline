@@ -54,8 +54,9 @@ fn dec(text: &str) -> Dec {
 /// `ledgeline-export.xlsx` is written by Ledgeline's own journal-tab export
 /// (`web/src/lib/export/journalXlsx.ts`), which promises QuickBooks Online's
 /// Journal layout. Reading it back here is that promise's test: a four-account
-/// paycheck stays one group, a priced share purchase is carried at cost, and
-/// the dimension tags come back as QuickBooks columns.
+/// paycheck stays one group, a priced share purchase is carried at cost, the
+/// dimension tags come back as QuickBooks columns, and a transaction's `id:`
+/// is its group marker.
 /// `(id, date, type, [(account, amount)])` — one parsed group, flattened for comparison.
 type GroupSummary<'a> = (&'a str, &'a str, &'a str, Vec<(&'a str, Dec)>);
 
@@ -101,7 +102,9 @@ fn ledgeline_own_journal_export_reads_back_as_a_quickbooks_journal() {
                 ],
             ),
             (
-                "12",
+                // Its `id:` tag, not its tindex 12: the marker the importer
+                // writes back as `id:`, so a re-import finds it.
+                "simplefin-ACT-9f3",
                 "2026-03-28",
                 "Journal Entry",
                 vec![

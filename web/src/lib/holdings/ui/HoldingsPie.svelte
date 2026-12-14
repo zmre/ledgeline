@@ -220,7 +220,7 @@
         {:else if failed && profiles !== null}
             <!-- An older answer is still on screen; say it could not be refreshed rather than pass it off as current. -->
             <span class="flex items-center gap-1 text-xs text-muted" data-testid="holdings-pie-stale">
-                Couldn't refresh classifications.
+                Couldn't refresh classifications{holdingsProfiles.error === null ? "" : `: ${holdingsProfiles.error.message}`}.
                 <button type="button" class="link" onclick={retry}>Retry</button>
             </span>
         {:else if yahooHint !== null}
@@ -232,7 +232,9 @@
         <!-- No answer yet: hold the pie's own height so nothing below jumps when it lands. -->
         <div class="flex h-56 w-full flex-col items-center justify-center gap-2 text-sm text-muted sm:h-64" data-testid="holdings-pie-pending">
             {#if failed}
-                <p data-testid="holdings-pie-error">Couldn't load classifications.</p>
+                <p data-testid="holdings-pie-error">
+                    Couldn't load classifications{holdingsProfiles.error === null ? "." : `: ${holdingsProfiles.error.message}`}
+                </p>
                 <button type="button" class="btn btn-ghost btn-xs" onclick={retry}>Retry</button>
             {:else}
                 <span class="loading loading-md loading-spinner" aria-hidden="true"></span>

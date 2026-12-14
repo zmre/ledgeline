@@ -29,6 +29,7 @@
     import {goto} from "$app/navigation";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import type {DataView} from "#ui/ui/dataView.js";
@@ -68,6 +69,8 @@
     const previous = $derived<Range | null>(query.compare && !allTime ? previousRange(range) : null);
     const tabQuery = $derived(filtersQueryString(filtersOf(query)));
     let metaError = $state<Error | null>(null);
+    /** A live reload of the meta that failed while the older one stays. */
+    let metaRefreshError = $state<Error | null>(null);
     let metaSeq = 0;
     function loadMeta(): void {
         const mine = ++metaSeq;
@@ -76,11 +79,12 @@
                 if (mine !== metaSeq) return;
                 meta = m;
                 metaError = null;
+                metaRefreshError = null;
             })
             .catch((e: unknown) => {
                 if (mine !== metaSeq) return;
                 if (meta === null) metaError = e instanceof Error ? e : new Error(String(e));
-                else console.warn("time dashboard:", e);
+                else metaRefreshError = e instanceof Error ? e : new Error(String(e));
             });
     }
 
@@ -193,6 +197,7 @@
 
 <div class="@container mx-auto flex max-w-6xl flex-col gap-4" data-testid="time-dashboard">
     <TimeTabs current="overview" overviewHref={`${page.url.pathname}${page.url.search}`} entriesHref={withQuery(entriesBase, tabQuery)} />
+    <RefreshFailed error={metaRefreshError} onRetry={loadMeta} testid="time-dash-refresh-failed" />
     {#if metaError !== null || meta === null}
         <AsyncSection
             view={metaError !== null ? "error" : "loading"}

@@ -283,7 +283,15 @@ where
     F: FnOnce(&OpenBooks) -> Result<Value, ApiError> + Send + 'static,
 {
     let books = state.open_books()?;
-    blocking(status, move || f(&books)).await
+    let state = state.clone();
+    blocking(status, move || {
+        // The shared preference may have changed (here, or in Ledgeline):
+        // read it each time, so every figure follows it.
+        let matching = super::prefs::receivable_matching(&state);
+        books.session().set_matching(matching);
+        f(&books)
+    })
+    .await
 }
 
 /// `409`: no books are open. When the books were asked for but couldn't
@@ -389,7 +397,7 @@ async fn books(State(state): State<AppState>, Query(params): Query<BooksParams>)
             "invoices": {
                 "all": invoices.len(),
                 "drafts": invoices.iter().filter(|d| d.header.status == Some(Status::Draft)).count(),
-                "open": invoices.iter().filter(|d| views::open_in(states, d)).count(),
+                "open": invoices.iter().filter(|d| views::open_on(states, d, &today)).count(),
                 "overdue": invoices.iter().filter(|d| views::overdue_in(states, d, &today)).count(),
             },
             "customers": index.customers().len(),
@@ -417,8 +425,8 @@ async fn books(State(state): State<AppState>, Query(params): Query<BooksParams>)
 }
 
 /// `GET /api/invoices`' query: the invoice list's URL contract
-/// (with `paid_from`/`paid_to`), plus `type`, `open`, `overdue`
-/// and `today`. A blank value is no
+/// (with `paid_from`/`paid_to` and `commodity`), plus `type`, `open`,
+/// `overdue` and `today`. A blank value is no
 /// filter, so the SPA can pass its URL through as it is.
 #[derive(Debug, Default, Deserialize)]
 struct ListParams {
@@ -445,6 +453,8 @@ struct ListParams {
     aged: Option<String>,
     /// Number, customer, reference or total holding this text.
     q: Option<String>,
+    /// Only this commodity (`$`): the dashboard's figures are per commodity.
+    commodity: Option<String>,
     /// `number`, `customer`, `date`, `due`, `total` or `status`.
     sort: Option<String>,
     /// `asc` (the default) or `desc`.
@@ -498,6 +508,7 @@ impl ListParams {
                 .map(|a| views::Aged::parse(a).ok_or_else(|| bad("aged", a)))
                 .transpose()?,
             text: given(self.q.as_ref()).map(str::to_string),
+            commodity: given(self.commodity.as_ref()).map(str::to_string),
             sort: given(self.sort.as_ref())
                 .map(|s| views::InvoiceSort::parse(s).ok_or_else(|| bad("sort", s)))
                 .transpose()?,

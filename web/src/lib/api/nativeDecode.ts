@@ -67,6 +67,8 @@ import {
     MANUAL_REMIND_DAYS_DEFAULT,
     RECOGNITION_ROWS,
     RECOGNITION_ROWS_DEFAULT,
+    RECEIVABLE_MATCHINGS,
+    RECEIVABLE_MATCHING_DEFAULT,
     SETTLEMENT_LOOKBACK_DEFAULT,
     SETTLEMENT_LEAD_DEFAULT,
     RETURN_INCOME_DEFAULT,
@@ -90,6 +92,7 @@ import type {
     AliasRename,
     BalanceCheck,
     CandidateSignals,
+    CandidatesRefresh,
     CliParity,
     CommitResult,
     ConfRefusalReason,
@@ -109,11 +112,13 @@ import type {
     QbCommitResult,
     QbDateFormat,
     QbFileOrdering,
+    QbConflict,
     QbIdMatches,
     QbOrdering,
     QbPreview,
     QbSample,
     RulesCandidate,
+    RulesRevisions,
     SortMove,
     SortResult,
     StagedFile,
@@ -1363,6 +1368,7 @@ interface RawStagedFile {
     statementIndex?: number;
     notes?: RawConvertNote[];
     candidates?: RawRulesCandidate[];
+    candidatesRevision?: string | null;
     defaults?: RawStageDefaults;
 }
 
@@ -1401,6 +1407,8 @@ interface RawFieldDiff {
 
 interface RawConflict {
     id?: string;
+    // Absent from an engine that predates it.
+    index?: number;
     diffs?: RawFieldDiff[];
 }
 
@@ -1438,6 +1446,11 @@ interface RawDryRun {
     records?: unknown;
     overrides?: number;
     cliNote?: string | null;
+    rulesRevision?: string | null;
+    // Additive and nullable: why id matching / the review queue is off for a
+    // proposal the engine could not read back. See WireProposal.
+    idMatchingUnavailable?: string | null;
+    reviewUnavailable?: string | null;
     stderr?: string;
 }
 
@@ -1477,10 +1490,16 @@ interface RawSortResult {
 // byte-for-byte (`RawConflict`/`RawFieldDiff` above), so only the outer
 // object — which drops `statusChanged`/`statusChangedTotal` — is new here.
 
+interface RawQbConflict extends RawConflict {
+    date?: string;
+    description?: string;
+    updatable?: boolean;
+}
+
 interface RawQbIdMatches {
     new?: number;
     unchanged?: number;
-    conflicting?: RawConflict[];
+    conflicting?: RawQbConflict[];
     conflictingTotal?: number;
 }
 
@@ -1529,6 +1548,8 @@ interface RawQbOrdering {
 interface RawQbCommitResult {
     imported?: number;
     updated?: number;
+    // Absent from an engine that predates per-row choices.
+    updatedIds?: unknown[];
     idMatches?: RawQbIdMatches;
     ordering?: RawQbOrdering;
     overrides?: number;
@@ -4736,6 +4757,9 @@ export function decodeStagedFile(raw: unknown): StagedFile {
         notes: frozen(notes.filter((note): note is ConvertNote => note !== null)),
         unknownNoteCount: notes.filter((note) => note === null).length,
         candidates: frozen(staged.candidates.map((candidate, i) => decodeCandidate(candidate, `staged file candidates[${i}]`))),
+        // Absent from an engine that cannot rank the cards again: they then
+        // stay as staged, which is what they always did.
+        candidatesRevision: optStr(staged.candidatesRevision, "staged file candidatesRevision"),
         defaults: decodeStageDefaults(staged.defaults, "staged file defaults"),
     });
 }
@@ -4761,9 +4785,23 @@ function decodeFieldDiff(raw: RawFieldDiff | undefined, context: string): FieldD
 
 function decodeConflict(raw: RawConflict | undefined, context: string): Conflict {
     if (raw === undefined || raw === null) throw new ApiShapeError(`${context}: missing conflict`);
+    const index = optNum(raw.index, `${context} index`);
+    if (index !== null && (!Number.isSafeInteger(index) || index < 1)) throw new ApiShapeError(`${context}: invalid index ${index}`);
     return Object.freeze({
         id: str(raw.id, `${context} id`),
+        index,
         diffs: frozen((raw.diffs ?? []).map((diff, i) => decodeFieldDiff(diff, `${context} diffs[${i}]`))),
+    });
+}
+
+function decodeQbConflict(raw: RawQbConflict | undefined, context: string): QbConflict {
+    const base = decodeConflict(raw, context);
+    return Object.freeze({
+        ...base,
+        date: optStr(raw?.date, `${context} date`) ?? "",
+        description: optStr(raw?.description, `${context} description`) ?? "",
+        // Absent from an older engine, which had no per-row choice to offer.
+        updatable: raw?.updatable === true,
     });
 }
 
@@ -4798,6 +4836,44 @@ function decodeBalanceCheck(raw: RawBalanceCheck | null | undefined, context: st
     });
 }
 
+/** `records.skippedByRules`: how many CSV records the rules file dropped, or null (absent from an older engine). */
+function skippedByRules(records: unknown): number | null {
+    if (typeof records !== "object" || records === null) return null;
+    const value = (records as {skippedByRules?: unknown}).skippedByRules;
+    return value === undefined || value === null ? null : num(value, "dry run records skippedByRules");
+}
+
+/**
+ * `POST /api/import/rules-revision`: the dry run's rules token and the
+ * candidate cards' token, each null when the engine has none for that stage
+ * (or, for `rulesRevision`, for that rules file, or when none was asked about).
+ * `candidatesRevision` is absent, and so null, from an engine that predates it.
+ */
+export function decodeRulesRevision(raw: unknown): RulesRevisions {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError("rules revision: expected an object");
+    const answer = raw as {rulesRevision?: unknown; candidatesRevision?: unknown};
+    return Object.freeze({
+        rulesRevision: optStr(answer.rulesRevision, "rules revision"),
+        candidatesRevision: optStr(answer.candidatesRevision, "rules revision candidatesRevision"),
+    });
+}
+
+/**
+ * `POST /api/import/candidates`: the stage's candidate cards ranked again, or
+ * `candidates: null` when the `since` revision was still current and nothing
+ * was ranked.
+ */
+export function decodeCandidatesRefresh(raw: unknown): CandidatesRefresh {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError("candidates: expected an object");
+    const answer = raw as {candidates?: unknown; candidatesRevision?: unknown};
+    let candidates: readonly RulesCandidate[] | null = null;
+    if (answer.candidates !== null && answer.candidates !== undefined) {
+        if (!Array.isArray(answer.candidates)) throw new ApiShapeError("candidates: expected a candidates array or null");
+        candidates = frozen((answer.candidates as RawRulesCandidate[]).map((candidate, i) => decodeCandidate(candidate, `candidates[${i}]`)));
+    }
+    return Object.freeze({candidates, candidatesRevision: str(answer.candidatesRevision, "candidates candidatesRevision")});
+}
+
 /**
  * `POST /api/import/dry-run` → what hledger would write, or why it would not.
  *
@@ -4810,7 +4886,8 @@ export function decodeDryRun(raw: unknown): DryRunResult {
     if (typeof run !== "object" || run === null || typeof run.ok !== "boolean") {
         throw new ApiShapeError("dry run: expected an ok flag");
     }
-    if (!run.ok) return Object.freeze({ok: false as const, stderr: str(run.stderr, "dry run stderr")});
+    const rulesRevision = optStr(run.rulesRevision, "dry run rulesRevision");
+    if (!run.ok) return Object.freeze({ok: false as const, stderr: str(run.stderr, "dry run stderr"), rulesRevision});
     const txns = decodeStagedTxns(run.txns, "dry run txns", decodeCsvStagedTxn);
     return Object.freeze({
         ok: true as const,
@@ -4829,6 +4906,10 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         records: decodeStagedRecords(run.records, "dry run records", txns.length),
         overrides: optNum(run.overrides, "dry run overrides") ?? 0,
         cliNote: optStr(run.cliNote, "dry run cliNote"),
+        rulesRevision,
+        idMatchingUnavailable: optStr(run.idMatchingUnavailable, "dry run idMatchingUnavailable"),
+        reviewUnavailable: optStr(run.reviewUnavailable, "dry run reviewUnavailable"),
+        skippedByRules: skippedByRules(run.records),
     });
 }
 
@@ -4894,7 +4975,7 @@ function decodeQbIdMatches(raw: RawQbIdMatches | undefined, context: string): Qb
     return Object.freeze({
         new: num(raw.new, `${context} new`),
         unchanged: num(raw.unchanged, `${context} unchanged`),
-        conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeConflict(conflict, `${context} conflicting[${i}]`))),
+        conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeQbConflict(conflict, `${context} conflicting[${i}]`))),
         conflictingTotal: num(raw.conflictingTotal, `${context} conflictingTotal`),
     });
 }
@@ -4963,6 +5044,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
     return Object.freeze({
         imported: num(result.imported, "qb commit result imported"),
         updated: num(result.updated, "qb commit result updated"),
+        updatedIds: frozen(result.updatedIds === undefined ? [] : decodeStrings(result.updatedIds, "qb commit result updatedIds")),
         idMatches: decodeQbIdMatches(result.idMatches, "qb commit result idMatches"),
         ordering: decodeQbOrdering(result.ordering, "qb commit result ordering"),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
@@ -5176,6 +5258,10 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         settlementToleranceBps:
             prefs.settlementToleranceBps === undefined ? SETTLEMENT_TOLERANCE_DEFAULT : whole(prefs.settlementToleranceBps, "ui-prefs settlementToleranceBps"),
         settlementLeadDays: prefs.settlementLeadDays === undefined ? SETTLEMENT_LEAD_DEFAULT : whole(prefs.settlementLeadDays, "ui-prefs settlementLeadDays"),
+        receivableMatching:
+            prefs.receivableMatching === undefined
+                ? RECEIVABLE_MATCHING_DEFAULT
+                : decodeEnum(RECEIVABLE_MATCHINGS, prefs.receivableMatching as string | undefined, "ui-prefs receivableMatching"),
         // Defaulted when ABSENT, like the keys above: an older
         // engine must still load everyone's other settings.
         returnIncomeAccounts:
@@ -5205,6 +5291,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
             prefs.journalAmounts === undefined
                 ? JOURNAL_AMOUNTS_DEFAULT
                 : decodeEnum(JOURNAL_AMOUNTS, prefs.journalAmounts as string | undefined, "ui-prefs journalAmounts"),
+        journalAutoRunning: prefs.journalAutoRunning === undefined ? false : bool("journalAutoRunning"),
         // Defaulted when absent like the keys above.
         lotsNoticeSeen: prefs.lotsNoticeSeen === undefined ? false : bool("lotsNoticeSeen"),
         // Defaulted when absent like the keys above.

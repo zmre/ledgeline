@@ -205,6 +205,8 @@ export interface Moved {
 export interface Entries {
     source: string;
     command: string | null;
+    /** What the list can't say by itself (a historical report's start date), or null. */
+    note?: string | null;
     grid: {header: string[]; rows: {cells: {text: string}[]; strong: boolean; depth: number | null}[]};
 }
 

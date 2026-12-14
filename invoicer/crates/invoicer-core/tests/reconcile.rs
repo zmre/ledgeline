@@ -23,7 +23,11 @@ const INV_108: &str = "invoices/2026-11-17 Customer X Invoice 108.md";
 
 fn states(books: &InvoiceBooks) -> BookStates {
     let loaded = books.load().expect("loads");
-    BookStates::build(loaded.journal(), books::Basis::of(&loaded))
+    BookStates::build(
+        loaded.journal(),
+        books::Basis::of(&loaded),
+        Default::default(),
+    )
 }
 
 fn paid_of(books: &InvoiceBooks, index: &DocumentIndex, number: &str) -> Option<BooksPaid> {
@@ -56,6 +60,7 @@ fn run(books: &InvoiceBooks, index: &mut DocumentIndex, dry_run: bool) -> reconc
         &ReconcileOptions {
             only: None,
             dry_run,
+            matching: Default::default(),
         },
     )
 }
@@ -64,7 +69,11 @@ fn run(books: &InvoiceBooks, index: &mut DocumentIndex, dry_run: bool) -> reconc
 /// files in the accrual fixture).
 fn findings(books: &InvoiceBooks, index: &DocumentIndex) -> Vec<Problem> {
     let loaded = books.load().expect("loads");
-    let states = BookStates::build(loaded.journal(), books::Basis::of(&loaded));
+    let states = BookStates::build(
+        loaded.journal(),
+        books::Basis::of(&loaded),
+        Default::default(),
+    );
     reconcile::audit(books, index, &loaded, &states, None)
         .into_iter()
         .filter(|p| !(p.code == ProblemCode::OrphanTransaction && p.message.contains(" 200")))
@@ -208,6 +217,7 @@ fn reconcile_mirrors_new_payments_and_changes_only_paid() {
         &ReconcileOptions {
             only: Some(vec!["105".into()]),
             dry_run: true,
+            matching: Default::default(),
         },
     );
     assert_eq!(one.checked, 1);
@@ -856,4 +866,42 @@ fn recognize_posts_what_is_due_never_after_today() {
         posted.matches("Recognized  ; recognition:").count(),
         journal.matches("Recognized  ; recognition:").count() + 10
     );
+}
+
+/// A refund that names the invoice it refunds (a receivable debit handing
+/// money back through the bank) is not a second booking of the number: the
+/// checks find nothing booked twice, the invoice still previews and
+/// re-books, and it is owed again what was handed back.
+#[test]
+fn a_refund_naming_its_invoice_reopens_it_and_is_not_booked_twice() {
+    let dir = scratch("accrual", "refund-named");
+    let journal = read(&dir, "books.journal");
+    write(
+        &dir,
+        "books.journal",
+        &format!(
+            "{journal}\n2026-11-12 Refund to Fabrikam  ; invoice: 102\n    \
+             assets:accounts receivable  $400.00  ; customer: Fabrikam\n    \
+             assets:bank:checking\n"
+        ),
+    );
+    let (books, index) = open(&dir);
+    assert!(
+        !findings(&books, &index)
+            .iter()
+            .any(|p| p.message.contains("102") && p.message.contains("more than once")),
+        "{:#?}",
+        findings(&books, &index)
+    );
+    let preview = books.preview(&index, "102").expect("previews");
+    assert_eq!(preview.in_step, Some(true));
+    // $2,900 paid on 2026-10-20, $400 of it handed back: $2,500 kept.
+    assert_eq!(
+        paid_of(&books, &index, "102"),
+        partial(&[("2026-10-20", 250_000)])
+    );
+    let states = states(&books);
+    let doc = index.by_number("102")[0];
+    assert!(!states.is_open_on(doc, "2026-11-11"));
+    assert!(states.is_open_on(doc, "2026-11-12"));
 }

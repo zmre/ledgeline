@@ -433,6 +433,7 @@ mod tests {
             position: SourcePos { line: 1, column: 1 },
             source_file: "/x".into(),
             aliases: Vec::new(),
+            repeats: Vec::new(),
         };
         let decls = vec![
             decl("clients", &[("billable", "yes")]),

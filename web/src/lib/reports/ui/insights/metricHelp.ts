@@ -63,8 +63,8 @@ export const METRIC_HELP = {
     },
 
     "closed-through": {
-        label: "Closed through",
-        title: "Closed through",
+        label: "Metrics through",
+        title: "Metrics through",
         text: "Startup metrics stop at the last month with recurring revenue recorded, so a month whose revenue recognition isn't booked yet doesn't read as churn.",
         formula: "the last month with any kpi: recurring posting on or before the span's end",
     },

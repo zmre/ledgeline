@@ -107,7 +107,13 @@ impl Default for Words {
             unit: WordList::of(&["Unit"]),
             item: WordList::of(&["Code", "SKU"]),
             subtotal: WordList::of(&["Subtotal"]),
-            total: WordList::of(&["Total due", "Total", "Balance due", "Amount due"]),
+            total: WordList::of(&[
+                "Total due",
+                "Total",
+                "Balance due",
+                "Amount due",
+                "Grand total",
+            ]),
             deposit: WordList::of(&["Less deposit"]),
             tax: WordList::of(&["Sales tax"]),
             customer_tag: "customer".to_string(),
@@ -148,11 +154,89 @@ impl Words {
         Ok(words)
     }
 
-    /// Whether `text` labels a total row: a subtotal word or a total word.
+    /// Whether `text` labels a total row: a subtotal word or a total word,
+    /// also with a trailing colon or a parenthesized note (`Total:`,
+    /// `Total due (USD)`).
     #[must_use]
     pub fn is_total_label(&self, text: &str) -> bool {
-        self.subtotal.matches(text) || self.total.matches(text)
+        self.total_label(text) == Some(LabelMatch::Exact)
     }
+
+    /// How `text` reads as a total label: [`LabelMatch::Exact`] for a total
+    /// word (after [`label_core`]), [`LabelMatch::Contains`] when a total word
+    /// starts or ends it as a whole word (`Total for March`, `Invoice
+    /// total`), `None` otherwise.
+    #[must_use]
+    pub fn total_label(&self, text: &str) -> Option<LabelMatch> {
+        let core = label_core(text);
+        let lists = [&self.subtotal, &self.total];
+        if lists.iter().any(|list| list.matches(core)) {
+            return Some(LabelMatch::Exact);
+        }
+        lists
+            .iter()
+            .flat_map(|list| list.words())
+            .any(|word| starts_with_word(core, word) || ends_with_word(core, word))
+            .then_some(LabelMatch::Contains)
+    }
+
+    /// Whether `text` begins with a deposit word as a whole word: `Less
+    /// deposit (Invoice 104)`, `Less deposit: March`.
+    #[must_use]
+    pub fn is_deposit_label(&self, text: &str) -> bool {
+        self.deposit
+            .words()
+            .iter()
+            .any(|word| starts_with_word(text.trim(), word))
+    }
+}
+
+/// How a label matched a word list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LabelMatch {
+    /// One of the words, give or take a trailing colon or `(…)` note.
+    Exact,
+    /// A word at the start or end of a longer label.
+    Contains,
+}
+
+/// A label without what doesn't change which word it is: surrounding space,
+/// trailing colons, and one trailing parenthesized note (`Total (USD):`).
+#[must_use]
+pub fn label_core(text: &str) -> &str {
+    fn strip(t: &str) -> &str {
+        t.trim().trim_end_matches(':').trim_end()
+    }
+    let text = strip(text);
+    let without_note = text
+        .strip_suffix(')')
+        .and_then(|inner| inner.rfind('(').map(|open| &text[..open]))
+        .filter(|rest| !rest.trim().is_empty());
+    strip(without_note.unwrap_or(text))
+}
+
+/// Whether `text` starts with `word` as a whole word: the same words (as
+/// [`same_word`] compares them), the last one followed by the end or by a
+/// character that can't continue a word (`Total:`, `deposit(Invoice 104)`).
+fn starts_with_word(text: &str, word: &str) -> bool {
+    let want: Vec<&str> = word.split_whitespace().collect();
+    let have: Vec<&str> = text.split_whitespace().collect();
+    let Some((last_wanted, leading)) = want.split_last() else {
+        return false;
+    };
+    if have.len() < want.len() || !have.iter().zip(leading).all(|(a, b)| same_word(a, b)) {
+        return false;
+    }
+    let last = have[leading.len()].to_lowercase();
+    last.strip_prefix(&last_wanted.to_lowercase())
+        .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric()))
+}
+
+/// Whether `text` ends with `word` as a whole word (`Grand total`).
+fn ends_with_word(text: &str, word: &str) -> bool {
+    let wanted = word.split_whitespace().count();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.len() > wanted && same_word(&words[words.len() - wanted..].join(" "), word)
 }
 
 #[cfg(test)]
@@ -197,5 +281,43 @@ mod tests {
         ] {
             assert!(Words::from_ledgeline_toml(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn total_labels_tolerate_colons_notes_and_longer_labels() {
+        let words = Words::default();
+        for label in [
+            "Total",
+            "Total:",
+            "Total due:",
+            "Total (USD)",
+            "TOTAL (USD):",
+            "Grand total",
+            "Subtotal",
+        ] {
+            assert_eq!(words.total_label(label), Some(LabelMatch::Exact), "{label}");
+            assert!(words.is_total_label(label), "{label}");
+        }
+        for label in ["Total for March", "Invoice total", "Subtotal, services"] {
+            assert_eq!(
+                words.total_label(label),
+                Some(LabelMatch::Contains),
+                "{label}"
+            );
+            assert!(!words.is_total_label(label), "{label}");
+        }
+        for label in ["Totally new widget", "Design", "(USD)", "Subtotals review"] {
+            assert_eq!(words.total_label(label), None, "{label}");
+        }
+    }
+
+    #[test]
+    fn deposit_labels_start_with_a_deposit_word() {
+        let words = Words::default();
+        assert!(words.is_deposit_label("Less deposit (Invoice 104)"));
+        assert!(words.is_deposit_label("less  deposit"));
+        assert!(words.is_deposit_label("Less deposit: March"));
+        assert!(!words.is_deposit_label("Less deposited"));
+        assert!(!words.is_deposit_label("Deposit"));
     }
 }

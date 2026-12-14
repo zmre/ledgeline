@@ -24,18 +24,8 @@
     import {editing} from "#lib/stores/editing.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
-    import {
-        CUSTOMER_TAG,
-        dayShort,
-        draftToWire,
-        monthShort,
-        newScheduleId,
-        partyKindFor,
-        specToDraft,
-        termLabel,
-        VENDOR_TAG,
-        type ScheduleDraft,
-    } from "../model";
+    import {shortDay} from "#lib/format/dates.js";
+    import {CUSTOMER_TAG, draftToWire, monthShort, newScheduleId, partyKindFor, specToDraft, termLabel, VENDOR_TAG, type ScheduleDraft} from "../model";
     import {accrual} from "../store.svelte";
     import type {ContractKind, Restatement, Schedule, TransactionSchedules} from "../types";
     import {
@@ -358,7 +348,7 @@
         const parts = [`${counts.periods}${each}`, `${counts.posted} posted`];
         if (counts.due > 0) parts.push(`${counts.due} due`);
         if (counts.closed > 0) parts.push(`${counts.closed} due in closed periods`);
-        if (counts.next !== null) parts.push(`next ${dayShort(counts.next)}`);
+        if (counts.next !== null) parts.push(`next ${shortDay(counts.next, today)}`);
         return parts.join(" · ");
     }
 

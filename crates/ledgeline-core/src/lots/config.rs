@@ -464,48 +464,36 @@ pub(crate) fn self_and_ancestors(name: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// hledger's `accountNameInferType`: an English top-level name, refined by
-/// the subtype regexes.
+/// hledger's `accountNameInferType`: an English top-level name
+/// ([`categorize`], the one root matcher), refined by the subtype regexes.
+/// The reports' own inference reads this too
+/// ([`infer_account_type`](crate::reports::account_types::infer_account_type)),
+/// so the two can never disagree about a name.
 pub(crate) fn infer_type(account: &str) -> Option<AcctType> {
+    use crate::reports::accounts::{RootCategory, categorize};
     let lower = account.to_lowercase();
-    let mut parts = lower.split(':');
-    let top = parts.next().unwrap_or("");
-    let rest: Vec<&str> = parts.collect();
-    let second = rest.first().copied();
-    match top {
-        "asset" | "assets" => {
-            const CASH: [&str; 11] = [
-                "cash",
-                "bank",
-                "check",
-                "checking",
-                "chequ",
-                "chequing",
-                "cheque",
-                "chequeing",
-                "saving",
-                "savings",
-                "current",
-            ];
-            if rest.iter().any(|part| CASH.contains(part)) {
+    let second = lower.split(':').nth(1);
+    match categorize(account) {
+        RootCategory::Asset => {
+            if crate::reports::account_types::matches_cash_name(account) {
                 Some(AcctType::Cash)
             } else {
                 Some(AcctType::Asset)
             }
         }
-        "debt" | "debts" | "liability" | "liabilities" => Some(AcctType::Liability),
-        "equity" => Some(match second {
+        RootCategory::Liability => Some(AcctType::Liability),
+        RootCategory::Equity => Some(match second {
             Some("trade" | "trades" | "trading" | "conversion") => AcctType::Conversion,
             Some(part) if is_unrealised(part) => AcctType::UnrealisedGain,
             Some("imbalance" | "imbalances") => AcctType::Imbalance,
             _ => AcctType::Equity,
         }),
-        "income" | "incomes" | "revenue" | "revenues" => Some(match second {
+        RootCategory::Revenue => Some(match second {
             Some(part) if is_gain(part) => AcctType::Gain,
             _ => AcctType::Revenue,
         }),
-        "expense" | "expenses" => Some(AcctType::Expense),
-        _ => None,
+        RootCategory::Expense => Some(AcctType::Expense),
+        RootCategory::Other => None,
     }
 }
 
@@ -637,6 +625,14 @@ mod tests {
         assert_eq!(infer_type("equity:conversion"), Some(AcctType::Conversion));
         assert_eq!(infer_type("liabilities:broker"), Some(AcctType::Liability));
         assert_eq!(infer_type("stuff"), None);
+        // Whole root segments only, and `debts` is a liability (hledger 2.0's
+        // `accounts --types` on each name).
+        assert_eq!(infer_type("debts:card"), Some(AcctType::Liability));
+        assert_eq!(infer_type("incometax:federal"), None);
+        assert_eq!(infer_type("assets:check"), Some(AcctType::Cash));
+        assert_eq!(infer_type("assets:cheque"), Some(AcctType::Cash));
+        assert_eq!(infer_type("assets:cashbox"), Some(AcctType::Asset));
+        assert_eq!(infer_type("equity:trades"), Some(AcctType::Conversion));
     }
 
     #[test]

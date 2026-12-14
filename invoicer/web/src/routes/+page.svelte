@@ -19,6 +19,7 @@
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import type {DataView} from "#ui/ui/dataView.js";
     import {fetchDashboard, openInLedgeline} from "#lib/api.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
@@ -31,6 +32,8 @@
 
     let dashboard = $state<Dashboard | null>(null);
     let error = $state<Error | null>(null);
+    /** A live reload that failed while older figures stay on screen. */
+    let refreshError = $state<Error | null>(null);
     const view = $derived<DataView>(error !== null ? "error" : dashboard !== null ? "data" : "loading");
     let opening = $state(false);
     let openError = $state<string | null>(null);
@@ -52,11 +55,13 @@
                 if (mine !== latest) return;
                 dashboard = d;
                 error = null;
+                refreshError = null;
             })
             .catch((e: unknown) => {
                 if (mine !== latest) return;
-                if (dashboard === null) error = e instanceof Error ? e : new Error(String(e));
-                else console.warn("dashboard:", e);
+                const failure = e instanceof Error ? e : new Error(String(e));
+                if (dashboard === null) error = failure;
+                else refreshError = failure;
             })
             .finally(() => {
                 if (mine === latest) loadingPaid = false;
@@ -115,6 +120,7 @@
 
 <div class="@container mx-auto flex max-w-6xl flex-col gap-4">
     <h1 class="text-2xl font-semibold tracking-tight">Home</h1>
+    <RefreshFailed error={refreshError} onRetry={retry} testid="dashboard-refresh-failed" />
     <AsyncSection {view} value={dashboard} {error} testid="dashboard-error" label="the dashboard" loadingLabel="Loading the dashboard" onRetry={retry}>
         {#snippet children(d)}
             {#if d.invoices === 0 && d.commodities.length === 0}

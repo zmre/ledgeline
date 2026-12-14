@@ -110,6 +110,16 @@ export const SETTLEMENT_TOLERANCE_DEFAULT = 300;
 /** How many days a payment may come BEFORE its invoice and still be matched (a payroll draw, then its bill), 0–60. Default 4. */
 export const SETTLEMENT_LEAD_RANGE = [0, 60] as const;
 export const SETTLEMENT_LEAD_DEFAULT = 4;
+/**
+ * How a payment without a `match:` link is matched to invoices
+ * (`RECEIVABLE_MATCHING` in ui_prefs.rs), shared with Ledgeline Invoicer and
+ * Reporter: `links` settles by links alone, `invoice-tag` follows a link, else
+ * the `invoice:` number it names, else the oldest open invoice, and `fifo`
+ * always pays the oldest open invoice.
+ */
+export const RECEIVABLE_MATCHINGS = ["links", "invoice-tag", "fifo"] as const;
+export type ReceivableMatching = (typeof RECEIVABLE_MATCHINGS)[number];
+export const RECEIVABLE_MATCHING_DEFAULT: ReceivableMatching = "invoice-tag";
 
 /**
  * A folder inside the journal's folder (`RelDir` in ui_prefs.rs): relative,
@@ -155,10 +165,12 @@ export const PINNABLE_UI_PREF_KEYS = [
     "settlementLookbackDays",
     "settlementToleranceBps",
     "settlementLeadDays",
+    "receivableMatching",
     "returnIncomeAccounts",
     "autoSortJournal",
     "journalRows",
     "journalAmounts",
+    "journalAutoRunning",
 ] as const;
 
 export type PinnableUiPrefKey = (typeof PINNABLE_UI_PREF_KEYS)[number];
@@ -251,6 +263,8 @@ export interface UiPrefs {
     settlementToleranceBps: number;
     /** Days a payment may precede its invoice, 0–60. Default 4. */
     settlementLeadDays: number;
+    /** How a payment without a link is matched to invoices. Default `invoice-tag`. */
+    receivableMatching: ReceivableMatching;
     /**
      * Account-name fragments (any case) marking the income
      * accounts whose credits are RETURN on the holdings they buy — a
@@ -277,6 +291,11 @@ export interface UiPrefs {
     journalDetail: boolean;
     /** Signed amounts, or Debit and Credit columns. */
     journalAmounts: JournalAmounts;
+    /**
+     * Show the running balance whenever exactly one account is selected, as
+     * though it were pinned (an "auto" pin, never written to the URL).
+     */
+    journalAutoRunning: boolean;
     /** The one-time "this book uses lots" notice was dismissed (once, for every book). */
     lotsNoticeSeen: boolean;
     /**
@@ -323,6 +342,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "settlementLookbackDays",
     "settlementToleranceBps",
     "settlementLeadDays",
+    "receivableMatching",
     "returnIncomeAccounts",
     "autoSortJournal",
     "checkForUpdates",
@@ -330,6 +350,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "journalRows",
     "journalDetail",
     "journalAmounts",
+    "journalAutoRunning",
     "lotsNoticeSeen",
     "dismissedSuggestions",
 ];
@@ -456,6 +477,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     settlementLookbackDays: SETTLEMENT_LOOKBACK_DEFAULT,
     settlementToleranceBps: SETTLEMENT_TOLERANCE_DEFAULT,
     settlementLeadDays: SETTLEMENT_LEAD_DEFAULT,
+    receivableMatching: RECEIVABLE_MATCHING_DEFAULT,
     returnIncomeAccounts: [...RETURN_INCOME_DEFAULT],
     autoSortJournal: false,
     checkForUpdates: CHECK_PREF_DEFAULT,
@@ -463,6 +485,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalRows: JOURNAL_ROWS_DEFAULT,
     journalDetail: false,
     journalAmounts: JOURNAL_AMOUNTS_DEFAULT,
+    journalAutoRunning: false,
     lotsNoticeSeen: false,
     dismissedSuggestions: [],
 });
@@ -524,6 +547,9 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         settlementLookbackDays: wholeIn(parsed.settlementLookbackDays, SETTLEMENT_LOOKBACK_RANGE, SETTLEMENT_LOOKBACK_DEFAULT),
         settlementToleranceBps: wholeIn(parsed.settlementToleranceBps, SETTLEMENT_TOLERANCE_RANGE, SETTLEMENT_TOLERANCE_DEFAULT),
         settlementLeadDays: wholeIn(parsed.settlementLeadDays, SETTLEMENT_LEAD_RANGE, SETTLEMENT_LEAD_DEFAULT),
+        receivableMatching: RECEIVABLE_MATCHINGS.includes(parsed.receivableMatching as ReceivableMatching)
+            ? (parsed.receivableMatching as ReceivableMatching)
+            : base.receivableMatching,
         returnIncomeAccounts: Array.isArray(parsed.returnIncomeAccounts) ? cleanFilters(parsed.returnIncomeAccounts) : [...base.returnIncomeAccounts],
         autoSortJournal: flag(parsed.autoSortJournal, base.autoSortJournal),
         checkForUpdates: isCheckPref(parsed.checkForUpdates) ? parsed.checkForUpdates : base.checkForUpdates,
@@ -532,6 +558,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         journalRows: JOURNAL_ROWS.includes(parsed.journalRows as JournalRows) ? (parsed.journalRows as JournalRows) : base.journalRows,
         journalDetail: flag(parsed.journalDetail, base.journalDetail),
         journalAmounts: JOURNAL_AMOUNTS.includes(parsed.journalAmounts as JournalAmounts) ? (parsed.journalAmounts as JournalAmounts) : base.journalAmounts,
+        journalAutoRunning: flag(parsed.journalAutoRunning, base.journalAutoRunning),
         lotsNoticeSeen: flag(parsed.lotsNoticeSeen, base.lotsNoticeSeen),
         dismissedSuggestions: cleanDismissed(parsed.dismissedSuggestions),
     };

@@ -17,12 +17,12 @@ describe("COMPONENT PaidFunnel", () => {
         expect(screen.getByTestId("funnel-drafts-amount").textContent).toBe("$13,600.00");
         expect(screen.getByTestId("funnel-drafts-count").textContent).toBe("1 draft");
         const owed = screen.getByTestId("funnel-outstanding");
-        expect(owed.getAttribute("href")).toBe("/app/invoices?status=open");
+        expect(owed.getAttribute("href")).toBe("/app/invoices?status=open&commodity=%24");
         expect(screen.getByTestId("funnel-outstanding-amount").textContent).toBe("$22,850.00");
         expect(screen.getByTestId("funnel-outstanding-count").textContent).toBe("7 owed");
         expect(screen.getByTestId("funnel-overdue").textContent).toContain("$12,700.00 overdue");
         const paid = screen.getByTestId("funnel-paid");
-        expect(paid.getAttribute("href")).toBe("/app/invoices?paid_from=2026-10-24&paid_to=2026-11-22");
+        expect(paid.getAttribute("href")).toBe("/app/invoices?paid_from=2026-10-24&paid_to=2026-11-22&commodity=%24");
         expect(paid.textContent).toContain("Paid · last 30 days");
         expect(screen.getByTestId("funnel-paid-amount").textContent).toBe("$1,000.00");
         expect(screen.getByTestId("funnel-paid-count").textContent).toBe("1 paid");

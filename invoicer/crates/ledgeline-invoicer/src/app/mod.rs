@@ -296,7 +296,12 @@ pub(crate) fn router(state: AppState, security: Security, token: AccessToken, po
 pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<MbrGate>) -> Router {
     // The token guard covers exactly the API routes (`route_layer`), as
     // Ledgeline's does.
-    let api = security::protect(api::routes(), &security, &[]);
+    // The SPA's uncaught errors onto stderr (`ledgeline_shell::client_log`).
+    let api = api::routes().route(
+        "/api/client-log",
+        ledgeline_shell::client_log::route::<AppState>(),
+    );
+    let api = security::protect(api, &security, &[]);
     let router = Router::new()
         .merge(api)
         .route(SPA_BASE, get(spa_page))

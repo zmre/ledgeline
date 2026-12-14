@@ -30,7 +30,7 @@
 //! [`cluster_by_amount`]).
 
 use super::ReportError;
-use super::account_types::{AccountType, account_decls, declared_types, resolve_account_type};
+use super::account_types::{AccountType, account_decls, declared_types, is_account_type};
 use super::aggregate::slot_mut;
 use super::periods::{add_months, days_between, parts};
 use super::prices::base_target;
@@ -274,15 +274,16 @@ fn expense_charge(
     if crate::accrual::is_recognition_entry(txn) {
         return Ok(None);
     }
-    let type_of = |account: &str| resolve_account_type(account, declared);
-    if written(txn).any(|posting| type_of(&posting.account.0) == Some(AccountType::Revenue)) {
+    // Subtypes fold in: a `type: G` gain leg is revenue too.
+    let is = |account: &str, category| is_account_type(account, declared, category);
+    if written(txn).any(|posting| is(&posting.account.0, AccountType::Revenue)) {
         return Ok(None);
     }
     let mut total = Dec::zero();
     let mut accounts: Vec<String> = Vec::new();
     let mut funding: Vec<String> = Vec::new();
     for posting in written(txn) {
-        if type_of(&posting.account.0) != Some(AccountType::Expense) {
+        if !is(&posting.account.0, AccountType::Expense) {
             funding.push(posting.account.0.clone());
             continue;
         }

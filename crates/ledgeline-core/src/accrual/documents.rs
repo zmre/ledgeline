@@ -12,6 +12,9 @@
 //! - a payment tagged `invoice:` (its settlement posting runs the other way);
 //! - a void reversal (it carries [`VOID_TAG`]);
 //! - a cash-books **Apply payment** deposit (no settlement posting at all);
+//! - a refund ([`super::receivables::is_refund`]): a receivable debit
+//!   handing money back, which reverses a payment rather than bills, even
+//!   when it names the invoice it refunds;
 //! - a posted recognition entry or anything generated.
 //!
 //! Invoices and bills are separate namespaces ([`AccrualRole::Receivable`],
@@ -26,6 +29,7 @@ use crate::edit::Fingerprint;
 use crate::matching::PostingRef;
 use crate::model::{Journal, PostingType, Tindex, Transaction};
 use crate::projections::is_generated;
+use crate::reports::{AccountTypes, account_decls};
 
 /// The invoice-side settlement posting of `txn`, and its role: the first real
 /// posting with one cost-free, non-zero amount on a receivable account as a
@@ -58,6 +62,19 @@ pub fn document_posting(txn: &Transaction, roles: &AccrualRoles) -> Option<(usiz
     })
 }
 
+/// [`document_posting`], unless the transaction is a refund
+/// ([`super::receivables::is_refund`]): the posting of a document that was
+/// issued (an invoice or a bill), never of money handed back.
+#[must_use]
+pub fn issued_document_posting(
+    txn: &Transaction,
+    roles: &AccrualRoles,
+    types: &AccountTypes,
+) -> Option<(usize, AccrualRole)> {
+    document_posting(txn, roles)
+        .filter(|(_, role)| !super::receivables::is_refund(txn, *role, types, roles))
+}
+
 /// Every numbered document in a journal, by role and number.
 #[derive(Debug, Clone, Default)]
 pub struct DocumentIndex {
@@ -67,15 +84,16 @@ pub struct DocumentIndex {
 impl DocumentIndex {
     /// One pass over `journal`: every transaction with a non-empty
     /// [`INVOICE_TAG`] and an invoice-side settlement posting
-    /// ([`document_posting`]).
+    /// ([`document_posting`]) that is not a refund.
     #[must_use]
     pub fn build(journal: &Journal, roles: &AccrualRoles) -> Self {
+        let types = AccountTypes::new(&account_decls(journal));
         let mut by_key: FxHashMap<(AccrualRole, String), Vec<PostingRef>> = FxHashMap::default();
         for (position, txn) in journal.transactions.iter().enumerate() {
             let Some(number) = tag_value(&txn.tags, INVOICE_TAG).filter(|n| !n.is_empty()) else {
                 continue;
             };
-            let Some((posting, role)) = document_posting(txn, roles) else {
+            let Some((posting, role)) = issued_document_posting(txn, roles, &types) else {
                 continue;
             };
             by_key

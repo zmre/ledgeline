@@ -15,6 +15,7 @@
     // are props, and each keeps its own checked list.
     import {formatAmount} from "#lib/domain/money.js";
     import {txnFlowAmounts} from "#lib/journal/rowModel.js";
+    import {localToday} from "#lib/stores/filters.svelte.js";
     import {checkState, shortAccount, shortDate, type SimilarRow} from "../card";
     import ReviewIcon from "./ReviewIcon.svelte";
 
@@ -39,6 +40,8 @@
         /** The prefix of every test id in the section (and its list's DOM id), unique per section on a card. */
         testid?: string;
     } = $props();
+
+    const today = localToday();
 
     const checkedSet = $derived(new Set(checked));
     const tri = $derived(checkState(rows, checkedSet));
@@ -134,7 +137,7 @@
                                     disabled={!canApply}
                                     aria-label="Apply to {row.txn.txn.date} {row.txn.txn.description}"
                                 />
-                                <span class="text-xs text-muted tabular-nums">{shortDate(row.txn.txn.date)}</span>
+                                <span class="text-xs text-muted tabular-nums">{shortDate(row.txn.txn.date, today)}</span>
                                 <span class="min-w-0">
                                     <span class="block truncate font-mono text-xs" title={row.txn.txn.description}>{row.txn.txn.description}</span>
                                     {#if row.rename !== null || row.moves.length > 0 || row.inQueue}

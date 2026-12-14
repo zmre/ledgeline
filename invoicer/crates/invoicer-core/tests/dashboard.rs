@@ -4,10 +4,15 @@
 use invoicer_core::books::Basis;
 use invoicer_core::doc::Money;
 use invoicer_core::index::DocumentIndex;
+use invoicer_core::receivables::receivables;
 use invoicer_core::reconcile::BookStates;
 use invoicer_core::settings::Settings;
 use invoicer_core::views::dashboard::{Dashboard, DashboardOptions, dashboard, recognition_view};
-use ledgeline_core::accrual::ops::Books;
+use invoicer_core::views::{Aged, ListQuery, ListStatus, list};
+use ledgeline_core::Dec;
+use ledgeline_core::accrual::ops::{Books, Loaded};
+use ledgeline_core::accrual::receivables::Matching;
+use ledgeline_core::accrual::{AccrualRole, AccrualRoles};
 use ledgeline_core::vault::LocalVault;
 use std::path::PathBuf;
 
@@ -28,7 +33,7 @@ fn on(name: &str, today: &str, options: Option<DashboardOptions>) -> Dashboard {
     let settings = Settings::read(&vault).expect("settings");
     let options = options.unwrap_or_else(|| DashboardOptions::of(&settings));
     let index = DocumentIndex::open(&vault, settings, Money::of_journal(loaded.journal()));
-    let states = BookStates::build(loaded.journal(), Basis::of(&loaded));
+    let states = BookStates::build(loaded.journal(), Basis::of(&loaded), Default::default());
     let recognition = loaded
         .recognition_exists()
         .then(|| recognition_view(&loaded.due(today), today));
@@ -291,4 +296,379 @@ fn recently_updated_is_latest_event_first() {
         (first.customer.as_deref(), first.total.as_deref()),
         (Some("Customer X"), Some("$13,600.00"))
     );
+}
+
+/// Books read in place from `journal` with an empty books folder (no
+/// invoice files), matched as `matching` says.
+fn on_journal(journal: &str, today: &str, matching: Matching) -> (Dashboard, Loaded) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures")
+        .join(journal)
+        .canonicalize()
+        .expect("fixture exists");
+    let loaded = Books::open(&path).expect("opens").load().expect("loads");
+    let folder = tempfile::tempdir().expect("tempdir");
+    let vault = LocalVault::new(folder.path());
+    let settings = Settings::read(&vault).expect("settings");
+    let options = DashboardOptions::of(&settings);
+    let index = DocumentIndex::open(&vault, settings, Money::of_journal(loaded.journal()));
+    let states = BookStates::build(loaded.journal(), Basis::of(&loaded), matching);
+    (dashboard(&index, &states, None, today, &options), loaded)
+}
+
+/// The receivable accounts' balance on `day`, straight from the postings.
+fn receivable_balance(loaded: &Loaded, day: &str) -> Dec {
+    let roles = AccrualRoles::of(loaded.journal());
+    loaded
+        .journal()
+        .transactions
+        .iter()
+        .filter(|t| t.date.as_str() <= day)
+        .flat_map(|t| &t.postings)
+        .filter(|p| roles.role(&p.account.0) == Some(AccrualRole::Receivable))
+        .flat_map(|p| &p.amounts)
+        .fold(Dec::zero(), |sum, a| sum.add(a.quantity).expect("adds"))
+}
+
+const QB: &str = "receivables/qb-unlinked.journal";
+
+/// QuickBooks books read with links only: every invoice is open and
+/// overdue and every payment an unapplied credit, while the receivable
+/// balance is zero and no invoice can be listed. The figures still say so:
+/// the credits sit beside what is owed, the balance is zero, and every
+/// figure is marked as not in the invoice list.
+#[test]
+fn links_only_reproduces_the_unlinked_books_and_still_balances() {
+    let (d, loaded) = on_journal(QB, TODAY, Matching::Links);
+    assert_eq!(d.basis, Basis::Accrual);
+    assert_eq!(d.matching, "links");
+    let usd = &d.commodities[0];
+    assert_eq!(
+        (usd.outstanding.text.as_str(), usd.outstanding.count),
+        ("$3,170.40", 6)
+    );
+    assert_eq!(usd.overdue.count, 6);
+    assert_eq!(usd.unfiled, usd.outstanding, "no invoice can be listed");
+    assert_eq!(usd.unfiled_overdue, usd.overdue);
+    assert_eq!(usd.unapplied.text, "$3,170.40");
+    let balance = usd.balance.as_ref().expect("accrual");
+    assert_eq!(balance.amount, Dec::zero());
+    assert_eq!(receivable_balance(&loaded, TODAY), Dec::zero());
+    assert_eq!(usd.oldest_overdue.as_ref().map(|o| o.listed), Some(false));
+}
+
+/// The same books by invoice tag (the default): oldest first per customer,
+/// with the untagged payment queued by its payee and the refund using up
+/// the overpayment's credit. Nothing is owed and nothing is a credit.
+#[test]
+fn by_invoice_tag_unlinked_books_are_settled() {
+    let (d, loaded) = on_journal(QB, TODAY, Matching::default());
+    assert_eq!(d.matching, "invoice-tag");
+    for c in &d.commodities {
+        assert_eq!(c.outstanding.count, 0, "{c:#?}");
+        assert_eq!(c.unapplied.count, 0, "{c:#?}");
+        assert_eq!(c.balance.as_ref().map(|b| b.amount), Some(Dec::zero()));
+    }
+    assert_eq!(receivable_balance(&loaded, TODAY), Dec::zero());
+    // Mid-year: Birch's second invoice is open, partly by the prepayment
+    // and the untagged payment; the balance is still hledger's.
+    let (d, loaded) = on_journal(QB, "2026-06-10", Matching::default());
+    let usd = &d.commodities[0];
+    assert_eq!(
+        (usd.outstanding.text.as_str(), usd.outstanding.count),
+        ("$300.00", 1)
+    );
+    assert_eq!(usd.matched.fifo, 5, "settled oldest first: {usd:#?}");
+    assert_eq!(
+        usd.balance.as_ref().map(|b| b.amount),
+        Some(receivable_balance(&loaded, "2026-06-10"))
+    );
+}
+
+/// Whatever the matching and the day, what is owed less the unapplied
+/// credit (plus what can't be itemised) is the receivable balance.
+#[test]
+fn net_is_the_receivable_balance_in_every_mode_on_every_day() {
+    for (_, matching) in Matching::NAMES {
+        for day in [
+            "2026-01-05",
+            "2026-01-31",
+            "2026-02-03",
+            "2026-02-26",
+            "2026-03-21",
+            "2026-04-15",
+            "2026-04-20",
+            "2026-06-10",
+            TODAY,
+        ] {
+            let (d, loaded) = on_journal(QB, day, matching);
+            let net = d
+                .commodities
+                .iter()
+                .filter_map(|c| c.balance.as_ref())
+                .fold(Dec::zero(), |sum, b| sum.add(b.amount).expect("adds"));
+            assert_eq!(net, receivable_balance(&loaded, day), "{matching:?} {day}");
+        }
+    }
+}
+
+/// Opens `name` as an invoicer books folder: its index and book states.
+fn folder(name: &str) -> (DocumentIndex, BookStates) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(name)
+        .canonicalize()
+        .expect("fixture exists");
+    let loaded = Books::open(&dir.join("books.journal"))
+        .expect("opens")
+        .load()
+        .expect("loads");
+    let vault = LocalVault::new(&dir);
+    let settings = Settings::read(&vault).expect("settings");
+    let index = DocumentIndex::open(&vault, settings, Money::of_journal(loaded.journal()));
+    let states = BookStates::build(loaded.journal(), Basis::of(&loaded), Matching::default());
+    (index, states)
+}
+
+/// The invoice list's rows for `query`, as paths.
+fn listed(
+    index: &DocumentIndex,
+    states: &BookStates,
+    query: &ListQuery,
+    today: &str,
+) -> Vec<String> {
+    let mut out: Vec<String> = list(index, Some(states), &[], query, today)
+        .into_iter()
+        .map(|e| e.path.to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+/// Every dashboard figure that links to the invoice list counts exactly
+/// the rows that list shows (its own filter, its commodity), and says how
+/// much more it holds that the list can't show.
+#[test]
+fn each_figure_is_the_rows_of_the_list_it_links_to() {
+    for name in ["accrual", "cash"] {
+        for today in [TODAY, "2026-10-01", "2027-11-17"] {
+            let (index, states) = folder(name);
+            figures_are_their_lists(&index, &states, today, name);
+        }
+    }
+}
+
+/// [`each_figure_is_the_rows_of_the_list_it_links_to`] for one folder and
+/// day.
+fn figures_are_their_lists(index: &DocumentIndex, states: &BookStates, today: &str, name: &str) {
+    let options = DashboardOptions::of(index.settings());
+    let d = dashboard(index, states, None, today, &options);
+    let view = receivables(index, states, today, options.dso_days);
+    for c in &d.commodities {
+        let query = |status: Option<ListStatus>, aged: Option<&str>| {
+            let q = ListQuery {
+                commodity: Some(c.commodity.clone()),
+                aged: aged.map(|a| Aged::parse(a).expect("aged")),
+                ..ListQuery::default()
+            };
+            status.map_or(q.clone(), |s| q.with_status(s))
+        };
+        let at = format!("{name} {today} {}", c.commodity);
+        let rows = |q: &ListQuery| listed(index, states, q, today);
+        // Outstanding and overdue.
+        let open = rows(&query(Some(ListStatus::Open), None));
+        assert_eq!(
+            open.len(),
+            c.outstanding.count - c.unfiled.count,
+            "open {at}"
+        );
+        let mut expected: Vec<String> = view
+            .open
+            .iter()
+            .filter(|i| i.commodity == c.commodity && i.listed)
+            .filter_map(|i| i.path.as_ref().map(ToString::to_string))
+            .collect();
+        expected.sort();
+        assert_eq!(open, expected, "open rows {at}");
+        // The outstanding figure is the open items' sum, none dated later.
+        let owed = view
+            .open
+            .iter()
+            .filter(|i| i.commodity == c.commodity)
+            .inspect(|i| assert!(i.date.as_str() <= today, "{i:?} after {at}"))
+            .fold(Dec::zero(), |sum, i| sum.add(i.outstanding).expect("adds"));
+        assert_eq!(owed, c.outstanding.amount, "outstanding {at}");
+        let overdue = rows(&query(Some(ListStatus::Overdue), None));
+        assert_eq!(
+            overdue.len(),
+            c.overdue.count - c.unfiled_overdue.count,
+            "overdue {at}"
+        );
+        // Each bucket.
+        for b in &c.buckets {
+            let aged = rows(&query(None, Some(&b.key)));
+            assert_eq!(aged.len(), b.count - b.unfiled.count, "{} {at}", b.key);
+            let owed = view
+                .open
+                .iter()
+                .filter(|i| i.commodity == c.commodity && i.listed)
+                .filter(|i| aged.contains(&i.path.as_ref().expect("listed").to_string()))
+                .fold(Dec::zero(), |sum, i| sum.add(i.outstanding).expect("adds"));
+            assert_eq!(
+                owed,
+                b.amount.sub(b.unfiled.amount).expect("subs"),
+                "{} amount {at}",
+                b.key
+            );
+        }
+    }
+    // Paid in the window.
+    for p in &d.paid.commodities {
+        let q = ListQuery {
+            paid_from: Some(d.paid.from.clone()),
+            paid_to: Some(d.paid.to.clone()),
+            commodity: Some(p.commodity.clone()),
+            ..ListQuery::default()
+        };
+        let paid = listed(index, states, &q, today);
+        assert_eq!(paid.len(), p.count - p.unfiled, "paid {name} {today}");
+    }
+}
+
+/// The accrual fixture with a refund naming a paid invoice, an untagged
+/// refund, and an invoice and a payment dated after the fixture's today
+/// (the invoice's customer written in another case), in a temporary copy.
+fn accrual_with_refunds_and_future_dates() -> (tempfile::TempDir, PathBuf) {
+    fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).expect("mkdir");
+        for entry in std::fs::read_dir(from).expect("read_dir") {
+            let entry = entry.expect("entry");
+            let target = to.join(entry.file_name());
+            if entry.file_type().expect("type").is_dir() {
+                copy_dir(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), &target).expect("copy");
+            }
+        }
+    }
+    let from = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/accrual")
+        .canonicalize()
+        .expect("fixture exists");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("books");
+    copy_dir(&from, &root);
+    let journal = root.join("books.journal");
+    let text = std::fs::read_to_string(&journal).expect("reads");
+    std::fs::write(
+        &journal,
+        format!(
+            "{text}
+2026-11-12 Refund to Fabrikam  ; invoice: 102
+    assets:accounts receivable  $400.00  ; customer: Fabrikam
+    assets:bank:checking
+
+2026-11-13 Refund to Contoso
+    assets:accounts receivable  $100.00  ; customer: Contoso
+    assets:bank:checking
+
+2026-12-01 Contoso | Invoice 2005  ; invoice: 2005, due: 2026-12-31
+    assets:accounts receivable  $700.00  ; customer: contoso
+    revenue:consulting
+
+2026-12-05 CONTOSO ACH 4
+    assets:bank:checking        $50.00
+    assets:accounts receivable  ; customer: Contoso
+"
+        ),
+    )
+    .expect("writes");
+    (dir, journal)
+}
+
+/// Refunds and future dates keep every figure equal to its list, the net
+/// equal to the receivable balance, and each customer's balance what its
+/// open items owe as of the day: a refund reopens what it hands back, and
+/// nothing dated later is owed yet.
+#[test]
+fn refunds_and_future_dates_keep_figures_lists_and_balances_equal() {
+    let (_dir, journal) = accrual_with_refunds_and_future_dates();
+    let session = invoicer_core::session::Session::open_local(&journal).expect("opens");
+    let loaded = session.loaded().expect("loads");
+    let customer = |today: &str, title: &str| -> (Vec<String>, Vec<String>) {
+        let accounts = invoicer_core::views::account::customer_accounts(&session, today);
+        let account = &accounts
+            .iter()
+            .find(|a| a.entry.title == title)
+            .expect(title)
+            .account;
+        (
+            account.balance.iter().map(|b| b.amount.clone()).collect(),
+            account.credits.iter().map(|b| b.amount.clone()).collect(),
+        )
+    };
+    for today in [
+        "2026-11-11",
+        TODAY,
+        "2026-12-02",
+        "2026-12-05",
+        "2027-11-17",
+    ] {
+        figures_are_their_lists(session.index(), session.book_states(), today, "refunds");
+        let options = DashboardOptions::of(session.index().settings());
+        let d = dashboard(
+            session.index(),
+            session.book_states(),
+            None,
+            today,
+            &options,
+        );
+        let net = d
+            .commodities
+            .iter()
+            .filter_map(|c| c.balance.as_ref())
+            .fold(Dec::zero(), |sum, b| sum.add(b.amount).expect("adds"));
+        assert_eq!(net, receivable_balance(&loaded, today), "net {today}");
+        // Every customer's balance is positive and adds up to no more than
+        // what is outstanding.
+        let accounts = invoicer_core::views::account::customer_accounts(&session, today);
+        let owed = accounts
+            .iter()
+            .flat_map(|a| &a.account.balance)
+            .inspect(|b| assert!(b.value > Dec::zero(), "{b:?} {today}"))
+            .fold(Dec::zero(), |sum, b| sum.add(b.value).expect("adds"));
+        let outstanding = d.commodities.iter().fold(Dec::zero(), |sum, c| {
+            sum.add(c.outstanding.amount).expect("adds")
+        });
+        assert!(owed <= outstanding, "{owed:?} > {outstanding:?} on {today}");
+    }
+    // Fabrikam paid 102 in full; the refund naming it reopens $400 of that
+    // invoice (its file, in the open list), not a second invoice 102.
+    assert_eq!(customer("2026-11-11", "Fabrikam").0, Vec::<String>::new());
+    assert_eq!(customer(TODAY, "Fabrikam").0, ["$400.00"]);
+    let view = receivables(session.index(), session.book_states(), TODAY, 90);
+    let fabrikam: Vec<(Option<&str>, bool, Dec)> = view
+        .open
+        .iter()
+        .filter(|i| i.customer.as_deref() == Some("Fabrikam"))
+        .map(|i| (i.number.as_deref(), i.listed, i.outstanding))
+        .collect();
+    assert_eq!(fabrikam, [(Some("102"), true, Dec::new(40_000, 2))]);
+    let open = listed(
+        session.index(),
+        session.book_states(),
+        &ListQuery::default().with_status(ListStatus::Open),
+        TODAY,
+    );
+    assert!(
+        open.iter().any(|p| p.contains("Fabrikam Invoice 102")),
+        "{open:?}"
+    );
+    // Contoso: 107's $2,000 left, plus the untagged $100 refund reopening
+    // the invoice it last paid; the December invoice (tagged `contoso`)
+    // only once it is dated, and its payment only on its day.
+    assert_eq!(customer(TODAY, "Contoso").0, ["$2,100.00"]);
+    assert_eq!(customer("2026-12-02", "Contoso").0, ["$2,800.00"]);
+    assert_eq!(customer("2026-12-05", "Contoso").0, ["$2,750.00"]);
+    assert_eq!(customer("2026-12-05", "Contoso").1, Vec::<String>::new());
 }

@@ -80,7 +80,8 @@
 //! [`Stage::aligned`] for candidate scoring, where every candidate has a
 //! different `skip` and therefore needs a different copy.
 
-use ledgeline_core::convert::{self, SourceFormat};
+use ledgeline_core::convert::{self, SourceFormat, Tabular};
+use ledgeline_core::rules::RulesPath;
 use ledgeline_core::vault::{Vault, VaultPath};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -98,7 +99,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// make this process hold.
 pub(crate) const MAX_UPLOAD_BYTES: usize = 16 * 1024 * 1024;
 
-/// How many stages one session keeps. Oldest-first eviction.
+/// How many stages one session keeps, per [`Origin`]. Oldest-first eviction.
 ///
 /// A cap rather than an unbounded map because every stage holds a file for the
 /// life of the session, and a client that drops fifty statements without
@@ -228,9 +229,67 @@ pub(crate) struct Stage {
     /// Numbers run directories, so no two runs share one ([`Stage::run`],
     /// [`Stage::preview_slot`]).
     runs: AtomicU64,
+    /// The rules file this stage's last dry run read, under the id the client
+    /// named it by — see [`Stage::rules_token`].
+    rules_in_play: Mutex<Option<(String, RulesPath)>>,
+    /// What this stage's candidate cards were last ranked from and over — see
+    /// [`Stage::cards`]. `None` for a stage no ranking has run for (a CSV
+    /// Ledgeline wrote itself).
+    cards: Mutex<Option<CardsInPlay>>,
+}
+
+/// The candidate cards of one staged upload, as the last ranking left them:
+/// enough to rank them again, and to tell whether that would be worth it.
+#[derive(Debug, Clone)]
+pub(crate) struct CardsInPlay {
+    /// The converted statement the cards were scored against. Kept because
+    /// scoring reads the parsed rows and the statement's own metadata, and the
+    /// staged CSV alone has lost the second.
+    pub(crate) data: Arc<Tabular>,
+    /// The rules files the cards show, by id. The paths came from a scan, so
+    /// they are already confined.
+    pub(crate) files: Vec<(String, RulesPath)>,
 }
 
 impl Stage {
+    /// Remember what this stage's candidate cards were just ranked from and
+    /// over, replacing any earlier ranking.
+    pub(crate) fn remember_cards(&self, cards: CardsInPlay) {
+        *self.cards.lock().unwrap_or_else(PoisonError::into_inner) = Some(cards);
+    }
+
+    /// What the last ranking of this stage's candidate cards was ranked from
+    /// and over, or `None` when none has run.
+    pub(crate) fn cards(&self) -> Option<CardsInPlay> {
+        self.cards
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Remember the rules file a dry run of this stage just read, so that
+    /// [`rules_token`](Self::rules_token) can answer for it without a fresh
+    /// directory scan. The path came from a scan, so it is already confined.
+    pub(crate) fn remember_rules(&self, id: &str, rules: &RulesPath) {
+        *self
+            .rules_in_play
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((id.to_string(), rules.clone()));
+    }
+
+    /// The current [`RulesPath::in_play_token`] of the rules file the last
+    /// dry run of this stage read, when that file is `id`; `None` when no dry
+    /// run has read `id` here.
+    pub(crate) fn rules_token(&self, id: &str) -> Option<String> {
+        let held = self
+            .rules_in_play
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        held.filter(|(held_id, _)| held_id == id)
+            .map(|(_, rules)| rules.in_play_token())
+    }
+
     /// The format this upload was detected as.
     pub(crate) fn format(&self) -> SourceFormat {
         self.format
@@ -573,7 +632,22 @@ struct Area {
     /// Live stages, oldest first. A `Vec` rather than a map because it is capped
     /// at [`MAX_LIVE_STAGES`], so a linear scan is faster than hashing and the
     /// insertion order that eviction needs comes for free.
-    stages: Vec<(StageId, Arc<Stage>)>,
+    stages: Vec<(StageId, Arc<Stage>, Origin)>,
+}
+
+/// Who staged a file, and so whose stages its arrival may evict.
+///
+/// Two pools under one cap each, because a bank sync stages one CSV per linked
+/// account in a single burst: sharing one cap with uploads would let a sync of
+/// nine accounts evict the statement a person is half-way through reviewing.
+/// A sync's stages only ever push out older sync stages, and an upload's only
+/// older uploads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// A file a person dropped on the import screen.
+    Upload,
+    /// A CSV Ledgeline wrote itself (bank sync), imported without a screen.
+    Headless,
 }
 
 impl Area {
@@ -617,6 +691,30 @@ impl StageArea {
         upload_name: &str,
         statement: Option<usize>,
     ) -> std::io::Result<(StageId, Arc<Stage>)> {
+        self.put_from(Origin::Upload, csv, format, upload_name, statement)
+    }
+
+    /// [`StageArea::put`] for a CSV Ledgeline wrote itself: it lands in the
+    /// [`Origin::Headless`] pool, so it can never evict an upload.
+    ///
+    /// # Errors
+    /// As [`StageArea::put`].
+    pub(crate) fn put_headless(
+        &self,
+        csv: &str,
+        upload_name: &str,
+    ) -> std::io::Result<(StageId, Arc<Stage>)> {
+        self.put_from(Origin::Headless, csv, SourceFormat::Csv, upload_name, None)
+    }
+
+    fn put_from(
+        &self,
+        origin: Origin,
+        csv: &str,
+        format: SourceFormat,
+        upload_name: &str,
+        statement: Option<usize>,
+    ) -> std::io::Result<(StageId, Arc<Stage>)> {
         let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let root = area.session_root(&self.temp_dir)?;
 
@@ -633,12 +731,24 @@ impl StageArea {
             upload_name: upload_name.to_string(),
             statement,
             runs: AtomicU64::new(0),
+            rules_in_play: Mutex::new(None),
+            cards: Mutex::new(None),
         });
-        area.stages.push((id.clone(), Arc::clone(&stage)));
-        // Evict from the front, so the stage a user is actively working with —
-        // always the newest — is the last one to go.
-        while area.stages.len() > MAX_LIVE_STAGES {
-            let (_, evicted) = area.stages.remove(0);
+        area.stages.push((id.clone(), Arc::clone(&stage), origin));
+        // Evict from the front of this origin's own pool, so the stage a user
+        // is actively working with — always the newest — is the last one to
+        // go, and a burst of the other origin's stages never touches it.
+        while area
+            .stages
+            .iter()
+            .filter(|(_, _, of)| *of == origin)
+            .count()
+            > MAX_LIVE_STAGES
+        {
+            let Some(oldest) = area.stages.iter().position(|(_, _, of)| *of == origin) else {
+                break;
+            };
+            let (_, evicted, _) = area.stages.remove(oldest);
             let _ = std::fs::remove_dir_all(&evicted.dir);
         }
         Ok((id, stage))
@@ -674,8 +784,8 @@ impl StageArea {
         let area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         area.stages
             .iter()
-            .find(|(known, _)| known == id)
-            .map(|(_, stage)| Arc::clone(stage))
+            .find(|(known, _, _)| known == id)
+            .map(|(_, stage, _)| Arc::clone(stage))
     }
 }
 
@@ -1170,6 +1280,33 @@ mod tests {
         // file itself rather than a byte-identical duplicate of it.
         assert_eq!(stage.aligned(1).expect("skip 1"), stage.data());
         assert_eq!(stage.aligned(0).expect("skip 0"), stage.data());
+    }
+
+    /// A bank sync's burst of stages never evicts the upload a person is
+    /// reviewing: each origin is capped, and evicted, in its own pool.
+    #[test]
+    fn a_sync_burst_does_not_evict_an_upload() {
+        let area = area();
+        let upload = area
+            .put("a\n1\n", SourceFormat::Csv, "statement.csv", None)
+            .expect("stage")
+            .0;
+        let synced: Vec<StageId> = (0..=MAX_LIVE_STAGES)
+            .map(|n| {
+                area.put_headless(&format!("a\n{n}\n"), "sync.csv")
+                    .expect("stage")
+                    .0
+            })
+            .collect();
+        assert!(
+            area.get(&upload).is_some(),
+            "the upload must survive a sync"
+        );
+        assert!(
+            area.get(&synced[0]).is_none(),
+            "the oldest sync stage is evicted"
+        );
+        assert!(area.get(&synced[MAX_LIVE_STAGES]).is_some());
     }
 
     /// The cap bounds what one session can hold, and evicts the oldest.

@@ -107,6 +107,7 @@ use sha2::{Digest, Sha256};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::trace::TraceLayer;
 
 use crate::AppIdentity;
 
@@ -781,7 +782,9 @@ where
 
 /// The layers every response passes through, applied to the WHOLE router (the
 /// SPA shell included): the `Host` guard (anti-DNS-rebinding), a handler panic
-/// as a `500` rather than a dropped connection (SEC-2), `nosniff`,
+/// as a `500` with a short plain-text message rather than a dropped connection
+/// (SEC-2), a log line for every `500` ([`log_server_errors`]), with `--debug`
+/// a line per request, `nosniff`,
 /// `no-referrer`, and the base CSP for any response without its own (SEC-7) —
 /// `if_not_present`, so the SPA shell's policy, which additionally hashes the
 /// inline scripts it just rendered, is left alone.
@@ -792,9 +795,17 @@ pub fn harden<S>(router: Router<S>, security: Security) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
+    let router = router.layer(middleware::from_fn_with_state(security, host_guard));
+    // Inside the panic catcher, so a request that panics still gets its
+    // "started" line before the panic hook's.
+    let router = if crate::logging::request_tracing() {
+        router.layer(TraceLayer::new_for_http())
+    } else {
+        router
+    };
     router
-        .layer(middleware::from_fn_with_state(security, host_guard))
-        .layer(CatchPanicLayer::new())
+        .layer(CatchPanicLayer::custom(panic_response))
+        .layer(middleware::from_fn(log_server_errors))
         .layer(SetResponseHeaderLayer::overriding(
             header::X_CONTENT_TYPE_OPTIONS,
             HeaderValue::from_static("nosniff"),
@@ -807,6 +818,65 @@ where
             header::CONTENT_SECURITY_POLICY,
             base_csp(),
         ))
+}
+
+/// The `500` a handler panic becomes: what went wrong, in a sentence the SPA can
+/// show, instead of tower-http's bare "Service panicked". The panic's own text
+/// is included (capped), because "index out of bounds" in a bug report is worth
+/// more than "something went wrong"; the panic hook has already logged it with
+/// its location.
+fn panic_response(payload: Box<dyn std::any::Any + Send + 'static>) -> Response {
+    let detail = crate::logging::summary_line(crate::logging::panic_message(payload.as_ref()), 200);
+    let message = format!(
+        "Internal error: the server hit a bug while answering this request ({detail}). \
+         Nothing was changed by the failed request. Run the app from a terminal with \
+         --debug to see the details."
+    );
+    let mut response = (StatusCode::INTERNAL_SERVER_ERROR, message.clone()).into_response();
+    response
+        .extensions_mut()
+        .insert(crate::logging::ErrorMessage(message));
+    response
+}
+
+/// Log every `500` with the request it answered: the method, the path (never
+/// the query string, which can carry account names) and the first line of the
+/// message an app attached as [`crate::logging::ErrorMessage`]. The whole
+/// message, and the query, are `debug`.
+pub async fn log_server_errors(request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+    let query = request.uri().query().map(str::to_string);
+    let response = next.run(request).await;
+    let status = response.status();
+    // A 501/503 is an expected state (editing off, a file not downloaded yet,
+    // a feature this build lacks), not a fault: debug only.
+    if status.is_server_error() && status != StatusCode::INTERNAL_SERVER_ERROR {
+        tracing::debug!(target: "http", "{method} {path} -> {status}");
+    } else if status == StatusCode::INTERNAL_SERVER_ERROR {
+        let message = response
+            .extensions()
+            .get::<crate::logging::ErrorMessage>()
+            .map(|m| m.0.as_str())
+            .unwrap_or("");
+        tracing::error!(
+            target: "http",
+            "{method} {path} -> {status}: {}",
+            if message.is_empty() {
+                "(no message)".to_string()
+            } else {
+                crate::logging::summary_line(message, 300)
+            }
+        );
+        if !message.is_empty() || query.is_some() {
+            tracing::debug!(
+                target: "http",
+                "{method} {path} query={:?} full message: {message}",
+                query.unwrap_or_default()
+            );
+        }
+    }
+    response
 }
 
 fn hex(bytes: &[u8]) -> String {

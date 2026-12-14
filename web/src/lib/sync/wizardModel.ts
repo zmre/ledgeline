@@ -362,10 +362,10 @@ export function chunkNote(startDate: string, today: string): string | null {
 }
 
 /** "First National only provides history back to Aug 20", when the start date is earlier than anything the feed sent. */
-export function historyNote(remote: WireRemoteAccount, startDate: string, today: string, locale?: string): string | null {
+export function historyNote(remote: WireRemoteAccount, startDate: string, today: string): string | null {
     const oldest = remote.oldestAvailable;
     if (oldest === null || !ISO.test(startDate) || startDate >= oldest) return null;
-    return `${remote.org ?? remote.label} only provides history back to ${shortDate(oldest, today, locale)}.`;
+    return `${remote.org ?? remote.label} only provides history back to ${shortDate(oldest, today)}.`;
 }
 
 /** "38 new · 0 already in your journal · 2 possible duplicates held · 6 uncategorized" */

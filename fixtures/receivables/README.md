@@ -8,6 +8,7 @@ Every name, number and amount is invented. The clock is **2026-11-17**.
 |---|---|
 | `books.journal` | Accrual books, exactly as `the_invoicer_flow_on_accrual_books` (`crates/ledgeline-core/tests/accrual_library.rs`) leaves them, match ids aside. |
 | `cash.journal` | Cash books, exactly as `the_invoicer_flow_on_cash_books` leaves them. |
+| `qb-unlinked.journal` | Books kept the QuickBooks way: no `match:` links, no `invoice:` tags, a payment through an untyped "Undeposited Funds", one payment named only by its payee, a prepayment, two invoices paid by one payment of their sum ($418.90 + $1.50 = $420.40), and an overpayment with its refund. The receivable balance is 0. Read with links only, every invoice looks open; by invoice tag or oldest first, everything is settled (`invoicer/crates/invoicer-core/tests/dashboard.rs`). |
 | `capture.sh` | Writes `expected/` from hledger itself. Never regenerated from Rust. |
 
 If the flow changes on purpose, regenerate the journals and then the captures:

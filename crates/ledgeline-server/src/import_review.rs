@@ -118,7 +118,8 @@ pub(crate) struct WireStagedTxn {
 /// The raw CSV record behind each staged transaction.
 ///
 /// `rows[i]` belongs to `txns[i]` when `aligned`; when the two cannot be lined
-/// up (a `skip`/`end` rule, a header line the rules file reads as data, a
+/// up (a `skip`/`end` rule under hledger 1.52, a header line the rules file
+/// reads as data, a
 /// proposal our parser cannot read) `aligned` is false and `rows` is empty, and
 /// the rule builder falls back to whole-record matching.
 #[derive(Serialize)]
@@ -131,6 +132,10 @@ pub(crate) struct WireRecords {
     /// `fields` list.
     fields: Option<Vec<String>>,
     rows: Vec<Vec<String>>,
+    /// How many data records the rules file dropped (an `if … skip`, an
+    /// `end`): records minus the transactions hledger printed. `null` when
+    /// none were, or when there was no print to count.
+    skipped_by_rules: Option<usize>,
 }
 
 /// One matcher of a previewed rule: `field` names a CSV field (`description`,
@@ -534,12 +539,24 @@ impl<'a> TxnKey<'a> {
 /// order (a newest-first file included). hledger 1.52 reports the 1-based
 /// position among the transactions the file produced, hledger 2 the record's
 /// physical line in the CSV (so the header is line 1, and a quoted multi-line
-/// field shifts later records), so the line's RANK among all the printed ones
-/// is what names the record. That is record N exactly when no
-/// record was dropped on the way — no `if … skip`, no `end`, no header line a
-/// rules file without `skip` reads as data — which is what the count check
-/// says: as many printed transactions as data records, or no alignment at
-/// all.
+/// field shifts later records).
+///
+/// Two ways to name a record from that line:
+///
+/// * **By rank**, when there are as many printed transactions as data records:
+///   the line's rank among all the printed ones is the record, whichever
+///   hledger numbered them.
+/// * **By physical line**, when the rules dropped records (an `if … skip`, an
+///   `end`): only hledger 2's physical lines can say which record survived, so
+///   each record's own starting line in the copy hledger read — the canonical
+///   CSV behind [`align_to_skip`](ledgeline_core::convert::align_to_skip)'s
+///   `skip - 1` padding lines — is matched exactly. A print numbered `1..=N`
+///   is hledger 1.52's ranks, which cannot say which records were dropped, so
+///   that is no alignment rather than a guess.
+///
+/// Either way, how many records the rules dropped is reported as
+/// `skipped_by_rules`, aligned or not: it is the data records minus the
+/// printed transactions.
 ///
 /// The proposal is the printed set minus what `.latest` and the id match took
 /// out, in the same order, so each proposed transaction is matched to the next
@@ -560,20 +577,25 @@ pub(crate) fn align_records(
     clip: impl Fn(&[String]) -> Vec<String>,
 ) -> WireRecords {
     let mut records = csv_records(canonical);
-    let header = records.first().map(|header| clip(header));
+    let header = records.first().map(|(header, _)| clip(header));
     if skip > 0 && !records.is_empty() {
         records.remove(0);
     }
+    let printed = printed.and_then(Value::as_array);
+    let skipped_by_rules = printed
+        .map(|printed| records.len().saturating_sub(printed.len()))
+        .filter(|dropped| *dropped > 0);
     let unaligned = |header| WireRecords {
         aligned: false,
         header,
         fields: fields.clone(),
         rows: Vec::new(),
+        skipped_by_rules,
     };
-    let (Some(printed), Some(proposal)) = (printed.and_then(Value::as_array), proposal) else {
+    let (Some(printed), Some(proposal)) = (printed, proposal) else {
         return unaligned(header);
     };
-    if printed.len() != records.len() {
+    if printed.len() > records.len() {
         return unaligned(header);
     }
     let Some(lined) = printed
@@ -586,20 +608,43 @@ pub(crate) fn align_records(
     else {
         return unaligned(header);
     };
-    // A transaction's record is the RANK of its line among all the printed
-    // ones, not the line itself: 1.52 numbers them 1..N, 2.0 by physical line.
     let mut lines: Vec<u64> = lined.iter().map(|(_, line)| *line).collect();
     lines.sort_unstable();
     lines.dedup();
     if lines.len() != lined.len() {
         return unaligned(header);
     }
-    let keyed: Vec<(TxnKey<'_>, usize)> = lined
-        .into_iter()
-        .filter_map(|(key, line)| Some((key, lines.binary_search(&line).ok()?)))
-        .collect();
+    let keyed: Option<Vec<(TxnKey<'_>, usize)>> = if printed.len() == records.len() {
+        // A transaction's record is the RANK of its line among all the printed
+        // ones, not the line itself: 1.52 numbers them 1..N, 2.0 by physical line.
+        Some(
+            lined
+                .into_iter()
+                .filter_map(|(key, line)| Some((key, lines.binary_search(&line).ok()?)))
+                .collect(),
+        )
+    } else if lines.iter().copied().eq(1..=lines.len() as u64) {
+        // hledger 1.52's ranks: which records were dropped is unknowable.
+        None
+    } else {
+        // hledger 2's physical lines, shifted by the padding the copy hledger
+        // read carries in front of the canonical header.
+        let pad = u64::from(skip.saturating_sub(1));
+        lined
+            .into_iter()
+            .map(|(key, line)| {
+                let record = records.iter().position(|(_, start)| start + pad == line)?;
+                Some((key, record))
+            })
+            .collect()
+    };
+    let Some(keyed) = keyed else {
+        return unaligned(header);
+    };
     let mut cursor = 0;
     let mut rows = Vec::with_capacity(proposal.transactions.len());
+    // `keyed` is in print order, which is file order or its reverse; walking
+    // the proposal against it in order is what keeps two identical rows apart.
     for txn in &proposal.transactions {
         let key = TxnKey::of(txn);
         let Some(found) = keyed[cursor..]
@@ -609,7 +654,7 @@ pub(crate) fn align_records(
             return unaligned(header);
         };
         let (_, record) = &keyed[cursor + found];
-        rows.push(clip(&records[*record]));
+        rows.push(clip(&records[*record].0));
         cursor += found + 1;
     }
     WireRecords {
@@ -617,20 +662,24 @@ pub(crate) fn align_records(
         header,
         fields,
         rows,
+        skipped_by_rules,
     }
 }
 
 /// The records of `text`, an RFC 4180 CSV as [`ledgeline_core::convert::to_csv`]
-/// writes it: comma separated, `"`-quoted where needed with `""` for a quote,
-/// LF (or CRLF) terminated. A line with nothing on it is not a record — hledger
-/// drops blank lines before it counts — and a `""` line (a one-column table's
-/// empty record) is one.
-fn csv_records(text: &str) -> Vec<Vec<String>> {
+/// writes it, each with the 1-based physical line it starts on: comma
+/// separated, `"`-quoted where needed with `""` for a quote, LF (or CRLF)
+/// terminated. A line with nothing on it is not a record — hledger drops blank
+/// lines before it counts — and a `""` line (a one-column table's empty record)
+/// is one.
+fn csv_records(text: &str) -> Vec<(Vec<String>, u64)> {
     let mut records = Vec::new();
     let mut record: Vec<String> = Vec::new();
     let mut field = String::new();
     let mut quoted = false;
     let mut touched = false;
+    let mut line: u64 = 1;
+    let mut start: u64 = 1;
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if quoted {
@@ -640,7 +689,12 @@ fn csv_records(text: &str) -> Vec<Vec<String>> {
                     field.push('"');
                 }
                 '"' => quoted = false,
-                other => field.push(other),
+                other => {
+                    if other == '\n' {
+                        line += 1;
+                    }
+                    field.push(other);
+                }
             }
             continue;
         }
@@ -657,9 +711,11 @@ fn csv_records(text: &str) -> Vec<Vec<String>> {
             '\n' => {
                 if touched || !field.is_empty() {
                     record.push(std::mem::take(&mut field));
-                    records.push(std::mem::take(&mut record));
+                    records.push((std::mem::take(&mut record), start));
                 }
                 touched = false;
+                line += 1;
+                start = line;
             }
             other => {
                 field.push(other);
@@ -669,7 +725,7 @@ fn csv_records(text: &str) -> Vec<Vec<String>> {
     }
     if touched || !field.is_empty() {
         record.push(field);
-        records.push(record);
+        records.push((record, start));
     }
     records
 }
@@ -850,8 +906,9 @@ mod tests {
     fn csv_records_reads_what_to_csv_writes() {
         let text =
             "Date,Description,Amount\n01/02/2026,\"A, B\",-1\n\n\"say \"\"hi\"\"\",x,\n\"\"\n";
+        let records = csv_records(text);
         assert_eq!(
-            csv_records(text),
+            records.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>(),
             vec![
                 vec!["Date", "Description", "Amount"],
                 vec!["01/02/2026", "A, B", "-1"],
@@ -859,10 +916,24 @@ mod tests {
                 vec![""],
             ]
         );
+        // Each record's own starting line: the blank line 3 is no record.
+        assert_eq!(
+            records.iter().map(|(_, line)| *line).collect::<Vec<_>>(),
+            [1, 2, 4, 5]
+        );
         assert_eq!(
             csv_records("a,b\r\nc,d"),
-            vec![vec!["a", "b"], vec!["c", "d"]]
+            vec![
+                (vec!["a".to_string(), "b".to_string()], 1),
+                (vec!["c".to_string(), "d".to_string()], 2)
+            ]
         );
+        // A quoted field spanning lines pushes the next record down.
+        let lines: Vec<u64> = csv_records("h\n\"a\nb\"\nc\n")
+            .into_iter()
+            .map(|(_, line)| line)
+            .collect();
+        assert_eq!(lines, [1, 2, 4]);
     }
 
     fn printed(rows: &[(u64, &str, &str)]) -> Value {
@@ -974,6 +1045,9 @@ mod tests {
         );
         assert!(!records.aligned);
         assert!(records.rows.is_empty());
+        // hledger 1.52's ranks cannot say WHICH record was dropped, but the
+        // count is still the count.
+        assert_eq!(records.skipped_by_rules, Some(1));
 
         // Counts agree, but a proposed transaction is nowhere in the print.
         let json = printed(&[
@@ -1001,6 +1075,44 @@ mod tests {
             <[String]>::to_vec,
         );
         assert!(!records.aligned);
+    }
+
+    #[test]
+    fn records_a_skip_rule_dropped_align_on_hledger_2_physical_lines() {
+        // Verified against hledger 2.0: `if … skip` drops record 2, and every
+        // printed transaction's `sourceLine` is its record's physical line in
+        // the padded copy (`skip 3` → two padding lines above the header).
+        let canonical =
+            "Date,Desc\n2026-01-01,A\n2026-01-02,\"B\nmore\"\n2026-01-03,DROPME\n2026-01-04,D\n";
+        let json = printed(&[
+            (4, "2026-01-01", "A"),
+            (5, "2026-01-02", "B\nmore"),
+            (8, "2026-01-04", "D"),
+        ]);
+        let records = align_records(
+            Some(&json),
+            canonical,
+            3,
+            Some(&proposal(&[("2026-01-01", "A"), ("2026-01-04", "D")])),
+            None,
+            <[String]>::to_vec,
+        );
+        assert!(records.aligned);
+        assert_eq!(rows(&records), ["2026-01-01|A", "2026-01-04|D"]);
+        assert_eq!(records.skipped_by_rules, Some(1));
+
+        // Nothing dropped: nothing to report.
+        let json = printed(&[(2, "2026-01-01", "A"), (3, "2026-01-02", "B")]);
+        let records = align_records(
+            Some(&json),
+            "Date,Desc\n2026-01-01,A\n2026-01-02,B\n",
+            1,
+            Some(&proposal(&[("2026-01-01", "A")])),
+            None,
+            <[String]>::to_vec,
+        );
+        assert!(records.aligned);
+        assert_eq!(records.skipped_by_rules, None);
     }
 
     #[test]

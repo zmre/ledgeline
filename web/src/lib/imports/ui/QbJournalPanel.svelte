@@ -24,7 +24,11 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
+    import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import {untrack} from "svelte";
+    import type {Transaction} from "#lib/domain/types.js";
+    import type {ConflictChoices} from "../conflictModel";
     import {
         bookChangedIn,
         bookExportTitle,
@@ -38,6 +42,7 @@
     } from "../qbJournalModel";
     import {qbJournalStore} from "../qbJournalStore.svelte";
     import {stagedRunCounts, stagedRunItems, type StagedRunKind} from "../stagedReview";
+    import ConflictList from "./ConflictList.svelte";
     import QbUnmappedAccounts from "./QbUnmappedAccounts.svelte";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
@@ -66,6 +71,35 @@
         const url = settings.serverUrl;
         if (url !== null) void qbJournalStore.ensurePreview(url, stageId);
     });
+
+    // The conflicts name journal transactions by index, good only for the
+    // generation they were computed against: when the journal moves on (an
+    // edit anywhere, an outside change), the preview is read again.
+    $effect(() => {
+        const generation = journal.generation;
+        const url = settings.serverUrl;
+        if (url !== null) untrack(() => void qbJournalStore.followJournal(url, stageId, generation));
+    });
+
+    /** The per-row Keep mine / Use the export's, held by the store and sent with Import. */
+    const choices: ConflictChoices = {
+        isUpdating: (id) => qbJournalStore.isUpdating(id),
+        set: (id, use) => qbJournalStore.setUpdate(id, use),
+        setAll: (use) => qbJournalStore.setUpdateAll(use),
+        get disabled() {
+            return qbJournalStore.committing;
+        },
+    };
+
+    /** The export's own version of conflict `id`, for Show whole transactions. */
+    function exportTxn(id: string): Transaction | null {
+        return qbJournalStore.stagedTxns.find((txn) => txn.ref.kind === "qb" && txn.ref.id === id)?.txn ?? null;
+    }
+
+    function rereadPreview(): void {
+        const url = settings.serverUrl;
+        if (url !== null) void qbJournalStore.refreshPreviewQuietly(url, stageId);
+    }
 
     /**
      * The host's reveal arm (`NewTransactionsPanel`), armed by every press here
@@ -188,6 +222,17 @@
                 {#if qbIdMatchesSummary(preview.idMatches) !== null}
                     <p class="text-sm text-warning" data-testid="qb-id-matches-summary">{qbIdMatchesSummary(preview.idMatches)}</p>
                 {/if}
+                {#if preview.idMatches !== null && preview.idMatches.conflicting.length > 0}
+                    <ConflictList
+                        conflicts={preview.idMatches.conflicting}
+                        total={preview.idMatches.conflictingTotal}
+                        incomingLabel={`In the ${sourceLabel} export`}
+                        incomingTxn={exportTxn}
+                        {choices}
+                        onStale={rereadPreview}
+                        testid="qb-conflicts"
+                    />
+                {/if}
 
                 {#if preview.unmappedAccounts.length === 0 && preview.txns.length > 0}
                     <StagedReviewButtons unknowns={counts.unknowns} all={counts.all} writeLabel="Import" onReview={review} />
@@ -218,23 +263,12 @@
                         qbJournalStore.discardOverrides(refs);
                     }}
                 />
-                <label class="flex items-start gap-2 text-sm" data-testid="qb-update-changed-label">
-                    <input
-                        type="checkbox"
-                        class="checkbox mt-0.5 checkbox-sm"
-                        checked={qbJournalStore.updateChanged}
-                        onchange={(event) => qbJournalStore.setUpdateChanged(event.currentTarget.checked)}
-                        disabled={qbJournalStore.committing}
-                        data-testid="qb-update-changed"
-                    />
-                    <span>
-                        Update transactions that changed in {bookChangedIn(format)}
-                        <span class="block text-xs text-muted">
-                            Already-imported transactions the export now shows differently are replaced with the export's version, keeping their cleared status
-                            and notes. Leave this off if you re-categorize imported transactions by hand — those edits would be overwritten.
-                        </span>
-                    </span>
-                </label>
+                {#if preview.idMatches !== null && preview.idMatches.conflicting.some((conflict) => conflict.updatable)}
+                    <p class="text-xs text-muted" data-testid="qb-update-help">
+                        Choosing the export's version for a row replaces it with what changed in {bookChangedIn(format)}, keeping its cleared status and notes.
+                        Keep yours for any row you re-categorized by hand.
+                    </p>
+                {/if}
 
                 {#if qbJournalStore.commitRequested}
                     <div use:reveal={{arm, key: qbJournalStore.commitView}} data-testid="qb-result-reveal">
@@ -262,7 +296,10 @@
                                     <ImportMatches since={null} imported={result.imported} />
                                     {#if result.updated > 0}
                                         <p class="text-sm" data-testid="qb-updated">
-                                            Updated {result.updated} changed transaction{result.updated === 1 ? "" : "s"} from the export.
+                                            Updated {result.updated} changed transaction{result.updated === 1 ? "" : "s"} from the export{result.updatedIds
+                                                .length > 0
+                                                ? `: ${result.updatedIds.join(", ")}`
+                                                : ""}.
                                         </p>
                                     {/if}
                                     {#if qbIdMatchesSummary(result.idMatches, result.updated) !== null}

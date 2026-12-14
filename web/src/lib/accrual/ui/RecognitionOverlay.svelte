@@ -35,6 +35,9 @@
     import SettlementsPanel from "./SettlementsPanel.svelte";
     import TxnDetails from "./TxnDetails.svelte";
     import {txnDetails} from "../details.svelte";
+    import YearBar from "#lib/components/YearBar.svelte";
+    import {shortDay, yearRuns} from "#lib/format/dates.js";
+    import {localToday} from "#lib/stores/filters.svelte.js";
 
     interface Props {
         /** Open transaction `index` in the editor (Needs a schedule). The overlay closes first. */
@@ -369,7 +372,7 @@
                 <div class="flex flex-wrap items-center gap-2 border-b border-base-content/10 px-4 py-2">
                     <p class="text-xs text-muted">To change an entry, post it, then edit it in the journal.</p>
                     <button type="button" class="btn ml-auto btn-primary btn-sm" disabled={!canPost} onclick={() => void post()} data-testid="recognition-post">
-                        {through === null ? "Post" : `Post through ${dayShort(through)}`}
+                        {through === null || due === null ? "Post" : `Post through ${shortDay(through, due.today)}`}
                         <ReviewIcon name="arrow-right" class="h-3.5 w-3.5" />
                     </button>
                 </div>
@@ -419,36 +422,40 @@
                     {:else if needs.items.length === 0}
                         <p class="py-12 text-center text-sm text-muted" data-testid="needs-empty">Every deferral in the lookback has a schedule.</p>
                     {:else}
-                        <ul class="divide-y divide-base-content/10">
-                            {#each needs.items as item (`${item.index}:${item.posting}`)}
-                                {@const detailKey = `${item.index}:${item.posting}`}
-                                <li class="flex flex-wrap items-center gap-3 py-2 text-sm" data-testid="needs-item">
-                                    <span class="w-16 shrink-0 font-mono text-muted">{dayShort(item.date)}</span>
-                                    <span class="min-w-0 grow truncate font-medium">{item.description || "(no description)"}</span>
-                                    {#if item.party !== null}<span class="badge badge-ghost badge-sm">{item.party.name}</span>{/if}
-                                    {#if item.invoice !== null}<span class="badge badge-ghost badge-sm">INV {item.invoice}</span>{/if}
-                                    <span class="truncate text-muted">{item.account}</span>
-                                    <span class="font-mono tabular-nums">{sideAmount(item)}</span>
-                                    <button
-                                        type="button"
-                                        class="btn btn-ghost btn-sm"
-                                        aria-expanded={needsIsOpen(detailKey)}
-                                        onclick={() => (needsOpen = {...needsOpen, [detailKey]: !needsIsOpen(detailKey)})}
-                                        data-testid="details-toggle"
-                                    >
-                                        Details {needsIsOpen(detailKey) ? "▾" : "▸"}
-                                    </button>
-                                    <button type="button" class="btn btn-sm" onclick={() => edit(item.index)} data-testid="needs-edit">
-                                        <ReviewIcon name="pencil" class="h-3.5 w-3.5" /> Open in editor
-                                    </button>
-                                    {#if needsIsOpen(detailKey)}
-                                        <div class="basis-full">
-                                            <TxnDetails index={item.index} highlight={item.posting} />
-                                        </div>
-                                    {/if}
-                                </li>
-                            {/each}
-                        </ul>
+                        <!-- Newest first; a year bar above each year once any row is not this year's. -->
+                        {#each yearRuns(needs.items, (item) => item.date, localToday()) as run (run.year ?? "current")}
+                            {#if run.year !== null}<YearBar year={run.year} />{/if}
+                            <ul class="divide-y divide-base-content/10">
+                                {#each run.items as item (`${item.index}:${item.posting}`)}
+                                    {@const detailKey = `${item.index}:${item.posting}`}
+                                    <li class="flex flex-wrap items-center gap-3 py-2 text-sm" data-testid="needs-item">
+                                        <span class="w-16 shrink-0 font-mono text-muted">{dayShort(item.date)}</span>
+                                        <span class="min-w-0 grow truncate font-medium">{item.description || "(no description)"}</span>
+                                        {#if item.party !== null}<span class="badge badge-ghost badge-sm">{item.party.name}</span>{/if}
+                                        {#if item.invoice !== null}<span class="badge badge-ghost badge-sm">INV {item.invoice}</span>{/if}
+                                        <span class="truncate text-muted">{item.account}</span>
+                                        <span class="font-mono tabular-nums">{sideAmount(item)}</span>
+                                        <button
+                                            type="button"
+                                            class="btn btn-ghost btn-sm"
+                                            aria-expanded={needsIsOpen(detailKey)}
+                                            onclick={() => (needsOpen = {...needsOpen, [detailKey]: !needsIsOpen(detailKey)})}
+                                            data-testid="details-toggle"
+                                        >
+                                            Details {needsIsOpen(detailKey) ? "▾" : "▸"}
+                                        </button>
+                                        <button type="button" class="btn btn-sm" onclick={() => edit(item.index)} data-testid="needs-edit">
+                                            <ReviewIcon name="pencil" class="h-3.5 w-3.5" /> Open in editor
+                                        </button>
+                                        {#if needsIsOpen(detailKey)}
+                                            <div class="basis-full">
+                                                <TxnDetails index={item.index} highlight={item.posting} />
+                                            </div>
+                                        {/if}
+                                    </li>
+                                {/each}
+                            </ul>
+                        {/each}
                     {/if}
                 </div>
             {:else}
