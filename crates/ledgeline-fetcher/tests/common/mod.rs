@@ -93,6 +93,10 @@ async fn print(bin: &str, csv_file: &Path, rules: &Path, extra: &[&str]) -> Stri
             .arg(rules)
             .arg("print")
             .args(extra)
+            // The shipped rules hold UTF-8 (→, —); the nix sandbox's locale
+            // is ASCII, and hledger reads files in the locale's encoding.
+            .env("LANG", "C.UTF-8")
+            .env("LC_ALL", "C.UTF-8")
             .stdin(Stdio::null())
             .output(),
     )
