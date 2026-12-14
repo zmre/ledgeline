@@ -6,11 +6,15 @@
 //! the ordinary CSV flow: the CSV is staged, the rules files are ranked against
 //! its header, and a rules file with the importer's `fields` line wins.
 //!
-//! Strict like the importer's own CLI: one receipt that does not add up
-//! refuses the whole upload, by name, rather than importing the rest and
-//! leaving the clearing account silently short.
+//! Imports what it can: a receipt that does not add up, or an email that is
+//! not a receipt at all, is left out and named in a [`Skipped`] note on the
+//! staged upload, so the clearing account is never short without the user
+//! being told why. Only an upload with nothing importable is refused.
 
+use std::fmt;
 use std::path::Path;
+
+use serde::Serialize;
 
 use ledgeline_apple_email_import::csv::{self as receipt_csv, COLUMNS};
 use ledgeline_apple_email_import::source::{RawMessage, mbox};
@@ -24,8 +28,52 @@ pub(crate) const UPLOAD_NAME: &str = "apple-receipts.csv";
 /// list the SPA's file picker is built from.
 pub(crate) const EXTENSIONS: [&str; 2] = ["eml", "mbox"];
 
-/// How many rejected receipts a refusal names before it says "and N more".
+/// How many rejected receipts a refusal or a [`Skipped`] note names before it
+/// says "and N more".
 const NAMED_REJECTIONS: usize = 5;
+
+/// A converted upload: the receipts CSV, and what was left out of it.
+#[derive(Debug)]
+pub(crate) struct Converted {
+    pub csv: Vec<u8>,
+    /// `None` when every email was a receipt that was read.
+    pub skipped: Option<Skipped>,
+}
+
+/// What an upload left out: receipts that were rejected (the first
+/// [`NAMED_REJECTIONS`] by name, the rest counted in `more`) and emails that
+/// were not Apple receipts at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Skipped {
+    pub receipts: Vec<SkippedReceipt>,
+    pub more: usize,
+    pub not_receipts: usize,
+}
+
+/// One rejected receipt: `2026-10-18 MABC123XYZ` (or the email's name when
+/// not even the date and order id could be read), and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct SkippedReceipt {
+    pub label: String,
+    pub reason: String,
+}
+
+impl From<&Rejected> for SkippedReceipt {
+    fn from(rejected: &Rejected) -> Self {
+        Self {
+            label: rejected.label(),
+            reason: rejected.error.to_string(),
+        }
+    }
+}
+
+/// "2026-10-18 MABC123XYZ wasn't imported: …", the warning a watched folder
+/// gives for it.
+impl fmt::Display for SkippedReceipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} wasn't imported: {}", self.label, self.reason)
+    }
+}
 
 /// Is this upload email, by its name: `*.eml`, `*.mbox`, or a file called
 /// `mbox` (what Mail.app puts inside an exported `Name.mbox` folder).
@@ -40,12 +88,14 @@ pub(crate) fn is_mail(name: &str) -> bool {
             .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
-/// The receipts in `bytes` (one message, or an mbox) as the importer's CSV.
+/// The receipts in `bytes` (one message, or an mbox) as the importer's CSV,
+/// with the emails it left out.
 ///
 /// # Errors
-/// A sentence for the user: the mailbox could not be split, a receipt was
-/// rejected, there was no Apple receipt at all, or every item was free.
-pub(crate) fn receipts_csv(name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
+/// A sentence for the user, only when nothing at all can be imported: the
+/// mailbox could not be split, there was no Apple receipt, every receipt was
+/// rejected, or every item was free.
+pub(crate) fn receipts_csv(name: &str, bytes: &[u8]) -> Result<Converted, String> {
     let messages = if mbox::looks_like_mbox(bytes) {
         mbox::split(Path::new(name), bytes).map_err(|error| error.to_string())?
     } else {
@@ -56,38 +106,62 @@ pub(crate) fn receipts_csv(name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> 
     };
     let count = messages.len();
     let outcome = process(messages);
-    refuse_unless_all_read(&outcome, count)?;
+    refuse_unless_any_read(&outcome, count)?;
 
     let rows = receipt_csv::rows(outcome.accepted.iter().map(|a| &a.receipt), false);
     if rows.is_empty() {
-        return Err(
-            "every item on these Apple receipts was free, so there is nothing to import"
-                .to_string(),
-        );
+        // Free items alone, with the rejected receipts the bigger news.
+        return Err(if outcome.rejected.is_empty() {
+            "every item on these Apple receipts was free, so there is nothing to import".to_string()
+        } else {
+            rejected_message(&outcome.rejected)
+        });
     }
-    let mut out = Vec::new();
-    receipt_csv::write(&rows, &mut out).map_err(|error| error.to_string())?;
-    Ok(out)
+    let mut csv = Vec::new();
+    receipt_csv::write(&rows, &mut csv).map_err(|error| error.to_string())?;
+    Ok(Converted {
+        csv,
+        skipped: skipped(&outcome),
+    })
 }
 
-/// `Err` unless at least one receipt was read and none was rejected.
-fn refuse_unless_all_read(outcome: &Outcome, count: usize) -> Result<(), String> {
+/// What `outcome` left out, or `None` when it left out nothing worth saying.
+/// Duplicates (the same order twice in one drop) are not news: the order
+/// itself is imported.
+fn skipped(outcome: &Outcome) -> Option<Skipped> {
+    if outcome.rejected.is_empty() && outcome.ignored == 0 {
+        return None;
+    }
+    Some(Skipped {
+        receipts: outcome
+            .rejected
+            .iter()
+            .take(NAMED_REJECTIONS)
+            .map(SkippedReceipt::from)
+            .collect(),
+        more: outcome.rejected.len().saturating_sub(NAMED_REJECTIONS),
+        not_receipts: outcome.ignored,
+    })
+}
+
+/// `Err` unless at least one receipt was read.
+fn refuse_unless_any_read(outcome: &Outcome, count: usize) -> Result<(), String> {
+    if !outcome.accepted.is_empty() {
+        return Ok(());
+    }
     if !outcome.rejected.is_empty() {
         return Err(rejected_message(&outcome.rejected));
     }
-    if outcome.accepted.is_empty() {
-        return Err(if count == 1 {
-            "this email isn't an Apple receipt. Ledgeline reads Apple's \
+    Err(if count == 1 {
+        "this email isn't an Apple receipt. Ledgeline reads Apple's \
+         \"Your receipt from Apple.\" emails; other email can't be imported."
+            .to_string()
+    } else {
+        format!(
+            "none of these {count} emails is an Apple receipt. Ledgeline reads Apple's \
              \"Your receipt from Apple.\" emails; other email can't be imported."
-                .to_string()
-        } else {
-            format!(
-                "none of these {count} emails is an Apple receipt. Ledgeline reads Apple's \
-                 \"Your receipt from Apple.\" emails; other email can't be imported."
-            )
-        });
-    }
-    Ok(())
+        )
+    })
 }
 
 /// "2 Apple receipts could not be read, so nothing was imported: …".
@@ -162,6 +236,35 @@ mod tests {
         let mbox = b"From a@example.com Sat Jan  3 01:05:34 1996\nSubject: one\n\nbody\n\nFrom b@example.com Sat Jan  3 01:05:34 1996\nSubject: two\n\nbody two\n";
         let error = receipts_csv("x.mbox", mbox).expect_err("no receipts");
         assert!(error.contains("none of these 2 emails"), "{error}");
+    }
+
+    #[test]
+    fn a_skipped_note_names_the_first_few_and_counts_the_rest() {
+        use ledgeline_apple_email_import::error::ReceiptError;
+        let rejected = (0..NAMED_REJECTIONS + 2)
+            .map(|n| Rejected {
+                message: RawMessage {
+                    origin: format!("{n}.eml"),
+                    bytes: Vec::new(),
+                },
+                receipt: None,
+                error: ReceiptError::NoItems,
+            })
+            .collect();
+        let outcome = Outcome {
+            rejected,
+            ignored: 3,
+            ..Outcome::default()
+        };
+        let note = skipped(&outcome).expect("a note");
+        assert_eq!(note.receipts.len(), NAMED_REJECTIONS);
+        assert_eq!(note.more, 2);
+        assert_eq!(note.not_receipts, 3);
+        assert_eq!(
+            note.receipts[0].to_string(),
+            "0.eml wasn't imported: no line items"
+        );
+        assert!(skipped(&Outcome::default()).is_none());
     }
 
     #[test]

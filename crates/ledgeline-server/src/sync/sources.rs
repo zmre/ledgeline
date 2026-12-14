@@ -826,11 +826,7 @@ fn read_files(
                 .collect();
             let outcome = ledgeline_apple_email_import::process(messages);
             for rejected in &outcome.rejected {
-                warnings.push(format!(
-                    "{} wasn't imported: {}",
-                    rejected.label(),
-                    rejected.error
-                ));
+                warnings.push(crate::import_mail::SkippedReceipt::from(rejected).to_string());
             }
             let rows = ledgeline_apple_email_import::csv::rows(
                 outcome.accepted.iter().map(|accepted| &accepted.receipt),

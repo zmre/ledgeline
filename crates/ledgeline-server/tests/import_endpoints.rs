@@ -5401,10 +5401,10 @@ fn apple_fixture(relative: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// Two messages as one mbox, the way the SPA joins several dropped `.eml`.
-fn apple_mbox(first: &str, second: &str) -> Vec<u8> {
+/// Messages as one mbox, the way the SPA joins several dropped `.eml`.
+fn apple_mbox(messages: &[&str]) -> Vec<u8> {
     let mut mbox = Vec::new();
-    for message in [first, second] {
+    for message in messages {
         mbox.extend_from_slice(b"From ledgeline Thu Jan  1 00:00:00 1970\n");
         mbox.extend_from_slice(&apple_fixture(message));
         mbox.extend_from_slice(b"\n");
@@ -5450,7 +5450,7 @@ async fn several_receipts_in_one_mbox_become_one_csv() {
     let (status, both) = upload(
         &tree,
         "apple-receipts.mbox",
-        apple_mbox("good/itemized-mixed.eml", "good/renewal-annual.eml"),
+        apple_mbox(&["good/itemized-mixed.eml", "good/renewal-annual.eml"]),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{both}");
@@ -5468,7 +5468,7 @@ async fn email_that_is_not_an_apple_receipt_is_refused_by_name() {
 }
 
 #[tokio::test]
-async fn a_receipt_that_does_not_add_up_refuses_the_whole_upload() {
+async fn a_lone_receipt_that_does_not_add_up_is_refused() {
     let tree = Tree::bare();
     let (status, body) = upload(
         &tree,
@@ -5480,6 +5480,78 @@ async fn a_receipt_that_does_not_add_up_refuses_the_whole_upload() {
     assert!(
         as_text(&body).contains("could not be read, so nothing was imported"),
         "{body}"
+    );
+}
+
+#[tokio::test]
+async fn a_mailbox_of_only_rejected_receipts_is_refused_naming_each() {
+    let tree = Tree::bare();
+    let (status, body) = upload(
+        &tree,
+        "receipts.mbox",
+        apple_mbox(&[
+            "bad/itemized-total-mismatch.eml",
+            "bad/renewal-items-not-subtotal.eml",
+            "other/marketing.eml",
+        ]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let text = as_text(&body);
+    assert!(
+        text.contains("2 Apple receipts could not be read, so nothing was imported"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn a_mixed_mailbox_imports_the_good_receipt_and_names_what_it_skipped() {
+    let tree = Tree::bare();
+    let (_, good) = upload(&tree, "a.eml", apple_fixture("good/itemized-mixed.eml")).await;
+    assert!(
+        good["notes"].as_array().is_some_and(Vec::is_empty),
+        "a clean receipt has nothing to say: {good}"
+    );
+    let (status, mixed) = upload(
+        &tree,
+        "receipts.mbox",
+        apple_mbox(&[
+            "good/itemized-mixed.eml",
+            "bad/itemized-total-mismatch.eml",
+            "other/marketing.eml",
+        ]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{mixed}");
+    assert_eq!(mixed["preview"]["header"], apple_columns(), "{mixed}");
+    // Rows from the good receipt only.
+    assert_eq!(
+        mixed["preview"]["rowCount"], good["preview"]["rowCount"],
+        "{mixed}"
+    );
+    assert_eq!(mixed["preview"]["rows"], good["preview"]["rows"], "{mixed}");
+
+    let notes = mixed["notes"].as_array().expect("notes");
+    assert_eq!(notes.len(), 1, "{mixed}");
+    let note = &notes[0];
+    assert_eq!(note["kind"], json!("receiptsSkipped"), "{note}");
+    assert_eq!(note["notReceipts"], json!(1), "{note}");
+    assert_eq!(note["more"], json!(0), "{note}");
+    let receipts = note["receipts"].as_array().expect("receipts");
+    assert_eq!(receipts.len(), 1, "{note}");
+    let label = receipts[0]["label"].as_str().expect("label");
+    // "<date> <order id>": the receipt's layout parsed, only its sums did not.
+    assert!(
+        label.split_once(' ').is_some_and(|(date, order)| {
+            date.len() == 10 && date.as_bytes()[4] == b'-' && !order.is_empty()
+        }),
+        "{note}"
+    );
+    assert!(
+        receipts[0]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("is not the total")),
+        "{note}"
     );
 }
 
