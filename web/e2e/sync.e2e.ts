@@ -176,3 +176,39 @@ test("a fetcher whose login is on another device says so quietly, and Dismiss hi
     // Dismissal is this computer's: nothing about it goes in ledgeline.toml.
     expect(readFileSync(new URL("ledgeline.toml", COPY), "utf8")).not.toContain("ismiss");
 });
+
+test("a fetcher another device added waits for Allow on this device", async ({page}) => {
+    mkdirSync(new URL("imports/fetch/", COPY), {recursive: true});
+    // No login: only this computer's approval stands between it and the network.
+    writeFileSync(
+        new URL("imports/fetch/partner.largs", COPY),
+        "--url=http://127.0.0.1:9/list\n--records=items\n--date=date\n--columns=date,id,amount,description\n"
+    );
+    writeFileSync(new URL("imports/fetch/partner.rules", COPY), CARD_RULES);
+    // As a `git pull` would bring it: straight into the shared file.
+    const tomlUrl = new URL("ledgeline.toml", COPY);
+    const before = existsSync(tomlUrl) ? readFileSync(tomlUrl, "utf8") : "";
+    writeFileSync(
+        tomlUrl,
+        `${before}\n[[sync.source]]\nid = "partner-api"\nkind = "fetcher"\nlabel = "Partner API"\n` +
+            `recipe = "imports/fetch/partner.largs"\nrules = "imports/fetch/partner.rules"\ntarget = "sample.journal"\n`
+    );
+
+    await page.goto("/imports?tab=accounts");
+    const row = page.getByTestId("sync-source-row").filter({hasText: "Partner API"});
+    const notice = row.getByTestId("sync-source-approve");
+    await expect(notice).toContainText("Added on another device — contacts 127.0.0.1:9.");
+    await expect(row.getByTestId("sync-source-line")).toHaveText("Not allowed on this device yet");
+    await expect(row.getByTestId("sync-source-problem")).toHaveCount(0);
+    await expect(row.getByRole("button", {name: "Run now"})).toBeDisabled();
+
+    // Keyboard: the button is a plain one in tab order.
+    const allow = notice.getByRole("button", {name: "Allow on this device"});
+    await allow.focus();
+    await page.keyboard.press("Enter");
+    await expect(row.getByTestId("sync-source-approve")).toHaveCount(0);
+    await expect(row.getByRole("button", {name: "Run now"})).toBeEnabled();
+
+    // The approval is this computer's: nothing about it goes in ledgeline.toml.
+    expect(readFileSync(tomlUrl, "utf8")).not.toContain("pprov");
+});
