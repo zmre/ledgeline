@@ -171,6 +171,9 @@ const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     // Which sync rows THIS computer hides: a shared file would hide them on
     // every computer, including the one that holds the credentials.
     ledgeline::SYNC_DISMISSED,
+    // Which fetchers THIS computer allowed to run: books that approve their
+    // own fetchers would approve nothing.
+    ledgeline::SYNC_APPROVED,
     ledgeline::HOLDINGS_LOOKUPS.key,
     ledgeline::INTRADAY_QUOTES.key,
 ];
@@ -2626,6 +2629,7 @@ mod tests {
         // Past `json!`'s recursion limit, so added on their own.
         expected["dismissedSuggestions"] = json!([]);
         expected["syncDismissed"] = json!([]);
+        expected["syncApproved"] = json!([]);
         expected["journalAutoRunning"] = json!(false);
         expected["receivableMatching"] = json!("invoice-tag");
         expected["holdingsLookups"] = json!("ask");
@@ -3002,6 +3006,29 @@ unknownKey = { deep = [1, 2] }
         assert!(local_keys(S, &parse(ledger)).is_empty());
         assert!(S.is_per_ledger("syncDismissed"));
         assert!(S.is_server_side("syncDismissed"));
+    }
+
+    #[test]
+    fn approved_fetchers_are_per_computer_never_from_the_ledger_file() {
+        let ledger = "[ui]\nsyncApproved = [\"stripe:0123456789abcdef\"]\n";
+        let (prefs, issues) = effective(ledger, "");
+        assert_eq!(
+            prefs["syncApproved"],
+            json!([]),
+            "the default, not the file"
+        );
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.key.as_deref() == Some("ui.syncApproved")),
+            "{issues:?}"
+        );
+        assert!(local_keys(S, &parse(ledger)).is_empty());
+        assert!(S.is_per_ledger("syncApproved"));
+        assert!(S.is_server_side("syncApproved"));
+        let (prefs, issues) = effective("", "syncApproved = [\"stripe:0123456789abcdef\"]\n");
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(prefs["syncApproved"], json!(["stripe:0123456789abcdef"]));
     }
 
     #[test]

@@ -12,7 +12,8 @@ use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, Schema, UiPrefsError};
 use serde_json::Value as Json;
 
 pub(crate) use prefs::ledgeline::{
-    AUTO_PRICE_KEYS, AUTO_RECOGNIZE_KEYS, DEFAULT_SYNC_SOURCE_DIR, SYNC_DISMISSED, SYNC_KEYS,
+    AUTO_PRICE_KEYS, AUTO_RECOGNIZE_KEYS, DEFAULT_SYNC_SOURCE_DIR, SYNC_APPROVED, SYNC_DISMISSED,
+    SYNC_KEYS,
 };
 pub use prefs::{BootAppearance, Patch, Pin, UiPrefsSession, WireUiPrefs};
 

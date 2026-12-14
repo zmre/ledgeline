@@ -263,10 +263,22 @@ const SPECS: &[Spec] = &[
         key: SYNC_DISMISSED,
         kind: Kind::Names { max: 500 },
     },
+    // Fetcher sources this computer allowed to run, one
+    // `<source id>:<fingerprint>` entry each. The fingerprint covers the
+    // recipe and every file it pulls in, so a recipe that changed (a
+    // `git pull`, someone else's edit) asks again. Per ledger and per
+    // computer: the shared ledgeline.toml must never approve itself.
+    Spec {
+        key: SYNC_APPROVED,
+        kind: Kind::Names { max: 500 },
+    },
 ];
 
 /// The key of the sync rows this computer has dismissed.
 pub const SYNC_DISMISSED: &str = "syncDismissed";
+
+/// The key of the fetcher sources this computer allowed to run.
+pub const SYNC_APPROVED: &str = "syncApproved";
 
 /// The keys [`super::GLOBAL_FILE`] keeps per ledger
 /// ([`Schema::per_ledger`]). `lastProjectionId` is a file id relative to the
@@ -274,17 +286,23 @@ pub const SYNC_DISMISSED: &str = "syncDismissed";
 /// ledger — another book, a fixture a development build had open — was
 /// reopened on this one, where it does not exist. `dismissedSuggestions` names
 /// accounts, which likewise only exist in one ledger; `syncDismissed` names
-/// one ledger's connections and sources.
-pub const PER_LEDGER: &[&str] = &["lastProjectionId", "dismissedSuggestions", SYNC_DISMISSED];
+/// one ledger's connections and sources, and `syncApproved` its fetchers.
+pub const PER_LEDGER: &[&str] = &[
+    "lastProjectionId",
+    "dismissedSuggestions",
+    SYNC_DISMISSED,
+    SYNC_APPROVED,
+];
 
 /// Ledgeline's preferences.
 pub const SCHEMA: Schema = Schema {
     specs: SPECS,
     pinnable: PINNABLE,
     per_ledger: PER_LEDGER,
-    // The sync status reads it to mark rows dismissed, so in browser storage
-    // (the e2e and contract harnesses) a save is kept for the server too.
-    server_side: &[SYNC_DISMISSED],
+    // The sync status reads them (rows dismissed, fetchers approved), so in
+    // browser storage (the e2e and contract harnesses) a save is kept for the
+    // server too.
+    server_side: &[SYNC_DISMISSED, SYNC_APPROVED],
 };
 
 /// The top of a [`super::LEDGER_FILE`] that linking a bank account creates
