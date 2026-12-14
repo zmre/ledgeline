@@ -3365,6 +3365,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "url",
+ "webpki-root-certs",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
 ]

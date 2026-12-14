@@ -440,31 +440,49 @@ impl fmt::Debug for Client {
     }
 }
 
+/// The client every [`Client`] wraps, before its trust roots are chosen.
+fn builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(120))
+        // Same-host redirects only: a custom-header credential would
+        // otherwise follow the request to wherever a server points it.
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let same_origin = attempt.previous().first().is_some_and(|first| {
+                first.host_str() == attempt.url().host_str()
+                    && first.port_or_known_default() == attempt.url().port_or_known_default()
+                    && first.scheme() == attempt.url().scheme()
+            });
+            if same_origin && attempt.previous().len() < 10 {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+}
+
+/// Mozilla's root set, as compiled into `webpki-root-certs`.
+fn bundled_roots() -> Vec<reqwest::Certificate> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|der| reqwest::Certificate::from_der(der).ok())
+        .collect()
+}
+
 impl Client {
     /// A client paced to `rate` (`None`: unpaced).
     ///
     /// # Errors
     /// [`Error::Http`] when the TLS stack can't be set up.
     pub fn new(rate: Option<Rate>) -> Result<Self> {
-        let inner = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .connect_timeout(Duration::from_secs(30))
-            .timeout(Duration::from_secs(120))
-            // Same-host redirects only: a custom-header credential would
-            // otherwise follow the request to wherever a server points it.
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                let same_origin = attempt.previous().first().is_some_and(|first| {
-                    first.host_str() == attempt.url().host_str()
-                        && first.port_or_known_default() == attempt.url().port_or_known_default()
-                        && first.scheme() == attempt.url().scheme()
-                });
-                if same_origin && attempt.previous().len() < 10 {
-                    attempt.follow()
-                } else {
-                    attempt.stop()
-                }
-            }))
+        // reqwest 0.13 trusts the OS certificate store, and building fails
+        // where none loads (a minimal Linux install, the nix build sandbox).
+        // There, trust Mozilla's bundled roots instead, as ledgeline-shell's
+        // `http_client` does.
+        let inner = builder()
             .build()
+            .or_else(|_| builder().tls_certs_only(bundled_roots()).build())
             .map_err(|e| Error::Http(format!("could not start the HTTP client: {e}")))?;
         Ok(Self {
             inner,
@@ -803,6 +821,18 @@ fn status_error(described: &str, response: &Response, note: &str, secrets: &[Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fallback is all there is where the OS store won't load (the nix
+    /// sandbox CI tests in), so it has to build without that store.
+    #[test]
+    fn the_bundled_roots_build_a_client_on_their_own() {
+        let roots = bundled_roots();
+        assert!(roots.len() > 100, "Mozilla's set, not a stub");
+        builder()
+            .tls_certs_only(roots)
+            .build()
+            .expect("a client from the bundled roots alone");
+    }
 
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
         pairs
