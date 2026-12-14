@@ -40,7 +40,9 @@
     const OUTCOME: Record<RunOutcome, string> = {added: "Added", "nothing-new": "Nothing new", failed: "Failed", skipped: "Skipped"};
 
     const connected = $derived(syncStore.status?.connections.some((c) => c.id === account.connectionId && c.connected) ?? false);
-    const problems = $derived(account.problems.filter((p) => p.code !== "held"));
+    // Under a connection set up on another device, nothing here is a problem to fix.
+    const notHere = $derived(syncStore.status?.connections.some((c) => c.id === account.connectionId && c.notOnThisDevice === true) ?? false);
+    const problems = $derived(notHere ? [] : account.problems.filter((p) => p.code !== "held"));
     const journals = $derived((importStore.capabilities?.journals ?? []).filter((j) => j.writable));
 
     let changing = $state(untrack(() => focus === "mapping"));
