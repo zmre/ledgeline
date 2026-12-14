@@ -112,6 +112,6 @@ pub mod window;
 pub mod zone;
 
 pub use config::Recipe;
-pub use engine::{Columns, DateRange, Fetcher, Field, Output, RunOptions};
+pub use engine::{Columns, DateRange, Fetcher, Field, KnownHosts, Output, RunOptions};
 pub use error::{Error, Result};
 pub use progress::{Progress, ProgressSink, WaitReason};

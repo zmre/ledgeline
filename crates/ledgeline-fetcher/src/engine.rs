@@ -1088,6 +1088,70 @@ fn static_origin(template: &str) -> Option<Url> {
     host_ends.then(|| Url::parse(fixed).ok()).flatten()
 }
 
+/// The hosts a recipe contacts that can be named before it runs
+/// ([`Recipe::known_hosts`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KnownHosts {
+    /// `host` or `host:port`, sorted, each once.
+    pub hosts: Vec<String>,
+    /// Some call's host is only known when the recipe runs: it is built from
+    /// a placeholder, or it is a spec operation's server in a spec that is
+    /// downloaded.
+    pub more: bool,
+}
+
+impl Recipe {
+    /// The hosts this recipe contacts that can be named before it runs: the
+    /// list and detail calls' (`--url`'s fixed start, `--server`, or the
+    /// server a local `--spec` gives the operation) and the `--spec`
+    /// download's. A next-page URL an API answers with is not counted.
+    ///
+    /// Reads a local `--spec` file with blocking I/O when an operation needs
+    /// its server.
+    pub fn known_hosts(&self) -> KnownHosts {
+        let mut hosts = std::collections::BTreeSet::new();
+        let mut more = false;
+        let spec_url = self
+            .spec
+            .as_deref()
+            .and_then(|source| Url::parse(source).ok())
+            .filter(|url| matches!(url.scheme(), "https" | "http"));
+        if let Some(host) = spec_url.as_ref().and_then(crate::http::host_of) {
+            hosts.insert(host);
+        }
+        // Read at most once, and only when an operation has no `--server`.
+        let mut local_spec: Option<Option<Spec>> = None;
+        let requests = std::iter::once(&self.request).chain(self.detail.iter().map(|d| &d.request));
+        for request in requests {
+            let url = match (&request.op, &self.server, &request.url) {
+                (Some(_), Some(server), _) => Url::parse(server).ok(),
+                (Some(id), None, _) => {
+                    let spec = local_spec.get_or_insert_with(|| {
+                        let source = self.spec.as_deref().filter(|_| spec_url.is_none())?;
+                        let bytes = std::fs::read(self.base_dir.join(source)).ok()?;
+                        Spec::from_slice(&bytes, None).ok()
+                    });
+                    spec.as_ref()
+                        .and_then(|spec| spec.operation(id).ok())
+                        .and_then(|op| Url::parse(&op.server).ok())
+                }
+                (None, _, Some(template)) => static_origin(&template.0),
+                (None, _, None) => continue,
+            };
+            match url.as_ref().and_then(crate::http::host_of) {
+                Some(host) => {
+                    hosts.insert(host);
+                }
+                None => more = true,
+            }
+        }
+        KnownHosts {
+            hosts: hosts.into_iter().collect(),
+            more,
+        }
+    }
+}
+
 /// The last day to fetch: the run's, else the recipe's, else today in the
 /// zone.
 fn until_of(recipe: &Recipe, opts: &RunOptions, zone: Zone, now: DateTime<Utc>) -> NaiveDate {
