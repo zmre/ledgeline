@@ -12,6 +12,8 @@
 //!   commit, plus the held-row actions;
 //! - [`link`] — the wizard: remote accounts with suggestions, previews, the
 //!   link itself and rules sharing;
+//! - [`sources`] — `[[sync.source]]`: fetcher recipes, watched CSVs and Apple
+//!   receipt emails, run after the bank links through the same import;
 //! - [`wire`] — the wire shapes and the problem table;
 //! - [`cli`] — `ledgeline sync …`, the same engine without a window.
 //!
@@ -42,6 +44,7 @@ pub(crate) mod client;
 pub(crate) mod engine;
 pub(crate) mod link;
 pub(crate) mod secrets;
+pub(crate) mod sources;
 pub(crate) mod state;
 pub(crate) mod wire;
 
@@ -145,6 +148,9 @@ pub(crate) struct CachedBatch {
 pub(crate) struct SyncSession {
     provider: Arc<dyn FeedProvider>,
     secrets: Arc<dyn SecretStore>,
+    /// Where fetcher sources' logins are read from (`ledgeline.fetcher` in
+    /// the keychain), swappable for tests.
+    fetcher_store: sources::FetcherStore,
     loopback_http: bool,
     auto: Arc<auto::SyncAuto>,
     /// One run at a time: two runs would count the quota twice and race on
@@ -170,6 +176,7 @@ impl SyncSession {
         Self::with(
             Arc::new(SimpleFinClient::new(false)),
             secrets::default_store(),
+            ledgeline_fetcher::auth::default_store(),
             false,
         )
     }
@@ -177,11 +184,13 @@ impl SyncSession {
     fn with(
         provider: Arc<dyn FeedProvider>,
         secrets: Arc<dyn SecretStore>,
+        fetcher_store: sources::FetcherStore,
         loopback_http: bool,
     ) -> Self {
         Self {
             provider,
             secrets,
+            fetcher_store,
             loopback_http,
             auto: Arc::default(),
             run_lock: tokio::sync::Mutex::new(()),
@@ -196,12 +205,32 @@ impl SyncSession {
 
     /// This session with another provider.
     pub(crate) fn with_provider(&self, provider: Arc<dyn FeedProvider>) -> Self {
-        Self::with(provider, Arc::clone(&self.secrets), self.loopback_http)
+        Self::with(
+            provider,
+            Arc::clone(&self.secrets),
+            Arc::clone(&self.fetcher_store),
+            self.loopback_http,
+        )
     }
 
     /// This session with another secret store.
     pub(crate) fn with_secrets(&self, secrets: Arc<dyn SecretStore>) -> Self {
-        Self::with(Arc::clone(&self.provider), secrets, self.loopback_http)
+        Self::with(
+            Arc::clone(&self.provider),
+            secrets,
+            Arc::clone(&self.fetcher_store),
+            self.loopback_http,
+        )
+    }
+
+    /// This session reading fetcher logins from `store`.
+    pub(crate) fn with_fetcher_store(&self, store: sources::FetcherStore) -> Self {
+        Self::with(
+            Arc::clone(&self.provider),
+            Arc::clone(&self.secrets),
+            store,
+            self.loopback_http,
+        )
     }
 
     /// This session allowing plain http to a loopback host (tests): the real
@@ -211,6 +240,7 @@ impl SyncSession {
         Self::with(
             Arc::new(SimpleFinClient::new(true)),
             Arc::clone(&self.secrets),
+            Arc::clone(&self.fetcher_store),
             true,
         )
     }
@@ -221,6 +251,7 @@ impl SyncSession {
         let mut session = Self::with(
             Arc::clone(&self.provider),
             Arc::clone(&self.secrets),
+            Arc::clone(&self.fetcher_store),
             self.loopback_http,
         );
         session.state_dir = Some(dir);
@@ -233,6 +264,10 @@ impl SyncSession {
 
     pub(crate) fn secrets(&self) -> &Arc<dyn SecretStore> {
         &self.secrets
+    }
+
+    pub(crate) fn fetcher_store(&self) -> sources::FetcherStore {
+        Arc::clone(&self.fetcher_store)
     }
 
     pub(crate) fn loopback_http(&self) -> bool {
@@ -479,6 +514,8 @@ pub(crate) fn status(state: &AppState, now: i64) -> Result<WireSyncStatus, AppEr
     let running = session.running();
     let snapshot = state.snapshot();
     let ctx = link::Context::of(state, &snapshot);
+    let dismissed = sources::dismissed_list(state);
+    let is_dismissed = |kind: &str, id: &str| dismissed.contains(&sources::dismissed_key(kind, id));
 
     let mut accounts: Vec<WireLinkedAccount> = config
         .accounts
@@ -502,8 +539,8 @@ pub(crate) fn status(state: &AppState, now: i64) -> Result<WireSyncStatus, AppEr
             remembered.map(|c| c.problems.clone()).unwrap_or_default();
         problems.extend(config_problems.iter().cloned());
         let elsewhere = memory.elsewhere(&link.id, connected) && access.is_ok();
-        match access {
-            Err(problem) => problems.push(problem),
+        match &access {
+            Err(problem) => problems.push(problem.clone()),
             Ok(None) if elsewhere => {}
             Ok(None) => problems.push(WireProblem::not_connected(&link.id)),
             Ok(Some(_)) => {}
@@ -539,6 +576,8 @@ pub(crate) fn status(state: &AppState, now: i64) -> Result<WireSyncStatus, AppEr
             requests_today: remembered.map_or(0, |c| c.requests_on(&auto::utc_day(now))),
             quota: QUOTA,
             problems,
+            not_on_this_device: !connected && access.is_ok(),
+            dismissed: is_dismissed("connection", &link.id),
         });
     }
     // A link to a connection this file doesn't list reads as not connected.
@@ -556,9 +595,27 @@ pub(crate) fn status(state: &AppState, now: i64) -> Result<WireSyncStatus, AppEr
             link::unlinked_accounts(state, &ctx, &config, &memory, &connection.id)
         })
         .collect();
+    // A connection this computer dismissed doesn't count its "not on this
+    // computer" (nor do its accounts): the user said it's expected here.
+    let quiet = |connection: &str, problem: &WireProblem| {
+        is_dismissed("connection", connection)
+            && matches!(
+                problem.code,
+                wire::ProblemCode::NotConnected | wire::ProblemCode::Elsewhere
+            )
+    };
     let mut problem_count = WireProblemCount::default();
-    problem_count.add(connections.iter().flat_map(|c| c.problems.iter()));
-    problem_count.add(accounts.iter().flat_map(|a| a.problems.iter()));
+    problem_count.add(
+        connections
+            .iter()
+            .flat_map(|c| c.problems.iter().filter(|p| !quiet(&c.id, p))),
+    );
+    problem_count.add(
+        accounts
+            .iter()
+            .flat_map(|a| a.problems.iter().filter(|p| !quiet(&a.connection_id, p))),
+    );
+    let sources = sources::statuses(state, &ctx, &config, &memory, &dismissed);
     let next_auto = settings
         .auto_sync
         .then(|| engine::next_auto(state, now, &config, &memory, &settings))
@@ -579,6 +636,7 @@ pub(crate) fn status(state: &AppState, now: i64) -> Result<WireSyncStatus, AppEr
         accounts,
         unlinked,
         problem_count,
+        sources,
     })
 }
 
@@ -801,6 +859,11 @@ pub(crate) async fn now_route(
         now_seconds(),
         &engine::Request {
             mode: auto::Mode::Manual,
+            sources: if body.connection_id.is_none() && body.account_key.is_none() {
+                engine::Sources::All
+            } else {
+                engine::Sources::None
+            },
             connection: body.connection_id,
             accounts: body.account_key.into_iter().collect(),
             reuse_preview: false,
@@ -941,6 +1004,7 @@ pub(crate) fn routes() -> axum::Router<AppState> {
         )
         .route("/api/sync/held/{key}/{held_id}", post(held_route))
         .route("/api/sync/manual", get(manual_route).put(manual_put_route))
+        .merge(sources::routes())
 }
 
 #[cfg(test)]

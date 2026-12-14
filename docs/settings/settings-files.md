@@ -301,6 +301,7 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `autoSyncEveryHours` | `6` | 3 to 24: the most hours between background syncs |
 | `syncSourceDir` | `"imports/sync"` | Where bank sync saves the files it downloads: a folder inside the journal's folder, written relative to it. An absolute path or one with `..` is ignored |
 | `syncKeepSourceDays` | `0` | 0 to 3650: how many days downloaded files are kept. 0, the default, means forever |
+| `syncDismissed` | `[]` | The bank connections and sync sources this computer was told to stop mentioning, such as `["connection:4f6c…", "source:stripe"]`. Saved per ledger, under `[ledgers."<path to main journal>"]`. `ui-prefs.toml` only: a ledger shared between computers often has its logins on one of them |
 | `manualRemindDays` | `35` | 1 to 3650: days with no new transaction before a manually imported account turns amber on Imports → Accounts |
 | `autoRecognize` | `false` | Post due [recognition](../journal/accrual-recognition.md#posting-automatically) entries in the background |
 | `recognitionRows` | `"group"` | How the journal shows posted recognition entries: `"group"`, `"hide"` or `"show"` |

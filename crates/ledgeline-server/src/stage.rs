@@ -49,6 +49,10 @@
 //! directory's own `.latest.NAME` in beside it. The dry-run then sees exactly
 //! the dedup state the real import will see.
 //!
+//! A rules file with `dedup uid …` (hledger 2) keeps `.seen.NAME` instead: one
+//! `DATE KEY` line per record ever imported from a file of that name. It is
+//! carried the same way, verbatim, under its own (larger) cap.
+//!
 //! # `.latest.NAME` is not one date, and the copy is byte for byte
 //!
 //! It is the newest date hledger has imported **repeated once per record sharing
@@ -139,6 +143,11 @@ const LATEST_LINE_BYTES: u64 = 12;
 /// somewhere. What changed is only *where*: high enough that no real state file
 /// is refused, low enough that the refusal still means something.
 const MAX_LATEST_BYTES: u64 = MAX_LATEST_RECORDS * LATEST_LINE_BYTES;
+
+/// The biggest `.seen.NAME` we will read. It grows by one `DATE KEY` line per
+/// record ever imported under that name, so years of a busy account reach
+/// megabytes; 64 MiB is still a bound worth having.
+const MAX_SEEN_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The prefix of the run directory for a dry-run (or a commit's preflight)
 /// that should see the real dedup state. See [`Stage::run`].
@@ -451,6 +460,18 @@ impl Stage {
         let staged = run.join(name);
         std::fs::write(&staged, self.aligned_bytes(skip)?)?;
 
+        // `dedup uid`'s record of every key seen: carried like `.latest`, and
+        // refused like it when it is there but unusable.
+        match latest_from.map(|(vault, dir)| seen_state(vault, dir, name)) {
+            None | Some(Latest::Absent) => {}
+            Some(Latest::Present(bytes)) => std::fs::write(run.join(seen_name(name)), bytes)?,
+            Some(Latest::Unusable(reason)) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("the import de-duplication state beside the destination {reason}"),
+                ));
+            }
+        }
         match latest_from.map(|(vault, dir)| latest_state(vault, dir, name)) {
             None | Some(Latest::Absent) => {}
             // Verbatim, repeated same-date lines and all: the repeat count is
@@ -556,15 +577,25 @@ pub(crate) fn latest_marker(vault: &dyn Vault, dir: &VaultPath, name: &str) -> O
 /// rather than that of whatever a symlink points at; the read is capped at
 /// [`MAX_LATEST_BYTES`] and refuses a link at the final component too.
 pub(crate) fn latest_state(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Latest {
-    let Ok(path) = dir.child(&latest_name(name)) else {
+    state_file(vault, dir, &latest_name(name), MAX_LATEST_BYTES)
+}
+
+/// [`latest_state`] for `dedup uid`'s `.seen.NAME`.
+pub(crate) fn seen_state(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Latest {
+    state_file(vault, dir, &seen_name(name), MAX_SEEN_BYTES)
+}
+
+/// One of hledger's dedup state files in `dir`, read under `cap`.
+fn state_file(vault: &dyn Vault, dir: &VaultPath, file: &str, cap: u64) -> Latest {
+    let Ok(path) = dir.child(file) else {
         return Latest::Unusable(UNREADABLE);
     };
     match vault.stat(&path) {
         Ok(None) => Latest::Absent,
         Err(_) => Latest::Unusable(UNREADABLE),
         Ok(Some(entry)) if !entry.is_file() => Latest::Unusable(NOT_A_REGULAR_FILE),
-        Ok(Some(entry)) if entry.size > MAX_LATEST_BYTES => Latest::Unusable(IMPLAUSIBLY_LARGE),
-        Ok(Some(_)) => match vault.read_pinned(&path, Some(MAX_LATEST_BYTES)) {
+        Ok(Some(entry)) if entry.size > cap => Latest::Unusable(IMPLAUSIBLY_LARGE),
+        Ok(Some(_)) => match vault.read_pinned(&path, Some(cap)) {
             Ok((bytes, _)) => Latest::Present(bytes),
             Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
                 Latest::Unusable(IMPLAUSIBLY_LARGE)
@@ -578,6 +609,11 @@ pub(crate) fn latest_state(vault: &dyn Vault, dir: &VaultPath, name: &str) -> La
 /// The name hledger keys its import state by.
 pub(crate) fn latest_name(name: &str) -> String {
     format!(".latest.{name}")
+}
+
+/// The name hledger keeps `dedup uid`'s seen keys under.
+pub(crate) fn seen_name(name: &str) -> String {
+    format!(".seen.{name}")
 }
 
 /// Is `name` a single plain path component?
@@ -995,6 +1031,45 @@ mod tests {
     /// Materialising names the copy after the destination and brings the
     /// destination's dedup marker with it — the whole reason this indirection
     /// exists.
+    /// `dedup uid` keeps `.seen.NAME` beside the data file; a dry run that
+    /// didn't carry it would propose every row hledger has already seen.
+    #[test]
+    fn materializing_carries_the_destinations_seen_keys() {
+        let area = area();
+        let (_, stage) = area
+            .put("a\n1\n", SourceFormat::Csv, "bank.csv", None)
+            .expect("stage");
+        let dest = tempfile::tempdir().expect("dest dir");
+        std::fs::write(dest.path().join(".seen.bank.csv"), "2026-02-05 a1\n").expect("seen");
+        let vault = LocalVault::new(dest.path());
+        let staged = stage
+            .materialize(
+                RUN_WITH_LATEST,
+                "bank.csv",
+                Some((&vault as &dyn Vault, &VaultPath::root())),
+                1,
+            )
+            .expect("materialize");
+        assert_eq!(
+            std::fs::read_to_string(staged.parent().expect("run dir").join(".seen.bank.csv"))
+                .expect("seen copied"),
+            "2026-02-05 a1\n"
+        );
+        // There but unusable is refused, never read as "nothing seen".
+        std::fs::remove_file(dest.path().join(".seen.bank.csv")).expect("rm");
+        std::fs::create_dir(dest.path().join(".seen.bank.csv")).expect("a folder in its place");
+        assert!(
+            stage
+                .materialize(
+                    RUN_WITH_LATEST,
+                    "bank.csv",
+                    Some((&vault as &dyn Vault, &VaultPath::root())),
+                    1,
+                )
+                .is_err()
+        );
+    }
+
     #[test]
     fn materializing_carries_the_destinations_latest_marker() {
         let area = area();

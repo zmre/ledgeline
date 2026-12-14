@@ -78,6 +78,19 @@ pub(crate) struct Request {
     /// (`link` only: the first sync right after the preview). A user's
     /// **Sync now** always asks the bank again.
     pub(crate) reuse_preview: bool,
+    /// Which `[[sync.source]]` entries run, after the bank links.
+    pub(crate) sources: Sources,
+}
+
+/// The sources a run includes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Sources {
+    /// None: a run about bank links only.
+    None,
+    /// Every enabled source, after the bank links.
+    All,
+    /// This one source, and no bank link.
+    Only(String),
 }
 
 /// Clears the session's `running` flag however a run ends.
@@ -106,6 +119,7 @@ pub(crate) async fn run_auto(state: &AppState, now: i64) {
             connection: None,
             accounts: Vec::new(),
             reuse_preview: false,
+            sources: Sources::All,
         },
     )
     .await;
@@ -134,6 +148,7 @@ pub(crate) async fn run(state: &AppState, now: i64, request: &Request) -> WireSy
                 quota_warning: false,
                 accounts: Vec::new(),
                 problems: vec![WireProblem::setup(error.to_string())],
+                sources: Vec::new(),
             };
         }
     };
@@ -146,9 +161,11 @@ pub(crate) async fn run(state: &AppState, now: i64, request: &Request) -> WireSy
         quota_warning: false,
         accounts: Vec::new(),
         problems: Vec::new(),
+        sources: Vec::new(),
     };
+    let bank = !matches!(request.sources, Sources::Only(_));
     // Links whose connection this file doesn't list can't run anywhere.
-    for link in config.accounts.iter().filter(wanted) {
+    for link in config.accounts.iter().filter(wanted).filter(|_| bank) {
         if config.connection(&link.connection).is_none()
             && request
                 .connection
@@ -162,7 +179,7 @@ pub(crate) async fn run(state: &AppState, now: i64, request: &Request) -> WireSy
             ));
         }
     }
-    for connection in &config.connections {
+    for connection in config.connections.iter().filter(|_| bank) {
         if request
             .connection
             .as_ref()
@@ -186,6 +203,16 @@ pub(crate) async fn run(state: &AppState, now: i64, request: &Request) -> WireSy
         answer.accounts.extend(ran.accounts);
         answer.problems.extend(ran.problems);
     }
+    // The sources run after the bank links, under the same run lock.
+    let only = match &request.sources {
+        Sources::None => None,
+        Sources::All => Some(None),
+        Sources::Only(id) => Some(Some(id.as_str())),
+    };
+    if let Some(only) = only {
+        answer.sources =
+            super::sources::run(state, now, request.mode, &config, &settings, only).await;
+    }
     answer.ok = answer
         .accounts
         .iter()
@@ -193,7 +220,11 @@ pub(crate) async fn run(state: &AppState, now: i64, request: &Request) -> WireSy
         && answer
             .problems
             .iter()
-            .all(|problem| problem.severity != Severity::Error);
+            .all(|problem| problem.severity != Severity::Error)
+        && answer
+            .sources
+            .iter()
+            .all(|source| source.problem.as_ref().is_none_or(|p| !p.fails_run()));
     session.auto().record_run(now);
     answer
 }
@@ -1274,33 +1305,13 @@ pub(crate) fn import_rows(
         ))
     })?;
     let vault = location.vault();
-    let root = location.root_dir();
     let folder = source_folder(
         &settings.source_dir,
         connection_name,
         &ready.link.label,
         &ready.key,
     );
-    let outside = || {
-        Failure::failed(WireProblem::setup(format!(
-            "The sync source folder {:?} isn't inside the journal's folder.",
-            settings.source_dir
-        )))
-    };
-    // Resolved BEFORE anything is created, so a symlink out of the journal's
-    // folder is refused rather than followed.
-    let dir = root
-        .join(&folder)
-        .ok()
-        .and_then(|dir| ledgeline_core::vault::canonicalize_existing_prefix(&**vault, &dir).ok())
-        .filter(|dir| dir.starts_with(&root))
-        .ok_or_else(outside)?;
-    vault.create_dir_all(&dir).map_err(|error| {
-        Failure::failed(WireProblem::setup(format!(
-            "The sync source folder couldn't be created ({}).",
-            error.kind()
-        )))
-    })?;
+    let dir = books_folder(&location, &folder, &settings.source_dir).map_err(Failure::failed)?;
     let stamp = file_stamp(now, offset);
     let name = (1..100)
         .map(|n| {
@@ -1331,44 +1342,24 @@ pub(crate) fn import_rows(
         csv_path,
         journal_id: ready.link.target.clone(),
     };
-    let entries = match import_api::headless_dry_run(state, &import) {
-        Ok(HeadlessPreview::Proposed { count, entries }) => {
-            if count == 0 {
-                return Ok(Imported::default());
-            }
-            entries
-        }
-        Ok(HeadlessPreview::Failed { stderr }) => {
+    let (added, entries) = match import_staged(state, &import) {
+        Ok(Some(done)) => done,
+        Ok(None) => return Ok(Imported::default()),
+        Err(StagedFailure::Rules(stderr)) => {
             return Err(Failure::failed(WireProblem::rules(
                 &ready.link.rules,
                 &stderr,
             )));
         }
-        Err(error) => return Err(Failure::failed(app_error_problem(&error, ready))),
-    };
-    #[cfg(feature = "test-fakes")]
-    {
-        use std::sync::atomic::Ordering;
-        let injected = &state.sync().inject_conflicts;
-        if injected
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok()
-        {
+        Err(StagedFailure::Conflict) => {
             return Err(Failure {
                 outcome: Outcome::Skipped,
                 problem: None,
             });
         }
-    }
-    let added = match import_api::headless_commit(state, &import) {
-        Ok(added) => added,
-        Err(AppError::Conflict(_)) => {
-            return Err(Failure {
-                outcome: Outcome::Skipped,
-                problem: None,
-            });
+        Err(StagedFailure::App(error)) => {
+            return Err(Failure::failed(app_error_problem(&error, ready)));
         }
-        Err(error) => return Err(Failure::failed(app_error_problem(&error, ready))),
     };
     // Every fetch is a new file; a `.latest` marker would only ever hide a
     // late-arriving row from a later, hand-run import of this CSV.
@@ -1380,6 +1371,83 @@ pub(crate) fn import_rows(
         added,
         uncategorized: count_fallback(&entries, &ready.fallback),
     })
+}
+
+/// Resolve the journal-relative `folder` inside the journal's folder BEFORE
+/// anything is created, so a symlink out of it is refused rather than
+/// followed, then create it. `source_dir` names the setting in the problem.
+///
+/// # Errors
+/// A `setup` problem.
+pub(crate) fn books_folder(
+    location: &crate::location::JournalLocation,
+    folder: &str,
+    source_dir: &str,
+) -> Result<VaultPath, WireProblem> {
+    let vault = location.vault();
+    let root = location.root_dir();
+    let dir = root
+        .join(folder)
+        .ok()
+        .and_then(|dir| ledgeline_core::vault::canonicalize_existing_prefix(&**vault, &dir).ok())
+        .filter(|dir| dir.starts_with(&root))
+        .ok_or_else(|| {
+            WireProblem::setup(format!(
+                "The sync source folder {source_dir:?} isn't inside the journal's folder."
+            ))
+        })?;
+    vault.create_dir_all(&dir).map_err(|error| {
+        WireProblem::setup(format!(
+            "The sync source folder couldn't be created ({}).",
+            error.kind()
+        ))
+    })?;
+    Ok(dir)
+}
+
+/// Why [`import_staged`] wrote nothing.
+#[derive(Debug)]
+pub(crate) enum StagedFailure {
+    /// hledger refused the rules (its stderr, redacted).
+    Rules(String),
+    /// The journal changed mid-import: retry next time.
+    Conflict,
+    /// Anything else the import said.
+    App(AppError),
+}
+
+/// A staged CSV through the import screen's own dry run and commit: `None`
+/// when there is nothing new, else how many transactions were appended and
+/// the entries hledger proposed. The caller holds `import_writes`.
+///
+/// # Errors
+/// [`StagedFailure`].
+pub(crate) fn import_staged(
+    state: &AppState,
+    import: &HeadlessImport,
+) -> Result<Option<(usize, String)>, StagedFailure> {
+    let entries = match import_api::headless_dry_run(state, import) {
+        Ok(HeadlessPreview::Proposed { count: 0, .. }) => return Ok(None),
+        Ok(HeadlessPreview::Proposed { entries, .. }) => entries,
+        Ok(HeadlessPreview::Failed { stderr }) => return Err(StagedFailure::Rules(stderr)),
+        Err(error) => return Err(StagedFailure::App(error)),
+    };
+    #[cfg(feature = "test-fakes")]
+    {
+        use std::sync::atomic::Ordering;
+        let injected = &state.sync().inject_conflicts;
+        if injected
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Err(StagedFailure::Conflict);
+        }
+    }
+    match import_api::headless_commit(state, import) {
+        Ok(added) => Ok(Some((added, entries))),
+        Err(AppError::Conflict(_)) => Err(StagedFailure::Conflict),
+        Err(error) => Err(StagedFailure::App(error)),
+    }
 }
 
 /// An import error as a problem: the target, hledger, or anything else.

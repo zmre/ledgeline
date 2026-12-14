@@ -10,7 +10,7 @@
 mod common;
 
 use ledgeline_core::feeds::config::{
-    self, AccountLink, ConfigError, ConnectionLink, ManualAccount,
+    self, AccountLink, ConfigError, ConnectionLink, ManualAccount, SourceKind, SourceLink,
 };
 use ledgeline_core::feeds::dupes::{self, Existing};
 use ledgeline_core::feeds::normalize::{
@@ -944,4 +944,182 @@ fn the_batch_lists_field_names_without_values() {
             .iter()
             .any(|name| name.contains("Groceries"))
     );
+}
+
+// ---------------------------------------------------------------------------
+// [[sync.source]]
+// ---------------------------------------------------------------------------
+
+fn stripe() -> SourceLink {
+    SourceLink {
+        id: "stripe-invoices".into(),
+        kind: SourceKind::Fetcher,
+        label: "Stripe invoices".into(),
+        recipe: Some("imports/fetch/stripe-invoices.largs".into()),
+        watch: None,
+        rules: "imports/rules/stripe-invoices.rules".into(),
+        target: "2026.journal".into(),
+        enabled: true,
+    }
+}
+
+fn receipts() -> SourceLink {
+    SourceLink {
+        id: "apple".into(),
+        kind: SourceKind::AppleEmail,
+        label: "Apple receipts".into(),
+        recipe: None,
+        watch: Some("mail/apple/".into()),
+        rules: "imports/rules/apple-receipts.csv.rules".into(),
+        target: "2026.journal".into(),
+        enabled: false,
+    }
+}
+
+#[test]
+fn sources_round_trip_beside_everything_else() {
+    let before = read("config/with-ui.toml");
+    let one = config::upsert_source(&before, &stripe()).expect("writes");
+    let two = config::upsert_source(&one, &receipts()).expect("writes");
+    assert_untouched(&two);
+    let (sync, warnings) = config::parse(&two);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(sync.sources, vec![stripe(), receipts()]);
+    assert_eq!(sync.accounts, vec![first_tech()], "the bank links stay");
+    assert_eq!(sync.source("apple"), Some(&receipts()));
+
+    // Updating keeps its place; a kind change drops the other kind's path.
+    let changed = SourceLink {
+        kind: SourceKind::Csv,
+        recipe: None,
+        watch: Some("downloads/stripe-*.csv".into()),
+        ..stripe()
+    };
+    let updated = config::upsert_source(&two, &changed).expect("writes");
+    assert_eq!(config::parse(&updated).0.sources, vec![changed, receipts()]);
+    assert!(!updated.contains("recipe ="), "{updated}");
+
+    let removed = config::remove_source(&two, "stripe-invoices").expect("writes");
+    assert_eq!(config::parse(&removed).0.sources, vec![receipts()]);
+    assert_untouched(&removed);
+    assert_eq!(
+        config::remove_source(&before, "nope").expect("writes"),
+        before,
+        "nothing to remove is byte for byte"
+    );
+}
+
+#[test]
+fn a_hand_written_source_reads_with_defaults() {
+    let text = "[[sync.source]]\nid = \"chase\"\nkind = \"csv\"\nwatch = \"downloads/chase-*.csv\"\n\
+                rules = \"chase.csv.rules\"\ntarget = \"main.journal\"\n";
+    let (sync, warnings) = config::parse(text);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        sync.sources,
+        vec![SourceLink {
+            id: "chase".into(),
+            kind: SourceKind::Csv,
+            label: "chase".into(),
+            recipe: None,
+            watch: Some("downloads/chase-*.csv".into()),
+            rules: "chase.csv.rules".into(),
+            target: "main.journal".into(),
+            enabled: true,
+        }]
+    );
+}
+
+#[test]
+fn malformed_sources_are_skipped_with_a_warning_each() {
+    let entry = |body: &str| format!("[[sync.source]]\n{body}\n");
+    let good =
+        "id = \"ok\"\nkind = \"csv\"\nwatch = \"in\"\nrules = \"a.rules\"\ntarget = \"a.journal\"";
+    let bad = [
+        // Ids name folders and state keys.
+        "id = \"../x\"\nkind = \"csv\"\nwatch = \"in\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"ftp\"\nwatch = \"in\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        // Paths stay inside the journal's folder, and out of hidden ones.
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"/etc\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"~/Downloads/*.csv\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"in/../../out\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \".ssh/*\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"C:/in\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"in\\\\x\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"in\"\nrules = \"*.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"in\"\nrules = \"a.rules\"\ntarget = \"../a.journal\"",
+        // Each kind's own path is required.
+        "id = \"x\"\nkind = \"fetcher\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"apple-email\"\nrules = \"a.rules\"\ntarget = \"a.journal\"",
+        "id = \"x\"\nkind = \"csv\"\nwatch = \"in\"\ntarget = \"a.journal\"",
+    ];
+    let mut text = entry(good);
+    for body in bad {
+        text.push_str(&entry(body));
+    }
+    text.push_str(&entry(good));
+    let (sync, warnings) = config::parse(&text);
+    assert_eq!(sync.sources.len(), 1, "{:#?}", sync.sources);
+    assert_eq!(sync.sources[0].id, "ok");
+    assert_eq!(warnings.len(), bad.len() + 1, "{warnings:#?}");
+    assert!(warnings.last().is_some_and(|w| w.contains("repeats")));
+}
+
+#[test]
+fn source_writers_refuse_what_parse_would_skip() {
+    for bad in [
+        SourceLink {
+            id: "has space".into(),
+            ..stripe()
+        },
+        SourceLink {
+            recipe: None,
+            ..stripe()
+        },
+        SourceLink {
+            recipe: Some("../outside.largs".into()),
+            ..stripe()
+        },
+        SourceLink {
+            kind: SourceKind::Csv,
+            ..stripe()
+        },
+        SourceLink {
+            watch: Some("mail/.hidden".into()),
+            ..receipts()
+        },
+    ] {
+        assert!(
+            matches!(
+                config::upsert_source("", &bad),
+                Err(ConfigError::Invalid(_))
+            ),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn books_paths_are_checked_as_text() {
+    for good in [
+        "a.csv",
+        "imports/x/",
+        "in/*.csv",
+        "in/*/b?.eml",
+        "Downloads/Chase Bank.csv",
+    ] {
+        assert!(
+            config::check_books_path("watch", good, true).is_ok(),
+            "{good}"
+        );
+    }
+    assert!(config::check_books_path("rules", "in/*.rules", false).is_err());
+    for bad in [
+        "", "/a", "~/a", "a/../b", "./a", "a//b", ".git/x", "a/.b", "a\\b", "c:x", "a[1]",
+    ] {
+        assert!(
+            config::check_books_path("watch", bad, true).is_err(),
+            "{bad}"
+        );
+    }
 }

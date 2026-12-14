@@ -193,6 +193,11 @@ pub fn run_cli_sync(state: &AppState, args: &CliSync) -> Result<String, String> 
                         connection: connection.clone(),
                         accounts: Vec::new(),
                         reuse_preview: false,
+                        sources: if connection.is_some() {
+                            engine::Sources::None
+                        } else {
+                            engine::Sources::All
+                        },
                     },
                 )
                 .await;

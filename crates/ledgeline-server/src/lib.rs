@@ -1408,6 +1408,17 @@ impl AppState {
         self
     }
 
+    /// Read fetcher sources' logins from `store` instead of the OS keychain
+    /// (tests).
+    #[must_use]
+    pub fn with_fetcher_store(
+        mut self,
+        store: Arc<dyn ledgeline_fetcher::auth::SecretStore>,
+    ) -> Self {
+        self.sync = Arc::new(self.sync.with_fetcher_store(store));
+        self
+    }
+
     /// Keep bank credentials in `secrets` instead of the OS keychain (tests,
     /// and the e2e fake bridge).
     #[must_use]
@@ -1471,6 +1482,7 @@ impl AppState {
                 connection: None,
                 accounts: Vec::new(),
                 reuse_preview: false,
+                sources: sync::engine::Sources::All,
             },
         )
         .await;

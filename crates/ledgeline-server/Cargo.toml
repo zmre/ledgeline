@@ -67,6 +67,7 @@ external-tools = ["ledgeline-core/process", "ledgeline-assistant?/external-tools
 # there is no secure store, and connecting a bank is refused rather than
 # falling back to a plaintext file.
 keychain = [
+  "ledgeline-fetcher/keychain",
   "dep:keyring-core",
   "dep:apple-native-keyring-store",
   "dep:zbus-secret-service-keyring-store",
@@ -76,7 +77,7 @@ keychain = [
 # assistant is the shared `ledgeline-assistant` crate; `src/ai/`
 # is Ledgeline's host for it. Nothing shows in the UI until a provider profile
 # is configured. On in the iOS build (`ledgeline-ffi/mobile`).
-ai = ["dep:ledgeline-assistant", "dep:ledgeline-fetcher"]
+ai = ["dep:ledgeline-assistant"]
 # The opt-in check for a newer release, shared with the invoicer
 # through `ledgeline-shell`. Off in the iOS build (`--no-default-features`),
 # which reports the check as unavailable; the App Store handles its updates.
@@ -100,9 +101,6 @@ gui = [
 
 [dependencies]
 ledgeline-core = { workspace = true }
-# Apple receipt emails dropped on Imports become a CSV in the stage: parsing and
-# the CSV writer only (the crate's `cli` and `imap` features stay off).
-ledgeline-apple-email-import = { workspace = true }
 # The binary's global allocator (`mimalloc` feature). Builds mimalloc's C with
 # `cc`; no system library, nothing to ship.
 mimalloc = { version = "0.1", default-features = false, optional = true }
@@ -169,9 +167,14 @@ toml_edit = "0.25"
 # The assistant, shared with Reporter. It holds the model
 # providers (`genai`), the agent loop, the tools and the `/api/ai/*` routes.
 ledgeline-assistant = { workspace = true, optional = true }
-# The assistant checks the `.largs` recipes it proposes by loading them
-# (no network). Library only: `default-features = false` leaves out the CLI.
-ledgeline-fetcher = { workspace = true, optional = true }
+# Sync sources (`src/sync/sources.rs`): fetcher recipes run in-process (never
+# the binary), their logins read from the keychain under `ledgeline.fetcher`
+# when our own `keychain` feature is on; and Apple receipt emails parsed to
+# CSV (also for dropped `.eml`/mbox files). The assistant checks the `.largs`
+# recipes it proposes with the same crate. Library parts only: no CLI argument
+# parsing, no prompts.
+ledgeline-fetcher = { workspace = true }
+ledgeline-apple-email-import = { workspace = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
 dirs = "7"
