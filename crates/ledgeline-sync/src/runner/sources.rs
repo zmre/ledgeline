@@ -52,12 +52,18 @@ use ledgeline_core::feeds::watch::{self, WatchError};
 use ledgeline_core::vault::{Entry, VaultPath};
 use serde::{Deserialize, Serialize};
 
+use ledgeline_core::feeds::devices::{self, Dedup, FileStamp, Merged, SyncDate, Unit};
+
+use super::api::RunCtx;
 use super::auto::{self, Mode};
+use super::claims::{self, Acquired, UnitId};
 use super::engine::{self, StagedFailure};
+use super::fetched;
 use super::import::{HeadlessImport, MAX_UPLOAD_BYTES};
+use super::wire::WireElsewhere;
 use super::{SyncHost, SyncList, SyncSettings, link, read_state, update_state};
 use crate::auth::Profiles;
-use crate::config::ProfileName;
+use crate::config::{ProfileName, Since};
 use crate::{Fetcher, Recipe, RunOptions};
 
 /// The folder under `syncSourceDir` the sources' own folders go in, apart
@@ -180,6 +186,9 @@ pub struct SourceStatus {
     /// This computer was told to stop mentioning it (`syncDismissed`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dismissed: bool,
+    /// Another device is running it right now. Quiet: not a problem.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub syncing_elsewhere: Option<WireElsewhere>,
 }
 
 // ===========================================================================
@@ -255,6 +264,7 @@ pub fn statuses<H: SyncHost>(
     config: &SyncConfig,
     memory: &super::state::SyncState,
     dismissed: &[String],
+    elsewhere: impl Fn(&str) -> Option<WireElsewhere>,
 ) -> Vec<SourceStatus> {
     let approved = approved_list(state);
     config
@@ -262,12 +272,15 @@ pub fn statuses<H: SyncHost>(
         .iter()
         .map(|source| {
             let live = check(state, ctx, source, &approved).err();
-            status_of(
-                source,
-                &remembered(state, memory, &source.id),
-                live,
-                dismissed,
-            )
+            SourceStatus {
+                syncing_elsewhere: elsewhere(&source.id),
+                ..status_of(
+                    source,
+                    &remembered(state, memory, &source.id),
+                    live,
+                    dismissed,
+                )
+            }
         })
         .collect()
 }
@@ -294,6 +307,7 @@ fn status_of(
         // is here and the fetcher allowed.
         problem: live.or_else(|| remembered.problem.clone().filter(|p| !p.code.is_state())),
         dismissed: dismissed.contains(&dismissed_key("source", &source.id)),
+        syncing_elsewhere: None,
     }
 }
 
@@ -399,6 +413,19 @@ fn check<H: SyncHost>(
                 WatchError::Missing => missing("watched path", pattern),
                 WatchError::Outside => outside("watched path", pattern),
             })?;
+            // Never what sync itself wrote: the keep folder, and the folder
+            // the import hand-off writes its CSVs to.
+            let settings = state.sync_settings();
+            let skips = fetched::watch_skips(
+                location,
+                &[
+                    settings.keep_dir().unwrap_or_default(),
+                    settings.import_dir(),
+                ],
+            );
+            watched
+                .files
+                .retain(|file| !fetched::skipped(&file.path, &skips));
             // Oldest first, so date-based dedup sees statements in the order
             // they were saved.
             watched
@@ -411,7 +438,7 @@ fn check<H: SyncHost>(
     Ok(Ready {
         source: source.clone(),
         input,
-        folder: format!("{}/{SOURCES_FOLDER}/{}", settings.source_dir, source.id),
+        folder: format!("{}/{SOURCES_FOLDER}/{}", settings.import_dir(), source.id),
     })
 }
 
@@ -622,7 +649,7 @@ fn fingerprint(files: &[Entry]) -> u64 {
 /// fails: every outcome is in the answer and in `sync-state.json`.
 pub async fn run<H: SyncHost>(
     state: &H,
-    now: i64,
+    ctx: &RunCtx,
     mode: Mode,
     config: &SyncConfig,
     settings: &SyncSettings,
@@ -634,7 +661,7 @@ pub async fn run<H: SyncHost>(
             Some(id) => source.id == id,
             None => source.enabled,
         };
-        if wanted && let Some(status) = run_one(state, now, mode, source, settings).await {
+        if wanted && let Some(status) = run_one(state, ctx, mode, source, settings).await {
             out.push(status);
         }
     }
@@ -648,17 +675,21 @@ struct Outcome {
 }
 
 /// Run one source. `None` when auto sync had nothing to do for it (not due,
-/// unchanged, not on this device): nothing is recorded then.
+/// unchanged, not on this device): nothing is recorded then. A source another
+/// device is running is skipped with its `syncingElsewhere` set, and nothing
+/// recorded either.
 async fn run_one<H: SyncHost>(
     state: &H,
-    now: i64,
+    run: &RunCtx,
     mode: Mode,
     source: &SourceLink,
     settings: &SyncSettings,
 ) -> Option<SourceStatus> {
+    let now = run.clock.now();
     let auto = mode == Mode::Auto;
     let worker = state.clone();
     let wanted = source.clone();
+    let store = run.store.clone();
     let checked = state
         .blocking(move || {
             let snapshot = worker.books();
@@ -668,14 +699,16 @@ async fn run_one<H: SyncHost>(
             Ok((
                 check(&worker, &ctx, &wanted, &approved).map_err(Box::new),
                 remembered(&worker, &memory, &wanted.id),
+                store.map(|store| store.merged(now)),
             ))
         })
         .await;
-    let (checked, before) = match checked {
+    let (checked, before, shared) = match checked {
         Ok(checked) => checked,
         Err(error) => (
             Err(Box::new(SourceProblem::error(error.to_string()))),
             SourceState::default(),
+            None,
         ),
     };
 
@@ -699,10 +732,61 @@ async fn run_one<H: SyncHost>(
             }
         }
         Ok(ready) => {
-            if auto && !due(&ready, &before, now, settings) {
+            let root = state
+                .books()
+                .storage()
+                .map(|location| location.root_dir())
+                .unwrap_or_default();
+            if auto && !due(&ready, &before, shared.as_ref(), &root, now, settings) {
                 return None;
             }
-            run_ready(state, now, mode, ready, &before).await
+            let claim = match claims::acquire(
+                run.store.clone(),
+                UnitId::Source(source.id.clone()),
+                run.app,
+                run.clock,
+                run.settle,
+            )
+            .await
+            {
+                Acquired::Claimed(claim) => claim,
+                Acquired::Elsewhere(held) => {
+                    let dismissed = dismissed_list(state);
+                    return Some(SourceStatus {
+                        syncing_elsewhere: Some(held.into()),
+                        ..status_of(source, &before, None, &dismissed)
+                    });
+                }
+            };
+            let since = shared
+                .as_ref()
+                .and_then(|merged| devices::fetch_start(merged, Unit::Source(&source.id)));
+            let stamps = file_stamps(&ready, &root);
+            let is_fetch = matches!(ready.input, Input::Recipe { .. });
+            let outcome = run_ready(state, now, mode, ready, &before, since, settings).await;
+            if outcome.problem.is_none() {
+                // A fetch ran through the local today; a watch read the files.
+                let through = is_fetch
+                    .then(|| SyncDate::from_iso(&auto::local_day(now, super::local_offset(now))))
+                    .flatten();
+                let id = source.id.clone();
+                claim
+                    .finish(run.clock, move |file, at| {
+                        file.record_run(
+                            Unit::Source(&id),
+                            at,
+                            through,
+                            Dedup {
+                                files: stamps,
+                                ..Dedup::default()
+                            },
+                        );
+                    })
+                    .await;
+            } else {
+                claim.release(run.clock).await;
+            }
+            outcome
         }
     };
 
@@ -727,17 +811,73 @@ async fn run_one<H: SyncHost>(
     ))
 }
 
-/// Whether auto sync should run `ready` now.
-fn due(ready: &Ready, before: &SourceState, now: i64, settings: &SyncSettings) -> bool {
+/// Whether auto sync should run `ready` now. With device files (`shared`):
+/// a fetcher only when no device has run it within `autoSyncEveryHours`,
+/// and a watch only when its files differ from what the last device to run
+/// it read. Without them, this device's own memory decides.
+fn due(
+    ready: &Ready,
+    before: &SourceState,
+    shared: Option<&Merged>,
+    root: &VaultPath,
+    now: i64,
+    settings: &SyncSettings,
+) -> bool {
+    let unit = Unit::Source(&ready.source.id);
     match &ready.input {
         Input::Recipe { .. } => {
             let every = i64::from(settings.every_hours.max(1)) * 3_600;
             let rested = before.last_run.is_none_or(|last| now - last >= every);
+            let rested = match shared {
+                Some(merged) => rested && devices::is_due(merged, unit, settings.every_hours, now),
+                None => rested,
+            };
             let runs = before.runs.get(&auto::utc_day(now)).copied().unwrap_or(0);
             rested && runs < auto::AUTO_MAX
         }
-        Input::Files(files) => before.fingerprint != Some(fingerprint(files)),
+        Input::Files(files) => {
+            let changed_here = before.fingerprint != Some(fingerprint(files));
+            match shared.and_then(|merged| merged.sources.get(&ready.source.id)) {
+                // Some device read them: run only if they changed since.
+                Some(merged) if merged.progress.last_success.is_some() => {
+                    changed_here && merged.dedup.files != stamps_of(files, root)
+                }
+                _ => changed_here,
+            }
+        }
     }
+}
+
+/// What a watch read, as the device files record it: books-relative paths,
+/// sizes and modification times, sorted. Empty for a fetcher.
+fn file_stamps(ready: &Ready, root: &VaultPath) -> Vec<FileStamp> {
+    match &ready.input {
+        Input::Files(files) => stamps_of(files, root),
+        Input::Recipe { .. } => Vec::new(),
+    }
+}
+
+fn stamps_of(files: &[Entry], root: &VaultPath) -> Vec<FileStamp> {
+    let mut stamps: Vec<FileStamp> = files
+        .iter()
+        .map(|file| FileStamp {
+            path: file
+                .path
+                .segments()
+                .skip(root.segments().count())
+                .collect::<Vec<_>>()
+                .join("/"),
+            size: file.size,
+            modified: file
+                .modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|since| i64::try_from(since.as_secs()).ok())
+                .unwrap_or(0),
+        })
+        .collect();
+    stamps.sort();
+    stamps
 }
 
 /// One CSV to import.
@@ -757,6 +897,8 @@ async fn run_ready<H: SyncHost>(
     mode: Mode,
     ready: Ready,
     before: &SourceState,
+    since: Option<SyncDate>,
+    settings: &SyncSettings,
 ) -> Outcome {
     let mut warnings = Vec::new();
     let id = ready.source.id.clone();
@@ -788,10 +930,12 @@ async fn run_ready<H: SyncHost>(
                     };
                 }
             };
-            match fetch(state, path, recipe, data_file).await {
+            match fetch(state, path, recipe, data_file, since).await {
                 Ok((csv, notes)) => {
                     warnings.extend(notes);
                     files = 1;
+                    let unit = format!("{SOURCES_FOLDER}/{id}");
+                    engine::keep_fetched(state, settings, &unit, &csv, now);
                     inputs.push(Csv {
                         name: format!("{id}.csv"),
                         bytes: csv,
@@ -810,12 +954,18 @@ async fn run_ready<H: SyncHost>(
             let worker = state.clone();
             let entries = entries.clone();
             let kind = ready.source.kind;
-            let id = id.clone();
+            let reading = id.clone();
             let read = state
-                .blocking(move || Ok(read_files(&worker, &entries, kind, &id)))
+                .blocking(move || Ok(read_files(&worker, &entries, kind, &reading)))
                 .await;
             match read {
                 Ok((read, count, notes)) => {
+                    // Receipts converted to a CSV are kept like a fetch;
+                    // the user's own statements already are theirs.
+                    let unit = format!("{SOURCES_FOLDER}/{id}");
+                    for csv in read.iter().filter(|csv| csv.ours) {
+                        engine::keep_fetched(state, settings, &unit, &csv.bytes, now);
+                    }
                     inputs = read;
                     files = count;
                     warnings.extend(notes);
@@ -875,7 +1025,7 @@ fn data_file_path<H: SyncHost>(
         .storage()
         .ok_or_else(|| SourceProblem::error("No journal file is open."))?;
     let settings = state.sync_settings();
-    let dir = engine::books_folder(&location, folder, &settings.source_dir)
+    let dir = engine::books_folder(&location, folder, settings.import_dir())
         .map_err(|problem| SourceProblem::error(problem.message))?;
     let local = location.vault().local_path(&dir).ok_or_else(|| {
         SourceProblem::error("The sync source folder isn't on this computer's disk.")
@@ -883,12 +1033,16 @@ fn data_file_path<H: SyncHost>(
     Ok(local.join(format!("{id}.csv")))
 }
 
-/// Run a recipe: the CSV, and the fetcher's warnings.
+/// Run a recipe: the CSV, and the fetcher's warnings. `since`, how far any
+/// device has fetched this source, replaces the recipe's own `--since` (its
+/// `--lookback` still applies); without it the fetcher reads hledger's
+/// progress beside `data_file`.
 async fn fetch<H: SyncHost>(
     state: &H,
     recipe_path: &std::path::Path,
     recipe: &Recipe,
     data_file: PathBuf,
+    since: Option<SyncDate>,
 ) -> Result<(Vec<u8>, Vec<String>), SourceProblem> {
     let mut fetcher = Fetcher::new(profiles(state));
     if let Some(cache) = state.cache_dir() {
@@ -898,6 +1052,9 @@ async fn fetch<H: SyncHost>(
         // hledger's state for THIS source's data file, not the
         // `source |`-style rules file beside the recipe.
         rules_file: Some(data_file),
+        since: since
+            .and_then(|date| chrono::NaiveDate::parse_from_str(&date.iso(), "%Y-%m-%d").ok())
+            .map(Since::Date),
         ..RunOptions::for_recipe_file(recipe_path)
     };
     let output = fetcher
@@ -1046,7 +1203,7 @@ fn import_all<H: SyncHost>(
         .ok_or_else(|| SourceProblem::error("No journal file is open."))
         .and_then(|location| {
             let settings = state.sync_settings();
-            engine::books_folder(&location, folder, &settings.source_dir)
+            engine::books_folder(&location, folder, settings.import_dir())
                 .map_err(|problem| SourceProblem::error(problem.message))
         });
     if let Err(problem) = made {

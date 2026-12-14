@@ -651,6 +651,41 @@ pub struct WireConnection {
     /// Omitted when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dismissed: bool,
+    /// Another device is syncing it right now (its claim in the books'
+    /// device files). Quiet: not a problem. Omitted when not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub syncing_elsewhere: Option<WireElsewhere>,
+}
+
+/// "Syncing on another device": which app there holds the claim, and since
+/// when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireElsewhere {
+    /// `ledgeline`, `reporter`, `cli` or `unknown`.
+    pub app: &'static str,
+    /// When the claim started, epoch seconds.
+    pub since: i64,
+}
+
+impl From<super::claims::Elsewhere> for WireElsewhere {
+    fn from(held: super::claims::Elsewhere) -> Self {
+        Self {
+            app: held.app.as_str(),
+            since: held.since,
+        }
+    }
+}
+
+/// A unit a run skipped because another device was syncing it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireUnitElsewhere {
+    /// `connection` or `source`.
+    pub kind: &'static str,
+    pub id: String,
+    #[serde(flatten)]
+    pub held: WireElsewhere,
 }
 
 /// One sync outcome.
@@ -806,6 +841,10 @@ pub struct WireSyncRun {
     pub problems: Vec<WireProblem>,
     /// The sources this run ran, as they stand after it.
     pub sources: Vec<super::sources::SourceStatus>,
+    /// The connections and sources it skipped because another device was
+    /// syncing them. Omitted when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub syncing_elsewhere: Vec<WireUnitElsewhere>,
 }
 
 /// One link's dry run.

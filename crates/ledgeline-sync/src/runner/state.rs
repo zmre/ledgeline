@@ -1,8 +1,7 @@
 //! `sync-state.json` ("Machine state is not config").
 //!
-//! What a sync remembers between runs and relaunches: per connection, when it
-//! last tried and last succeeded, how many requests it made per UTC day (the
-//! quota guard must survive a relaunch), and a pause after a quota warning;
+//! What a sync remembers between runs and relaunches, on this device only:
+//! per connection, when it last tried and a pause after a quota warning;
 //! per linked account, its last ten outcomes, its held rows, and the balance
 //! check; per sync source, its last run, result and problem, a fetcher's
 //! runs per UTC day, and a fingerprint of a watch's files.
@@ -15,6 +14,14 @@
 //!
 //! Bank data in here is the minimum the UI needs: held rows (date, amount,
 //! payee) and balances. No credential, no raw response.
+//!
+//! # What moved to the device files
+//!
+//! A connection's last success and its request counts are shared between
+//! devices now, in the books' `.ledgeline-sync-<device>.toml`
+//! ([`super::shared`]). They are still *read* here, so the first run with
+//! device files can seed this device's file from them
+//! ([`super::shared::seed_from_legacy`]), but never written again.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -73,12 +80,16 @@ impl SyncState {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnState {
-    /// Requests made, by UTC date (`YYYY-MM-DD`).
-    #[serde(default)]
+    /// Requests made, by UTC date (`YYYY-MM-DD`). Read for the migration and
+    /// counted in memory when there are no device files; never written (the
+    /// device file holds them).
+    #[serde(default, skip_serializing)]
     pub requests: BTreeMap<String, u32>,
     #[serde(default)]
     pub last_attempt: Option<i64>,
-    #[serde(default)]
+    /// Read for the migration and kept in memory when there are no device
+    /// files; never written (the device file holds it).
+    #[serde(default, skip_serializing)]
     pub last_success: Option<i64>,
     /// After a quota warning, no auto run before this (the next UTC midnight).
     #[serde(default)]
@@ -301,23 +312,40 @@ mod tests {
     }
 
     #[test]
-    fn it_round_trips_atomically_and_keeps_quota_counts() {
+    fn it_round_trips_atomically_but_leaves_shared_state_to_the_device_file() {
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("nested").join(FILE_NAME);
         let mut state = load(Some(&path));
         let conn = state.connections.entry("c1".into()).or_default();
         conn.count_request("2026-11-14");
         conn.count_request("2026-11-14");
+        conn.last_success = Some(5);
+        conn.last_attempt = Some(6);
         save(Some(&path), &state);
         let reloaded = load(Some(&path));
-        assert_eq!(reloaded.connections["c1"].requests_on("2026-11-14"), 2);
-        assert_eq!(reloaded, state);
+        assert_eq!(reloaded.connections["c1"].requests_on("2026-11-14"), 0);
+        assert_eq!(reloaded.connections["c1"].last_success, None);
+        assert_eq!(reloaded.connections["c1"].last_attempt, Some(6));
         let leftovers: Vec<_> = std::fs::read_dir(path.parent().expect("parent"))
             .expect("list")
             .flatten()
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn an_old_file_still_reads_its_requests_and_last_success() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(
+            &path,
+            br#"{"version": 1, "connections": {"c1": {"requests": {"2026-11-14": 3}, "lastSuccess": 42}}}"#,
+        )
+        .expect("write");
+        let old = load(Some(&path));
+        assert_eq!(old.connections["c1"].requests_on("2026-11-14"), 3);
+        assert_eq!(old.connections["c1"].last_success, Some(42));
     }
 
     #[test]

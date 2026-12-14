@@ -112,6 +112,9 @@ pub struct ConnFacts {
     pub requests_today: u32,
     pub quota_until: Option<i64>,
     pub needs_user: Option<NeedsUser>,
+    /// The newest `fetched_through` on any device (ISO): where a fetch on a
+    /// device with no history of its own starts, less [`OVERLAP_DAYS`].
+    pub fetched_through: Option<String>,
 }
 
 /// A date window, epoch seconds, `[start, end)`.
@@ -183,13 +186,20 @@ fn due_at(last: i64, now: i64, offset: i32, every_hours: u32) -> i64 {
     by_interval.min(next_refresh)
 }
 
-/// One account's window start: its start date, or the last success less the
+/// One account's window start: its start date, or the last fetch less the
 /// overlap, whichever is later; and a day earlier still, because the Bridge
 /// is vague about which date it filters on (rows before the start date are
 /// dropped locally anyway).
-fn link_start(link: &LinkFacts, offset: i32) -> i64 {
+///
+/// The last fetch is the later of this account's own last success here and
+/// `shared`, how far any device has fetched the connection. `shared` is
+/// `None` for an account with no history here on a device that has synced
+/// the connection before: that is a newly linked account, whose history
+/// from its start date must not be skipped.
+fn link_start(link: &LinkFacts, offset: i32, shared: Option<i64>) -> i64 {
     let from_date = local_midnight(&link.start_date, offset) - DAY;
     link.last_success
+        .max(shared)
         .map_or(from_date, |last| from_date.max(last - OVERLAP_DAYS * DAY))
 }
 
@@ -263,10 +273,20 @@ pub fn plan_sync(
             }
         }
     }
+    // Another device's progress counts for an account with history here, or
+    // for every account on a device with none (a new device, not a new link).
+    let shared = conn
+        .fetched_through
+        .as_deref()
+        .map(|date| local_midnight(date, offset));
+    let fresh_device = conn.links.iter().all(|link| link.last_success.is_none());
     let start = conn
         .links
         .iter()
-        .map(|link| link_start(link, offset))
+        .map(|link| {
+            let counts = fresh_device || link.last_success.is_some();
+            link_start(link, offset, shared.filter(|_| counts))
+        })
         .min()
         .unwrap_or(now);
     let end = local_midnight(&local_day(now, offset), offset) + DAY;
@@ -392,6 +412,7 @@ mod tests {
             requests_today: 0,
             quota_until: None,
             needs_user: None,
+            fetched_through: None,
         }
     }
 
@@ -545,20 +566,20 @@ mod tests {
     }
 
     #[test]
-    fn the_quota_survives_a_relaunch_through_the_state_file() {
-        let dir = tempfile::tempdir().expect("dir");
-        let path = dir.path().join(super::super::state::FILE_NAME);
+    fn the_quota_survives_a_relaunch_through_the_device_file() {
+        use ledgeline_core::feeds::devices::{self, DeviceFile, DeviceId};
         let now = at("2026-11-15", 9, 0);
-        let mut state = super::super::state::load(Some(&path));
-        let entry = state.connections.entry("c1".into()).or_default();
+        let mut file = DeviceFile::new(DeviceId::from_bytes([1; 6]), now);
         for _ in 0..6 {
-            entry.count_request(&utc_day(now));
+            file.record_request("c1", now);
         }
-        super::super::state::save(Some(&path), &state);
-        // "Relaunch": read it back fresh.
-        let reloaded = super::super::state::load(Some(&path));
+        // "Relaunch": the text read back fresh.
+        let reloaded = devices::parse(&devices::serialize(&file))
+            .expect("parses")
+            .value;
+        let merged = devices::merge([&reloaded], now);
         let c = ConnFacts {
-            requests_today: reloaded.connections["c1"].requests_on(&utc_day(now)),
+            requests_today: devices::requests_today(&merged, "c1", now),
             ..conn(None)
         };
         assert!(matches!(
@@ -568,10 +589,49 @@ mod tests {
         // A new UTC day starts the count again.
         let tomorrow = next_utc_midnight(now) + 60;
         let c = ConnFacts {
-            requests_today: reloaded.connections["c1"].requests_on(&utc_day(tomorrow)),
+            requests_today: devices::requests_today(&merged, "c1", tomorrow),
             ..conn(None)
         };
         assert!(matches!(plan(tomorrow, &c), SyncPlan::Fetch { .. }));
+    }
+
+    #[test]
+    fn another_devices_progress_starts_a_new_devices_fetch_but_not_a_new_links() {
+        let now = at("2026-11-15", 9, 0);
+        let starts = |c: &ConnFacts| match plan_sync(
+            now,
+            DENVER,
+            Mode::Manual,
+            true,
+            prefs(true, 6),
+            c,
+            None,
+        ) {
+            SyncPlan::Fetch { windows, .. } => windows[0].start,
+            other => panic!("{other:?}"),
+        };
+        let shared = Some("2026-11-14".to_string());
+        // A new device: no account has history here, so the shared date
+        // stands in for all of them.
+        let fresh = ConnFacts {
+            fetched_through: shared.clone(),
+            ..conn(None)
+        };
+        assert_eq!(
+            starts(&fresh),
+            local_midnight("2026-11-14", DENVER) - OVERLAP_DAYS * DAY
+        );
+        // An account linked since on a device that has synced the
+        // connection: its history from its start date is fetched.
+        let mut linked = conn(Some(at("2026-11-14", 8, 0)));
+        linked.fetched_through = shared;
+        linked.links.push(LinkFacts {
+            key: "k2".into(),
+            remote_id: "ACT-2".into(),
+            start_date: "2026-11-01".into(),
+            last_success: None,
+        });
+        assert_eq!(starts(&linked), local_midnight("2026-11-01", DENVER) - DAY);
     }
 
     #[test]

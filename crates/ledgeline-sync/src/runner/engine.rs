@@ -45,13 +45,17 @@ use ledgeline_core::rules::RulesDoc;
 use ledgeline_core::vault::VaultPath;
 use serde::Deserialize;
 
+use ledgeline_core::feeds::devices::{self, App, Dedup, Merged, SyncDate, Unit};
+
+use super::api::RunCtx;
 use super::auto::{self, ConnFacts, LinkFacts, Mode, NeedsUser, SyncPlan, SyncPrefs};
+use super::claims::{self, Acquired, Elsewhere, UnitId};
 use super::client::{AccountsQuery, FeedError};
 use super::import::{HeadlessImport, HeadlessPreview};
 use super::state::{AccountState, ConnState, RemoteSummary, SyncState};
 use super::wire::{
     Outcome, ProblemCode, Severity, WireBankBalance, WireHistory, WireProblem, WireRunAccount,
-    WireSyncRun, manage_url,
+    WireSyncRun, WireUnitElsewhere, manage_url,
 };
 use super::{
     SyncError, SyncHost, SyncReply, SyncSettings, access_for, link, read_config, read_state, slug,
@@ -80,6 +84,8 @@ pub struct Request {
     pub reuse_preview: bool,
     /// Which `[[sync.source]]` entries run, after the bank links.
     pub sources: Sources,
+    /// The app running it, named on its claims in the device files.
+    pub app: App,
 }
 
 /// The sources a run includes.
@@ -100,29 +106,6 @@ impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.0.set_running(false);
     }
-}
-
-/// A background tick: a run in [`Mode::Auto`] when the setting is on.
-pub async fn run_auto<H: SyncHost>(state: &H, now: i64) {
-    let reader = state.clone();
-    let Ok(settings) = state.blocking(move || Ok(reader.sync_settings())).await else {
-        return;
-    };
-    if !settings.auto_sync {
-        return;
-    }
-    let _ = run(
-        state,
-        now,
-        &Request {
-            mode: Mode::Auto,
-            connection: None,
-            accounts: Vec::new(),
-            reuse_preview: false,
-            sources: Sources::All,
-        },
-    )
-    .await;
 }
 
 /// One run at `now`. Never fails: every outcome is in the answer and in
@@ -150,6 +133,7 @@ pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyn
                 accounts: Vec::new(),
                 problems: vec![WireProblem::setup(error.to_string())],
                 sources: Vec::new(),
+                syncing_elsewhere: Vec::new(),
             };
         }
     };
@@ -163,7 +147,9 @@ pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyn
         accounts: Vec::new(),
         problems: Vec::new(),
         sources: Vec::new(),
+        syncing_elsewhere: Vec::new(),
     };
+    let ctx = super::api::prepare(state, now, request.app, &config).await;
     let bank = !matches!(request.sources, Sources::Only(_));
     // Links whose connection this file doesn't list can't run anywhere.
     for link in config.accounts.iter().filter(wanted).filter(|_| bank) {
@@ -198,7 +184,14 @@ pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyn
         if links.is_empty() && !request.accounts.is_empty() {
             continue;
         }
-        let ran = run_connection(state, now, request, connection, links, &settings).await;
+        let ran = run_connection(state, &ctx, request, connection, links, &settings).await;
+        if let Some(held) = ran.elsewhere {
+            answer.syncing_elsewhere.push(WireUnitElsewhere {
+                kind: "connection",
+                id: connection.id.clone(),
+                held: held.into(),
+            });
+        }
         answer.requests_today += ran.requests_today;
         answer.quota_warning |= ran.quota_warning;
         answer.accounts.extend(ran.accounts);
@@ -212,7 +205,16 @@ pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyn
     };
     if let Some(only) = only {
         answer.sources =
-            super::sources::run(state, now, request.mode, &config, &settings, only).await;
+            super::sources::run(state, &ctx, request.mode, &config, &settings, only).await;
+        answer
+            .syncing_elsewhere
+            .extend(answer.sources.iter().filter_map(|source| {
+                source.syncing_elsewhere.map(|held| WireUnitElsewhere {
+                    kind: "source",
+                    id: source.id.clone(),
+                    held,
+                })
+            }));
     }
     answer.ok = answer
         .accounts
@@ -236,6 +238,8 @@ struct ConnRun {
     problems: Vec<WireProblem>,
     requests_today: u32,
     quota_warning: bool,
+    /// Skipped: another device holds it.
+    elsewhere: Option<Elsewhere>,
 }
 
 fn failed_account(link: &AccountLink, outcome: Outcome, problem: WireProblem) -> WireRunAccount {
@@ -358,15 +362,27 @@ pub fn fits_sync(rules_text: &str) -> bool {
     matches!(fields.len(), 7 | 10) && rules_text.contains(&format!("id:%{}", fields[5]))
 }
 
-/// The planner's view of `connection`, from the config and the state file.
+/// The planner's view of `connection`, from the config, this device's state
+/// file and every device's merged files (`shared`, when there are any): the
+/// newest last success on any device, the requests every device sent today,
+/// and how far any device has fetched.
 pub fn conn_facts(
     connection: &str,
     links: &[ReadyLink],
     memory: &SyncState,
+    shared: Option<&Merged>,
     now: i64,
     connected: bool,
 ) -> ConnFacts {
     let remembered = memory.connections.get(connection);
+    let unit = Unit::Connection(connection);
+    let shared_success = shared
+        .and_then(|merged| merged.progress(unit))
+        .and_then(|progress| progress.last_success.as_ref())
+        .map(|success| success.at);
+    let local_requests = remembered.map_or(0, |c| c.requests_on(&auto::utc_day(now)));
+    let shared_requests =
+        shared.map_or(0, |merged| devices::requests_today(merged, connection, now));
     let needs_user = if connected {
         remembered.and_then(|c| {
             c.problems.iter().find_map(|problem| match problem.code {
@@ -390,10 +406,13 @@ pub fn conn_facts(
                 last_success: memory.accounts.get(&ready.key).and_then(|a| a.last_success),
             })
             .collect(),
-        last_success: remembered.and_then(|c| c.last_success),
-        requests_today: remembered.map_or(0, |c| c.requests_on(&auto::utc_day(now))),
+        last_success: shared_success.max(remembered.and_then(|c| c.last_success)),
+        requests_today: local_requests.max(shared_requests),
         quota_until: remembered.and_then(|c| c.quota_until),
         needs_user,
+        fetched_through: shared
+            .and_then(|merged| devices::fetch_start(merged, unit))
+            .map(SyncDate::iso),
     }
 }
 
@@ -404,6 +423,7 @@ pub fn next_auto<H: SyncHost>(
     now: i64,
     config: &SyncConfig,
     memory: &SyncState,
+    shared: Option<&Merged>,
     settings: &SyncSettings,
 ) -> Option<i64> {
     let snapshot = state.books();
@@ -422,7 +442,7 @@ pub fn next_auto<H: SyncHost>(
                 .filter(|link| link.connection == connection.id)
                 .filter_map(|link| ready(&ctx, link).ok())
                 .collect();
-            let facts = conn_facts(&connection.id, &links, memory, now, true);
+            let facts = conn_facts(&connection.id, &links, memory, shared, now, true);
             let backoff = state.session().auto().backoff_until(&connection.id, now);
             match auto::plan_sync(
                 now,
@@ -458,12 +478,13 @@ struct AccountRun {
 /// what came back, for one connection.
 async fn run_connection<H: SyncHost>(
     state: &H,
-    now: i64,
+    ctx: &RunCtx,
     request: &Request,
     connection: &ConnectionLink,
     links: Vec<AccountLink>,
     settings: &SyncSettings,
 ) -> ConnRun {
+    let now = ctx.clock.now();
     let mode = request.mode;
     let targeted = !request.accounts.is_empty();
     let offset = super::local_offset(now);
@@ -472,11 +493,13 @@ async fn run_connection<H: SyncHost>(
         problems: Vec::new(),
         requests_today: 0,
         quota_warning: false,
+        elsewhere: None,
     };
 
     // Local checks first: paths, the keychain, the plan. No network.
     let reader = state.clone();
     let conn_id = connection.id.clone();
+    let store = ctx.store.clone();
     let checked = state
         .blocking(move || {
             let snapshot = reader.books();
@@ -491,10 +514,11 @@ async fn run_connection<H: SyncHost>(
                 broken.into_iter().filter_map(Result::err).collect();
             let access = access_for(&reader, &conn_id);
             let memory = read_state(&reader);
-            Ok((ready_links, broken, access, memory))
+            let shared = store.map(|store| store.merged(now));
+            Ok((ready_links, broken, access, memory, shared))
         })
         .await;
-    let Ok((ready_links, broken, access, memory)) = checked else {
+    let Ok((ready_links, broken, access, memory, shared)) = checked else {
         return out;
     };
     for (link, problem) in broken {
@@ -513,7 +537,14 @@ async fn run_connection<H: SyncHost>(
             return out;
         }
     };
-    let facts = conn_facts(&connection.id, &ready_links, &memory, now, access.is_some());
+    let facts = conn_facts(
+        &connection.id,
+        &ready_links,
+        &memory,
+        shared.as_ref(),
+        now,
+        access.is_some(),
+    );
     out.requests_today = facts.requests_today;
     let prefs = SyncPrefs {
         auto_sync: settings.auto_sync,
@@ -569,6 +600,23 @@ async fn run_connection<H: SyncHost>(
     };
     let Some(access) = access else {
         return out;
+    };
+
+    // Due here: claim it across devices, or leave it to the one running it.
+    let claim = match claims::acquire(
+        ctx.store.clone(),
+        UnitId::Connection(connection.id.clone()),
+        ctx.app,
+        ctx.clock,
+        ctx.settle,
+    )
+    .await
+    {
+        Acquired::Claimed(claim) => claim,
+        Acquired::Elsewhere(held) => {
+            out.elsewhere = Some(held);
+            return out;
+        }
     };
 
     // The network, outside every lock.
@@ -627,6 +675,7 @@ async fn run_connection<H: SyncHost>(
                 ));
             }
             out.problems.push(problem);
+            claim.release(ctx.clock).await;
             return out;
         }
     };
@@ -811,6 +860,19 @@ async fn run_connection<H: SyncHost>(
                 .or(run.problem),
         });
     }
+    // Fetched through the local today: the window ran to its end.
+    let through = SyncDate::from_iso(&auto::local_day(now, offset));
+    let connection_id = connection.id.clone();
+    claim
+        .finish(ctx.clock, move |file, at| {
+            file.record_run(
+                Unit::Connection(&connection_id),
+                at,
+                through,
+                Dedup::default(),
+            );
+        })
+        .await;
     out
 }
 
@@ -851,10 +913,7 @@ async fn fetch_windows<H: SyncHost>(
     {
         return Fetched {
             result: Ok(cached),
-            requests_today: super::read_state(state)
-                .connections
-                .get(connection)
-                .map_or(0, |c| c.requests_on(&auto::utc_day(now))),
+            requests_today: self::requests_today(state, connection, now),
         };
     }
     for window in windows {
@@ -886,9 +945,38 @@ async fn fetch_windows<H: SyncHost>(
     }
 }
 
-/// Count one request for `connection` on `now`'s UTC day, persisted before
-/// it is sent; answer the day's count.
+/// How many requests every device sent for `connection` on `now`'s UTC day
+/// (this device's own memory alone when there are no device files).
+pub fn requests_today<H: SyncHost>(state: &H, connection: &str, now: i64) -> u32 {
+    let local = read_state(state)
+        .connections
+        .get(connection)
+        .map_or(0, |c| c.requests_on(&auto::utc_day(now)));
+    let shared = super::device_store(state).map_or(0, |store| {
+        devices::requests_today(&store.merged(now), connection, now)
+    });
+    local.max(shared)
+}
+
+/// Count one request for `connection` at `now`, recorded in this device's
+/// file before it is sent; answer the day's count across every device.
 pub fn count_request<H: SyncHost>(state: &H, connection: &str, now: i64) -> u32 {
+    if let Some(store) = super::device_store(state) {
+        match store.update(now, |file| file.record_request(connection, now)) {
+            Ok(()) => {
+                let local = read_state(state)
+                    .connections
+                    .get(connection)
+                    .map_or(0, |c| c.requests_on(&auto::utc_day(now)));
+                return devices::requests_today(&store.merged(now), connection, now).max(local);
+            }
+            Err(error) => eprintln!(
+                "ledgeline: a SimpleFIN request couldn't be recorded in the books ({})",
+                error.kind()
+            ),
+        }
+    }
+    // No device files: this device's memory, for this process only.
     update_state(state, |memory| {
         let conn = memory
             .connections
@@ -1216,6 +1304,13 @@ async fn import_account<H: SyncHost>(
             if split.fresh.is_empty() {
                 return Ok(run);
             }
+            keep_fetched(
+                &worker,
+                &settings,
+                &account_unit(&connection_name, &ready.link.label, &ready.key),
+                to_csv(&split.fresh, &ready.columns).as_bytes(),
+                now,
+            );
             match import_rows(
                 &worker,
                 now,
@@ -1268,14 +1363,48 @@ impl Failure {
 }
 
 /// The folder an account's CSVs go in, journal-relative:
-/// `<syncSourceDir>/<connection>/<account>-<key prefix>`.
+/// `<dir>/<connection>/<account>-<key prefix>`.
 pub fn source_folder(source_dir: &str, connection_name: &str, label: &str, key: &str) -> String {
+    format!("{source_dir}/{}", account_unit(connection_name, label, key))
+}
+
+/// An account's own folder name under a CSV folder (the cache's or the keep
+/// folder's): `<connection>/<account>-<key prefix>`.
+pub fn account_unit(connection_name: &str, label: &str, key: &str) -> String {
     let prefix: String = key.chars().take(6).collect();
-    format!(
-        "{source_dir}/{}/{}-{prefix}",
-        slug(connection_name),
-        slug(label)
-    )
+    format!("{}/{}-{prefix}", slug(connection_name), slug(label))
+}
+
+/// Keep a fetched or converted CSV: in the cache for
+/// [`super::fetched::KEEP_DAYS`], and in the keep folder when one is set.
+/// Never fails a run: a copy that can't be made is logged.
+pub fn keep_fetched<H: SyncHost>(
+    state: &H,
+    settings: &SyncSettings,
+    unit: &str,
+    bytes: &[u8],
+    now: i64,
+) {
+    let Some(location) = state.books().storage() else {
+        return;
+    };
+    let offset = super::local_offset(now);
+    if let Some(cache) = state.cache_dir() {
+        let books = super::shared::BooksKey::of(&location);
+        if let Err(error) = super::fetched::keep_in_cache(&cache, &books, unit, bytes, now, offset)
+        {
+            eprintln!(
+                "ledgeline: a fetched CSV couldn't be kept in the cache ({})",
+                error.kind()
+            );
+        }
+    }
+    if let Some(keep) = settings.keep_dir()
+        && let Err(why) =
+            super::fetched::copy_to_keep_folder(&location, keep, unit, bytes, now, offset)
+    {
+        eprintln!("ledgeline: {why}");
+    }
 }
 
 /// Write `rows` as this fetch's CSV and import it through the import
@@ -1309,12 +1438,12 @@ pub fn import_rows<H: SyncHost>(
     })?;
     let vault = location.vault();
     let folder = source_folder(
-        &settings.source_dir,
+        settings.import_dir(),
         connection_name,
         &ready.link.label,
         &ready.key,
     );
-    let dir = books_folder(&location, &folder, &settings.source_dir).map_err(Failure::failed)?;
+    let dir = books_folder(&location, &folder, settings.import_dir()).map_err(Failure::failed)?;
     let stamp = file_stamp(now, offset);
     let name = (1..100)
         .map(|n| {
