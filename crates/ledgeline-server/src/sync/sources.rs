@@ -527,6 +527,8 @@ async fn run_one(
 
     let outcome = match checked {
         Err(problem) if problem.code == SourceProblemCode::NotOnThisDevice && auto => return None,
+        // Already recorded: the five-minute tick has nothing new to say.
+        Err(problem) if auto && before.problem.as_ref() == Some(&*problem) => return None,
         Err(problem) => Outcome {
             result: LastResult::default(),
             problem: Some(*problem),
