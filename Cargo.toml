@@ -60,6 +60,8 @@ ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.0" }
 ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.0" }
 # The assistant, which `ledgeline` (and later Reporter) hosts.
 ledgeline-assistant = { path = "crates/ledgeline-assistant", version = "0.5.0" }
+# REST APIs to CSV; Ledgeline loads recipes with it (library only, no CLI).
+ledgeline-fetcher = { path = "crates/ledgeline-fetcher", version = "0.5.0", default-features = false }
 # MERGE SEAM (packaging): and for `ledgeline-reporter` on reporter-core,
 # published as `ledgeline-reporter-core`.
 ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.0" }

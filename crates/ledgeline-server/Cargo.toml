@@ -76,7 +76,7 @@ keychain = [
 # assistant is the shared `ledgeline-assistant` crate; `src/ai/`
 # is Ledgeline's host for it. Nothing shows in the UI until a provider profile
 # is configured. On in the iOS build (`ledgeline-ffi/mobile`).
-ai = ["dep:ledgeline-assistant"]
+ai = ["dep:ledgeline-assistant", "dep:ledgeline-fetcher"]
 # The opt-in check for a newer release, shared with the invoicer
 # through `ledgeline-shell`. Off in the iOS build (`--no-default-features`),
 # which reports the check as unavailable; the App Store handles its updates.
@@ -166,6 +166,9 @@ toml_edit = "0.25"
 # The assistant, shared with Reporter. It holds the model
 # providers (`genai`), the agent loop, the tools and the `/api/ai/*` routes.
 ledgeline-assistant = { workspace = true, optional = true }
+# The assistant checks the `.largs` recipes it proposes by loading them
+# (no network). Library only: `default-features = false` leaves out the CLI.
+ledgeline-fetcher = { workspace = true, optional = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
 dirs = "7"
