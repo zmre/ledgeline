@@ -14,6 +14,8 @@ import type {
     ProblemCode,
     RunOutcome,
     Severity,
+    SourceKind,
+    SourceProblemCode,
     WireConnectResult,
     WireConnection,
     WireHeld,
@@ -25,6 +27,7 @@ import type {
     WireRulesChoice,
     WireRunAccount,
     WireSharePreview,
+    WireSourceStatus,
     WireSyncRun,
     WireSyncStatus,
     Who,
@@ -159,7 +162,18 @@ function decodeConnection(raw: unknown, ctx: string): WireConnection {
         quota: {autoMax: num(q.autoMax, `${ctx} quota`), manualWarn: num(q.manualWarn, `${ctx} quota`), manualMax: num(q.manualMax, `${ctx} quota`)},
         manageUrl: str(c.manageUrl, `${ctx} manageUrl`),
         problems: problems(c.problems, `${ctx} problems`),
+        ...optFlags(c, ctx),
     };
+}
+
+/** `notOnThisDevice` / `dismissed`: present only when the engine sends them (it may leave them out when false). */
+function optFlags(raw: Raw, ctx: string): {notOnThisDevice?: boolean; dismissed?: boolean} {
+    const out: {notOnThisDevice?: boolean; dismissed?: boolean} = {};
+    for (const key of ["notOnThisDevice", "dismissed"] as const) {
+        const v = raw[key];
+        if (v !== undefined && v !== null) out[key] = bool(v, `${ctx} ${key}`);
+    }
+    return out;
 }
 
 function decodeHeld(raw: unknown, ctx: string): WireHeld {
@@ -259,7 +273,76 @@ export function decodeSyncStatus(raw: unknown): WireSyncStatus {
         accounts: arr(s.accounts, "sync status accounts").map((a, i) => decodeLinked(a, `sync account[${i}]`)),
         unlinked: arr(s.unlinked, "sync status unlinked").map((r, i) => decodeRemoteAccount(r, `sync unlinked[${i}]`)),
         problemCount: {warning: num(count.warning, "sync problemCount warning"), error: num(count.error, "sync problemCount error")},
+        // Absent from an engine that predates sources: that engine simply has none.
+        sources: s.sources === undefined ? [] : arr(s.sources, "sync status sources").map((x, i) => decodeSource(x, `sync source[${i}]`)),
     };
+}
+
+const SOURCE_KINDS: readonly SourceKind[] = ["fetcher", "csv", "apple-email"];
+const SOURCE_PROBLEM_CODES: readonly SourceProblemCode[] = ["needsLogin", "notOnThisDevice", "missingFile", "outsideFolder", "error"];
+
+/** An optional field: absent (or null) is absent; present must be the right type. */
+function maybe<T>(value: unknown, read: (v: unknown) => T): T | undefined {
+    return value === undefined || value === null ? undefined : read(value);
+}
+
+/** One `SourceStatus`. Optional fields stay absent rather than null, as the contract writes them. */
+export function decodeSource(raw: unknown, ctx = "sync source"): WireSourceStatus {
+    const s = obj(raw, ctx);
+    const out: WireSourceStatus = {
+        id: str(s.id, `${ctx} id`),
+        kind: oneOf(SOURCE_KINDS, s.kind, `${ctx} kind`),
+        label: str(s.label, `${ctx} label`),
+        rules: str(s.rules, `${ctx} rules`),
+        target: str(s.target, `${ctx} target`),
+        enabled: bool(s.enabled, `${ctx} enabled`),
+    };
+    const recipe = maybe(s.recipe, (v) => str(v, `${ctx} recipe`));
+    if (recipe !== undefined) out.recipe = recipe;
+    const watch = maybe(s.watch, (v) => str(v, `${ctx} watch`));
+    if (watch !== undefined) out.watch = watch;
+    const lastRun = maybe(s.lastRun, (v) => str(v, `${ctx} lastRun`));
+    if (lastRun !== undefined) out.lastRun = lastRun;
+    const result = maybe(s.lastResult, (v) => obj(v, `${ctx} lastResult`));
+    if (result !== undefined) {
+        out.lastResult = {
+            imported: num(result.imported, `${ctx} lastResult imported`),
+            files: num(result.files, `${ctx} lastResult files`),
+            warnings: arr(result.warnings, `${ctx} lastResult warnings`).map((w, i) => str(w, `${ctx} lastResult warnings[${i}]`)),
+        };
+    }
+    const problem = maybe(s.problem, (v) => obj(v, `${ctx} problem`));
+    if (problem !== undefined) {
+        out.problem = {code: oneOf(SOURCE_PROBLEM_CODES, problem.code, `${ctx} problem code`), message: str(problem.message, `${ctx} problem message`)};
+        const hint = maybe(problem.hint, (v) => str(v, `${ctx} problem hint`));
+        if (hint !== undefined) out.problem.hint = hint;
+    }
+    const dismissed = maybe(s.dismissed, (v) => bool(v, `${ctx} dismissed`));
+    if (dismissed !== undefined) out.dismissed = dismissed;
+    return out;
+}
+
+/**
+ * The pickers' suggestions: books-relative paths. Taken as a bare array, or
+ * wrapped as `{files}` / `{paths}`, whichever the engine answers.
+ */
+export function decodeSourceFiles(raw: unknown): string[] {
+    const list = Array.isArray(raw)
+        ? raw
+        : (() => {
+              const r = obj(raw, "sync source files");
+              return arr(r.files ?? r.paths, "sync source files");
+          })();
+    return list.map((p, i) => str(p, `sync source files[${i}]`));
+}
+
+/** `POST /api/sync/sources/apple-rules`: the path written, when the engine says; else the one asked for. */
+export function decodeAppleRules(raw: unknown, asked: string): string {
+    if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+        const path = (raw as Raw).path;
+        if (typeof path === "string" && path !== "") return path;
+    }
+    return asked;
 }
 
 export function decodeConnectResult(raw: unknown): WireConnectResult {

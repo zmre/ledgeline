@@ -21,12 +21,13 @@ import {
     fixturePreviews,
     fixtureRun,
     fixtureSharePreview,
+    fixtureSourceFiles,
     fixtureStatus,
     tokenUsedProblem,
 } from "./fixtures";
 import type {SyncApi} from "./api";
 import {decodeBase64} from "./wizardModel";
-import type {WireLinkedAccount, WireSyncStatus} from "./types";
+import type {WireLinkedAccount, WireSourceStatus, WireSyncStatus} from "./types";
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const clone = <T>(value: T): T => structuredClone(value);
@@ -37,6 +38,12 @@ export function devMockApi(): SyncApi {
     let manual = fixtureManual();
     const remotes = [firstTechRemote(), chaseRemote(), allyRemote()];
     const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+
+    function source(id: string): WireSourceStatus {
+        const found = status.sources.find((s) => s.id === id);
+        if (found === undefined) throw new Error(`No source ${id}`);
+        return found;
+    }
 
     function account(key: string): WireLinkedAccount {
         const found = status.accounts.find((a) => a.key === key);
@@ -140,6 +147,44 @@ export function devMockApi(): SyncApi {
         async putManual(body) {
             manual = manual.map((m) => (m.account === body.account ? {...m, downloadUrl: body.downloadUrl ?? null, nudge: body.nudge} : m));
             return clone(manual);
+        },
+        async createSource(body) {
+            const base =
+                body.label
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-+|-+$/g, "") || "source";
+            let id = base;
+            for (let n = 2; status.sources.some((s) => s.id === id); n++) id = `${base}-${n}`;
+            const created: WireSourceStatus = {...body, id, enabled: body.enabled ?? true};
+            status = {...status, sources: [...status.sources, created]};
+            return clone(created);
+        },
+        async patchSource(id, patch) {
+            const updated = {...source(id), ...patch};
+            status = {...status, sources: status.sources.map((s) => (s.id === id ? updated : s))};
+            return clone(updated);
+        },
+        async deleteSource(id) {
+            status = {...status, sources: status.sources.filter((s) => s.id !== id)};
+        },
+        async runSource(id) {
+            await pause(1500);
+            const ran: WireSourceStatus = {...source(id), lastRun: new Date().toISOString(), lastResult: {imported: 2, files: 1, warnings: []}};
+            delete ran.problem;
+            status = {...status, sources: status.sources.map((s) => (s.id === id ? ran : s))};
+            return clone(ran);
+        },
+        async sourceFiles(kind) {
+            await pause(100);
+            return fixtureSourceFiles(kind);
+        },
+        async appleRules(path) {
+            return path;
+        },
+        async dismiss({kind, id, dismissed}) {
+            if (kind === "source") status = {...status, sources: status.sources.map((s) => (s.id === id ? {...s, dismissed} : s))};
+            else status = {...status, connections: status.connections.map((c) => (c.id === id ? {...c, dismissed} : c))};
         },
     };
 }

@@ -9,6 +9,7 @@
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
+    import {sourcesRunHere} from "../device";
     import {quotaNote, runToast} from "../statusLine";
     import {syncStore} from "../syncStore.svelte";
 
@@ -17,7 +18,8 @@
     const connections = $derived(syncStore.status?.connections ?? []);
     const quota = $derived(quotaNote(connections));
     const toast = $derived(syncStore.lastRun === null ? null : runToast(syncStore.lastRun));
-    const hasLinks = $derived((syncStore.status?.accounts.length ?? 0) > 0);
+    // Fetchers and watched folders run with Sync now too, so one set up here is enough to offer it.
+    const hasLinks = $derived(syncStore.status !== null && (syncStore.status.accounts.length > 0 || sourcesRunHere(syncStore.status).length > 0));
 
     async function review(): Promise<void> {
         syncStore.dismissRun();

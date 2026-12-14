@@ -21,13 +21,16 @@
 // and the import sit behind `import.meta.env.DEV`, which a production build
 // replaces with `false` and drops along with the fixtures.
 
+import {SvelteSet} from "svelte/reactivity";
 import {classify} from "#lib/api/editFailure.js";
 import {NativeApiUnavailableError, SyncProblemError} from "#lib/api/native.js";
 import {pollWhileVisible} from "#lib/stores/visiblePoll.js";
 import {liveSyncApi, type SyncApi} from "./api";
+import {accountsSyncedHere, connectionNotHere, sourceNeedsAttention, sourcesRunHere} from "./device";
 import {placedProblems, worstSeverity, type PlacedProblem, type ProblemEffect} from "./problemAction";
 import type {
     Severity,
+    SourceFileKind,
     WireAccountPatch,
     WireConnectResult,
     WireLinkPreview,
@@ -37,6 +40,9 @@ import type {
     WireProblem,
     WireRemoteAccount,
     WireSharePreview,
+    WireSourceCreate,
+    WireSourcePatch,
+    WireSourceStatus,
     WireSyncRun,
     WireSyncStatus,
 } from "./types";
@@ -71,6 +77,8 @@ let syncing = $state(false);
 let lastRun = $state.raw<WireSyncRun | null>(null);
 let lastRunError = $state.raw<SyncFailure | null>(null);
 let intent = $state.raw<PanelIntent | null>(null);
+/** Sources this window is running with Run now. */
+const sourcesRunning = new SvelteSet<string>();
 
 const placed = $derived(status === null || !status.available ? [] : placedProblems(status));
 const worst = $derived(worstSeverity(placed.map((p) => p.problem)));
@@ -200,14 +208,21 @@ export const syncStore = {
     get maxSeverity(): Severity | null {
         return worst;
     },
-    /** Hidden with nothing linked; else idle, syncing, amber for attention, red for a broken connection. */
+    /**
+     * Hidden with nothing synced on this device; else idle, syncing, amber for
+     * attention, red for a broken connection. A connection or source that is
+     * set up on another device counts for nothing here.
+     */
     get dot(): DotState {
-        if (status === null || !status.available || status.accounts.length === 0) return "hidden";
+        if (status === null || !status.available) return "hidden";
+        const sourcesHere = sourcesRunHere(status);
+        if (accountsSyncedHere(status).length === 0 && sourcesHere.length === 0) return "hidden";
+        const connections = status.connections.filter((c) => !connectionNotHere(c));
         // Synced from another computer only: nothing to show or fix here.
-        if (status.connections.length > 0 && status.connections.every((c) => c.state === "elsewhere")) return "hidden";
+        if (sourcesHere.length === 0 && connections.length > 0 && connections.every((c) => c.state === "elsewhere")) return "hidden";
         if (this.running) return "syncing";
-        if (status.connections.some((c) => c.state === "broken") || worst === "error") return "broken";
-        if (status.connections.some((c) => c.state === "attention") || worst === "warning") return "attention";
+        if (connections.some((c) => c.state === "broken") || worst === "error") return "broken";
+        if (connections.some((c) => c.state === "attention") || worst === "warning" || sourcesHere.some(sourceNeedsAttention)) return "attention";
         return "idle";
     },
 
@@ -341,6 +356,55 @@ export const syncStore = {
         return outcome;
     },
 
+    /** Fetchers and watched folders, from the last status. */
+    get sources(): WireSourceStatus[] {
+        return status?.sources ?? [];
+    },
+    /** This window's Run now is going for `id`. */
+    sourceRunning(id: string): boolean {
+        return sourcesRunning.has(id);
+    },
+    async createSource(body: WireSourceCreate): Promise<SyncOutcome<WireSourceStatus>> {
+        const outcome = await attempt((a) => a.createSource(body));
+        if (outcome.ok) await refresh();
+        return outcome;
+    },
+    async patchSource(id: string, patch: WireSourcePatch): Promise<SyncOutcome<WireSourceStatus>> {
+        const outcome = await attempt((a) => a.patchSource(id, patch));
+        if (outcome.ok) await refresh();
+        return outcome;
+    },
+    async removeSource(id: string): Promise<SyncOutcome<void>> {
+        const outcome = await attempt((a) => a.deleteSource(id));
+        if (outcome.ok) await refresh();
+        return outcome;
+    },
+    /** Run one source now. Writes on click, like Sync now. */
+    async runSource(id: string): Promise<SyncOutcome<WireSourceStatus>> {
+        if (sourcesRunning.has(id)) return {ok: false, failure: {message: "It's already running.", problem: null}};
+        sourcesRunning.add(id);
+        try {
+            return await attempt((a) => a.runSource(id));
+        } finally {
+            sourcesRunning.delete(id);
+            await refresh();
+        }
+    },
+    /** Books-relative files a source picker may suggest. */
+    sourceFiles(kind: SourceFileKind): Promise<SyncOutcome<string[]>> {
+        return attempt((a) => a.sourceFiles(kind));
+    },
+    /** Write the bundled Apple receipts rules file; the outcome is the path written. */
+    appleRules(path: string): Promise<SyncOutcome<string>> {
+        return attempt((a) => a.appleRules(path));
+    },
+    /** Hide (or bring back) a "Not set up on this device" notice, on this device only. */
+    async dismiss(kind: "connection" | "source", id: string, dismissed: boolean): Promise<SyncOutcome<void>> {
+        const outcome = await attempt((a) => a.dismiss({kind, id, dismissed}));
+        if (outcome.ok) await refresh();
+        return outcome;
+    },
+
     /** Ask the Accounts tab to open something once it shows (a Problems drawer button on another page). */
     get intent(): PanelIntent | null {
         return intent;
@@ -373,6 +437,7 @@ export const syncStore = {
         lastRunError = null;
         intent = null;
         inFlight = null;
+        sourcesRunning.clear();
     },
     /** Tests and the dev mock: show this status as if the engine had answered it. */
     setStatus(next: WireSyncStatus | null): void {

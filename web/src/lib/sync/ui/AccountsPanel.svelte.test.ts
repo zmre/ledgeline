@@ -89,6 +89,7 @@ describe("COMPONENT AccountsPanel", () => {
         const elsewhere = fixtureStatus();
         elsewhere.connections = elsewhere.connections.map((c) => ({...c, state: "elsewhere" as const, connected: false, problems: []}));
         elsewhere.accounts = elsewhere.accounts.map((a) => ({...a, problems: []}));
+        elsewhere.sources = [];
         await show(fakeSyncApi(elsewhere));
         expect(screen.getByTestId("sync-status-line").textContent).toBe("Bank sync runs on another computer");
         expect(screen.queryByTestId("sync-now")).toBeNull();

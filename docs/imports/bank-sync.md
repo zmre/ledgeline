@@ -315,6 +315,14 @@ Under the linked accounts, **Manual downloads** lists the asset and liability ac
 
 The download page and the reminder setting are saved in the ledger's `ledgeline.toml`.
 
+## Fetchers and watched folders
+
+Beside **+ Connect a bank** are two more buttons. **+ Add a fetcher** sets up a fetcher: a `.largs` recipe that downloads transactions from a service's API, paired with a rules file and the journal to write into. **+ Watch for files** watches a folder, or a pattern like `downloads/card/*.csv`, for new CSV files or Apple receipt emails (`.eml`), again with a rules file and a journal. For Apple receipts with no rules file yet, **Create the Apple receipts rules file** writes the bundled one. Every path is relative to your books folder and must stay inside it; the fields suggest the files Ledgeline finds there, and you can type a path too.
+
+Each one is listed under **Sources**, with when it last ran and what it brought in. **Sync now** and automatic sync run them after the banks. **Run now** runs one on its own, the switch pauses it, and **Edit** and **Remove…** change or drop the setting (its files and imported transactions stay). See [Fetchers](fetcher.md) and [Watched files](watched-files.md).
+
+A fetcher whose sign-in is saved on another device reads "Not set up on this device", the same as a bank connection whose access key lives elsewhere. That isn't a problem: nothing shows on the header's sync icon or the Problems page. **Set up here…** shows the command that signs in on this device, and **Dismiss** hides the notice on this device only; **Set up here…** stays on the row.
+
 ## Changing or removing a link
 
 **Change a mapping.** In the account's drawer, **Change…** edits the journal account, the file it writes into, and the rules file. The rules file is typed as a path relative to your journal's folder, and must be one that reads the sync format. **Edit** beside the rules file opens Edit Rules.
