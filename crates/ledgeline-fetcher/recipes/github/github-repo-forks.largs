@@ -1,0 +1,9 @@
+# Forks of one repository, one row per fork dated when it was made, for
+# github-repo-forks.rules. Only forks that still exist are listed.
+@github-repo.largs
+--op=repos/list-forks
+--param=sort=oldest
+--lookback=2d
+--date=created_at
+--id=full_name
+--columns=date,id,user=owner.login,owner=${owner},repo=${repo}

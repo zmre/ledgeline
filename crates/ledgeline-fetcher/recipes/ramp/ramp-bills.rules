@@ -1,0 +1,272 @@
+# UNTESTED against a real Ramp account; see ramp-bills.largs.
+#
+# hledger CSV rules for Ramp bill pay (accounts payable):
+#   hledger import ramp-bills.rules
+# One entry per bill: each line item's amount to its GL account, against
+# accounts payable for the bill's total (accrual: the expense when the bill
+# is entered, the payment later, from ramp-bill-payments.rules):
+#   2026-01-03=2025-12-28 Acme Supply | Office restock
+#     liabilities:accounts-payable  -250.75 USD
+#     expenses:Office Supplies       200.75 USD  ; paper
+#     expenses:unknown                50.00 USD  ; no GL account coded
+# Cash basis instead: leave this recipe out and import only
+# ramp-bill-payments.rules, which then posts each payment straight to an
+# expense (see there).
+# Edit the account names below: they are this file's choice, not the CSV's,
+# as is which date the entry takes. Every posting has its amount written
+# out, none left for hledger to fill in, so Ledgeline's import screen can
+# offer this file for a Ramp bills CSV.
+source | ledgeline-fetcher @ramp-bills.largs
+
+skip 1
+fields nrows, group, date, id, vendor, vendor_tag, invoice, issued, due, accounting, total, cur, payment, summary, approval, method, owner_first, owner_last, memo, coding, inventory, entity, lamount, lmemo, gla, gta, glb, gtb, glc, gtc, lcoding, inventory_total
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Rejected bills, and approval chains ended without approval. Bills still
+# waiting for approval are imported (tagged approval:PENDING): a bill
+# skipped now would, once approved, be dated before what hledger import has
+# already seen, and never come in. Archived (deleted) and draft bills are
+# never fetched. To leave unapproved bills out anyway, add PENDING and
+# INITIALIZED here and expect to add the late ones by hand.
+if %summary ^APPROVAL_REJECTED$
+ skip
+if %approval ^(REJECTED|TERMINATED)$
+ skip
+
+# Join a bill's rows: the recipe's --group-max=10 caps how many there are.
+if %nrows ^2$
+ merge 1
+if %nrows ^3$
+ merge 2
+if %nrows ^4$
+ merge 3
+if %nrows ^5$
+ merge 4
+if %nrows ^6$
+ merge 5
+if %nrows ^7$
+ merge 6
+if %nrows ^8$
+ merge 7
+if %nrows ^9$
+ merge 8
+if %nrows ^10$
+ merge 9
+
+description %vendor
+comment ramp:%id, vendor:%vendor_tag, invoice:%invoice, due:%due, payment:%payment, status:%summary, approval:%approval, method:%method, owner:%owner_first %owner_last, entity:%entity
+
+if %issued .
+ date2 %issued
+
+if %memo .
+ description %vendor | %memo
+
+# The bill's own (header-level) coding, as coding: tags.
+if %coding .
+ comment ramp:%id, vendor:%vendor_tag, invoice:%invoice, due:%due, payment:%payment, status:%summary, approval:%approval, method:%method, owner:%owner_first %owner_last, entity:%entity, coding:%coding
+
+# The entry is dated by `date`, when the bill was entered in Ramp, with the
+# invoice date (`issued`) as the secondary date (above). To date it by the
+# invoice instead, uncomment the first block; by Ramp's accounting date
+# (the invoice date unless someone set one), the second. hledger import
+# skips anything dated before what it last imported, so a bill entered
+# late for an old invoice is then silently left out; use these with
+# `hledger print`, or check the totals against Ramp.
+# if %issued .
+#  date %issued
+#  date2 %date
+# if %accounting .
+#  date %accounting
+#  date2 %date
+
+account1 liabilities:accounts-payable
+amount1 -%total %cur
+
+# A bill without line items (or inventory items): its total, to sort out.
+if %lamount ^$
+& %inventory ^$
+ account2 expenses:unknown
+ amount2 %total %cur
+
+# Line items: each to its GL account (the coding whose type is
+# GL_ACCOUNT, among the first three), else to expenses:unknown. The GL
+# name is used as written, under `expenses`: `Software:Dev tools` is two
+# levels; change `expenses:` in the ladder to put them elsewhere.
+# Remap one with an `if` after the ladder, for example:
+#   if %gla Meals and Entertainment
+#    account2 expenses:meals
+# (that is row 1's posting; row 2 is account3, with %gla_2, and so on).
+# Each posting's comment is the line's memo and its coding: tags.
+# row 1
+if %lamount .
+ account2 expenses:unknown
+ amount2 %lamount %cur
+ comment2 %lmemo
+if %lcoding .
+ comment2 coding:%lcoding
+if %lcoding .
+& %lmemo .
+ comment2 %lmemo, coding:%lcoding
+if %gta ^GL_ACCOUNT$
+ account2 expenses:%gla
+if %gtb ^GL_ACCOUNT$
+ account2 expenses:%glb
+if %gtc ^GL_ACCOUNT$
+ account2 expenses:%glc
+# row 2
+if %lamount_2 .
+ account3 expenses:unknown
+ amount3 %lamount_2 %cur
+ comment3 %lmemo_2
+if %lcoding_2 .
+ comment3 coding:%lcoding_2
+if %lcoding_2 .
+& %lmemo_2 .
+ comment3 %lmemo_2, coding:%lcoding_2
+if %gta_2 ^GL_ACCOUNT$
+ account3 expenses:%gla_2
+if %gtb_2 ^GL_ACCOUNT$
+ account3 expenses:%glb_2
+if %gtc_2 ^GL_ACCOUNT$
+ account3 expenses:%glc_2
+# row 3
+if %lamount_3 .
+ account4 expenses:unknown
+ amount4 %lamount_3 %cur
+ comment4 %lmemo_3
+if %lcoding_3 .
+ comment4 coding:%lcoding_3
+if %lcoding_3 .
+& %lmemo_3 .
+ comment4 %lmemo_3, coding:%lcoding_3
+if %gta_3 ^GL_ACCOUNT$
+ account4 expenses:%gla_3
+if %gtb_3 ^GL_ACCOUNT$
+ account4 expenses:%glb_3
+if %gtc_3 ^GL_ACCOUNT$
+ account4 expenses:%glc_3
+# row 4
+if %lamount_4 .
+ account5 expenses:unknown
+ amount5 %lamount_4 %cur
+ comment5 %lmemo_4
+if %lcoding_4 .
+ comment5 coding:%lcoding_4
+if %lcoding_4 .
+& %lmemo_4 .
+ comment5 %lmemo_4, coding:%lcoding_4
+if %gta_4 ^GL_ACCOUNT$
+ account5 expenses:%gla_4
+if %gtb_4 ^GL_ACCOUNT$
+ account5 expenses:%glb_4
+if %gtc_4 ^GL_ACCOUNT$
+ account5 expenses:%glc_4
+# row 5
+if %lamount_5 .
+ account6 expenses:unknown
+ amount6 %lamount_5 %cur
+ comment6 %lmemo_5
+if %lcoding_5 .
+ comment6 coding:%lcoding_5
+if %lcoding_5 .
+& %lmemo_5 .
+ comment6 %lmemo_5, coding:%lcoding_5
+if %gta_5 ^GL_ACCOUNT$
+ account6 expenses:%gla_5
+if %gtb_5 ^GL_ACCOUNT$
+ account6 expenses:%glb_5
+if %gtc_5 ^GL_ACCOUNT$
+ account6 expenses:%glc_5
+# row 6
+if %lamount_6 .
+ account7 expenses:unknown
+ amount7 %lamount_6 %cur
+ comment7 %lmemo_6
+if %lcoding_6 .
+ comment7 coding:%lcoding_6
+if %lcoding_6 .
+& %lmemo_6 .
+ comment7 %lmemo_6, coding:%lcoding_6
+if %gta_6 ^GL_ACCOUNT$
+ account7 expenses:%gla_6
+if %gtb_6 ^GL_ACCOUNT$
+ account7 expenses:%glb_6
+if %gtc_6 ^GL_ACCOUNT$
+ account7 expenses:%glc_6
+# row 7
+if %lamount_7 .
+ account8 expenses:unknown
+ amount8 %lamount_7 %cur
+ comment8 %lmemo_7
+if %lcoding_7 .
+ comment8 coding:%lcoding_7
+if %lcoding_7 .
+& %lmemo_7 .
+ comment8 %lmemo_7, coding:%lcoding_7
+if %gta_7 ^GL_ACCOUNT$
+ account8 expenses:%gla_7
+if %gtb_7 ^GL_ACCOUNT$
+ account8 expenses:%glb_7
+if %gtc_7 ^GL_ACCOUNT$
+ account8 expenses:%glc_7
+# row 8
+if %lamount_8 .
+ account9 expenses:unknown
+ amount9 %lamount_8 %cur
+ comment9 %lmemo_8
+if %lcoding_8 .
+ comment9 coding:%lcoding_8
+if %lcoding_8 .
+& %lmemo_8 .
+ comment9 %lmemo_8, coding:%lcoding_8
+if %gta_8 ^GL_ACCOUNT$
+ account9 expenses:%gla_8
+if %gtb_8 ^GL_ACCOUNT$
+ account9 expenses:%glb_8
+if %gtc_8 ^GL_ACCOUNT$
+ account9 expenses:%glc_8
+# row 9
+if %lamount_9 .
+ account10 expenses:unknown
+ amount10 %lamount_9 %cur
+ comment10 %lmemo_9
+if %lcoding_9 .
+ comment10 coding:%lcoding_9
+if %lcoding_9 .
+& %lmemo_9 .
+ comment10 %lmemo_9, coding:%lcoding_9
+if %gta_9 ^GL_ACCOUNT$
+ account10 expenses:%gla_9
+if %gtb_9 ^GL_ACCOUNT$
+ account10 expenses:%glb_9
+if %gtc_9 ^GL_ACCOUNT$
+ account10 expenses:%glc_9
+# row 10
+if %lamount_10 .
+ account11 expenses:unknown
+ amount11 %lamount_10 %cur
+ comment11 %lmemo_10
+if %lcoding_10 .
+ comment11 coding:%lcoding_10
+if %lcoding_10 .
+& %lmemo_10 .
+ comment11 %lmemo_10, coding:%lcoding_10
+if %gta_10 ^GL_ACCOUNT$
+ account11 expenses:%gla_10
+if %gtb_10 ^GL_ACCOUNT$
+ account11 expenses:%glb_10
+if %gtc_10 ^GL_ACCOUNT$
+ account11 expenses:%glc_10
+
+# A bill with inventory line items: they aren't split out, so one more
+# posting takes their total. If it and the line items don't add up to the
+# bill's total, hledger rejects the entry, which shows it.
+if %inventory .
+ account12 expenses:unknown
+ amount12 %inventory_total %cur
+ comment12 inventory:%inventory

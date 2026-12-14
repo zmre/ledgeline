@@ -1,0 +1,15 @@
+# Issues and pull requests closed, reopened and merged in one repository, one
+# row per event, for github-repo-events.rules. The rules skip every other
+# kind of event (labels, references, …).
+@github-repo.largs
+--op=issues/list-events-for-repo
+# The list is newest first with no date filter: stop paging once it reaches
+# back past the range.
+--newest-first
+--lookback=2d
+--date=created_at
+--id=id
+# `merged` is set on every event of a merged pull request; `reason` is the
+# issue's close reason now, not at the time of each close, and `labels` its
+# labels now (`a, label:b`, for the rules file's `label:%labels`).
+--columns=date,id,event,user=actor.login,number=issue.number,title=replace(issue.title, ";", ","),pr=issue.pull_request.url,merged=issue.pull_request.merged_at,reason=issue.state_reason,owner=${owner},repo=${repo},labels=join(tag(issue.labels[].name), ", label:")

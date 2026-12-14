@@ -1,0 +1,29 @@
+# UNTESTED against a real Ramp account; see ramp-transactions.largs.
+#
+# hledger CSV rules for Ramp card transactions:
+#   hledger import ramp-transactions.rules
+# One entry per cleared transaction: the expense (to categorise with your
+# own rules below) against the Ramp card liability.
+source | ledgeline-fetcher @ramp-transactions.largs
+
+skip 1
+fields date, id, state, merchant, amount, currency, category, memo, first, last, department
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+# Only settled transactions. Pending ones can still change or disappear;
+# the recipe's lookback brings them in once they clear.
+if %state ^(PENDING|PENDING_INITIATION|DECLINED|ERROR)$
+ skip
+
+description %merchant
+comment ramp:%id, category:%category, cardholder:%first %last
+account1 expenses:unknown
+account2 liabilities:ramp
+amount %amount %currency
+
+if %memo .
+ description %merchant | %memo

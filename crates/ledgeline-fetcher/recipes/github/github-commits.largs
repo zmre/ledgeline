@@ -1,0 +1,38 @@
+# One person's commits, one CSV row per (commit, file extension), for
+# github-commits.rules. Accounts match ledgeline-repo-journal's.
+@github.largs
+--op=search/commits
+# Commit search only covers each repository's default branch. Set your
+# login here or on the command line (`--var=user=octocat`, which wins), and
+# add search qualifiers through `extra`, for example
+# `--var=extra=repo:OWNER/NAME` or `--var=extra=org:acme`.
+--var=user=CHANGE_ME
+--var=extra=
+--param=q=author:${user} ${extra} committer-date:${since}..${until}
+--param=per_page=100
+--records=items
+--window=30d
+--lookback=7d
+--date=commit.committer.date
+--id=sha
+# One call per commit for its files; commits never change. GitHub lists
+# 300 files a page; larger commits continue in pages linked from the
+# response's Link header, and their files are joined into one list.
+--detail-op=repos/get-commit
+--detail-param=owner=${repository.owner.login}
+--detail-param=repo=${repository.name}
+--detail-param=ref=${sha}
+--detail-ttl=forever
+--detail-paginate=link-header
+--detail-concat=files
+# Files summed per extension, at most 8 rows per commit (the rest is `other`),
+# with `nrows` and `group` first for the rules file's merge ladder. Files
+# without line counts (binary files, pure renames) are dropped, as git's
+# numstat drops binary files.
+--slots=files:ext:8
+--group=sha
+--drop-empty
+# `parent2` is the second parent's sha: non-empty for merge commits.
+# `coauthors` holds the names of the message's Co-authored-by trailers as
+# `a, coauthor:b`, for the rules file's `coauthor:%coauthors`.
+--columns=date,id,user=author.login,owner=repository.owner.login,repo=repository.name,parent2=parents[1].sha,subject=replace(first_line(commit.message), ";", ","),coauthors=join(tag(trailers(commit.message, Co-authored-by)), ", coauthor:"),ext=ext(files.filename),added=files.additions,removed=files.deletions,net=sub(files.additions,files.deletions)

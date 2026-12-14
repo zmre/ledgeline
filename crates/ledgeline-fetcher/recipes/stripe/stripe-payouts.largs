@@ -1,0 +1,33 @@
+# UNTESTED: written from Stripe's public API reference and OpenAPI
+# description (2026-11-18.endive), without running it against a live
+# Stripe account. Compare its output with your bank statement before
+# trusting it.
+#
+# Stripe payouts to your bank, one row per payout, for
+# stripe-payouts.rules: money moved from the Stripe balance to the bank,
+# dated the day Stripe expects it to arrive. With stripe-payments, the
+# Stripe balance should come back to about zero after each payout.
+# (stripe-balance is the all-in-one alternative: use one approach or the
+# other, never both.)
+#
+# Needs Read on Payouts (payout_read) on the `stripe` profile's restricted
+# key; see stripe.largs.
+@stripe.largs
+--url=https://api.stripe.com/v1/payouts
+# Payouts arriving on or after the start date (unix seconds, at midnight
+# UTC of the day before, which covers every --tz). Filtering on the
+# arrival date, the date the entry takes, rather than on creation.
+--param=arrival_date[gte]=${since:unix}
+--date=arrival_date
+# A payout's arrival date can be days after it was created, and nothing
+# after today is written (it comes in on a later run). Looking back a week
+# brings in a payout whose arrival date moved; hledger drops what it has
+# already imported.
+--lookback=7d
+#
+# No accounts or choices here: the CSV holds only what Stripe sends, and
+# stripe-payouts.rules names the accounts and decides what is skipped.
+# `amt` is positive for money to the bank. `method` is standard or
+# instant, `kind` bank_account or card. `trace` is the trace id the bank
+# may show, when Stripe has one.
+--columns=date,id,state=status,amt=minor(amount, currency, stripe),cur=upper(currency),created=date(created),method,kind=type,automatic,trace=trace_id.value,memo=tag(description),descriptor=tag(statement_descriptor),txn=balance_transaction

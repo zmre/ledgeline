@@ -113,12 +113,15 @@
       # copies of the starters that the upgrade tests `include_str!`.
       # `window-icon{,-small}.png` beside each app's gui.rs are the Windows
       # and Linux window icons, `include_bytes!`ed (scripts/gen-icons.sh).
+      # `crates/ledgeline-fetcher/recipes/` holds the shipped `.largs` recipes
+      # and rules, which the fetcher's engine tests read at runtime.
       src = lib.cleanSourceWith {
         src = ./.;
         name = "ledgeline-source";
         filter = path: type:
           (craneLib.filterCargoSources path type)
           || (builtins.match ".*/fixtures(/.*)?" path != null)
+          || (builtins.match ".*/crates/ledgeline-fetcher/recipes(/.*)?" path != null)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
           || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)
@@ -388,6 +391,25 @@
             homepage = "https://github.com/zmre/ledgeline";
             license = lib.licenses.agpl3Plus;
             mainProgram = "ledgeline-apple-email-import";
+            platforms = lib.platforms.unix;
+          };
+        });
+
+      # `ledgeline-fetcher`: REST API calls to CSV for hledger rules files
+      # (`source | ledgeline-fetcher @recipe.largs`). Self-contained (reqwest
+      # with rustls), so no wrapper. The default installs carry it beside
+      # `ledgeline-repo-journal`; `.#ledgeline-fetcher` installs it alone.
+      fetcher = craneLib.buildPackage (commonArgs
+        // {
+          inherit cargoArtifacts;
+          pname = "ledgeline-fetcher";
+          cargoExtraArgs = "--locked -p ledgeline-fetcher";
+          doCheck = false;
+          meta = {
+            description = "Fetches records from REST APIs into a CSV for hledger rules files";
+            homepage = "https://github.com/zmre/ledgeline";
+            license = lib.licenses.agpl3Plus;
+            mainProgram = "ledgeline-fetcher";
             platforms = lib.platforms.unix;
           };
         });
@@ -1286,7 +1308,7 @@
       #    hledger beside it too.
       macDist = pkgs.symlinkJoin {
         name = "ledgeline-${version}";
-        paths = [macApp invoicerMacApp reporterMacApp repoJournal appleEmailImport];
+        paths = [macApp invoicerMacApp reporterMacApp repoJournal appleEmailImport fetcher];
         postBuild = ''
           mkdir -p "$out/bin"
           ln -s ../Applications/Ledgeline.app/Contents/MacOS/ledgeline "$out/bin/ledgeline"
@@ -1465,6 +1487,7 @@
           ${wrapWithMesaAnd "--set-default LEDGELINE_HLEDGER ${hledger2}/bin/hledger" "${reporterWithSpa}/bin/ledgeline-reporter" "$out/bin/ledgeline-reporter"}
           ln -s ${repoJournal}/bin/ledgeline-repo-journal "$out/bin/ledgeline-repo-journal"
           ln -s ${appleEmailImport}/bin/ledgeline-apple-email-import "$out/bin/ledgeline-apple-email-import"
+          ln -s ${fetcher}/bin/ledgeline-fetcher "$out/bin/ledgeline-fetcher"
 
           ${hicolorIcons ledgelineIcon "ledgeline"}
           ${hicolorIcons invoicerIcon "ledgeline-invoicer"}
@@ -1600,6 +1623,8 @@
           ledgeline-repo-journal = repoJournal;
           # The Apple receipt importer alone; the default installs carry it too.
           ledgeline-apple-email-import = appleEmailImport;
+          # The REST-to-CSV CLI alone; the default installs carry it too.
+          ledgeline-fetcher = fetcher;
           default = ledgeline;
         }
         # Linux-only: the wrapped desktop install, plus the SPA-in-Nix pieces it

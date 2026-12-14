@@ -1,0 +1,48 @@
+# UNTESTED: written from Stripe's public API reference and OpenAPI
+# description (2026-11-18.endive), without running it against a live
+# Stripe account. Compare its output with the payments in Stripe before
+# trusting it.
+#
+# Stripe customer payments, one row per charge, for
+# stripe-payments.rules: what reached your Stripe balance (net), Stripe's
+# fee, and the gross against the customer's receivable from
+# stripe-invoices. stripe-payouts moves the balance to the bank.
+# (stripe-balance is the all-in-one alternative: use one approach or the
+# other, never both.)
+#
+# Needs Read on Charges (charge_read), Customers (customer_read, to expand
+# the customer) and Balance (balance_read, to expand the balance
+# transaction) on the `stripe` profile's restricted key; see stripe.largs.
+@stripe.largs
+# Charges rather than balance transactions: Stripe records a card payment
+# as a balance transaction of type `charge` and a bank debit or other
+# local method (ACH, SEPA…) as type `payment`, and the list takes one type
+# per call. Unfiltered, it also holds payouts, refunds and fees, whose
+# `source` has no customer to expand. Every payment, card or not, is a
+# charge, with its balance transaction (fee and net) expandable on it.
+--url=https://api.stripe.com/v1/charges
+# Charges created on or after the start date (unix seconds, at midnight
+# UTC of the day before, which covers every --tz).
+--param=created[gte]=${since:unix}
+# The customer and the balance transaction, each one level under a list
+# item (Stripe allows four).
+--param=expand[]=data.customer
+--param=expand[]=data.balance_transaction
+--date=created
+# Stripe has no updated-since filter. Looking back a week costs little;
+# hledger drops what it has already imported.
+--lookback=7d
+#
+# No accounts or choices here: the CSV holds only what Stripe sends, and
+# stripe-payments.rules names the accounts and decides what is skipped.
+#
+# `gross`, `fee` and `net` come from the balance transaction, in the
+# currency your Stripe balance holds (`cur`), so they balance whatever the
+# customer paid in; `paid` and `paid_cur` are what the customer was
+# charged. Customer names: `cname` (the customer's name now), `bname` (the
+# name on the payment method), and the two emails, with the same
+# account-safe `*_acct` copies stripe-invoices writes. A charge has no
+# invoice field in this API version, and finding the invoice takes one
+# more call per charge (the invoice payments list), so there is no
+# invoice: tag.
+--columns=date,id,state=status,captured,customer=customer.id,cname=replace(customer.name, ";", ","),cname_acct=replace(tag(customer.name), ":", "-"),cemail=customer.email,cemail_acct=replace(tag(customer.email), ":", "-"),bname=replace(billing_details.name, ";", ","),bname_acct=replace(tag(billing_details.name), ":", "-"),bemail=billing_details.email,paid=minor(amount, currency, stripe),paid_cur=upper(currency),gross=minor(balance_transaction.amount, balance_transaction.currency, stripe),fee=minor(balance_transaction.fee, balance_transaction.currency, stripe),net=minor(balance_transaction.net, balance_transaction.currency, stripe),cur=upper(balance_transaction.currency),txn=balance_transaction.id,pi=payment_intent,memo=tag(description)

@@ -13,6 +13,9 @@ members = [
     # Apple "Your receipt from Apple." emails (IMAP or .eml/mbox) to a CSV of
     # line items for hledger rules. A standalone CLI; never published yet.
     "crates/ledgeline-apple-email-import",
+    # REST APIs to CSV for hledger rules files (`source | ledgeline-fetcher
+    # @recipe.largs`). A library Ledgeline's server can call, and a CLI.
+    "crates/ledgeline-fetcher",
     "invoicer/crates/invoicer-core",
     "invoicer/crates/ledgeline-invoicer",
     "invoicer/crates/invoicer-ffi",

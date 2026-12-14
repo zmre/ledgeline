@@ -1,0 +1,65 @@
+# UNTESTED against a real Stripe account; see stripe-balance.largs.
+#
+# An alternative to stripe-invoices, stripe-payments and stripe-payouts,
+# which book the same money (by customer and product, with receivables).
+# Use one approach or the other, never both: together they count every
+# charge and payout twice.
+#
+# hledger CSV rules for Stripe balance transactions:
+#   hledger import stripe-balance.rules
+# Edit the account names below: they are this file's choice, not the CSV's.
+#
+# One entry per transaction. The net goes to the Stripe balance, the fee to
+# the fee account, and the gross (minus, so the entry balances: net + fee
+# = gross) to an account chosen by Stripe's reporting category:
+#   charge   1 000.00 gross, 29.30 fee: assets:stripe +970.70,
+#            expenses:fees:stripe +29.30, revenue:sales −1 000.00
+#   payout   −970.70: assets:stripe −970.70, assets:bank:checking +970.70
+# Every posting has its amount written out, none left for hledger to fill
+# in, so Ledgeline's import screen can offer this file for a Stripe CSV.
+source | ledgeline-fetcher @stripe-balance.largs
+
+skip 1
+fields date, id, type, category, gross, fee, net, cur, state, memo, source
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+description Stripe | %type
+comment stripe:%id, type:%type, source:%source, status:%state
+
+if %memo .
+ description Stripe | %memo
+
+# The Stripe balance gets the net.
+account1 assets:stripe
+amount1 %net %cur
+
+# The gross, by reporting category; anything not listed goes to
+# expenses:unknown, to sort out (transfers, top-ups, adjustments…).
+account2 expenses:unknown
+amount2 -%gross %cur
+
+# Gross charges and payments.
+if %category ^charge$
+ account2 revenue:sales
+# Refunds, failed refunds and partial-capture reversals.
+if %category ^(refund|refund_failure|partial_capture_reversal)$
+ account2 revenue:sales:refunds
+# Disputes and dispute reversals.
+if %category ^(dispute|dispute_reversal)$
+ account2 expenses:stripe:disputes
+# Stripe's own fees, billed on their own.
+if %category ^fee$
+ account2 expenses:fees:stripe
+# Payouts to the bank, and payouts that came back.
+if %category ^(payout|payout_reversal)$
+ account2 assets:bank:checking
+
+# The fee on a charge, when there is one ([1-9] matches any non-zero
+# amount).
+if %fee [1-9]
+ account3 expenses:fees:stripe
+ amount3 %fee %cur

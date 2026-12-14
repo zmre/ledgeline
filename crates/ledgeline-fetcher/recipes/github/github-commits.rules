@@ -1,0 +1,156 @@
+# hledger CSV rules for one person's GitHub commits, fetched live:
+#   hledger import github-commits.rules      (or: hledger -f github-commits.rules print)
+# The fetcher writes one row per (commit, file extension); the merge ladder
+# below joins a commit's rows into one entry. The entries match
+# ledgeline-repo-journal's: unbalanced virtual postings, one unit per
+# commodity, accounts under github:OWNER:REPO:.
+source | ledgeline-fetcher @github-commits.largs
+
+skip 1
+fields nrows, group, date, id, user, owner, repo, parent2, subject, coauthors, ext, added, removed, net
+date-format %Y-%m-%d
+description %user | %subject
+comment hash:%id, user:%user
+
+# Import by id rather than by date once hledger has the dedup rule (it isn't
+# in hledger 2.0, which rejects the line):
+# dedup uid %id
+
+# Join a commit's rows: --group-max (default 8) caps how many there are.
+if %nrows ^2$
+ merge 1
+if %nrows ^3$
+ merge 2
+if %nrows ^4$
+ merge 3
+if %nrows ^5$
+ merge 4
+if %nrows ^6$
+ merge 5
+if %nrows ^7$
+ merge 6
+if %nrows ^8$
+ merge 7
+
+account1 (github:%owner:%repo:commits)
+amount1 1 commit
+
+# Merge commits count under merges and add no lines.
+if %parent2 .
+ account1 (github:%owner:%repo:merges)
+ comment hash:%id, user:%user, merge:
+
+# Co-authors come last, one `coauthor:` tag each; none without any.
+if %coauthors .
+ comment hash:%id, user:%user, coauthor:%coauthors
+if %coauthors .
+& %parent2 .
+ comment hash:%id, user:%user, merge:, coauthor:%coauthors
+
+# Per extension: lines added, removed and net. A zero has no posting, so
+# every posting is guarded by a non-zero match ([1-9] matches any non-zero
+# integer, negative ones too).
+# row 1
+if %added [1-9]
+& %parent2 ^$
+ account2 (github:%owner:%repo:loc:added:%ext)
+ amount2 %added line
+if %removed [1-9]
+& %parent2 ^$
+ account3 (github:%owner:%repo:loc:removed:%ext)
+ amount3 %removed line
+if %net [1-9]
+& %parent2 ^$
+ account4 (github:%owner:%repo:loc:total:%ext)
+ amount4 %net line
+# row 2
+if %added_2 [1-9]
+& %parent2 ^$
+ account5 (github:%owner:%repo:loc:added:%ext_2)
+ amount5 %added_2 line
+if %removed_2 [1-9]
+& %parent2 ^$
+ account6 (github:%owner:%repo:loc:removed:%ext_2)
+ amount6 %removed_2 line
+if %net_2 [1-9]
+& %parent2 ^$
+ account7 (github:%owner:%repo:loc:total:%ext_2)
+ amount7 %net_2 line
+# row 3
+if %added_3 [1-9]
+& %parent2 ^$
+ account8 (github:%owner:%repo:loc:added:%ext_3)
+ amount8 %added_3 line
+if %removed_3 [1-9]
+& %parent2 ^$
+ account9 (github:%owner:%repo:loc:removed:%ext_3)
+ amount9 %removed_3 line
+if %net_3 [1-9]
+& %parent2 ^$
+ account10 (github:%owner:%repo:loc:total:%ext_3)
+ amount10 %net_3 line
+# row 4
+if %added_4 [1-9]
+& %parent2 ^$
+ account11 (github:%owner:%repo:loc:added:%ext_4)
+ amount11 %added_4 line
+if %removed_4 [1-9]
+& %parent2 ^$
+ account12 (github:%owner:%repo:loc:removed:%ext_4)
+ amount12 %removed_4 line
+if %net_4 [1-9]
+& %parent2 ^$
+ account13 (github:%owner:%repo:loc:total:%ext_4)
+ amount13 %net_4 line
+# row 5
+if %added_5 [1-9]
+& %parent2 ^$
+ account14 (github:%owner:%repo:loc:added:%ext_5)
+ amount14 %added_5 line
+if %removed_5 [1-9]
+& %parent2 ^$
+ account15 (github:%owner:%repo:loc:removed:%ext_5)
+ amount15 %removed_5 line
+if %net_5 [1-9]
+& %parent2 ^$
+ account16 (github:%owner:%repo:loc:total:%ext_5)
+ amount16 %net_5 line
+# row 6
+if %added_6 [1-9]
+& %parent2 ^$
+ account17 (github:%owner:%repo:loc:added:%ext_6)
+ amount17 %added_6 line
+if %removed_6 [1-9]
+& %parent2 ^$
+ account18 (github:%owner:%repo:loc:removed:%ext_6)
+ amount18 %removed_6 line
+if %net_6 [1-9]
+& %parent2 ^$
+ account19 (github:%owner:%repo:loc:total:%ext_6)
+ amount19 %net_6 line
+# row 7
+if %added_7 [1-9]
+& %parent2 ^$
+ account20 (github:%owner:%repo:loc:added:%ext_7)
+ amount20 %added_7 line
+if %removed_7 [1-9]
+& %parent2 ^$
+ account21 (github:%owner:%repo:loc:removed:%ext_7)
+ amount21 %removed_7 line
+if %net_7 [1-9]
+& %parent2 ^$
+ account22 (github:%owner:%repo:loc:total:%ext_7)
+ amount22 %net_7 line
+# row 8
+if %added_8 [1-9]
+& %parent2 ^$
+ account23 (github:%owner:%repo:loc:added:%ext_8)
+ amount23 %added_8 line
+if %removed_8 [1-9]
+& %parent2 ^$
+ account24 (github:%owner:%repo:loc:removed:%ext_8)
+ amount24 %removed_8 line
+if %net_8 [1-9]
+& %parent2 ^$
+ account25 (github:%owner:%repo:loc:total:%ext_8)
+ amount25 %net_8 line

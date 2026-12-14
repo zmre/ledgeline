@@ -1,0 +1,59 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "servers and parameters", "version": "1"},
+  "servers": [
+    {"url": "https://{region}.api.example.com/{version}/",
+     "variables": {"region": {"default": "eu", "enum": ["eu", "us"]}, "version": {"default": "v2"}}},
+    {"url": "https://backup.example.com"}
+  ],
+  "paths": {
+    "/accounts/{account}/transactions": {
+      "parameters": [
+        {"$ref": "#/components/parameters/account"},
+        {"$ref": "#/components/parameters/limit"}
+      ],
+      "get": {
+        "operationId": "listTransactions",
+        "parameters": [
+          {"$ref": "#/components/parameters/since"},
+          {"name": "limit", "in": "query", "required": true, "schema": {"type": "integer"}},
+          {"name": "X-Request-Id", "in": "header", "schema": {"type": "string"}},
+          {"name": "session", "in": "cookie", "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"$ref": "#/components/responses/Transactions"}}
+      }
+    },
+    "/reports/{ref}": {
+      "servers": [{"url": "https://reports.example.com/r"}],
+      "get": {
+        "operationId": "getReport",
+        "parameters": [
+          {"name": "ref", "in": "path", "required": true, "x-multi-segment": true, "schema": {"type": "string"}}
+        ],
+        "responses": {"2XX": {"description": "ok", "content": {"application/vnd.example+json": {"schema": {"type": "object", "properties": {"id": {"type": "string"}}}}}}}
+      },
+      "post": {
+        "servers": [{"url": "https://write.example.com"}],
+        "responses": {"default": {"description": "ok"}}
+      }
+    },
+    "/relative": {
+      "servers": [{"url": "/api"}],
+      "get": {"operationId": "relative", "responses": {"204": {"description": "none"}}}
+    }
+  },
+  "components": {
+    "parameters": {
+      "account": {"$ref": "#/components/parameters/accountId"},
+      "accountId": {"name": "account", "in": "path", "schema": {"type": "string"}},
+      "limit": {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+      "since": {"name": "since", "in": "query", "required": false, "schema": {"type": "string", "format": "date"}}
+    },
+    "responses": {
+      "Transactions": {
+        "description": "a page",
+        "content": {"application/json": {"schema": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "amount": {"type": "number"}}}}}}
+      }
+    }
+  }
+}

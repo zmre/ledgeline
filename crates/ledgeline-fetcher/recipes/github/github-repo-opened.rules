@@ -1,0 +1,56 @@
+# hledger CSV rules for issues and pull requests opened in one repository:
+#   hledger import github-repo-opened.rules
+# The entries match ledgeline-repo-journal's, without its `= N` assertions.
+# The opened count and the open count move together; a close
+# or merge (github-repo-events.rules) takes the open count back down.
+source | ledgeline-fetcher @github-repo-opened.largs
+
+skip 1
+fields date, id, user, title, pr, owner, repo, labels
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+description %user | Opened issue #%id: %title
+comment issue:%id, event:opened, user:%user
+account1 (github:%owner:%repo:issues:opened)
+amount1 1 issue
+account2 (github:%owner:%repo:issues:open)
+amount2 1 issue
+
+if %pr .
+ description %user | Opened PR #%id: %title
+ comment pr:%id, event:opened, user:%user
+ account1 (github:%owner:%repo:prs:opened)
+ amount1 1 pr
+ account2 (github:%owner:%repo:prs:open)
+ amount2 1 pr
+
+# Bots log in as `name[bot]`; repo-journal names them `name`.
+if %pr ^$
+& %user ^(.+)\[bot\]$
+ description \1 | Opened issue #%id: %title
+ comment issue:%id, event:opened, user:\1
+if %pr .
+& %user ^(.+)\[bot\]$
+ description \1 | Opened PR #%id: %title
+ comment pr:%id, event:opened, user:\1
+
+# Labels come last, one `label:` tag each; an unlabelled entry gets none.
+# The user match stays the last condition, so \1 is still the bot's name.
+if %pr ^$
+& %labels .
+ comment issue:%id, event:opened, user:%user, label:%labels
+if %pr .
+& %labels .
+ comment pr:%id, event:opened, user:%user, label:%labels
+if %pr ^$
+& %labels .
+& %user ^(.+)\[bot\]$
+ comment issue:%id, event:opened, user:\1, label:%labels
+if %pr .
+& %labels .
+& %user ^(.+)\[bot\]$
+ comment pr:%id, event:opened, user:\1, label:%labels

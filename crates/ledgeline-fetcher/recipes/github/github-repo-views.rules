@@ -1,0 +1,24 @@
+# hledger CSV rules for one repository's daily page views:
+#   hledger import github-repo-views.rules
+# One entry per day with any views, as ledgeline-repo-journal writes them.
+# GitHub keeps 14 days, so import at least every two weeks.
+source | ledgeline-fetcher @github-repo-views.largs
+
+skip 1
+fields date, id, count, uniques, owner, repo
+date-format %Y-%m-%d
+
+# Import by id rather than by date once hledger has the dedup rule (hledger
+# 2.0 rejects the line):
+# dedup uid %id
+
+if %count ^0$
+& %uniques ^0$
+ skip
+
+description github | Traffic: %count views, %uniques unique
+comment event:views
+account1 (github:%owner:%repo:traffic:views)
+amount1 %count view
+account2 (github:%owner:%repo:traffic:unique-viewers)
+amount2 %uniques visitor
