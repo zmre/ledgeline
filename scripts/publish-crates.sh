@@ -22,8 +22,8 @@
 # apps (ledgeline-invoicer-core before ledgeline-invoicer,
 # ledgeline-reporter-core before ledgeline-reporter; Reporter also needs
 # ledgeline-assistant, already ahead of it; ledgeline needs
-# ledgeline-apple-email-import, which needs ledgeline-shell). ledgeline-fetcher
-# depends on none of them.
+# ledgeline-apple-email-import, which needs ledgeline-shell, and
+# ledgeline-fetcher, which depends on none of them).
 #
 # # The SPA
 #
@@ -107,7 +107,6 @@ echo "==> cargo publish $mode"
 # shellcheck disable=SC2086 # $mode is empty or one word
 nix develop path:. --command cargo publish $mode \
   -p ledgeline-core -p ledgeline-shell -p ledgeline-assistant \
-  -p ledgeline-apple-email-import -p ledgeline \
+  -p ledgeline-apple-email-import -p ledgeline-fetcher -p ledgeline \
   -p ledgeline-invoicer-core -p ledgeline-invoicer \
-  -p ledgeline-reporter-core -p ledgeline-reporter \
-  -p ledgeline-fetcher --allow-dirty
+  -p ledgeline-reporter-core -p ledgeline-reporter --allow-dirty

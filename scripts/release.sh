@@ -59,9 +59,10 @@ BUN_LOCK="bun.lock"
 CHANGELOG="docs/changelog.md"
 DOCS_URL="https://zmre.github.io/ledgeline/"
 # The workspace crates whose versioned [workspace.dependencies] entry
-# (`name = { path = "...", version = "..." }`) must follow the workspace, and
+# (`name = { path = "...", version = "..." }`, optionally followed by
+# more keys such as `default-features = false`) must follow the workspace, and
 # every workspace crate Cargo.lock records.
-DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-apple-email-import:crates/ledgeline-apple-email-import" "ledgeline-invoicer-core:invoicer/crates/invoicer-core" "ledgeline-reporter-core:reporter/crates/reporter-core")
+DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-apple-email-import:crates/ledgeline-apple-email-import" "ledgeline-fetcher:crates/ledgeline-fetcher" "ledgeline-invoicer-core:invoicer/crates/invoicer-core" "ledgeline-reporter-core:reporter/crates/reporter-core")
 LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline-apple-email-import" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer" "ledgeline-reporter-core" "ledgeline-reporter" "ledgeline-fetcher")
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -82,7 +83,7 @@ read_workspace_version() {
 read_dep_version() {
     local name="${1%%:*}" path="${1#*:}"
     NAME="$name" DEP_PATH="$path" perl -ne \
-        'if (/^\Q$ENV{NAME}\E = \{ path = "\Q$ENV{DEP_PATH}\E", version = "([^"]+)" \}$/) { print "$1\n"; exit }' \
+        'if (/^\Q$ENV{NAME}\E = \{ path = "\Q$ENV{DEP_PATH}\E", version = "([^"]+)"(?:, [^}]*)? \}$/) { print "$1\n"; exit }' \
         "$CARGO_TOML"
 }
 
@@ -300,7 +301,7 @@ cmd_set() {
     local dep pkg member
     for dep in "${DEP_CRATES[@]}"; do
         NAME="${dep%%:*}" DEP_PATH="${dep#*:}" VERSION="$version" perl -pi -e \
-            's/^(\Q$ENV{NAME}\E = \{ path = "\Q$ENV{DEP_PATH}\E", version = )"[^"]*"( \})$/${1}"$ENV{VERSION}"${2}/' \
+            's/^(\Q$ENV{NAME}\E = \{ path = "\Q$ENV{DEP_PATH}\E", version = )"[^"]*"((?:, [^}]*)? \})$/${1}"$ENV{VERSION}"${2}/' \
             "$CARGO_TOML"
     done
     # `!$done` so only the package's own version is touched, never a
