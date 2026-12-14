@@ -410,7 +410,10 @@ pub fn conn_facts(
         requests_today: local_requests.max(shared_requests),
         quota_until: remembered.and_then(|c| c.quota_until),
         needs_user,
+        // Only for a device that has never tried this connection: see
+        // `ConnFacts::fetched_through`.
         fetched_through: shared
+            .filter(|_| remembered.and_then(|c| c.last_attempt).is_none())
             .and_then(|merged| devices::fetch_start(merged, unit))
             .map(SyncDate::iso),
     }

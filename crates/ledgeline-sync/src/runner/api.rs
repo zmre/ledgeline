@@ -85,7 +85,8 @@ pub async fn prepare<H: SyncHost>(state: &H, now: i64, app: App, config: &SyncCo
 
 /// Seed my device file from `sync-state.json` and the old
 /// `<syncSourceDir>/sources/<id>/` dedup files, once: only when I have no
-/// file in these books yet. Reads the old files, never deletes them.
+/// file in these books yet, and only for what this device ran before (its
+/// own `sync-state.json` entries). Reads the old files, never deletes them.
 pub fn migrate<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig, now: i64) {
     let wrote = store.create_if_missing(|| {
         let legacy = legacy_state(state, store, config);
@@ -123,10 +124,11 @@ fn legacy_state<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig
     let sources = config
         .sources
         .iter()
-        .map(|source| {
+        .filter_map(|source| {
+            // Only a source this device has run: another device's old dedup
+            // files are its own to move.
             let old = sources::state_key(state, &source.id)
-                .and_then(|key| memory.sources.get(&key).cloned())
-                .unwrap_or_default();
+                .and_then(|key| memory.sources.get(&key).cloned())?;
             let clean = old
                 .problem
                 .as_ref()
@@ -142,14 +144,14 @@ fn legacy_state<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig
                     read_books_text(store, &path)
                 })
             };
-            (
+            Some((
                 source.id.clone(),
                 LegacySource {
                     last_success: old.last_run.filter(|_| clean),
                     seen_text: read("seen"),
                     latest_text: read("latest"),
                 },
-            )
+            ))
         })
         .collect();
     Legacy {

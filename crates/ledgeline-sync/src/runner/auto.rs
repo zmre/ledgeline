@@ -112,8 +112,11 @@ pub struct ConnFacts {
     pub requests_today: u32,
     pub quota_until: Option<i64>,
     pub needs_user: Option<NeedsUser>,
-    /// The newest `fetched_through` on any device (ISO): where a fetch on a
-    /// device with no history of its own starts, less [`OVERLAP_DAYS`].
+    /// The newest `fetched_through` on any device (ISO), given only to a
+    /// device that has never tried this connection itself: where its first
+    /// fetch starts, less [`OVERLAP_DAYS`]. A device that has tried it keeps
+    /// to its own accounts' history, so an account linked (or a first import
+    /// that failed) here still fetches from its start date.
     pub fetched_through: Option<String>,
 }
 
@@ -192,10 +195,8 @@ fn due_at(last: i64, now: i64, offset: i32, every_hours: u32) -> i64 {
 /// dropped locally anyway).
 ///
 /// The last fetch is the later of this account's own last success here and
-/// `shared`, how far any device has fetched the connection. `shared` is
-/// `None` for an account with no history here on a device that has synced
-/// the connection before: that is a newly linked account, whose history
-/// from its start date must not be skipped.
+/// `shared`, how far another device has fetched the connection
+/// ([`ConnFacts::fetched_through`]).
 fn link_start(link: &LinkFacts, offset: i32, shared: Option<i64>) -> i64 {
     let from_date = local_midnight(&link.start_date, offset) - DAY;
     link.last_success
@@ -273,20 +274,14 @@ pub fn plan_sync(
             }
         }
     }
-    // Another device's progress counts for an account with history here, or
-    // for every account on a device with none (a new device, not a new link).
     let shared = conn
         .fetched_through
         .as_deref()
         .map(|date| local_midnight(date, offset));
-    let fresh_device = conn.links.iter().all(|link| link.last_success.is_none());
     let start = conn
         .links
         .iter()
-        .map(|link| {
-            let counts = fresh_device || link.last_success.is_some();
-            link_start(link, offset, shared.filter(|_| counts))
-        })
+        .map(|link| link_start(link, offset, shared))
         .min()
         .unwrap_or(now);
     let end = local_midnight(&local_day(now, offset), offset) + DAY;
@@ -596,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn another_devices_progress_starts_a_new_devices_fetch_but_not_a_new_links() {
+    fn another_devices_progress_starts_a_new_devices_fetch() {
         let now = at("2026-11-15", 9, 0);
         let starts = |c: &ConnFacts| match plan_sync(
             now,
@@ -610,28 +605,21 @@ mod tests {
             SyncPlan::Fetch { windows, .. } => windows[0].start,
             other => panic!("{other:?}"),
         };
-        let shared = Some("2026-11-14".to_string());
-        // A new device: no account has history here, so the shared date
-        // stands in for all of them.
+        // A new device: the shared date stands in for its missing history.
         let fresh = ConnFacts {
-            fetched_through: shared.clone(),
+            fetched_through: Some("2026-11-14".to_string()),
             ..conn(None)
         };
         assert_eq!(
             starts(&fresh),
             local_midnight("2026-11-14", DENVER) - OVERLAP_DAYS * DAY
         );
-        // An account linked since on a device that has synced the
-        // connection: its history from its start date is fetched.
-        let mut linked = conn(Some(at("2026-11-14", 8, 0)));
-        linked.fetched_through = shared;
-        linked.links.push(LinkFacts {
-            key: "k2".into(),
-            remote_id: "ACT-2".into(),
-            start_date: "2026-11-01".into(),
-            last_success: None,
-        });
-        assert_eq!(starts(&linked), local_midnight("2026-11-01", DENVER) - DAY);
+        // Without it (a device that has tried the connection), an account
+        // with no history here fetches from its start date.
+        assert_eq!(
+            starts(&conn(None)),
+            local_midnight("2026-11-01", DENVER) - DAY
+        );
     }
 
     #[test]

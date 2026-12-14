@@ -860,3 +860,182 @@ async fn a_fetcher_imports_once_and_a_refused_login_needs_login() {
     assert_eq!(refused["problem"]["code"], "needsLogin", "{refused}");
     API_STATUS.store(200, Ordering::SeqCst);
 }
+
+// ---------------------------------------------------------------------------
+// Shared books: device files, claims, the keep folder
+// ---------------------------------------------------------------------------
+
+/// The `.ledgeline-sync-*.toml` files in the books folder, sorted.
+fn device_files(tree: &Tree) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(tree.dir.path())
+        .expect("list")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".ledgeline-sync-"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Another device's file holding a claim on source `id`, started a minute
+/// ago by Reporter.
+fn claim_elsewhere(tree: &Tree, id: &str) -> i64 {
+    let now = ledgeline_sync::runner::now_seconds();
+    let started = now - 60;
+    let stamp = |epoch: i64| {
+        chrono::DateTime::from_timestamp(epoch, 0)
+            .expect("time")
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string()
+    };
+    tree.write(
+        ".ledgeline-sync-bbbbbbbbbbbb.toml",
+        &format!(
+            "version = 1\ndevice = \"bbbbbbbbbbbb\"\nupdated = {now}\n\n[source.{id}]\n\
+             running = {{ started = {start}, expires = {expires}, app = \"reporter\" }}\n",
+            now = stamp(now),
+            start = stamp(started),
+            expires = stamp(started + 600),
+        ),
+    );
+    started
+}
+
+#[tokio::test]
+async fn a_source_another_device_is_running_is_skipped_and_shown_quietly() {
+    let tree = Tree::new();
+    tree.write("imports/dates.csv.rules", DATE_RULES);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Busy row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Busy", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let since = claim_elsewhere(&tree, "busy");
+    let journal = tree.read("sample.journal");
+
+    let ran = tree.run("busy").await;
+    assert_eq!(
+        ran["syncingElsewhere"],
+        json!({"app": "reporter", "since": since}),
+        "{ran}"
+    );
+    assert!(ran.get("problem").is_none(), "quiet, not a problem: {ran}");
+    assert_eq!(tree.read("sample.journal"), journal, "nothing imported");
+    let shown = tree.source("busy").await;
+    assert_eq!(shown["syncingElsewhere"]["app"], "reporter", "{shown}");
+
+    // Sync now reports the skip, and writes no device file of its own.
+    let (status, now) = tree.call("POST", "/api/sync/now", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert_eq!(
+        now["syncingElsewhere"],
+        json!([{"kind": "source", "id": "busy", "app": "reporter", "since": since}]),
+        "{now}"
+    );
+    assert_eq!(
+        device_files(&tree),
+        vec![".ledgeline-sync-bbbbbbbbbbbb.toml"]
+    );
+}
+
+#[tokio::test]
+async fn fetched_csvs_are_kept_in_the_cache_and_the_keep_folder() {
+    let tree = Tree::new();
+    let fixtures =
+        common::fixtures_dir().join("../crates/ledgeline-apple-email-import/tests/fixtures/good");
+    std::fs::create_dir_all(tree.path("mail")).expect("mkdir");
+    std::fs::copy(
+        fixtures.join("renewal-single-iap.eml"),
+        tree.path("mail/renewal-single-iap.eml"),
+    )
+    .expect("copy");
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/apple-rules",
+            Some(json!({"path": "apple-receipts.csv.rules"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    tree.add(json!({
+        "kind": "apple-email", "label": "Apple", "watch": "mail",
+        "rules": "apple-receipts.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let toml = tree.read("ledgeline.toml");
+    tree.write(
+        "ledgeline.toml",
+        &format!("[ui]\nsyncSourceDir = \"kept\"\n\n{toml}"),
+    );
+    // With or without hledger here, the converted CSV is kept first.
+    tree.run("apple").await;
+    // The stamped copies (until the import stages in the cache, its own
+    // `apple.csv` and hledger's dedup file sit beside them).
+    let kept: Vec<_> = std::fs::read_dir(tree.path("kept/sources/apple"))
+        .expect("the keep folder")
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("20"))
+        .collect();
+    assert_eq!(kept.len(), 1);
+    let cached = tree.path("app/cache/sync/fetched");
+    let books: Vec<_> = std::fs::read_dir(&cached)
+        .expect("cache")
+        .flatten()
+        .collect();
+    assert_eq!(books.len(), 1, "one books folder");
+    let copies: Vec<_> = std::fs::read_dir(books[0].path().join("sources").join("apple"))
+        .expect("cached")
+        .flatten()
+        .collect();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(
+        std::fs::read(kept[0].path()).expect("kept"),
+        std::fs::read(copies[0].path()).expect("cached")
+    );
+    // The heartbeat and the lock are local: none of it is in the books.
+    assert!(!tree.path("sync-owner").exists());
+}
+
+#[tokio::test]
+async fn a_second_device_leaves_a_source_the_first_already_ran() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/dates.csv.rules", DATE_RULES);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Shared row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Shared", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let toml = tree.read("ledgeline.toml");
+    tree.write(
+        "ledgeline.toml",
+        &format!("[ui]\nautoSync = true\n\n{toml}"),
+    );
+    assert_eq!(tree.run("shared").await["lastResult"]["imported"], 1);
+    assert_eq!(device_files(&tree).len(), 1, "the first device's file");
+
+    // Another device: the same books, its own data and cache.
+    let dirs = AppDirs::under(tree.path("app-b"));
+    dirs.create_all().expect("dirs");
+    let other = AppState::from_journal_path(tree.path("sample.journal"))
+        .expect("opens")
+        .with_app_dirs(dirs)
+        .with_secret_store(Arc::new(MemoryStore::new()));
+    other
+        .run_sync_once(ledgeline_sync::runner::now_seconds())
+        .await;
+    assert_eq!(count(&tree.read("sample.journal"), "Shared row"), 1);
+    assert_eq!(
+        device_files(&tree).len(),
+        1,
+        "the second device had nothing to run, so wrote nothing"
+    );
+}
