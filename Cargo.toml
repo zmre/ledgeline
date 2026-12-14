@@ -60,6 +60,9 @@ ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.0" }
 ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.0" }
 # The assistant, which `ledgeline` (and later Reporter) hosts.
 ledgeline-assistant = { path = "crates/ledgeline-assistant", version = "0.5.0" }
+# Sync sources: fetcher recipes and Apple receipt emails, as libraries.
+ledgeline-fetcher = { path = "crates/ledgeline-fetcher", version = "0.5.0", default-features = false }
+ledgeline-apple-email-import = { path = "crates/ledgeline-apple-email-import", version = "0.5.0" }
 # MERGE SEAM (packaging): and for `ledgeline-reporter` on reporter-core,
 # published as `ledgeline-reporter-core`.
 ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.0" }

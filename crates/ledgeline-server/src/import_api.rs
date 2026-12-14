@@ -6063,6 +6063,17 @@ pub(crate) fn stage_headless(state: &AppState, name: &str, csv: &str) -> Result<
         })
 }
 
+/// Stage a statement file the user saved (a watched source's CSV) exactly as
+/// the drop zone stages an upload: detected and converted, its first
+/// statement chosen. Answers the stage id.
+pub(crate) fn stage_headless_upload(
+    state: &AppState,
+    name: &str,
+    bytes: &[u8],
+) -> Result<String, AppError> {
+    stage_upload(state, name, bytes, 0).map(|staged| staged.stage_id)
+}
+
 /// [`run_dry_run`] for a headless import.
 pub(crate) fn headless_dry_run(
     state: &AppState,

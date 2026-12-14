@@ -67,6 +67,7 @@ external-tools = ["ledgeline-core/process", "ledgeline-assistant?/external-tools
 # there is no secure store, and connecting a bank is refused rather than
 # falling back to a plaintext file.
 keychain = [
+  "ledgeline-fetcher/keychain",
   "dep:keyring-core",
   "dep:apple-native-keyring-store",
   "dep:zbus-secret-service-keyring-store",
@@ -166,6 +167,12 @@ toml_edit = "0.25"
 # The assistant, shared with Reporter. It holds the model
 # providers (`genai`), the agent loop, the tools and the `/api/ai/*` routes.
 ledgeline-assistant = { workspace = true, optional = true }
+# Sync sources (`src/sync/sources.rs`): fetcher recipes run in-process (never
+# the binary), their logins read from the keychain under `ledgeline.fetcher`
+# when our own `keychain` feature is on; and Apple receipt emails parsed to
+# CSV. Library parts only: no CLI argument parsing, no prompts.
+ledgeline-fetcher = { workspace = true }
+ledgeline-apple-email-import = { workspace = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
 dirs = "7"
