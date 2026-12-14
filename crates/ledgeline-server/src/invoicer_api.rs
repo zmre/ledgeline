@@ -95,7 +95,7 @@ fn open_journal(state: &AppState) -> Result<std::path::PathBuf, AppError> {
         .snapshot()
         .storage()
         .ok_or_else(|| AppError::BadRequest("no journal is open".to_string()))?;
-    location.local_path(location.main(), "Opening Ledgeline Invoicer")
+    Ok(location.local_path(location.main(), "Opening Ledgeline Invoicer")?)
 }
 
 #[cfg(test)]

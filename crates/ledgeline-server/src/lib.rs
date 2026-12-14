@@ -1411,10 +1411,7 @@ impl AppState {
     /// Read fetcher sources' logins from `store` instead of the OS keychain
     /// (tests).
     #[must_use]
-    pub fn with_fetcher_store(
-        mut self,
-        store: Arc<dyn ledgeline_sync::auth::SecretStore>,
-    ) -> Self {
+    pub fn with_fetcher_store(mut self, store: Arc<dyn ledgeline_sync::auth::SecretStore>) -> Self {
         self.sync = Arc::new(self.sync.with_fetcher_store(store));
         self
     }

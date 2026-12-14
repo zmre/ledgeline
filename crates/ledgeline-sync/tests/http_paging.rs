@@ -25,11 +25,9 @@ async fn serve(app: Router) -> Url {
 
 fn items(r: &Response, path: &str) -> ledgeline_sync::Result<usize> {
     let body = r.json()?;
-    Ok(
-        ledgeline_sync::jsonpath::get(&body, &JsonPath(path.into()))
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len),
-    )
+    Ok(ledgeline_sync::jsonpath::get(&body, &JsonPath(path.into()))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len))
 }
 
 async fn collect(

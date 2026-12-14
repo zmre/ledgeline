@@ -1373,7 +1373,7 @@ fn books(state: &AppState, what: &str, id: &str) -> Result<Arc<JournalLocation>,
 /// only reason this module ever asks for one. Every read and write of the
 /// journal tree itself goes through the vault.
 fn native(location: &JournalLocation, path: &VaultPath) -> Result<PathBuf, AppError> {
-    location.local_path(path, "importing a statement")
+    Ok(location.local_path(path, "importing a statement")?)
 }
 
 /// Resolve a `journalId` to the file it names.
