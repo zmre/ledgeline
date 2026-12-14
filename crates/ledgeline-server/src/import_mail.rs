@@ -11,10 +11,7 @@
 //! staged upload, so the clearing account is never short without the user
 //! being told why. Only an upload with nothing importable is refused.
 
-use std::fmt;
 use std::path::Path;
-
-use serde::Serialize;
 
 use ledgeline_apple_email_import::csv::{self as receipt_csv, COLUMNS};
 use ledgeline_apple_email_import::source::{RawMessage, mbox};
@@ -50,30 +47,9 @@ pub(crate) struct Skipped {
     pub not_receipts: usize,
 }
 
-/// One rejected receipt: `2026-10-18 MABC123XYZ` (or the email's name when
-/// not even the date and order id could be read), and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct SkippedReceipt {
-    pub label: String,
-    pub reason: String,
-}
-
-impl From<&Rejected> for SkippedReceipt {
-    fn from(rejected: &Rejected) -> Self {
-        Self {
-            label: rejected.label(),
-            reason: rejected.error.to_string(),
-        }
-    }
-}
-
-/// "2026-10-18 MABC123XYZ wasn't imported: …", the warning a watched folder
-/// gives for it.
-impl fmt::Display for SkippedReceipt {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} wasn't imported: {}", self.label, self.reason)
-    }
-}
+/// One rejected receipt, as bank sync's watched receipt folders report it
+/// too (see [`ledgeline_sync::runner::sources::SkippedReceipt`]).
+pub(crate) use ledgeline_sync::runner::sources::SkippedReceipt;
 
 /// Is this upload email, by its name: `*.eml`, `*.mbox`, or a file called
 /// `mbox` (what Mail.app puts inside an exported `Name.mbox` folder).

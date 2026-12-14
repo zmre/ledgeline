@@ -2747,8 +2747,8 @@ async fn the_read_tier_cannot_propose_import_files() {
 /// `source` line.
 #[tokio::test]
 async fn a_bundled_recipe_pair_is_accepted_once_its_source_line_is_gone() {
-    let bundled = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../ledgeline-fetcher/recipes/stripe");
+    let bundled =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ledgeline-sync/recipes/stripe");
     let read = |name: &str| std::fs::read_to_string(bundled.join(name)).expect(name);
     let rules: String = read("stripe-payouts.rules")
         .lines()

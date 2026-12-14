@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::auto::Mode;
+use ledgeline_sync::runner::SyncHost;
+
 use super::{engine, link, now_seconds, read_config, status};
 use crate::AppState;
 
@@ -140,10 +142,12 @@ pub fn run_cli_sync(state: &AppState, args: &CliSync) -> Result<String, String> 
                     let state = state.clone();
                     let rules = rules.clone();
                     move || {
-                        let snapshot = state.snapshot();
-                        Ok(link::Context::of(&state, &snapshot)
-                            .discovery
-                            .is_some_and(|discovery| discovery.resolve(&rules).is_some()))
+                        let books = state.books();
+                        Ok::<_, crate::error::AppError>(
+                            link::Context::of(&state, &books)
+                                .discovery
+                                .is_some_and(|discovery| discovery.resolve(&rules).is_some()),
+                        )
                     }
                 })
                 .await
@@ -212,8 +216,8 @@ pub fn run_cli_sync(state: &AppState, args: &CliSync) -> Result<String, String> 
 }
 
 /// A route failure as one sentence.
-fn describe(reply: super::SyncReply) -> String {
-    match reply {
+fn describe(reply: impl Into<super::SyncReply>) -> String {
+    match reply.into() {
         super::SyncReply::App(error) => error.to_string(),
         super::SyncReply::Problem(problem) => {
             let detail = problem

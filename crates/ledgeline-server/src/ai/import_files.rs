@@ -18,7 +18,7 @@
 //!   and `include` (reads another file as rules) are refused with it.
 //!
 //! Each file is checked before the card is shown, without any network:
-//! a recipe must load with `ledgeline_fetcher::Recipe::from_text` (its
+//! a recipe must load with `ledgeline_sync::Recipe::from_text` (its
 //! `@includes` and `--body=@` files copied into a scratch folder first, and
 //! only from inside the books folder), and a rules file must be read by
 //! hledger, on the model's sample CSV when it gives one.
@@ -313,12 +313,12 @@ fn check_recipe(
     scratch: &Scratch,
     path: &VaultPath,
     text: &str,
-) -> Result<ledgeline_fetcher::Recipe, String> {
+) -> Result<ledgeline_sync::Recipe, String> {
     let mut seen = BTreeSet::from([path.clone()]);
     let mut todo = vec![(path.clone(), text.to_string())];
     while let Some((file, body)) = todo.pop() {
         scratch.put(&file, &body)?;
-        let lines = ledgeline_fetcher::args::parse_lines(&body);
+        let lines = ledgeline_sync::args::parse_lines(&body);
         for line in &lines {
             if let Some(target) = line.strip_prefix('@') {
                 let named = referenced(&file, target)?;
@@ -343,7 +343,7 @@ fn check_recipe(
         }
     }
     let dir = scratch.local(&path.parent().unwrap_or_else(VaultPath::root));
-    ledgeline_fetcher::Recipe::from_text(text, &dir, &[])
+    ledgeline_sync::Recipe::from_text(text, &dir, &[])
         .map_err(|error| format!("{path} doesn't load: {}", scratch.scrub(&error.to_string())))
 }
 
@@ -600,7 +600,7 @@ impl FileStager for ImportFilesStager {
             .filter(|&&i| all[i].1 == Kind::Recipe)
             .flat_map(|&i| {
                 let from = &all[i].0;
-                ledgeline_fetcher::args::parse_lines(&all[i].2)
+                ledgeline_sync::args::parse_lines(&all[i].2)
                     .into_iter()
                     .filter_map(|line| {
                         let target = line.strip_prefix('@')?;

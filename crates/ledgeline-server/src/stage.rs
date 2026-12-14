@@ -101,7 +101,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// year of transactions from any real bank is a few hundred kilobytes; 16 MiB is
 /// two orders of magnitude of headroom and still bounds what one request can
 /// make this process hold.
-pub(crate) const MAX_UPLOAD_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) use ledgeline_sync::runner::import::MAX_UPLOAD_BYTES;
 
 /// How many stages one session keeps, per [`Origin`]. Oldest-first eviction.
 ///
@@ -607,9 +607,7 @@ fn state_file(vault: &dyn Vault, dir: &VaultPath, file: &str, cap: u64) -> Lates
 }
 
 /// The name hledger keys its import state by.
-pub(crate) fn latest_name(name: &str) -> String {
-    format!(".latest.{name}")
-}
+pub(crate) use ledgeline_sync::runner::import::latest_name;
 
 /// The name hledger keeps `dedup uid`'s seen keys under.
 pub(crate) fn seen_name(name: &str) -> String {
@@ -841,12 +839,18 @@ impl Drop for StageArea {
 /// A scratch directory [`StageArea::scratch`] made. Removed, best effort, on
 /// drop; the session root goes with the process anyway.
 #[derive(Debug)]
-pub(crate) struct Scratch(PathBuf);
+pub struct Scratch(PathBuf);
 
 impl Scratch {
     /// The directory.
     pub(crate) fn path(&self) -> &Path {
         &self.0
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        self.path()
     }
 }
 

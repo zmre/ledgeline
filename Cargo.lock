@@ -3215,7 +3215,6 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 name = "ledgeline"
 version = "0.5.0"
 dependencies = [
- "apple-native-keyring-store",
  "arc-swap",
  "async-trait",
  "axum",
@@ -3227,13 +3226,12 @@ dependencies = [
  "futures",
  "getrandom 0.4.4",
  "http-body-util",
- "keyring-core",
  "ledgeline",
  "ledgeline-apple-email-import",
  "ledgeline-assistant",
  "ledgeline-core",
- "ledgeline-fetcher",
  "ledgeline-shell",
+ "ledgeline-sync",
  "mimalloc",
  "muda",
  "notify",
@@ -3255,9 +3253,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "windows-native-keyring-store",
  "wry",
- "zbus-secret-service-keyring-store",
  "zip",
 ]
 
@@ -3345,33 +3341,6 @@ dependencies = [
  "unicode-normalization",
  "url",
  "zip",
-]
-
-[[package]]
-name = "ledgeline-fetcher"
-version = "0.5.0"
-dependencies = [
- "apple-native-keyring-store",
- "axum",
- "chrono",
- "clap",
- "csv",
- "dirs 7.0.0",
- "futures",
- "itertools 0.15.0",
- "keyring-core",
- "reqwest",
- "rpassword",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "url",
- "webpki-root-certs",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
 ]
 
 [[package]]
@@ -3558,6 +3527,38 @@ dependencies = [
  "windows-core",
  "windows-sys 0.61.2",
  "wry",
+]
+
+[[package]]
+name = "ledgeline-sync"
+version = "0.5.0"
+dependencies = [
+ "apple-native-keyring-store",
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "clap",
+ "csv",
+ "dirs 7.0.0",
+ "futures",
+ "getrandom 0.4.4",
+ "itertools 0.15.0",
+ "keyring-core",
+ "ledgeline-apple-email-import",
+ "ledgeline-core",
+ "reqwest",
+ "rpassword",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "webpki-root-certs",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
 ]
 
 [[package]]

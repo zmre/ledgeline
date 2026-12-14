@@ -27,6 +27,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 ### Changed
 
+- **`ledgeline-fetcher` comes from the `ledgeline-sync` crate.** The crate that holds the fetcher now holds Ledgeline's bank sync engine too, so Ledgeline Reporter can sync without Ledgeline. `cargo install ledgeline-sync` installs the `ledgeline-fetcher` command, unchanged, and the Nix package still provides it. Fetcher logins stay where they were in your keychain.
 - **"Metrics through" in the startup metrics.** The heading's note on the last month with recurring revenue said "Closed through", which read like the books' closing date. It now says "Metrics through".
 - **Choose, row by row, which QuickBooks and QIF changes to take.** A re-import now lists each transaction your journal holds differently, with a Field / In your journal / In the export table that highlights what changed, **Show whole transactions**, and **Open in journal**. Each row has **Keep mine** (the default) or **Use the export's**, applied when you press **Import**; this replaces the single "Update transactions that changed" checkbox. CSV imports list their conflicts the same way, without the choice. See [Importing again](imports/quickbooks.md#importing-again).
 - **Dates show their year when it isn't this year.** Short dates such as "Nov 17" now read "Nov 17, 2025" when they fall in another year, in Recognition, Invoices, the journal's cards, review and matching. The Needs a schedule list and the open invoices and payments lists put a year heading above each year instead.

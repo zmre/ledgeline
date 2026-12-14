@@ -82,6 +82,38 @@ pub(crate) enum AppError {
     Internal(String),
 }
 
+/// Bank sync's error, which names the same classes one for one (it lives in
+/// `ledgeline-sync`, which can't depend on this crate), so the status and
+/// the sentence come through unchanged in both directions.
+impl From<ledgeline_sync::runner::SyncError> for AppError {
+    fn from(error: ledgeline_sync::runner::SyncError) -> Self {
+        use ledgeline_sync::runner::SyncError as E;
+        match error {
+            E::BadRequest(message) => Self::BadRequest(message),
+            E::NotFound(message) => Self::NotFound(message),
+            E::Conflict(message) => Self::Conflict(message),
+            E::EditingDisabled(message) => Self::EditingDisabled(message),
+            E::Unavailable(message) => Self::Unavailable(message),
+            E::NotDownloaded(message) => Self::NotDownloaded(message),
+            E::Internal(message) => Self::Internal(message),
+        }
+    }
+}
+
+impl From<AppError> for ledgeline_sync::runner::SyncError {
+    fn from(error: AppError) -> Self {
+        match error {
+            AppError::BadRequest(message) => Self::BadRequest(message),
+            AppError::NotFound(message) => Self::NotFound(message),
+            AppError::Conflict(message) => Self::Conflict(message),
+            AppError::EditingDisabled(message) => Self::EditingDisabled(message),
+            AppError::Unavailable(message) => Self::Unavailable(message),
+            AppError::NotDownloaded(message) => Self::NotDownloaded(message),
+            AppError::Internal(message) => Self::Internal(message),
+        }
+    }
+}
+
 /// The `501` returned when this state has no editor bound (it was built from a
 /// parsed journal with no backing file, or the editor was unbound after a
 /// failure it could not recover from).

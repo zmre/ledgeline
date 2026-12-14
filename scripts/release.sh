@@ -62,8 +62,8 @@ DOCS_URL="https://zmre.github.io/ledgeline/"
 # (`name = { path = "...", version = "..." }`, optionally followed by
 # more keys such as `default-features = false`) must follow the workspace, and
 # every workspace crate Cargo.lock records.
-DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-apple-email-import:crates/ledgeline-apple-email-import" "ledgeline-fetcher:crates/ledgeline-fetcher" "ledgeline-invoicer-core:invoicer/crates/invoicer-core" "ledgeline-reporter-core:reporter/crates/reporter-core")
-LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline-apple-email-import" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer" "ledgeline-reporter-core" "ledgeline-reporter" "ledgeline-fetcher")
+DEP_CRATES=("ledgeline-core:crates/ledgeline-core" "ledgeline-shell:crates/ledgeline-shell" "ledgeline-assistant:crates/ledgeline-assistant" "ledgeline-apple-email-import:crates/ledgeline-apple-email-import" "ledgeline-sync:crates/ledgeline-sync" "ledgeline-invoicer-core:invoicer/crates/invoicer-core" "ledgeline-reporter-core:reporter/crates/reporter-core")
+LOCK_CRATES=("ledgeline-core" "ledgeline-shell" "ledgeline-assistant" "ledgeline-apple-email-import" "ledgeline" "ledgeline-invoicer-core" "ledgeline-invoicer" "ledgeline-reporter-core" "ledgeline-reporter" "ledgeline-sync")
 
 die() { echo "error: $*" >&2; exit 1; }
 

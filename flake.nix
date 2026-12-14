@@ -113,7 +113,7 @@
       # copies of the starters that the upgrade tests `include_str!`.
       # `window-icon{,-small}.png` beside each app's gui.rs are the Windows
       # and Linux window icons, `include_bytes!`ed (scripts/gen-icons.sh).
-      # `crates/ledgeline-fetcher/recipes/` holds the shipped `.largs` recipes
+      # `crates/ledgeline-sync/recipes/` holds the shipped `.largs` recipes
       # and rules, which the fetcher's engine tests read at runtime.
       src = lib.cleanSourceWith {
         src = ./.;
@@ -121,7 +121,7 @@
         filter = path: type:
           (craneLib.filterCargoSources path type)
           || (builtins.match ".*/fixtures(/.*)?" path != null)
-          || (builtins.match ".*/crates/ledgeline-fetcher/recipes(/.*)?" path != null)
+          || (builtins.match ".*/crates/ledgeline-sync/recipes(/.*)?" path != null)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample.journal" path)
           || (lib.hasSuffix "/crates/ledgeline-core/src/sample-projection.journal" path)
           || (builtins.match ".*/crates/ledgeline-core/src/sample_books(/.*)?" path != null)
@@ -399,11 +399,13 @@
       # (`source | ledgeline-fetcher @recipe.largs`). Self-contained (reqwest
       # with rustls), so no wrapper. The default installs carry it beside
       # `ledgeline-repo-journal`; `.#ledgeline-fetcher` installs it alone.
+      # The binary is in the `ledgeline-sync` crate (its `cli` feature, on by
+      # default), which also holds the sync engine the apps embed.
       fetcher = craneLib.buildPackage (commonArgs
         // {
           inherit cargoArtifacts;
           pname = "ledgeline-fetcher";
-          cargoExtraArgs = "--locked -p ledgeline-fetcher";
+          cargoExtraArgs = "--locked -p ledgeline-sync --bin ledgeline-fetcher";
           doCheck = false;
           meta = {
             description = "Fetches records from REST APIs into a CSV for hledger rules files";

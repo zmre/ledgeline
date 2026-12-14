@@ -86,6 +86,7 @@ pub mod holdings;
 pub mod journal_meta;
 pub mod journals;
 pub mod ledger_file;
+pub mod location;
 pub mod lot_writer;
 pub mod lots;
 pub mod matching;

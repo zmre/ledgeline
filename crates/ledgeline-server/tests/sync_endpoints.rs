@@ -5,7 +5,7 @@
 //! `AppState::with_feed_provider`, serving `fixtures/feeds/fake-bridge/` the
 //! way the Bridge would) and `MemoryStore` for the keychain. No network, no
 //! keychain, ever. The real reqwest client is tested against an in-process
-//! axum "SimpleFIN" in `src/sync/client.rs`.
+//! axum "SimpleFIN" in `ledgeline-sync`'s `src/runner/client.rs`.
 //!
 //! The import itself runs hledger, so everything that commits is gated behind
 //! `LEDGELINE_HLEDGER_SYNC_CHECK=1` like the other hledger suites (`just

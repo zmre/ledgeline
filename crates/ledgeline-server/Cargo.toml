@@ -63,16 +63,11 @@ watcher = ["dep:notify"]
 external-tools = ["ledgeline-core/process", "ledgeline-assistant?/external-tools"]
 # Bank sync keeps each connection's SimpleFIN access URL in the OS
 # keychain — macOS Keychain, Linux Secret Service, Windows Credential Manager —
-# through `keyring-core` and one native store crate per platform. Without it
-# there is no secure store, and connecting a bank is refused rather than
-# falling back to a plaintext file.
-keychain = [
-  "ledgeline-fetcher/keychain",
-  "dep:keyring-core",
-  "dep:apple-native-keyring-store",
-  "dep:zbus-secret-service-keyring-store",
-  "dep:windows-native-keyring-store",
-]
+# through `ledgeline-sync`'s store (`keyring-core` and one native store crate
+# per platform), as the assistant keeps its API keys. Without it there is no
+# secure store, and connecting a bank is refused rather than falling back to
+# a plaintext file.
+keychain = ["ledgeline-sync/keychain"]
 # The optional assistant: chat with a local or hosted model. The
 # assistant is the shared `ledgeline-assistant` crate; `src/ai/`
 # is Ledgeline's host for it. Nothing shows in the UI until a provider profile
@@ -88,7 +83,7 @@ update-check = ["ledgeline-shell/update-check"]
 # fake server over plain http on 127.0.0.1. For e2e, docs screenshots and the
 # server's own tests (enabled for those by the dev-dependency on this crate
 # below); never in a release build.
-test-fakes = ["ledgeline-assistant?/test-fakes"]
+test-fakes = ["ledgeline-assistant?/test-fakes", "ledgeline-sync/test-fakes"]
 gui = [
     "watcher",
     "ledgeline-shell/gui",
@@ -143,10 +138,8 @@ tower-http = { version = "0.7", features = [
     "set-header",
 ] }
 # `getrandom` is the OS CSPRNG behind the random names and seeds the server
-# makes; `base64` encodes SimpleFIN's Basic auth. (The bearer token and the
-# CSP hashes are `ledgeline-shell`'s.)
+# makes. (The bearer token and the CSP hashes are `ledgeline-shell`'s.)
 getrandom = { version = "0.4", features = ["std"] }
-base64 = "0.23"
 # Bank sync's schedule is in the user's local time ("due after 07:00",
 # dates of non-midnight epochs): the local UTC offset, nothing more. Already in
 # the tree through calamine; `clock` adds only the OS time-zone lookup.
@@ -167,13 +160,14 @@ toml_edit = "0.25"
 # The assistant, shared with Reporter. It holds the model
 # providers (`genai`), the agent loop, the tools and the `/api/ai/*` routes.
 ledgeline-assistant = { workspace = true, optional = true }
-# Sync sources (`src/sync/sources.rs`): fetcher recipes run in-process (never
-# the binary), their logins read from the keychain under `ledgeline.fetcher`
-# when our own `keychain` feature is on; and Apple receipt emails parsed to
-# CSV (also for dropped `.eml`/mbox files). The assistant checks the `.largs`
-# recipes it proposes with the same crate. Library parts only: no CLI argument
-# parsing, no prompts.
-ledgeline-fetcher = { workspace = true }
+# Bank sync and the sync sources: the engine (`ledgeline_sync::runner`) this
+# crate hosts through `SyncHost` (`src/sync/host.rs`), with the fetcher's
+# logins read from the keychain under `ledgeline.fetcher` when our own
+# `keychain` feature is on. Apple receipt emails are parsed to CSV with the
+# email crate (also for dropped `.eml`/mbox files). The assistant checks the
+# `.largs` recipes it proposes with ledgeline-sync too. Library parts only: no
+# CLI argument parsing, no prompts.
+ledgeline-sync = { workspace = true }
 ledgeline-apple-email-import = { workspace = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
@@ -191,49 +185,6 @@ rfd = { version = "0.18", optional = true }
 # in the tree as a tao dependency, so cargo unifies it and it costs no new build.
 url = { version = "2", optional = true }
 
-# Fingerprints a fetcher's recipe for this computer's approval of it
-# (`sync::sources`); `tests/spa_shell_csp.rs` re-derives the shell's script
-# hashes with it too. Already in the tree via ledgeline-fetcher, so no new crate.
-sha2 = "0.11"
-
-# Bank sync: the OS keychain (the `keychain` feature). keyring 4's
-# shape: `keyring-core` for the API plus only the native store per platform,
-# picked by hand rather than through the `keyring` facade (whose `v1` feature
-# has no iOS store and drags every platform's store into the lockfile).
-# Security.framework's login keychain on macOS, its protected-data keychain on
-# iOS (the only one there is), the Secret Service over zbus on Linux (pure
-# Rust, `crypto-rust`, `async-io` so it never needs to share our tokio
-# runtime), the Credential Manager on Windows. No openssl, no libdbus, no
-# native-tls. Every store reads the items keyring 3 wrote, unchanged: same
-# service/account (macOS, iOS), same `{user}.{service}` target name and UTF-16
-# blob (Windows), same `service`+`username` attributes (Linux). See
-# `sync::secrets` for the one exception and how it is handled.
-[dependencies.keyring-core]
-version = "1.1"
-optional = true
-
-[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
-version = "1.0.3"
-optional = true
-features = ["keychain"]
-
-# The iOS app: the assistant's API keys, in the app's own
-# keychain items. Bank sync stays hidden in the app.
-[target.'cfg(target_os = "ios")'.dependencies.apple-native-keyring-store]
-version = "1.0.3"
-optional = true
-features = ["protected"]
-
-[target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
-version = "1.0.1"
-optional = true
-features = ["rt-async-io-crypto-rust"]
-
-# `search` (regex) is for listing credentials, which we never do.
-[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
-version = "1.1"
-optional = true
-default-features = false
 
 # `setrlimit` for the workbook worker (`workbook_sandbox`): safe, where `libc`'s
 # is `unsafe`. Already in the tree (via tempfile, and wayland on Linux), so this
@@ -242,6 +193,11 @@ default-features = false
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
+# `tests/spa_shell_csp.rs` re-derives the shell's script hashes, and
+# `tests/sync_endpoints.rs` builds SimpleFIN setup tokens. Both already in the
+# tree via ledgeline-sync, so no new crate.
+sha2 = "0.11"
+base64 = "0.23"
 # The crate itself, with its bank-sync test doubles: the integration tests in
 # `tests/` are a separate crate, so `cfg(test)` never reaches the library they
 # link, and this is how they get `with_sync_loopback_http` and the fake feed.

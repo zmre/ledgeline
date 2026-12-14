@@ -1411,10 +1411,7 @@ impl AppState {
     /// Read fetcher sources' logins from `store` instead of the OS keychain
     /// (tests).
     #[must_use]
-    pub fn with_fetcher_store(
-        mut self,
-        store: Arc<dyn ledgeline_fetcher::auth::SecretStore>,
-    ) -> Self {
+    pub fn with_fetcher_store(mut self, store: Arc<dyn ledgeline_sync::auth::SecretStore>) -> Self {
         self.sync = Arc::new(self.sync.with_fetcher_store(store));
         self
     }
@@ -1446,7 +1443,9 @@ impl AppState {
     #[must_use]
     pub fn with_fake_feed(self, dir: impl Into<std::path::PathBuf>) -> Self {
         let mut state = self
-            .with_feed_provider(Arc::new(sync::client::FakeBridge::new(dir)))
+            .with_feed_provider(Arc::new(ledgeline_sync::runner::client::FakeBridge::new(
+                dir,
+            )))
             .with_secret_store(Arc::new(MemoryStore::new()));
         let private =
             std::env::temp_dir().join(format!("ledgeline-fake-sync-{}", std::process::id()));
@@ -1524,13 +1523,13 @@ impl AppState {
     }
 }
 
-/// Bank sync's background loop (see `sync::auto`): a jittered first
+/// Bank sync's background loop (see `sync::run_forever`): a jittered first
 /// check shortly after start-up, then a wall-clock wake every five minutes.
 /// Does nothing while the effective `autoSync` setting is off. Spawned by the
 /// desktop app and `--server`, never on iOS or in browser-prefs mode (the e2e
 /// and live-contract harnesses).
 pub async fn run_auto_sync(state: AppState) {
-    sync::auto::run_forever(state).await;
+    sync::run_forever(state).await;
 }
 
 /// The `autoRecognize` loop: posts due recognition entries when the
