@@ -6,7 +6,17 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
-import {conAuthProblem, emptyStatus, fixtureRun, fixtureStatus, revokedProblem, tokenUsedProblem} from "./fixtures";
+import {
+    conAuthProblem,
+    emptyStatus,
+    fixtureRun,
+    fixtureStatus,
+    invoicesFetcher,
+    payoutsFetcher,
+    rejectedFetcher,
+    revokedProblem,
+    tokenUsedProblem,
+} from "./fixtures";
 import {POLL_RUNNING_MS, syncStore} from "./syncStore.svelte";
 import type {WireSyncStatus} from "./types";
 
@@ -105,6 +115,7 @@ describe("UNIT syncStore", () => {
         const {setStatus} = engine();
         const elsewhere = fixtureStatus();
         elsewhere.connections = elsewhere.connections.map((c) => ({...c, state: "elsewhere" as const, connected: false, problems: []}));
+        elsewhere.sources = [];
         setStatus(elsewhere);
         stop = syncStore.start(FAKE_ENGINE);
         await vi.waitFor(() => expect(syncStore.status).not.toBeNull());
@@ -179,5 +190,47 @@ describe("UNIT syncStore", () => {
         syncStore.request({type: "connect"});
         expect(syncStore.takeIntent()).toEqual({type: "connect"});
         expect(syncStore.takeIntent()).toBeNull();
+    });
+
+    it("keeps the dot off for a connection set up on another device, and on for sources run here", async () => {
+        const {setStatus} = engine();
+        const away = fixtureStatus();
+        away.connections = away.connections.map((c) => ({...c, state: "broken" as const, connected: false, notOnThisDevice: true, problems: [revokedProblem()]}));
+        away.sources = [];
+        setStatus(away);
+        stop = syncStore.start(FAKE_ENGINE);
+        await vi.waitFor(() => expect(syncStore.status).not.toBeNull());
+        expect(syncStore.dot).toBe("hidden");
+        expect(syncStore.problems).toEqual([]);
+
+        const withSource = fixtureStatus();
+        withSource.connections = away.connections;
+        withSource.sources = [invoicesFetcher(), payoutsFetcher()];
+        setStatus(withSource);
+        await syncStore.refresh();
+        expect(syncStore.dot).toBe("idle");
+
+        setStatus({...withSource, sources: [rejectedFetcher()]});
+        await syncStore.refresh();
+        expect(syncStore.dot).toBe("attention");
+    });
+
+    it("runs one source, then re-reads the status", async () => {
+        const {calls} = engine({"POST /api/sync/sources/acme-invoices/run": () => json(invoicesFetcher())});
+        stop = syncStore.start(FAKE_ENGINE);
+        await vi.waitFor(() => expect(syncStore.status).not.toBeNull());
+        const before = calls.filter((c) => c.url.endsWith("/api/sync/status")).length;
+        const outcome = await syncStore.runSource("acme-invoices");
+        expect(outcome.ok).toBe(true);
+        expect(syncStore.sourceRunning("acme-invoices")).toBe(false);
+        expect(calls.filter((c) => c.url.endsWith("/api/sync/status")).length).toBeGreaterThan(before);
+    });
+
+    it("sends a dismissal for this device", async () => {
+        const {calls} = engine({"POST /api/sync/dismiss": () => json({ok: true})});
+        stop = syncStore.start(FAKE_ENGINE);
+        await vi.waitFor(() => expect(syncStore.status).not.toBeNull());
+        expect((await syncStore.dismiss("source", "example-payouts", true)).ok).toBe(true);
+        expect(calls.find((c) => c.url.endsWith("/api/sync/dismiss"))?.body).toEqual({kind: "source", id: "example-payouts", dismissed: true});
     });
 });

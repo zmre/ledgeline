@@ -4,6 +4,7 @@
 //
 // Pure — the clock and the locale come in as arguments. Relative imports only.
 
+import {connectionNotHere, isNotHereProblem} from "./device";
 import {formatMoney, plural, shortDate, when} from "./format";
 import type {WireConnection, WireLinkedAccount, WireSyncRun, WireSyncStatus} from "./types";
 
@@ -25,6 +26,7 @@ export function statusLine(status: WireSyncStatus, now: number, locale?: string)
     if (status.running) return "Syncing…";
     if (status.accounts.length === 0) return null;
     if (status.connections.length > 0 && status.connections.every((c) => c.state === "elsewhere")) return "Bank sync runs on another computer";
+    if (status.connections.length > 0 && status.connections.every(connectionNotHere)) return "Bank sync isn't set up on this device";
     const parts = [status.autoSync ? "Auto-sync on" : "Auto-sync off"];
     const last = lastSynced(status);
     parts.push(last === null ? "not synced yet" : `last synced ${when(last, now, locale)}`);
@@ -74,11 +76,13 @@ export function runToast(run: WireSyncRun): RunToast {
     const synced = run.accounts.filter((a) => a.outcome === "added" || a.outcome === "nothing-new");
     const added = run.accounts.reduce((n, a) => n + a.added, 0);
     const held = run.accounts.reduce((n, a) => n + a.held, 0);
-    const failedCount = run.accounts.filter((a) => a.outcome === "failed").length;
+    // A link this device can't sync (set up on another device) is skipped, not failed.
+    const failedCount = run.accounts.filter((a) => a.outcome === "failed" && !(a.problem !== null && isNotHereProblem(a.problem))).length;
+    const problems = run.problems.filter((p) => !isNotHereProblem(p));
     const knowsUncategorized = run.accounts.some((a) => a.uncategorized !== undefined);
     const review = knowsUncategorized ? run.accounts.reduce((n, a) => n + (a.uncategorized ?? 0), 0) : added;
-    if (synced.length === 0 && (failedCount > 0 || !run.ok)) {
-        const first = run.problems[0]?.message ?? run.accounts.find((a) => a.problem !== null)?.problem?.message ?? null;
+    if (synced.length === 0 && (failedCount > 0 || (!run.ok && (run.problems.length === 0 || problems.length > 0)))) {
+        const first = problems[0]?.message ?? run.accounts.find((a) => a.problem !== null && !isNotHereProblem(a.problem))?.problem?.message ?? null;
         return {text: first === null ? "Sync failed." : `Sync failed: ${first}`, review: 0, failed: true};
     }
     const parts = [`Synced ${plural(synced.length, "account")}`, added === 0 ? "nothing new" : plural(added, "new transaction")];

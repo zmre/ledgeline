@@ -13,7 +13,16 @@ import type {CreateLedgerBody} from "#lib/onboarding/types.js";
 import type {SaveHledgerConfBody} from "#lib/settings/hledgerConfTypes.js";
 import type {PinnableUiPrefKey, UiPrefsPatch} from "#lib/settings/uiPrefs.js";
 import {decodeProblem} from "#lib/sync/decode.js";
-import type {WireAccountPatch, WireLinkRequest, WireManualUpdate, WireProblem} from "#lib/sync/types.js";
+import type {
+    SourceFileKind,
+    WireAccountPatch,
+    WireDismiss,
+    WireLinkRequest,
+    WireManualUpdate,
+    WireProblem,
+    WireSourceCreate,
+    WireSourcePatch,
+} from "#lib/sync/types.js";
 import {ConflictError, NativeApiUnavailableError, NotFoundError, ValidationError} from "#ui/api/client.js";
 import {ApiUnreachableError, authHeaders, REQUEST_TIMEOUT_MS, withDeadline} from "./client";
 
@@ -2696,6 +2705,41 @@ export class LedgelineApi {
     /** Save one manual account's download link and nudge: → `{accounts: WireManualAccount[]}`. */
     syncPutManual(body: WireManualUpdate): Promise<unknown> {
         return this.syncWrite("PUT", "/api/sync/manual", body);
+    }
+
+    /** Add a fetcher or a watched folder: → `WireSourceStatus` (its id is a slug of the label). */
+    syncCreateSource(body: WireSourceCreate): Promise<unknown> {
+        return this.syncWrite("POST", "/api/sync/sources", body);
+    }
+
+    /** Change a source: → `WireSourceStatus`. */
+    syncPatchSource(id: string, patch: WireSourcePatch): Promise<unknown> {
+        return this.syncWrite("PATCH", `/api/sync/sources/${encodeURIComponent(id)}`, patch);
+    }
+
+    /** Remove a source's definition (its files and what it imported stay). */
+    syncDeleteSource(id: string): Promise<unknown> {
+        return this.syncWrite("DELETE", `/api/sync/sources/${encodeURIComponent(id)}`);
+    }
+
+    /** Run one source now: → `WireSourceStatus`. */
+    syncRunSource(id: string): Promise<unknown> {
+        return this.syncWrite("POST", `/api/sync/sources/${encodeURIComponent(id)}/run`);
+    }
+
+    /** Books-relative files a source picker may suggest. */
+    syncSourceFiles(kind: SourceFileKind): Promise<unknown> {
+        return this.getJson(`/api/sync/sources/files?kind=${encodeURIComponent(kind)}`);
+    }
+
+    /** Hide or bring back a "Not set up on this device" notice (stored per device). */
+    syncDismiss(body: WireDismiss): Promise<unknown> {
+        return this.syncWrite("POST", "/api/sync/dismiss", body);
+    }
+
+    /** Write the bundled Apple receipts rules file at `path` (books-relative) unless one is there. */
+    syncAppleRules(path: string): Promise<unknown> {
+        return this.syncWrite("POST", "/api/sync/sources/apple-rules", {path});
     }
 
     // -----------------------------------------------------------------------

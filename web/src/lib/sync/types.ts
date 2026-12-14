@@ -83,6 +83,13 @@ export interface WireConnection {
     /** https://beta-bridge.simplefin.org/ for the Bridge, else https://<host>/ */
     manageUrl: string;
     problems: WireProblem[];
+    /**
+     * This device has no access key for it, while the books' settings link it:
+     * someone else (a spouse, a bookkeeper) syncs it. A normal state, never a problem.
+     */
+    notOnThisDevice?: boolean;
+    /** The "Not set up on this device" notice was dismissed here (a per-device preference). */
+    dismissed?: boolean;
 }
 
 export type RunOutcome = "added" | "nothing-new" | "failed" | "skipped";
@@ -180,6 +187,8 @@ export interface WireSyncStatus {
     accounts: WireLinkedAccount[];
     unlinked: WireRemoteAccount[];
     problemCount: {warning: number; error: number};
+    /** Fetchers and watched folders, run after the bank links. An engine that predates them sends none. */
+    sources: WireSourceStatus[];
 }
 
 export type WireLinkRules = {mode: "new"; name: string} | {mode: "existing"; id: string};
@@ -278,4 +287,74 @@ export interface WireManualUpdate {
     account: string;
     downloadUrl?: string | null;
     nudge: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Sources: imports that run beside the bank links — a fetcher recipe, or a
+// watched folder of CSV files or Apple receipt emails. Every path is relative
+// to the books folder; the server resolves and guards them.
+// ---------------------------------------------------------------------------
+
+export type SourceKind = "fetcher" | "csv" | "apple-email";
+
+/**
+ * `notOnThisDevice`: the keychain profile isn't on this device — a normal state
+ * for shared books, never an error. `needsLogin`: it is here, but was rejected.
+ */
+export type SourceProblemCode = "needsLogin" | "notOnThisDevice" | "missingFile" | "outsideFolder" | "error";
+
+export interface WireSourceProblem {
+    code: SourceProblemCode;
+    message: string;
+    /** For `needsLogin` / `notOnThisDevice`: what to run to sign in, e.g. `ledgeline-fetcher auth add …`. */
+    hint?: string;
+}
+
+export interface WireSourceResult {
+    imported: number;
+    files: number;
+    warnings: string[];
+}
+
+export interface WireSourceStatus {
+    id: string;
+    kind: SourceKind;
+    label: string;
+    /** fetcher: the books-relative `.largs` recipe. */
+    recipe?: string;
+    /** csv / apple-email: a books-relative glob or folder. */
+    watch?: string;
+    rules: string;
+    target: string;
+    enabled: boolean;
+    /** ISO timestamp of the last run. */
+    lastRun?: string;
+    lastResult?: WireSourceResult;
+    problem?: WireSourceProblem;
+    /** The "Not set up on this device" notice was dismissed here (a per-device preference). */
+    dismissed?: boolean;
+}
+
+/** `POST /api/sync/sources`. The id is the server's (a slug of the label). */
+export interface WireSourceCreate {
+    kind: SourceKind;
+    label: string;
+    recipe?: string;
+    watch?: string;
+    rules: string;
+    target: string;
+    enabled?: boolean;
+}
+
+/** `PATCH /api/sync/sources/{id}`: any subset. */
+export type WireSourcePatch = Partial<WireSourceCreate>;
+
+/** `GET /api/sync/sources/files?kind=…`: what the pickers suggest. */
+export type SourceFileKind = "largs" | "rules" | "csv" | "eml";
+
+/** `POST /api/sync/dismiss`: hide (or bring back) a "Not set up on this device" notice, on this device only. */
+export interface WireDismiss {
+    kind: "connection" | "source";
+    id: string;
+    dismissed: boolean;
 }
