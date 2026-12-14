@@ -2344,12 +2344,14 @@ pub(crate) async fn capabilities(State(state): State<AppState>) -> Result<Respon
 /// Every format the New Transactions tab accepts, in the order the UI lists
 /// them. Spelled from the engine's own names so the two cannot drift: the
 /// statement formats, then the extensions only a whole-book import reads
-/// (`.qif`, `.qmtf`).
+/// (`.qif`, `.qmtf`), then Apple receipt email (`.eml`, `.mbox`; see
+/// [`crate::import_mail`]).
 fn convert_formats() -> Vec<&'static str> {
     SourceFormat::ALL
         .into_iter()
         .map(SourceFormat::as_str)
         .chain(book_import::EXTRA_EXTENSIONS)
+        .chain(crate::import_mail::EXTENSIONS)
         .collect()
 }
 
@@ -2427,6 +2429,15 @@ fn stage_upload(
     bytes: &[u8],
     statement: usize,
 ) -> Result<WireStage, AppError> {
+    // Apple receipt email becomes the receipt importer's CSV here, and from
+    // then on is staged and ranked exactly like a CSV download.
+    let receipts;
+    let (name, bytes) = if crate::import_mail::is_mail(name) {
+        receipts = crate::import_mail::receipts_csv(name, bytes).map_err(AppError::BadRequest)?;
+        (crate::import_mail::UPLOAD_NAME, receipts.as_slice())
+    } else {
+        (name, bytes)
+    };
     // A whole-book export (a QuickBooks Online "Journal"
     // report, a QIF file) cannot go through the `convert`/CSV-rules pipeline
     // at all (see `qb_journal`'s module docs), so it is detected and diverted

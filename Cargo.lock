@@ -3229,6 +3229,7 @@ dependencies = [
  "http-body-util",
  "keyring-core",
  "ledgeline",
+ "ledgeline-apple-email-import",
  "ledgeline-assistant",
  "ledgeline-core",
  "ledgeline-shell",

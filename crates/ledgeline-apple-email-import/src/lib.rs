@@ -25,6 +25,10 @@ pub mod tax;
 
 use std::collections::HashSet;
 
+/// `examples/apple-receipts.csv.rules`: hledger CSV rules for [`csv::write`]'s
+/// output, a starting point for an app to offer when it has none of its own.
+pub const EXAMPLE_RULES: &str = include_str!("../examples/apple-receipts.csv.rules");
+
 use crate::error::ReceiptError;
 use crate::receipt::{OrderId, Receipt, Symbols};
 use crate::source::RawMessage;

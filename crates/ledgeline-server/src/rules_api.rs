@@ -1561,6 +1561,16 @@ fn draft_document(
     let tabular = convert::convert(SourceFormat::Csv, &bytes)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
 
+    // Dropped Apple receipt emails: start from the rules that ship with the
+    // receipt importer rather than guessing at its 25 columns.
+    if tabular
+        .header
+        .as_deref()
+        .is_some_and(crate::import_mail::is_receipts_header)
+    {
+        return Ok(apple_receipts_draft(&request.id, &tabular));
+    }
+
     let drafted = generate::generate(&tabular, request.account1.trim())?;
     Ok(WireRulesDraft {
         doc: wire_doc_named(
@@ -1582,6 +1592,41 @@ fn draft_document(
             .collect(),
         warnings: drafted.warnings.clone(),
     })
+}
+
+/// The draft for the Apple receipt importer's CSV: its bundled rules file,
+/// every column named by its `fields` line, so every column is certain.
+fn apple_receipts_draft(id: &str, tabular: &Tabular) -> WireRulesDraft {
+    let doc = RulesDoc::parse(&crate::import_mail::starter_rules());
+    let columns = tabular
+        .header
+        .iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, name)| WireColumnGuess {
+            index,
+            field: rules::hledger_field(name).map(rules::field_name_text),
+            confidence: 1.0,
+        })
+        .collect();
+    WireRulesDraft {
+        doc: wire_doc_named(
+            id,
+            &rules::label_for(id),
+            &doc,
+            NEW_FILE_REVISION.to_string(),
+            true,
+        ),
+        preview: draft_preview(tabular),
+        columns,
+        warnings: vec![
+            "These are Ledgeline's rules for Apple receipts: each item is booked to \
+             expenses:unknown (or an account for its category) against \
+             assets:clearing:apple, the account your card's APPLE.COM/BILL charges \
+             should pay into. Change the accounts to your own."
+                .to_string(),
+        ],
+    }
 }
 
 /// A [`CreateRefusal`] as an HTTP error.
