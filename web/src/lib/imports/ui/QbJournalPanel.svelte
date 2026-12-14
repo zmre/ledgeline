@@ -34,7 +34,9 @@
         bookExportTitle,
         bookSourceLabel,
         canCommitQbJournal,
+        commitBlockedHint,
         dateFormatNotice,
+        keepHasWork,
         filesNeedingSort,
         QB_JOURNAL_FORMAT,
         qbIdMatchesSummary,
@@ -43,7 +45,11 @@
     import {qbJournalStore} from "../qbJournalStore.svelte";
     import {stagedRunCounts, stagedRunItems, type StagedRunKind} from "../stagedReview";
     import ConflictList from "./ConflictList.svelte";
+    import QbAccountListInput from "./QbAccountListInput.svelte";
+    import QbKeepAccounts from "./QbKeepAccounts.svelte";
+    import QbNameModeSwitch from "./QbNameModeSwitch.svelte";
     import QbUnmappedAccounts from "./QbUnmappedAccounts.svelte";
+    import type {QbNameMode} from "../importTypes";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
     import {reveal, revealArm} from "#ui/ui/reveal.js";
@@ -126,6 +132,34 @@
         await qbJournalStore.saveMappings(url, stageId, preview.unmappedAccounts);
     }
 
+    function setMode(mode: QbNameMode): void {
+        const url = settings.serverUrl;
+        if (url === null) return;
+        arm?.arm();
+        void qbJournalStore.setMode(url, stageId, mode);
+    }
+
+    function declareKept(): void {
+        const url = settings.serverUrl;
+        if (url === null) return;
+        arm?.arm();
+        void qbJournalStore.declareKept(url, stageId);
+    }
+
+    function addList(file: File): void {
+        const url = settings.serverUrl;
+        if (url === null) return;
+        arm?.arm();
+        void qbJournalStore.uploadList(url, stageId, file);
+    }
+
+    function removeList(): void {
+        const url = settings.serverUrl;
+        if (url === null) return;
+        arm?.arm();
+        void qbJournalStore.removeList(url, stageId);
+    }
+
     async function commit(): Promise<void> {
         const url = settings.serverUrl;
         if (url === null) return;
@@ -197,6 +231,21 @@
                     {#if dateFormatNotice(preview.dateFormat) !== null}
                         <p class="text-sm text-warning" role="status" data-testid="qb-date-notice">{dateFormatNotice(preview.dateFormat)}</p>
                     {/if}
+                    {#if preview.canKeep}
+                        <QbNameModeSwitch
+                            mode={preview.mode}
+                            defaultMode={preview.defaultMode}
+                            disabled={qbJournalStore.committing || qbJournalStore.declaring || qbJournalStore.mappingSaving}
+                            onMode={setMode}
+                        />
+                        <QbAccountListInput
+                            fit={preview.accountList}
+                            busy={qbJournalStore.listBusy}
+                            error={qbJournalStore.listError}
+                            onFile={addList}
+                            onRemove={removeList}
+                        />
+                    {/if}
                     {#if preview.sample.length > 0}
                         <span class="rounded bg-base-200 p-2 font-mono text-xs whitespace-pre-wrap" data-testid="qb-sample">
                             {preview.sample
@@ -206,17 +255,46 @@
                     {/if}
                 </section>
 
-                {#if preview.unmappedAccounts.length > 0}
+                {#if preview.keep !== null}
+                    {#if keepHasWork(preview.keep) || preview.keep.sanitized.length > 0}
+                        <QbKeepAccounts
+                            plan={preview.keep}
+                            picks={qbJournalStore.typePicks}
+                            onType={(source, letter) => qbJournalStore.setType(source, letter)}
+                            declaring={qbJournalStore.declaring}
+                            error={qbJournalStore.declareError}
+                            onDeclare={declareKept}
+                        />
+                    {/if}
+                {:else if preview.unmappedAccounts.length > 0}
                     <QbUnmappedAccounts
+                        listTypes={preview.listTypes}
                         accounts={preview.unmappedAccounts}
                         sourceLabel={preview.sourceLabel}
                         {accountNames}
                         draftFor={(account) => qbJournalStore.draftFor(account)}
                         {onDraft}
                         saving={qbJournalStore.mappingSaving}
-                        error={qbJournalStore.mappingError}
+                        error={qbJournalStore.mappingError ?? qbJournalStore.declareError}
                         onSave={saveMappings}
                     />
+                {/if}
+
+                {#if qbJournalStore.lastDeclare !== null}
+                    {@const declared = qbJournalStore.lastDeclare}
+                    {#if declared.declared.length + declared.tagged.length + declared.skipped.length > 0}
+                        <div class="text-sm" role="status" data-testid="qb-declared">
+                            {#if declared.declared.length > 0}
+                                <p>Declared {declared.declared.length} account{declared.declared.length === 1 ? "" : "s"} in {declared.files.join(", ")}.</p>
+                            {/if}
+                            {#if declared.tagged.length > 0}
+                                <p>Added the Account List's tags to {declared.tagged.length} declared account{declared.tagged.length === 1 ? "" : "s"}.</p>
+                            {/if}
+                            {#each declared.skipped as skip (skip.account)}
+                                <p class="text-xs text-muted"><span class="font-mono">{skip.account}</span>: {skip.reason}</p>
+                            {/each}
+                        </div>
+                    {/if}
                 {/if}
 
                 {#if qbIdMatchesSummary(preview.idMatches) !== null}
@@ -250,7 +328,7 @@
                         Import
                     </button>
                     {#if !canCommitQbJournal(preview)}
-                        <span class="text-sm text-warning" role="status">Map every account above before importing.</span>
+                        <span class="text-sm text-warning" role="status">{commitBlockedHint(preview.mode)}</span>
                     {/if}
                 </div>
                 <StagedEditsNote

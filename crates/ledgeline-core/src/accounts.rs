@@ -773,6 +773,59 @@ pub fn is_declared(journal: &Journal, account: &str) -> bool {
     journal.accounts.iter().any(|decl| decl.name.0 == account)
 }
 
+/// The source file (as the parse recorded it) a new declaration of `account`
+/// goes into when nobody picked one — the rule Settings → Accounts follows:
+///
+/// 1. the file declaring its nearest declared ancestor, so a sub-account lands
+///    beside its parent;
+/// 2. else the last file that declares any account;
+/// 3. else, when nothing is declared yet, the last file that holds no
+///    transactions (a freshly created `accounts.journal` is exactly that);
+/// 4. else the main journal.
+///
+/// Only files `allowed` accepts are candidates at steps 1 to 3 (a caller
+/// passes "inside the books' folder and writable"); `None` only for a journal
+/// with no source files.
+#[must_use]
+pub fn declaration_file(
+    journal: &Journal,
+    account: &str,
+    allowed: impl Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    let mut at = account;
+    while let Some((parent, _)) = at.rsplit_once(':') {
+        at = parent;
+        if let Some(decl) = journal.accounts.iter().find(|decl| decl.name.0 == at)
+            && allowed(&decl.source_file)
+        {
+            return Some(decl.source_file.clone());
+        }
+    }
+    let declaring = journal.source_files.iter().rev().find(|path| {
+        allowed(path)
+            && journal
+                .accounts
+                .iter()
+                .flat_map(crate::model::AccountDeclaration::directives)
+                .any(|decl| &decl.source_file == *path)
+    });
+    if let Some(path) = declaring {
+        return Some(path.clone());
+    }
+    if journal.accounts.is_empty()
+        && let Some(path) = journal.source_files.iter().rev().find(|path| {
+            allowed(path)
+                && !journal
+                    .transactions
+                    .iter()
+                    .any(|txn| &txn.source_file == *path)
+        })
+    {
+        return Some(path.clone());
+    }
+    journal.source_files.first().cloned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

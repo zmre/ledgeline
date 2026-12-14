@@ -286,7 +286,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
 
         await vi.waitFor(() => expect(screen.getByTestId("qb-updated")).toBeTruthy());
         const sent = (fetchMock.mock.calls as unknown as FetchCall[]).find(([url]) => url.endsWith("/qb-journal/commit"));
-        expect(JSON.parse((sent?.[1] as RequestInit).body as string)).toEqual({stageId, updateIds: ["7720"]});
+        expect(JSON.parse((sent?.[1] as RequestInit).body as string)).toEqual({stageId, mode: "rename", updateIds: ["7720"]});
         expect(screen.getByTestId("qb-updated").textContent).toContain("Updated 1 changed transaction");
         expect(screen.getByTestId("qb-updated").textContent).toContain("7720");
     });

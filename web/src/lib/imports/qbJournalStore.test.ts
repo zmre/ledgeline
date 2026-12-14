@@ -271,7 +271,7 @@ describe("UNIT qbJournalStore — commit", () => {
         expect(store.updateCount).toBe(1);
         await store.commitStage("http://engine.test", "s1");
 
-        expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({stageId: "s1", updateIds: ["441"]});
+        expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({stageId: "s1", mode: "rename", updateIds: ["441"]});
         expect(store.commitResult?.updatedIds).toEqual(["441"]);
         // Applied, so the choice is spent.
         expect(store.updateCount).toBe(0);
@@ -399,6 +399,7 @@ describe("UNIT qbJournalStore — review edits", () => {
         await store.commitStage("http://engine.test", "s1");
         expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({
             stageId: "s1",
+            mode: "rename",
             overrides: [{id: "1042", fingerprint: "qb-1042", ops: [REVIEWED]}],
             journalEdits: [{index: 7, fingerprint: "j7", ops: [REVIEWED]}],
         });
@@ -449,5 +450,175 @@ describe("UNIT qbJournalStore — following the journal", () => {
         await store.followJournal("http://engine.test", "s1", "g2");
         expect(store.previewView).toBe("data");
         expect(store.preview?.idMatches?.conflictingTotal).toBe(2);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Naming mode, kept-account types, and the Account List
+// ---------------------------------------------------------------------------
+
+const PREVIEW_KEEP = {
+    ...PREVIEW_UNMAPPED,
+    mode: "keep",
+    defaultMode: "keep",
+    canKeep: true,
+    keep: {
+        accounts: [
+            {
+                source: "3000 Member Equity",
+                name: "3000 Member Equity",
+                parentOnly: false,
+                type: "E",
+                typeSource: "number",
+                qbType: null,
+                detailType: null,
+                tags: [],
+                note: "",
+            },
+            {
+                source: "Riverbank BUSINESS CHECKING (0002)",
+                name: "Riverbank BUSINESS CHECKING (0002)",
+                parentOnly: false,
+                type: null,
+                typeSource: null,
+                qbType: null,
+                detailType: null,
+                tags: [],
+                note: "",
+            },
+        ],
+        declared: [],
+        aliased: 0,
+        sanitized: [],
+    },
+};
+
+const PREVIEW_KEEP_DONE = {...PREVIEW_MAPPED, mode: "keep", defaultMode: "keep", canKeep: true, keep: {accounts: [], declared: [], aliased: 0, sanitized: []}};
+
+const DECLARED = {declared: ["3000 Member Equity", "Riverbank BUSINESS CHECKING (0002)"], tagged: [], skipped: [], files: ["main.journal"]};
+
+describe("UNIT qbJournalStore — naming mode", () => {
+    it("reads the same stage again in the other mode", async () => {
+        const {store, fetchMock} = await freshStore({
+            "/api/import/qb-journal/s1": {...PREVIEW_UNMAPPED, mode: "rename", defaultMode: "rename", canKeep: true},
+            "/api/import/qb-journal/s1?mode=keep": PREVIEW_KEEP,
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        expect(store.mode).toBe("rename");
+
+        await store.setMode("http://engine.test", "s1", "keep");
+
+        expect(store.mode).toBe("keep");
+        expect(store.preview?.keep?.accounts).toHaveLength(2);
+        expect(calls(fetchMock).some(([url]) => url.endsWith("/api/import/qb-journal/s1?mode=keep"))).toBe(true);
+    });
+
+    it("commits in the mode the preview was built in", async () => {
+        const {store, fetchMock} = await freshStore({
+            "/api/import/qb-journal/s1": PREVIEW_KEEP_DONE,
+            "/api/import/qb-journal/commit": COMMIT,
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        await store.commitStage("http://engine.test", "s1");
+        expect(bodyOf(fetchMock, "/api/import/qb-journal/commit")).toEqual({stageId: "s1", mode: "keep"});
+    });
+});
+
+describe("UNIT qbJournalStore — declaring kept accounts", () => {
+    it("refuses until every account has a type, then declares each with its type and reads the preview again", async () => {
+        const {store, fetchMock} = await freshStore({
+            "/api/import/qb-journal/s1": PREVIEW_KEEP,
+            "/api/import/qb-journal/declare": DECLARED,
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        expect(store.typeFor("3000 Member Equity")).toBe("E");
+        expect(store.typeFor("Riverbank BUSINESS CHECKING (0002)")).toBeNull();
+
+        expect(await store.declareKept("http://engine.test", "s1")).toBe(false);
+        expect(store.declareError).toMatch(/type/);
+        expect(calls(fetchMock).some(([url]) => url.endsWith("/declare"))).toBe(false);
+
+        store.setType("Riverbank BUSINESS CHECKING (0002)", "C");
+        expect(store.declareError).toBeNull();
+        expect(await store.declareKept("http://engine.test", "s1")).toBe(true);
+
+        expect(bodyOf(fetchMock, "/api/import/qb-journal/declare")).toEqual({
+            stageId: "s1",
+            mode: "keep",
+            accounts: [
+                {source: "3000 Member Equity", type: "E"},
+                {source: "Riverbank BUSINESS CHECKING (0002)", type: "C"},
+            ],
+        });
+        expect(store.lastDeclare?.declared).toHaveLength(2);
+        expect(store.typePicks).toEqual({});
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(2);
+    });
+
+    it("shows the engine's refusal and keeps the picks", async () => {
+        const {store} = await freshStore({
+            "/api/import/qb-journal/s1": PREVIEW_KEEP,
+            "/api/import/qb-journal/declare": new Response("3000 Member Equity doesn't need declaring any more", {status: 409}),
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        store.setType("Riverbank BUSINESS CHECKING (0002)", "C");
+        expect(await store.declareKept("http://engine.test", "s1")).toBe(false);
+        expect(store.declareError).not.toBeNull();
+        expect(store.typePicks).toEqual({"Riverbank BUSINESS CHECKING (0002)": "C"});
+    });
+});
+
+describe("UNIT qbJournalStore — the Account List", () => {
+    it("uploads the list's bytes under its name, then reads the preview again", async () => {
+        const {store, fetchMock} = await freshStore({
+            "/api/import/qb-journal/s1": PREVIEW_KEEP,
+            "/api/import/qb-journal/s1/account-list": {fileName: "account-list.csv", accounts: 3},
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        const file = new File(["Account #,Account Name,Type\n"], "account-list.csv", {type: "text/csv"});
+
+        expect(await store.uploadList("http://engine.test", "s1", file)).toBe(true);
+
+        const call = calls(fetchMock).find(([url]) => url.endsWith("/account-list"));
+        expect(call?.[1]?.method).toBe("POST");
+        expect(new Headers(call?.[1]?.headers).get("X-Ledgeline-Filename")).toBe("account-list.csv");
+        expect(store.listError).toBeNull();
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(2);
+    });
+
+    it("reports a file that is not an Account List", async () => {
+        const {store} = await freshStore({
+            "/api/import/qb-journal/s1": PREVIEW_KEEP,
+            "/api/import/qb-journal/s1/account-list": new Response("no Account List header row", {status: 400}),
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        const file = new File(["a,b\n"], "notes.csv");
+        expect(await store.uploadList("http://engine.test", "s1", file)).toBe(false);
+        expect(store.listError).toMatch(/Account List/);
+    });
+
+    it("declares the new targets from the list after a mapping save", async () => {
+        const withList = {
+            ...PREVIEW_UNMAPPED,
+            canKeep: true,
+            accountList: {fileName: "account-list.xlsx", accounts: 49, unused: [], missing: []},
+        };
+        const {store, fetchMock} = await freshStore({
+            "/api/import/qb-journal/s1": withList,
+            "/api/aliases": ALIASES,
+            "/api/aliases/main.journal": {...ALIASES.files[0], revision: "rev-2"},
+            "/api/import/qb-journal/declare": {declared: ["equity:opening"], tagged: [], skipped: [], files: ["main.journal"]},
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        store.setDraft("3000 Member Equity", "equity:opening");
+
+        expect(await store.saveMappings("http://engine.test", "s1", withList.unmappedAccounts)).toBe(true);
+
+        expect(bodyOf(fetchMock, "/api/import/qb-journal/declare")).toEqual({
+            stageId: "s1",
+            mode: "rename",
+            accounts: [{source: "3000 Member Equity"}],
+        });
+        expect(store.lastDeclare?.declared).toEqual(["equity:opening"]);
     });
 });

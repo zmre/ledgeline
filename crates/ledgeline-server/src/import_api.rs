@@ -1178,7 +1178,7 @@ fn ends_with_suffix(id: &str, suffix: &str) -> bool {
 /// attack or a bug; quietly treating it as `.bashrc` and carrying on hides both.
 /// The name is used for format detection and for the destination default, so it
 /// is validated before it is used *for anything*.
-fn bare_filename(headers: &HeaderMap) -> Result<String, AppError> {
+pub(crate) fn bare_filename(headers: &HeaderMap) -> Result<String, AppError> {
     let malformed = |raw: &str| {
         AppError::BadRequest(format!(
             "{} is not a usable file name: {FILENAME_HEADER} must carry a single plain file name, \
@@ -5764,6 +5764,22 @@ pub struct CliImport {
     /// difference usually means you fixed the transaction up by hand.
     #[arg(long)]
     update_changed: bool,
+
+    /// QuickBooks Journal exports only: `keep` writes QuickBooks' own account
+    /// names (made safe to write) and declares each with a type; `rename`
+    /// maps each through the journal's aliases. Defaults to whichever the
+    /// journal already uses, and to `keep` for a ledger with no transactions.
+    #[arg(long, value_parser = ["keep", "rename"])]
+    names: Option<String>,
+
+    /// QuickBooks Journal exports only: QuickBooks' Account List report
+    /// (Reports → Account List → Export, a workbook or a CSV). Its types,
+    /// detail types and descriptions declare the accounts the import adds:
+    /// with `--names keep`, every kept account it names; with `--names
+    /// rename`, every NEW account an alias maps to. Accounts already declared
+    /// are never redeclared.
+    #[arg(long)]
+    account_list: Option<PathBuf>,
 }
 
 impl CliImport {
@@ -5876,8 +5892,29 @@ pub struct CliQbReport {
     /// carried by more than one transaction, or one differing only in what an
     /// update keeps (status, code, secondary date, header comment), is not.
     pub updatable: usize,
+    /// `keep` or `rename`: how the run named accounts.
+    pub names: &'static str,
+    /// The `--account-list` given, and how it lines up with the export.
+    pub account_list: Option<CliQbList>,
+    /// Accounts declared (or, on `--dry-run`, to be declared).
+    pub declared: Vec<String>,
+    /// Existing declarations given the list's missing tags (or to be).
+    pub tagged: Vec<String>,
+    /// Accounts the declare step left alone, and why.
+    pub left_alone: Vec<(String, String)>,
     /// `None` on `--dry-run`.
     pub written: Option<CliQbWritten>,
+}
+
+/// An `--account-list`, read.
+#[derive(Debug, Clone)]
+pub struct CliQbList {
+    /// How many accounts it names.
+    pub accounts: usize,
+    /// List accounts the export never posts to (nor under).
+    pub unused: usize,
+    /// Export accounts the list doesn't name.
+    pub missing: Vec<String>,
 }
 
 /// One id the journal already holds, differently from the export.
@@ -6147,6 +6184,13 @@ fn cli_import_csv(
             missing_sentence(&missing),
         )));
     }
+    if args.names.is_some() || args.account_list.is_some() {
+        return Err(AppError::BadRequest(
+            "--names and --account-list only apply to a QuickBooks Journal export; this input \
+             is not one, and its accounts come from the rules file."
+                .to_string(),
+        ));
+    }
     if args.update_changed {
         return Err(AppError::BadRequest(
             "--update-changed only applies to a QuickBooks Journal or QIF export; this input is \
@@ -6351,16 +6395,39 @@ fn cli_import_qb_journal(
         )));
     }
 
+    let requested = crate::qb_journal_api::parse_mode(args.names.as_deref())?;
+    let list = args
+        .account_list
+        .as_deref()
+        .map(cli_account_list)
+        .transpose()?;
+    let journal = Arc::clone(&state.snapshot().journal);
+    let mode = crate::qb_journal_api::mode_for(&parsed, &journal, requested)?;
+    let list_ref = list.as_ref().map(|(_, list)| list);
+    let (batch, declaring) = cli_declare_batch(&journal, &parsed, mode, list_ref)?;
+
     let command = qb_cli_invocation(
         name,
         journal_id,
         (root_id != journal_id).then_some(root_id),
-        args.sort,
-        args.dry_run,
-        args.update_changed,
+        QbCliFlags {
+            sort: args.sort,
+            dry_run: args.dry_run,
+            update_changed: args.update_changed,
+            names: mode.as_str(),
+            account_list: list.as_ref().map(|(shown, _)| shown.as_str()),
+        },
     );
+    let account_list = list_ref.map(|list| {
+        let matched = ledgeline_core::qb_accounts::list_match(&parsed, list);
+        CliQbList {
+            accounts: list.accounts.len(),
+            unused: matched.unused.len(),
+            missing: matched.missing,
+        }
+    });
 
-    let report = crate::qb_journal_api::classify_report(state, &parsed)?;
+    let report = crate::qb_journal_api::classify_report(state, &parsed, Some(mode), &declaring)?;
     let transaction_count = parsed.transactions.len();
     let posting_count = parsed
         .transactions
@@ -6383,13 +6450,28 @@ fn cli_import_qb_journal(
             conflicts: report.conflicts,
             update_changed: args.update_changed,
             updatable: report.updatable,
+            names: mode.as_str(),
+            account_list,
+            declared: batch.declare.iter().map(|decl| decl.name.clone()).collect(),
+            tagged: batch
+                .add_tags
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect(),
+            left_alone: batch
+                .skipped
+                .iter()
+                .map(|skip| (skip.account.clone(), skip.reason.clone()))
+                .collect(),
             written: None,
         });
     }
 
+    let declared = crate::qb_accounts_api::write_batch(state, batch)?;
     let commit = crate::qb_journal_api::commit_journal(
         state,
         &parsed,
+        Some(mode),
         args.update_changed,
         &crate::qb_journal_api::QbReview::default(),
     )?;
@@ -6436,6 +6518,15 @@ fn cli_import_qb_journal(
         conflicts: report.conflicts,
         update_changed: args.update_changed,
         updatable: report.updatable,
+        names: mode.as_str(),
+        account_list,
+        declared: declared.declared,
+        tagged: declared.tagged,
+        left_alone: declared
+            .skipped
+            .into_iter()
+            .map(|skip| (skip.account, skip.reason))
+            .collect(),
         written: Some(CliQbWritten {
             journals,
             imported: commit.imported,
@@ -6444,6 +6535,110 @@ fn cli_import_qb_journal(
             sorted,
         }),
     })
+}
+
+/// The switches [`qb_cli_invocation`] echoes.
+struct QbCliFlags<'a> {
+    sort: bool,
+    dry_run: bool,
+    update_changed: bool,
+    names: &'static str,
+    account_list: Option<&'a str>,
+}
+
+/// Read `--account-list`: the path as given (for the echoed command line)
+/// and the list, read exactly as the screen's upload is, under the same cap.
+fn cli_account_list(
+    path: &Path,
+) -> Result<(String, ledgeline_core::qb_accounts::AccountList), AppError> {
+    let name = cli_upload_name(path)?;
+    let unreadable = |error: std::io::Error| {
+        AppError::BadRequest(format!(
+            "{} could not be read: {}",
+            quoted(&path.display().to_string()),
+            error.kind()
+        ))
+    };
+    let cap = u64::try_from(stage::MAX_UPLOAD_BYTES).unwrap_or(u64::MAX);
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(unreadable)?
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(unreadable)?;
+    if bytes.len() > stage::MAX_UPLOAD_BYTES {
+        return Err(AppError::BadRequest(format!(
+            "the Account List is larger than the {} MiB import limit",
+            stage::MAX_UPLOAD_BYTES / (1024 * 1024)
+        )));
+    }
+    let list = crate::qb_accounts_api::read_list(&name, &bytes)?;
+    Ok((path.display().to_string(), list))
+}
+
+/// The declarations a command-line run writes before its transactions, and
+/// (keep mode) the export accounts they cover.
+///
+/// Keep mode has nobody to confirm a type, so it declares only accounts the
+/// Account List types (or whose type their declared or listed children
+/// settle), and refuses the run, naming the rest, when any is left over.
+/// Rename mode declares the new accounts aliases map to, from the list.
+fn cli_declare_batch(
+    journal: &ledgeline_core::model::Journal,
+    parsed: &QbJournal,
+    mode: ledgeline_core::qb_accounts::NameMode,
+    list: Option<&ledgeline_core::qb_accounts::AccountList>,
+) -> Result<(crate::qb_accounts_api::DeclareBatch, Vec<String>), AppError> {
+    use ledgeline_core::qb_accounts::{self as qba, NameMode, TypeSource};
+    match mode {
+        NameMode::Keep => {
+            let plan = qba::keep_plan(parsed, journal, list);
+            let (settled, open): (Vec<_>, Vec<_>) = plan.pending.iter().partition(|account| {
+                matches!(
+                    account.suggested,
+                    Some((_, TypeSource::List | TypeSource::Children))
+                )
+            });
+            if !open.is_empty() {
+                return Err(AppError::BadRequest(format!(
+                    "these QuickBooks accounts need a type, and no Account List gives one, so \
+                     nothing was written: {}. Give --account-list with QuickBooks' Account List, \
+                     declare them in the journal yourself, or use --names rename.",
+                    open.iter()
+                        .map(|account| match account.suggested {
+                            Some((kind, _)) =>
+                                format!("{} (perhaps {})", account.name, qba::type_letter(kind)),
+                            None => account.name.clone(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            }
+            let chosen: Vec<(String, ledgeline_core::reports::AccountType)> = settled
+                .iter()
+                .filter_map(|account| {
+                    account
+                        .suggested
+                        .map(|(kind, _)| (account.source.clone(), kind))
+                })
+                .collect();
+            let declaring = chosen.iter().map(|(source, _)| source.clone()).collect();
+            let batch = crate::qb_accounts_api::keep_batch(journal, parsed, list, &chosen)?;
+            Ok((batch, declaring))
+        }
+        NameMode::Rename => {
+            let batch = match list {
+                Some(list) => crate::qb_accounts_api::rename_batch(
+                    journal,
+                    parsed,
+                    list,
+                    &qba::export_accounts(parsed),
+                ),
+                None => crate::qb_accounts_api::DeclareBatch::default(),
+            };
+            Ok((batch, Vec::new()))
+        }
+    }
 }
 
 /// The `ledgeline import …` line for a QuickBooks Journal run — the
@@ -6455,10 +6650,15 @@ fn qb_cli_invocation(
     input: &str,
     journal_id: &str,
     root_journal: Option<&str>,
-    sort: bool,
-    dry_run: bool,
-    update_changed: bool,
+    flags: QbCliFlags<'_>,
 ) -> String {
+    let QbCliFlags {
+        sort,
+        dry_run,
+        update_changed,
+        names,
+        account_list,
+    } = flags;
     let mut argv: Vec<String> = ["ledgeline", "import", "-i", input, "-j", journal_id]
         .into_iter()
         .map(str::to_string)
@@ -6475,6 +6675,14 @@ fn qb_cli_invocation(
     }
     if update_changed {
         argv.push("--update-changed".to_string());
+    }
+    // The mode the run resolved to, always: the journal's default can change
+    // once the import has written, and the line must reproduce this run.
+    argv.push("--names".to_string());
+    argv.push(names.to_string());
+    if let Some(list) = account_list {
+        argv.push("--account-list".to_string());
+        argv.push(list.to_string());
     }
     argv.iter()
         .map(|argument| shell_quote(argument))

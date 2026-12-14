@@ -17,8 +17,22 @@
 // the engine enforces, and `validateRow` already knows them.
 
 import {validateRow, type AliasDraft} from "./aliasModel";
-import type {SaveAliasEdit} from "#lib/api/native.js";
-import type {AliasFile, QbDateFormat, QbFileOrdering, QbIdMatches, QbOrdering, QbPreview, StagedFile} from "./importTypes";
+import type {QbDeclareBody, SaveAliasEdit} from "#lib/api/native.js";
+import type {
+    AliasFile,
+    QbAccountListFit,
+    QbDateFormat,
+    QbFileOrdering,
+    QbIdMatches,
+    QbKeepAccount,
+    QbKeepPlan,
+    QbNameMode,
+    QbOrdering,
+    QbPreview,
+    QbTag,
+    QbTypeSource,
+    StagedFile,
+} from "./importTypes";
 
 // ---------------------------------------------------------------------------
 // The one branch point: is this staged upload a QuickBooks Journal export?
@@ -193,4 +207,112 @@ export function qbReorderOffer(file: QbFileOrdering): string | null {
     if (file.inOrder) return null;
     const moves = file.moves.length;
     return `${file.journalId} is no longer in date order — ${moves} transaction${moves === 1 ? "" : "s"} would move.`;
+}
+
+// ---------------------------------------------------------------------------
+// Naming mode: rename (aliases) or keep (QuickBooks' own names, declared)
+// ---------------------------------------------------------------------------
+
+/** The hledger account types, in the order the type picker lists them. */
+export const ACCOUNT_TYPE_CHOICES: readonly {readonly letter: string; readonly label: string}[] = Object.freeze([
+    {letter: "A", label: "Asset"},
+    {letter: "C", label: "Cash"},
+    {letter: "L", label: "Liability"},
+    {letter: "E", label: "Equity"},
+    {letter: "R", label: "Revenue"},
+    {letter: "X", label: "Expense"},
+    {letter: "V", label: "Conversion"},
+    {letter: "G", label: "Gain"},
+]);
+
+/** A type letter's name (`X` → `Expense`), or the letter itself when unknown. */
+export function accountTypeLabel(letter: string): string {
+    return ACCOUNT_TYPE_CHOICES.find((choice) => choice.letter === letter)?.label ?? letter;
+}
+
+/** Where a suggested type came from, as the type table says it. */
+export function typeSourceLabel(source: QbTypeSource | null): string {
+    switch (source) {
+        case "list":
+            return "Account List";
+        case "number":
+            return "account number";
+        case "sign":
+            return "postings";
+        case "children":
+            return "sub-accounts";
+        default:
+            return "nothing to go on";
+    }
+}
+
+/** Tags as a declaration writes them: `kpi: sales-marketing, bsgroup: Credit cards`. Empty when none. */
+export function tagsText(tags: readonly QbTag[]): string {
+    return tags.map((tag) => `${tag.name}: ${tag.value}`).join(", ");
+}
+
+/** The sentence under the mode switch: what each mode writes, and why this one was picked. */
+export function modeHelp(preview: Pick<QbPreview, "mode" | "defaultMode">): string {
+    const what =
+        preview.mode === "keep"
+            ? "QuickBooks' own account names are written as they are (made safe to write where needed), each declared with a type you confirm. No aliases."
+            : "Each QuickBooks account is mapped to an account of yours with a plain alias, the same mapping the Account Aliases tab edits.";
+    const why = preview.mode === preview.defaultMode ? " Picked from this ledger: it already uses these names this way, or it has no transactions yet." : "";
+    return what + why;
+}
+
+/** The type keep mode declares `account` with: what was picked, else the suggestion, else none. */
+export function keptTypeFor(account: QbKeepAccount, picked: Readonly<Record<string, string>>): string | null {
+    return picked[account.source] ?? account.type;
+}
+
+/** The kept accounts that still have no type. Import (and Declare) wait for every one. */
+export function untypedAccounts(accounts: readonly QbKeepAccount[], picked: Readonly<Record<string, string>>): readonly QbKeepAccount[] {
+    return accounts.filter((account) => keptTypeFor(account, picked) === null);
+}
+
+/** Whether keep mode has anything to write: accounts to declare, or the list's tags for declared ones. */
+export function keepHasWork(plan: QbKeepPlan): boolean {
+    return plan.accounts.length > 0 || plan.declared.some((account) => account.differs === null && account.addTags.length > 0);
+}
+
+/** Whether Declare accounts may be pressed: something to write, and every account typed. */
+export function canDeclareKept(plan: QbKeepPlan, picked: Readonly<Record<string, string>>): boolean {
+    return keepHasWork(plan) && untypedAccounts(plan.accounts, picked).length === 0;
+}
+
+/**
+ * The tags shown beside `account`'s type: the list's, while the type is the
+ * suggested one (a different type is declared with none, since the list's
+ * detail tags describe the list's type).
+ */
+export function keptTagsFor(account: QbKeepAccount, picked: Readonly<Record<string, string>>): readonly QbTag[] {
+    return keptTypeFor(account, picked) === account.type ? account.tags : [];
+}
+
+/** Keep mode's declare request: every pending account with its type. Null while any has none. */
+export function keepDeclareBody(stageId: string, plan: QbKeepPlan, picked: Readonly<Record<string, string>>): QbDeclareBody | null {
+    if (!canDeclareKept(plan, picked)) return null;
+    return {
+        stageId,
+        mode: "keep",
+        accounts: plan.accounts.map((account) => ({source: account.source, type: keptTypeFor(account, picked) ?? ""})),
+    };
+}
+
+/** The commit gate's hint, by mode: what is still in the way. */
+export function commitBlockedHint(mode: QbNameMode): string {
+    return mode === "keep" ? "Declare every account above, with its type, before importing." : "Map every account above before importing.";
+}
+
+/** One line on how the Account List lines up with the export. */
+export function accountListSummary(fit: QbAccountListFit): string {
+    const parts = [`${fit.accounts} account${fit.accounts === 1 ? "" : "s"} in ${fit.fileName}`];
+    if (fit.unused.length > 0) parts.push(`${fit.unused.length} not used by this export`);
+    parts.push(
+        fit.missing.length === 0
+            ? "every export account is in it"
+            : `${fit.missing.length} export account${fit.missing.length === 1 ? "" : "s"} missing from it`
+    );
+    return `${parts.join("; ")}.`;
 }
