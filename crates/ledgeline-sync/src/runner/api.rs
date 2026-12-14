@@ -24,12 +24,6 @@ use super::sources::{self, SourceProblemCode};
 use super::wire::{Outcome, ProblemCode, WireSyncRun};
 use super::{SyncHost, fetched, owner};
 
-/// The folder fetched CSVs went in before `syncSourceDir` became the
-/// optional keep folder: its default then. The import hand-off still stages
-/// there while the keep folder is empty, and the migration reads old dedup
-/// files from it.
-pub const LEGACY_IMPORT_DIR: &str = "imports/sync";
-
 /// What one run shares with every unit in it.
 #[derive(Clone)]
 pub struct RunCtx {
@@ -83,13 +77,13 @@ pub async fn prepare<H: SyncHost>(state: &H, now: i64, app: App, config: &SyncCo
     }
 }
 
-/// Seed my device file from `sync-state.json` and the old
-/// `<syncSourceDir>/sources/<id>/` dedup files, once: only when I have no
-/// file in these books yet, and only for what this device ran before (its
-/// own `sync-state.json` entries). Reads the old files, never deletes them.
+/// Seed my device file from `sync-state.json` (last successes, today's
+/// requests and each source's import state), once: only when I have no file
+/// in these books yet, and only for what this device ran before (its own
+/// `sync-state.json` entries). Reads `sync-state.json`, never changes it.
 pub fn migrate<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig, now: i64) {
     let wrote = store.create_if_missing(|| {
-        let legacy = legacy_state(state, store, config);
+        let legacy = legacy_state(state, config);
         shared::seed_from_legacy(store.me(), &legacy, now, super::local_offset(now))
     });
     if let Err(error) = wrote {
@@ -100,10 +94,9 @@ pub fn migrate<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig,
     }
 }
 
-/// What `sync-state.json` and the old dedup files say about these books.
-fn legacy_state<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig) -> Legacy {
+/// What `sync-state.json` says about these books.
+fn legacy_state<H: SyncHost>(state: &H, config: &SyncConfig) -> Legacy {
     let memory = super::read_state(state);
-    let settings = state.sync_settings();
     let connections = config
         .connections
         .iter()
@@ -118,38 +111,24 @@ fn legacy_state<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig
             ))
         })
         .collect();
-    let mut dirs: Vec<&str> = vec![settings.source_dir.trim_matches('/'), LEGACY_IMPORT_DIR];
-    dirs.retain(|dir| !dir.is_empty());
-    dirs.dedup();
     let sources = config
         .sources
         .iter()
         .filter_map(|source| {
-            // Only a source this device has run: another device's old dedup
-            // files are its own to move.
+            // Only a source this device has run, with the import state it
+            // kept on this computer.
             let old = sources::state_key(state, &source.id)
                 .and_then(|key| memory.sources.get(&key).cloned())?;
             let clean = old
                 .problem
                 .as_ref()
                 .is_none_or(|problem| !problem.fails_run());
-            let read = |kind: &str| {
-                dirs.iter().find_map(|dir| {
-                    let path = format!(
-                        "{dir}/{}/{}/.{kind}.{}.csv",
-                        sources::SOURCES_FOLDER,
-                        source.id,
-                        source.id
-                    );
-                    read_books_text(store, &path)
-                })
-            };
             Some((
                 source.id.clone(),
                 LegacySource {
                     last_success: old.last_run.filter(|_| clean),
-                    seen_text: read("seen"),
-                    latest_text: read("latest"),
+                    seen_text: old.dedup.as_ref().and_then(|dedup| dedup.seen.clone()),
+                    latest_text: old.dedup.as_ref().and_then(|dedup| dedup.latest.clone()),
                 },
             ))
         })
@@ -158,15 +137,6 @@ fn legacy_state<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig
         connections,
         sources,
     }
-}
-
-/// A books-relative text file, read through the vault, if it is there.
-fn read_books_text(store: &DeviceStore, relative: &str) -> Option<String> {
-    let location = store.location();
-    let path = location.root_dir().join(relative).ok()?;
-    let cap = u64::try_from(ledgeline_core::feeds::devices::MAX_FILE_BYTES).unwrap_or(u64::MAX);
-    let (bytes, _) = location.vault().read_pinned(&path, Some(cap)).ok()?;
-    String::from_utf8(bytes).ok()
 }
 
 // ===========================================================================

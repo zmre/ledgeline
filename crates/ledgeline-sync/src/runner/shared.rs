@@ -19,9 +19,9 @@
 //! # Seams for the import hand-off
 //!
 //! hledger's dedup state for a source is staged beside the CSV it imports:
-//! [`dedup_seed`] gives the `.seen`/`.latest` text to write there from every
-//! device's merged state, and [`DeviceStore::record_commit`] takes back what
-//! hledger left after a commit.
+//! [`dedup_seed`] gives the seed from every device's merged state, and
+//! [`DeviceStore::record_commit`] takes back what hledger left after a
+//! commit.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -35,6 +35,8 @@ use ledgeline_core::feeds::devices::{
 use ledgeline_core::location::JournalLocation;
 use ledgeline_core::vault::VaultPath;
 use sha2::{Digest, Sha256};
+
+use super::import::DedupState;
 
 /// The most entries read from the books root when looking for device files.
 const MAX_ROOT_ENTRIES: usize = 20_000;
@@ -298,55 +300,44 @@ impl DeviceStore {
             .map_err(io::Error::from)
     }
 
-    /// The seam for the import hand-off: add what hledger left in the
-    /// staging folder after a commit of `source` (`.seen.<csv>` and
-    /// `.latest.<csv>`, each when present) to my file. `seen` is added to
-    /// mine, `latest` merges as newest; times and claims are untouched (a
-    /// run may commit several CSVs, and [`devices::DeviceFile::record_run`]
-    /// closes it). Answers the lines it skipped, safe to log.
+    /// Add what hledger left in the staging folder after a commit of
+    /// `source` ([`DedupState`]: `.seen.<csv>` and `.latest.<csv>`, each
+    /// when present) to my file. `seen` is added to mine, `latest` merges as
+    /// newest; times and claims are untouched (a run may commit several
+    /// CSVs, and [`devices::DeviceFile::record_run`] closes it). Answers the
+    /// lines it skipped, safe to log.
     ///
     /// # Errors
     /// My file couldn't be read or written.
     pub fn record_commit(
         &self,
         source: &str,
-        seen_text: Option<&str>,
-        latest_text: Option<&str>,
+        state: &DedupState,
         now: i64,
     ) -> io::Result<Vec<String>> {
         let Parsed {
             value: dedup,
             warnings,
-        } = dedup_from_hledger(seen_text, latest_text);
+        } = dedup_from_hledger(state.seen.as_deref(), state.latest.as_deref());
         self.update(now, |file| {
-            let state = file.sources.entry(source.to_string()).or_default();
-            state.dedup.seen.extend(dedup.seen);
-            state.dedup.latest = state.dedup.latest.max(dedup.latest);
+            let mine = file.sources.entry(source.to_string()).or_default();
+            mine.dedup.seen.extend(dedup.seen);
+            mine.dedup.latest = mine.dedup.latest.max(dedup.latest);
         })?;
         Ok(warnings)
     }
 }
 
-/// What hledger's `.seen.<csv>` and `.latest.<csv>` hold before a source's
-/// import, from every device's merged state: the text to write into the
-/// staging folder beside the CSV, or `None` for a file to leave out.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DedupSeed {
-    /// `.seen.<csv>`: one `DATE ID` line per row any device imported.
-    pub seen: Option<String>,
-    /// `.latest.<csv>`: the newest date, once per row on it.
-    pub latest: Option<String>,
-}
-
-/// The seam for the import hand-off: what to stage as hledger's dedup state
-/// for `source` before its import, from `merged` (every device's files).
+/// What to stage as hledger's dedup state for `source` before its import:
+/// every device's merged `seen` and `latest` (`merged`), as hledger's own
+/// `.seen`/`.latest` text.
 #[must_use]
-pub fn dedup_seed(merged: &Merged, source: &str) -> DedupSeed {
+pub fn dedup_seed(merged: &Merged, source: &str) -> DedupState {
     let Some(state) = merged.sources.get(source) else {
-        return DedupSeed::default();
+        return DedupState::default();
     };
     let dedup = &state.dedup;
-    DedupSeed {
+    DedupState {
         seen: (!dedup.seen.is_empty()).then(|| devices::seen_text(&dedup.seen)),
         latest: dedup
             .latest

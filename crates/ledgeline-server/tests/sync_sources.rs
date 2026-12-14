@@ -20,6 +20,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use ledgeline::{AppDirs, AppState, MemoryStore, router_with_state};
+use ledgeline_core::feeds::devices;
 use ledgeline_sync::auth::{Credential, Profile, Profiles, Secret, SecretStore};
 use ledgeline_sync::config::ProfileName;
 use serde_json::{Value, json};
@@ -77,6 +78,66 @@ impl Tree {
 
     fn read(&self, relative: &str) -> String {
         std::fs::read_to_string(self.path(relative)).unwrap_or_default()
+    }
+
+    /// Every file in the books folder (the app's own folders, which these
+    /// tests keep inside it, left out), relative and sorted.
+    fn books_files(&self) -> Vec<String> {
+        fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("read dir").flatten() {
+                let path = entry.path();
+                let relative = path.strip_prefix(root).expect("inside").to_string_lossy();
+                // The cache, and the device files sync state adds.
+                if relative == "app" || relative.starts_with(".ledgeline-sync-") {
+                    continue;
+                }
+                if path.is_dir() {
+                    walk(&path, root, out);
+                } else {
+                    out.push(relative.into_owned());
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(self.dir.path(), self.dir.path(), &mut out);
+        out.sort();
+        out
+    }
+
+    /// Every device's import state for source `id`, merged from the device
+    /// files in the books, as hledger's `.seen`/`.latest` text.
+    fn dedup(&self, id: &str) -> Value {
+        let files: Vec<devices::DeviceFile> = device_files(self)
+            .iter()
+            .map(|name| devices::parse(&self.read(name)).expect("device file").value)
+            .collect();
+        let merged = devices::merge(&files, ledgeline_sync::runner::now_seconds());
+        let Some(source) = merged.sources.get(id) else {
+            return Value::Null;
+        };
+        json!({
+            "seen": devices::seen_text(&source.dedup.seen),
+            "latest": source
+                .dedup
+                .latest
+                .map(|latest| devices::latest_text(latest.date, latest.count)),
+        })
+    }
+
+    /// Start source `id` from hledger's `.seen` text `seen`, as another
+    /// device left it.
+    fn seed(&self, id: &str, seen: &str) {
+        let other = devices::DeviceId::parse("bbbbbbbbbbbb").expect("id");
+        let mut file = devices::DeviceFile::new(other.clone(), NOW);
+        file.sources.entry(id.to_string()).or_default().dedup.seen =
+            devices::parse_seen(seen).value;
+        self.write(&devices::file_name(&other), &devices::serialize(&file));
+    }
+
+    /// Nothing is left in the cache's private staging folders.
+    fn staging_is_empty(&self) -> bool {
+        std::fs::read_dir(self.path("app/cache/sync-import"))
+            .map_or(true, |mut entries| entries.next().is_none())
     }
 
     async fn call(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -658,6 +719,7 @@ async fn overlapping_csvs_import_their_overlap_once_with_dedup_uid() {
         "rules": "imports/uid.csv.rules", "target": "sample.journal"
     }))
     .await;
+    let books = tree.books_files();
     let first = tree.run("inbox").await;
     assert_eq!(first["lastResult"]["imported"], 2, "{first}");
     assert!(first.get("problem").is_none(), "{first}");
@@ -675,9 +737,26 @@ async fn overlapping_csvs_import_their_overlap_once_with_dedup_uid() {
     for row in ["one", "two", "three", "zero"] {
         assert_eq!(count(&journal, &format!("Source row {row}")), 1, "{row}");
     }
-    // The state lives in the source's own folder, under its stable name.
-    let folder = tree.path("imports/sync/sources/inbox");
-    assert!(folder.join(".seen.inbox.csv").is_file());
+    // hledger's state came back from the commits into this device's file;
+    // nothing else but the journal changed in the books.
+    let seen = tree.dedup("inbox")["seen"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    for row in [
+        "2026-07-30 u0",
+        "2026-08-01 u1",
+        "2026-08-02 u2",
+        "2026-08-03 u3",
+    ] {
+        assert_eq!(count(&seen, row), 1, "{row} in {seen:?}");
+    }
+    let mut now = tree.books_files();
+    now.retain(|file| !file.starts_with("inbox/"));
+    let mut expected = books.clone();
+    expected.retain(|file| !file.starts_with("inbox/"));
+    assert_eq!(now, expected);
+    assert!(tree.staging_is_empty());
     // The user's files are left as they were.
     assert!(tree.path("inbox/august-a.csv").is_file());
 
@@ -715,10 +794,44 @@ async fn overlapping_csvs_import_their_overlap_once_by_date() {
     let journal = tree.read("sample.journal");
     assert_eq!(count(&journal, "Dated row two"), 1);
     assert_eq!(count(&journal, "Dated row three"), 1);
-    assert!(
-        tree.path("imports/sync/sources/dated/.latest.dated.csv")
-            .is_file()
+    // The newest date, once per row on it: what hledger skips by next time.
+    assert_eq!(tree.dedup("dated")["latest"], "2026-08-03\n");
+    assert!(!tree.path("imports/sync").exists());
+    assert!(tree.staging_is_empty());
+}
+
+/// The seed goes in: rows hledger's state says were imported (by another
+/// device, say) are skipped, and the state that comes back holds them all.
+#[tokio::test]
+async fn a_seeded_source_skips_what_its_state_has_seen() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/uid.csv.rules", UID_RULES);
+    tree.write(
+        "inbox/august.csv",
+        "date,id,amount,description\n2026-08-01,u1,-10,Seeded row one\n\
+         2026-08-02,u2,-20,Seeded row two\n",
     );
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox/*.csv",
+        "rules": "imports/uid.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    tree.seed("inbox", "2026-08-01 u1\n");
+    let books = tree.books_files();
+    let ran = tree.run("inbox").await;
+    assert_eq!(ran["lastResult"]["imported"], 1, "{ran}");
+    let journal = tree.read("sample.journal");
+    assert_eq!(count(&journal, "Seeded row one"), 0);
+    assert_eq!(count(&journal, "Seeded row two"), 1);
+    let seen = tree.dedup("inbox")["seen"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert_eq!(count(&seen, "2026-08-01 u1"), 1, "{seen:?}");
+    assert_eq!(count(&seen, "2026-08-02 u2"), 1, "{seen:?}");
+    assert_eq!(tree.books_files(), books);
+    assert!(tree.staging_is_empty());
 }
 
 /// A rules file made for `source | ledgeline-fetcher …` pairs with its

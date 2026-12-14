@@ -119,7 +119,7 @@ use ledgeline_core::reimport::{self, RowClassification};
 use ledgeline_core::rules::matching::{self, Candidate, Ranking, Score, Signals};
 use ledgeline_core::rules::{self, Discovery, RulesDoc, RulesPath};
 use ledgeline_core::sort;
-use ledgeline_core::vault::{Revision, Vault, VaultError, VaultPath};
+use ledgeline_core::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Read;
@@ -145,7 +145,9 @@ use crate::review_api::BatchEditIn;
 use crate::security::no_store_json as no_store;
 use crate::stage::{self, CardsInPlay, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
 use crate::workbook_sandbox;
-use ledgeline_sync::runner::import::{HeadlessImport, HeadlessPreview, ends_with_suffix};
+use ledgeline_sync::runner::import::{
+    DedupState, HeadlessCommit, HeadlessImport, HeadlessPreview, ends_with_suffix,
+};
 
 // ===========================================================================
 // Budgets
@@ -1055,6 +1057,12 @@ pub(crate) struct WireDryRunRequest {
     /// regenerated proposal after a fingerprint check. Absent means none.
     #[serde(default)]
     overrides: Vec<WireOverride>,
+    /// A sync's private folder outside the books: when set, `csv_path` is a
+    /// bare file name in it rather than a path in the books. **Never on the
+    /// wire** (`skip`): only a headless import sets it, from a folder the sync
+    /// runner made, so no client can name a folder.
+    #[serde(skip)]
+    private_dir: Option<PathBuf>,
 }
 
 /// The `commit` body: the dry-run's, plus whether to write the statement balance
@@ -1409,6 +1417,27 @@ fn resolve_destination(location: &JournalLocation, csv_path: &str) -> Result<Vau
 /// The refusal of a new CSV name Windows could not hold.
 fn not_portable_csv(error: &ledgeline_core::vault::VaultPathError) -> AppError {
     AppError::BadRequest(format!("{error}. Choose another name for the CSV."))
+}
+
+/// A sync's private destination: `name` (a bare `.csv` file name) in `dir`,
+/// a folder the sync runner made outside the books. The folder is trusted (no
+/// client names it); the name is still checked on shape, so it is one file
+/// directly in it. Answers the folder as a vault, the file in it, and its
+/// real path for hledger.
+fn private_destination(
+    dir: &Path,
+    name: &str,
+) -> Result<(Arc<dyn Vault>, VaultPath, PathBuf), AppError> {
+    validate_relative_id(name, "CSV destination", Some(".csv"))?;
+    if name.contains('/') {
+        return Err(unresolved("CSV destination", name));
+    }
+    let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(dir));
+    let path = VaultPath::new(name).map_err(|_| unresolved("CSV destination", name))?;
+    let local = vault
+        .local_path(&path)
+        .ok_or_else(|| unresolved("CSV destination", name))?;
+    Ok((vault, path, local))
 }
 
 /// Resolve a `stageId` through the staging area — see [`crate::stage`].
@@ -3174,6 +3203,7 @@ fn run_rule_preview(
             balance: None,
             balance_account: None,
             overrides: Vec::new(),
+            private_dir: None,
         },
     )?;
     if import_review::has_include(&plan.rules_doc) {
@@ -3425,9 +3455,13 @@ struct Plan {
     /// [`target`](Self::target) in the vault: what the journal append and its
     /// roll-back, the assertion and the status flips read and write.
     target_path: VaultPath,
-    /// [`destination`](Self::destination) in the vault: where the CSV is
+    /// [`destination`](Self::destination) in
+    /// [`destination_vault`](Self::destination_vault): where the CSV is
     /// written, and the directory whose `.latest.NAME` is consulted.
     destination_path: VaultPath,
+    /// The vault the CSV and its dedup state live in: the books' own, or a
+    /// sync's private folder outside them ([`WireDryRunRequest::private_dir`]).
+    destination_vault: Arc<dyn Vault>,
     /// The file this import appends to — the WRITE destination, and nothing
     /// else. It is a fragment of a larger journal in every layout but the
     /// single-file one, so it is never the thing to compute a balance over.
@@ -3502,8 +3536,14 @@ impl Plan {
         let rules_text = rules_file.read_text().unwrap_or_default();
         let rules_doc = RulesDoc::parse(&rules_text);
         let skip = rules_doc.settings().skip.map_or(0, |setting| setting.value);
-        let destination_path = resolve_destination(&location, &request.csv_path)?;
-        let destination = native(&location, &destination_path)?;
+        let (destination_vault, destination_path, destination) = match &request.private_dir {
+            None => {
+                let path = resolve_destination(&location, &request.csv_path)?;
+                let local = native(&location, &path)?;
+                (Arc::clone(location.vault()), path, local)
+            }
+            Some(dir) => private_destination(dir, &request.csv_path)?,
+        };
         let csv_name = destination_path
             .file_name()
             .map(str::to_string)
@@ -3511,13 +3551,23 @@ impl Plan {
         // Sequencing rule 1, second half. Resolved here for the reason `skip`
         // and `aliases` are: the dry-run and the commit must not be able to
         // disagree about whether the dedup state applies.
-        refuse_unusable_dedup_state(&location, &destination_path, &csv_name, &request.csv_path)?;
+        refuse_unusable_dedup_state(
+            &*destination_vault,
+            &destination_path,
+            &csv_name,
+            &request.csv_path,
+        )?;
         let hledger = resolve_hledger(state.app_dirs())?;
         // Both homes an account alias can live in — see `AliasArguments::merge`
         // for why the config's come first.
         let (conf, declared, aliases) = alias_sources(state, &location);
 
-        let redactor = Redactor::default()
+        let redactor = request
+            .private_dir
+            .iter()
+            .fold(Redactor::default(), |redactor, dir| {
+                redactor.hide_prefix(dir)
+            })
             // hledger echoes its own argv[0] in a usage dump — which is what an
             // unrecognised flag produces — and under Nix that is a store path.
             .hide(hledger.path(), "hledger")
@@ -3535,6 +3585,7 @@ impl Plan {
             location,
             target_path,
             destination_path,
+            destination_vault,
             target,
             root_journal,
             rules,
@@ -3554,7 +3605,7 @@ impl Plan {
     /// with the vault to read it through.
     fn latest_dir(&self) -> (&dyn Vault, VaultPath) {
         (
-            &**self.location.vault(),
+            &*self.destination_vault,
             self.destination_path.parent().unwrap_or_default(),
         )
     }
@@ -4514,13 +4565,13 @@ fn renames_between(before: &str, after: &str) -> Vec<(String, String)> {
 /// user's disk in a state this import will not proceed against, and the sentence
 /// names it.
 fn refuse_unusable_dedup_state(
-    location: &JournalLocation,
+    vault: &dyn Vault,
     destination: &VaultPath,
     csv_name: &str,
     handle: &str,
 ) -> Result<(), AppError> {
     let dir = destination.parent().unwrap_or_default();
-    match stage::latest_state(&**location.vault(), &dir, csv_name) {
+    match stage::latest_state(vault, &dir, csv_name) {
         stage::Latest::Absent | stage::Latest::Present(_) => Ok(()),
         stage::Latest::Unusable(reason) => Err(AppError::Conflict(format!(
             "{} records which rows of {} hledger has already imported, and it {reason}. Going \
@@ -4645,8 +4696,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
     // `convert::align_to_skip` argues the frame mismatch in full.
     let csv = std::fs::read_to_string(plan.staged.data()).map_err(stage_failed)?;
     let csv = convert::align_to_skip(&csv, plan.skip);
-    let vault = plan.location.vault();
-    vault
+    plan.destination_vault
         .write_atomic(&plan.destination_path, csv.as_bytes())
         .map_err(|error| {
             AppError::Internal(format!(
@@ -4656,6 +4706,7 @@ fn run_commit(state: &AppState, request: &WireCommitRequest) -> Result<WireCommi
             ))
         })?;
 
+    let vault = plan.location.vault();
     // The journal as this commit found it, PINNED: its identity and bytes. Every
     // journal write below insists on finding the file exactly as this commit
     // last left it, so a symlink swapped in during the hledger runs is refused
@@ -6013,12 +6064,27 @@ fn headless_request(import: &HeadlessImport) -> WireDryRunRequest {
     WireDryRunRequest {
         stage_id: import.stage_id.clone(),
         rules_id: import.rules_id.clone(),
-        csv_path: import.csv_path.clone(),
+        csv_path: import.csv_name.clone(),
         journal_id: import.journal_id.clone(),
         balance: None,
         balance_account: None,
         overrides: Vec::new(),
+        private_dir: Some(import.csv_dir.clone()),
     }
+}
+
+/// Write `import`'s seed (if any) beside its CSV, where the stage's run
+/// copies and hledger's catch-up read it.
+fn plant_seed(import: &HeadlessImport) -> Result<(), AppError> {
+    import.seed.as_ref().map_or(Ok(()), |seed| {
+        seed.write_beside(&import.csv_dir, &import.csv_name)
+            .map_err(|error| {
+                AppError::Internal(format!(
+                    "the sync's import state could not be written: {}",
+                    error.kind()
+                ))
+            })
+    })
 }
 
 /// Stage `csv` (already a header-plus-rows CSV Ledgeline wrote) under the
@@ -6051,6 +6117,7 @@ pub(crate) fn headless_dry_run(
     state: &AppState,
     import: &HeadlessImport,
 ) -> Result<HeadlessPreview, AppError> {
+    plant_seed(import)?;
     Ok(match run_dry_run(state, &headless_request(import))? {
         WireDryRun::Proposed(proposal) => HeadlessPreview::Proposed {
             count: proposal.count,
@@ -6062,21 +6129,31 @@ pub(crate) fn headless_dry_run(
     })
 }
 
-/// [`run_commit`] for a headless import: how many transactions it appended.
-/// The caller holds `AppState::import_writes`.
+/// [`run_commit`] for a headless import: how many transactions it appended,
+/// and hledger's import state beside the CSV afterwards. The caller holds
+/// `AppState::import_writes`.
 pub(crate) fn headless_commit(
     state: &AppState,
     import: &HeadlessImport,
-) -> Result<usize, AppError> {
-    run_commit(
+) -> Result<HeadlessCommit, AppError> {
+    plant_seed(import)?;
+    let added = run_commit(
         state,
         &WireCommitRequest {
             plan: headless_request(import),
             write_assertion: false,
             journal_edits: Vec::new(),
         },
-    )
-    .map(|commit| commit.imported)
+    )?
+    .imported;
+    let dedup = DedupState::read_beside(&import.csv_dir, &import.csv_name).map_err(|error| {
+        AppError::Internal(format!(
+            "{added} transactions were imported, but hledger's record of them could not be \
+             read back ({}); the next sync may propose them again",
+            error.kind()
+        ))
+    })?;
+    Ok(HeadlessCommit { added, dedup })
 }
 
 /// [`run_cli_import`], in the crate's own error type.
@@ -6203,6 +6280,7 @@ fn cli_import_csv(
         balance_account: args.balance_account.clone(),
         // A command line has no review step.
         overrides: Vec::new(),
+        private_dir: None,
     };
     let command = cli_invocation(&CliRun {
         input: name,
@@ -7910,6 +7988,7 @@ mod tests {
             balance: balance.map(str::to_string),
             balance_account: account.map(str::to_string),
             overrides: Vec::new(),
+            private_dir: None,
         }
     }
 

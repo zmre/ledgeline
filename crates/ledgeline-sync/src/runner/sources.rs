@@ -10,11 +10,19 @@
 //! hledger keeps its import state (`.latest.NAME` by date, `.seen.NAME` for
 //! `dedup uid`) beside the DATA file, keyed by its name. So whatever a source
 //! reads — a fetch, any number of differently named CSVs, a folder of emails —
-//! is imported as `<syncSourceDir>/sources/<id>/<id>.csv`: one name, one
-//! folder, one dedup state per source, which the stage carries into its dry
-//! run and the commit updates in place. Overlapping files import their overlap
-//! once; an unchanged file re-runs to zero new rows. Ledgeline keeps no list
-//! of imported files, and the user's files are never moved or changed.
+//! is imported as `<id>.csv` in a private folder of the run's own in the
+//! cache ([`super::import::ImportDir`]), never in the books: one name and one
+//! dedup state per source. The state is handed in as a seed ([`DedupState`])
+//! written beside the CSV before the first dry run, and taken back from the
+//! last commit. Overlapping files import their overlap once; an unchanged
+//! file re-runs to zero new rows. The user's files are never moved or
+//! changed, and nothing but the journal is written into the books.
+//!
+//! Between runs the state is shared through the books' device files: the
+//! seed is every device's merged `seen`/`latest`
+//! ([`super::shared::dedup_seed`]), and what a commit leaves goes into this
+//! device's file ([`super::shared::DeviceStore::record_commit`]). A host
+//! without device files keeps it in [`SourceState::dedup`] instead.
 //!
 //! # Trust
 //!
@@ -59,7 +67,8 @@ use super::auto::{self, Mode};
 use super::claims::{self, Acquired, UnitId};
 use super::engine::{self, StagedFailure};
 use super::fetched;
-use super::import::{HeadlessImport, MAX_UPLOAD_BYTES};
+use super::import::{DedupState, HeadlessImport, MAX_UPLOAD_BYTES};
+use super::shared::DeviceStore;
 use super::wire::WireElsewhere;
 use super::{SyncHost, SyncList, SyncSettings, link, read_state, update_state};
 use crate::auth::Profiles;
@@ -211,6 +220,11 @@ pub struct SourceState {
     /// A watched source's files (path, size, modified) when it last ran.
     #[serde(default)]
     pub fingerprint: Option<u64>,
+    /// hledger's import state for this source after its last import, for a
+    /// host without device files (they keep it otherwise), and read once to
+    /// seed this device's file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dedup: Option<DedupState>,
 }
 
 /// The [`super::state::SyncState::sources`] key for `id` in the open ledger:
@@ -319,8 +333,6 @@ fn status_of(
 struct Ready {
     source: SourceLink,
     input: Input,
-    /// `<syncSourceDir>/sources/<id>`, journal-relative.
-    folder: String,
 }
 
 enum Input {
@@ -413,16 +425,9 @@ fn check<H: SyncHost>(
                 WatchError::Missing => missing("watched path", pattern),
                 WatchError::Outside => outside("watched path", pattern),
             })?;
-            // Never what sync itself wrote: the keep folder, and the folder
-            // the import hand-off writes its CSVs to.
+            // Never what sync itself wrote: the keep folder.
             let settings = state.sync_settings();
-            let skips = fetched::watch_skips(
-                location,
-                &[
-                    settings.keep_dir().unwrap_or_default(),
-                    settings.import_dir(),
-                ],
-            );
+            let skips = fetched::watch_skips(location, &[settings.keep_dir().unwrap_or_default()]);
             watched
                 .files
                 .retain(|file| !fetched::skipped(&file.path, &skips));
@@ -434,11 +439,9 @@ fn check<H: SyncHost>(
             Input::Files(watched.files)
         }
     };
-    let settings = state.sync_settings();
     Ok(Ready {
         source: source.clone(),
         input,
-        folder: format!("{}/{SOURCES_FOLDER}/{}", settings.import_dir(), source.id),
     })
 }
 
@@ -758,12 +761,23 @@ async fn run_one<H: SyncHost>(
                     });
                 }
             };
-            let since = shared
-                .as_ref()
-                .and_then(|merged| devices::fetch_start(merged, Unit::Source(&source.id)));
+            // Where every device's runs reached, and their import state; this
+            // device's own without device files.
+            let progress = match (run.store.as_ref(), shared.as_ref()) {
+                (Some(store), Some(merged)) => Progress {
+                    since: devices::fetch_start(merged, Unit::Source(&source.id)),
+                    seed: super::shared::dedup_seed(merged, &source.id),
+                    store: Some(store),
+                },
+                _ => Progress {
+                    since: None,
+                    seed: before.dedup.clone().unwrap_or_default(),
+                    store: None,
+                },
+            };
             let stamps = file_stamps(&ready, &root);
             let is_fetch = matches!(ready.input, Input::Recipe { .. });
-            let outcome = run_ready(state, now, mode, ready, &before, since, settings).await;
+            let outcome = run_ready(state, now, mode, ready, &before, progress, settings).await;
             if outcome.problem.is_none() {
                 // A fetch ran through the local today; a watch read the files.
                 let through = is_fetch
@@ -890,6 +904,17 @@ struct Csv {
     ours: bool,
 }
 
+/// Where a source's runs reached, across devices.
+struct Progress<'a> {
+    /// The fetch start: how far any device has fetched it.
+    since: Option<SyncDate>,
+    /// hledger's import state to seed the import with.
+    seed: DedupState,
+    /// Where the state a commit leaves goes; `None` keeps it in
+    /// `sync-state.json`.
+    store: Option<&'a Arc<DeviceStore>>,
+}
+
 /// Fetch or read, then import under the import lock.
 async fn run_ready<H: SyncHost>(
     state: &H,
@@ -897,11 +922,23 @@ async fn run_ready<H: SyncHost>(
     mode: Mode,
     ready: Ready,
     before: &SourceState,
-    since: Option<SyncDate>,
+    progress: Progress<'_>,
     settings: &SyncSettings,
 ) -> Outcome {
+    let Progress { since, seed, store } = progress;
     let mut warnings = Vec::new();
     let id = ready.source.id.clone();
+    // This run's private folder: where its CSV is imported from, and where
+    // hledger's state for it is seeded and read back. Removed on return.
+    let dir = match engine::import_dir(state) {
+        Ok(dir) => dir,
+        Err(problem) => {
+            return Outcome {
+                result: LastResult::default(),
+                problem: Some(SourceProblem::error(problem.message)),
+            };
+        }
+    };
     // The CSVs to import, in order.
     let mut inputs: Vec<Csv> = Vec::new();
     let files;
@@ -921,16 +958,19 @@ async fn run_ready<H: SyncHost>(
             remember(state, &id, |memory| {
                 *memory.runs.entry(today).or_insert(0) += 1;
             });
-            let data_file = match data_file_path(state, &ready.folder, &id) {
-                Ok(path) => path,
-                Err(problem) => {
-                    return Outcome {
-                        result: LastResult::default(),
-                        problem: Some(problem),
-                    };
-                }
-            };
-            match fetch(state, path, recipe, data_file, since).await {
+            // The seed beside the data file before the fetch, so a recipe's
+            // `--since=latest` reads where this source's imports reached.
+            let name = format!("{id}.csv");
+            if let Err(error) = seed.write_beside(dir.path(), &name) {
+                return Outcome {
+                    result: LastResult::default(),
+                    problem: Some(SourceProblem::error(format!(
+                        "The sync's private staging folder couldn't be written ({}).",
+                        error.kind()
+                    ))),
+                };
+            }
+            match fetch(state, path, recipe, dir.path().join(name), since).await {
                 Ok((csv, notes)) => {
                     warnings.extend(notes);
                     files = 1;
@@ -987,14 +1027,45 @@ async fn run_ready<H: SyncHost>(
     let _imports = state.import_writes().lock().await;
     let worker = state.clone();
     let source = ready.source.clone();
-    let folder = ready.folder.clone();
+    let csv_dir = dir.path().to_path_buf();
     let imported = state
-        .blocking(move || Ok(import_all(&worker, &source, &folder, inputs)))
+        .blocking(move || Ok(import_all(&worker, &source, &csv_dir, seed, inputs)))
         .await;
-    let (imported, problem, notes) = match imported {
+    let (imported, problem, notes, dedup) = match imported {
         Ok(done) => done,
-        Err(error) => (0, Some(SourceProblem::error(error.to_string())), Vec::new()),
+        Err(error) => (
+            0,
+            Some(SourceProblem::error(error.to_string())),
+            Vec::new(),
+            None,
+        ),
     };
+    drop(dir);
+    // Kept even when a later file failed: the commits before it landed.
+    if let Some(dedup) = dedup {
+        match store {
+            Some(store) => {
+                let store = Arc::clone(store);
+                let (source, now) = (id.clone(), now);
+                let recorded = state
+                    .blocking(move || {
+                        store
+                            .record_commit(&source, &dedup, now)
+                            .map_err(|error| super::SyncError::Internal(error.kind().to_string()))
+                    })
+                    .await;
+                match recorded {
+                    Ok(skipped) => warnings.extend(skipped),
+                    Err(error) => eprintln!(
+                        "ledgeline: the import state of source {id} couldn't be saved ({error})"
+                    ),
+                }
+            }
+            None => remember(state, &id, |memory| {
+                memory.dedup = (!dedup.is_empty()).then_some(dedup);
+            }),
+        }
+    }
     warnings.extend(notes);
     warnings.truncate(MAX_WARNINGS);
     if problem.is_none()
@@ -1012,31 +1083,10 @@ async fn run_ready<H: SyncHost>(
     }
 }
 
-/// The real path of `<folder>/<id>.csv` (which may not exist yet): where
-/// hledger keeps this source's dedup state, and so what a fetcher's
-/// `--since=latest` reads.
-fn data_file_path<H: SyncHost>(
-    state: &H,
-    folder: &str,
-    id: &str,
-) -> Result<PathBuf, SourceProblem> {
-    let location = state
-        .books()
-        .storage()
-        .ok_or_else(|| SourceProblem::error("No journal file is open."))?;
-    let settings = state.sync_settings();
-    let dir = engine::books_folder(&location, folder, settings.import_dir())
-        .map_err(|problem| SourceProblem::error(problem.message))?;
-    let local = location.vault().local_path(&dir).ok_or_else(|| {
-        SourceProblem::error("The sync source folder isn't on this computer's disk.")
-    })?;
-    Ok(local.join(format!("{id}.csv")))
-}
-
 /// Run a recipe: the CSV, and the fetcher's warnings. `since`, how far any
 /// device has fetched this source, replaces the recipe's own `--since` (its
 /// `--lookback` still applies); without it the fetcher reads hledger's
-/// progress beside `data_file`.
+/// progress beside `data_file` (the seed).
 async fn fetch<H: SyncHost>(
     state: &H,
     recipe_path: &std::path::Path,
@@ -1172,19 +1222,27 @@ fn read_files<H: SyncHost>(
     }
 }
 
-/// Import each CSV as `<folder>/<id>.csv`, in order. The caller holds
-/// `import_writes`. Answers transactions appended, the problem that stopped
-/// it (if any), and warnings.
+/// Import each CSV as `<csv_dir>/<id>.csv`, in order, starting from
+/// hledger's state `seed`. The caller holds `import_writes`. Answers
+/// transactions appended, the problem that stopped it (if any), warnings,
+/// and hledger's state afterwards (`None` when nothing ran, so there is
+/// nothing new to keep).
 fn import_all<H: SyncHost>(
     state: &H,
     source: &SourceLink,
-    folder: &str,
+    csv_dir: &std::path::Path,
+    seed: DedupState,
     inputs: Vec<Csv>,
-) -> (usize, Option<SourceProblem>, Vec<String>) {
+) -> (
+    usize,
+    Option<SourceProblem>,
+    Vec<String>,
+    Option<DedupState>,
+) {
     let mut added = 0;
     let mut warnings = Vec::new();
     if inputs.is_empty() {
-        return (0, None, warnings);
+        return (0, None, warnings, None);
     }
     if let Err(error) = state.hledger() {
         return (
@@ -1193,28 +1251,19 @@ fn import_all<H: SyncHost>(
                 "hledger isn't available: {error}"
             ))),
             warnings,
+            None,
         );
     }
-    // The source's own folder, where its stable data file and hledger's dedup
-    // state live: resolved inside the journal's folder, then created.
-    let made = state
-        .books()
-        .storage()
-        .ok_or_else(|| SourceProblem::error("No journal file is open."))
-        .and_then(|location| {
-            let settings = state.sync_settings();
-            engine::books_folder(&location, folder, settings.import_dir())
-                .map_err(|problem| SourceProblem::error(problem.message))
-        });
-    if let Err(problem) = made {
-        return (0, Some(problem), warnings);
-    }
-    let csv_path = format!("{folder}/{}.csv", source.id);
+    let csv_name = format!("{}.csv", source.id);
+    // The seed goes with the first import only: after it, the folder holds
+    // what the last commit left, which the next file builds on.
+    let mut seed = Some(seed);
+    let mut dedup = None;
     for Csv { name, bytes, ours } in inputs {
         let staged = if ours {
             String::from_utf8(bytes)
                 .map_err(|_| super::SyncError::BadRequest("the CSV isn't UTF-8".into()))
-                .and_then(|csv| state.stage_csv(&format!("{}.csv", source.id), &csv))
+                .and_then(|csv| state.stage_csv(&csv_name, &csv))
         } else {
             state.stage_upload(&name, &bytes)
         };
@@ -1228,11 +1277,16 @@ fn import_all<H: SyncHost>(
         let import = HeadlessImport {
             stage_id,
             rules_id: source.rules.clone(),
-            csv_path: csv_path.clone(),
             journal_id: source.target.clone(),
+            csv_dir: csv_dir.to_path_buf(),
+            csv_name: csv_name.clone(),
+            seed: seed.take(),
         };
         match engine::import_staged(state, &import) {
-            Ok(Some((count, _))) => added += count,
+            Ok(Some(staged)) => {
+                added += staged.added;
+                dedup = Some(staged.dedup);
+            }
             Ok(None) => {}
             Err(StagedFailure::Rules(stderr)) => {
                 return (
@@ -1243,6 +1297,7 @@ fn import_all<H: SyncHost>(
                         stderr.trim()
                     ))),
                     warnings,
+                    dedup,
                 );
             }
             Err(StagedFailure::Conflict) => {
@@ -1256,11 +1311,12 @@ fn import_all<H: SyncHost>(
                     added,
                     Some(SourceProblem::error(format!("{name}: {error}"))),
                     warnings,
+                    dedup,
                 );
             }
         }
     }
-    (added, None, warnings)
+    (added, None, warnings, dedup)
 }
 
 /// This computer's `syncDismissed` for the open ledger.

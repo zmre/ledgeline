@@ -223,6 +223,13 @@ fn nothing_to_migrate_writes_no_file() {
     assert!(!books.root().join(devices::file_name(&me)).exists());
 }
 
+fn dedup(seen: Option<&str>, latest: Option<&str>) -> DedupState {
+    DedupState {
+        seen: seen.map(str::to_string),
+        latest: latest.map(str::to_string),
+    }
+}
+
 #[test]
 fn the_dedup_seed_comes_from_every_device_and_a_commit_comes_back_to_mine() {
     let books = Books::new();
@@ -230,13 +237,15 @@ fn the_dedup_seed_comes_from_every_device_and_a_commit_comes_back_to_mine() {
     let store_a = books.store(&a, &books.cache());
     let store_b = books.store(&b, &books.dir.path().join("cache-b"));
     store_a
-        .record_commit("amazon", Some("2026-12-01 order-1\n"), None, NOW)
+        .record_commit("amazon", &dedup(Some("2026-12-01 order-1\n"), None), NOW)
         .expect("a");
     let warnings = store_b
         .record_commit(
             "amazon",
-            Some("2026-12-02 order-2\nnot a line\n"),
-            Some("2026-12-02\n"),
+            &dedup(
+                Some("2026-12-02 order-2\nnot a line\n"),
+                Some("2026-12-02\n"),
+            ),
             NOW,
         )
         .expect("b");
@@ -249,7 +258,7 @@ fn the_dedup_seed_comes_from_every_device_and_a_commit_comes_back_to_mine() {
     assert_eq!(seed.latest.as_deref(), Some("2026-12-02\n"));
     assert_eq!(
         dedup_seed(&store_a.merged(NOW), "other"),
-        DedupSeed::default()
+        DedupState::default()
     );
     // A commit only adds dedup state: no last success, no claim.
     let mine = &store_a.read_all().files[0];

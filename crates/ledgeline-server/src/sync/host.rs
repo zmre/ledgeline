@@ -9,7 +9,7 @@ use std::sync::MutexGuard;
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::{EditError, JournalEditor};
 use ledgeline_sync::runner::host::Blocking;
-use ledgeline_sync::runner::import::{HeadlessImport, HeadlessPreview};
+use ledgeline_sync::runner::import::{HeadlessCommit, HeadlessImport, HeadlessPreview};
 use ledgeline_sync::runner::{Books, SyncError, SyncHost, SyncList, SyncSession, SyncSettings};
 
 use crate::AppState;
@@ -132,7 +132,7 @@ impl SyncHost for AppState {
         Ok(import_api::headless_dry_run(self, import)?)
     }
 
-    fn commit(&self, import: &HeadlessImport) -> Result<usize, SyncError> {
+    fn commit(&self, import: &HeadlessImport) -> Result<HeadlessCommit, SyncError> {
         Ok(import_api::headless_commit(self, import)?)
     }
 

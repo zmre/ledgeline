@@ -42,7 +42,6 @@ use ledgeline_core::feeds::{FeedAccount, FeedBatch, FeedCurrency, ProblemKind};
 use ledgeline_core::model::{Amount, Journal, Tindex};
 use ledgeline_core::reports::periods::{days_from_iso, iso_from_days};
 use ledgeline_core::rules::RulesDoc;
-use ledgeline_core::vault::VaultPath;
 use serde::Deserialize;
 
 use ledgeline_core::feeds::devices::{self, App, Dedup, Merged, SyncDate, Unit};
@@ -51,7 +50,7 @@ use super::api::RunCtx;
 use super::auto::{self, ConnFacts, LinkFacts, Mode, NeedsUser, SyncPlan, SyncPrefs};
 use super::claims::{self, Acquired, Elsewhere, UnitId};
 use super::client::{AccountsQuery, FeedError};
-use super::import::{HeadlessImport, HeadlessPreview};
+use super::import::{DedupState, HeadlessCommit, HeadlessImport, HeadlessPreview, ImportDir};
 use super::state::{AccountState, ConnState, RemoteSummary, SyncState};
 use super::wire::{
     Outcome, ProblemCode, Severity, WireBankBalance, WireHistory, WireProblem, WireRunAccount,
@@ -740,16 +739,8 @@ async fn run_connection<H: SyncHost>(
             .unwrap_or_default();
         let run = match feed_account {
             Some(account) => {
-                import_account(
-                    state,
-                    now,
-                    offset,
-                    ready,
-                    account,
-                    &connection.name,
-                    settings,
-                )
-                .await
+                let unit = account_unit(&connection.name, &ready.link.label, &ready.key);
+                import_account(state, now, offset, ready, account, (settings, unit)).await
             }
             None => AccountRun {
                 outcome: Some(Outcome::Failed),
@@ -1266,15 +1257,13 @@ async fn import_account<H: SyncHost>(
     offset: i32,
     ready: &ReadyLink,
     account: &FeedAccount,
-    connection_name: &str,
-    settings: &SyncSettings,
+    keep: (&SyncSettings, String),
 ) -> AccountRun {
     let _imports = state.import_writes().lock().await;
     let worker = state.clone();
     let ready = ready.clone();
     let account = account.clone();
-    let connection_name = connection_name.to_string();
-    let settings = settings.clone();
+    let (settings, unit) = (keep.0.clone(), keep.1);
     state
         .blocking(move || {
             let snapshot = worker.books();
@@ -1307,22 +1296,15 @@ async fn import_account<H: SyncHost>(
             if split.fresh.is_empty() {
                 return Ok(run);
             }
+            // Kept before the import's private folder is dropped.
             keep_fetched(
                 &worker,
                 &settings,
-                &account_unit(&connection_name, &ready.link.label, &ready.key),
+                &unit,
                 to_csv(&split.fresh, &ready.columns).as_bytes(),
                 now,
             );
-            match import_rows(
-                &worker,
-                now,
-                offset,
-                &ready,
-                &split.fresh,
-                &connection_name,
-                &settings,
-            ) {
+            match import_rows(&worker, now, offset, &ready, &split.fresh) {
                 Ok(imported) => {
                     run.added = imported.added;
                     run.uncategorized = imported.uncategorized;
@@ -1363,12 +1345,6 @@ impl Failure {
             problem: Some(problem),
         }
     }
-}
-
-/// The folder an account's CSVs go in, journal-relative:
-/// `<dir>/<connection>/<account>-<key prefix>`.
-pub fn source_folder(source_dir: &str, connection_name: &str, label: &str, key: &str) -> String {
-    format!("{source_dir}/{}", account_unit(connection_name, label, key))
 }
 
 /// An account's own folder name under a CSV folder (the cache's or the keep
@@ -1422,8 +1398,6 @@ pub fn import_rows<H: SyncHost>(
     offset: i32,
     ready: &ReadyLink,
     rows: &[NormRow],
-    connection_name: &str,
-    settings: &SyncSettings,
 ) -> Result<Imported, Failure> {
     if !state.editing_enabled() {
         return Err(Failure {
@@ -1434,40 +1408,16 @@ pub fn import_rows<H: SyncHost>(
     if let Err(error) = state.hledger() {
         return Err(Failure::failed(WireProblem::hledger(&error.to_string())));
     }
-    let location = state.books().storage().ok_or_else(|| {
-        Failure::failed(WireProblem::setup(
+    if state.books().storage().is_none() {
+        return Err(Failure::failed(WireProblem::setup(
             "No journal file is open, so there is nowhere to sync into.",
-        ))
-    })?;
-    let vault = location.vault();
-    let folder = source_folder(
-        settings.import_dir(),
-        connection_name,
-        &ready.link.label,
-        &ready.key,
-    );
-    let dir = books_folder(&location, &folder, settings.import_dir()).map_err(Failure::failed)?;
-    let stamp = file_stamp(now, offset);
-    let name = (1..100)
-        .map(|n| {
-            if n == 1 {
-                format!("{stamp}.csv")
-            } else {
-                format!("{stamp}-{n}.csv")
-            }
-        })
-        .find(|name| {
-            dir.child(name)
-                .ok()
-                .is_some_and(|path| !vault.is_file(&path))
-        })
-        .ok_or_else(|| {
-            Failure::failed(WireProblem::other(
-                "Too many syncs this minute.",
-                Severity::Warning,
-            ))
-        })?;
-    let csv_path = format!("{folder}/{name}");
+        )));
+    }
+    // A private folder of this run's own in the cache, never the books:
+    // removed (CSV and all) when this returns. Every fetch is a new file, so
+    // there is no dedup state to seed; ids in the journal stop re-imports.
+    let dir = import_dir(state).map_err(Failure::failed)?;
+    let name = format!("{}.csv", file_stamp(now, offset));
     let csv = to_csv(rows, &ready.columns);
     let stage_id = state
         .stage_csv(&name, &csv)
@@ -1475,10 +1425,12 @@ pub fn import_rows<H: SyncHost>(
     let import = HeadlessImport {
         stage_id,
         rules_id: ready.link.rules.clone(),
-        csv_path,
         journal_id: ready.link.target.clone(),
+        csv_dir: dir.path().to_path_buf(),
+        csv_name: name,
+        seed: None,
     };
-    let (added, entries) = match import_staged(state, &import) {
+    let Staged { added, entries, .. } = match import_staged(state, &import) {
         Ok(Some(done)) => done,
         Ok(None) => return Ok(Imported::default()),
         Err(StagedFailure::Rules(stderr)) => {
@@ -1497,48 +1449,27 @@ pub fn import_rows<H: SyncHost>(
             return Err(Failure::failed(app_error_problem(&error, ready)));
         }
     };
-    // Every fetch is a new file; a `.latest` marker would only ever hide a
-    // late-arriving row from a later, hand-run import of this CSV.
-    if let Ok(marker) = dir.child(&super::import::latest_name(&name)) {
-        let _ = vault.remove_file(&marker);
-    }
-    prune(&**vault, &dir, now, offset, settings.keep_days);
     Ok(Imported {
         added,
         uncategorized: count_fallback(&entries, &ready.fallback),
     })
 }
 
-/// Resolve the journal-relative `folder` inside the journal's folder BEFORE
-/// anything is created, so a symlink out of it is refused rather than
-/// followed, then create it. `source_dir` names the setting in the problem.
+/// A fresh private folder for one run's CSVs in the host's cache
+/// ([`ImportDir`]), removed when dropped.
 ///
 /// # Errors
-/// A `setup` problem.
-pub fn books_folder(
-    location: &ledgeline_core::location::JournalLocation,
-    folder: &str,
-    source_dir: &str,
-) -> Result<VaultPath, WireProblem> {
-    let vault = location.vault();
-    let root = location.root_dir();
-    let dir = root
-        .join(folder)
-        .ok()
-        .and_then(|dir| ledgeline_core::vault::canonicalize_existing_prefix(&**vault, &dir).ok())
-        .filter(|dir| dir.starts_with(&root))
-        .ok_or_else(|| {
-            WireProblem::setup(format!(
-                "The sync source folder {source_dir:?} isn't inside the journal's folder."
-            ))
-        })?;
-    vault.create_dir_all(&dir).map_err(|error| {
+/// A `setup` problem: the host has no cache folder, or it couldn't be made.
+pub fn import_dir<H: SyncHost>(state: &H) -> Result<ImportDir, WireProblem> {
+    let cache = state.cache_dir().ok_or_else(|| {
+        WireProblem::setup("This computer has no cache folder to stage the sync's files in.")
+    })?;
+    ImportDir::create(&cache).map_err(|error| {
         WireProblem::setup(format!(
-            "The sync source folder couldn't be created ({}).",
+            "The sync's private staging folder couldn't be made ({}).",
             error.kind()
         ))
-    })?;
-    Ok(dir)
+    })
 }
 
 /// Why [`import_staged`] wrote nothing.
@@ -1552,16 +1483,28 @@ pub enum StagedFailure {
     App(SyncError),
 }
 
+/// What [`import_staged`] appended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Staged {
+    /// How many transactions were appended.
+    pub added: usize,
+    /// The entries hledger proposed.
+    pub entries: String,
+    /// hledger's import state beside the CSV after the commit.
+    pub dedup: DedupState,
+}
+
 /// A staged CSV through the import screen's own dry run and commit: `None`
-/// when there is nothing new, else how many transactions were appended and
-/// the entries hledger proposed. The caller holds `import_writes`.
+/// when there is nothing new (and so nothing committed: the folder's dedup
+/// state is still the seed), else what was appended. The caller holds
+/// `import_writes`.
 ///
 /// # Errors
 /// [`StagedFailure`].
 pub fn import_staged<H: SyncHost>(
     state: &H,
     import: &HeadlessImport,
-) -> Result<Option<(usize, String)>, StagedFailure> {
+) -> Result<Option<Staged>, StagedFailure> {
     let entries = match state.dry_run(import) {
         Ok(HeadlessPreview::Proposed { count: 0, .. }) => return Ok(None),
         Ok(HeadlessPreview::Proposed { entries, .. }) => entries,
@@ -1580,7 +1523,11 @@ pub fn import_staged<H: SyncHost>(
         }
     }
     match state.commit(import) {
-        Ok(added) => Ok(Some((added, entries))),
+        Ok(HeadlessCommit { added, dedup }) => Ok(Some(Staged {
+            added,
+            entries,
+            dedup,
+        })),
         Err(SyncError::Conflict(_)) => Err(StagedFailure::Conflict),
         Err(error) => Err(StagedFailure::App(error)),
     }
@@ -1611,37 +1558,6 @@ fn file_stamp(now: i64, offset: i32) -> String {
         minutes / 60,
         minutes % 60
     )
-}
-
-/// Delete this account folder's fetched CSVs older than `keep_days` (0 =
-/// keep forever), judged by the date in their names. Only files this module
-/// names are touched.
-fn prune(
-    vault: &dyn ledgeline_core::vault::Vault,
-    dir: &VaultPath,
-    now: i64,
-    offset: i32,
-    keep_days: u32,
-) {
-    if keep_days == 0 {
-        return;
-    }
-    let today = days_from_iso(&auto::local_day(now, offset));
-    let Ok(entries) = vault.list_dir(dir, Some(10_000)) else {
-        return;
-    };
-    for entry in entries {
-        let Some(name) = entry.path.file_name() else {
-            continue;
-        };
-        let dated = name.len() >= 16
-            && name.ends_with(".csv")
-            && name.as_bytes().get(10) == Some(&b'T')
-            && name[..10].bytes().filter(u8::is_ascii_digit).count() == 8;
-        if dated && today - days_from_iso(&name[..10]) > i64::from(keep_days) {
-            let _ = vault.remove_file(&entry.path);
-        }
-    }
 }
 
 /// How many transactions in `entries` post to `fallback`.
@@ -1797,12 +1713,6 @@ pub async fn resolve_held<H: SyncHost>(
         .and_then(|account| account.held.iter().find(|h| h.row.id == held_id))
         .cloned()
         .ok_or_else(|| SyncError::NotFound(format!("no held transaction {held_id:?}")))?;
-    let connection_name = read_config(state)?
-        .0
-        .connection(&link.connection)
-        .map(|c| c.name.clone())
-        .unwrap_or_else(|| "connection".to_string());
-
     match action {
         HeldAction::Import => {
             let _imports = state.import_writes().lock().await;
@@ -1817,15 +1727,12 @@ pub async fn resolve_held<H: SyncHost>(
                     if dupes::known_ids(&snapshot.raw).contains(&row.id) {
                         return Ok(Ok(Imported::default()));
                     }
-                    let settings = worker.sync_settings();
                     Ok(import_rows(
                         &worker,
                         now,
                         super::local_offset(now),
                         &ready,
                         std::slice::from_ref(&row),
-                        &connection_name,
-                        &settings,
                     ))
                 })
                 .await?;
@@ -2159,15 +2066,14 @@ mod tests {
     }
 
     #[test]
-    fn the_source_folder_is_slugged() {
+    fn the_account_folder_is_slugged() {
         assert_eq!(
-            source_folder(
-                "imports/sync",
+            account_unit(
                 "SimpleFIN Bridge",
                 "First Tech · Checking ••1234",
                 "a1b2c3d4e5"
             ),
-            "imports/sync/simplefin-bridge/first-tech-checking-1234-a1b2c3"
+            "simplefin-bridge/first-tech-checking-1234-a1b2c3"
         );
     }
 }
