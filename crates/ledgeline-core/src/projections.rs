@@ -126,20 +126,21 @@ use crate::decimal::{Dec, DecError};
 use crate::edit::render_amount;
 use crate::model::{
     AccountName, Amount, AmountStyle, Commodity, CommoditySide, PeriodExpr, PeriodKind, PeriodSpec,
-    PeriodicTransaction, Posting, PostingType, PriceDirective, Status, Transaction,
+    PeriodicTransaction, Posting, PostingType, Status, Transaction,
 };
+use crate::price_table::PriceTable;
 use crate::reports::ReportError;
 use crate::reports::account_types::{AccountType, AccountTypes};
 use crate::reports::aggregate::{PostingFilter, account_totals, at_depth, roll_up};
 use crate::reports::balance_sheet::valued_keeping_unpriced;
 use crate::reports::budget::{BudgetOpts, budget_gaps, step_from};
 use crate::reports::mixed_amount::MixedAmount;
-use crate::reports::net_worth::{NetWorthOpts, net_worth_priced, valued};
+use crate::reports::net_worth::{NetWorthOpts, net_worth_with_db, valued};
 use crate::reports::periods::{
     Interval, bucket_end, bucket_start, clamped_date, compare_iso, days_between, months_between,
     parts,
 };
-use crate::reports::prices::{PriceDb, ValuationMeta, value_at};
+use crate::reports::prices::{PriceDb, PriceStack, ValuationMeta, value_at};
 use crate::reports::types::{PeriodReport, PeriodRow};
 
 // ===========================================================================
@@ -936,7 +937,7 @@ const MAX_GROWTH_STEPS: i64 = 100_000;
 pub fn project(
     scenario: &Scenario,
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &PriceTable,
     opts: &ProjectionOpts,
 ) -> Result<Projection, ReportError> {
     let types = AccountTypes::from_declared(opts.declared.clone());
@@ -952,10 +953,9 @@ pub fn project(
         &types,
         &History { txns, prices },
     )?;
-    let db = PriceDb::build(&real_prices);
+    let db = real_prices.db();
     let openings = Openings::scan(
         txns,
-        &real_prices,
         &db,
         &balances,
         &forecast.window,
@@ -1008,7 +1008,6 @@ impl Openings {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn scan(
         txns: &[Transaction],
-        real_prices: &[PriceDirective],
         db: &PriceDb,
         balances: &AccountBalances,
         window: &ForecastWindow,
@@ -1029,7 +1028,7 @@ impl Openings {
         };
         let raw_cash = cash_balance(balances, types)?;
         let cash = cash_total(&raw_cash, target, db, &as_of)?;
-        let net_worth = net_worth_priced(txns, real_prices, &net_worth_opts(as_of.as_str(), 1))?
+        let net_worth = net_worth_with_db(txns, db, &net_worth_opts(as_of.as_str(), 1))?
             .totals
             .first()
             .cloned()
@@ -1047,9 +1046,9 @@ impl Openings {
         let net_worth_history = if window.lookback.is_empty() {
             Vec::new()
         } else {
-            net_worth_priced(
+            net_worth_with_db(
                 txns,
-                real_prices,
+                db,
                 &net_worth_opts(as_of.as_str(), window.lookback.len()),
             )?
             .totals
@@ -1069,7 +1068,7 @@ pub(crate) struct RealRead<'a> {
     pub(crate) openings: &'a Openings,
     pub(crate) balances: &'a AccountBalances,
     /// Every real price before the cutoff, and their table.
-    pub(crate) prices: &'a [PriceDirective],
+    pub(crate) prices: &'a PriceStack,
     pub(crate) db: &'a PriceDb,
 }
 
@@ -1097,9 +1096,7 @@ pub(crate) fn roll_forward(
     let db: &PriceDb = if grown.is_empty() {
         real.db
     } else {
-        let mut all_prices = real.prices.to_vec();
-        all_prices.extend(grown.iter().cloned());
-        grown_db = PriceDb::build(&all_prices);
+        grown_db = real.prices.with_directives(grown).db();
         &grown_db
     };
     let openings = real.openings;
@@ -1390,7 +1387,7 @@ type AccountBalances = BTreeMap<String, MixedAmount>;
 /// take a pass each — `1 + A` walks of every posting of every transaction, for
 /// a snapshot all of them read from the same postings. The scans below answer
 /// both questions off this map: a filter for cash, a range scan for a subtree.
-/// (It is the same trade `budget_report` and `net_worth_priced` already make,
+/// (It is the same trade `budget_report` and `net_worth_with_db` already make,
 /// and the same shape of map.)
 ///
 /// # The per-account totals are deliberately left UNPRUNED
@@ -1404,7 +1401,7 @@ type AccountBalances = BTreeMap<String, MixedAmount>;
 /// Regrouping the addends by account is otherwise invisible. [`crate::decimal::Dec::add`]
 /// is exact and its result scale is `max(places)`, so both the value and the
 /// wire `mantissa`/`places` are independent of the order the addends arrive in —
-/// the same argument `net_worth_priced` makes for regrouping them by bucket.
+/// the same argument `net_worth_with_db` makes for regrouping them by bucket.
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow.
@@ -2105,7 +2102,7 @@ mod tests {
         project(
             scenario,
             txns,
-            &[],
+            &PriceTable::default(),
             &ProjectionOpts {
                 today: as_of,
                 lookback: 0,
@@ -2246,7 +2243,7 @@ mod tests {
         let projection = project(
             &flat,
             &journal,
-            &[],
+            &PriceTable::default(),
             &ProjectionOpts {
                 today: "2026-10-23",
                 interval: Interval::Monthly,
@@ -3974,7 +3971,7 @@ mod tests {
                 ),
             ],
         )];
-        let prices = vec![crate::reports::test_support::price(
+        let prices = [crate::reports::test_support::price(
             "2026-09-01",
             "EUR",
             usd(114),
@@ -3982,7 +3979,7 @@ mod tests {
         project(
             &scenario(lines, Vec::new()),
             &journal,
-            &prices,
+            &PriceTable::from(&prices[..]),
             &ProjectionOpts {
                 today: "2026-10-01",
                 lookback: 0,

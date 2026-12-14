@@ -9,7 +9,8 @@
 //! compute_holdings` and made it the slowest one measured.
 
 use crate::decimal::Dec;
-use crate::model::{AccountDeclaration, Commodity, PriceDirective, Transaction};
+use crate::model::{AccountDeclaration, Commodity, Transaction};
+use crate::price_table::PriceSet;
 use crate::reports::{ReportError, bucket_label, last_n_buckets};
 
 use super::engine::{HoldingsFlows, holdings_at_each_with_flows};
@@ -65,7 +66,7 @@ pub struct HoldingsSeries {
 /// (unreachable for the intervals here).
 pub fn holdings_series(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -83,7 +84,7 @@ pub fn holdings_series(
 /// As [`holdings_series`].
 pub fn holdings_series_and_flows(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -95,7 +96,7 @@ pub fn holdings_series_and_flows(
 
 fn series_and_flows(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -163,6 +164,7 @@ mod tests {
     use super::*;
     use crate::holdings::test_helpers::{amt, buy, pd, posting, scope, txn, usd, with_cost};
     use crate::holdings::types::ScopeMode;
+    use crate::model::PriceDirective;
     use crate::reports::Interval;
 
     // VTI: 10 @ $200 on 2025-02-10, +10 @ $220 on 2025-04-10; priced $250 from

@@ -187,8 +187,8 @@ impl QuoteCache {
 pub(crate) fn cached_quotes(cache: &QuoteCache, journal: &Journal) -> Vec<(LiveQuote, i64)> {
     let symbols: BTreeSet<&str> = journal
         .prices
-        .iter()
-        .map(|price| price.commodity.0.as_str())
+        .priced_commodities()
+        .map(|commodity| commodity.0.as_str())
         .collect();
     let tickers = Tickers::for_journal(journal, &today_utc());
     symbols

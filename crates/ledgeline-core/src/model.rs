@@ -65,7 +65,7 @@ pub enum PostingType {
 }
 
 /// Which side of the number the commodity symbol is written on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CommoditySide {
     /// Symbol on the left, e.g. `$5.00`.
     Left,
@@ -74,7 +74,7 @@ pub enum CommoditySide {
 }
 
 /// Digit-group formatting: a separator and the group sizes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DigitGroups {
     /// Group separator character (e.g. `,` or `.`).
     pub mark: char,
@@ -83,7 +83,7 @@ pub struct DigitGroups {
 }
 
 /// How an amount is rendered: side, spacing, marks, grouping, precision.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AmountStyle {
     /// Commodity side.
     pub side: CommoditySide,
@@ -1271,8 +1271,8 @@ pub struct Journal {
     /// in file order — surfaced as diagnostics, like a failed balance
     /// assertion, never as a refusal to open.
     pub findings: Vec<ParseFinding>,
-    /// Market-price directives.
-    pub prices: Vec<PriceDirective>,
+    /// Market-price directives, compact and shared ([`PriceTable`]).
+    pub prices: crate::price_table::PriceTable,
     /// The commodity declared by a `D AMOUNT` default-commodity directive (the
     /// last one wins), if any.
     ///

@@ -686,11 +686,11 @@ fn held_symbols(
             .prices
             .iter()
             .fold(HashMap::new(), |mut dates, price| {
-                if last_held.contains_key(&price.commodity.0) {
+                if last_held.contains_key(&price.commodity().0) {
                     dates
-                        .entry(price.commodity.0.as_str())
+                        .entry(price.commodity().0.as_str())
                         .or_insert_with(BTreeSet::new)
-                        .insert(price.date.clone());
+                        .insert(price.date().to_string());
                 }
                 dates
             });

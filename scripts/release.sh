@@ -228,21 +228,20 @@ cmd_check() {
         fi
     fi
 
-    # The Windows legs fetch hledger by version (Nix can't run there), so the
-    # bundled hledger is pinned twice: flake.nix for the DMG, the workflows'
-    # HLEDGER_VERSION for the MSIs. Not the app's version, so its own check.
-    local flake_hledger workflow wf_hledger
-    flake_hledger=$(sed -n -E 's/^[[:space:]]*bundledHledgerVersion = "([^"]+)";.*/\1/p' flake.nix)
-    for workflow in .github/workflows/ci.yml .github/workflows/release.yml; do
-        wf_hledger=$(sed -n -E 's/^[[:space:]]*HLEDGER_VERSION: "([^"]+)".*/\1/p' "$workflow")
-        if [ -z "$wf_hledger" ] || [ "$wf_hledger" != "$flake_hledger" ]; then
-            echo "  DRIFT    $workflow HLEDGER_VERSION = ${wf_hledger:-missing} (flake.nix bundles $flake_hledger)" >&2
-            echo "           Bump it and HLEDGER_WINDOWS_SHA256 with bundledHledgerVersion." >&2
-            failures=$((failures + 1))
-        else
-            echo "  ok       $workflow HLEDGER_VERSION = $wf_hledger"
-        fi
-    done
+    # The Windows legs build hledger (Nix can't run there) in
+    # hledger-windows.yml, so the bundled hledger's commit is pinned twice:
+    # flake.nix's `hledger-src` input for the DMG, the workflow's HLEDGER_REV
+    # for the MSIs. Not the app's version, so its own check.
+    local flake_rev wf_rev workflow=.github/workflows/hledger-windows.yml
+    flake_rev=$(sed -n -E 's#^[[:space:]]*url = "github:simonmichael/hledger/([0-9a-f]{40})";.*#\1#p' flake.nix)
+    wf_rev=$(sed -n -E 's/^[[:space:]]*HLEDGER_REV: "([0-9a-f]{40})".*/\1/p' "$workflow")
+    if [ -z "$flake_rev" ] || [ -z "$wf_rev" ] || [ "$wf_rev" != "$flake_rev" ]; then
+        echo "  DRIFT    $workflow HLEDGER_REV = ${wf_rev:-missing} (flake.nix hledger-src = ${flake_rev:-missing})" >&2
+        echo "           Bump it with the flake's hledger-src commit." >&2
+        failures=$((failures + 1))
+    else
+        echo "  ok       $workflow HLEDGER_REV = $wf_rev"
+    fi
 
     # The release notes. Given a tag, a release is being cut, so the entry must
     # also be final; on a PR it only has to exist (the bump PR adds it).

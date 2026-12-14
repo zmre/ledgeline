@@ -12,7 +12,7 @@ use crate::holdings::{
 use crate::journal_meta;
 use crate::model::{
     AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, FindingKind,
-    Generated, Journal, Posting, PostingType, PriceDirective, SourcePos, Status, Transaction,
+    Generated, Journal, Posting, PostingType, SourcePos, Status, Transaction,
 };
 use crate::reports::account_class::account_classes_among;
 use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
@@ -2114,9 +2114,13 @@ pub fn journal_to_commodities(journal: &Journal) -> Vec<String> {
                 .chain(posting.balance_assertion.as_ref().map(|a| &a.amount))
         })
         .flat_map(amount_commodities);
-    let from_prices = journal.prices.iter().flat_map(|price| {
-        std::iter::once(price.commodity.0.as_str()).chain(amount_commodities(&price.price))
-    });
+    // Every commodity on either side of a price: the table already holds
+    // them deduplicated, so this never walks the prices themselves.
+    let from_prices = journal
+        .prices
+        .commodities()
+        .iter()
+        .map(|commodity| commodity.0.as_str());
     let distinct: HashSet<&str> = from_directives
         .chain(from_amounts)
         .chain(from_prices)
@@ -2176,17 +2180,18 @@ pub fn journal_to_prices_value(journal: &Journal) -> Result<serde_json::Value, s
     serde_json::to_value(journal_to_prices(journal))
 }
 
-fn price_to_wire(price: &PriceDirective) -> WireMarketPrice {
+fn price_to_wire(price: crate::price_table::PriceRef<'_>) -> WireMarketPrice {
+    let quantity = price.quantity();
     WireMarketPrice {
-        mpdate: price.date.clone(),
+        mpdate: price.date().to_string(),
         // `P DATE FROM PRICE` prices commodity FROM in the price's commodity.
-        mpfrom: price.commodity.0.clone(),
+        mpfrom: price.commodity().0.clone(),
         mprate: WireQuantity {
-            decimal_mantissa: price.price.quantity.mantissa,
-            decimal_places: price.price.quantity.places,
-            floating_point: price.price.quantity.floating_point(),
+            decimal_mantissa: quantity.mantissa,
+            decimal_places: quantity.places,
+            floating_point: quantity.floating_point(),
         },
-        mpto: price.price.commodity.0.clone(),
+        mpto: price.target().0.clone(),
     }
 }
 

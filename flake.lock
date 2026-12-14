@@ -70,6 +70,23 @@
         "type": "github"
       }
     },
+    "hledger-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797191495,
+        "narHash": "sha256-QazqE8dedUrnPEBFu1BZnYpOEfinHE0IFYZ9ZzBFgig=",
+        "owner": "simonmichael",
+        "repo": "hledger",
+        "rev": "5be086ed18e2c85069f0e544f4b42d931dcfc48f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "simonmichael",
+        "repo": "hledger",
+        "rev": "5be086ed18e2c85069f0e544f4b42d931dcfc48f",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1796087880,
@@ -91,6 +108,7 @@
         "crane": "crane",
         "flake-utils": "flake-utils",
         "git-hooks": "git-hooks",
+        "hledger-src": "hledger-src",
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay"
       }

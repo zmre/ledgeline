@@ -1689,13 +1689,18 @@ fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyl
             }
         }
     }
-    for price in &journal.prices {
-        collect_amounts(&price.price, &mut amounts);
-    }
     amounts
         .into_iter()
         .find(|amount| &amount.commodity == commodity)
         .map(|amount| amount.style.clone())
+        // Price directives come last, in the order they were declared.
+        .or_else(|| {
+            journal
+                .prices
+                .iter()
+                .find(|price| price.target() == commodity)
+                .map(|price| price.style().clone())
+        })
 }
 
 /// Push `amount` and every amount nested in its cost chain onto `out`.

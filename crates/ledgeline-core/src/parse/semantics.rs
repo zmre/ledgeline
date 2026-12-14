@@ -200,6 +200,11 @@ fn canonicalise(journal: &mut Journal) -> Result<(), ParseError> {
             .or_insert_with(|| amount.style.clone());
         Ok(())
     })?;
+    // `visit_amounts` leaves the `P` prices out; they come last, as before.
+    for price in &journal.prices {
+        seen.entry(price.target().clone())
+            .or_insert_with(|| price.style().clone());
+    }
     let convert = |amount: &mut Amount| -> Result<bool, ParseError> {
         convert_amount(amount, &table, &declared, &seen)
     };
@@ -235,7 +240,7 @@ fn canonicalise(journal: &mut Journal) -> Result<(), ParseError> {
             }
         }
     }
-    for price in &mut journal.prices {
+    journal.prices = journal.prices.try_map(|price| {
         convert(&mut price.price)?;
         if let Some(target) = table.get(&price.commodity.0) {
             // One alias unit costs the price, so one canonical unit costs
@@ -245,7 +250,8 @@ fn canonicalise(journal: &mut Journal) -> Result<(), ParseError> {
             }
             price.commodity = target.canonical.clone();
         }
-    }
+        Ok::<(), ParseError>(())
+    })?;
     Ok(())
 }
 
@@ -393,6 +399,12 @@ fn apply_declared_styles(journal: &mut Journal) {
         }
         Ok(())
     });
+    journal.prices.restyle(|commodity, style| {
+        declared.get(commodity).map(|declared| AmountStyle {
+            precision: style.precision,
+            ..declared.clone()
+        })
+    });
 }
 
 /// Call `visit` on every amount the journal holds: posting amounts with their
@@ -452,9 +464,9 @@ fn visit_amounts(
             each(&mut assertion.amount)?;
         }
     }
-    for price in &mut journal.prices {
-        each(&mut price.price)?;
-    }
+    // `P` prices are NOT visited here: they live in a compact table that
+    // cannot lend out `&mut Amount`s. `canonicalise` and
+    // `apply_declared_styles` handle them on their own.
     Ok(())
 }
 
@@ -522,10 +534,13 @@ mod tests {
             "2026-01-05 x\n    assets:cash  $0 = $-50\n    equity  0 USD\n",
         ));
         let usd = Commodity("USD".into());
-        assert_eq!(j.prices[0].price.commodity, usd);
+        assert_eq!(j.prices.to_directives()[0].price.commodity, usd);
         // One minute costs $2, so one hour costs $120.
-        assert_eq!(j.prices[1].commodity, Commodity("hrs".into()));
-        assert_eq!(j.prices[1].price.quantity, Dec::new(120, 0));
+        assert_eq!(
+            j.prices.to_directives()[1].commodity,
+            Commodity("hrs".into())
+        );
+        assert_eq!(j.prices.to_directives()[1].price.quantity, Dec::new(120, 0));
         let periodic = &j.periodic_transactions[0].postings;
         assert_eq!(periodic[0].amounts[0].commodity, usd);
         assert_eq!(periodic[1].amounts[0].commodity, usd);

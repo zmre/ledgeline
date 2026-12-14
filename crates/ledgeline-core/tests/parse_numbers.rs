@@ -365,10 +365,17 @@ fn a_quoted_commodity_in_a_price_directive_associates_with_the_posting() {
     );
     let journal = parse_journal(&text, "t.journal").expect("parses");
     assert_eq!(journal.prices.len(), 1);
-    assert_eq!(journal.prices[0].commodity.0, "green apples");
-    assert_eq!(journal.prices[0].price.quantity, Dec::new(100, 2));
     assert_eq!(
-        journal.prices[0].commodity, journal.transactions[0].postings[0].amounts[0].commodity,
+        journal.prices.to_directives()[0].commodity.0,
+        "green apples"
+    );
+    assert_eq!(
+        journal.prices.to_directives()[0].price.quantity,
+        Dec::new(100, 2)
+    );
+    assert_eq!(
+        journal.prices.to_directives()[0].commodity,
+        journal.transactions[0].postings[0].amounts[0].commodity,
         "the price directive must name the same commodity as the posting"
     );
 }

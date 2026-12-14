@@ -12,7 +12,7 @@
 //! The I/O half (reading the files, deciding whether an `include` already
 //! picks the new file up, the pinned multi-file write) is `prices_api`'s.
 
-use ledgeline_core::model::PriceDirective;
+use ledgeline_core::PriceTable;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -107,7 +107,7 @@ struct Footprint<'a> {
 /// may target, in the caller's preferred order; a file not in it never wins,
 /// however many prices it holds. Of the candidates, the newest `P` date wins,
 /// then the most `P` lines, then the earliest in `files`.
-pub(crate) fn homes(prices: &[PriceDirective], files: &[&Path]) -> HashMap<String, usize> {
+pub(crate) fn homes(prices: &PriceTable, files: &[&Path]) -> HashMap<String, usize> {
     let position: HashMap<&Path, usize> = files
         .iter()
         .enumerate()
@@ -115,19 +115,19 @@ pub(crate) fn homes(prices: &[PriceDirective], files: &[&Path]) -> HashMap<Strin
         .collect();
     let mut footprints: HashMap<(&str, usize), Footprint> = HashMap::new();
     for price in prices {
-        let Some(&at) = position.get(price.source_file.as_path()) else {
+        let Some(&at) = position.get(price.source_file()) else {
             continue;
         };
         footprints
-            .entry((price.commodity.0.as_str(), at))
+            .entry((price.commodity().0.as_str(), at))
             .and_modify(|seen| {
                 seen.count += 1;
-                if price.date.as_str() > seen.newest {
-                    seen.newest = &price.date;
+                if price.date() > seen.newest {
+                    seen.newest = price.date();
                 }
             })
             .or_insert(Footprint {
-                newest: &price.date,
+                newest: price.date(),
                 count: 1,
             });
     }
@@ -168,6 +168,7 @@ pub(crate) fn header(symbol: &str) -> String {
 mod tests {
     use super::*;
     use ledgeline_core::decimal::Dec;
+    use ledgeline_core::model::PriceDirective;
     use ledgeline_core::model::{Amount, AmountStyle, Commodity, CommoditySide};
     use std::path::PathBuf;
 
@@ -206,7 +207,7 @@ mod tests {
             price("2026-06-01", "AAPL", "/j/prices/AAPL.prices"),
         ];
         let names = ["/j/old.journal", "/j/prices/AAPL.prices"];
-        let homes = homes(&prices, &files(&names));
+        let homes = homes(&PriceTable::from(prices.as_slice()), &files(&names));
         assert_eq!(homes.get("AAPL"), Some(&1), "newest date beats more lines");
     }
 
@@ -220,12 +221,12 @@ mod tests {
             price("2026-06-01", "BND", "/j/b.journal"),
         ];
         let names = ["/j/a.journal", "/j/b.journal"];
-        let homes = homes(&prices, &files(&names));
+        let homes = homes(&PriceTable::from(prices.as_slice()), &files(&names));
         assert_eq!(homes.get("VTI"), Some(&1), "same date, b has two lines");
         assert_eq!(homes.get("BND"), Some(&0), "a full tie keeps target order");
         let reversed = ["/j/b.journal", "/j/a.journal"];
         assert_eq!(
-            super::homes(&prices, &files(&reversed)).get("BND"),
+            super::homes(&PriceTable::from(prices.as_slice()), &files(&reversed)).get("BND"),
             Some(&0)
         );
     }
@@ -238,7 +239,7 @@ mod tests {
             price("2026-06-01", "MSFT", "/j/locked.journal"),
         ];
         let names = ["/j/prices.journal"];
-        let homes = homes(&prices, &files(&names));
+        let homes = homes(&PriceTable::from(prices.as_slice()), &files(&names));
         assert_eq!(homes.get("AAPL"), Some(&0));
         assert_eq!(homes.get("MSFT"), None, "no writable file prices it");
     }

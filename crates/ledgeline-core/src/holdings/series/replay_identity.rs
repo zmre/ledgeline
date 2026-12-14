@@ -14,6 +14,7 @@
 //! therefore compared as an exact `(mantissa, places)` pair, with `gain_pct`
 //! compared as raw `f64` bits.
 
+use crate::model::PriceDirective;
 use std::cmp::Ordering;
 
 use super::*;
@@ -122,7 +123,7 @@ fn report_bits(report: &HoldingsReport) -> ReportBits {
 /// windowing off. Verbatim from the loop `holdings_series` used to contain.
 fn per_point_reports(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,
@@ -150,7 +151,7 @@ fn per_point_reports(
 /// The pre-PERF-5b `holdings_series`, transcribed whole.
 fn per_point_series(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     commodity_tags: &[(Commodity, Vec<(String, String)>)],
     scope: &HoldingsScope,

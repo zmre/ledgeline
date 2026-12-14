@@ -910,14 +910,19 @@ fn price_currencies(ctx: &Ctx, commodity: &str, prices: &[PriceInput]) -> Result
         .collect();
     // The header holds this proposal's directives, these prices among them:
     // only the copies parsed last are this edit's.
-    let ours = &parsed.prices[parsed.prices.len().saturating_sub(prices.len())..];
-    for (input, parsed) in prices.iter().zip(ours) {
-        check_grouping(input.price.trim(), &marks_of([&parsed.price]))?;
+    let ours: Vec<_> = parsed
+        .prices
+        .iter()
+        .skip(parsed.prices.len().saturating_sub(prices.len()))
+        .collect();
+    for (input, parsed) in prices.iter().zip(&ours) {
+        check_grouping(input.price.trim(), &marks_of([&parsed.price()]))?;
     }
     let problems: Vec<String> = ours
         .iter()
         .filter_map(|p| {
-            let price = &p.price;
+            let owned = p.price();
+            let price = &owned;
             let named = price.commodity.0.as_str();
             let shown = ledgeline_core::render_amount(price);
             if named.is_empty() {
@@ -925,7 +930,7 @@ fn price_currencies(ctx: &Ctx, commodity: &str, prices: &[PriceInput]) -> Result
                 let currency = currencies.first()?;
                 Some(format!(
                     "the price {shown} for {commodity} on {} has no currency; write it with one, e.g. \"{}\"",
-                    p.date,
+                    p.date(),
                     ledgeline_core::render_amount(&ledgeline_core::model::Amount {
                         commodity: ledgeline_core::model::Commodity((*currency).to_string()),
                         ..price.clone()
@@ -934,13 +939,13 @@ fn price_currencies(ctx: &Ctx, commodity: &str, prices: &[PriceInput]) -> Result
             } else if named.trim_matches('"') == commodity.trim_matches('"') {
                 Some(format!(
                     "the price {shown} on {} prices {commodity} in itself; give its value in a currency ({})",
-                    p.date,
+                    p.date(),
                     currencies.join(", ")
                 ))
             } else if !currencies.is_empty() && !currencies.contains(&named) {
                 Some(format!(
                     "the price {shown} on {} is in \"{named}\", which the books don't have (they use {})",
-                    p.date,
+                    p.date(),
                     currencies.join(", ")
                 ))
             } else {
@@ -2132,7 +2137,7 @@ fn span(base: &Journal, staged: &Journal) -> Vec<String> {
             .transactions
             .iter()
             .map(|t| t.date.clone())
-            .chain(journal.prices.iter().map(|p| p.date.clone()))
+            .chain(journal.prices.iter().map(|p| p.date().to_string()))
             .collect()
     };
     let all: Vec<String> = dates(base).into_iter().chain(dates(staged)).collect();

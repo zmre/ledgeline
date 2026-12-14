@@ -211,7 +211,7 @@ fn conversion_residual(txns: &[Transaction], from: Option<&str>, to: Option<&str
 /// then the explicit `P` directives (so an explicit price wins a same-date tie).
 fn all_prices(journal: &Journal) -> Vec<PriceDirective> {
     let mut all = infer_market_prices(&journal.transactions).expect("inference must not overflow");
-    all.extend_from_slice(&journal.prices);
+    all.extend(journal.prices.to_directives());
     all
 }
 

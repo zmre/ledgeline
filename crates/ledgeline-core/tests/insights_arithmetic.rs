@@ -293,7 +293,7 @@ fn holdings_and_net_worth_agree_on_the_cost_priced_gld_lot() {
     // The set every Insights box now uses: inferred first so an explicit price
     // wins a same-date tie.
     let mut all = infer_market_prices(&journal.transactions).expect("inference succeeds");
-    all.extend_from_slice(&journal.prices);
+    all.extend(journal.prices.to_directives());
 
     let with_inferred = compute_holdings(
         &journal.transactions,

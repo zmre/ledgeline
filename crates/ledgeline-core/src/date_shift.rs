@@ -886,8 +886,8 @@ mod tests {
         }
         assert_eq!(before.prices.len(), after.prices.len());
         for (old, new) in before.prices.iter().zip(&after.prices) {
-            assert_eq!(add_months(&old.date, months), new.date);
-            assert_eq!(old.price, new.price);
+            assert_eq!(add_months(old.date(), months), new.date());
+            assert_eq!(old.price(), new.price());
         }
         let newest = after.transactions.iter().map(|txn| txn.date.as_str()).max();
         assert!(

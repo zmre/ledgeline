@@ -268,11 +268,11 @@ fn security_currencies(
         }
     }
     for price in &applied.prices {
-        if securities.contains(price.commodity.0.as_str())
-            && currencies.is_currency(&price.price.commodity.0)
+        if securities.contains(price.commodity().0.as_str())
+            && currencies.is_currency(&price.target().0)
         {
-            out.entry(price.commodity.0.clone())
-                .or_insert_with(|| price.price.commodity.clone());
+            out.entry(price.commodity().0.clone())
+                .or_insert_with(|| price.target().clone());
         }
     }
     out

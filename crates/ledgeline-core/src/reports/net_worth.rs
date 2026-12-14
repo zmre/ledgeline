@@ -26,7 +26,8 @@ use super::mixed_amount::MixedAmount;
 use super::periods::{Interval, bucket_as_of, last_n_buckets};
 use super::prices::{PriceDb, ValuationMeta, infer_market_prices, value_at};
 use super::types::{PeriodReport, PeriodRow, ReportMeta, RowKind};
-use crate::model::{Commodity, PriceDirective, Transaction};
+use crate::model::{Commodity, Transaction};
+use crate::price_table::PriceSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 struct BucketData {
@@ -90,7 +91,7 @@ pub struct NetWorthOpts<'a> {
 /// earliest column a posting dated `date` contributes to. `None` when the
 /// posting falls after the last column and so appears in no bucket at all.
 ///
-/// `as_ofs` is strictly ascending (see [`net_worth_priced`]) and every date here
+/// `as_ofs` is strictly ascending (see [`net_worth_with_db`]) and every date here
 /// is a zero-padded ISO `YYYY-MM-DD`, whose lexical and chronological orders
 /// coincide — the same equivalence `account_totals`' own `date > to` bound
 /// relies on.
@@ -150,45 +151,23 @@ fn row_kinds<'a>(members: impl Iterator<Item = (&'a str, RowKind)>) -> HashMap<S
 /// Returns [`ReportError`] on decimal overflow or bad bucket math.
 pub fn net_worth(
     txns: &[Transaction],
-    explicit_prices: &[PriceDirective],
+    explicit_prices: &(impl PriceSet + ?Sized),
     opts: &NetWorthOpts,
 ) -> Result<PeriodReport, ReportError> {
     // Explicit `P` directives PLUS prices inferred from `@`/`@@` costs. Inferred
     // go first so an explicit price wins a same-date tie (hledger's precedence).
-    let mut all_prices = infer_market_prices(txns)?;
-    all_prices.extend_from_slice(explicit_prices);
-    net_worth_priced(txns, &all_prices, opts)
+    let db = PriceDb::with_inferred(&infer_market_prices(txns)?, explicit_prices);
+    net_worth_with_db(txns, &db, opts)
 }
 
-/// [`net_worth`] over a price set the caller has already combined.
-///
-/// `all_prices` must be exactly what [`net_worth`] builds — the inferred prices
-/// followed by the explicit `P` directives — so the two entry points value a
-/// position identically. It exists because [`super::insights`] already holds
-/// that set and re-deriving it costs a full pass over every posting per call
-/// (PERF-5c). [`crate::projections`] holds it too, which is why this is
-/// `pub(crate)` rather than `pub(super)`: `project` builds the combined set to
-/// value its own opening balances and then opens its net-worth series here, and
-/// going in through [`net_worth`] made it pay for `infer_market_prices` — a sort
-/// of the whole journal plus an allocation per costed posting — a second time,
-/// on a route the SPA re-runs on a 250 ms keystroke debounce.
+/// [`net_worth`] over a [`PriceDb`] the caller has already built from exactly
+/// what [`net_worth`] combines — the inferred prices beneath the explicit `P`
+/// directives — for a caller that values several boxes from it
+/// ([`super::insights`], [`crate::projections`]) and so builds it once rather
+/// than per call (PERF-5c).
 ///
 /// # Errors
-/// Returns [`ReportError`] on decimal overflow or bad bucket math.
-pub(crate) fn net_worth_priced(
-    txns: &[Transaction],
-    all_prices: &[PriceDirective],
-    opts: &NetWorthOpts,
-) -> Result<PeriodReport, ReportError> {
-    net_worth_with_db(txns, &PriceDb::build(all_prices), opts)
-}
-
-/// [`net_worth_priced`] over the [`PriceDb`] built from that same combined set,
-/// for a caller that values several boxes from it ([`super::insights`]) and so
-/// builds it once rather than per call.
-///
-/// # Errors
-/// As [`net_worth_priced`].
+/// As [`net_worth`].
 pub(crate) fn net_worth_with_db(
     txns: &[Transaction],
     prices: &PriceDb,
@@ -369,6 +348,7 @@ mod tests {
     use super::super::test_support::{amount, price, txn, usd};
     use super::*;
     use crate::decimal::Dec;
+    use crate::model::PriceDirective;
 
     fn c(s: &str) -> Commodity {
         Commodity(s.into())

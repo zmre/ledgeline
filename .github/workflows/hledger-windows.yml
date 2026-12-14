@@ -1,0 +1,82 @@
+name: hledger for Windows
+
+# The hledger.exe the Windows legs test against (ci.yml) and bundle (the MSIs
+# and portable zip, release.yml): built here from the same hledger commit
+# flake.nix builds for the DMG and the dev shell (its `hledger-src` input).
+# That commit is on hledger's `main`, ahead of any release, so there is no
+# published Windows binary to download; `scripts/release.sh check` holds
+# HLEDGER_REV below to flake.nix.
+#
+# x64 only, as hledger's own releases: Windows on Arm runs it emulated.
+# Built with the runner's GHC through stack and hledger's own stack.yaml, as
+# hledger's binaries-windows-x64 workflow does. The finished exe is cached by
+# commit, so only the first run after a bump builds (roughly 30-60 minutes);
+# the stack root is cached by stack.yaml for the next bump.
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  build:
+    name: hledger.exe (x64)
+    runs-on: windows-2025
+    env:
+      HLEDGER_REV: "5be086ed18e2c85069f0e544f4b42d931dcfc48f"
+      # Short: GHC builds on Windows trip over MAX_PATH under the default root.
+      STACK_ROOT: C:\sr
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Cache hledger.exe
+        id: exe
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: hledger-bin
+          key: hledger-windows-x64-${{ env.HLEDGER_REV }}-v1
+
+      - name: Check out hledger
+        if: steps.exe.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hledgerorg/hledger
+          ref: ${{ env.HLEDGER_REV }}
+          path: hledger-src
+          persist-credentials: false
+
+      - name: Cache the stack root
+        if: steps.exe.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:\sr
+          key: hledger-windows-stack-root-${{ hashFiles('hledger-src/stack.yaml') }}
+          restore-keys: hledger-windows-stack-root-
+
+      # `--system-ghc`: the runner's GHC when it is the one stack.yaml names,
+      # otherwise stack installs that one. Only the hledger CLI (and so
+      # hledger-lib), not hledger-ui or hledger-web.
+      - name: Build hledger
+        if: steps.exe.outputs.cache-hit != 'true'
+        working-directory: hledger-src
+        run: |
+          set -euo pipefail
+          stack --system-ghc --stack-yaml stack.yaml build hledger --copy-bins --local-bin-path ../hledger-bin
+          stack --system-ghc --stack-yaml stack.yaml exec -- strip ../hledger-bin/hledger.exe
+
+      - name: Smoke-test hledger.exe
+        run: |
+          set -euo pipefail
+          ./hledger-bin/hledger.exe --version
+          ./hledger-bin/hledger.exe --version | grep -q '^hledger 2\.'
+          printf '2026-01-01 x\n    a  1 USD\n    b\n' > smoke.journal
+          ./hledger-bin/hledger.exe --no-conf -f smoke.journal bal
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hledger-windows-x64
+          path: hledger-bin/hledger.exe
+          if-no-files-found: error
+          retention-days: 14

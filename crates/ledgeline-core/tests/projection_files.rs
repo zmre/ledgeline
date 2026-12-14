@@ -19,7 +19,7 @@
 use ledgeline_core::auto_form::{AutoRuleForm, FormAmount, FormPosting, form_from_rule, render};
 use ledgeline_core::decimal::Dec;
 use ledgeline_core::model::{
-    AccountName, Amount, AmountStyle, Commodity, CommoditySide, PriceDirective, Transaction,
+    AccountName, Amount, AmountStyle, Commodity, CommoditySide, Transaction,
 };
 use ledgeline_core::parse::{JournalStyles, parse_period_spec};
 use ledgeline_core::projections::serialize::{
@@ -44,6 +44,7 @@ use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::reports::balance_sheet::BalanceSheetReport;
 use ledgeline_core::reports::income_statement::{Columns, IncomeStatementReport};
 use ledgeline_core::reports::outline::OutlineKind;
+use ledgeline_core::reports::prices::PriceStack;
 use ledgeline_core::reports::{
     AccountPeriodsOpts, AccountReportOpts, AccountSection, AccountTypes, BalanceMode, BsOpts,
     BsSectionKind, BucketSpan, CfOpts, CfTags, IS_GROUP_TAG, Interval, IsOpts, MixedAmount,
@@ -1509,7 +1510,7 @@ struct Parity {
     declared: BTreeMap<String, AccountType>,
     forecast: Forecast,
     txns: Vec<Transaction>,
-    prices: Vec<PriceDirective>,
+    prices: PriceStack,
     cadence: Cadence,
     /// Which "Show empty accounts" settings the Accounts claims run.
     empties: Vec<bool>,

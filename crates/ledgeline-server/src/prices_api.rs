@@ -491,7 +491,7 @@ fn price_counts(journal: &Journal) -> HashMap<&FsPath, usize> {
         .prices
         .iter()
         .fold(HashMap::new(), |mut tally, price| {
-            *tally.entry(price.source_file.as_path()).or_insert(0) += 1;
+            *tally.entry(price.source_file()).or_insert(0) += 1;
             tally
         })
 }
@@ -800,9 +800,9 @@ pub(crate) fn route(
             .iter()
             .fold(HashMap::new(), |mut found, price| {
                 found
-                    .entry(price.source_file.as_path())
+                    .entry(price.source_file())
                     .or_insert_with(HashSet::new)
-                    .insert(price.commodity.0.as_str());
+                    .insert(price.commodity().0.as_str());
                 found
             });
 
@@ -2060,7 +2060,7 @@ mod tests {
             commodity_aliases: vec![],
             assert_rules: vec![],
             findings: vec![],
-            prices,
+            prices: prices.into(),
             default_commodity: None,
             decimal_mark: None,
             leading_comment: None,

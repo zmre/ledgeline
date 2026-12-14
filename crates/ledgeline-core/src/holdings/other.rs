@@ -26,7 +26,8 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::decimal::Dec;
-use crate::model::{AccountDeclaration, AccountName, Commodity, PriceDirective, Transaction};
+use crate::model::{AccountDeclaration, AccountName, Commodity, Transaction};
+use crate::price_table::PriceSet;
 use crate::reports::{
     AccountType, AccountTypes, MixedAmount, PostingFilter, PriceDb, ReportError, ValuationMeta,
     account_decls_from, account_totals, bucket_label, declared_types, infer_market_prices,
@@ -169,7 +170,7 @@ impl<'a> OtherInputs<'a> {
     /// Returns [`ReportError`] on decimal overflow while inferring prices.
     pub fn build(
         txns: &'a [Transaction],
-        explicit_prices: &[PriceDirective],
+        explicit_prices: &(impl PriceSet + ?Sized),
         accounts: &'a [AccountDeclaration],
     ) -> Result<Self, ReportError> {
         let classes = declared_holdings_classes(accounts);
@@ -178,10 +179,8 @@ impl<'a> OtherInputs<'a> {
         let txns = currencies.without_counting_units(txns);
         // Inferred first so an explicit `P` wins a same-date tie — hledger's
         // precedence, and exactly the order `net_worth` combines them in.
-        let mut all_prices = infer_market_prices(&txns)?;
-        all_prices.extend_from_slice(explicit_prices);
         Ok(Self {
-            db: PriceDb::build(&all_prices),
+            db: PriceDb::with_inferred(&infer_market_prices(&txns)?, explicit_prices),
             roles: declared_valuation_roles(accounts),
             account_tags: account_tag_map(accounts),
             row_roots: row_roots(&txns, &classes, &types, &currencies),
@@ -512,7 +511,7 @@ fn ever_held<'s>(
 /// Returns [`ReportError`] on decimal overflow.
 pub fn first_other_holding_date(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
 ) -> Result<Option<String>, ReportError> {
@@ -644,7 +643,7 @@ fn rows_at(
 /// class.
 pub fn other_holdings(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
 ) -> Result<OtherHoldingsReport, ReportError> {
@@ -805,7 +804,7 @@ pub fn other_holdings(
 /// unrecognized `holdings:` class.
 pub fn other_holdings_series(
     txns: &[Transaction],
-    prices: &[PriceDirective],
+    prices: &(impl PriceSet + ?Sized),
     accounts: &[AccountDeclaration],
     scope: &HoldingsScope,
     window: &SeriesWindow,

@@ -66,7 +66,7 @@ fn travel_cross_rates_no_longer_zero_a_dollar_portfolio() {
     // The frequency ranking on its own still answers EUR — the bug's cause is
     // intact and it is the CHOICE built on top of it that changed.
     assert_eq!(
-        PriceDb::build(&journal.prices).base_commodity(),
+        PriceDb::from_table(&journal.prices).base_commodity(),
         Some(&Commodity("EUR".to_string()))
     );
 

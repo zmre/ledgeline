@@ -285,7 +285,11 @@ pub(crate) struct Snapshot {
     /// external hledger-web client pays its 563 ms and 347 MB at 200k — once per
     /// snapshot, with bytes identical to what the eager build produced.
     pub(crate) transactions: std::sync::OnceLock<Bytes>,
-    pub(crate) prices: Bytes,
+    /// The hledger-web `/prices` body, lazy for the same reason as
+    /// [`Snapshot::transactions`]: the SPA never asks for it, and a journal
+    /// with millions of `P` lines paid 757 ms and 794 MB for it on every open
+    /// and every edit's republish.
+    pub(crate) prices: std::sync::OnceLock<Bytes>,
     pub(crate) commodities: Bytes,
     pub(crate) accounts: Bytes,
     /// The `/api/journal` payload: which journal the user is looking at (see
@@ -402,7 +406,6 @@ impl Snapshot {
         let rest = (
             json_bytes(&wire::version_value()),
             json_bytes(&wire::journal_to_accountnames(&journal)),
-            json_bytes(&wire::journal_to_prices(&journal)),
             json_bytes(&wire::journal_to_commodities(&journal)),
             json_bytes(&wire::journal_to_accounts(&journal)),
             json_bytes(&JournalInfoBody {
@@ -416,13 +419,13 @@ impl Snapshot {
                     .unwrap_or_default(),
             }),
         );
-        let (version, accountnames, prices, commodities, accounts, journal_info) = rest;
+        let (version, accountnames, commodities, accounts, journal_info) = rest;
         Self {
             etag,
             version,
             accountnames,
             transactions: std::sync::OnceLock::new(),
-            prices,
+            prices: std::sync::OnceLock::new(),
             commodities,
             accounts,
             journal_info,
@@ -2214,34 +2217,53 @@ async fn accountnames(State(state): State<AppState>, headers: HeaderMap) -> Resp
 }
 
 /// `/transactions` is serialized on first request (see
-/// [`Snapshot::transactions`]): on the blocking pool, so the 563 ms at 200k
-/// never stalls a runtime worker, and at most once per snapshot. A revalidation
-/// that hits needs no body at all, so it is answered before any of that.
+/// [`Snapshot::transactions`]).
 async fn transactions(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let snapshot = state.snapshot();
-    if let Some(body) = snapshot.transactions.get() {
-        return serve(&snapshot, &headers, body);
+    serve_lazy(
+        state.snapshot(),
+        &headers,
+        |snapshot| &snapshot.transactions,
+        |journal| json_bytes(&wire::journal_to_transactions(journal)),
+    )
+    .await
+}
+
+/// `/prices` is serialized on first request (see [`Snapshot::prices`]).
+async fn prices(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    serve_lazy(
+        state.snapshot(),
+        &headers,
+        |snapshot| &snapshot.prices,
+        |journal| json_bytes(&wire::journal_to_prices(journal)),
+    )
+    .await
+}
+
+/// Serve a body the snapshot builds on FIRST REQUEST: on the blocking pool, so
+/// a large build never stalls a runtime worker, and at most once per snapshot.
+/// A revalidation that hits needs no body at all, so it is answered before any
+/// of that.
+async fn serve_lazy(
+    snapshot: Arc<Snapshot>,
+    headers: &HeaderMap,
+    cell: fn(&Snapshot) -> &std::sync::OnceLock<Bytes>,
+    build: fn(&Journal) -> Bytes,
+) -> Response {
+    if let Some(body) = cell(&snapshot).get() {
+        return serve(&snapshot, headers, body);
     }
-    if if_none_match_hits(&headers, &snapshot.etag) {
-        return serve(&snapshot, &headers, &Bytes::new());
+    if if_none_match_hits(headers, &snapshot.etag) {
+        return serve(&snapshot, headers, &Bytes::new());
     }
     let worker = Arc::clone(&snapshot);
     let built = reports_api::compute(move || {
-        Ok(worker
-            .transactions
-            .get_or_init(|| json_bytes(&wire::journal_to_transactions(&worker.journal)))
-            .clone())
+        Ok(cell(&worker).get_or_init(|| build(&worker.journal)).clone())
     })
     .await;
     match built {
-        Ok(body) => serve(&snapshot, &headers, &body.0),
+        Ok(body) => serve(&snapshot, headers, &body.0),
         Err(error) => error.into_response(),
     }
-}
-
-async fn prices(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let snapshot = state.snapshot();
-    serve(&snapshot, &headers, &snapshot.prices)
 }
 
 async fn commodities(State(state): State<AppState>, headers: HeaderMap) -> Response {

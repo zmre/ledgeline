@@ -33,10 +33,11 @@ use ledgeline_core::holdings::{
     holdings_series, last_held_dates, other_holdings, prices_any_held, return_anchor_range,
     series_count,
 };
-use ledgeline_core::model::{Commodity, Journal, PriceDirective};
+use ledgeline_core::model::{Commodity, Journal};
 use ledgeline_core::reports::outline::{OutlineKind, account_names};
 use ledgeline_core::reports::periods;
 use ledgeline_core::reports::periods::MAX_BUCKETS;
+use ledgeline_core::reports::prices::{PriceLayer, PriceStack};
 use ledgeline_core::reports::{
     Amounts, BalanceSheetColumns, BalanceSheetReport, BarLabel, BsColumnGroup, BsColumnRow,
     BsColumnSection, BsColumnSubsection, BsGroup, BsOpts, BsRow, BsSection, BsSectionKind,
@@ -4608,7 +4609,7 @@ pub(crate) async fn budget(
         )?;
         // Valued like `hledger bal --budget -V`: explicit `P` prices only, at
         // the span's last day (see `budget_summary`'s module docs).
-        let prices = PriceDb::build(&snapshot.journal.prices);
+        let prices = PriceDb::from_table(&snapshot.journal.prices);
         let summary = budget_summary(&report, &declared, &prices, &window.end, &as_of)?;
         Ok(WireBudgetReport::new(&report, &summary))
     })
@@ -4815,7 +4816,7 @@ pub(crate) async fn holdings(
             .flatten();
         let report = compute_holdings(
             &journal.transactions,
-            Live::prices(live.as_ref(), journal),
+            &Live::prices(live.as_ref(), journal),
             &journal.accounts,
             &journal.commodity_tags,
             &scope,
@@ -5011,7 +5012,7 @@ pub(crate) async fn holdings_series_report(
         let series_over = |window: &SeriesWindow| {
             holdings_series(
                 &journal.transactions,
-                prices,
+                &prices,
                 &journal.accounts,
                 &journal.commodity_tags,
                 &scope,
@@ -5122,7 +5123,7 @@ pub(crate) async fn other_holdings_report(
             .flatten();
         let report = other_holdings(
             &journal.transactions,
-            Live::prices(live.as_ref(), journal),
+            &Live::prices(live.as_ref(), journal),
             &journal.accounts,
             &scope,
         )?;
@@ -5177,7 +5178,7 @@ pub(crate) async fn other_holdings_series_report(
         // Built once: `since=inception`, the series and the anchor all read them.
         let inputs = OtherInputs::build(
             &journal.transactions,
-            Live::prices(live.as_ref(), journal),
+            &Live::prices(live.as_ref(), journal),
             &journal.accounts,
         )?;
         let window = series_window(
@@ -5280,7 +5281,7 @@ fn anchor_for(
 /// holds a usable quote dated today — otherwise the request is exactly the
 /// non-live one. Reads memory only; never the network, never a file.
 struct Live {
-    prices: Vec<PriceDirective>,
+    prices: PriceStack,
     times: BTreeMap<String, i64>,
 }
 
@@ -5300,14 +5301,17 @@ impl Live {
             .filter(|(quote, _)| live.iter().any(|price| price.commodity.0 == quote.symbol))
             .map(|(quote, time)| (quote.symbol, time))
             .collect();
-        let mut prices = journal.prices.clone();
-        prices.extend(live);
+        let prices =
+            PriceStack::new(vec![PriceLayer::all(journal.prices.clone())]).with_directives(&live);
         Some(Self { prices, times })
     }
 
     /// The prices a request values with: the live set when there is one.
-    fn prices<'a>(live: Option<&'a Self>, journal: &'a Journal) -> &'a [PriceDirective] {
-        live.map_or(journal.prices.as_slice(), |live| live.prices.as_slice())
+    fn prices(live: Option<&Self>, journal: &Journal) -> PriceStack {
+        live.map_or_else(
+            || PriceStack::new(vec![PriceLayer::all(journal.prices.clone())]),
+            |live| live.prices.clone(),
+        )
     }
 
     /// The newest quote time among `held` — `liveAt`.

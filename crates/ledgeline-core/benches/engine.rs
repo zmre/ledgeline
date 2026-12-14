@@ -121,7 +121,7 @@ impl Fixture {
         let declared = declared_types(&decls);
         let mut all_prices = infer_market_prices(&journal.transactions)
             .expect("cost-inferred prices must not overflow");
-        all_prices.extend_from_slice(&journal.prices);
+        all_prices.extend(journal.prices.to_directives());
         let price_db = PriceDb::build(&all_prices);
         let totals = account_totals(&journal.transactions, &PostingFilter::default())
             .expect("account totals must not overflow");

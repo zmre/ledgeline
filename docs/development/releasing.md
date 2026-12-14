@@ -98,13 +98,16 @@ an MSI with WiX. Those runners have no Nix, so the leg differs from the Mac legs
   that no binary embeds build.rs's placeholder.
 - **It uses rustup, not the flake's toolchain.** `rust-toolchain.toml` says `stable`,
   so a Windows build can be a newer stable than the flake's pinned one.
-- **It fetches hledger by version.** The leg downloads `hledger-windows-x64.zip` for
-  `HLEDGER_VERSION` and checks it against `HLEDGER_WINDOWS_SHA256` (both in
-  `release.yml` and `ci.yml`). `scripts/release.sh check` fails when
-  `HLEDGER_VERSION` differs from `flake.nix`'s `bundledHledgerVersion`.
-  hledger publishes x64 only; the arm64 MSIs carry the x64 hledger, which
-  Windows on Arm runs emulated. Ledgeline's and Reporter's MSIs each carry
-  their own copy, since each installs into its own folder.
+- **It builds hledger itself.** The bundled hledger is a commit on hledger's
+  `main`, which has no Windows release to download.
+  `.github/workflows/hledger-windows.yml` builds `hledger.exe` from
+  `HLEDGER_REV` with stack and the runner's GHC, and caches it by commit, so
+  only the first run after a bump spends the build (roughly 30-60 minutes).
+  `ci.yml` and `release.yml` both call it. `scripts/release.sh check` fails
+  when `HLEDGER_REV` differs from the commit in `flake.nix`'s `hledger-src`
+  input. hledger is built for x64 only; the arm64 MSIs carry the x64 hledger,
+  which Windows on Arm runs emulated. Ledgeline's and Reporter's MSIs each
+  carry their own copy, since each installs into its own folder.
 
 The installers (`assets/windows/*.wxs`) are per-user, into
 `%LOCALAPPDATA%\Programs\<App>`, so they need no administrator prompt. They
@@ -476,21 +479,25 @@ just package-crates   # builds both SPAs, packages the six crates, counts each c
 The DMG's hledger is **built from source** in `flake.nix` (`hledger2`, de-nixed
 by `bundledHledger`), not hledger's own macOS release binary. hledger's 2.0
 mac-arm64 binary needs macOS 26, and ours targets macOS 14 like the rest of the
-app. To move to a new release:
+app. The source is a pinned commit of hledger's `main` (the `hledger-src`
+flake input), read with cabal2nix. To move to a newer commit:
 
-1. Set `bundledHledgerVersion` in `flake.nix`.
-2. Refresh the two `callHackageDirect` sdist hashes (`hledger-lib`, `hledger`):
-   set each to `lib.fakeHash`, run `nix build .#hledger2`, and copy the hash
-   it reports. If the new release's bounds need newer Haskell deps than the
-   pinned nixpkgs set has, override them there too.
-3. `nix build .#macApp`. `bundledHledger` vendors whatever non-system dylibs the
+1. Set the commit in `hledger-src`'s URL in `flake.nix`, run
+   `nix flake update hledger-src`, and set `bundledHledgerVersion` to what
+   `nix build .#hledger2 && result/bin/hledger --version` reports. If the new
+   commit's bounds need newer Haskell deps than the pinned nixpkgs set has,
+   override them there too.
+2. `nix build .#macApp`. `bundledHledger` vendors whatever non-system dylibs the
    build links and fails if any load path would not resolve on a stock Mac.
    Check `otool -l result/Applications/Ledgeline.app/Contents/MacOS/hledger | grep minos`
    still says 14.0.
-4. Update the Windows pin. Set `HLEDGER_VERSION` in `.github/workflows/release.yml`
-   and `ci.yml`, and `HLEDGER_WINDOWS_SHA256` to the sha256 of that release's
-   `hledger-windows-x64.zip` from `https://github.com/hledgerorg/hledger/releases`
-   (`shasum -a 256`). `scripts/release.sh check` fails until the versions agree.
+3. Set `HLEDGER_REV` in `.github/workflows/hledger-windows.yml` to the same
+   commit. `scripts/release.sh check` fails until they agree.
+4. Run `just hledger-checks`, and regenerate any goldens a behaviour change
+   moved (`scripts/gen-lots-corpus.sh` and friends), reviewing the diff.
+
+To go back to a release, point `hledger-src` at that release's tag commit the
+same way.
 
 Once nixpkgs' own `hledger` reaches 2.x, the `haskellPackages` override can go
 and `hledger2` can be `pkgs.hledger`.

@@ -24,7 +24,7 @@ ledgeline export --csv - -j main.journal > books.csv
 
 ## The format
 
-The output is byte for byte what the bundled hledger 2.0 writes for `hledger print --auto -O csv`. Ledgeline's test suite checks this against hledger on every journal in its fixtures. Ledgeline writes the file itself and does not run hledger.
+The output is byte for byte what the bundled hledger 2 writes for `hledger print --auto -O csv`. Ledgeline's test suite checks this against hledger on every journal in its fixtures. Ledgeline writes the file itself and does not run hledger.
 
 The columns, in order:
 

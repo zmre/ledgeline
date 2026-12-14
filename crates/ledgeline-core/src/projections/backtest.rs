@@ -29,7 +29,7 @@
 //! as ONE report of each type, so every reading renders them with the code it
 //! already has.
 
-use crate::model::{Commodity, Journal, PriceDirective, Transaction};
+use crate::model::{Commodity, Journal, Transaction};
 use crate::reports::ReportError;
 use crate::reports::account_periods::before;
 use crate::reports::account_report::{AccountReport, AccountReportOpts, account_report_restarting};
@@ -42,7 +42,7 @@ use crate::reports::income_statement::{
     window_direct,
 };
 use crate::reports::periods::{BucketSpan, add_days, range_buckets};
-use crate::reports::prices::PriceDb;
+use crate::reports::prices::{PriceDb, PriceLayer, PriceStack};
 use crate::reports::{account_decls, balance_sheet_columns, declared_types};
 
 use super::real_side::{
@@ -366,7 +366,7 @@ pub fn reference_compared_statements(
 ) -> Result<ComparedStatements, ReportError> {
     let full = FullScan::new(journal, main_key, forecast)?;
     let shape = facts.shape();
-    let bs = |txns: &[Transaction], prices: &[PriceDirective], spans: &[BucketSpan]| {
+    let bs = |txns: &[Transaction], prices: &PriceStack, spans: &[BucketSpan]| {
         let ends: Vec<String> = spans.iter().map(|span| span.to.clone()).collect();
         balance_sheet_columns(
             txns,
@@ -401,8 +401,8 @@ pub fn reference_compared_statements(
                 .map(|span| window_direct(&full.projected_txns, &DateRange::from(span), cost)),
         )
         .collect::<Result<Vec<_>, ReportError>>()?;
-    let actual_db = PriceDb::build(&full.actual_prices);
-    let projected_db = PriceDb::build(&full.projected_prices);
+    let actual_db = full.actual_prices.db();
+    let projected_db = full.projected_prices.db();
     let tables: Vec<&PriceDb> = std::iter::repeat_n(&actual_db, full.actual.len())
         .chain(std::iter::repeat_n(&projected_db, full.spans.len()))
         .collect();
@@ -511,9 +511,9 @@ struct FullScan {
     spans: Vec<BucketSpan>,
     projected: Vec<BucketSpan>,
     actual_txns: Vec<Transaction>,
-    actual_prices: Vec<PriceDirective>,
+    actual_prices: PriceStack,
     projected_txns: Vec<Transaction>,
-    projected_prices: Vec<PriceDirective>,
+    projected_prices: PriceStack,
 }
 
 impl FullScan {
@@ -545,7 +545,7 @@ impl FullScan {
         let target = main_key
             .value_in
             .clone()
-            .or_else(|| PriceDb::build(&real).base_commodity().cloned());
+            .or_else(|| real.db().base_commodity().cloned());
         let spans = range_buckets(&forecast.window.from, &forecast.window.end, interval)?;
         Ok(Self {
             actual: range_buckets(&from, &to, interval)?,
@@ -557,12 +557,10 @@ impl FullScan {
                 .filter(|txn| txn.date.as_str() < cutoff)
                 .cloned()
                 .collect(),
-            actual_prices: journal
-                .prices
-                .iter()
-                .filter(|price| price.date.as_str() < cutoff)
-                .cloned()
-                .collect(),
+            actual_prices: PriceStack::new(vec![PriceLayer::before(
+                journal.prices.clone(),
+                cutoff,
+            )]),
             projected_txns: merged_transactions(&journal.transactions, forecast),
             projected_prices: merged_prices(&journal.prices, forecast),
             from,

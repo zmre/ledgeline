@@ -186,7 +186,7 @@ fn merged(parsed: &[ParsedJournal]) -> Option<Cow<'_, Journal>> {
                 all.time_transactions
                     .extend(next.time_transactions.iter().cloned());
                 all.accounts.extend(next.accounts.iter().cloned());
-                all.prices.extend(next.prices.iter().cloned());
+                all.prices = ledgeline_core::PriceTable::concat([&all.prices, &next.prices]);
                 all.commodity_tags
                     .extend(next.commodity_tags.iter().cloned());
                 for (commodity, style) in &next.commodity_styles {
