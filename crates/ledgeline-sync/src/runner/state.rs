@@ -10,7 +10,9 @@
 //! it is **disposable**: losing it costs one extra fetch and an empty history.
 //! So it is never a reason to fail. A missing, unreadable or corrupt file
 //! reads as empty; a write is atomic (temp file, then rename) and its failure
-//! is logged, not raised.
+//! is logged, not raised. Every app on the device shares the file, so a
+//! read-modify-write holds an OS lock on `sync-state.json.lock` beside it
+//! ([`update`]).
 //!
 //! Bank data in here is the minimum the UI needs: held rows (date, amount,
 //! payee) and balances. No credential, no raw response.
@@ -257,6 +259,35 @@ pub fn load(path: Option<&Path>) -> SyncState {
         })
 }
 
+/// `sync-state.json.lock` beside the file at `path`: the OS lock every app
+/// on this device takes around a read-modify-write of it.
+fn lock_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".lock");
+    path.with_file_name(name)
+}
+
+/// Change the state at `path` with `change`: load, change and save under the
+/// file's OS lock, so Ledgeline and Reporter (separate processes sharing
+/// the cache dir) never lose each other's writes. A lock that can't be taken
+/// is logged and the change made anyway: the file is disposable.
+pub fn update<T>(path: Option<&Path>, change: impl FnOnce(&mut SyncState) -> T) -> T {
+    let _lock = path.and_then(|path| {
+        super::local_lock::lock(&lock_path(path))
+            .inspect_err(|error| {
+                eprintln!(
+                    "ledgeline: could not lock the bank sync state: {}",
+                    error.kind()
+                );
+            })
+            .ok()
+    });
+    let mut current = load(path);
+    let answer = change(&mut current);
+    save(path, &current);
+    answer
+}
+
 /// Write the state atomically: a temp file beside it, then a rename. A
 /// failure is logged and otherwise ignored (the file is disposable).
 pub fn save(path: Option<&Path>, state: &SyncState) {
@@ -289,6 +320,28 @@ pub fn save(path: Option<&Path>, state: &SyncState) {
 mod tests {
     use super::*;
     use crate::runner::wire::Outcome;
+
+    /// Ledgeline and Reporter: two processes, one cache dir, each with its
+    /// own in-process lock (none here), interleaving read-modify-writes.
+    #[test]
+    fn two_apps_updating_at_once_never_lose_a_write() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join(FILE_NAME);
+        std::thread::scope(|scope| {
+            for app in ["ledgeline", "reporter"] {
+                let path = &path;
+                scope.spawn(move || {
+                    for n in 0..40 {
+                        update(Some(path), |state| {
+                            state.connected_here.insert(format!("{app}-{n}"));
+                        });
+                    }
+                });
+            }
+        });
+        assert_eq!(load(Some(&path)).connected_here.len(), 80);
+        assert!(lock_path(&path).ends_with("sync-state.json.lock"));
+    }
 
     #[test]
     fn a_missing_or_corrupt_file_reads_as_empty() {

@@ -24,7 +24,6 @@
 //! commit.
 
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -261,21 +260,11 @@ impl DeviceStore {
 
     /// Hold the local write lock for the books while `job` runs.
     fn locked<T>(&self, job: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        let _guard = match &self.lock_file {
-            Some(path) => {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                let file = File::options()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(path)?;
-                file.lock()?;
-                Some(file)
-            }
-            None => None,
-        };
+        let _guard = self
+            .lock_file
+            .as_deref()
+            .map(super::local_lock::lock)
+            .transpose()?;
         job()
         // The lock goes with the file handle.
     }
