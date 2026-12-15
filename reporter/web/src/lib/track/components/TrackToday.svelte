@@ -100,14 +100,16 @@
 <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 pb-24" aria-label="Metrics" data-testid="track-today">
     {#if track.error !== null}
         <!-- MERGE SEAM (shell): the reason is in the Problems drawer. -->
-        <p class="text-base-content/70" role="alert" data-testid="track-error">
-            The trackers couldn't be read. Problems (<kbd class="kbd kbd-xs">g p</kbd>) says why.
-        </p>
+        <div class="flex flex-1 flex-col items-center justify-center p-6 text-center">
+            <p class="text-base-content/70" role="alert" data-testid="track-error">
+                The trackers couldn't be read. Problems (<kbd class="kbd kbd-xs">g p</kbd>) says why.
+            </p>
+        </div>
     {:else if track.list === null}
         <p class="text-base-content/60">Loading…</p>
     {:else if track.trackers.length === 0}
-        <div class="flex flex-col items-start gap-2" data-testid="track-empty">
-            <p class="text-base-content/70">
+        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="track-empty">
+            <p class="max-w-md text-base-content/70">
                 No trackers yet. A tracker is an account with a <code>track:</code> tag, or one whose entries are all <code>(virtual)</code>.
             </p>
             <ActionButton action="track-new" class="btn btn-primary btn-sm" />
