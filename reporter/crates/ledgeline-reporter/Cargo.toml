@@ -38,10 +38,14 @@ bench = false
 #   one) and the watcher that feeds live updates.
 # - `gui` — the wry/tao window around that server, through `ledgeline-shell`,
 #   and PDF export through MBR's webview export.
+# - `sync` — Ledgeline's sync (auto sync and Sync now) over the open
+#   folder's books, through `ledgeline-sync`: the same device files, claims,
+#   schedule and keychain as Ledgeline. Desktop only; Reporter has no iOS
+#   build.
 #
 # `--no-default-features` is the CLI alone (`query`, `check`, `render`,
 # `embed`): no MBR, no server, no window.
-default = ["gui", "ai"]
+default = ["gui", "ai", "sync"]
 server-core = [
     "ledgeline-shell/events",
     "dep:ledgeline-shell",
@@ -68,13 +72,14 @@ ai = [
     "ledgeline-assistant/external-tools",
     "keychain",
 ]
-keychain = [
-    "dep:keyring-core",
-    "dep:apple-native-keyring-store",
-    "dep:zbus-secret-service-keyring-store",
-    "dep:windows-native-keyring-store",
-]
-test-fakes = ["ai", "ledgeline-assistant/test-fakes"]
+# The keychain is bank sync's own store (`ledgeline_sync::runner::secrets`),
+# the very items Ledgeline reads and writes.
+keychain = ["dep:ledgeline-sync", "ledgeline-sync/keychain"]
+# MERGE SEAM (sync): `ledgeline-sync`'s runner, with hledger for the import
+# (its `process`). Never the `ledgeline` server crate. Spreadsheets stay in
+# Ledgeline: Reporter's import host has no spreadsheet reader.
+sync = ["server", "dep:ledgeline-sync", "ledgeline-sync/process"]
+test-fakes = ["ai", "ledgeline-assistant/test-fakes", "ledgeline-sync?/test-fakes"]
 gui = [
     "server",
     "ledgeline-shell/gui",
@@ -126,7 +131,9 @@ notify = { version = "9", optional = true }
 # live in, the versions Ledgeline uses (no new crates in Cargo.lock).
 ledgeline-assistant = { workspace = true, optional = true }
 async-trait = { version = "0.1", optional = true }
-keyring-core = { version = "1.1", optional = true }
+# MERGE SEAM (sync): the sync engine and the keychain (`sync`, `keychain`).
+# Library parts only (the workspace entry has no default features).
+ledgeline-sync = { workspace = true, optional = true }
 
 # The desktop window (`gui`). The same versions as ledgeline-shell's.
 wry = { version = "0.58", optional = true }
@@ -136,21 +143,6 @@ rfd = { version = "0.18", optional = true }
 # PDF export: MBR's `pdf_export::ExportSession`, the lean feature set the
 # invoicer uses.
 mbr-markdown-browser = { version = "=0.9.0", default-features = false, features = ["gui"], optional = true }
-
-[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
-version = "1.0.3"
-optional = true
-features = ["keychain"]
-
-[target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
-version = "1.0.1"
-optional = true
-features = ["rt-async-io-crypto-rust"]
-
-[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
-version = "1.1"
-optional = true
-default-features = false
 
 [dev-dependencies]
 # MERGE SEAM (assistant): the scripted model for the assistant's tests.

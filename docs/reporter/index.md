@@ -72,6 +72,19 @@ A folder with no reports opens on Metrics. <kbd>g</kbd> <kbd>r</kbd> and <kbd>g<
 
 **Hide the bars** (<kbd>⌘.</kbd>, or the chevron right of Settings) hides the options bars under the top bar and the quick log button, which leaves more room for a dashboard on a screen nobody is driving. The same key brings them back.
 
+## Keeping dashboards up to date
+
+If Ledgeline has [bank sync](../imports/bank-sync.md) or [watched files](../imports/watched-files.md) and [fetchers](../imports/fetcher.md) set up for the books a folder reads, Reporter runs that sync too, so a dashboard left open on a screen keeps up without Ledgeline running. Reporter has no sync settings of its own: connections, sources and rules are set up in Ledgeline, and Reporter uses them as they are.
+
+- **Sync now** (<kbd>⌘⇧S</kbd>, or the sync icon in the top bar) runs everything that isn't already running elsewhere, due or not. A short message says what was imported.
+- **Keep dashboards updated**, in Settings → General, turns on automatic sync. It is Ledgeline's own **Keep linked accounts up to date in the background** setting (`autoSync`), so turning it on in either app turns it on in both. It follows the same schedule as [Ledgeline's automatic sync](../imports/bank-sync.md#sync-now-and-automatic-sync).
+- **When Ledgeline has the same books open** on this computer, Reporter leaves automatic sync to Ledgeline. **Sync now** still works.
+- **Another computer, or Ledgeline elsewhere, running a source** makes Reporter skip it, the same way Ledgeline does. The top bar reads "Syncing on another device".
+
+The top bar shows when the books last synced, on any computer. Anything that needs a person, such as a fetcher not yet allowed on this computer, a login that was refused, transactions to review, or a spreadsheet to import, is counted there with "open Ledgeline". Reporter doesn't ask about these itself.
+
+New transactions reach the dashboards the way any change to the journal does: Reporter sees the file change and updates the blocks that read it.
+
 ## The assistant
 
 If you have set up Ledgeline's [assistant](../assistant.md), <kbd>⌘J</kbd> opens it in Reporter too. It knows the block format, the report commands and your trackers. It can run a block's source, propose a new block or report, propose tracker entries, and suggest tags for accounts that should be trackers. Every change is a proposal you approve, and you can undo it.
@@ -88,6 +101,7 @@ Every action has a key or a command palette entry. <kbd>?</kbd> lists the keys f
 | <kbd>f</kbd>, <kbd>e</kbd> | Expand, edit the block |
 | <kbd>v</kbd> | Next view |
 | <kbd>q</kbd> | Quick log |
+| <kbd>⌘⇧S</kbd> | Sync now |
 | <kbd>⌘⌥1</kbd> to <kbd>⌘⌥0</kbd> | Quick log a favourite |
 
 ## In this section

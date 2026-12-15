@@ -48,6 +48,12 @@ pub(crate) const SNAPSHOT_IMAGES: Spec = Spec {
 /// through the global `ui-prefs.toml`.
 pub(crate) const AUTO_SORT_JOURNAL: &str = "autoSortJournal";
 
+/// `autoSync`: Ledgeline's automatic sync, which Reporter's Settings shows as
+/// "Keep dashboards updated". The one global key, so turning it on in either
+/// app turns it on in both; a folder's `ledgeline.toml` `[ui] autoSync` pin
+/// still wins, and the wire's `localKeys` says so.
+pub(crate) const AUTO_SYNC: &str = "autoSync";
+
 /// `reporter.favourites`: the quick logger's pinned slots 1–5: a
 /// tracker and its commodity, or a money pair (`from`) and its
 /// commodity. Per folder, and read by the server (it builds the slots).
@@ -78,6 +84,9 @@ pub(crate) static SCHEMA: Schema = Schema {
         // MERGE SEAM (track): Ledgeline's setting, read so Track's entries
         // keep a file date-ordered as Ledgeline's do.
         core::flag(AUTO_SORT_JOURNAL, false),
+        // MERGE SEAM (sync): Ledgeline's setting, the "Keep dashboards
+        // updated" toggle.
+        core::flag(AUTO_SYNC, false),
         // MERGE SEAM (metrics): the quick logger's favourites, per folder.
         FAVOURITES,
         LAST_REPORT,

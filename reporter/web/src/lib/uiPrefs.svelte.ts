@@ -1,17 +1,25 @@
 // The theme and text size, shared with Ledgeline and the invoicer through
 // `ui-prefs.toml` (`GET`/`PATCH /api/ui-prefs`, Ledgeline's shapes). The theme
 // saves at once, the scale after a short pause (zoom keys come in bursts).
+// Also Ledgeline's `autoSync` ("Keep dashboards updated"), which a folder's
+// `ledgeline.toml` may pin (`localKeys`), and then can't be changed here.
 import {authHeaders} from "#ui/api/client.js";
 import type {AppearancePrefs} from "#ui/theme/appearance.svelte.js";
 import {DEFAULT_THEME_PREF} from "#ui/theme/catalog.js";
 import {DEFAULT_SCALE} from "#ui/theme/scale.js";
 
-export interface UiPrefsApi {
-    load: () => Promise<Record<string, unknown>>;
-    patch: (values: Record<string, unknown>) => Promise<void>;
+/** The effective preferences, and the keys the open folder's `ledgeline.toml` sets. */
+export interface UiPrefsWire {
+    prefs: Record<string, unknown>;
+    localKeys: string[];
 }
 
-async function request(method: string, body?: unknown): Promise<Record<string, unknown>> {
+export interface UiPrefsApi {
+    load: () => Promise<UiPrefsWire>;
+    patch: (values: Record<string, unknown>) => Promise<UiPrefsWire>;
+}
+
+async function request(method: string, body?: unknown): Promise<UiPrefsWire> {
     const response = await fetch("/api/ui-prefs", {
         method,
         headers: authHeaders(
@@ -22,17 +30,24 @@ async function request(method: string, body?: unknown): Promise<Record<string, u
         keepalive: method !== "GET",
     });
     if (!response.ok) throw new Error(`${method} /api/ui-prefs: HTTP ${response.status}`);
-    const parsed: unknown = await response.json();
-    const prefs = typeof parsed === "object" && parsed !== null ? (parsed as {prefs?: unknown}).prefs : null;
-    return typeof prefs === "object" && prefs !== null ? (prefs as Record<string, unknown>) : {};
+    return wireOf(await response.json());
+}
+
+/** A `/api/ui-prefs` body as the wire, whatever it holds. */
+export function wireOf(parsed: unknown): UiPrefsWire {
+    const body = typeof parsed === "object" && parsed !== null ? (parsed as {prefs?: unknown; localKeys?: unknown}) : {};
+    const prefs = typeof body.prefs === "object" && body.prefs !== null ? (body.prefs as Record<string, unknown>) : {};
+    const localKeys = Array.isArray(body.localKeys) ? body.localKeys.filter((k): k is string => typeof k === "string") : [];
+    return {prefs, localKeys};
 }
 
 export const httpUiPrefsApi: UiPrefsApi = {
     load: () => request("GET"),
-    patch: async (values) => {
-        await request("PATCH", values);
-    },
+    patch: (values) => request("PATCH", values),
 };
+
+/** Ledgeline's automatic sync, shown in Reporter as "Keep dashboards updated". */
+export const AUTO_SYNC = "autoSync";
 
 export const SCALE_SAVE_MS = 400;
 
@@ -40,6 +55,8 @@ export class UiPrefs implements AppearancePrefs {
     #theme = $state<string>(DEFAULT_THEME_PREF);
     #uiScale = $state(DEFAULT_SCALE);
     #ready = $state(false);
+    #autoSync = $state(false);
+    #autoSyncPinned = $state(false);
     readonly #api: UiPrefsApi;
     #timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -67,15 +84,54 @@ export class UiPrefs implements AppearancePrefs {
         this.#timer = setTimeout(() => void this.#api.patch({uiScale: next}).catch((error: unknown) => console.warn("ui prefs:", error)), SCALE_SAVE_MS);
     }
 
+    /** "Keep dashboards updated": the global `autoSync`, unless the folder pins it. */
+    get autoSync(): boolean {
+        return this.#autoSync;
+    }
+
+    /** The open folder's `ledgeline.toml` sets `autoSync`: the toggle can't change it. */
+    get autoSyncPinned(): boolean {
+        return this.#autoSyncPinned;
+    }
+
+    /** Turn "Keep dashboards updated" on or off (the global `autoSync`, shared with Ledgeline). */
+    async setAutoSync(on: boolean): Promise<void> {
+        if (this.#autoSyncPinned) return;
+        const was = this.#autoSync;
+        this.#autoSync = on;
+        try {
+            this.#adopt(await this.#api.patch({[AUTO_SYNC]: on}));
+        } catch (error) {
+            this.#autoSync = was;
+            throw error;
+        }
+    }
+
+    /** Read `autoSync` and its pin again (another folder may pin it). */
+    async refreshAutoSync(): Promise<void> {
+        try {
+            this.#adopt(await this.#api.load());
+        } catch (error) {
+            console.warn("ui prefs:", error);
+        }
+    }
+
+    #adopt(wire: UiPrefsWire): void {
+        this.#autoSync = wire.prefs[AUTO_SYNC] === true;
+        this.#autoSyncPinned = wire.localKeys.includes(AUTO_SYNC);
+    }
+
     get uiPrefsReady(): boolean {
         return this.#ready;
     }
 
     async load(): Promise<void> {
         try {
-            const prefs = await this.#api.load();
+            const wire = await this.#api.load();
+            const prefs = wire.prefs;
             if (typeof prefs.theme === "string") this.#theme = prefs.theme;
             if (typeof prefs.uiScale === "number") this.#uiScale = prefs.uiScale;
+            this.#adopt(wire);
         } catch (error) {
             console.warn("ui prefs:", error);
         } finally {

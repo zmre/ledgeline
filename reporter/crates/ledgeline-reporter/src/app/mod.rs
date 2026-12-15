@@ -5,6 +5,7 @@
 //! | Path | Served by |
 //! | --- | --- |
 //! | `/api/*` | the API ([`api`]): the token; the render routes also the page cookie |
+//! | `/api/sync/*` | Sync now and its status ([`sync`]; the token) |
 //! | `/app/*` | the SPA (`reporter/web`, SvelteKit base `/app`) |
 //! | `/.ledgeline-reporter/widget.{js,css}` | the widget report pages load |
 //! | `/.ledgeline-reporter/export/*` | one-time PDF export links ([`mbr`]) |
@@ -45,6 +46,9 @@ pub(crate) mod samples;
 #[cfg(feature = "server")]
 mod serve;
 pub(crate) mod served;
+// MERGE SEAM (sync): auto sync and Sync now, over `ledgeline-sync`.
+#[cfg(feature = "sync")]
+pub(crate) mod sync;
 // MERGE SEAM (track): the Track area's and the accounts editor's routes.
 pub(crate) mod track;
 pub(crate) mod vault;
@@ -157,6 +161,9 @@ struct Shared {
     /// MERGE SEAM (assistant): the assistant's state.
     #[cfg(feature = "ai")]
     assistant: Arc<crate::ai::Assistant>,
+    /// MERGE SEAM (sync): the synced journals' hosts and the loop's wake.
+    #[cfg(feature = "sync")]
+    sync: sync::SyncState,
 }
 
 impl AppState {
@@ -171,11 +178,14 @@ impl AppState {
                 )
             })
             .ok();
+        let prefs = prefs::session_from_env();
+        #[cfg(feature = "sync")]
+        let sync = sync::SyncState::new(app_dirs.temp_dir.clone(), prefs.is_browser());
         let state = Self {
             inner: Arc::new(Shared {
                 folder: ArcSwapOption::empty(),
                 app_dirs,
-                prefs: prefs::session_from_env(),
+                prefs,
                 native,
                 engines: Arc::new(Engines::default()),
                 theme: Arc::new(RwLock::new("default".to_string())),
@@ -186,6 +196,8 @@ impl AppState {
                 // MERGE SEAM (assistant)
                 #[cfg(feature = "ai")]
                 assistant: Arc::new(crate::ai::Assistant::from_env()),
+                #[cfg(feature = "sync")]
+                sync,
             }),
         };
         state.set_theme(prefs::theme(&state));
@@ -231,6 +243,9 @@ impl AppState {
         }
         #[cfg(not(feature = "server"))]
         self.inner.folder.store(Some(Arc::clone(&folder)));
+        // The old folder's sync hosts hold it.
+        #[cfg(feature = "sync")]
+        self.inner.sync.forget();
         if let Some(journal) = target.journal.as_deref()
             && !self.ui_prefs().is_browser()
         {
@@ -262,6 +277,12 @@ impl AppState {
     #[cfg(feature = "ai")]
     pub(crate) fn assistant(&self) -> &crate::ai::Assistant {
         &self.inner.assistant
+    }
+
+    /// MERGE SEAM (sync): sync's state.
+    #[cfg(feature = "sync")]
+    pub(crate) fn sync(&self) -> &sync::SyncState {
+        &self.inner.sync
     }
 
     pub(crate) fn engines(&self) -> Arc<Engines> {
@@ -329,6 +350,9 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
     // MERGE SEAM (assistant): `/api/ai/*`, behind the same token.
     #[cfg(feature = "ai")]
     let api = api.merge(crate::ai::routes());
+    // MERGE SEAM (sync): `/api/sync/*`, behind the same token.
+    #[cfg(feature = "sync")]
+    let api = api.merge(sync::routes());
     // The SPA's uncaught errors onto stderr (`ledgeline_shell::client_log`).
     let api = api.route(
         "/api/client-log",

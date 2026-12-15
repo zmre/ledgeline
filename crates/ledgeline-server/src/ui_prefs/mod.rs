@@ -12,8 +12,7 @@ use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, Schema, UiPrefsError};
 use serde_json::Value as Json;
 
 pub(crate) use prefs::ledgeline::{
-    AUTO_PRICE_KEYS, AUTO_RECOGNIZE_KEYS, DEFAULT_SYNC_SOURCE_DIR, SYNC_APPROVED, SYNC_DISMISSED,
-    SYNC_KEYS,
+    AUTO_PRICE_KEYS, AUTO_RECOGNIZE_KEYS, SYNC_APPROVED, SYNC_DISMISSED, SYNC_KEYS,
 };
 pub use prefs::{BootAppearance, Patch, Pin, UiPrefsSession, WireUiPrefs};
 
@@ -187,30 +186,7 @@ pub(crate) fn auto_sort_journal(state: &AppState) -> bool {
 
 /// See [`SyncSettings`].
 pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
-    let wire = current(state);
-    let whole = |key: &str, default: u32| {
-        wire.prefs()
-            .get(key)
-            .and_then(Json::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-            .unwrap_or(default)
-    };
-    SyncSettings {
-        auto_sync: wire
-            .prefs()
-            .get("autoSync")
-            .and_then(Json::as_bool)
-            .unwrap_or(false),
-        every_hours: whole("autoSyncEveryHours", 6),
-        source_dir: wire
-            .prefs()
-            .get("syncSourceDir")
-            .and_then(Json::as_str)
-            .unwrap_or(DEFAULT_SYNC_SOURCE_DIR)
-            .to_string(),
-        keep_days: whole("syncKeepSourceDays", 0),
-        remind_days: whole("manualRemindDays", 35),
-    }
+    SyncSettings::from_prefs(current(state).prefs())
 }
 
 /// The global `ui-prefs.toml` as text, `None` when there is none

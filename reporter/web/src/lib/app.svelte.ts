@@ -180,7 +180,7 @@ export class ReporterApp {
         this.#restoredFor = folder.root;
         if (folder.rememberLastReport !== true) return null;
         try {
-            const reporter = (await this.#prefs.load()).reporter;
+            const reporter = (await this.#prefs.load()).prefs.reporter;
             const last = typeof reporter === "object" && reporter !== null ? (reporter as {lastReport?: unknown}).lastReport : undefined;
             return typeof last === "string" && folder.reports.some((r) => r.path === last) ? last : null;
         } catch {

@@ -3,208 +3,61 @@
 //! `ledgeline.sync.<item>`), so a hosted profile's key saved in one app works
 //! in the other. Profiles themselves are the shared global `[ai]` settings.
 //!
-//! In browser mode (e2e) keys stay in memory. A build without `keychain`
-//! has no store and says so; there is no plaintext fallback.
+//! The store is bank sync's own ([`ledgeline_sync::runner::secrets`]), the
+//! one Ledgeline keeps both bank connections and assistant keys in; this
+//! module only adapts it to the assistant's [`Secrets`] and words a missing
+//! keychain for the assistant.
 //!
-//! The keyring code mirrors `ledgeline_sync::runner::secrets::KeyringStore`
-//! (bank sync's store, which Reporter can depend on now): one for the owner
-//! to fold together.
+//! In browser mode (e2e) and in tests keys stay in memory. A build without
+//! `keychain` has no store and says so; there is no plaintext fallback.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 
 use ledgeline_assistant::Secrets;
-
-/// Ledgeline's keychain service: every item is stored under it.
-const SERVICE: &str = "ledgeline.sync";
+use ledgeline_sync::runner::secrets::{self, SecretError, SecretStore};
 
 /// What a machine with no secure store is told.
 const NO_SECURE_STORAGE: &str = "No secure storage available on this computer, so the \
      assistant can't keep an API key. On Linux, start a Secret Service such as GNOME Keyring or \
      KWallet, then try again.";
 
-/// The account name an item is stored under (Ledgeline's `item_name`).
-fn account(item: &str) -> String {
-    format!("{SERVICE}.{item}")
-}
-
 /// The store for this process: memory in browser mode, else the keychain.
 pub(crate) fn store(browser: bool) -> Arc<dyn Secrets> {
-    static MEMORY: OnceLock<Arc<MemoryStore>> = OnceLock::new();
+    static MEMORY: OnceLock<Arc<Keychain>> = OnceLock::new();
+    static KEYCHAIN: OnceLock<Arc<Keychain>> = OnceLock::new();
     // Tests never reach the real keychain.
-    if browser || cfg!(test) {
-        return MEMORY
-            .get_or_init(|| Arc::new(MemoryStore::default()))
-            .clone();
-    }
-    #[cfg(feature = "keychain")]
-    {
-        static KEYCHAIN: OnceLock<Arc<keyring::KeyringStore>> = OnceLock::new();
-        KEYCHAIN.get_or_init(Default::default).clone()
-    }
-    #[cfg(not(feature = "keychain"))]
-    {
-        Arc::new(Unavailable)
+    let slot = if browser || cfg!(test) {
+        MEMORY.get_or_init(|| Arc::new(Keychain(Arc::new(secrets::MemoryStore::new()))))
+    } else {
+        KEYCHAIN.get_or_init(|| Arc::new(Keychain(secrets::default_store())))
+    };
+    Arc::clone(slot) as Arc<dyn Secrets>
+}
+
+/// Bank sync's store as the assistant's.
+struct Keychain(Arc<dyn SecretStore>);
+
+/// The sentence for `error`: a missing keychain in the assistant's words,
+/// anything else as the store said it.
+fn message(error: &SecretError) -> String {
+    match error {
+        SecretError::Unavailable(_) => NO_SECURE_STORAGE.to_string(),
+        other => other.to_string(),
     }
 }
 
-/// Keys in memory, for e2e: gone when the process exits.
-#[derive(Default)]
-pub(crate) struct MemoryStore {
-    items: Mutex<HashMap<String, String>>,
-}
-
-impl Secrets for MemoryStore {
+impl Secrets for Keychain {
     fn check(&self) -> Result<(), String> {
-        Ok(())
+        self.0.check().map_err(|e| message(&e))
     }
     fn get(&self, item: &str) -> Result<Option<String>, String> {
-        Ok(self
-            .items
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&account(item))
-            .cloned())
+        self.0.get(item).map_err(|e| message(&e))
     }
     fn set(&self, item: &str, secret: &str) -> Result<(), String> {
-        self.items
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(account(item), secret.to_string());
-        Ok(())
+        self.0.set(item, secret).map_err(|e| message(&e))
     }
     fn delete(&self, item: &str) -> Result<(), String> {
-        self.items
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&account(item));
-        Ok(())
-    }
-}
-
-/// No secure store in this build.
-#[cfg(not(feature = "keychain"))]
-struct Unavailable;
-
-#[cfg(not(feature = "keychain"))]
-impl Secrets for Unavailable {
-    fn check(&self) -> Result<(), String> {
-        Err(NO_SECURE_STORAGE.to_string())
-    }
-    fn get(&self, _item: &str) -> Result<Option<String>, String> {
-        Err(NO_SECURE_STORAGE.to_string())
-    }
-    fn set(&self, _item: &str, _secret: &str) -> Result<(), String> {
-        Err(NO_SECURE_STORAGE.to_string())
-    }
-    fn delete(&self, _item: &str) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-#[cfg(feature = "keychain")]
-mod keyring {
-    use std::sync::{Arc, Mutex, PoisonError};
-
-    use super::{NO_SECURE_STORAGE, SERVICE, Secrets, account};
-
-    /// The OS keychain through `keyring-core` and the platform's store.
-    #[derive(Default)]
-    pub(crate) struct KeyringStore {
-        /// Opened on first use; dropped on a platform failure so a store
-        /// that wasn't running a minute ago is tried again.
-        store: Mutex<Option<Arc<keyring_core::CredentialStore>>>,
-    }
-
-    fn open_native_store() -> keyring_core::Result<Arc<keyring_core::CredentialStore>> {
-        #[cfg(target_os = "macos")]
-        {
-            Ok(apple_native_keyring_store::keychain::Store::new()?)
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Ok(zbus_secret_service_keyring_store::Store::new()?)
-        }
-        #[cfg(windows)]
-        {
-            Ok(windows_native_keyring_store::Store::new()?)
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-        {
-            Err(keyring_core::Error::NoDefaultStore)
-        }
-    }
-
-    fn is_unavailable(error: &keyring_core::Error) -> bool {
-        matches!(
-            error,
-            keyring_core::Error::NoStorageAccess(_)
-                | keyring_core::Error::PlatformFailure(_)
-                | keyring_core::Error::NoDefaultStore
-        )
-    }
-
-    fn message(error: &keyring_core::Error) -> String {
-        if is_unavailable(error) {
-            NO_SECURE_STORAGE.to_string()
-        } else {
-            format!("The keychain refused: {error}")
-        }
-    }
-
-    impl KeyringStore {
-        fn run<T>(
-            &self,
-            item: &str,
-            op: impl FnOnce(&keyring_core::Entry) -> keyring_core::Result<T>,
-        ) -> Result<keyring_core::Result<T>, String> {
-            let store = {
-                let mut slot = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-                match slot.as_ref() {
-                    Some(store) => Arc::clone(store),
-                    None => {
-                        let store = open_native_store().map_err(|e| message(&e))?;
-                        *slot = Some(Arc::clone(&store));
-                        store
-                    }
-                }
-            };
-            let entry = keyring_core::Entry::new_in_store(&store, SERVICE, &account(item))
-                .map_err(|e| message(&e))?;
-            let result = op(&entry);
-            if let Err(error) = &result
-                && is_unavailable(error)
-            {
-                *self.store.lock().unwrap_or_else(PoisonError::into_inner) = None;
-            }
-            Ok(result)
-        }
-    }
-
-    impl Secrets for KeyringStore {
-        fn check(&self) -> Result<(), String> {
-            match self.run("probe", keyring_core::Entry::get_password)? {
-                Ok(_) | Err(keyring_core::Error::NoEntry) => Ok(()),
-                Err(error) => Err(message(&error)),
-            }
-        }
-        fn get(&self, item: &str) -> Result<Option<String>, String> {
-            match self.run(item, keyring_core::Entry::get_password)? {
-                Ok(secret) => Ok(Some(secret)),
-                Err(keyring_core::Error::NoEntry) => Ok(None),
-                Err(error) => Err(message(&error)),
-            }
-        }
-        fn set(&self, item: &str, secret: &str) -> Result<(), String> {
-            self.run(item, |entry| entry.set_password(secret))?
-                .map_err(|e| message(&e))
-        }
-        fn delete(&self, item: &str) -> Result<(), String> {
-            match self.run(item, keyring_core::Entry::delete_credential)? {
-                Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
-                Err(error) => Err(message(&error)),
-            }
-        }
+        self.0.delete(item).map_err(|e| message(&e))
     }
 }
 
@@ -214,15 +67,21 @@ mod tests {
 
     #[test]
     fn items_are_ledgelines() {
-        assert_eq!(account("ai.openai"), "ledgeline.sync.ai.openai");
+        assert_eq!(secrets::item_name("ai.openai"), "ledgeline.sync.ai.openai");
     }
 
     #[test]
     fn memory_keeps_and_forgets() {
-        let store = MemoryStore::default();
+        let store = Keychain(Arc::new(secrets::MemoryStore::new()));
         store.set("ai.x", "k").expect("set");
         assert_eq!(store.get("ai.x").expect("get").as_deref(), Some("k"));
         store.delete("ai.x").expect("delete");
         assert_eq!(store.get("ai.x").expect("get"), None);
+    }
+
+    #[test]
+    fn a_missing_keychain_is_said_for_the_assistant() {
+        let store = Keychain(Arc::new(secrets::UnavailableStore));
+        assert_eq!(store.check(), Err(NO_SECURE_STORAGE.to_string()));
     }
 }
