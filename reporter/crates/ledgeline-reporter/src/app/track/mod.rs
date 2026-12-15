@@ -239,13 +239,7 @@ pub(crate) fn books_vault(folder: &OpenFolder) -> Arc<dyn Vault> {
 /// forgotten and the SPA hears `changed` with the file (root-relative; a
 /// file outside the folder by its name).
 fn announce(folder: &OpenFolder, file: &VaultPath) {
-    folder.forget_inputs();
-    let name = if file.is_outside() {
-        file.file_name().unwrap_or_default().to_string()
-    } else {
-        file.as_str().to_string()
-    };
-    folder.announce(vec![name]);
+    folder.announce_written(std::slice::from_ref(file));
 }
 
 fn parse_books(vault: &dyn Vault, main: &VaultPath) -> Result<ParsedJournal, TrackError> {

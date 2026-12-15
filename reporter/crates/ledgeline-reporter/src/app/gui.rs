@@ -86,6 +86,9 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         }
     }
     perf::stamp("folder_opened");
+    // MERGE SEAM (sync): the auto sync loop.
+    #[cfg(feature = "sync")]
+    super::sync::spawn(&state, runtime.handle());
 
     let host = args.host.clone();
     let port = args.port.unwrap_or(0);

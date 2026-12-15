@@ -319,6 +319,30 @@ impl OpenFolder {
         self.apply_changes(&changed).await;
     }
 
+    /// Tell the open report that the app itself just wrote `files`, at once
+    /// rather than after the watcher's quiet period: the pre-flights are
+    /// forgotten and the SPA hears `changed` with the files (root-relative;
+    /// a file outside the folder by its name). Track's entries and sync's
+    /// imports both publish this way.
+    pub(crate) fn announce_written(&self, files: &[VaultPath]) {
+        self.forget_inputs();
+        let mut names: Vec<String> = files
+            .iter()
+            .map(|file| {
+                if file.is_outside() {
+                    file.file_name().unwrap_or_default().to_string()
+                } else {
+                    file.as_str().to_string()
+                }
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        if !names.is_empty() {
+            self.announce(names);
+        }
+    }
+
     /// Tell every listener `paths` changed (root-relative).
     pub(crate) fn announce(&self, paths: Vec<String>) {
         // No listener is no error.

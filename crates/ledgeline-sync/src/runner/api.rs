@@ -358,7 +358,9 @@ mod tests {
         let summary = summarize(run_of(vec![
             source(
                 "box",
-                &[&format!("may.xlsx wasn't imported: {SPREADSHEETS_UNSUPPORTED}")],
+                &[&format!(
+                    "may.xlsx wasn't imported: {SPREADSHEETS_UNSUPPORTED}"
+                )],
             ),
             source("plain", &["one row had no date"]),
         ]));
