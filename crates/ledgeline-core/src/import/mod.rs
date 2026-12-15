@@ -15,6 +15,7 @@ pub mod error;
 pub mod handles;
 pub mod headless;
 pub mod host;
+pub mod review;
 pub mod stage;
 
 pub use error::{ImportError, TOOL_OUTPUT_LINES, editing_disabled, tool_output_tail};

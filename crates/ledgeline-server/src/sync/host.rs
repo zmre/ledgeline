@@ -26,12 +26,7 @@ impl SyncHost for AppState {
     }
 
     fn books(&self) -> Books {
-        let snapshot = self.snapshot();
-        Books {
-            journal: snapshot.journal.clone(),
-            raw: snapshot.raw.clone(),
-            location: snapshot.storage(),
-        }
+        self.snapshot().books()
     }
 
     fn editing_enabled(&self) -> bool {

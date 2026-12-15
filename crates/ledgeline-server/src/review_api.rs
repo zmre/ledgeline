@@ -78,7 +78,7 @@ use axum::response::Response;
 use ledgeline_core::Fingerprint;
 pub(crate) use ledgeline_core::edit_wire::{
     BatchEditIn, EditOpIn, MAX_BATCH, ReviewRow, WireSuggestion, apply_edits, check_edits,
-    check_fingerprint, check_op_list, engine_ops, stale,
+    check_fingerprint, stale,
 };
 use ledgeline_core::model::{Journal, Tindex};
 use ledgeline_core::review::{

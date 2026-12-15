@@ -3769,7 +3769,7 @@ fn run_dry_run(state: &AppState, request: &WireDryRunRequest) -> Result<WireDryR
             .map(|reason| plan.redactor.apply(reason)),
         txns: reviewed.staged.as_ref().map_or_else(Vec::new, |staged| {
             import_review::wire_txns(
-                &state.snapshot(),
+                &state.snapshot().review_view(),
                 staged,
                 Some(&plan.rules_doc),
                 StagedPlace::Csv,
@@ -3825,7 +3825,7 @@ fn reviewed(
                 unavailable: Some(error.to_string()),
             });
         }
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     if overrides.is_empty() {
         return Ok(Reviewed {

@@ -15,11 +15,9 @@ use std::future::Future;
 use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
 
 use ledgeline_core::hledger::Hledger;
-use ledgeline_core::location::JournalLocation;
-use ledgeline_core::{EditError, Journal, JournalEditor};
+use ledgeline_core::{EditError, JournalEditor};
 
 use super::SyncSession;
 use super::import::{HeadlessCommit, HeadlessImport, HeadlessPreview};
@@ -206,22 +204,9 @@ pub trait SyncHost: Clone + Send + Sync + 'static {
 /// What [`SyncHost::blocking`] answers.
 pub type Blocking<T> = Pin<Box<dyn Future<Output = Result<T, SyncError>> + Send>>;
 
-/// The open books as one read: the journal as served (auto postings applied:
-/// balances), as written (ids, the transactions files hold), and its storage.
-#[derive(Clone)]
-pub struct Books {
-    pub journal: Arc<Journal>,
-    pub raw: Arc<Journal>,
-    pub location: Option<Arc<JournalLocation>>,
-}
-
-impl Books {
-    /// Where the books live, or `None` with no journal file open.
-    #[must_use]
-    pub fn storage(&self) -> Option<Arc<JournalLocation>> {
-        self.location.clone()
-    }
-}
+/// The open books as one read: the import pipeline's own
+/// ([`ledgeline_core::import::Books`]).
+pub use ledgeline_core::import::Books;
 
 /// The sync settings in force for the open books.
 #[derive(Debug, Clone, PartialEq, Eq)]
