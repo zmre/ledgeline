@@ -14,7 +14,10 @@
 //!
 //! A crash leaves a claim that expires on its own. A device file that can't
 //! be written (books on a read-only share) doesn't stop the run: it runs
-//! unlocked, as it did before device files, and the failure is logged.
+//! unlocked, as it did before device files, and the failure is logged. My
+//! file being there but unreadable (a newer version's) does stop it
+//! ([`Acquired::Refused`]): the run's dedup state would have nowhere to go,
+//! and the file is never overwritten.
 
 use std::fmt;
 use std::sync::Arc;
@@ -117,6 +120,10 @@ pub enum Acquired {
     Claimed(ClaimGuard),
     /// Another device holds it (or won the settle): skip it quietly.
     Elsewhere(Elsewhere),
+    /// My device file is there but can't be read
+    /// ([`super::shared::UnreadableMine`]): skip it, with this message as its
+    /// problem.
+    Refused(String),
 }
 
 /// Whether another device than mine holds `unit` in `merged` at `now`.
@@ -166,6 +173,9 @@ pub async fn acquire(
     let others = match claimed {
         Ok(Err(held)) => return Acquired::Elsewhere(held),
         Ok(Ok(others)) => others,
+        Err(ref error) if let Some(unreadable) = super::shared::unreadable_mine(error) => {
+            return Acquired::Refused(unreadable.to_string());
+        }
         Err(error) => {
             log(&unit, "couldn't be claimed", &error);
             return Acquired::Claimed(ClaimGuard::unlocked(Some(store), unit));

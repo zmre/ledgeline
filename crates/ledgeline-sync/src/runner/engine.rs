@@ -619,6 +619,10 @@ async fn run_connection<H: SyncHost>(
             out.elsewhere = Some(held);
             return out;
         }
+        Acquired::Refused(why) => {
+            out.problems.push(WireProblem::setup(why));
+            return out;
+        }
     };
 
     // The network, outside every lock.

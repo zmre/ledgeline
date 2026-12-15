@@ -760,6 +760,17 @@ async fn run_one<H: SyncHost>(
                         ..status_of(source, &before, None, &dismissed)
                     });
                 }
+                Acquired::Refused(why) => {
+                    return Some(record(
+                        state,
+                        source,
+                        now,
+                        Outcome {
+                            result: LastResult::default(),
+                            problem: Some(SourceProblem::error(why)),
+                        },
+                    ));
+                }
             };
             // Where every device's runs reached, and their import state; this
             // device's own without device files.
@@ -804,6 +815,12 @@ async fn run_one<H: SyncHost>(
         }
     };
 
+    Some(record(state, source, now, outcome))
+}
+
+/// Note `outcome` as `source`'s last run at `now` in `sync-state.json`, and
+/// answer its status.
+fn record<H: SyncHost>(state: &H, source: &SourceLink, now: i64, outcome: Outcome) -> SourceStatus {
     let today = auto::utc_day(now);
     let recorded = outcome.problem.clone();
     let result = outcome.result.clone();
@@ -817,12 +834,12 @@ async fn run_one<H: SyncHost>(
     let memory = read_state(state);
     // This run's own problem, as it happened (a stored "not on this
     // device" or "needs approval" is otherwise read as stale).
-    Some(status_of(
+    status_of(
         source,
         &remembered(state, &memory, &source.id),
         outcome.problem,
         &dismissed,
-    ))
+    )
 }
 
 /// Whether auto sync should run `ready` now. With device files (`shared`):

@@ -152,6 +152,35 @@ fn an_unchanged_update_writes_nothing() {
 }
 
 #[test]
+fn my_file_is_never_replaced_when_it_cant_be_read() {
+    let books = Books::new();
+    let me = device(1);
+    let store = books.store(&me, &books.cache());
+    let path = books.root().join(devices::file_name(&me));
+    // A newer app on this device (one id, one file), a damaged file, and
+    // one that names another device.
+    for text in [
+        format!("version = 99\ndevice = \"{me}\"\nupdated = {NOW}\n"),
+        "not = [toml".to_string(),
+        format!("version = 1\ndevice = \"{}\"\nupdated = {NOW}\n", device(2)),
+    ] {
+        std::fs::write(&path, &text).expect("written");
+        let error = store
+            .update(NOW, |file| file.record_request("conn-1", NOW))
+            .expect_err("refused");
+        let unreadable = unreadable_mine(&error).expect("says why");
+        assert!(unreadable.to_string().contains("newer"), "{unreadable}");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), text);
+    }
+    // A missing file is still made.
+    std::fs::remove_file(&path).expect("removed");
+    store
+        .update(NOW, |file| file.record_request("conn-1", NOW))
+        .expect("created");
+    assert!(path.is_file());
+}
+
+#[test]
 fn the_migration_seeds_my_file_once() {
     let books = Books::new();
     let me = device(1);

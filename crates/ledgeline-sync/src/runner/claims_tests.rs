@@ -102,12 +102,35 @@ async fn a_claim_held_by_another_device_skips_the_run() {
                 }
             );
         }
-        Acquired::Claimed(_) => panic!("held elsewhere"),
+        Acquired::Claimed(_) | Acquired::Refused(_) => panic!("held elsewhere"),
     }
     assert!(
         !books.root().join(devices::file_name(&me)).exists(),
         "a skip writes nothing"
     );
+}
+
+#[tokio::test]
+async fn an_unreadable_file_of_mine_refuses_the_run_and_stays() {
+    let books = Books::new();
+    let me = device(1);
+    let path = books.root().join(devices::file_name(&me));
+    let newer = format!("version = 2\ndevice = \"{me}\"\nupdated = {NOW}\n");
+    std::fs::write(&path, &newer).expect("written");
+    let store = Arc::new(books.store(&me, &books.cache()));
+    match acquire(
+        Some(store),
+        source(),
+        App::Ledgeline,
+        Clock::starting(NOW),
+        Duration::ZERO,
+    )
+    .await
+    {
+        Acquired::Refused(why) => assert!(why.contains("can't be read"), "{why}"),
+        _ => panic!("refused"),
+    }
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), newer);
 }
 
 #[tokio::test]

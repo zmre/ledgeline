@@ -77,6 +77,25 @@ impl BooksKey {
     }
 }
 
+/// My own device file is there but doesn't parse: written by a newer
+/// version (on this device, another app that shares the id), or damaged. It
+/// is left exactly as it is, and the unit that wanted it is skipped.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "This device's sync state file ({name}) can't be read ({why}). Was it written by a newer \
+     Ledgeline? It was left as it is, so this was skipped."
+)]
+pub struct UnreadableMine {
+    name: String,
+    why: String,
+}
+
+/// The [`UnreadableMine`] inside `error`, when that is what it is.
+#[must_use]
+pub fn unreadable_mine(error: &io::Error) -> Option<&UnreadableMine> {
+    error.get_ref()?.downcast_ref::<UnreadableMine>()
+}
+
 /// Every device file in the books, as read.
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
@@ -205,19 +224,39 @@ impl DeviceStore {
         self.read_all().merged(now)
     }
 
-    /// My own file as it is on disk, if it exists and parses.
+    /// My own file as it is on disk: `None` when there is none yet.
+    ///
+    /// # Errors
+    /// It couldn't be read, or it is there but doesn't parse as mine
+    /// ([`UnreadableMine`]: a newer version's, or damaged). Never `None`
+    /// then, so [`Self::update`] can't replace it with an empty file and
+    /// lose this device's progress and dedup state.
     fn read_mine(&self) -> io::Result<Option<DeviceFile>> {
         let path = self.my_path()?;
         let cap = u64::try_from(devices::MAX_FILE_BYTES).unwrap_or(u64::MAX);
-        match self.location.vault().read_pinned(&path, Some(cap)) {
-            Ok((bytes, _)) => Ok(String::from_utf8(bytes)
-                .ok()
-                .and_then(|text| devices::parse(&text).ok())
-                .map(|parsed| parsed.value)
-                .filter(|file| file.device == self.me)),
-            Err(error) if error.is_not_found() => Ok(None),
-            Err(error) => Err(error.into()),
+        let bytes = match self.location.vault().read_pinned(&path, Some(cap)) {
+            Ok((bytes, _)) => bytes,
+            Err(error) if error.is_not_found() => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let unreadable = |why: String| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                UnreadableMine {
+                    name: devices::file_name(&self.me),
+                    why,
+                },
+            )
+        };
+        let text =
+            String::from_utf8(bytes).map_err(|_| unreadable("it isn't UTF-8 text".into()))?;
+        let file = devices::parse(&text)
+            .map_err(|error| unreadable(error.to_string()))?
+            .value;
+        if file.device != self.me {
+            return Err(unreadable("it names another device".into()));
         }
+        Ok(Some(file))
     }
 
     /// Hold the local write lock for the books while `job` runs.
@@ -243,10 +282,12 @@ impl DeviceStore {
 
     /// Change my file with `change`, under the local write lock: read it
     /// fresh, apply, prune old request times, and write it atomically only
-    /// when something changed.
+    /// when something changed. A missing file is created; one that is there
+    /// but unreadable is never overwritten.
     ///
     /// # Errors
-    /// The file couldn't be read or written.
+    /// The file couldn't be read or written, or it doesn't parse
+    /// ([`UnreadableMine`], see [`unreadable_mine`]).
     pub fn update<T>(&self, now: i64, change: impl FnOnce(&mut DeviceFile) -> T) -> io::Result<T> {
         self.locked(|| {
             let before = self.read_mine()?;
