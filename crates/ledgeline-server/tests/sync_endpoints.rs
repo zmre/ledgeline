@@ -1093,6 +1093,50 @@ async fn auto_sync_runs_when_due_and_not_again_until_the_next() {
     assert_eq!(tree.feed.requests(), requests + 1);
 }
 
+/// An auto run waits out its claim's settle while another device's file is
+/// in the books. When that device records a run of the connection meanwhile,
+/// the plan is made again from the files as they are after the settle, so
+/// the connection isn't fetched a second time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_auto_run_another_device_finishes_during_the_settle_is_not_repeated() {
+    require_hledger!();
+    use ledgeline_core::feeds::devices;
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.link_both(&id).await;
+    let toml = tree.read("ledgeline.toml").replace(
+        "theme = \"nord\" # keep\n",
+        "theme = \"nord\" # keep\nautoSync = true\n",
+    );
+    std::fs::write(tree.path("ledgeline.toml"), toml).expect("toml");
+    let last = tree.status().await["connections"][0]["lastSuccess"]
+        .as_i64()
+        .expect("success");
+    let due = last + DAY;
+    // Another device's file is already in the books, so the claim settles.
+    let other = devices::DeviceId::parse("bbbbbbbbbbbb").expect("id");
+    let path = tree.path(&devices::file_name(&other));
+    let mut file = devices::DeviceFile::new(other, due);
+    std::fs::write(&path, devices::serialize(&file)).expect("other device");
+    let requests = tree.feed.requests();
+    let meanwhile = async {
+        tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
+        file.record_run(
+            devices::Unit::Connection(&id),
+            due,
+            None,
+            devices::Dedup::default(),
+        );
+        std::fs::write(&path, devices::serialize(&file)).expect("its run");
+    };
+    tokio::join!(tree.state.run_sync_once(due), meanwhile);
+    assert_eq!(
+        tree.feed.requests(),
+        requests,
+        "the other device's run made it not due"
+    );
+}
+
 #[tokio::test]
 async fn diagnostics_never_hold_the_access_url() {
     require_hledger!();

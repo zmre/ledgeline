@@ -357,7 +357,7 @@ If you only need a new token, use **Replace token…** instead. It keeps your li
 | Connections and sources you dismissed on this computer | `syncDismissed` in `ui-prefs.toml`, per ledger. Never in `ledgeline.toml`, so other computers still show them. |
 | Fetchers you allowed on this computer | `syncApproved` in `ui-prefs.toml`, per ledger, each with a fingerprint of its recipe. Never in `ledgeline.toml`, so the books can't allow their own fetchers. |
 | When each connection and source last synced, how far it fetched, today's SimpleFIN requests, and what hledger needs to skip rows already imported | One `.ledgeline-sync-<device>.toml` per computer in the journal's folder, so every computer sharing the books sees them. Each computer writes only its own file. See [A ledger shared between computers](#a-ledger-shared-between-computers). |
-| This computer's device id | `sync-device-id` in Ledgeline's data folder (`$LEDGELINE_DATA_DIR` when set; the `data` folder of the Windows portable zip). |
+| This computer's device id | `sync-device-id` in Ledgeline's data folder (`$LEDGELINE_DATA_DIR` when set; the `data` folder of the Windows portable zip). On macOS that is `~/Library/Application Support/ledgeline`, and copying it to another Mac copies the id, so delete `sync-device-id` on the copy. |
 | Recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs the history list. |
 | Fetched CSVs | Ledgeline's cache, for 30 days (see [Where the downloaded files go](#where-the-downloaded-files-go)). |
 
@@ -375,7 +375,7 @@ When both computers sync, they take turns. Before a connection or source runs, L
 
 The files take as long to arrive as your cloud folder takes to copy them, so two computers that sync within a few seconds of each other, before either sees the other's file, can still both run. Duplicates are still caught by id. Turning on [automatic sync](#sync-now-and-automatic-sync) on one computer only, as that computer's own setting rather than the ledger's, avoids even that.
 
-[Ledgeline Reporter](../reporter/index.md#keeping-dashboards-up-to-date) takes part in the same way. It runs the same connections and sources from the same `ledgeline.toml`, writes its own `.ledgeline-sync-<device>.toml` entries under the same device id, takes turns with Ledgeline and other computers, and leaves automatic sync to Ledgeline when Ledgeline has the books open on the same computer.
+[Ledgeline Reporter](../reporter/index.md#keeping-dashboards-up-to-date) takes part in the same way. It runs the same connections and sources from the same `ledgeline.toml`, writes its entries into the same computer's `.ledgeline-sync-<device>.toml` under the same device id, takes turns with other computers, and leaves automatic sync to Ledgeline when Ledgeline has the books open on the same computer. On one computer, Ledgeline and Reporter take turns through a lock file in the cache folder rather than the shared file: while one of them runs a connection or source, the other skips it as syncing elsewhere.
 
 Once a computer has been connected, it remembers that. If its key goes missing later, it reads [Not connected on this computer](#not-connected) instead.
 

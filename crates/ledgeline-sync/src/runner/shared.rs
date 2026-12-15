@@ -11,6 +11,11 @@
 //! cache dir first ([`DeviceStore::update`]). The lock is never taken on the
 //! synced file itself, because OS locks don't work across Dropbox or iCloud.
 //!
+//! The same local lock folder holds one lock file per connection and source
+//! ([`DeviceStore::unit_lock_paths`]): the device file's claims can't keep
+//! two apps on one device apart (they share its id and its file), so the app
+//! running a unit also holds that unit's OS lock for the whole run.
+//!
 //! # Nothing else in the books
 //!
 //! The device file is the one file sync state adds to the books. The lock,
@@ -24,13 +29,12 @@
 //! commit.
 
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledgeline_core::feeds::devices::{
-    self, ConnectionState, Dedup, DeviceFile, DeviceId, Merged, Parsed, SourceState, SyncDate,
+    self, ConnectionState, Dedup, DeviceFile, DeviceId, Merged, Parsed, SourceState, SyncDate, Unit,
 };
 use ledgeline_core::location::JournalLocation;
 use ledgeline_core::vault::VaultPath;
@@ -77,6 +81,25 @@ impl BooksKey {
     }
 }
 
+/// My own device file is there but doesn't parse: written by a newer
+/// version (on this device, another app that shares the id), or damaged. It
+/// is left exactly as it is, and the unit that wanted it is skipped.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "This device's sync state file ({name}) can't be read ({why}). Was it written by a newer \
+     Ledgeline? It was left as it is, so this was skipped."
+)]
+pub struct UnreadableMine {
+    name: String,
+    why: String,
+}
+
+/// The [`UnreadableMine`] inside `error`, when that is what it is.
+#[must_use]
+pub fn unreadable_mine(error: &io::Error) -> Option<&UnreadableMine> {
+    error.get_ref()?.downcast_ref::<UnreadableMine>()
+}
+
 /// Every device file in the books, as read.
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
@@ -103,6 +126,10 @@ pub struct DeviceStore {
     /// `<cache>/sync/locks/<books>.lock`; `None` without a cache dir (the
     /// in-process run lock still serializes this app's own writes).
     lock_file: Option<PathBuf>,
+    /// `<cache>/sync/locks/<books>/`: one lock file per connection or source,
+    /// held for its whole run by whichever app on this device runs it
+    /// ([`super::claims`]). `None` without a cache dir.
+    unit_locks: Option<PathBuf>,
 }
 
 impl DeviceStore {
@@ -110,18 +137,46 @@ impl DeviceStore {
     #[must_use]
     pub fn new(me: DeviceId, location: Arc<JournalLocation>, cache_dir: Option<&Path>) -> Self {
         let books = BooksKey::of(&location);
-        let lock_file = cache_dir.map(|cache| {
-            cache
-                .join(CACHE_FOLDER)
-                .join("locks")
-                .join(format!("{}.lock", books.as_str()))
-        });
+        let locks = cache_dir.map(|cache| cache.join(CACHE_FOLDER).join("locks"));
+        let lock_file = locks
+            .as_ref()
+            .map(|locks| locks.join(format!("{}.lock", books.as_str())));
+        let unit_locks = locks.map(|locks| locks.join(books.as_str()));
         Self {
             me,
             location,
             books,
             lock_file,
+            unit_locks,
         }
+    }
+
+    /// The lock file for `unit` on this device, and the file beside it naming
+    /// the app holding it: `<cache>/sync/locks/<books>/<kind>-<id>.lock` and
+    /// `.holder`. `None` without a cache dir.
+    #[must_use]
+    pub fn unit_lock_paths(&self, unit: Unit<'_>) -> Option<(PathBuf, PathBuf)> {
+        let (kind, id) = match unit {
+            Unit::Connection(id) => ("connection", id),
+            Unit::Source(id) => ("source", id),
+        };
+        // Ids are slugs already; anything else is spelled out in hex, so the
+        // name is always one safe file name.
+        let safe = !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+        let name = if safe {
+            format!("{kind}-{id}")
+        } else {
+            let hex: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
+            format!("{kind}-x{hex}")
+        };
+        let dir = self.unit_locks.as_ref()?;
+        Some((
+            dir.join(format!("{name}.lock")),
+            dir.join(format!("{name}.holder")),
+        ))
     }
 
     /// This device.
@@ -205,48 +260,60 @@ impl DeviceStore {
         self.read_all().merged(now)
     }
 
-    /// My own file as it is on disk, if it exists and parses.
+    /// My own file as it is on disk: `None` when there is none yet.
+    ///
+    /// # Errors
+    /// It couldn't be read, or it is there but doesn't parse as mine
+    /// ([`UnreadableMine`]: a newer version's, or damaged). Never `None`
+    /// then, so [`Self::update`] can't replace it with an empty file and
+    /// lose this device's progress and dedup state.
     fn read_mine(&self) -> io::Result<Option<DeviceFile>> {
         let path = self.my_path()?;
         let cap = u64::try_from(devices::MAX_FILE_BYTES).unwrap_or(u64::MAX);
-        match self.location.vault().read_pinned(&path, Some(cap)) {
-            Ok((bytes, _)) => Ok(String::from_utf8(bytes)
-                .ok()
-                .and_then(|text| devices::parse(&text).ok())
-                .map(|parsed| parsed.value)
-                .filter(|file| file.device == self.me)),
-            Err(error) if error.is_not_found() => Ok(None),
-            Err(error) => Err(error.into()),
+        let bytes = match self.location.vault().read_pinned(&path, Some(cap)) {
+            Ok((bytes, _)) => bytes,
+            Err(error) if error.is_not_found() => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let unreadable = |why: String| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                UnreadableMine {
+                    name: devices::file_name(&self.me),
+                    why,
+                },
+            )
+        };
+        let text =
+            String::from_utf8(bytes).map_err(|_| unreadable("it isn't UTF-8 text".into()))?;
+        let file = devices::parse(&text)
+            .map_err(|error| unreadable(error.to_string()))?
+            .value;
+        if file.device != self.me {
+            return Err(unreadable("it names another device".into()));
         }
+        Ok(Some(file))
     }
 
     /// Hold the local write lock for the books while `job` runs.
     fn locked<T>(&self, job: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        let _guard = match &self.lock_file {
-            Some(path) => {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                let file = File::options()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(path)?;
-                file.lock()?;
-                Some(file)
-            }
-            None => None,
-        };
+        let _guard = self
+            .lock_file
+            .as_deref()
+            .map(super::local_lock::lock)
+            .transpose()?;
         job()
         // The lock goes with the file handle.
     }
 
     /// Change my file with `change`, under the local write lock: read it
     /// fresh, apply, prune old request times, and write it atomically only
-    /// when something changed.
+    /// when something changed. A missing file is created; one that is there
+    /// but unreadable is never overwritten.
     ///
     /// # Errors
-    /// The file couldn't be read or written.
+    /// The file couldn't be read or written, or it doesn't parse
+    /// ([`UnreadableMine`], see [`unreadable_mine`]).
     pub fn update<T>(&self, now: i64, change: impl FnOnce(&mut DeviceFile) -> T) -> io::Result<T> {
         self.locked(|| {
             let before = self.read_mine()?;
@@ -382,13 +449,18 @@ pub struct LegacyConnection {
 }
 
 /// What one source's old state said: its last clean run from
-/// `sync-state.json`, and hledger's dedup files from the old
-/// `<syncSourceDir>/sources/<id>/` folder.
+/// `sync-state.json`, and hledger's import state from the two places it was
+/// kept before the device files. Both are merged into the seed (rows seen in
+/// either, the newer latest date).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LegacySource {
     pub last_success: Option<i64>,
-    pub seen_text: Option<String>,
-    pub latest_text: Option<String>,
+    /// As `sync-state.json` kept it (`SourceState::dedup`).
+    pub kept: DedupState,
+    /// hledger's own `.seen.<id>.csv` and `.latest.<id>.csv`, from the books'
+    /// old `<syncSourceDir>/sources/<id>/` folder (`imports/sync` when the
+    /// setting is empty). Read only: they are left in the books.
+    pub old_files: DedupState,
 }
 
 /// The old per-device state for one books folder, by connection and source id.
@@ -427,8 +499,14 @@ pub fn seed_from_legacy(
         }
     }
     for (id, old) in &legacy.sources {
-        let Parsed { value: dedup, .. } =
-            dedup_from_hledger(old.seen_text.as_deref(), old.latest_text.as_deref());
+        let parse =
+            |state: &DedupState| dedup_from_hledger(state.seen.as_deref(), state.latest.as_deref());
+        let Parsed {
+            value: mut dedup, ..
+        } = parse(&old.kept);
+        let Parsed { value: files, .. } = parse(&old.old_files);
+        dedup.seen.extend(files.seen);
+        dedup.latest = dedup.latest.max(files.latest);
         let mut state = SourceState {
             dedup,
             ..SourceState::default()

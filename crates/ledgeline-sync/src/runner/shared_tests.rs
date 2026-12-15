@@ -152,6 +152,35 @@ fn an_unchanged_update_writes_nothing() {
 }
 
 #[test]
+fn my_file_is_never_replaced_when_it_cant_be_read() {
+    let books = Books::new();
+    let me = device(1);
+    let store = books.store(&me, &books.cache());
+    let path = books.root().join(devices::file_name(&me));
+    // A newer app on this device (one id, one file), a damaged file, and
+    // one that names another device.
+    for text in [
+        format!("version = 99\ndevice = \"{me}\"\nupdated = {NOW}\n"),
+        "not = [toml".to_string(),
+        format!("version = 1\ndevice = \"{}\"\nupdated = {NOW}\n", device(2)),
+    ] {
+        std::fs::write(&path, &text).expect("written");
+        let error = store
+            .update(NOW, |file| file.record_request("conn-1", NOW))
+            .expect_err("refused");
+        let unreadable = unreadable_mine(&error).expect("says why");
+        assert!(unreadable.to_string().contains("newer"), "{unreadable}");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), text);
+    }
+    // A missing file is still made.
+    std::fs::remove_file(&path).expect("removed");
+    store
+        .update(NOW, |file| file.record_request("conn-1", NOW))
+        .expect("created");
+    assert!(path.is_file());
+}
+
+#[test]
 fn the_migration_seeds_my_file_once() {
     let books = Books::new();
     let me = device(1);
@@ -172,8 +201,15 @@ fn the_migration_seeds_my_file_once() {
             "amazon".to_string(),
             LegacySource {
                 last_success: Some(NOW - 7_200),
-                seen_text: Some("2026-12-01 order-1\n2026-12-02 order-2\n".to_string()),
-                latest_text: Some("2026-12-13\n2026-12-13\n".to_string()),
+                kept: dedup(
+                    Some("2026-12-01 order-1\n2026-12-02 order-2\n"),
+                    Some("2026-12-13\n2026-12-13\n"),
+                ),
+                // The books' old files: one row more, an older latest date.
+                old_files: dedup(
+                    Some("2026-11-30 order-0\n2026-12-01 order-1\n"),
+                    Some("2026-12-01\n"),
+                ),
             },
         )]
         .into_iter()
@@ -196,7 +232,7 @@ fn the_migration_seeds_my_file_once() {
     );
     assert_eq!(connection.fetched_through, SyncDate::from_iso("2026-12-14"));
     let source = &merged.sources["amazon"];
-    assert_eq!(source.dedup.seen.len(), 2);
+    assert_eq!(source.dedup.seen.len(), 3, "rows seen in either");
     assert_eq!(
         source.dedup.latest,
         Some(Latest {

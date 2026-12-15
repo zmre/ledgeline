@@ -1,6 +1,13 @@
-//! The lock on one connection or source across devices: a `running` claim in
-//! this device's file ([`ledgeline_core::feeds::devices`] holds the rules).
+//! The lock on one connection or source: a local OS lock between the apps on
+//! this device, then a `running` claim in this device's file across devices
+//! ([`ledgeline_core::feeds::devices`] holds the rules).
 //!
+//! 0. **This device**: take the unit's local lock
+//!    ([`DeviceStore::unit_lock_paths`]), held until the run ends. Ledgeline
+//!    and Reporter on one computer share the device id and so the device
+//!    file, where each would read the other's claim as its own; the OS lock
+//!    is what keeps them apart. Busy: skip, "Syncing elsewhere", naming the
+//!    other app from the `.holder` file beside the lock.
 //! 1. **Read** every device file. Another device's unexpired claim: skip,
 //!    "Syncing on another device".
 //! 2. **Claim**: write mine.
@@ -14,11 +21,17 @@
 //!
 //! A crash leaves a claim that expires on its own. A device file that can't
 //! be written (books on a read-only share) doesn't stop the run: it runs
-//! unlocked, as it did before device files, and the failure is logged.
+//! unlocked, as it did before device files, and the failure is logged. My
+//! file being there but unreadable (a newer version's) does stop it
+//! ([`Acquired::Refused`]): the run's dedup state would have nowhere to go,
+//! and the file is never overwritten.
 
 use std::fmt;
+use std::fs::File;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use ledgeline_core::feeds::devices::{self, App, ClaimStatus, DeviceFile, Unit};
 use tokio::task::JoinHandle;
@@ -33,8 +46,9 @@ pub const SETTLE: Duration = Duration::from_secs(5);
 pub const RENEW_EVERY: Duration = Duration::from_secs(2 * 60);
 
 /// The run's clock: the `now` it started at plus the time since, so claims
-/// made after a settle or a long fetch carry real times while a test's fake
-/// `now` stays where the test put it.
+/// made after a wait for the run lock, a settle or a long fetch carry real
+/// times while a test's fake `now` stays where the test put it. The time
+/// since is tokio's, so a test with paused time moves it by hand.
 #[derive(Debug, Clone, Copy)]
 pub struct Clock {
     base: i64,
@@ -102,7 +116,8 @@ impl fmt::Display for UnitId {
     }
 }
 
-/// Another device is running a unit: who, and since when.
+/// Another device, or another app on this one, is running a unit: which
+/// app, and since when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Elsewhere {
     /// The app holding the claim.
@@ -115,8 +130,13 @@ pub struct Elsewhere {
 pub enum Acquired {
     /// It may: finish or release the guard when done.
     Claimed(ClaimGuard),
-    /// Another device holds it (or won the settle): skip it quietly.
+    /// Another device or another app on this one holds it (or won the
+    /// settle): skip it quietly.
     Elsewhere(Elsewhere),
+    /// My device file is there but can't be read
+    /// ([`super::shared::UnreadableMine`]): skip it, with this message as its
+    /// problem.
+    Refused(String),
 }
 
 /// Whether another device than mine holds `unit` in `merged` at `now`.
@@ -133,7 +153,37 @@ pub fn held_elsewhere(
     }
 }
 
-/// Claim `unit` for `app`: steps 1–3 of the module docs. `None` for `store`
+/// Whether this device's other apps let `unit` run here.
+enum Local {
+    /// Mine: the lock goes with the handle.
+    Held(Option<File>),
+    /// Another app on this device is running it.
+    Busy(Elsewhere),
+}
+
+/// Step 0: take `unit`'s local lock for `app` at `now`, and note who holds
+/// it. No cache dir, no lock (`Held(None)`).
+fn lock_here(store: &DeviceStore, unit: &UnitId, app: App, now: i64) -> std::io::Result<Local> {
+    let Some((lock, holder)) = store.unit_lock_paths(unit.unit()) else {
+        return Ok(Local::Held(None));
+    };
+    match super::local_lock::try_lock(&lock)? {
+        Some(file) => {
+            // Only a message for the other app, so a failure is no matter.
+            let _ = std::fs::write(&holder, format!("{} {now}\n", app.as_str()));
+            Ok(Local::Held(Some(file)))
+        }
+        None => {
+            let text = std::fs::read_to_string(&holder).unwrap_or_default();
+            let mut words = text.split_whitespace();
+            let app = words.next().map_or(App::Unknown, App::parse);
+            let since = words.next().and_then(|n| n.parse().ok()).unwrap_or(now);
+            Ok(Local::Busy(Elsewhere { app, since }))
+        }
+    }
+}
+
+/// Claim `unit` for `app`: steps 0–3 of the module docs. `None` for `store`
 /// (no device files here) is always [`Acquired::Claimed`], with a guard that
 /// records nothing.
 pub async fn acquire(
@@ -144,7 +194,20 @@ pub async fn acquire(
     settle: Duration,
 ) -> Acquired {
     let Some(store) = store else {
-        return Acquired::Claimed(ClaimGuard::unlocked(None, unit));
+        return Acquired::Claimed(ClaimGuard::unlocked(None, unit, None));
+    };
+    let here = {
+        let store = Arc::clone(&store);
+        let unit = unit.clone();
+        blocking(move || lock_here(&store, &unit, app, clock.now())).await
+    };
+    let local = match here {
+        Ok(Local::Held(file)) => file,
+        Ok(Local::Busy(held)) => return Acquired::Elsewhere(held),
+        Err(error) => {
+            log(&unit, "couldn't be locked on this device", &error);
+            None
+        }
     };
     let claimed = {
         let store = Arc::clone(&store);
@@ -166,9 +229,12 @@ pub async fn acquire(
     let others = match claimed {
         Ok(Err(held)) => return Acquired::Elsewhere(held),
         Ok(Ok(others)) => others,
+        Err(ref error) if let Some(unreadable) = super::shared::unreadable_mine(error) => {
+            return Acquired::Refused(unreadable.to_string());
+        }
         Err(error) => {
             log(&unit, "couldn't be claimed", &error);
-            return Acquired::Claimed(ClaimGuard::unlocked(Some(store), unit));
+            return Acquired::Claimed(ClaimGuard::unlocked(Some(store), unit, local));
         }
     };
     if others && !settle.is_zero() {
@@ -180,14 +246,14 @@ pub async fn acquire(
         blocking(move || settle_check(&store, &unit, clock.now())).await
     };
     match settled {
-        Ok(None) => Acquired::Claimed(ClaimGuard::locked(store, unit, clock)),
+        Ok(None) => Acquired::Claimed(ClaimGuard::locked(store, unit, clock, local)),
         Ok(Some(held)) => Acquired::Elsewhere(held.unwrap_or(Elsewhere {
             app: App::Unknown,
             since: clock.now(),
         })),
         Err(error) => {
             log(&unit, "couldn't be checked after claiming", &error);
-            Acquired::Claimed(ClaimGuard::locked(store, unit, clock))
+            Acquired::Claimed(ClaimGuard::locked(store, unit, clock, local))
         }
     }
 }
@@ -215,26 +281,29 @@ pub fn settle_check(
 
 /// A claim this device holds: renewed in the background until
 /// [`ClaimGuard::finish`] or [`ClaimGuard::release`]. Dropped without either
-/// (a cancelled run), the claim simply expires.
+/// (a cancelled run), the claim simply expires; the local lock goes at once.
 pub struct ClaimGuard {
     store: Option<Arc<DeviceStore>>,
     unit: UnitId,
     /// Whether my file holds a claim to clear.
     claimed: bool,
     renewer: Option<JoinHandle<()>>,
+    /// The unit's local lock (step 0), held until the guard goes.
+    _local: Option<File>,
 }
 
 impl ClaimGuard {
-    fn unlocked(store: Option<Arc<DeviceStore>>, unit: UnitId) -> Self {
+    fn unlocked(store: Option<Arc<DeviceStore>>, unit: UnitId, local: Option<File>) -> Self {
         Self {
             store,
             unit,
             claimed: false,
             renewer: None,
+            _local: local,
         }
     }
 
-    fn locked(store: Arc<DeviceStore>, unit: UnitId, clock: Clock) -> Self {
+    fn locked(store: Arc<DeviceStore>, unit: UnitId, clock: Clock, local: Option<File>) -> Self {
         let renewer = {
             let store = Arc::clone(&store);
             let unit = unit.clone();
@@ -259,6 +328,7 @@ impl ClaimGuard {
             unit,
             claimed: true,
             renewer: Some(renewer),
+            _local: local,
         }
     }
 

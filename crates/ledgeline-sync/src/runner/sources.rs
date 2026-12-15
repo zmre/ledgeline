@@ -760,10 +760,45 @@ async fn run_one<H: SyncHost>(
                         ..status_of(source, &before, None, &dismissed)
                     });
                 }
+                Acquired::Refused(why) => {
+                    return Some(record(
+                        state,
+                        source,
+                        now,
+                        Outcome {
+                            result: LastResult::default(),
+                            problem: Some(SourceProblem::error(why)),
+                        },
+                    ));
+                }
             };
+            // The snapshot above is from before the claim, whose settle can
+            // wait seconds for other devices' files: read them again, so the
+            // due check, the seed and the fetch start see what another device
+            // recorded meanwhile.
+            let fresh = match run.store.clone() {
+                Some(store) => {
+                    let at = run.clock.now();
+                    state.blocking(move || Ok(store.merged(at))).await.ok()
+                }
+                None => None,
+            };
+            if auto
+                && !due(
+                    &ready,
+                    &before,
+                    fresh.as_ref(),
+                    &root,
+                    run.clock.now(),
+                    settings,
+                )
+            {
+                claim.release(run.clock).await;
+                return None;
+            }
             // Where every device's runs reached, and their import state; this
             // device's own without device files.
-            let progress = match (run.store.as_ref(), shared.as_ref()) {
+            let progress = match (run.store.as_ref(), fresh.as_ref()) {
                 (Some(store), Some(merged)) => Progress {
                     since: devices::fetch_start(merged, Unit::Source(&source.id)),
                     seed: super::shared::dedup_seed(merged, &source.id),
@@ -804,6 +839,12 @@ async fn run_one<H: SyncHost>(
         }
     };
 
+    Some(record(state, source, now, outcome))
+}
+
+/// Note `outcome` as `source`'s last run at `now` in `sync-state.json`, and
+/// answer its status.
+fn record<H: SyncHost>(state: &H, source: &SourceLink, now: i64, outcome: Outcome) -> SourceStatus {
     let today = auto::utc_day(now);
     let recorded = outcome.problem.clone();
     let result = outcome.result.clone();
@@ -817,12 +858,12 @@ async fn run_one<H: SyncHost>(
     let memory = read_state(state);
     // This run's own problem, as it happened (a stored "not on this
     // device" or "needs approval" is otherwise read as stale).
-    Some(status_of(
+    status_of(
         source,
         &remembered(state, &memory, &source.id),
         outcome.problem,
         &dismissed,
-    ))
+    )
 }
 
 /// Whether auto sync should run `ready` now. With device files (`shared`):

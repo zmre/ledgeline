@@ -20,6 +20,8 @@
 //!   `.ledgeline-sync-<device>.toml` files every device shares through the
 //!   books (times, requests, dedup state, claims);
 //! - [`claims`] — the lock across devices: claim, settle, renew, finish;
+//! - [`local_lock`] — OS locks on local files, between the apps on one
+//!   device;
 //! - [`fetched`] — fetched CSVs in the cache, and the optional keep folder;
 //! - [`owner`] — Ledgeline's local heartbeat, so Reporter's auto sync idles;
 //! - [`api`] — the entry points a host calls: auto sync and Sync now;
@@ -64,6 +66,7 @@ pub mod fetched;
 pub mod host;
 pub mod import;
 pub mod link;
+pub mod local_lock;
 pub mod owner;
 pub mod secrets;
 pub mod shared;
@@ -197,7 +200,8 @@ pub struct SyncSession {
     /// the same rows.
     run_lock: tokio::sync::Mutex<()>,
     running: AtomicBool,
-    /// Read-modify-write of `sync-state.json`.
+    /// Read-modify-write of `sync-state.json` in this process (the file's
+    /// OS lock keeps the other apps on this device out: [`state::update`]).
     state_lock: Mutex<()>,
     /// How long a claim settles before the run checks who won
     /// ([`claims::SETTLE`]; zero in tests).
@@ -445,7 +449,8 @@ pub fn read_state<H: SyncHost>(state: &H) -> state::SyncState {
     state::load(state_path(state).as_deref())
 }
 
-/// Change `sync-state.json` with `change`, under the session's lock.
+/// Change `sync-state.json` with `change`, under the session's lock and the
+/// file's own OS lock ([`state::update`]: Ledgeline and Reporter share it).
 pub fn update_state<H: SyncHost, T>(
     state: &H,
     change: impl FnOnce(&mut state::SyncState) -> T,
@@ -455,11 +460,7 @@ pub fn update_state<H: SyncHost, T>(
         .state_lock
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let path = state_path(state);
-    let mut current = state::load(path.as_deref());
-    let answer = change(&mut current);
-    state::save(path.as_deref(), &current);
-    answer
+    state::update(state_path(state).as_deref(), change)
 }
 
 /// The `[sync]` tables of the open ledger's `ledgeline.toml`, and the
