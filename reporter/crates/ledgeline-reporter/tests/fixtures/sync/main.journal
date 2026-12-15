@@ -1,0 +1,10 @@
+; Invented books for Reporter's sync e2e (reporter/web/e2e/sync.e2e.ts):
+; Sync now imports inbox/august.csv here through imports/inbox.rules.
+
+account assets:bank:checking
+account expenses:groceries
+account equity:opening
+
+2026-07-01 Opening balance
+    assets:bank:checking  $500.00
+    equity:opening

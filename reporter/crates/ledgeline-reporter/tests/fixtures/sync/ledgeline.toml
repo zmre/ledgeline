@@ -1,0 +1,8 @@
+# Invented: one watched folder of statements, set up as Ledgeline would.
+[[sync.source]]
+id = "inbox"
+kind = "csv"
+label = "Inbox"
+watch = "inbox/"
+rules = "imports/inbox.rules"
+target = "main.journal"

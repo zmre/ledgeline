@@ -1,0 +1,7 @@
+skip 1
+fields date, id, amount, description
+dedup uid %id
+date-format %Y-%m-%d
+account1 assets:bank:checking
+account2 expenses:groceries
+currency $
