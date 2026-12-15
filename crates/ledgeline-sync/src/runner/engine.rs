@@ -1419,8 +1419,7 @@ pub fn import_rows<H: SyncHost>(
     let dir = import_dir(state).map_err(Failure::failed)?;
     let name = format!("{}.csv", file_stamp(now, offset));
     let csv = to_csv(rows, &ready.columns);
-    let stage_id = state
-        .stage_csv(&name, &csv)
+    let stage_id = super::import::stage_csv(state, &name, &csv)
         .map_err(|error| Failure::failed(WireProblem::other(error.to_string(), Severity::Error)))?;
     let import = HeadlessImport {
         stage_id,
@@ -1505,7 +1504,7 @@ pub fn import_staged<H: SyncHost>(
     state: &H,
     import: &HeadlessImport,
 ) -> Result<Option<Staged>, StagedFailure> {
-    let entries = match state.dry_run(import) {
+    let entries = match super::import::dry_run(state, import) {
         Ok(HeadlessPreview::Proposed { count: 0, .. }) => return Ok(None),
         Ok(HeadlessPreview::Proposed { entries, .. }) => entries,
         Ok(HeadlessPreview::Failed { stderr }) => return Err(StagedFailure::Rules(stderr)),
@@ -1522,7 +1521,7 @@ pub fn import_staged<H: SyncHost>(
             return Err(StagedFailure::Conflict);
         }
     }
-    match state.commit(import) {
+    match super::import::commit(state, import) {
         Ok(HeadlessCommit { added, dedup }) => Ok(Some(Staged {
             added,
             entries,

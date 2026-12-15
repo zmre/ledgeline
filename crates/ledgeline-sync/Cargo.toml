@@ -44,6 +44,11 @@ keychain = [
 # folder and injected commit conflicts. For a host's e2e and integration
 # tests; never in a release build.
 test-fakes = []
+# Running hledger for the import pipeline (`ledgeline-core`'s `process`).
+# Without it, as in the iOS build, a sync's dry run answers that this build
+# can't run hledger. Ledgeline turns it on through its `external-tools`;
+# Reporter turns it on itself.
+process = ["ledgeline-core/process"]
 
 [dependencies]
 # The journal model, the feeds' pure pieces (config, normalize, dupes), the

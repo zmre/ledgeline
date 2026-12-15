@@ -64,8 +64,8 @@ mod error;
 mod export_cli;
 mod hledger;
 mod import_api;
+mod import_host;
 mod import_mail;
-mod import_review;
 mod intraday;
 mod invoicer_api;
 mod journal_api;
@@ -83,13 +83,11 @@ mod projection_cache;
 mod projections_api;
 mod qb_accounts_api;
 mod qb_journal_api;
-mod redact;
 mod reports_api;
 mod review_api;
 mod review_rules_api;
 mod rules_api;
 mod sidecar;
-mod stage;
 mod sync;
 mod tickers;
 mod ui_prefs;
@@ -99,6 +97,12 @@ mod workbook_sandbox;
 mod yahoo;
 mod yahoo_history;
 mod yahoo_profile;
+
+// The import pipeline's staging area and the path redactor live in
+// `ledgeline-core`, so bank sync runs the same import in any host.
+use ledgeline_core::import::review as import_review;
+use ledgeline_core::import::stage;
+use ledgeline_core::redact;
 
 use arc_swap::ArcSwap;
 use axum::{
@@ -329,6 +333,27 @@ impl Snapshot {
         self.location
             .clone()
             .or_else(|| JournalLocation::of_parsed(&self.journal).map(Arc::new))
+    }
+
+    /// This snapshot as the import pipeline reads the books.
+    pub(crate) fn books(&self) -> ledgeline_core::import::Books {
+        ledgeline_core::import::Books {
+            journal: Arc::clone(&self.journal),
+            raw: Arc::clone(&self.raw),
+            location: self.storage(),
+        }
+    }
+
+    /// The journal with what its review rows are judged against (its view
+    /// cache's classes, declared styles and review index).
+    pub(crate) fn review_view(&self) -> ledgeline_core::import::ReviewView {
+        let journal = &self.journal;
+        ledgeline_core::import::ReviewView {
+            journal: Arc::clone(journal),
+            classes: self.view.classes(journal),
+            declared: self.view.declared(journal),
+            review: self.view.review(journal),
+        }
     }
 }
 

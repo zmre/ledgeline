@@ -11,8 +11,3 @@ impl From<NoLocalPath> for AppError {
         Self::BadRequest(refusal.to_string())
     }
 }
-
-/// Why an operation that runs an external program cannot run here.
-pub(crate) fn no_local_path(needed_by: &str) -> AppError {
-    NoLocalPath::new(needed_by).into()
-}

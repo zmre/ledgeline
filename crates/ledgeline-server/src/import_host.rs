@@ -1,0 +1,87 @@
+//! [`AppState`] as the import pipeline's host: each [`ImportHost`] method is
+//! the one this crate's own screens use for the same job (the snapshot and its
+//! view cache, the staging area, the editor and its publish, `ui_prefs`), so
+//! an import run anywhere behaves as the import screen does.
+
+use std::path::PathBuf;
+
+use ledgeline_core::convert::{ConvertError, SourceFormat, Tabular};
+use ledgeline_core::hledger::Hledger;
+use ledgeline_core::hledger_conf::UserConfDirs;
+use ledgeline_core::import::stage::StageArea;
+use ledgeline_core::import::{
+    Books, EditorGuard, ImportError, ImportHost, ReviewView, SpreadsheetReader,
+};
+use ledgeline_core::qb_journal::{QbJournal, QbJournalError};
+use ledgeline_core::{EditError, JournalEditor};
+
+use crate::{AppState, edit_api, import_api, ui_prefs, workbook_sandbox};
+
+impl ImportHost for AppState {
+    fn books(&self) -> Books {
+        self.snapshot().books()
+    }
+
+    fn review_view(&self) -> Option<ReviewView> {
+        Some(self.snapshot().review_view())
+    }
+
+    fn stages(&self) -> &StageArea {
+        AppState::stages(self)
+    }
+
+    fn hledger(&self) -> Result<Hledger, ImportError> {
+        Ok(import_api::resolve_hledger(self.app_dirs())?)
+    }
+
+    fn hledger_conf_dirs(&self) -> &UserConfDirs {
+        &self.app_dirs().hledger_conf
+    }
+
+    fn temp_dir(&self) -> PathBuf {
+        self.app_dirs().temp_dir.clone()
+    }
+
+    fn auto_sort_journal(&self) -> bool {
+        ui_prefs::auto_sort_journal(self)
+    }
+
+    fn lock_editor(&self) -> Result<EditorGuard<'_>, ImportError> {
+        Ok(EditorGuard::new(edit_api::lock_editor(self)?))
+    }
+
+    fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {
+        Ok(edit_api::save_and_publish(self, slot)?)
+    }
+
+    fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {
+        Ok(edit_api::resync_from_disk(self, slot)?)
+    }
+
+    fn reopen_editor(&self) -> Option<Result<(), EditError>> {
+        AppState::reopen_editor(self)
+    }
+
+    fn spreadsheets(&self) -> Option<&dyn SpreadsheetReader> {
+        Some(&Sandboxed)
+    }
+}
+
+/// The spreadsheet reader every Ledgeline host has: `calamine` run in the
+/// resource-limited worker ([`workbook_sandbox`]).
+struct Sandboxed;
+
+impl SpreadsheetReader for Sandboxed {
+    fn convert(
+        &self,
+        format: SourceFormat,
+        bytes: &[u8],
+        statement: usize,
+    ) -> Result<Tabular, ConvertError> {
+        workbook_sandbox::convert_statement(format, bytes, statement)
+    }
+
+    fn quickbooks(&self, bytes: &[u8]) -> Option<Result<QbJournal, QbJournalError>> {
+        workbook_sandbox::qb_detect(bytes).then(|| workbook_sandbox::qb_parse(bytes))
+    }
+}

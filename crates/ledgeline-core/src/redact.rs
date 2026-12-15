@@ -8,9 +8,9 @@
 //! option. The trade every route in this crate makes instead: pass the words
 //! through, redact the prefixes we know.
 //!
-//! Used by the import and QuickBooks-journal routes (subprocess output), the
-//! edit routes (SEC-15: parse errors rendered with the editor's absolute
-//! `source_name`).
+//! Used by the import pipeline ([`crate::import`]) and Ledgeline's
+//! QuickBooks-journal routes (subprocess output), and its edit routes (SEC-15:
+//! parse errors rendered with the editor's absolute `source_name`).
 //!
 //! # Rules
 //!
@@ -25,17 +25,17 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::AppState;
-use crate::error::AppError;
+use crate::import::ImportError;
+use crate::model::Journal;
 
 /// An ordered set of `(absolute spelling, replacement)` swaps.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct Redactor {
+pub struct Redactor {
     swaps: Vec<(String, String)>,
 }
 
 impl Redactor {
-    /// The redaction for the journal `state` currently serves: every source file
+    /// The redaction for the open `journal`: every source file
     /// (main plus every `include`) mapped to its bare file name, and the main
     /// file's directory mapped away entirely.
     ///
@@ -48,9 +48,10 @@ impl Redactor {
     /// parse errors render that spelling, and the "canonical" twin of an already
     /// canonical path is itself — so a journal opened through a symlink (or
     /// macOS's `/tmp`) would otherwise leak its directory.
-    pub(crate) fn for_journal(state: &AppState) -> Self {
-        let opened = PathBuf::from(&state.snapshot().journal.source_name);
-        let sources = state.source_files();
+    #[must_use]
+    pub fn for_journal(journal: &Journal) -> Self {
+        let opened = PathBuf::from(&journal.source_name);
+        let sources = &journal.source_files;
         let mains = sources.first().into_iter().chain(Some(&opened));
         let files = sources
             .iter()
@@ -68,7 +69,8 @@ impl Redactor {
     }
 
     /// Replace every occurrence of `path` with `handle`.
-    pub(crate) fn hide(mut self, path: &Path, handle: &str) -> Self {
+    #[must_use]
+    pub fn hide(mut self, path: &Path, handle: &str) -> Self {
         for spelling in spellings(path) {
             if !self.swaps.iter().any(|(from, _)| *from == spelling) {
                 self.swaps.push((spelling, handle.to_string()));
@@ -79,7 +81,8 @@ impl Redactor {
 
     /// Replace a DIRECTORY prefix: `dir/x` becomes `x`, and a bare mention of the
     /// directory becomes `.`.
-    pub(crate) fn hide_prefix(mut self, dir: &Path) -> Self {
+    #[must_use]
+    pub fn hide_prefix(mut self, dir: &Path) -> Self {
         for prefix in spellings(dir) {
             self.swaps.push((format!("{prefix}/"), String::new()));
             // Windows: hledger and the parser join with `\`.
@@ -95,7 +98,8 @@ impl Redactor {
     }
 
     /// `text` with every known path rewritten.
-    pub(crate) fn apply(&self, text: &str) -> String {
+    #[must_use]
+    pub fn apply(&self, text: &str) -> String {
         let mut swaps: Vec<&(String, String)> = self.swaps.iter().collect();
         swaps.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
         swaps.iter().fold(text.to_string(), |redacted, (from, to)| {
@@ -107,17 +111,20 @@ impl Redactor {
     /// the status the SPA switches on — exactly as it was.
     ///
     /// The match is deliberately exhaustive rather than a catch-all: a new
-    /// [`AppError`] variant must fail to compile here so somebody decides
+    /// [`ImportError`] variant must fail to compile here so somebody decides
     /// whether it can carry a path, instead of silently leaking one.
-    pub(crate) fn redact_error(&self, error: AppError) -> AppError {
+    #[must_use]
+    pub fn redact_error(&self, error: ImportError) -> ImportError {
         match error {
-            AppError::BadRequest(message) => AppError::BadRequest(self.apply(&message)),
-            AppError::NotFound(message) => AppError::NotFound(self.apply(&message)),
-            AppError::Conflict(message) => AppError::Conflict(self.apply(&message)),
-            AppError::EditingDisabled(message) => AppError::EditingDisabled(self.apply(&message)),
-            AppError::Unavailable(message) => AppError::Unavailable(self.apply(&message)),
-            AppError::NotDownloaded(message) => AppError::NotDownloaded(self.apply(&message)),
-            AppError::Internal(message) => AppError::Internal(self.apply(&message)),
+            ImportError::BadRequest(message) => ImportError::BadRequest(self.apply(&message)),
+            ImportError::NotFound(message) => ImportError::NotFound(self.apply(&message)),
+            ImportError::Conflict(message) => ImportError::Conflict(self.apply(&message)),
+            ImportError::EditingDisabled(message) => {
+                ImportError::EditingDisabled(self.apply(&message))
+            }
+            ImportError::Unavailable(message) => ImportError::Unavailable(self.apply(&message)),
+            ImportError::NotDownloaded(message) => ImportError::NotDownloaded(self.apply(&message)),
+            ImportError::Internal(message) => ImportError::Internal(self.apply(&message)),
         }
     }
 }
@@ -127,7 +134,7 @@ impl Redactor {
 ///
 /// On Windows each also in its `dunce::simplified` form: a canonical path is
 /// `\\?\C:\…` there, but hledger is handed (and so prints) `C:\…`
-/// ([`crate::hledger::Invocation::argv`]). Elsewhere that adds nothing.
+/// ([`crate::hledger::Invocation`]'s argv). Elsewhere that adds nothing.
 fn spellings(path: &Path) -> impl Iterator<Item = String> {
     let canonical = std::fs::canonicalize(path).ok();
     let forms = [Some(path.to_path_buf()), canonical]
@@ -338,13 +345,14 @@ mod tests {
     fn for_journal_matches_the_old_edit_path_redaction() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let main = two_file_journal(&std::fs::canonicalize(dir.path())?)?;
-        let state = AppState::from_journal_path(&main)?;
-        assert_eq!(state.source_files().len(), 2, "the include was followed");
+        let editor = crate::JournalEditor::open(&main)?;
+        let journal = editor.journal();
+        assert_eq!(journal.source_files.len(), 2, "the include was followed");
 
-        let redactor = Redactor::for_journal(&state);
+        let redactor = Redactor::for_journal(journal);
         assert_eq!(
             sorted(redactor.swaps.clone()),
-            sorted(legacy_path_redaction(&state.source_files()))
+            sorted(legacy_path_redaction(&journal.source_files))
         );
 
         let books = main.parent().ok_or("no parent")?;
@@ -355,11 +363,11 @@ mod tests {
             books.display(),
             books.display()
         );
-        let redacted = redactor.redact_error(AppError::BadRequest(message));
+        let redacted = redactor.redact_error(ImportError::BadRequest(message));
         assert!(
             matches!(
                 redacted,
-                AppError::BadRequest(ref m)
+                ImportError::BadRequest(ref m)
                     if m == "main.journal:3: bad; see year.journal and missing.journal in ."
             ),
             "{redacted:?}"
@@ -380,10 +388,11 @@ mod tests {
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(dir.path().join("books"), &link)?;
         let main = link.join("main.journal");
-        let state = AppState::from_journal_path(&main)?;
+        let editor = crate::JournalEditor::open(&main)?;
+        let journal = editor.journal();
 
-        let redactor = Redactor::for_journal(&state);
-        let legacy = legacy_path_redaction(&state.source_files());
+        let redactor = Redactor::for_journal(journal);
+        let legacy = legacy_path_redaction(&journal.source_files);
         assert!(legacy.iter().all(|swap| redactor.swaps.contains(swap)));
 
         let message = format!(
@@ -408,9 +417,10 @@ mod tests {
     #[test]
     fn redact_error_keeps_the_variant() {
         let redactor = Redactor::default().hide_prefix(Path::new("/u/fin"));
-        let redacted = redactor.redact_error(AppError::BadRequest("/u/fin/a.journal:1: x".into()));
-        assert!(matches!(redacted, AppError::BadRequest(ref m) if m == "a.journal:1: x"));
-        let redacted = redactor.redact_error(AppError::Internal("in /u/fin".into()));
-        assert!(matches!(redacted, AppError::Internal(ref m) if m == "in ."));
+        let redacted =
+            redactor.redact_error(ImportError::BadRequest("/u/fin/a.journal:1: x".into()));
+        assert!(matches!(redacted, ImportError::BadRequest(ref m) if m == "a.journal:1: x"));
+        let redacted = redactor.redact_error(ImportError::Internal("in /u/fin".into()));
+        assert!(matches!(redacted, ImportError::Internal(ref m) if m == "in ."));
     }
 }

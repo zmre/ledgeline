@@ -373,6 +373,25 @@ fn extension(name: &str) -> Option<String> {
         .filter(|ext| !ext.is_empty())
 }
 
+/// Whether any of `calamine`'s readers could open `bytes`.
+///
+/// xls is a compound file, and `calamine` checks its eight-byte signature at
+/// offset zero before reading anything else. xlsx and ods are zips, and a zip is
+/// found from its end-of-central-directory record, whose signature must appear
+/// somewhere in the bytes — which is why this does not just look for `PK` at the
+/// front: a zip with junk prepended still opens. A false positive costs a
+/// sandboxed parse where a host runs one; a false negative would parse
+/// in-process, so this errs wide.
+#[must_use]
+pub fn might_be_workbook(bytes: &[u8]) -> bool {
+    const COMPOUND_FILE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
+    const ZIP_END_OF_CENTRAL_DIRECTORY: &[u8] = b"PK\x05\x06";
+    bytes.starts_with(COMPOUND_FILE)
+        || bytes
+            .windows(ZIP_END_OF_CENTRAL_DIRECTORY.len())
+            .any(|window| window == ZIP_END_OF_CENTRAL_DIRECTORY)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

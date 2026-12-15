@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::auto::Mode;
-use ledgeline_sync::runner::SyncHost;
+use ledgeline_core::import::ImportHost;
 
 use super::{engine, link, now_seconds, read_config, status};
 use crate::AppState;

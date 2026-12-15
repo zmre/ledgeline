@@ -9,7 +9,7 @@
 //!
 //! # A `StageId` is not a path, and cannot be turned into one
 //!
-//! Same discipline as [`RulesPath`](ledgeline_core::rules::RulesPath), and for
+//! Same discipline as [`RulesPath`](crate::rules::RulesPath), and for
 //! the same reason: a handle a client supplies must never be *arithmetic* on a
 //! filesystem location. So:
 //!
@@ -76,7 +76,7 @@
 //! what the preview is of and what a user saves. It is *not* what hledger is
 //! ever pointed at, because a rules file's `skip` was written against the raw
 //! download and our conversion stripped the preamble out from under it — see
-//! [`convert::align_to_skip`](ledgeline_core::convert::align_to_skip), which
+//! [`convert::align_to_skip`](crate::convert::align_to_skip), which
 //! owns that whole argument.
 //!
 //! So both routes out of a stage take the `skip` of the rules file that copy
@@ -84,9 +84,9 @@
 //! [`Stage::aligned`] for candidate scoring, where every candidate has a
 //! different `skip` and therefore needs a different copy.
 
-use ledgeline_core::convert::{self, SourceFormat, Tabular};
-use ledgeline_core::rules::RulesPath;
-use ledgeline_core::vault::{Vault, VaultPath};
+use crate::convert::{self, SourceFormat, Tabular};
+use crate::rules::RulesPath;
+use crate::vault::{Vault, VaultPath};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -96,12 +96,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// small JSON bodies).
 ///
 /// Deliberately the same number as
-/// [`convert::MAX_INPUT_BYTES`](ledgeline_core::convert::MAX_INPUT_BYTES), so a
+/// [`convert::MAX_INPUT_BYTES`](crate::convert::MAX_INPUT_BYTES), so a
 /// file that gets past the HTTP layer is one the converter will also accept. A
 /// year of transactions from any real bank is a few hundred kilobytes; 16 MiB is
 /// two orders of magnitude of headroom and still bounds what one request can
 /// make this process hold.
-pub(crate) use ledgeline_sync::runner::import::MAX_UPLOAD_BYTES;
+pub use super::headless::MAX_UPLOAD_BYTES;
 
 /// How many stages one session keeps, per [`Origin`]. Oldest-first eviction.
 ///
@@ -151,11 +151,11 @@ const MAX_SEEN_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The prefix of the run directory for a dry-run (or a commit's preflight)
 /// that should see the real dedup state. See [`Stage::run`].
-pub(crate) const RUN_WITH_LATEST: &str = "with-latest";
+pub const RUN_WITH_LATEST: &str = "with-latest";
 
 /// The prefix of the run directory for the second, `.latest`-free dry-run
 /// whose count difference is how many rows dedup would silently drop.
-pub(crate) const RUN_BARE: &str = "bare";
+pub const RUN_BARE: &str = "bare";
 
 /// The prefix of a rule-preview's run directory.
 ///
@@ -175,7 +175,7 @@ const RUN_RULE_PREVIEW: &str = "rule-preview";
 /// private mint. Holding one is not authority to read anything; it is only a key
 /// that [`StageArea::get`] may or may not recognise.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct StageId(String);
+pub struct StageId(String);
 
 /// The number of hex characters in an id: 128 bits of CSPRNG output.
 const ID_HEX_CHARS: usize = 32;
@@ -190,10 +190,10 @@ impl StageId {
     /// guessable id is a real weakening and refusing the upload is the honest
     /// answer.
     ///
-    /// `pub(crate)`: `qb_journal_api::QbStageArea` mints its own ids the same
+    /// Public: Ledgeline's QuickBooks staging area (`QbStageArea`) mints its own ids the same
     /// way rather than growing a second CSPRNG-backed id scheme for one more
     /// staging area.
-    pub(crate) fn mint() -> Option<Self> {
+    pub fn mint() -> Option<Self> {
         let mut bytes = [0u8; ID_HEX_CHARS / 2];
         getrandom::fill(&mut bytes).ok()?;
         Some(Self(
@@ -208,7 +208,7 @@ impl StageId {
     /// `rules_api::validate_id`: a handle that could not have come from
     /// [`mint`](Self::mint) never reaches the map, and the rejection tells the
     /// caller only what it already sent.
-    pub(crate) fn parse(raw: &str) -> Option<Self> {
+    pub fn parse(raw: &str) -> Option<Self> {
         let well_formed = raw.len() == ID_HEX_CHARS
             && raw
                 .bytes()
@@ -217,14 +217,14 @@ impl StageId {
     }
 
     /// The id as it goes on the wire.
-    pub(crate) fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
 /// One staged upload: a private directory holding the converted CSV.
 #[derive(Debug)]
-pub(crate) struct Stage {
+pub struct Stage {
     /// This stage's own directory, under the session root. **Never handed out** —
     /// no accessor returns it, and nothing derived from it reaches a response.
     dir: PathBuf,
@@ -250,26 +250,26 @@ pub(crate) struct Stage {
 /// The candidate cards of one staged upload, as the last ranking left them:
 /// enough to rank them again, and to tell whether that would be worth it.
 #[derive(Debug, Clone)]
-pub(crate) struct CardsInPlay {
+pub struct CardsInPlay {
     /// The converted statement the cards were scored against. Kept because
     /// scoring reads the parsed rows and the statement's own metadata, and the
     /// staged CSV alone has lost the second.
-    pub(crate) data: Arc<Tabular>,
+    pub data: Arc<Tabular>,
     /// The rules files the cards show, by id. The paths came from a scan, so
     /// they are already confined.
-    pub(crate) files: Vec<(String, RulesPath)>,
+    pub files: Vec<(String, RulesPath)>,
 }
 
 impl Stage {
     /// Remember what this stage's candidate cards were just ranked from and
     /// over, replacing any earlier ranking.
-    pub(crate) fn remember_cards(&self, cards: CardsInPlay) {
+    pub fn remember_cards(&self, cards: CardsInPlay) {
         *self.cards.lock().unwrap_or_else(PoisonError::into_inner) = Some(cards);
     }
 
     /// What the last ranking of this stage's candidate cards was ranked from
     /// and over, or `None` when none has run.
-    pub(crate) fn cards(&self) -> Option<CardsInPlay> {
+    pub fn cards(&self) -> Option<CardsInPlay> {
         self.cards
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -279,7 +279,7 @@ impl Stage {
     /// Remember the rules file a dry run of this stage just read, so that
     /// [`rules_token`](Self::rules_token) can answer for it without a fresh
     /// directory scan. The path came from a scan, so it is already confined.
-    pub(crate) fn remember_rules(&self, id: &str, rules: &RulesPath) {
+    pub fn remember_rules(&self, id: &str, rules: &RulesPath) {
         *self
             .rules_in_play
             .lock()
@@ -289,7 +289,7 @@ impl Stage {
     /// The current [`RulesPath::in_play_token`] of the rules file the last
     /// dry run of this stage read, when that file is `id`; `None` when no dry
     /// run has read `id` here.
-    pub(crate) fn rules_token(&self, id: &str) -> Option<String> {
+    pub fn rules_token(&self, id: &str) -> Option<String> {
         let held = self
             .rules_in_play
             .lock()
@@ -300,7 +300,7 @@ impl Stage {
     }
 
     /// The format this upload was detected as.
-    pub(crate) fn format(&self) -> SourceFormat {
+    pub fn format(&self) -> SourceFormat {
         self.format
     }
 
@@ -311,12 +311,12 @@ impl Stage {
     /// the destination's name so `.latest.NAME` keys correctly, and it *arrived*
     /// as whatever the user dropped (`Statement Feb 2026.xlsx`). Only the last
     /// one answers "which file did this import come from", which is what
-    /// `import_api::cli_argv` renders as `--input`.
+    /// [`super::pipeline::cli_argv`] renders as `--input`.
     ///
     /// Safe to put in a rendered command line without further checking: it comes
-    /// from `import_api::bare_filename`, which has already refused directory
+    /// from Ledgeline's filename header check (`import_api::bare_filename`), which has already refused directory
     /// separators, `..` and control characters.
-    pub(crate) fn upload_name(&self) -> &str {
+    pub fn upload_name(&self) -> &str {
         &self.upload_name
     }
 
@@ -325,8 +325,8 @@ impl Stage {
     ///
     /// Kept for the same reason as [`Stage::upload_name`]: `--input` alone no
     /// longer says which rows a `.qbo` holding three accounts imported, so the
-    /// command line `import_api::cli_argv` renders needs it too.
-    pub(crate) fn statement(&self) -> Option<usize> {
+    /// command line [`super::pipeline::cli_argv`] renders needs it too.
+    pub fn statement(&self) -> Option<usize> {
         self.statement
     }
 
@@ -338,7 +338,7 @@ impl Stage {
     }
 
     /// A fresh run-directory name for one rule preview.
-    pub(crate) fn preview_slot(&self) -> String {
+    pub fn preview_slot(&self) -> String {
         self.fresh_slot(RUN_RULE_PREVIEW)
     }
 
@@ -348,7 +348,7 @@ impl Stage {
     ///
     /// # Errors
     /// As [`materialize`](Self::materialize); the directory is removed then too.
-    pub(crate) fn run(
+    pub fn run(
         &self,
         prefix: &str,
         name: &str,
@@ -371,7 +371,7 @@ impl Stage {
 
     /// Remove a run directory [`materialize`](Self::materialize) made. Best
     /// effort: the whole stage goes when it is evicted or the process exits.
-    pub(crate) fn discard(&self, slot: &str) {
+    pub fn discard(&self, slot: &str) {
         if is_bare_name(slot) {
             let _ = std::fs::remove_dir_all(self.dir.join(slot));
         }
@@ -384,7 +384,7 @@ impl Stage {
     /// comes from here directly; see [`aligned`](Self::aligned) and
     /// [`materialize`](Self::materialize), which both apply the chosen rules
     /// file's `skip` alignment on the way past.
-    pub(crate) fn data(&self) -> PathBuf {
+    pub fn data(&self) -> PathBuf {
         self.dir.join(DATA_FILE)
     }
 
@@ -401,7 +401,7 @@ impl Stage {
     /// # Errors
     /// [`std::io::Error`] if the canonical CSV cannot be read or the aligned
     /// copy cannot be written.
-    pub(crate) fn aligned(&self, skip: u32) -> std::io::Result<PathBuf> {
+    pub fn aligned(&self, skip: u32) -> std::io::Result<PathBuf> {
         if padding_lines(skip) == 0 {
             return Ok(self.data());
         }
@@ -438,7 +438,7 @@ impl Stage {
     /// `latest_from` is the destination's directory **in the journal's vault**
     /// — the dedup state is read through it, never by path. The run directory
     /// itself is this process's own temp space and is written directly.
-    pub(crate) fn materialize(
+    pub fn materialize(
         &self,
         slot: &str,
         name: &str,
@@ -483,7 +483,7 @@ impl Stage {
             // state its destination has makes hledger propose every row as new,
             // and nothing downstream fails, so the only way that reaches a user
             // is as a plausible number. Callers refuse before they get here
-            // (`import_api::refuse_unusable_dedup_state`); this is the backstop
+            // ([`super::pipeline::refuse_unusable_dedup_state`]); this is the backstop
             // that makes forgetting to impossible, on the same principle as the
             // alignment above.
             Some(Latest::Unusable(reason)) => {
@@ -529,7 +529,7 @@ fn padding_lines(skip: u32) -> u32 {
 ///   this type replaced did, it makes hledger report every row as new: a wrong
 ///   answer that exits zero, with no error anywhere to notice it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Latest {
+pub enum Latest {
     Absent,
     Present(Vec<u8>),
     /// Why, as one of a closed set of phrases. Fixed strings, so nothing about
@@ -554,14 +554,14 @@ const UNREADABLE: &str = "could not be read";
 ///
 /// The file repeats that date once per record sharing it (see the module docs),
 /// and this returns the date alone — which is what
-/// [`WireSkipped`](crate::import_api) shows. The count of repeats is deliberately
+/// the dry run's skipped-rows report shows. The count of repeats is deliberately
 /// **not** derived here: what a user is told is how many rows *this* statement
 /// lost to dedup, which is measured by differencing two dry-runs and is a
 /// different number from how many the marker has already consumed.
 ///
 /// `None` when there is no usable state. Callers that must distinguish "nothing
 /// there" from "there and unusable" ask [`latest_state`] instead.
-pub(crate) fn latest_marker(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Option<String> {
+pub fn latest_marker(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Option<String> {
     let Latest::Present(bytes) = latest_state(vault, dir, name) else {
         return None;
     };
@@ -576,12 +576,12 @@ pub(crate) fn latest_marker(vault: &dyn Vault, dir: &VaultPath, name: &str) -> O
 /// [`Vault::stat`] never follows a link, so the file type is this file's own
 /// rather than that of whatever a symlink points at; the read is capped at
 /// [`MAX_LATEST_BYTES`] and refuses a link at the final component too.
-pub(crate) fn latest_state(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Latest {
+pub fn latest_state(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Latest {
     state_file(vault, dir, &latest_name(name), MAX_LATEST_BYTES)
 }
 
 /// [`latest_state`] for `dedup uid`'s `.seen.NAME`.
-pub(crate) fn seen_state(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Latest {
+pub fn seen_state(vault: &dyn Vault, dir: &VaultPath, name: &str) -> Latest {
     state_file(vault, dir, &seen_name(name), MAX_SEEN_BYTES)
 }
 
@@ -607,13 +607,13 @@ fn state_file(vault: &dyn Vault, dir: &VaultPath, file: &str, cap: u64) -> Lates
 }
 
 /// The name hledger keys its import state by.
-pub(crate) use ledgeline_sync::runner::import::{latest_name, seen_name};
+pub use super::headless::{latest_name, seen_name};
 
 /// Is `name` a single plain path component?
 /// The CSV one [`Stage::run`] materialised, in a run directory no other run
 /// shares. Dereferences to the file's path, for hledger; the directory goes
 /// when this does.
-pub(crate) struct RunCopy<'a> {
+pub struct RunCopy<'a> {
     stage: &'a Stage,
     slot: String,
     path: PathBuf,
@@ -638,15 +638,15 @@ fn is_bare_name(name: &str) -> bool {
         && name != "."
         && name != ".."
         && !name.contains(['/', '\\', ':'])
-        && !ledgeline_core::text::has_ascii_control(name)
+        && !crate::text::has_ascii_control(name)
 }
 
-/// The per-session staging area. One per [`AppState`](crate::AppState), shared by
+/// The per-session staging area. One per host (Ledgeline's `AppState`), shared by
 /// every clone of it.
 #[derive(Debug)]
-pub(crate) struct StageArea {
+pub struct StageArea {
     /// The directory the session root is created under — the injected
-    /// [`AppDirs::temp_dir`](crate::app_dirs::AppDirs::temp_dir), so a sandboxed
+    /// the host's temp folder (Ledgeline's `AppDirs::temp_dir`), so a sandboxed
     /// host stages into its own container rather than a shared `/tmp`.
     temp_dir: PathBuf,
     inner: Mutex<Area>,
@@ -672,7 +672,7 @@ struct Area {
 /// A sync's stages only ever push out older sync stages, and an upload's only
 /// older uploads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Origin {
+pub enum Origin {
     /// A file a person dropped on the import screen.
     Upload,
     /// A CSV Ledgeline wrote itself (bank sync), imported without a screen.
@@ -695,7 +695,7 @@ impl Area {
 impl StageArea {
     /// An empty area whose session root will be created under `temp_dir` on
     /// the first upload. Nothing touches the filesystem until then.
-    pub(crate) fn new(temp_dir: PathBuf) -> Self {
+    pub fn new(temp_dir: PathBuf) -> Self {
         Self {
             temp_dir,
             inner: Mutex::default(),
@@ -713,7 +713,7 @@ impl StageArea {
     /// # Errors
     /// [`std::io::Error`] if the session root, the stage directory or the CSV
     /// could not be written, or if the OS CSPRNG refused to mint an id.
-    pub(crate) fn put(
+    pub fn put(
         &self,
         csv: &str,
         format: SourceFormat,
@@ -728,7 +728,7 @@ impl StageArea {
     ///
     /// # Errors
     /// As [`StageArea::put`].
-    pub(crate) fn put_headless(
+    pub fn put_headless(
         &self,
         csv: &str,
         upload_name: &str,
@@ -791,7 +791,7 @@ impl StageArea {
     /// # Errors
     /// [`std::io::Error`] if the session root or the directory could not be
     /// made, or the OS CSPRNG refused.
-    pub(crate) fn scratch(&self) -> std::io::Result<Scratch> {
+    pub fn scratch(&self) -> std::io::Result<Scratch> {
         let root = self
             .inner
             .lock()
@@ -809,7 +809,7 @@ impl StageArea {
     ///
     /// This is the **only** id → stage resolution, by exact equality against a
     /// map this process built. See the module docs.
-    pub(crate) fn get(&self, id: &StageId) -> Option<Arc<Stage>> {
+    pub fn get(&self, id: &StageId) -> Option<Arc<Stage>> {
         let area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         area.stages
             .iter()
@@ -838,7 +838,7 @@ pub struct Scratch(PathBuf);
 
 impl Scratch {
     /// The directory.
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -894,12 +894,10 @@ fn create_private_dir(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ledgeline_core::vault::LocalVault;
+    use crate::vault::LocalVault;
 
-    /// An area under the OS temp dir — the desktop's [`AppDirs::from_env`]
+    /// An area under the OS temp dir — the desktop's `AppDirs::from_env`
     /// choice.
-    ///
-    /// [`AppDirs::from_env`]: crate::app_dirs::AppDirs::from_env
     fn area() -> StageArea {
         StageArea::new(std::env::temp_dir())
     }
@@ -972,7 +970,7 @@ mod tests {
     /// A stage remembers the name the upload ARRIVED under, which is neither the
     /// name it is stored as (always `data.csv`) nor the name it will be saved as
     /// (the destination's). It is the only record of what the user actually
-    /// dropped, and `import_api::cli_argv` renders it as `--input`.
+    /// dropped, and [`super::pipeline::cli_argv`] renders it as `--input`.
     #[test]
     fn a_stage_remembers_the_name_the_upload_arrived_under() {
         let area = area();

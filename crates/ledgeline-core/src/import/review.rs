@@ -23,17 +23,18 @@
 //! - **The rule preview's rules** ([`preview_rules`]): a candidate `if` block
 //!   appended through the rules model, never by hand.
 
-use crate::error::AppError;
-use crate::review_api::{EditOpIn, ReviewRow, WireSuggestion, check_op_list, engine_ops};
-use ledgeline_core::model::{Journal, Transaction};
-use ledgeline_core::review::{self, ReviewState, is_unknown, similarity_key};
-use ledgeline_core::rules::{
+use super::ImportError;
+use super::host::ReviewView;
+use crate::edit_wire::{EditOpIn, ReviewRow, WireSuggestion, check_op_list, engine_ops};
+use crate::model::{Journal, Transaction};
+use crate::review::{self, ReviewState, is_unknown, similarity_key};
+use crate::rules::{
     self, EditPlan, HledgerField, ItemBody, ItemKind, MatchScope, MatcherGroupSpec, MatcherSpec,
     RulesDoc, Slot,
 };
-use ledgeline_core::vault::{MemVault, VaultPath};
-use ledgeline_core::view::rows::RowContext;
-use ledgeline_core::{EditError, Fingerprint, JournalEditor};
+use crate::vault::{MemVault, VaultPath};
+use crate::view::rows::RowContext;
+use crate::{EditError, Fingerprint, JournalEditor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -41,7 +42,7 @@ use std::sync::Arc;
 
 /// The most overrides one dry run or commit may carry: every row of a big
 /// statement, reviewed, with room to spare.
-pub(crate) const MAX_OVERRIDES: usize = 10_000;
+pub const MAX_OVERRIDES: usize = 10_000;
 
 /// The name the staged proposal is edited under, in its memory vault. Never a
 /// path on disk, so an edit error naming it discloses nothing.
@@ -49,11 +50,11 @@ const STAGED_FILE: &str = "proposed.journal";
 
 /// The most `changed` rows a rule preview lists (enough to see that a
 /// pattern is too broad).
-pub(crate) const MAX_PREVIEW_CHANGES: usize = 50;
+pub const MAX_PREVIEW_CHANGES: usize = 50;
 
 /// The `code` the rule preview's probe block writes, to tell which rows its
 /// matchers select regardless of what the rule's own assignments change.
-pub(crate) const PROBE_CODE: &str = "ledgeline-rule-preview-probe";
+pub const PROBE_CODE: &str = "ledgeline-rule-preview-probe";
 
 /// The longest a rule-preview matcher pattern or assignment value may be.
 const MAX_RULE_TEXT_BYTES: usize = 4_096;
@@ -70,20 +71,20 @@ const MAX_RULE_PARTS: usize = 32;
 /// reviewed on, and the ops to apply to it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct WireOverride {
-    pub(crate) ordinal: usize,
-    pub(crate) fingerprint: String,
-    pub(crate) ops: Vec<EditOpIn>,
+pub struct WireOverride {
+    pub ordinal: usize,
+    pub fingerprint: String,
+    pub ops: Vec<EditOpIn>,
 }
 
 /// One QuickBooks override: keyed by the export's Trans # rather than
 /// by position — it is stable, and already the dedupe key.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct WireQbOverride {
-    pub(crate) id: String,
-    pub(crate) fingerprint: String,
-    pub(crate) ops: Vec<EditOpIn>,
+pub struct WireQbOverride {
+    pub id: String,
+    pub fingerprint: String,
+    pub ops: Vec<EditOpIn>,
 }
 
 /// A staged transaction as the review overlay reads it: the review queue's
@@ -96,7 +97,7 @@ pub(crate) struct WireQbOverride {
 /// description.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WireStagedTxn {
+pub struct WireStagedTxn {
     #[serde(flatten)]
     row: ReviewRow<'static>,
     fingerprint: String,
@@ -124,7 +125,7 @@ pub(crate) struct WireStagedTxn {
 /// the rule builder falls back to whole-record matching.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WireRecords {
+pub struct WireRecords {
     aligned: bool,
     /// The converted CSV's header row, or `null` for a file that has none.
     header: Option<Vec<String>>,
@@ -142,7 +143,7 @@ pub(crate) struct WireRecords {
 /// `%3` spelled `3`), absent or `null` matches the whole record.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct WireRuleMatcher {
+pub struct WireRuleMatcher {
     #[serde(default)]
     field: Option<String>,
     pattern: String,
@@ -151,7 +152,7 @@ pub(crate) struct WireRuleMatcher {
 /// One assignment of a previewed rule.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct WireRuleAssignment {
+pub struct WireRuleAssignment {
     field: String,
     value: String,
 }
@@ -160,7 +161,7 @@ pub(crate) struct WireRuleAssignment {
 /// stacked form), its assignments applied to every row they select.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct WireRule {
+pub struct WireRule {
     matchers: Vec<WireRuleMatcher>,
     assignments: Vec<WireRuleAssignment>,
 }
@@ -168,7 +169,7 @@ pub(crate) struct WireRule {
 impl WireRule {
     /// Every matcher's pattern, in order — what the Journal view's fallback
     /// check tests descriptions against.
-    pub(crate) fn patterns(&self) -> Vec<&str> {
+    pub fn patterns(&self) -> Vec<&str> {
         self.matchers
             .iter()
             .map(|matcher| matcher.pattern.as_str())
@@ -179,29 +180,29 @@ impl WireRule {
 /// One row the previewed rule would change.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WireRuleChange {
-    pub(crate) ordinal: usize,
-    pub(crate) before: String,
-    pub(crate) after: String,
+pub struct WireRuleChange {
+    pub ordinal: usize,
+    pub before: String,
+    pub after: String,
 }
 
 /// What a previewed rule would do to this import.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WireRulePreviewed {
+pub struct WireRulePreviewed {
     /// Always `true`.
-    pub(crate) ok: bool,
+    pub ok: bool,
     /// Rows the rule's matchers select.
-    pub(crate) matched: usize,
+    pub matched: usize,
     /// Rows in this import.
-    pub(crate) total: usize,
+    pub total: usize,
     /// Of `matched`, the ones another rule had already categorised.
-    pub(crate) already_categorised: usize,
+    pub already_categorised: usize,
     /// Rows whose generated text the rule changes, at most
     /// [`MAX_PREVIEW_CHANGES`].
-    pub(crate) changed: Vec<WireRuleChange>,
+    pub changed: Vec<WireRuleChange>,
     /// How many rows it changes, listed or not.
-    pub(crate) changed_total: usize,
+    pub changed_total: usize,
 }
 
 // ===========================================================================
@@ -215,7 +216,7 @@ pub(crate) struct WireRulePreviewed {
 /// Fingerprints are the editor's own over each transaction's span text, so they
 /// depend on that text alone — not on where it sits — and the dry run and the
 /// commit, which regenerate the same proposal, agree on them.
-pub(crate) struct StagedText {
+pub struct StagedText {
     editor: JournalEditor,
     /// The proposal as generated, before any override.
     generated: Arc<Journal>,
@@ -225,11 +226,11 @@ pub(crate) struct StagedText {
 
 /// One override, resolved: where it applies, what it must find there, its
 /// ops, and the words a failure names it by.
-pub(crate) struct StagedEdit<'a> {
-    pub(crate) position: usize,
-    pub(crate) fingerprint: &'a str,
-    pub(crate) ops: &'a [EditOpIn],
-    pub(crate) label: String,
+pub struct StagedEdit<'a> {
+    pub position: usize,
+    pub fingerprint: &'a str,
+    pub ops: &'a [EditOpIn],
+    pub label: String,
 }
 
 impl StagedText {
@@ -239,12 +240,12 @@ impl StagedText {
     /// # Errors
     /// `500` when it does not parse — it is hledger's or the engine's own
     /// output, so that is a bug, not a request to refuse.
-    pub(crate) fn parse(text: &str) -> Result<Self, AppError> {
+    pub fn parse(text: &str) -> Result<Self, ImportError> {
         let vault = MemVault::new().with_file(STAGED_FILE, text);
         let path = VaultPath::new(STAGED_FILE)
-            .map_err(|_| AppError::Internal("the staged proposal has no name".to_string()))?;
+            .map_err(|_| ImportError::Internal("the staged proposal has no name".to_string()))?;
         let editor = JournalEditor::open_in(Arc::new(vault), path).map_err(|error| {
-            AppError::Internal(format!(
+            ImportError::Internal(format!(
                 "the proposed transactions could not be read back for review: {error}"
             ))
         })?;
@@ -255,7 +256,7 @@ impl StagedText {
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| {
-                AppError::Internal("a proposed transaction has no source text".to_string())
+                ImportError::Internal("a proposed transaction has no source text".to_string())
             })?;
         let overridden = vec![false; fingerprints.len()];
         Ok(Self {
@@ -267,28 +268,35 @@ impl StagedText {
     }
 
     /// How many transactions it holds.
-    pub(crate) fn len(&self) -> usize {
+    #[must_use]
+    pub fn len(&self) -> usize {
         self.fingerprints.len()
     }
 
+    /// Whether it holds no transaction.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.fingerprints.is_empty()
+    }
+
     /// The proposal as generated.
-    pub(crate) fn generated(&self) -> &Journal {
+    pub fn generated(&self) -> &Journal {
         &self.generated
     }
 
     /// The proposal with every override applied.
-    pub(crate) fn current(&self) -> &Journal {
+    pub fn current(&self) -> &Journal {
         self.editor.journal()
     }
 
     /// The text with every override applied — untouched transactions byte for
     /// byte as given.
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         self.editor.text()
     }
 
     /// The fingerprint token of the generated transaction at `position`.
-    pub(crate) fn token(&self, position: usize) -> Option<String> {
+    pub fn token(&self, position: usize) -> Option<String> {
         self.fingerprints.get(position).map(Fingerprint::token)
     }
 
@@ -304,11 +312,7 @@ impl StagedText {
     ///   transaction.
     ///
     /// Nothing is applied on any error.
-    pub(crate) fn apply(
-        &mut self,
-        edits: &[StagedEdit<'_>],
-        styles: &Journal,
-    ) -> Result<(), AppError> {
+    pub fn apply(&mut self, edits: &[StagedEdit<'_>], styles: &Journal) -> Result<(), ImportError> {
         if edits.is_empty() {
             return Ok(());
         }
@@ -317,13 +321,13 @@ impl StagedText {
         for edit in edits {
             check_op_list(edit.ops).map_err(|error| prefixed(error, &edit.label))?;
             if edit.ops.is_empty() {
-                return Err(AppError::BadRequest(format!(
+                return Err(ImportError::BadRequest(format!(
                     "{}: an override needs at least one op",
                     edit.label
                 )));
             }
             if !seen.insert(edit.position) {
-                return Err(AppError::BadRequest(format!(
+                return Err(ImportError::BadRequest(format!(
                     "{} is overridden twice in one request",
                     edit.label
                 )));
@@ -351,11 +355,11 @@ impl StagedText {
                         EditError::ExternalChange => stale_staged(label),
                         source => {
                             let message = format!("{label}: {source}");
-                            AppError::from(source).with_message(message)
+                            ImportError::from(source).with_message(message)
                         }
                     }
                 }
-                other => AppError::from(other),
+                other => ImportError::from(other),
             })?;
         for edit in edits {
             self.overridden[edit.position] = true;
@@ -364,30 +368,27 @@ impl StagedText {
     }
 
     /// Whether an override was applied at `position`.
-    pub(crate) fn is_overridden(&self, position: usize) -> bool {
+    pub fn is_overridden(&self, position: usize) -> bool {
         self.overridden.get(position).copied().unwrap_or(false)
     }
 }
 
 /// The `409` for an override whose transaction is not what it was reviewed on.
-fn stale_staged(label: &str) -> AppError {
-    AppError::Conflict(format!(
+fn stale_staged(label: &str) -> ImportError {
+    ImportError::Conflict(format!(
         "{label} changed since it was reviewed (the rules file or the statement changed \
          underneath); nothing was written — run the dry run again and re-apply the review edits"
     ))
 }
 
 /// `error`'s message with `label: ` in front, same status.
-fn prefixed(error: AppError, label: &str) -> AppError {
+fn prefixed(error: ImportError, label: &str) -> ImportError {
     let message = format!("{label}: {error}");
     error.with_message(message)
 }
 
 /// The CSV overrides of a request, resolved against `staged`.
-pub(crate) fn csv_edits<'a>(
-    staged: &StagedText,
-    overrides: &'a [WireOverride],
-) -> Vec<StagedEdit<'a>> {
+pub fn csv_edits<'a>(staged: &StagedText, overrides: &'a [WireOverride]) -> Vec<StagedEdit<'a>> {
     overrides
         .iter()
         .map(|o| StagedEdit {
@@ -414,9 +415,9 @@ fn csv_label(staged: &StagedText, ordinal: usize) -> String {
 }
 
 /// Refuse a request carrying more overrides than any import could.
-pub(crate) fn check_override_count(count: usize) -> Result<(), AppError> {
+pub fn check_override_count(count: usize) -> Result<(), ImportError> {
     if count > MAX_OVERRIDES {
-        return Err(AppError::BadRequest(format!(
+        return Err(ImportError::BadRequest(format!(
             "a request may carry at most {MAX_OVERRIDES} overrides, got {count}"
         )));
     }
@@ -428,7 +429,7 @@ pub(crate) fn check_override_count(count: usize) -> Result<(), AppError> {
 // ===========================================================================
 
 /// Where one staged transaction sits in its import, for [`wire_txns`].
-pub(crate) enum StagedPlace {
+pub enum StagedPlace {
     /// A CSV proposal's ordinal.
     Csv(usize),
     /// A QuickBooks transaction's Trans # and classification.
@@ -437,20 +438,18 @@ pub(crate) enum StagedPlace {
 
 /// Every staged transaction in the review row shape, in order.
 ///
-/// Rows are judged against the OPEN journal (`snapshot`): its account
+/// Rows are judged against the OPEN journal (`view`): its account
 /// classes decide "unknown", its declared styles render the amounts, and its
 /// review index gives the precedent. `rules` adds the rules file's suggestions.
-pub(crate) fn wire_txns(
-    snapshot: &crate::Snapshot,
+pub fn wire_txns(
+    view: &ReviewView,
     staged: &StagedText,
     rules: Option<&RulesDoc>,
     place: impl Fn(usize) -> StagedPlace,
 ) -> Vec<WireStagedTxn> {
-    let journal = &snapshot.journal;
-    let classes = snapshot.view.classes(journal);
-    let declared = snapshot.view.declared(journal);
-    let review = snapshot.view.review(journal);
-    let context = RowContext::new(journal, &declared);
+    let journal = &view.journal;
+    let (classes, review) = (&view.classes, &view.review);
+    let context = RowContext::new(journal, &view.declared);
     staged
         .current()
         .transactions
@@ -460,7 +459,7 @@ pub(crate) fn wire_txns(
         .map(|(position, (current, generated))| {
             let state = ReviewState::of(current);
             let rule_file = rules
-                .map(|doc| review::rule_file_suggestions(doc, &generated.description, &classes))
+                .map(|doc| review::rule_file_suggestions(doc, &generated.description, classes))
                 .unwrap_or_default();
             let (ordinal, id, classification) = match place(position) {
                 StagedPlace::Csv(ordinal) => (Some(ordinal), None, None),
@@ -470,12 +469,12 @@ pub(crate) fn wire_txns(
                 row: ReviewRow::marked(
                     context.row(current, Vec::new()),
                     Some(&state),
-                    is_unknown(current, &classes),
+                    is_unknown(current, classes),
                 ),
                 fingerprint: staged.token(position).unwrap_or_default(),
                 key: similarity_key(&generated.description),
                 suggestions: review
-                    .suggest_staged(journal, &classes, generated, rule_file)
+                    .suggest_staged(journal, classes, generated, rule_file)
                     .into_iter()
                     .map(WireSuggestion::from)
                     .collect(),
@@ -549,7 +548,7 @@ impl<'a> TxnKey<'a> {
 /// * **By physical line**, when the rules dropped records (an `if … skip`, an
 ///   `end`): only hledger 2's physical lines can say which record survived, so
 ///   each record's own starting line in the copy hledger read — the canonical
-///   CSV behind [`align_to_skip`](ledgeline_core::convert::align_to_skip)'s
+///   CSV behind [`align_to_skip`](crate::convert::align_to_skip)'s
 ///   `skip - 1` padding lines — is matched exactly. A print numbered `1..=N`
 ///   is hledger 1.52's ranks, which cannot say which records were dropped, so
 ///   that is no alignment rather than a guess.
@@ -568,7 +567,7 @@ impl<'a> TxnKey<'a> {
 /// `canonical` is the staged canonical CSV (header on line 1); `skip` is the
 /// rules file's own, which the copy hledger read was padded to — so it
 /// consumes exactly the header when it is 1 or more, and nothing at 0.
-pub(crate) fn align_records(
+pub fn align_records(
     printed: Option<&Value>,
     canonical: &str,
     skip: u32,
@@ -666,7 +665,7 @@ pub(crate) fn align_records(
     }
 }
 
-/// The records of `text`, an RFC 4180 CSV as [`ledgeline_core::convert::to_csv`]
+/// The records of `text`, an RFC 4180 CSV as [`crate::convert::to_csv`]
 /// writes it, each with the 1-based physical line it starts on: comma
 /// separated, `"`-quoted where needed with `""` for a quote, LF (or CRLF)
 /// terminated. A line with nothing on it is not a record — hledger drops blank
@@ -749,14 +748,14 @@ fn csv_records(text: &str) -> Vec<(Vec<String>, u64)> {
 /// # Errors
 /// `400` for a malformed rule: no matcher, no assignment, too many or too
 /// long, an unknown field name, or anything the model refuses.
-pub(crate) fn preview_rules(doc: &RulesDoc, rule: &WireRule) -> Result<(String, String), AppError> {
+pub fn preview_rules(doc: &RulesDoc, rule: &WireRule) -> Result<(String, String), ImportError> {
     if rule.matchers.is_empty() || rule.assignments.is_empty() {
-        return Err(AppError::BadRequest(
+        return Err(ImportError::BadRequest(
             "a rule needs at least one matcher and one assignment".to_string(),
         ));
     }
     if rule.matchers.len() > MAX_RULE_PARTS || rule.assignments.len() > MAX_RULE_PARTS {
-        return Err(AppError::BadRequest(format!(
+        return Err(ImportError::BadRequest(format!(
             "a rule may have at most {MAX_RULE_PARTS} matchers and {MAX_RULE_PARTS} assignments"
         )));
     }
@@ -767,7 +766,7 @@ pub(crate) fn preview_rules(doc: &RulesDoc, rule: &WireRule) -> Result<(String, 
         .chain(rule.assignments.iter().map(|assignment| &assignment.value))
         .any(|text| text.len() > MAX_RULE_TEXT_BYTES);
     if too_long {
-        return Err(AppError::BadRequest(format!(
+        return Err(ImportError::BadRequest(format!(
             "a rule's patterns and values may be at most {MAX_RULE_TEXT_BYTES} bytes each"
         )));
     }
@@ -793,21 +792,21 @@ pub(crate) fn preview_rules(doc: &RulesDoc, rule: &WireRule) -> Result<(String, 
         .iter()
         .map(|assignment| {
             let field = rules::hledger_field(assignment.field.trim()).ok_or_else(|| {
-                AppError::BadRequest(format!(
+                ImportError::BadRequest(format!(
                     "{:?} is not an hledger CSV rules field name",
                     assignment.field
                 ))
             })?;
             if matches!(field, HledgerField::Control(_)) {
-                return Err(AppError::BadRequest(
+                return Err(ImportError::BadRequest(
                     "a previewed rule assigns fields; `skip` and `end` are not assignments"
                         .to_string(),
                 ));
             }
             Ok((field, assignment.value.clone()))
         })
-        .collect::<Result<Vec<_>, AppError>>()?;
-    let appended = |assignments: Vec<(HledgerField, String)>| -> Result<String, AppError> {
+        .collect::<Result<Vec<_>, ImportError>>()?;
+    let appended = |assignments: Vec<(HledgerField, String)>| -> Result<String, ImportError> {
         let mut plan = EditPlan::keep_all(doc);
         plan.order.push(Slot::Insert(ItemBody::IfBlock {
             groups: groups.clone(),
@@ -826,7 +825,7 @@ pub(crate) fn preview_rules(doc: &RulesDoc, rule: &WireRule) -> Result<(String, 
 /// Whether `doc` `include`s another rules file. A preview runs a COPY of the
 /// file from a temporary directory, where hledger would resolve a relative
 /// `include` against the wrong place — so such a file is not previewed.
-pub(crate) fn has_include(doc: &RulesDoc) -> bool {
+pub fn has_include(doc: &RulesDoc) -> bool {
     doc.items()
         .iter()
         .any(|item| matches!(item.kind, ItemKind::Include(_)))
@@ -834,7 +833,7 @@ pub(crate) fn has_include(doc: &RulesDoc) -> bool {
 
 /// The source text of each transaction of `journal`, parsed from `text`: its
 /// `source_span` lines.
-pub(crate) fn txn_texts(text: &str, journal: &Journal) -> Vec<String> {
+pub fn txn_texts(text: &str, journal: &Journal) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     journal
         .transactions
@@ -856,11 +855,11 @@ pub(crate) fn txn_texts(text: &str, journal: &Journal) -> Vec<String> {
 /// `None` when the three do not hold the same number of transactions — the
 /// rule changed which rows import, which an `if` block without `skip`/`end`
 /// cannot do, so the comparison would be meaningless.
-pub(crate) fn compare_runs(
+pub fn compare_runs(
     before: (&str, &Journal),
     after: (&str, &Journal),
     probe: &Journal,
-    classes: &ledgeline_core::view::Classes,
+    classes: &crate::view::Classes,
 ) -> Option<WireRulePreviewed> {
     let total = before.1.transactions.len();
     if after.1.transactions.len() != total || probe.transactions.len() != total {
@@ -958,7 +957,7 @@ mod tests {
                 format!("{date} {description}\n    assets:bank  $-1\n    expenses:unknown  $1\n\n")
             })
             .collect();
-        ledgeline_core::parse_journal(&text, "proposed").expect("parses")
+        crate::parse_journal(&text, "proposed").expect("parses")
     }
 
     fn rows(records: &WireRecords) -> Vec<String> {
