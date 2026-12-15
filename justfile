@@ -284,6 +284,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test qif_endpoints
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test review_rules_endpoints
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_endpoints
+    LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_sources
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline-reporter --bin ledgeline-reporter app::sync::
     LEDGELINE_HLEDGER_QBJOURNAL_CHECK=1 cargo test -p ledgeline --test qb_journal_hledger_check
     LEDGELINE_HLEDGER_CONF_CHECK=1 cargo test -p ledgeline --test conf_endpoints
