@@ -375,7 +375,7 @@ When both computers sync, they take turns. Before a connection or source runs, L
 
 The files take as long to arrive as your cloud folder takes to copy them, so two computers that sync within a few seconds of each other, before either sees the other's file, can still both run. Duplicates are still caught by id. Turning on [automatic sync](#sync-now-and-automatic-sync) on one computer only, as that computer's own setting rather than the ledger's, avoids even that.
 
-[Ledgeline Reporter](../reporter/index.md#keeping-dashboards-up-to-date) takes part in the same way. It runs the same connections and sources from the same `ledgeline.toml`, writes its own `.ledgeline-sync-<device>.toml` entries under the same device id, takes turns with Ledgeline and other computers, and leaves automatic sync to Ledgeline when Ledgeline has the books open on the same computer.
+[Ledgeline Reporter](../reporter/index.md#keeping-dashboards-up-to-date) takes part in the same way. It runs the same connections and sources from the same `ledgeline.toml`, writes its entries into the same computer's `.ledgeline-sync-<device>.toml` under the same device id, takes turns with other computers, and leaves automatic sync to Ledgeline when Ledgeline has the books open on the same computer. On one computer, Ledgeline and Reporter take turns through a lock file in the cache folder rather than the shared file: while one of them runs a connection or source, the other skips it as syncing elsewhere.
 
 Once a computer has been connected, it remembers that. If its key goes missing later, it reads [Not connected on this computer](#not-connected) instead.
 

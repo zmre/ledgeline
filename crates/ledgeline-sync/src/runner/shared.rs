@@ -11,6 +11,11 @@
 //! cache dir first ([`DeviceStore::update`]). The lock is never taken on the
 //! synced file itself, because OS locks don't work across Dropbox or iCloud.
 //!
+//! The same local lock folder holds one lock file per connection and source
+//! ([`DeviceStore::unit_lock_paths`]): the device file's claims can't keep
+//! two apps on one device apart (they share its id and its file), so the app
+//! running a unit also holds that unit's OS lock for the whole run.
+//!
 //! # Nothing else in the books
 //!
 //! The device file is the one file sync state adds to the books. The lock,
@@ -29,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledgeline_core::feeds::devices::{
-    self, ConnectionState, Dedup, DeviceFile, DeviceId, Merged, Parsed, SourceState, SyncDate,
+    self, ConnectionState, Dedup, DeviceFile, DeviceId, Merged, Parsed, SourceState, SyncDate, Unit,
 };
 use ledgeline_core::location::JournalLocation;
 use ledgeline_core::vault::VaultPath;
@@ -121,6 +126,10 @@ pub struct DeviceStore {
     /// `<cache>/sync/locks/<books>.lock`; `None` without a cache dir (the
     /// in-process run lock still serializes this app's own writes).
     lock_file: Option<PathBuf>,
+    /// `<cache>/sync/locks/<books>/`: one lock file per connection or source,
+    /// held for its whole run by whichever app on this device runs it
+    /// ([`super::claims`]). `None` without a cache dir.
+    unit_locks: Option<PathBuf>,
 }
 
 impl DeviceStore {
@@ -128,18 +137,46 @@ impl DeviceStore {
     #[must_use]
     pub fn new(me: DeviceId, location: Arc<JournalLocation>, cache_dir: Option<&Path>) -> Self {
         let books = BooksKey::of(&location);
-        let lock_file = cache_dir.map(|cache| {
-            cache
-                .join(CACHE_FOLDER)
-                .join("locks")
-                .join(format!("{}.lock", books.as_str()))
-        });
+        let locks = cache_dir.map(|cache| cache.join(CACHE_FOLDER).join("locks"));
+        let lock_file = locks
+            .as_ref()
+            .map(|locks| locks.join(format!("{}.lock", books.as_str())));
+        let unit_locks = locks.map(|locks| locks.join(books.as_str()));
         Self {
             me,
             location,
             books,
             lock_file,
+            unit_locks,
         }
+    }
+
+    /// The lock file for `unit` on this device, and the file beside it naming
+    /// the app holding it: `<cache>/sync/locks/<books>/<kind>-<id>.lock` and
+    /// `.holder`. `None` without a cache dir.
+    #[must_use]
+    pub fn unit_lock_paths(&self, unit: Unit<'_>) -> Option<(PathBuf, PathBuf)> {
+        let (kind, id) = match unit {
+            Unit::Connection(id) => ("connection", id),
+            Unit::Source(id) => ("source", id),
+        };
+        // Ids are slugs already; anything else is spelled out in hex, so the
+        // name is always one safe file name.
+        let safe = !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+        let name = if safe {
+            format!("{kind}-{id}")
+        } else {
+            let hex: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
+            format!("{kind}-x{hex}")
+        };
+        let dir = self.unit_locks.as_ref()?;
+        Some((
+            dir.join(format!("{name}.lock")),
+            dir.join(format!("{name}.holder")),
+        ))
     }
 
     /// This device.

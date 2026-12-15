@@ -133,6 +133,73 @@ async fn an_unreadable_file_of_mine_refuses_the_run_and_stays() {
     assert_eq!(std::fs::read_to_string(&path).expect("read"), newer);
 }
 
+/// Ledgeline and Reporter on one computer: one device id, one device file,
+/// one cache. The device file can't tell their claims apart; the local lock
+/// does, for the whole run.
+#[tokio::test]
+async fn two_apps_on_one_device_never_run_one_unit_at_once() {
+    let books = Books::new();
+    let me = device(1);
+    let ledgeline = Arc::new(books.store(&me, &books.cache()));
+    let reporter = Arc::new(books.store(&me, &books.cache()));
+    let clock = Clock::starting(NOW);
+    let Acquired::Claimed(running) = acquire(
+        Some(Arc::clone(&ledgeline)),
+        connection(),
+        App::Ledgeline,
+        clock,
+        Duration::ZERO,
+    )
+    .await
+    else {
+        panic!("free");
+    };
+    match acquire(
+        Some(Arc::clone(&reporter)),
+        connection(),
+        App::Reporter,
+        clock,
+        Duration::ZERO,
+    )
+    .await
+    {
+        Acquired::Elsewhere(held) => assert_eq!(
+            held,
+            Elsewhere {
+                app: App::Ledgeline,
+                since: NOW
+            }
+        ),
+        _ => panic!("Ledgeline is running it"),
+    }
+    // Another unit is free, and so is this one once Ledgeline is done.
+    let Acquired::Claimed(other) = acquire(
+        Some(Arc::clone(&reporter)),
+        source(),
+        App::Reporter,
+        clock,
+        Duration::ZERO,
+    )
+    .await
+    else {
+        panic!("another unit");
+    };
+    other.release(clock).await;
+    running.release(clock).await;
+    let Acquired::Claimed(after) = acquire(
+        Some(reporter),
+        connection(),
+        App::Reporter,
+        clock,
+        Duration::ZERO,
+    )
+    .await
+    else {
+        panic!("free again");
+    };
+    after.release(clock).await;
+}
+
 #[tokio::test]
 async fn an_expired_claim_is_taken_over() {
     let books = Books::new();

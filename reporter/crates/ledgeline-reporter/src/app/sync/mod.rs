@@ -21,8 +21,11 @@
 //! turned on. Each tick runs [`api::auto_sync`] for each journal unless
 //! Ledgeline has those books open on this device (its heartbeat is fresh,
 //! [`api::ledgeline_in_charge`]); auto sync itself does nothing while
-//! `autoSync` is off. **Sync now** runs regardless of Ledgeline: the claims
-//! in the device files keep the two from running the same unit at once.
+//! `autoSync` is off. **Sync now** runs regardless of Ledgeline: each unit's
+//! local OS lock in the cache keeps the two from running the same unit at
+//! once (the device files' claims can't, as both apps share this device's
+//! id and file), and the one that finds it busy skips it as syncing
+//! elsewhere.
 //!
 //! **Needing a person.** Reporter never asks for anything: a fetcher not
 //! allowed on this device, a refused login, held rows and a watched

@@ -3,7 +3,9 @@
 //! (`{"pid": …, "at": …}`) and removes it on a clean shutdown. Another app on
 //! the same device (Reporter) checks [`ledgeline_in_charge`] and keeps its
 //! *auto* sync idle while the heartbeat is fresh; its Sync now still runs,
-//! and the device files' claims keep the two from running one unit at once.
+//! and each unit's local OS lock ([`super::claims`], step 0) keeps the two
+//! from running one unit at once. The device files' claims can't: both apps
+//! share the device id, and so the file.
 //!
 //! The heartbeat is local (the cache), never in the books: it is about this
 //! device only.
