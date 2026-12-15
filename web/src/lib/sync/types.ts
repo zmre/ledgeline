@@ -62,6 +62,20 @@ export interface WireProblem {
 /** `elsewhere`: linked in the shared `ledgeline.toml` but never connected on this computer; another computer syncs it. */
 export type ConnectionState = "ok" | "syncing" | "attention" | "broken" | "not-connected" | "elsewhere";
 
+/** Which app holds a claim; a name this version doesn't know reads as `unknown`. */
+export type ClaimApp = "ledgeline" | "reporter" | "cli" | "unknown";
+
+/**
+ * Another device (or Ledgeline Reporter on this one) is running this
+ * connection or source right now, per the books' shared device files. A
+ * normal state, shown quietly, never a problem.
+ */
+export interface WireElsewhere {
+    app: ClaimApp;
+    /** When its claim started, epoch seconds. */
+    since: number;
+}
+
 export interface WireQuota {
     autoMax: number;
     manualWarn: number;
@@ -90,6 +104,8 @@ export interface WireConnection {
     notOnThisDevice?: boolean;
     /** The "Not set up on this device" notice was dismissed here (a per-device preference). */
     dismissed?: boolean;
+    /** Running on another device right now. */
+    syncingElsewhere?: WireElsewhere;
 }
 
 export type RunOutcome = "added" | "nothing-new" | "failed" | "skipped";
@@ -254,6 +270,14 @@ export interface WireSyncRun {
     quotaWarning: boolean;
     accounts: WireRunAccount[];
     problems: WireProblem[];
+    /** Connections and sources this run left because another device was running them. Absent when none. */
+    syncingElsewhere?: WireUnitElsewhere[];
+}
+
+/** One connection or source a run left to another device. */
+export interface WireUnitElsewhere extends WireElsewhere {
+    kind: "connection" | "source";
+    id: string;
 }
 
 export interface WireManualAccount {
@@ -339,6 +363,8 @@ export interface WireSourceStatus {
     problem?: WireSourceProblem;
     /** The "Not set up on this device" notice was dismissed here (a per-device preference). */
     dismissed?: boolean;
+    /** Running on another device right now. */
+    syncingElsewhere?: WireElsewhere;
 }
 
 /** `POST /api/sync/sources`. The id is the server's (a slug of the label). */

@@ -42,6 +42,10 @@ impl SyncHost for AppState {
         self.app_dirs().cache_dir.clone()
     }
 
+    fn data_dir(&self) -> Option<PathBuf> {
+        self.app_dirs().data_dir.clone()
+    }
+
     fn hledger(&self) -> Result<Hledger, SyncError> {
         Ok(import_api::resolve_hledger(self.app_dirs())?)
     }

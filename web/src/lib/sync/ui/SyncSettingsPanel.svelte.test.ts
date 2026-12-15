@@ -16,12 +16,11 @@ afterEach(() => {
     stop = null;
     settings.autoSync = false;
     settings.autoSyncEveryHours = 6;
-    settings.syncSourceDir = "imports/sync";
-    settings.syncKeepSourceDays = 90;
+    settings.syncSourceDir = "";
 });
 
 describe("COMPONENT SyncSettingsPanel", () => {
-    it("edits the four settings, clamped, and refuses a folder outside the journal's", async () => {
+    it("edits the settings, clamped, and refuses a keep folder outside the journal's", async () => {
         stop = await startFakeSync(fakeSyncApi());
         render(SyncSettingsPanel);
         const hours = screen.getByTestId("sync-hours") as HTMLInputElement;
@@ -34,17 +33,22 @@ describe("COMPONENT SyncSettingsPanel", () => {
         expect(hours.value).toBe("3");
 
         const folder = screen.getByTestId("sync-folder");
-        expect(screen.getByText("Relative to your journal's folder.")).toBeTruthy();
+        expect(screen.getByText("Keep fetched files in (optional)")).toBeTruthy();
+        expect(screen.getByText(/Leave it empty to keep them only in Ledgeline's cache/)).toBeTruthy();
         await fireEvent.input(folder, {target: {value: "../elsewhere"}});
         await fireEvent.change(folder);
-        expect(settings.syncSourceDir).toBe("imports/sync");
+        expect(settings.syncSourceDir).toBe("");
         expect(screen.getByText(/Use a folder inside your journal's folder/)).toBeTruthy();
         await fireEvent.input(folder, {target: {value: "bank/feeds"}});
         await fireEvent.change(folder);
         expect(settings.syncSourceDir).toBe("bank/feeds");
+        // Empty again: back to the cache only.
+        await fireEvent.input(folder, {target: {value: ""}});
+        await fireEvent.change(folder);
+        expect(settings.syncSourceDir).toBe("");
 
-        await fireEvent.change(screen.getByTestId("sync-keep"), {target: {value: "0"}});
-        expect(settings.syncKeepSourceDays).toBe(0);
+        // Nothing in the keep folder is deleted, so there's no "keep for" setting.
+        expect(screen.queryByTestId("sync-keep")).toBeNull();
         expect(screen.queryByText(/direct/i)).toBeNull();
     });
 

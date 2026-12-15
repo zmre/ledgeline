@@ -11,6 +11,7 @@
 
 import type {
     WireConnection,
+    WireElsewhere,
     WireLinkPreview,
     WireLinkedAccount,
     WireManualAccount,
@@ -359,6 +360,26 @@ export function fixtureRun(): WireSyncRun {
             {key: "0a9b8c7d6e", label: "Ally · Savings ••0077", added: 0, held: 0, already: 2, outcome: "nothing-new", problem: null},
         ],
         problems: [],
+    };
+}
+
+/** Another device's Reporter has been running a connection or source for a minute. */
+export function reporterElsewhere(): WireElsewhere {
+    return {app: "reporter", since: FIXTURE_NOW - 60};
+}
+
+/** A Sync now that left the connection and a fetcher to another device. */
+export function elsewhereRun(): WireSyncRun {
+    return {
+        ok: true,
+        requestsToday: 3,
+        quotaWarning: false,
+        accounts: [],
+        problems: [],
+        syncingElsewhere: [
+            {kind: "connection", id: CONNECTION_ID, ...reporterElsewhere()},
+            {kind: "source", id: "acme-invoices", app: "ledgeline", since: FIXTURE_NOW - 30},
+        ],
     };
 }
 

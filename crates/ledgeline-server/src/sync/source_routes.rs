@@ -246,6 +246,7 @@ pub(crate) async fn run_route(
             accounts: Vec::new(),
             reuse_preview: false,
             sources: engine::Sources::Only(id.clone()),
+            app: ledgeline_core::feeds::devices::App::Ledgeline,
         },
     )
     .await;

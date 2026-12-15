@@ -9,10 +9,20 @@
 // click here, and nothing is broken. Pure; relative imports only.
 
 import {hintCommand} from "./sourceModel";
-import type {WireConnection, WireProblem, WireSourceProblem, WireSourceStatus, WireSyncStatus} from "./types";
+import type {WireConnection, WireElsewhere, WireProblem, WireSourceProblem, WireSourceStatus, WireSyncStatus} from "./types";
 
 /** The engine says this device has no access key for the connection. */
 export const connectionNotHere = (c: WireConnection): boolean => c.notOnThisDevice === true;
+
+/**
+ * "Syncing on another device": another device (per the books' shared device
+ * files) is running this connection or source right now, so this one left it.
+ * A normal state for shared books, said quietly; null when nothing holds it.
+ */
+export function elsewhereText(held: WireElsewhere | undefined): string | null {
+    if (held === undefined) return null;
+    return held.app === "reporter" ? "Syncing on another device, in Ledgeline Reporter" : "Syncing on another device";
+}
 
 /** The ids of connections that aren't set up on this device. */
 export function notHereConnectionIds(status: WireSyncStatus): Set<string> {

@@ -15,7 +15,7 @@
      hosts. -->
 <script lang="ts">
     import {tick} from "svelte";
-    import {approveText, sourceNotice} from "../device";
+    import {approveText, elsewhereText, sourceNotice} from "../device";
     import {KIND_LABELS, sourceLine, sourceReads} from "../sourceModel";
     import {syncStore} from "../syncStore.svelte";
     import type {WireSourceStatus} from "../types";
@@ -25,6 +25,8 @@
     const notice = $derived(sourceNotice(source));
     const notHere = $derived(notice.type === "notHere");
     const unapproved = $derived(notice.type === "approve");
+    /** Another device is running it right now: said quietly, never a problem. */
+    const heldElsewhere = $derived(elsewhereText(source.syncingElsewhere));
     const running = $derived(syncStore.sourceRunning(source.id));
     const warnings = $derived(source.lastResult?.warnings ?? []);
 
@@ -89,6 +91,9 @@
         {notHere ? "Not set up on this device" : unapproved ? "Not allowed on this device yet" : sourceLine(source, now)}
     </span>
 
+    {#if heldElsewhere !== null}
+        <span class="text-xs text-muted" role="status" data-testid="sync-source-elsewhere">{heldElsewhere}</span>
+    {/if}
     {#if warnings.length > 0 && !notHere && !unapproved}
         <details class="text-xs">
             <summary class="cursor-pointer text-warning">Warnings from the last run</summary>

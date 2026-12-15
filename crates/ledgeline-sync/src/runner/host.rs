@@ -57,6 +57,13 @@ pub trait SyncHost: Clone + Send + Sync + 'static {
     /// it has one.
     fn cache_dir(&self) -> Option<PathBuf>;
 
+    /// The local data dir every Ledgeline app on this device shares
+    /// (`dirs::data_local_dir()/ledgeline`, `$LEDGELINE_DATA_DIR`, or the
+    /// Windows portable zip's `data` folder), where the sync device id is
+    /// kept. `None` turns the shared device files off: sync then runs on this
+    /// device's own memory alone.
+    fn data_dir(&self) -> Option<PathBuf>;
+
     /// A resolved hledger.
     ///
     /// # Errors
@@ -222,6 +229,8 @@ pub struct SyncSettings {
     pub auto_sync: bool,
     /// Clamped to `3..=24` by the spec.
     pub every_hours: u32,
+    /// `syncSourceDir`, "Keep fetched files in (optional)": a books folder
+    /// each fetched CSV is also copied to, or `""` for none (the default).
     /// Checked by [`ledgeline_core::ui_prefs::check_rel_dir`]; still resolved
     /// inside the journal's folder before use.
     pub source_dir: String,
@@ -230,6 +239,15 @@ pub struct SyncSettings {
     /// `manualRemindDays`: a manual account's row turns amber after this
     /// many days with no new transaction.
     pub remind_days: u32,
+}
+
+impl SyncSettings {
+    /// The keep folder, when one is set.
+    #[must_use]
+    pub fn keep_dir(&self) -> Option<&str> {
+        let dir = self.source_dir.trim_matches('/');
+        (!dir.is_empty()).then_some(dir)
+    }
 }
 
 /// This device's per-ledger lists the runner reads.

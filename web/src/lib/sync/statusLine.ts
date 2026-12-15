@@ -85,9 +85,13 @@ export function runToast(run: WireSyncRun): RunToast {
         const first = problems[0]?.message ?? run.accounts.find((a) => a.problem !== null && !isNotHereProblem(a.problem))?.problem?.message ?? null;
         return {text: first === null ? "Sync failed." : `Sync failed: ${first}`, review: 0, failed: true};
     }
+    // Left to another device that was running it: a normal state, never a failure.
+    const elsewhere = run.syncingElsewhere?.length ?? 0;
+    if (synced.length === 0 && failedCount === 0 && elsewhere > 0) return {text: "Already syncing on another device.", review: 0, failed: false};
     const parts = [`Synced ${plural(synced.length, "account")}`, added === 0 ? "nothing new" : plural(added, "new transaction")];
     if (held > 0) parts.push(`${held} held for a look`);
     if (failedCount > 0) parts.push(`${failedCount} failed`);
+    if (elsewhere > 0) parts.push(`${elsewhere} syncing on another device`);
     return {text: parts.join(" · "), review: added === 0 ? 0 : review, failed: false};
 }
 

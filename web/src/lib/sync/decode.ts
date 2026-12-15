@@ -8,6 +8,7 @@
 
 import {ApiShapeError} from "#lib/api/client.js";
 import type {
+    ClaimApp,
     ConnectionState,
     NewAccountType,
     ProblemActionKind,
@@ -18,6 +19,7 @@ import type {
     SourceProblemCode,
     WireConnectResult,
     WireConnection,
+    WireElsewhere,
     WireHeld,
     WireLinkPreview,
     WireLinkedAccount,
@@ -30,6 +32,7 @@ import type {
     WireSourceStatus,
     WireSyncRun,
     WireSyncStatus,
+    WireUnitElsewhere,
     Who,
 } from "./types";
 
@@ -163,8 +166,22 @@ function decodeConnection(raw: unknown, ctx: string): WireConnection {
         manageUrl: str(c.manageUrl, `${ctx} manageUrl`),
         problems: problems(c.problems, `${ctx} problems`),
         ...optFlags(c, ctx),
+        ...optElsewhere(c.syncingElsewhere, ctx),
     };
 }
+
+const CLAIM_APPS: readonly ClaimApp[] = ["ledgeline", "reporter", "cli", "unknown"];
+
+/** A claim held elsewhere. An app name this version doesn't know reads as `unknown`, as the engine does. */
+function decodeElsewhere(raw: unknown, ctx: string): WireElsewhere {
+    const e = obj(raw, ctx);
+    const app = str(e.app, `${ctx} app`);
+    return {app: CLAIM_APPS.find((known) => known === app) ?? "unknown", since: num(e.since, `${ctx} since`)};
+}
+
+/** `syncingElsewhere`, spread in only when the engine sends it. */
+const optElsewhere = (raw: unknown, ctx: string): {syncingElsewhere?: WireElsewhere} =>
+    raw === undefined || raw === null ? {} : {syncingElsewhere: decodeElsewhere(raw, `${ctx} syncingElsewhere`)};
 
 /** `notOnThisDevice` / `dismissed`: present only when the engine sends them (it may leave them out when false). */
 function optFlags(raw: Raw, ctx: string): {notOnThisDevice?: boolean; dismissed?: boolean} {
@@ -323,7 +340,7 @@ export function decodeSource(raw: unknown, ctx = "sync source"): WireSourceStatu
     }
     const dismissed = maybe(s.dismissed, (v) => bool(v, `${ctx} dismissed`));
     if (dismissed !== undefined) out.dismissed = dismissed;
-    return out;
+    return {...out, ...optElsewhere(s.syncingElsewhere, ctx)};
 }
 
 /**
@@ -420,7 +437,20 @@ export function decodeSyncRun(raw: unknown): WireSyncRun {
         quotaWarning: bool(r.quotaWarning, "sync run quotaWarning"),
         accounts: arr(r.accounts, "sync run accounts").map((a, i) => decodeRunAccount(a, `sync run accounts[${i}]`)),
         problems: problems(r.problems, "sync run problems"),
+        ...maybeElsewhereList(r.syncingElsewhere),
     };
+}
+
+/** The run's `syncingElsewhere` list, spread in only when the engine sends one. */
+function maybeElsewhereList(raw: unknown): {syncingElsewhere?: WireUnitElsewhere[]} {
+    const list = maybe(raw, (v) =>
+        arr(v, "sync run syncingElsewhere").map((item, i): WireUnitElsewhere => {
+            const ctx = `sync run syncingElsewhere[${i}]`;
+            const u = obj(item, ctx);
+            return {kind: oneOf(["connection", "source"] as const, u.kind, `${ctx} kind`), id: str(u.id, `${ctx} id`), ...decodeElsewhere(item, ctx)};
+        })
+    );
+    return list === undefined ? {} : {syncingElsewhere: list};
 }
 
 export function decodeManualAccounts(raw: unknown): WireManualAccount[] {

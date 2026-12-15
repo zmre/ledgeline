@@ -44,13 +44,16 @@ use crate::edit_api::json_body;
 use crate::error::AppError;
 use crate::reports_api::compute;
 
+use ledgeline_core::feeds::devices::App;
+use ledgeline_sync::runner::owner;
+use ledgeline_sync::runner::shared::BooksKey;
 pub use ledgeline_sync::runner::{
     AccountsQuery, FeedError, FeedProvider, MemoryStore, SecretError, SecretStore, SimpleFinClient,
     UnavailableStore, filter_batch,
 };
 pub(crate) use ledgeline_sync::runner::{
-    SyncSession, auto, engine, link, local_offset, now_seconds, read_config, status, update_state,
-    wire, write_config,
+    SyncSession, api, auto, engine, link, local_offset, now_seconds, read_config, status,
+    update_state, wire, write_config,
 };
 use wire::WireProblem;
 
@@ -75,20 +78,57 @@ pub fn saved_download_pages(state: &AppState) -> Vec<String> {
 /// [`auto::WAKE_EVERY`] of wall-clock time (each a cheap local check unless
 /// something is due), or straight away on [`auto::SyncAuto::wake`]. Each run
 /// re-reads the settings, so turning auto-sync off needs nothing cancelled.
+///
+/// Beside it, Ledgeline's heartbeat for the open books ([`heartbeat`]), so
+/// Reporter on this device keeps its own auto sync idle.
 pub(crate) async fn run_forever(state: AppState) {
     let auto = state.sync().auto_arc();
     let mut seed = [0u8; 8];
     let seed = getrandom::fill(&mut seed).map_or(0, |()| u64::from_le_bytes(seed));
-    tokio::select! {
-        () = tokio::time::sleep(auto::first_delay(seed)) => {}
-        () = auto.wake.notified() => {}
-    }
-    loop {
-        engine::run_auto(&state, now_seconds()).await;
+    let schedule = async {
         tokio::select! {
-            () = tokio::time::sleep(auto::WAKE_EVERY) => {}
+            () = tokio::time::sleep(auto::first_delay(seed)) => {}
             () = auto.wake.notified() => {}
         }
+        loop {
+            api::auto_sync(&state, App::Ledgeline, now_seconds()).await;
+            tokio::select! {
+                () = tokio::time::sleep(auto::WAKE_EVERY) => {}
+                () = auto.wake.notified() => {}
+            }
+        }
+    };
+    tokio::join!(schedule, heartbeat(state.clone()));
+}
+
+/// Write Ledgeline's local heartbeat for the open books every
+/// [`owner::BEAT_EVERY`], following File → Open; the books' heartbeat is
+/// removed when they close or the task ends (a clean shutdown drops it).
+async fn heartbeat(state: AppState) {
+    /// Removes the heartbeat it names when dropped.
+    struct Beating(Option<(std::path::PathBuf, BooksKey)>);
+    impl Drop for Beating {
+        fn drop(&mut self) {
+            if let Some((cache, books)) = self.0.take() {
+                api::stop_beating(&cache, &books);
+            }
+        }
+    }
+    let mut beating = Beating(None);
+    loop {
+        let worker = state.clone();
+        let beat = tokio::task::spawn_blocking(move || {
+            api::beat(&worker, now_seconds()).zip(worker.app_dirs().cache_dir.clone())
+        })
+        .await
+        .ok()
+        .flatten();
+        let now = beat.map(|(books, cache)| (cache, books));
+        if beating.0 != now {
+            // Other books (or none) now: the old ones' heartbeat goes.
+            drop(std::mem::replace(&mut beating, Beating(now)));
+        }
+        tokio::time::sleep(owner::BEAT_EVERY).await;
     }
 }
 
@@ -382,7 +422,7 @@ pub(crate) async fn now_route(
 ) -> Result<Response, SyncReply> {
     writable(&state)?;
     let body = json_body(payload)?;
-    let run = engine::run(
+    let summary = api::run(
         &state,
         now_seconds(),
         &engine::Request {
@@ -395,10 +435,11 @@ pub(crate) async fn now_route(
             connection: body.connection_id,
             accounts: body.account_key.into_iter().collect(),
             reuse_preview: false,
+            app: App::Ledgeline,
         },
     )
     .await;
-    Ok(Json(run).into_response())
+    Ok(Json(summary.run).into_response())
 }
 
 /// `PATCH /api/sync/accounts/{key}`.

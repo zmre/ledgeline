@@ -197,6 +197,8 @@ pub fn run_cli_sync(state: &AppState, args: &CliSync) -> Result<String, String> 
                         connection: connection.clone(),
                         accounts: Vec::new(),
                         reuse_preview: false,
+                        // The CLI is the server binary run without a window.
+                        app: ledgeline_core::feeds::devices::App::Cli,
                         sources: if connection.is_some() {
                             engine::Sources::None
                         } else {

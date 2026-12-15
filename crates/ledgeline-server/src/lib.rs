@@ -1470,25 +1470,15 @@ impl AppState {
     /// nothing unless `autoSync` is on and something is due. For the tests,
     /// which never start the loop.
     pub async fn run_sync_once(&self, now: i64) {
-        sync::engine::run_auto(self, now).await;
+        sync::api::auto_sync(self, ledgeline_core::feeds::devices::App::Ledgeline, now).await;
     }
 
     /// Sync now at `now`, every linked account (the `POST /api/sync/now`
     /// route's run), answering its JSON. For the tests.
     pub async fn run_sync_now(&self, now: i64) -> serde_json::Value {
-        let run = sync::engine::run(
-            self,
-            now,
-            &sync::engine::Request {
-                mode: sync::auto::Mode::Manual,
-                connection: None,
-                accounts: Vec::new(),
-                reuse_preview: false,
-                sources: sync::engine::Sources::All,
-            },
-        )
-        .await;
-        serde_json::to_value(run).unwrap_or_default()
+        let summary =
+            sync::api::sync_now(self, ledgeline_core::feeds::devices::App::Ledgeline, now).await;
+        serde_json::to_value(summary.run).unwrap_or_default()
     }
 }
 
