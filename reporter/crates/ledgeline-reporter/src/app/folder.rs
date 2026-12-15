@@ -248,13 +248,17 @@ impl OpenFolder {
     }
 
     /// React to files `changed` on disk (absolute paths): forget the cached
-    /// pre-flights, bring MBR up to date (it has no watcher of its own: a
+    /// pre-flights (and the folder's journals, when a journal or a folder
+    /// changed), bring MBR up to date (it has no watcher of its own: a
     /// changed report reloads its page through MBR's live reload, a changed
     /// `.mbr/` template or config is reloaded), then tell every listener.
     /// The watcher calls it for each settled burst; the editor's routes call
     /// it for their own writes, so those never wait on the watcher.
     pub(crate) async fn apply_changes(&self, changed: &[PathBuf]) {
         self.forget_inputs();
+        if changed.iter().any(|path| may_change_journals(path)) {
+            self.report_root.forget_journals();
+        }
         let root = self.root();
         let server = self.mbr_server();
         let repo = Arc::clone(server.repo());
@@ -431,6 +435,17 @@ impl OpenFolder {
         out.dedup();
         out
     }
+}
+
+/// Whether a change at `path` can change which journals the folder has: a
+/// journal (added, removed, renamed, or its includes edited), or a path with
+/// no extension (likely a folder moved or removed, journals and all).
+fn may_change_journals(path: &Path) -> bool {
+    path.extension().is_none()
+        || path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(reporter_core::root::is_journal_name)
 }
 
 /// MBR's configuration for `root`: its own `.mbr/config.toml` and `MBR_*`
