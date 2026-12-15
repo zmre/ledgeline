@@ -65,7 +65,7 @@
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {matches, type MatchOutcome} from "#lib/stores/matches.svelte.js";
-    import {choicesOf, gapLabel, halfView, headerOf, olderLabel, otherHalf, pairKey, wireHalf} from "../model";
+    import {choicesOf, distinctKeys, gapLabel, halfView, headerOf, olderLabel, otherHalf, pairKey, viewKey, viewPairKey, wireHalf} from "../model";
     import type {MatchHalf, MatchProposal} from "../types";
     import MatchFocus from "./MatchFocus.svelte";
     import MatchFooter from "./MatchFooter.svelte";
@@ -120,6 +120,11 @@
     const finished = $derived(started && proposal === null);
     const busy = $derived(matches.busy);
     const peeks = $derived(started ? queue.slice(1, 1 + PEEK_DEPTH) : []);
+    /** Each peek with its key: stable across a write (`pairKey`), suffixed when identical transactions would collide. */
+    const keyedPeeks = $derived.by(() => {
+        const keys = distinctKeys(peeks.map((waiting) => pairKey(waiting.a, waiting.b)));
+        return peeks.map((waiting, at) => ({waiting, key: keys[at] ?? String(at)}));
+    });
 
     /** The clearing account a half went through. */
     const halfAccount = (half: MatchHalf | undefined): string => (half === undefined ? "?" : (halfView(half).clearing?.account ?? "?"));
@@ -575,7 +580,7 @@
                     </div>
                 {/if}
 
-                {#each peeks as waiting, at (pairKey(waiting.a, waiting.b))}
+                {#each keyedPeeks as { waiting, key }, at (key)}
                     <div
                         class={[PEEK, at === 0 ? "z-[2]" : "z-[1]"]}
                         style={peekStyle(at + 1, reduced)}
@@ -640,7 +645,7 @@
                                         data-testid="match-choices"
                                     >
                                         <legend class="px-1 text-xs font-medium text-muted">More than one half fits. Pair with:</legend>
-                                        {#each choices as option, at (pairKey(option.a, option.b))}
+                                        {#each choices as option, at (viewPairKey(option.a, option.b))}
                                             {@const other = otherHalf(option, proposal)}
                                             <label class="flex cursor-pointer items-center gap-2 py-0.5 text-sm">
                                                 <input
@@ -683,7 +688,7 @@
                                                     {proposal.group.length} postings that add up to it, via {halfAccount(proposal.group[0])}
                                                 </p>
                                                 <ul class="flex flex-col divide-y divide-base-content/10">
-                                                    {#each proposal.group as member (pairKey(member, proposal.a))}
+                                                    {#each proposal.group as member (viewKey(member))}
                                                         <li class="py-1.5"><MatchLine half={member} /></li>
                                                     {/each}
                                                 </ul>

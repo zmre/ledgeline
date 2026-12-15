@@ -7,7 +7,22 @@ import {decodeMatches} from "#lib/api/matchDecode.js";
 import type {Transaction} from "#lib/domain/types.js";
 import {matchesBody} from "#lib/testing/fakeEngine.js";
 import {reviewTxnWire} from "#lib/testing/reviewFixture.js";
-import {choicesOf, endLabels, gapLabel, halfView, headerOf, importSince, otherHalf, pairKey, postingsTagged, rejectionsOf, wireHalf} from "./model";
+import {
+    choicesOf,
+    distinctKeys,
+    endLabels,
+    gapLabel,
+    halfView,
+    headerOf,
+    importSince,
+    otherHalf,
+    pairKey,
+    postingsTagged,
+    rejectionsOf,
+    viewKey,
+    viewPairKey,
+    wireHalf,
+} from "./model";
 
 const STYLE = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: null} as const;
 const usd = (cents: number) => ({commodity: "$", qty: {m: BigInt(cents), p: 2}, style: STYLE});
@@ -73,6 +88,41 @@ describe("UNIT matching model", () => {
         expect(headerOf(choices[0]!, proposal)).toMatchObject({from: "checking", to: "amex", amount: "$500.00"});
         expect(headerOf(choices[1]!, proposal)).toMatchObject({from: "checking", to: "visa", toAccount: "liabilities:visa", amount: "$500.00"});
         expect(otherHalf(choices[1]!, proposal).txn.index).toBe(3);
+    });
+
+    it("tells byte-identical transactions apart within a read (they share a fingerprint)", () => {
+        // Two identical payments on one day: the same text, so the same fingerprint.
+        const twin = (txn: Transaction) => ({...wire(txn), fingerprint: "fp-same"});
+        const proposal = decodeMatches(
+            matchesBody({
+                counts: {clear: 0, check: 1},
+                proposals: [
+                    {
+                        a: wire(OUT),
+                        b: twin(IN),
+                        gapDays: 2,
+                        score: 2,
+                        clear: false,
+                        ambiguous: true,
+                        from: {index: 1, account: "assets:checking", label: "checking"},
+                        to: {index: 2, account: "liabilities:amex", label: "amex"},
+                        alternatives: [{a: wire(OUT), b: twin({...IN, index: 4}), gapDays: 2, score: 2, taken: false}],
+                        group: [],
+                    },
+                ],
+            })
+        ).proposals[0]!;
+        const choices = choicesOf(proposal);
+        expect(pairKey(choices[0]!.a, choices[0]!.b)).toBe(pairKey(choices[1]!.a, choices[1]!.b));
+        expect(viewPairKey(choices[0]!.a, choices[0]!.b)).not.toBe(viewPairKey(choices[1]!.a, choices[1]!.b));
+        expect(viewKey(choices[1]!.b)).toBe("4/1");
+        // The radio names the twin, not the shared half.
+        expect(otherHalf(choices[1]!, proposal).txn.index).toBe(4);
+    });
+
+    it("suffixes repeated keys so an {#each} never sees a duplicate", () => {
+        expect(distinctKeys(["a", "b", "a", "a"])).toEqual(["a", "b", "a~1", "a~2"]);
+        expect(distinctKeys([])).toEqual([]);
     });
 
     it("labels ends by last segment, or in full when those collide", () => {

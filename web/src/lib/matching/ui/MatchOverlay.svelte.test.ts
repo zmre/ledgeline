@@ -226,6 +226,30 @@ describe("COMPONENT MatchOverlay cards", () => {
         expect(posted("link")[0]?.body).toEqual({a: {index: 3, posting: 1, fingerprint: "fp-3-0"}, b: {index: 5, posting: 1, fingerprint: "fp-5-0"}});
     });
 
+    it("survives byte-identical transactions: twin alternatives and twin pairs in the deck share fingerprints", async () => {
+        // Two identical deposits (same date, payee, amount) fingerprint the same; keys built on that collided.
+        const TWIN = transferHalf(6, "2027-02-03", "ONLINE TRANSFER FROM CHK", "assets:savings", 10000);
+        const twinOf = (txn: typeof SAVED) => matchHalfWire(txn, "fp-twin");
+        const ambiguous = proposalWire(SAVE, SAVED, {
+            b: twinOf(SAVED),
+            clear: false,
+            ambiguous: true,
+            alternatives: [{a: matchHalfWire(SAVE), b: twinOf(TWIN), gapDays: 2, score: 2, taken: false}],
+        });
+        const SAVE2 = transferHalf(7, "2027-02-01", "TRANSFER TO SAVINGS", "assets:checking", -10000);
+        const again = proposalWire(SAVE2, TWIN, {a: matchHalfWire(SAVE2, "fp-save"), b: twinOf(TWIN), clear: false});
+        const third = proposalWire(SAVE2, SAVED, {a: matchHalfWire(SAVE2, "fp-save"), b: twinOf(SAVED), clear: false});
+        await serve([ambiguous, again, third]);
+        render(MatchOverlay);
+        await startCards();
+        const radios = screen.getByTestId("match-choices").querySelectorAll<HTMLInputElement>("input[type='radio']");
+        expect(radios).toHaveLength(2);
+        await press("c");
+        await press("y");
+        await vi.waitFor(() => expect(posted("link")).toHaveLength(1));
+        expect((posted("link")[0]?.body as {b: {index: number}}).b.index).toBe(6);
+    });
+
     it("says so on a 409, writes nothing, and shows the pair as read again", async () => {
         await serve([CLEAR]);
         render(MatchOverlay);
