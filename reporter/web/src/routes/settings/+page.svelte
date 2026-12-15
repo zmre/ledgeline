@@ -1,9 +1,11 @@
 <!-- Settings (`mod+,`): a page, as Ledgeline's is, with its
-     sections as tabs in the URL (`?section=`): General (theme and text size),
+     sections as tabs in the URL (`?section=`): General (theme and text size,
+     "Keep dashboards updated"),
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
 <script lang="ts">
     import RememberLastReport from "#lib/components/RememberLastReport.svelte";
+    import KeepUpdated from "#lib/components/KeepUpdated.svelte";
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
@@ -78,6 +80,8 @@
                     onTheme={(id) => (uiPrefs.theme = id)}
                     onScale={(s) => (uiPrefs.uiScale = s)}
                 />
+                <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here. -->
+                <KeepUpdated />
                 {#if app.folder?.open === true}
                     <section class="mt-6 flex flex-col gap-1" aria-label="This folder">
                         <h3 class="font-semibold">This folder</h3>

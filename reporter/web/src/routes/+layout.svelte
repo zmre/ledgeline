@@ -43,6 +43,8 @@
     // MERGE SEAM (assistant): the assistant's panel, key and results.
     import Assistant from "#lib/assistant/Assistant.svelte";
     import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
+    // MERGE SEAM (sync): the status follows the books' changes.
+    import {syncStore} from "#lib/sync/store.svelte.js";
 
     let {children} = $props();
 
@@ -141,6 +143,7 @@
             onChange: (paths) => {
                 app.onChange(paths);
                 track.onChange(paths); // MERGE SEAM (track)
+                void syncStore.refresh(); // MERGE SEAM (sync)
             },
         });
         return stop;
