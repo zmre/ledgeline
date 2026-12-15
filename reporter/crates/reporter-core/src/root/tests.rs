@@ -67,12 +67,34 @@ fn bad_frontmatter_entries_say_why() {
 #[test]
 fn the_only_standalone_journal_is_the_fallback() {
     let root = ReportRoot::new(Box::new(books()));
-    assert_eq!(root.standalone_journals(), [vp("all.journal")]);
+    assert_eq!(*root.standalone_journals(), [vp("all.journal")]);
     let resolved = root
         .resolve_journals(&vp("reports/r.md"), &Frontmatter::default())
         .expect("resolved");
     assert_eq!(resolved.paths, [vp("all.journal")]);
     assert_eq!(resolved.source, JournalSource::OnlyStandalone);
+}
+
+#[test]
+fn a_journal_added_later_is_found_once_the_journals_are_forgotten() {
+    // A folder opened before its journal existed kept saying "none was found".
+    let root = ReportRoot::new(Box::new(
+        MemVault::new().with_file("reports/r.md", "---\ntype: report\n---\n"),
+    ));
+    assert!(root.standalone_journals().is_empty());
+    root.vault()
+        .write_atomic(&vp("main.journal"), TXN.as_bytes())
+        .expect("written");
+    assert!(
+        root.standalone_journals().is_empty(),
+        "kept until forgotten"
+    );
+    root.forget_journals();
+    assert_eq!(*root.standalone_journals(), [vp("main.journal")]);
+    let resolved = root
+        .resolve_journals(&vp("reports/r.md"), &Frontmatter::default())
+        .expect("resolved");
+    assert_eq!(resolved.paths, [vp("main.journal")]);
 }
 
 #[test]
@@ -82,7 +104,7 @@ fn ledgeline_toml_wins_over_the_only_standalone_journal() {
         .with_file("other.txt", "")
         .with_file("ledgeline.toml", "[reporter]\njournal = \"all.journal\"\n");
     let root = ReportRoot::new(Box::new(vault));
-    assert_eq!(root.standalone_journals(), [vp("all.journal")]);
+    assert_eq!(*root.standalone_journals(), [vp("all.journal")]);
     let resolved = root
         .resolve_journals(&vp("reports/r.md"), &Frontmatter::default())
         .expect("resolved");

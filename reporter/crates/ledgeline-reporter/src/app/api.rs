@@ -490,7 +490,7 @@ fn companion_journal(
     });
     from_report
         .or_else(|| folder.journal().map(Path::to_path_buf))
-        .or_else(|| match root.standalone_journals() {
+        .or_else(|| match &*root.standalone_journals() {
             [only] => root.vault().local_path(only),
             _ => None,
         })

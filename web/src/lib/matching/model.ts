@@ -73,9 +73,38 @@ export function pairKey(a: MatchHalf, b: MatchHalf): string {
     return [halfKey(a), halfKey(b)].sort().join("|");
 }
 
+/**
+ * A half's identity within ONE read: its transaction index and posting. Unlike
+ * `halfKey` it tells byte-identical transactions apart (same date, payee and
+ * amount fingerprint the same), so it is what `{#each}` keys and a selection
+ * use; it does not survive a write.
+ */
+export function viewKey(half: MatchHalf): string {
+    return `${half.txn.index}/${half.posting}`;
+}
+
+/** A pair's `viewKey`, either way round. */
+export function viewPairKey(a: MatchHalf, b: MatchHalf): string {
+    return [viewKey(a), viewKey(b)].sort().join("|");
+}
+
+/**
+ * Keys made unique by suffixing repeats ("k", "k~1", …): `{#each}` keys that
+ * should survive a re-read (so built from `pairKey`) yet must never collide,
+ * which identical transactions would make them.
+ */
+export function distinctKeys(keys: readonly string[]): string[] {
+    const seen = new Map<string, number>();
+    return keys.map((key) => {
+        const n = seen.get(key) ?? 0;
+        seen.set(key, n + 1);
+        return n === 0 ? key : `${key}~${n}`;
+    });
+}
+
 /** The half of `choice` that is not shared with the proposal: what a radio option names. */
 export function otherHalf(choice: MatchChoice, proposal: MatchProposal): MatchHalf {
-    const shared = (half: MatchHalf): boolean => halfKey(half) === halfKey(proposal.a) || halfKey(half) === halfKey(proposal.b);
+    const shared = (half: MatchHalf): boolean => viewKey(half) === viewKey(proposal.a) || viewKey(half) === viewKey(proposal.b);
     return shared(choice.a) && !shared(choice.b) ? choice.b : choice.a;
 }
 

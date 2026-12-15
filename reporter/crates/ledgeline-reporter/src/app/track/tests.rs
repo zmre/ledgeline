@@ -931,3 +931,42 @@ async fn reporter_journals_narrow_track_and_bad_entries_are_problems() {
         "{body}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_journal_added_after_the_folder_opened_is_read_once_it_changes() {
+    // A folder opened with no journal yet kept answering "none was found"
+    // after one was written: the folder's journals were worked out once.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("books");
+    std::fs::create_dir_all(&root).expect("mkdir");
+    std::fs::write(root.join("notes.md"), "# Notes\n").expect("write");
+    let state = AppState::new(AppDirs::under(dir.path()), None, false);
+    state
+        .open(&Target::of(&root).expect("a folder"))
+        .expect("opens");
+    let token = AccessToken::parse(TOKEN).expect("token");
+    let gate = Arc::new(MbrGate::new(token.clone(), PORT, Vec::new()).expect("gate"));
+    let h = Harness {
+        root: root.canonicalize().expect("canonical"),
+        config: dir.path().join("config"),
+        router: router_with_gate(state.clone(), Security::local(token, PORT), gate),
+        state,
+        _dir: dir,
+    };
+    let uri = format!("/api/track?today={TODAY}");
+    let (status, body) = h.call("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    let journal = h.root.join("main.journal");
+    std::fs::write(
+        &journal,
+        "2026-12-01 Lunch\n    expenses:food  $10\n    assets:checking\n",
+    )
+    .expect("write");
+    let folder = crate::app::api::open_folder(&h.state).expect("open");
+    folder.apply_changes(&[journal]).await;
+
+    let (status, body) = h.call("GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["journals"], json!(["main.journal"]));
+}

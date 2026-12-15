@@ -64,7 +64,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::dirscan::list_books_files;
@@ -372,7 +372,10 @@ pub const AGING_MATCH_VALUES: [(&str, Matching); 3] = Matching::NAMES;
 #[derive(Debug)]
 pub struct ReportRoot {
     vault: Box<dyn Vault>,
-    standalone: OnceLock<Vec<VaultPath>>,
+    /// [`standalone_journals`](Self::standalone_journals), once worked out;
+    /// emptied by [`forget_journals`](Self::forget_journals) when journals
+    /// change on disk.
+    standalone: Mutex<Option<Arc<[VaultPath]>>>,
     /// The shared `receivableMatching` preference, as the app read it: what
     /// `aging` and `balances` match by when the folder's `ledgeline.toml`
     /// doesn't say.
@@ -385,7 +388,7 @@ impl ReportRoot {
     pub fn new(vault: Box<dyn Vault>) -> Self {
         Self {
             vault,
-            standalone: OnceLock::new(),
+            standalone: Mutex::new(None),
             receivable_matching: std::sync::RwLock::new(Matching::default()),
         }
     }
@@ -485,7 +488,7 @@ impl ReportRoot {
                 source: JournalSource::Settings,
             });
         }
-        if let [only] = self.standalone_journals() {
+        if let [only] = &*self.standalone_journals() {
             return Ok(Journals {
                 paths: vec![only.clone()],
                 source: JournalSource::OnlyStandalone,
@@ -537,7 +540,7 @@ impl ReportRoot {
                 })
             }
             (Some(one), None) | (None, Some(one)) => Some(one),
-            (None, None) => match standalone {
+            (None, None) => match &*standalone {
                 [only] => Some(only.clone()),
                 _ => None,
             },
@@ -546,9 +549,16 @@ impl ReportRoot {
     }
 
     /// The journal files under the root that no other journal under the root
-    /// includes, sorted. Computed once per root.
-    pub fn standalone_journals(&self) -> &[VaultPath] {
-        self.standalone.get_or_init(|| {
+    /// includes, sorted. Worked out once, then kept until
+    /// [`forget_journals`](Self::forget_journals).
+    pub fn standalone_journals(&self) -> Arc<[VaultPath]> {
+        // Held while scanning: a second caller waits for this scan rather
+        // than running its own, and a forget waits for it to land.
+        let mut cached = self
+            .standalone
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(cached.get_or_insert_with(|| {
             let (files, _) = list_books_files(
                 self.vault(),
                 VaultPath::root(),
@@ -574,7 +584,17 @@ impl ReportRoot {
                 .into_iter()
                 .filter(|path| !included.contains(path))
                 .collect()
-        })
+        }))
+    }
+
+    /// Forget [`standalone_journals`](Self::standalone_journals): a journal
+    /// was added, removed, renamed or had its includes edited, so the next
+    /// call scans the folder again.
+    pub fn forget_journals(&self) {
+        *self
+            .standalone
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// The pre-flight gate: parse each journal natively through the vault;

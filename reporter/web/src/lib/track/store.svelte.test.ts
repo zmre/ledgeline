@@ -93,3 +93,53 @@ describe("per-card state", () => {
         expect(store.typed[cardKey(home)]).toBe("80");
     });
 });
+
+// Opening another folder from inside Reporter kept the last folder's
+// "trackers couldn't be read" (a /tmp folder with no journal) on Metrics.
+describe("another folder", () => {
+    const NO_JOURNAL = "no journal for this report: none was found under the folder";
+
+    it("forgets the last folder's error, trackers and undo tokens", async () => {
+        store.useFolder("/tmp/sample");
+        vi.mocked(api.fetchTrackers).mockRejectedValueOnce(new Error(NO_JOURNAL));
+        await store.load();
+        expect(store.error).toBe(NO_JOURNAL);
+        store.undos = [{token: "u1", label: "x"}];
+
+        expect(store.useFolder("/books")).toBe(true);
+        expect(store.error).toBeNull();
+        expect(store.list).toBeNull();
+        expect(store.undos).toEqual([]);
+        await store.load();
+        expect(store.trackers).toHaveLength(2);
+    });
+
+    it("keeps its state when the same folder is named again, or the first one is", async () => {
+        expect(store.useFolder("/books")).toBe(false);
+        await store.load();
+        expect(store.useFolder("/books")).toBe(false);
+        expect(store.trackers).toHaveLength(2);
+    });
+
+    it("drops a load that was still in flight for the last folder", async () => {
+        store.useFolder("/tmp/sample");
+        let fail!: (error: Error) => void;
+        vi.mocked(api.fetchTrackers).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+        const stale = store.load();
+        store.useFolder("/books");
+        await store.load();
+        fail(new Error(NO_JOURNAL));
+        await stale;
+        expect(store.error).toBeNull();
+        expect(store.trackers).toHaveLength(2);
+    });
+
+    it("reads again on a change after a failed read", async () => {
+        vi.mocked(api.fetchTrackers).mockRejectedValueOnce(new Error(NO_JOURNAL));
+        await store.load();
+        expect(store.list).toBeNull();
+        store.onChange(["main.journal"]);
+        await vi.waitFor(() => expect(store.error).toBeNull());
+        expect(store.trackers).toHaveLength(2);
+    });
+});

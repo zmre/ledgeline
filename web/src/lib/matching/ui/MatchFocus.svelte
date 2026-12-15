@@ -34,7 +34,7 @@
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {matches, type MatchOutcome} from "#lib/stores/matches.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
-    import {clearingAmount, combinationMembers, focusedHalf, focusLinkBody, halfKey, halfView, partnerFlags, selectionTotal, wireHalf} from "../model";
+    import {clearingAmount, combinationMembers, focusedHalf, focusLinkBody, halfView, partnerFlags, selectionTotal, viewKey, wireHalf} from "../model";
     import type {MatchHalf, MatchLink} from "../types";
     import MatchLine from "./MatchLine.svelte";
 
@@ -47,7 +47,7 @@
     let root = $state<HTMLElement | null>(null);
     /** Which of the transaction's unlinked clearing postings is being matched. */
     let postingAt = $state(0);
-    /** The selection: the halves (by `halfKey`) to link with the focused posting. */
+    /** The selection: the halves (by `viewKey`: two identical transactions are still two choices) to link with the focused posting. */
     let picked = $state.raw<string[]>([]);
     type Armed = {kind: "ignore"} | {kind: "unlink"; link: MatchLink};
     let armed = $state.raw<Armed | null>(null);
@@ -80,12 +80,12 @@
     }
     const options = $derived.by((): Option[] => {
         if (entry === null || focused === null) return [];
-        const self = halfKey(focused);
+        const self = viewKey(focused);
         return [
-            ...entry.exact.map((partner) => ({id: `e:${halfKey(partner)}`, keys: [halfKey(partner)], kind: "exact" as const})),
+            ...entry.exact.map((partner) => ({id: `e:${viewKey(partner)}`, keys: [viewKey(partner)], kind: "exact" as const})),
             ...entry.combinations.map((proposal) => {
                 const keys = combinationMembers(proposal)
-                    .map(halfKey)
+                    .map(viewKey)
                     .filter((key) => key !== self);
                 return {id: `c:${keys.join("+")}`, keys, kind: "combination" as const};
             }),
@@ -96,12 +96,12 @@
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- rebuilt wholesale inside $derived.by, never mutated afterwards
         const halves = new Map<string, MatchHalf>();
         if (entry === null) return halves;
-        for (const half of [...entry.exact, ...entry.nearby, ...entry.combinations.flatMap(combinationMembers)]) halves.set(halfKey(half), half);
+        for (const half of [...entry.exact, ...entry.nearby, ...entry.combinations.flatMap(combinationMembers)]) halves.set(viewKey(half), half);
         return halves;
     });
     const pickedHalves = $derived(picked.flatMap((key) => byKey.get(key) ?? []));
     const total = $derived(focused === null ? null : selectionTotal(focused, pickedHalves));
-    const exactKeys = $derived(new Set(entry?.exact.map(halfKey) ?? []));
+    const exactKeys = $derived(new Set(entry?.exact.map(viewKey) ?? []));
     const canReject = $derived(picked.length === 1 && exactKeys.has(picked[0] ?? ""));
     const canLink = $derived(total?.balanced === true && !busy && armed === null);
     const nothing = $derived(entry !== null && entry.exact.length === 0 && entry.combinations.length === 0 && entry.nearby.length === 0);
@@ -312,7 +312,7 @@
                     {/if}
                 </div>
                 <ul class="mt-2 flex flex-col divide-y divide-base-content/10">
-                    {#each link.members as member (halfKey(member))}
+                    {#each link.members as member (viewKey(member))}
                         <li class="py-1"><MatchLine half={member} /></li>
                     {/each}
                 </ul>
@@ -419,8 +419,8 @@
                     {#if entry.exact.length > 0}
                         <section class="flex flex-col gap-1" data-testid="match-focus-exact">
                             <h3 class="text-xs font-medium tracking-wide text-muted uppercase">Exact amount, any date</h3>
-                            {#each entry.exact as partner (halfKey(partner))}
-                                {@const option = options.find((candidate) => candidate.id === `e:${halfKey(partner)}`)}
+                            {#each entry.exact as partner (viewKey(partner))}
+                                {@const option = options.find((candidate) => candidate.id === `e:${viewKey(partner)}`)}
                                 <label class="flex cursor-pointer items-center gap-3 rounded px-1 py-1 hover:bg-base-200/60">
                                     <input
                                         type="radio"
@@ -442,10 +442,10 @@
                     {#if entry.combinations.length > 0}
                         <section class="flex flex-col gap-1" data-testid="match-focus-combinations">
                             <h3 class="text-xs font-medium tracking-wide text-muted uppercase">Combinations that add up</h3>
-                            {#each entry.combinations as proposal (proposal.group.map(halfKey).join("+"))}
+                            {#each entry.combinations as proposal (proposal.group.map(viewKey).join("+"))}
                                 {@const keys = combinationMembers(proposal)
-                                    .map(halfKey)
-                                    .filter((key) => focused === null || key !== halfKey(focused))}
+                                    .map(viewKey)
+                                    .filter((key) => focused === null || key !== viewKey(focused))}
                                 <label class="flex cursor-pointer items-start gap-3 rounded px-1 py-1 hover:bg-base-200/60">
                                     <input
                                         type="radio"
@@ -473,13 +473,13 @@
                         {#if entry.nearby.length === 0}
                             <p class="px-1 text-xs text-muted">Nothing opposite on this account within ±{matches.focusWindow} days.</p>
                         {/if}
-                        {#each entry.nearby as partner (halfKey(partner))}
+                        {#each entry.nearby as partner (viewKey(partner))}
                             <label class="flex cursor-pointer items-center gap-3 rounded px-1 py-1 hover:bg-base-200/60">
                                 <input
                                     type="checkbox"
                                     class="checkbox shrink-0 checkbox-xs"
-                                    checked={picked.includes(halfKey(partner))}
-                                    onchange={(event) => toggle(halfKey(partner), event.currentTarget.checked)}
+                                    checked={picked.includes(viewKey(partner))}
+                                    onchange={(event) => toggle(viewKey(partner), event.currentTarget.checked)}
                                     data-testid="match-focus-nearby-option"
                                 />
                                 <MatchLine half={partner} gapDays={partner.gapDays} />

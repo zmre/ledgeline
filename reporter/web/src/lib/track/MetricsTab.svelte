@@ -31,7 +31,14 @@
     onMount(() => {
         // A report left open would keep the report scope's keys; Track has its own.
         untrack(() => void app.select(null));
-        void track.load();
+    });
+    // On mount, and again whenever another folder opens under it (the tab stays mounted).
+    $effect(() => {
+        const root = app.folder?.open === true ? app.folder.root : null;
+        untrack(() => {
+            track.useFolder(root);
+            void track.load();
+        });
     });
 </script>
 

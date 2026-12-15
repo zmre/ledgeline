@@ -106,6 +106,11 @@
         const texts = app.folder?.open === true ? app.folder.problems : [];
         untrack(() => problems.set("journals", folderProblems(texts)));
     });
+    // Another folder opened: Track forgets the last one's trackers and error.
+    $effect(() => {
+        const root = app.folder?.open === true ? app.folder.root : null;
+        untrack(() => track.useFolder(root));
+    });
 
     // The frame follows the theme at once (its page picks it up on reload).
     $effect(() => {

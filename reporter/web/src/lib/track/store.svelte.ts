@@ -76,6 +76,41 @@ export class TrackStore {
     focusInput = $state(0);
     /** Today, as the client sees it. Tests pin the clock. */
     today: () => string = () => localToday();
+    /** The folder (its root) the state above belongs to; `undefined` until one is named. */
+    #folder: string | null | undefined = undefined;
+    /** Bumped by each load and each folder change: an answer for an older one is dropped. */
+    #loadSeq = 0;
+
+    /**
+     * Say which folder is open. Another one forgets everything read from the
+     * last (its trackers, its error, its undo tokens) and clears its Problems
+     * entries; true when that happened. The first folder named only records it.
+     */
+    useFolder(root: string | null): boolean {
+        if (root === this.#folder) return false;
+        const first = this.#folder === undefined;
+        this.#folder = root;
+        if (first) return false;
+        this.#loadSeq += 1;
+        this.list = null;
+        this.error = null;
+        this.loading = false;
+        this.focused = null;
+        this.filter = "";
+        this.slots = null;
+        this.quickSlot = null;
+        this.entryData = null;
+        this.chosen = {};
+        this.typed = {};
+        this.undos = [];
+        this.quickOpen = false;
+        this.newOpen = false;
+        this.commodity = null;
+        this.busy = {};
+        this.detail = null;
+        this.publishProblems();
+        return true;
+    }
 
     get trackers(): Tracker[] {
         return this.list?.trackers ?? [];
@@ -96,9 +131,13 @@ export class TrackStore {
     }
 
     async load(): Promise<void> {
+        const seq = ++this.#loadSeq;
         this.loading = true;
         try {
-            this.list = await fetchTrackers(this.today());
+            const list = await fetchTrackers(this.today());
+            // A later load, or another folder, owns the state now.
+            if (seq !== this.#loadSeq) return;
+            this.list = list;
             this.error = null;
             this.publishProblems();
             if (this.focused === null || !this.trackers.some((t) => cardKey(t) === this.focused)) {
@@ -106,10 +145,11 @@ export class TrackStore {
                 this.focused = first === undefined ? null : cardKey(first);
             }
         } catch (error) {
+            if (seq !== this.#loadSeq) return;
             this.error = message(error);
             this.publishProblems();
         } finally {
-            this.loading = false;
+            if (seq === this.#loadSeq) this.loading = false;
         }
     }
 
@@ -129,7 +169,8 @@ export class TrackStore {
         if (paths.length > 0 && !paths.some((p) => /\.(journal|j|hledger|ledger|timedot|timeclock)$/i.test(p))) return;
         this.changes += 1;
         this.entryData = null;
-        if (this.list !== null) void this.load();
+        // Read again once read, or when the last read failed (a journal may have appeared).
+        if (this.list !== null || this.error !== null) void this.load();
     }
 
     /** Focus the card with `key` ({@link cardKey}; a key or the filter moved there). */
