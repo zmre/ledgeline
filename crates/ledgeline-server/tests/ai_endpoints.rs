@@ -2523,3 +2523,252 @@ async fn without_scratch_trees_promises_are_checked_natively() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// New import files: a fetcher recipe and its rules, created on approval only.
+// Invented API, invented data.
+// ---------------------------------------------------------------------------
+
+const RECIPE: &str = "\
+# Payouts from an invented API.
+--url=https://api.example.test/v1/payouts
+--auth=example
+--param=since=${since:unix}
+--records=data
+--date=arrival
+--id=id
+--columns=date,id,amt=minor(amount, currency),cur=upper(currency)
+";
+
+const RULES: &str = "\
+skip 1
+fields date, id, amt, cur
+date-format %Y-%m-%d
+description Example | Payout
+account1 assets:bank:checking
+amount1 %amt %cur
+account2 assets:example
+amount2 -%amt %cur
+";
+
+const SAMPLE: &str = "date,id,amt,cur\n2026-03-02,po_1,120.00,USD\n";
+
+fn import_files(files: Value) -> Value {
+    json!({"calls": [{"name": "propose_import_files", "arguments": {
+        "title": "Import example payouts",
+        "rationale": "asked for an API import",
+        "files": files,
+        "sample_csv": SAMPLE
+    }}]})
+}
+
+fn pair(rules: &str) -> Value {
+    json!([
+        {"path": "imports/payouts.largs", "content": RECIPE},
+        {"path": "imports/payouts.rules", "content": rules}
+    ])
+}
+
+impl Tree {
+    /// Ask once with the scripted turns; the tool results.
+    async fn propose_files(&self) -> (String, Vec<Value>) {
+        self.send("PUT", "/api/ai/profiles/local", Some(local_profile()))
+            .await;
+        let session = self.open_session().await;
+        let events = self.ask(&session, "set up the payouts import").await;
+        (session, events)
+    }
+}
+
+#[tokio::test]
+async fn new_import_files_are_staged_created_on_approval_and_undone() {
+    let tree = Tree::scripted(&[import_files(pair(RULES)), json!({"text": "proposed"})]);
+    let (session, events) = tree.propose_files().await;
+    let staged = events
+        .iter()
+        .find(|e| e["type"] == "proposal")
+        .unwrap_or_else(|| panic!("a proposal: {events:#?}"));
+    assert_eq!(staged["approvable"], true, "{events:#?}");
+    assert!(
+        tree.read("books/imports/payouts.largs").is_none(),
+        "staging writes nothing"
+    );
+
+    let detail = tree.proposal(&session, "p1").await;
+    assert_eq!(detail["kind"], "files", "{detail}");
+    let diff = detail["files"][1]["diff"].as_str().unwrap();
+    assert!(
+        diff.contains("+amount2 -%amt %cur"),
+        "the whole new file: {diff}"
+    );
+    let checks = detail["checks"].as_array().unwrap();
+    let named = |part: &str| {
+        checks
+            .iter()
+            .find(|c| c["name"].as_str().unwrap().contains(part))
+            .unwrap_or_else(|| panic!("no check {part:?}: {detail}"))
+    };
+    assert_eq!(named("loads as a fetcher recipe (4 columns)")["ok"], true);
+    assert_eq!(named("needs the login \"example\"")["note"], true);
+    if ledgeline_core::hledger::Hledger::resolve(
+        std::env::var_os("LEDGELINE_HLEDGER").map(std::path::PathBuf::from),
+    )
+    .is_ok()
+    {
+        assert_eq!(named("makes 1 entry from the sample")["ok"], true);
+        assert!(
+            named("What imports/payouts.rules makes")["detail"]
+                .as_str()
+                .unwrap()
+                .contains("assets:bank:checking"),
+            "{detail}"
+        );
+    }
+
+    let (status, body) = tree
+        .send(
+            "POST",
+            &format!("/api/ai/sessions/{session}/proposals/p1/approve"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["applied"], true, "{body}");
+    assert_eq!(
+        tree.read("books/imports/payouts.largs").as_deref(),
+        Some(RECIPE)
+    );
+    assert_eq!(
+        tree.read("books/imports/payouts.rules").as_deref(),
+        Some(RULES)
+    );
+
+    let (_, history) = tree.send("GET", "/api/ai/changesets", None).await;
+    let id = history["changesets"][0]["id"].as_str().unwrap().to_string();
+    let (status, body) = tree
+        .send("POST", &format!("/api/ai/changesets/{id}/undo"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(tree.read("books/imports/payouts.largs").is_none());
+    assert!(tree.read("books/imports/payouts.rules").is_none());
+}
+
+/// One refused call: the message the model got back, and nothing staged.
+async fn refused(files: Value) -> String {
+    let tree = Tree::scripted(&[import_files(files), json!({"text": "ok"})]);
+    tree.write("books/existing.rules", "fields date\n");
+    let (_, events) = tree.propose_files().await;
+    assert!(
+        !events.iter().any(|e| e["type"] == "proposal"),
+        "{events:#?}"
+    );
+    let result = results(&events)[0];
+    assert_eq!(result["ok"], false, "{result}");
+    assert!(
+        tree.read("books/imports/payouts.largs").is_none(),
+        "nothing written"
+    );
+    result["sent"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_rules_file_with_a_command_source_is_refused() {
+    let sent = refused(pair(&format!(
+        "source | ledgeline-fetcher @payouts.largs\n{RULES}"
+    )))
+    .await;
+    assert!(
+        sent.contains("line 1") && sent.contains("command hledger runs"),
+        "{sent}"
+    );
+}
+
+#[tokio::test]
+async fn a_recipe_that_does_not_load_is_refused() {
+    let sent = refused(json!([{"path": "imports/payouts.largs",
+        "content": format!("{RECIPE}--frobnicate=yes\n")}]))
+    .await;
+    assert!(
+        sent.contains("doesn't load") && sent.contains("unknown flag --frobnicate"),
+        "{sent}"
+    );
+    let sent = refused(json!([{"path": "imports/payouts.largs",
+        "content": format!("@../../outside.largs\n{RECIPE}")}]))
+    .await;
+    assert!(
+        sent.contains("only name files inside the books folder"),
+        "{sent}"
+    );
+}
+
+#[tokio::test]
+async fn only_new_files_inside_the_folder_are_proposed() {
+    for (path, why) in [
+        ("existing.rules", "already exists"),
+        ("../payouts.rules", "inside the books folder"),
+        ("/tmp/payouts.rules", "relative to the books folder"),
+        (".config/payouts.rules", "hidden"),
+        ("main.journal", "only .largs recipes and .rules"),
+    ] {
+        let sent = refused(json!([{"path": path, "content": RULES}])).await;
+        assert!(sent.contains(why), "{path}: {sent}");
+    }
+}
+
+#[tokio::test]
+async fn rules_that_write_amounts_without_a_commodity_are_refused() {
+    if ledgeline_core::hledger::Hledger::resolve(
+        std::env::var_os("LEDGELINE_HLEDGER").map(std::path::PathBuf::from),
+    )
+    .is_err()
+    {
+        return; // the check needs hledger
+    }
+    let sent = refused(json!([{"path": "imports/payouts.rules",
+        "content": RULES.replace("amount2 -%amt %cur", "amount2 -%amt")}]))
+    .await;
+    assert!(sent.contains("with no commodity"), "{sent}");
+}
+
+#[tokio::test]
+async fn the_read_tier_cannot_propose_import_files() {
+    let tree = Tree::scripted(&[import_files(pair(RULES)), json!({"text": "ok"})]);
+    let mut read = local_profile();
+    read["profile"]["access"] = json!("read");
+    tree.send("PUT", "/api/ai/profiles/local", Some(read)).await;
+    let session = tree.open_session().await;
+    let events = tree.ask(&session, "set up the import").await;
+    assert_eq!(results(&events)[0]["ok"], false);
+    assert!(!events.iter().any(|e| e["type"] == "proposal"));
+}
+
+/// A bundled recipe pair, as the docs tell the assistant to adapt it: the
+/// shared file it includes comes along, and the rules lose their command
+/// `source` line.
+#[tokio::test]
+async fn a_bundled_recipe_pair_is_accepted_once_its_source_line_is_gone() {
+    let bundled =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ledgeline-sync/recipes/stripe");
+    let read = |name: &str| std::fs::read_to_string(bundled.join(name)).expect(name);
+    let rules: String = read("stripe-payouts.rules")
+        .lines()
+        .filter(|line| !line.starts_with("source "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let tree = Tree::scripted(&[
+        json!({"calls": [{"name": "propose_import_files", "arguments": {
+            "title": "Import Stripe payouts",
+            "files": [
+                {"path": "imports/stripe.largs", "content": read("stripe.largs")},
+                {"path": "imports/stripe-payouts.largs", "content": read("stripe-payouts.largs")},
+                {"path": "imports/stripe-payouts.rules", "content": rules}
+            ]
+        }}]}),
+        json!({"text": "proposed"}),
+    ]);
+    let (session, events) = tree.propose_files().await;
+    assert_eq!(results(&events)[0]["ok"], true, "{events:#?}");
+    let detail = tree.proposal(&session, "p1").await;
+    assert_eq!(detail["approvable"], true, "{detail}");
+    assert_eq!(detail["files"].as_array().unwrap().len(), 3, "{detail}");
+}

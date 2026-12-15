@@ -14,6 +14,7 @@ import {
     fixturePreviews,
     fixtureRun,
     fixtureSharePreview,
+    fixtureSourceFiles,
     fixtureStatus,
 } from "#lib/sync/fixtures.js";
 import {syncStore} from "#lib/sync/syncStore.svelte.js";
@@ -38,6 +39,28 @@ export function fakeSyncApi(status: WireSyncStatus = fixtureStatus()): FakeSyncA
         resolveHeld: vi.fn<SyncApi["resolveHeld"]>(async () => status),
         manual: vi.fn<SyncApi["manual"]>(async () => fixtureManual()),
         putManual: vi.fn<SyncApi["putManual"]>(async () => fixtureManual()),
+        createSource: vi.fn<SyncApi["createSource"]>(async (body) => ({id: "new-source", ...body, enabled: body.enabled ?? true})),
+        patchSource: vi.fn<SyncApi["patchSource"]>(async (id, patch) => {
+            const found = status.sources.find((s) => s.id === id);
+            if (found === undefined) throw new Error(`no source ${id}`);
+            return {...found, ...patch};
+        }),
+        deleteSource: vi.fn<SyncApi["deleteSource"]>(async () => undefined),
+        runSource: vi.fn<SyncApi["runSource"]>(async (id) => {
+            const found = status.sources.find((s) => s.id === id);
+            if (found === undefined) throw new Error(`no source ${id}`);
+            return found;
+        }),
+        sourceFiles: vi.fn<SyncApi["sourceFiles"]>(async (kind) => fixtureSourceFiles(kind)),
+        appleRules: vi.fn<SyncApi["appleRules"]>(async (path) => path),
+        approveSource: vi.fn<SyncApi["approveSource"]>(async (id) => {
+            const found = status.sources.find((s) => s.id === id);
+            if (found === undefined) throw new Error(`no source ${id}`);
+            const allowed = {...found};
+            delete allowed.problem;
+            return allowed;
+        }),
+        dismiss: vi.fn<SyncApi["dismiss"]>(async () => undefined),
     };
 }
 

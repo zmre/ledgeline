@@ -49,4 +49,31 @@ mod tests {
         let index = DocIndex::new(sections);
         assert!(!index.search("budget", None, 5).is_empty());
     }
+
+    #[test]
+    fn the_fetcher_and_watched_files_pages_are_found() {
+        let sections = ledgeline_sections();
+        if sections.is_empty() {
+            return; // a build with no docs at all (case 3 in build.rs)
+        }
+        let index = DocIndex::new(sections);
+        // What the propose tier's prompt tells the model to search for.
+        let hits = index.search("fetcher largs", None, 3);
+        assert!(
+            hits.first()
+                .is_some_and(|hit| hit.id.contains("imports/fetcher.md")),
+            "{hits:?}"
+        );
+        let hits = index.search("largs rules dedup uid source command", None, 5);
+        assert!(
+            hits.iter().any(|hit| hit.id.contains("imports/fetcher.md")),
+            "{hits:?}"
+        );
+        let hits = index.search("watch for files apple receipts eml", None, 3);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.id.contains("imports/watched-files.md")),
+            "{hits:?}"
+        );
+    }
 }

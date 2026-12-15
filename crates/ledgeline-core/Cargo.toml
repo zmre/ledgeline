@@ -53,6 +53,10 @@ chardetng = { workspace = true }
 # - `url` parses the claim and access URLs. Hand-splitting `user:pass@host`
 #   is where credential leaks come from, so the WHATWG parser does it.
 toml_edit = "0.25"
+# The OS CSPRNG behind the import staging area's ids and folder names.
+# Already in Cargo.lock (the server and ledgeline-sync use it), so it adds no
+# crate.
+getrandom = { version = "0.4", features = ["std"] }
 base64 = "0.23"
 url = "2"
 

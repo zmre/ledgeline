@@ -744,7 +744,7 @@ fn resolve(
                     AppError::NotFound(format!("no transaction with index {}", half.index))
                 })?;
             if current.is_some_and(|current| current.token() != half.fingerprint) {
-                return Err(stale(half.index));
+                return Err(stale(half.index).into());
             }
             Ok(PostingRef {
                 position,
@@ -840,7 +840,7 @@ impl Merged {
                     return AppError::from(*source);
                 };
                 match *source {
-                    EditError::ExternalChange => stale(tindex.0),
+                    EditError::ExternalChange => stale(tindex.0).into(),
                     source => {
                         let message = format!("transaction #{}: {source}", tindex.0);
                         AppError::from(source).with_message(message)

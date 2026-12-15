@@ -5,7 +5,7 @@
 //! `AppState::with_feed_provider`, serving `fixtures/feeds/fake-bridge/` the
 //! way the Bridge would) and `MemoryStore` for the keychain. No network, no
 //! keychain, ever. The real reqwest client is tested against an in-process
-//! axum "SimpleFIN" in `src/sync/client.rs`.
+//! axum "SimpleFIN" in `ledgeline-sync`'s `src/runner/client.rs`.
 //!
 //! The import itself runs hledger, so everything that commits is gated behind
 //! `LEDGELINE_HLEDGER_SYNC_CHECK=1` like the other hledger suites (`just
@@ -341,7 +341,7 @@ async fn an_unlinked_ledger_reports_an_empty_status() {
             "autoSync": false, "available": true, "unavailableReason": null,
             "running": false, "lastRun": null, "nextAuto": null,
             "connections": [], "accounts": [], "unlinked": [],
-            "problemCount": {"warning": 0, "error": 0}
+            "problemCount": {"warning": 0, "error": 0}, "sources": []
         })
     );
     assert_eq!(tree.feed.requests(), 0);
@@ -801,7 +801,7 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
     );
     assert_eq!(appended, expected, "appended:\n{appended}");
 
-    // The rules files, the CSVs (no `.latest` beside them), the config.
+    // The rules files, no CSVs in the books, the config.
     let rules = tree.read("checking.sync.csv.rules");
     assert!(rules.contains("currency $\n"), "{rules}");
     assert!(
@@ -810,13 +810,11 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
         ),
         "{rules}"
     );
-    let csvs = files_under(&tree.path("imports/sync"));
-    assert_eq!(csvs.len(), 2, "{csvs:?}");
-    assert!(csvs.iter().all(|f| f.ends_with(".csv")), "{csvs:?}");
-    assert!(
-        csvs.iter()
-            .any(|f| f.contains("/simplefin-bridge/act-lakeside-checking-"))
-    );
+    // The fetched CSVs were imported from a private folder in the cache, never
+    // the books, and that folder is gone once the import is done.
+    assert!(!tree.path("imports/sync").exists());
+    let leftover = files_under(&tree.path("app/cache/sync-import"));
+    assert!(leftover.is_empty(), "{leftover:?}");
     let toml = tree.read("ledgeline.toml");
     assert!(toml.starts_with(LEDGER_TOML), "[ui] untouched:\n{toml}");
     let config = sync_config(&toml);
@@ -1093,6 +1091,50 @@ async fn auto_sync_runs_when_due_and_not_again_until_the_next() {
     // …but a day later it is.
     tree.state.run_sync_once(last.max(now) + DAY).await;
     assert_eq!(tree.feed.requests(), requests + 1);
+}
+
+/// An auto run waits out its claim's settle while another device's file is
+/// in the books. When that device records a run of the connection meanwhile,
+/// the plan is made again from the files as they are after the settle, so
+/// the connection isn't fetched a second time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_auto_run_another_device_finishes_during_the_settle_is_not_repeated() {
+    require_hledger!();
+    use ledgeline_core::feeds::devices;
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.link_both(&id).await;
+    let toml = tree.read("ledgeline.toml").replace(
+        "theme = \"nord\" # keep\n",
+        "theme = \"nord\" # keep\nautoSync = true\n",
+    );
+    std::fs::write(tree.path("ledgeline.toml"), toml).expect("toml");
+    let last = tree.status().await["connections"][0]["lastSuccess"]
+        .as_i64()
+        .expect("success");
+    let due = last + DAY;
+    // Another device's file is already in the books, so the claim settles.
+    let other = devices::DeviceId::parse("bbbbbbbbbbbb").expect("id");
+    let path = tree.path(&devices::file_name(&other));
+    let mut file = devices::DeviceFile::new(other, due);
+    std::fs::write(&path, devices::serialize(&file)).expect("other device");
+    let requests = tree.feed.requests();
+    let meanwhile = async {
+        tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
+        file.record_run(
+            devices::Unit::Connection(&id),
+            due,
+            None,
+            devices::Dedup::default(),
+        );
+        std::fs::write(&path, devices::serialize(&file)).expect("its run");
+    };
+    tokio::join!(tree.state.run_sync_once(due), meanwhile);
+    assert_eq!(
+        tree.feed.requests(),
+        requests,
+        "the other device's run made it not due"
+    );
 }
 
 #[tokio::test]

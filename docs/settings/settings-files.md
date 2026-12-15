@@ -299,8 +299,10 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `autoPricesWeeks` | `6` | 0 to 52: how many past weeks get a weekly closing price filled in. 0 means the latest close only |
 | `autoSync` | `false` | Sync linked bank accounts in the background. See [Sync now and automatic sync](../imports/bank-sync.md#sync-now-and-automatic-sync) |
 | `autoSyncEveryHours` | `6` | 3 to 24: the most hours between background syncs |
-| `syncSourceDir` | `"imports/sync"` | Where bank sync saves the files it downloads: a folder inside the journal's folder, written relative to it. An absolute path or one with `..` is ignored |
-| `syncKeepSourceDays` | `0` | 0 to 3650: how many days downloaded files are kept. 0, the default, means forever |
+| `syncSourceDir` | `""` | **Keep fetched files in (optional)**: a folder inside the journal's folder, written relative to it, where bank sync and fetchers also save a copy of each file they fetch. Empty, the default, keeps them only in Ledgeline's cache, for 30 days. Watched file sources skip this folder. An absolute path or one with `..` is ignored. See [Where the downloaded files go](../imports/bank-sync.md#where-the-downloaded-files-go) |
+| `syncKeepSourceDays` | `0` | Not used at the moment: Ledgeline never deletes files in the keep folder |
+| `syncDismissed` | `[]` | The bank connections and sync sources this computer was told to stop mentioning, such as `["connection:4f6c…", "source:stripe"]`. Saved per ledger, under `[ledgers."<path to main journal>"]`. `ui-prefs.toml` only: a ledger shared between computers often has its logins on one of them |
+| `syncApproved` | `[]` | The fetchers this computer allowed to run, each as `"<source id>:<fingerprint>"`; a fetcher whose recipe changed no longer matches and asks again. Saved per ledger, under `[ledgers."<path to main journal>"]`. `ui-prefs.toml` only, so shared books can't allow their own fetchers. See [Allowing a fetcher on each device](../imports/fetcher.md#allowing-a-fetcher-on-each-device) |
 | `manualRemindDays` | `35` | 1 to 3650: days with no new transaction before a manually imported account turns amber on Imports → Accounts |
 | `autoRecognize` | `false` | Post due [recognition](../journal/accrual-recognition.md#posting-automatically) entries in the background |
 | `recognitionRows` | `"group"` | How the journal shows posted recognition entries: `"group"`, `"hide"` or `"show"` |

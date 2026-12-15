@@ -64,7 +64,8 @@ mod error;
 mod export_cli;
 mod hledger;
 mod import_api;
-mod import_review;
+mod import_host;
+mod import_mail;
 mod intraday;
 mod invoicer_api;
 mod journal_api;
@@ -82,13 +83,11 @@ mod projection_cache;
 mod projections_api;
 mod qb_accounts_api;
 mod qb_journal_api;
-mod redact;
 mod reports_api;
 mod review_api;
 mod review_rules_api;
 mod rules_api;
 mod sidecar;
-mod stage;
 mod sync;
 mod tickers;
 mod ui_prefs;
@@ -98,6 +97,12 @@ mod workbook_sandbox;
 mod yahoo;
 mod yahoo_history;
 mod yahoo_profile;
+
+// The import pipeline's staging area and the path redactor live in
+// `ledgeline-core`, so bank sync runs the same import in any host.
+use ledgeline_core::import::review as import_review;
+use ledgeline_core::import::stage;
+use ledgeline_core::redact;
 
 use arc_swap::ArcSwap;
 use axum::{
@@ -328,6 +333,27 @@ impl Snapshot {
         self.location
             .clone()
             .or_else(|| JournalLocation::of_parsed(&self.journal).map(Arc::new))
+    }
+
+    /// This snapshot as the import pipeline reads the books.
+    pub(crate) fn books(&self) -> ledgeline_core::import::Books {
+        ledgeline_core::import::Books {
+            journal: Arc::clone(&self.journal),
+            raw: Arc::clone(&self.raw),
+            location: self.storage(),
+        }
+    }
+
+    /// The journal with what its review rows are judged against (its view
+    /// cache's classes, declared styles and review index).
+    pub(crate) fn review_view(&self) -> ledgeline_core::import::ReviewView {
+        let journal = &self.journal;
+        ledgeline_core::import::ReviewView {
+            journal: Arc::clone(journal),
+            classes: self.view.classes(journal),
+            declared: self.view.declared(journal),
+            review: self.view.review(journal),
+        }
     }
 }
 
@@ -1407,6 +1433,14 @@ impl AppState {
         self
     }
 
+    /// Read fetcher sources' logins from `store` instead of the OS keychain
+    /// (tests).
+    #[must_use]
+    pub fn with_fetcher_store(mut self, store: Arc<dyn ledgeline_sync::auth::SecretStore>) -> Self {
+        self.sync = Arc::new(self.sync.with_fetcher_store(store));
+        self
+    }
+
     /// Keep bank credentials in `secrets` instead of the OS keychain (tests,
     /// and the e2e fake bridge).
     #[must_use]
@@ -1434,7 +1468,9 @@ impl AppState {
     #[must_use]
     pub fn with_fake_feed(self, dir: impl Into<std::path::PathBuf>) -> Self {
         let mut state = self
-            .with_feed_provider(Arc::new(sync::client::FakeBridge::new(dir)))
+            .with_feed_provider(Arc::new(ledgeline_sync::runner::client::FakeBridge::new(
+                dir,
+            )))
             .with_secret_store(Arc::new(MemoryStore::new()));
         let private =
             std::env::temp_dir().join(format!("ledgeline-fake-sync-{}", std::process::id()));
@@ -1456,24 +1492,15 @@ impl AppState {
     /// nothing unless `autoSync` is on and something is due. For the tests,
     /// which never start the loop.
     pub async fn run_sync_once(&self, now: i64) {
-        sync::engine::run_auto(self, now).await;
+        sync::api::auto_sync(self, ledgeline_core::feeds::devices::App::Ledgeline, now).await;
     }
 
     /// Sync now at `now`, every linked account (the `POST /api/sync/now`
     /// route's run), answering its JSON. For the tests.
     pub async fn run_sync_now(&self, now: i64) -> serde_json::Value {
-        let run = sync::engine::run(
-            self,
-            now,
-            &sync::engine::Request {
-                mode: sync::auto::Mode::Manual,
-                connection: None,
-                accounts: Vec::new(),
-                reuse_preview: false,
-            },
-        )
-        .await;
-        serde_json::to_value(run).unwrap_or_default()
+        let summary =
+            sync::api::sync_now(self, ledgeline_core::feeds::devices::App::Ledgeline, now).await;
+        serde_json::to_value(summary.run).unwrap_or_default()
     }
 }
 
@@ -1511,13 +1538,13 @@ impl AppState {
     }
 }
 
-/// Bank sync's background loop (see `sync::auto`): a jittered first
+/// Bank sync's background loop (see `sync::run_forever`): a jittered first
 /// check shortly after start-up, then a wall-clock wake every five minutes.
 /// Does nothing while the effective `autoSync` setting is off. Spawned by the
 /// desktop app and `--server`, never on iOS or in browser-prefs mode (the e2e
 /// and live-contract harnesses).
 pub async fn run_auto_sync(state: AppState) {
-    sync::auto::run_forever(state).await;
+    sync::run_forever(state).await;
 }
 
 /// The `autoRecognize` loop: posts due recognition entries when the

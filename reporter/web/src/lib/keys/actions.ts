@@ -84,6 +84,8 @@ export const ACTIONS = [
         palette: false,
         fields: true,
     },
+    // MERGE SEAM (sync): Ledgeline's sync, run from Reporter (the top bar's button).
+    {id: "sync-now", label: "Sync now", group: "Global", scope: "global", keys: ["mod+S"], writes: true},
     // MERGE SEAM (assistant): the assistant's action, promoted from PLANNED_ACTIONS.
     {id: "assistant", label: "Open the assistant", group: "Global", scope: "global", keys: ["mod+j"], fields: true},
     // Report

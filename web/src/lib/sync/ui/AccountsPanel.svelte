@@ -1,7 +1,9 @@
 <!-- Imports → Accounts: every account the journal gets
      transactions for, and how — SimpleFIN connections with their linked
      accounts, then the accounts imported by hand — with Sync now, the status
-     line, and + Connect a bank.
+     line, and + Connect a bank. Beside the bank links, the Sources list:
+     fetchers (+ Add a fetcher) and watched folders (+ Watch for files), which
+     Sync now and auto-sync run after the banks.
 
      The wizard and the account drawer open from here. A fix pressed somewhere
      else (the Problems drawer) arrives as `syncStore.intent` and is taken
@@ -9,6 +11,7 @@
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {resolve} from "$app/paths";
+    import {connectionNotHere, sourcesRunHere} from "../device";
     import type {ProblemEffect} from "../problemAction";
     import {statusLine} from "../statusLine";
     import {syncStore, type PanelIntent} from "../syncStore.svelte";
@@ -20,6 +23,8 @@
     import {runEffect} from "./effects";
     import LinkedAccountRow from "./LinkedAccountRow.svelte";
     import ManualAccountRow from "./ManualAccountRow.svelte";
+    import SourceForm from "./SourceForm.svelte";
+    import SourceRow from "./SourceRow.svelte";
     import SyncNowButton from "./SyncNowButton.svelte";
 
     const status = $derived(syncStore.status);
@@ -33,6 +38,7 @@
 
     let wizard = $state.raw<{start: WizardStep; connectionId: string | null; accounts: readonly WireRemoteAccount[]} | null>(null);
     let drawer = $state.raw<{key: string; focus: "held" | "mapping" | null} | null>(null);
+    let sourceForm = $state.raw<{mode: "fetcher" | "watch"} | {mode: "edit"; id: string} | null>(null);
     let highlightManual = $state(false);
     let manualSection: HTMLElement | undefined = $state();
 
@@ -40,7 +46,18 @@
     const connectionIds = $derived(new Set(status?.connections.map((c) => c.id) ?? []));
     const orphans = $derived(status?.accounts.filter((a) => !connectionIds.has(a.connectionId)) ?? []);
     const line = $derived(status === null ? null : statusLine(status, now));
-    const nothingYet = $derived(status !== null && status.connections.length === 0 && status.accounts.length === 0);
+    const nothingYet = $derived(status !== null && status.connections.length === 0 && status.accounts.length === 0 && status.sources.length === 0);
+    const editing = $derived.by(() => {
+        const form = sourceForm;
+        return form?.mode === "edit" ? (status?.sources.find((s) => s.id === form.id) ?? null) : null;
+    });
+    // Sync now has something to do here: a bank this device syncs, or a source set up here.
+    const syncsHere = $derived(
+        status !== null &&
+            (status.connections.length === 0 ||
+                status.connections.some((c) => c.state !== "elsewhere" && !connectionNotHere(c)) ||
+                sourcesRunHere(status).length > 0)
+    );
 
     function open(intent: PanelIntent): void {
         switch (intent.type) {
@@ -99,7 +116,7 @@
                     <span class="text-xs text-warning" role="status">Couldn't refresh: {syncStore.pollError}</span>
                 {/if}
             </div>
-            {#if !status.connections.every((c) => c.state === "elsewhere") || status.connections.length === 0}<SyncNowButton />{/if}
+            {#if syncsHere}<SyncNowButton />{/if}
         </div>
 
         {#if nothingYet}
@@ -134,10 +151,24 @@
             </section>
         {/if}
 
-        <div>
+        {#if status.sources.length > 0}
+            <section class="flex flex-col gap-2" aria-label="Sources" data-testid="sync-sources">
+                <h3 class="font-semibold">Sources</h3>
+                <p class="text-xs text-muted">Fetchers and watched folders. Sync now and auto-sync run them after the banks.</p>
+                <ul class="rounded-box border border-base-content/10">
+                    {#each status.sources as source (source.id)}
+                        <SourceRow {source} {now} onEdit={(id) => (sourceForm = {mode: "edit", id})} />
+                    {/each}
+                </ul>
+            </section>
+        {/if}
+
+        <div class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-sm" onclick={() => (wizard = {start: "choose", connectionId: null, accounts: []})} data-testid="sync-connect">
                 + Connect a bank
             </button>
+            <button type="button" class="btn btn-sm" onclick={() => (sourceForm = {mode: "fetcher"})} data-testid="sync-add-fetcher">+ Add a fetcher</button>
+            <button type="button" class="btn btn-sm" onclick={() => (sourceForm = {mode: "watch"})} data-testid="sync-watch-files">+ Watch for files</button>
         </div>
     {/if}
 
@@ -163,6 +194,12 @@
 
 {#if wizard !== null}
     <ConnectWizard start={wizard.start} connectionId={wizard.connectionId} accounts={wizard.accounts} onClose={closeWizard} />
+{/if}
+
+{#if sourceForm !== null && sourceForm.mode !== "edit"}
+    <SourceForm mode={sourceForm.mode} onClose={() => (sourceForm = null)} />
+{:else if sourceForm?.mode === "edit" && editing !== null}
+    <SourceForm mode="edit" source={editing} onClose={() => (sourceForm = null)} />
 {/if}
 
 {#if drawerAccount !== null && drawer !== null}

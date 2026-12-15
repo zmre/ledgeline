@@ -11,12 +11,15 @@
 
 import type {
     WireConnection,
+    WireElsewhere,
     WireLinkPreview,
     WireLinkedAccount,
     WireManualAccount,
     WireProblem,
     WireRemoteAccount,
     WireSharePreview,
+    SourceFileKind,
+    WireSourceStatus,
     WireSyncRun,
     WireSyncStatus,
 } from "./types";
@@ -279,6 +282,7 @@ export function fixtureStatus(): WireSyncStatus {
         accounts: [firstTechLinked(), chaseLinked()],
         unlinked: [allyRemote()],
         problemCount: {warning: 2, error: 0},
+        sources: fixtureSources(),
     };
 }
 
@@ -295,6 +299,7 @@ export function emptyStatus(): WireSyncStatus {
         accounts: [],
         unlinked: [],
         problemCount: {warning: 0, error: 0},
+        sources: [],
     };
 }
 
@@ -358,6 +363,26 @@ export function fixtureRun(): WireSyncRun {
     };
 }
 
+/** Another device's Reporter has been running a connection or source for a minute. */
+export function reporterElsewhere(): WireElsewhere {
+    return {app: "reporter", since: FIXTURE_NOW - 60};
+}
+
+/** A Sync now that left the connection and a fetcher to another device. */
+export function elsewhereRun(): WireSyncRun {
+    return {
+        ok: true,
+        requestsToday: 3,
+        quotaWarning: false,
+        accounts: [],
+        problems: [],
+        syncingElsewhere: [
+            {kind: "connection", id: CONNECTION_ID, ...reporterElsewhere()},
+            {kind: "source", id: "acme-invoices", app: "ledgeline", since: FIXTURE_NOW - 30},
+        ],
+    };
+}
+
 export function fixtureManual(): WireManualAccount[] {
     return [
         {
@@ -370,4 +395,113 @@ export function fixtureManual(): WireManualAccount[] {
         },
         {account: "assets:cash", lastTransaction: "2026-11-10", lastImport: null, downloadUrl: null, nudge: false, stale: false},
     ];
+}
+
+/** 7:12 AM that morning, Denver, as the ISO timestamp sources report. */
+export const FIXTURE_LAST_SYNC_ISO = new Date(FIXTURE_LAST_SYNC * 1000).toISOString();
+
+/** A fetcher that ran fine this morning. */
+export function invoicesFetcher(): WireSourceStatus {
+    return {
+        id: "acme-invoices",
+        kind: "fetcher",
+        label: "Acme invoices",
+        recipe: "imports/fetch/acme-invoices.largs",
+        rules: "imports/rules/acme-invoices.rules",
+        target: "2026.journal",
+        enabled: true,
+        lastRun: FIXTURE_LAST_SYNC_ISO,
+        lastResult: {imported: 3, files: 1, warnings: []},
+    };
+}
+
+/** A fetcher whose keychain profile is on another device (shared books): a normal state. */
+export function payoutsFetcher(): WireSourceStatus {
+    return {
+        id: "example-payouts",
+        kind: "fetcher",
+        label: "Example payouts",
+        recipe: "imports/fetch/example-payouts.largs",
+        rules: "imports/rules/example-payouts.rules",
+        target: "2026.journal",
+        enabled: true,
+        lastRun: FIXTURE_LAST_SYNC_ISO,
+        problem: {
+            code: "notOnThisDevice",
+            message: "The example-payouts profile isn't on this device.",
+            hint: "ledgeline-fetcher auth add example-payouts",
+        },
+    };
+}
+
+/** A fetcher another device added to the shared books: this device hasn't allowed it yet. */
+export function sharedFetcher(): WireSourceStatus {
+    return {
+        id: "partner-api",
+        kind: "fetcher",
+        label: "Partner API",
+        recipe: "imports/fetch/partner-api.largs",
+        rules: "imports/rules/partner-api.rules",
+        target: "2026.journal",
+        enabled: true,
+        problem: {
+            code: "needsApproval",
+            message: "This fetcher was added or changed somewhere else and isn't allowed on this computer yet. It contacts api.example.com.",
+            hint: "Allow it on this computer to let Sync now and auto sync run it.",
+            hosts: ["api.example.com"],
+            fingerprint: "0123456789abcdef",
+        },
+    };
+}
+
+/** A fetcher whose saved sign-in was rejected. */
+export function rejectedFetcher(): WireSourceStatus {
+    return {
+        id: "shop-orders",
+        kind: "fetcher",
+        label: "Shop orders",
+        recipe: "imports/fetch/shop-orders.largs",
+        rules: "imports/rules/shop-orders.rules",
+        target: "2026.journal",
+        enabled: true,
+        lastRun: FIXTURE_LAST_SYNC_ISO,
+        problem: {
+            code: "needsLogin",
+            message: "The shop rejected the saved sign-in.",
+            hint: "Run `ledgeline-fetcher auth add shop-orders` in a terminal to sign in again.",
+        },
+    };
+}
+
+/** A watched folder of Apple receipt emails, paused. */
+export function appleReceiptsWatch(): WireSourceStatus {
+    return {
+        id: "apple-receipts",
+        kind: "apple-email",
+        label: "Apple receipts",
+        watch: "inbox/apple/*.eml",
+        rules: "apple-receipts.csv.rules",
+        target: "2026.journal",
+        enabled: false,
+        lastRun: FIXTURE_LAST_SYNC_ISO,
+        lastResult: {imported: 0, files: 2, warnings: ["inbox/apple/2.eml: no order lines found"]},
+    };
+}
+
+export function fixtureSources(): WireSourceStatus[] {
+    return [invoicesFetcher(), payoutsFetcher(), appleReceiptsWatch()];
+}
+
+/** What the pickers suggest, per kind. */
+export function fixtureSourceFiles(kind: SourceFileKind): string[] {
+    switch (kind) {
+        case "largs":
+            return ["imports/fetch/acme-invoices.largs", "imports/fetch/example-payouts.largs", "imports/fetch/new-shop.largs"];
+        case "rules":
+            return ["imports/rules/acme-invoices.rules", "imports/rules/example-payouts.rules", "apple-receipts.csv.rules", "bank.csv.rules"];
+        case "csv":
+            return ["downloads/bank/2026-11.csv", "downloads/bank/2026-10.csv", "downloads/card.csv"];
+        case "eml":
+            return ["inbox/apple/1.eml", "inbox/apple/2.eml"];
+    }
 }

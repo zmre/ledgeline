@@ -13,9 +13,11 @@ members = [
     # Apple "Your receipt from Apple." emails (IMAP or .eml/mbox) to a CSV of
     # line items for hledger rules. A standalone CLI; never published yet.
     "crates/ledgeline-apple-email-import",
-    # REST APIs to CSV for hledger rules files (`source | ledgeline-fetcher
-    # @recipe.largs`). A library Ledgeline's server can call, and a CLI.
-    "crates/ledgeline-fetcher",
+    # Bank sync and imports without a window: the SimpleFIN client, the
+    # keychain, the sync runner, and REST APIs to CSV for hledger rules files
+    # (the `ledgeline-fetcher` CLI, `source | ledgeline-fetcher @recipe.largs`).
+    # Ledgeline's server and Reporter both host it.
+    "crates/ledgeline-sync",
     "invoicer/crates/invoicer-core",
     "invoicer/crates/ledgeline-invoicer",
     "invoicer/crates/invoicer-ffi",
@@ -60,6 +62,14 @@ ledgeline-shell = { path = "crates/ledgeline-shell", version = "0.5.0" }
 ledgeline-invoicer-core = { path = "invoicer/crates/invoicer-core", version = "0.5.0" }
 # The assistant, which `ledgeline` (and later Reporter) hosts.
 ledgeline-assistant = { path = "crates/ledgeline-assistant", version = "0.5.0" }
+# The Apple receipt email parser, which `ledgeline` uses for dropped `.eml` and
+# mbox files and watched receipt folders. Library only here: its CLI and IMAP
+# source are features.
+ledgeline-apple-email-import = { path = "crates/ledgeline-apple-email-import", version = "0.5.0", default-features = false }
+# Bank sync and the sync sources (fetcher recipes, CSVs, Apple receipt emails),
+# run by Ledgeline's server and Reporter; the assistant checks the recipes it
+# proposes with it too (library only, no CLI).
+ledgeline-sync = { path = "crates/ledgeline-sync", version = "0.5.0", default-features = false }
 # MERGE SEAM (packaging): and for `ledgeline-reporter` on reporter-core,
 # published as `ledgeline-reporter-core`.
 ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.0" }

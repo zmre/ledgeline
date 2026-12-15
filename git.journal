@@ -14238,3 +14238,3196 @@ account github:zmre:ledgeline:loc:total:scenario
 2026-12-07 zmre | Merged PR #172: Dependency updates: nix, cargo, bun, actions (2026-12-07)  ; pr:172, event:merged, user:zmre
     (github:zmre:ledgeline:prs:merged)   1 pr
     (github:zmre:ledgeline:prs:open)    -1 pr = 0 pr
+
+account github:zmre:ledgeline:loc:added:args
+account github:zmre:ledgeline:loc:total:args
+account github:zmre:ledgeline:loc:removed:py
+account github:zmre:ledgeline:loc:added:awk
+account github:zmre:ledgeline:loc:total:awk
+account github:zmre:ledgeline:loc:removed:conf
+account github:zmre:ledgeline:loc:removed:timedot
+account github:zmre:ledgeline:loc:added:crt
+account github:zmre:ledgeline:loc:total:crt
+account github:zmre:ledgeline:loc:added:mbox
+account github:zmre:ledgeline:loc:total:mbox
+account github:zmre:ledgeline:loc:added:pkcs8
+account github:zmre:ledgeline:loc:total:pkcs8
+
+2026-12-07 zmre | plans: 57 Ledgeline Reporter (approved design)  ; hash:6d83702064dd7e9354d2769093798d5c6cd57aab, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)  599 line
+    (github:zmre:ledgeline:loc:total:md)  599 line
+
+2026-12-07 zmre | reporter: Phase 0 docs and spike results (plan 57)  ; hash:5e1af164c2b87201059014ba54d5f67628fecce2, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:journal)   34 line
+    (github:zmre:ledgeline:loc:total:journal)   34 line
+    (github:zmre:ledgeline:loc:added:md)       284 line
+    (github:zmre:ledgeline:loc:removed:md)       7 line
+    (github:zmre:ledgeline:loc:total:md)       277 line
+    (github:zmre:ledgeline:loc:added:sh)        25 line
+    (github:zmre:ledgeline:loc:total:sh)        25 line
+    (github:zmre:ledgeline:loc:added:timedot)    4 line
+    (github:zmre:ledgeline:loc:total:timedot)    4 line
+
+2026-12-07 zmre | plans/57: snapshot images as files (N7), with cleanup of unused SVGs  ; hash:e4ff1763821dd93154fa2fe6fd2d28a7e81185fc, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    10 line
+    (github:zmre:ledgeline:loc:removed:md)   7 line
+    (github:zmre:ledgeline:loc:total:md)     3 line
+
+2026-12-07 zmre | reporter-core: report model, block grammar and hledger allowlist (plan 57 phase 1)  ; hash:6922cfc2471c71c220d5434a82029950d307f650, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:lock)    13 line
+    (github:zmre:ledgeline:loc:total:lock)    13 line
+    (github:zmre:ledgeline:loc:added:rs)    4710 line
+    (github:zmre:ledgeline:loc:total:rs)    4710 line
+    (github:zmre:ledgeline:loc:added:toml)    44 line
+    (github:zmre:ledgeline:loc:total:toml)    44 line
+
+2026-12-07 zmre | reporter-core: proptests, gated hledger run, portable -f guard  ; hash:ed6c48b05ede23d249f916acae3a88abdd7f7b8b, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:args)       4 line
+    (github:zmre:ledgeline:loc:total:args)       4 line
+    (github:zmre:ledgeline:loc:added:journal)   34 line
+    (github:zmre:ledgeline:loc:total:journal)   34 line
+    (github:zmre:ledgeline:loc:added:md)        23 line
+    (github:zmre:ledgeline:loc:total:md)        23 line
+    (github:zmre:ledgeline:loc:added:noext)      3 line
+    (github:zmre:ledgeline:loc:removed:noext)    2 line
+    (github:zmre:ledgeline:loc:total:noext)      1 line
+    (github:zmre:ledgeline:loc:added:rs)       538 line
+    (github:zmre:ledgeline:loc:removed:rs)       3 line
+    (github:zmre:ledgeline:loc:total:rs)       535 line
+    (github:zmre:ledgeline:loc:added:timedot)    4 line
+    (github:zmre:ledgeline:loc:total:timedot)    4 line
+
+2026-12-07 zmre | Merge reporter-core: report model, block grammar, allowlist (plan 57 phase 1)  ; hash:592460de5c793b0683de9ee35113f9644cbfa8c2, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | core: hledger runner moves to ledgeline_core::hledger (plan 57 R1)  ; hash:e9889b7a1506331514a9e3a4feb0084dfa2324ae, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:md)        13 line
+    (github:zmre:ledgeline:loc:removed:md)       3 line
+    (github:zmre:ledgeline:loc:total:md)        10 line
+    (github:zmre:ledgeline:loc:added:rs)      2699 line
+    (github:zmre:ledgeline:loc:removed:rs)    1201 line
+    (github:zmre:ledgeline:loc:total:rs)      1498 line
+    (github:zmre:ledgeline:loc:added:toml)      10 line
+    (github:zmre:ledgeline:loc:removed:toml)     1 line
+    (github:zmre:ledgeline:loc:total:toml)       9 line
+
+2026-12-07 zmre | ai: share query checks and JSON decoding with core, goldens  ; hash:83b06ed21b1b95fa5da4304982a04a1a452e5ce2, user:zmre
+    (github:zmre:ledgeline:commits)                1 commit
+    (github:zmre:ledgeline:loc:added:journal)     34 line
+    (github:zmre:ledgeline:loc:total:journal)     34 line
+    (github:zmre:ledgeline:loc:added:json)     12370 line
+    (github:zmre:ledgeline:loc:total:json)     12370 line
+    (github:zmre:ledgeline:loc:added:md)          28 line
+    (github:zmre:ledgeline:loc:total:md)          28 line
+    (github:zmre:ledgeline:loc:added:rs)         406 line
+    (github:zmre:ledgeline:loc:removed:rs)       145 line
+    (github:zmre:ledgeline:loc:total:rs)         261 line
+    (github:zmre:ledgeline:loc:added:sh)          39 line
+    (github:zmre:ledgeline:loc:total:sh)          39 line
+    (github:zmre:ledgeline:loc:added:timedot)      4 line
+    (github:zmre:ledgeline:loc:total:timedot)      4 line
+
+2026-12-07 zmre | reporter-core: @args relative to the report, allow -N/--no-total, --sum, --lots  ; hash:91617b956f783dbc216227fdd6d65ff671e6577b, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     3 line
+    (github:zmre:ledgeline:loc:removed:md)   2 line
+    (github:zmre:ledgeline:loc:total:md)     1 line
+    (github:zmre:ledgeline:loc:added:rs)    97 line
+    (github:zmre:ledgeline:loc:removed:rs)  26 line
+    (github:zmre:ledgeline:loc:total:rs)    71 line
+
+2026-12-07 zmre | plans/57: share frontmatter parsing during R2  ; hash:eecc618423b86721761524054d26d68e5226c84b, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:md)  1 line
+    (github:zmre:ledgeline:loc:total:md)  1 line
+
+2026-12-07 zmre | Merge R1: hledger runner, env scrub, args checks and JSON decoder in ledgeline-core (plan 57)  ; hash:ceba35b5775fce106bf8b09d9bb927f693540a2d, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter-core: use core's query-term check (R1 merge seam)  ; hash:2448ad6008de6167a330813923898f5df732902c, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:lock)    1 line
+    (github:zmre:ledgeline:loc:total:lock)    1 line
+    (github:zmre:ledgeline:loc:added:rs)     30 line
+    (github:zmre:ledgeline:loc:removed:rs)   48 line
+    (github:zmre:ledgeline:loc:total:rs)    -18 line
+    (github:zmre:ledgeline:loc:added:toml)    3 line
+    (github:zmre:ledgeline:loc:total:toml)    3 line
+
+2026-12-07 zmre | plans/57: keyboard for everything (§7.1), report chooser on MBR search, MD9  ; hash:15ce27b2c09a8db3246596634e8b6aae5ab51c0c, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    50 line
+    (github:zmre:ledgeline:loc:removed:md)   3 line
+    (github:zmre:ledgeline:loc:total:md)    47 line
+
+2026-12-07 zmre | ai: decode aregister answers as aregister, not register  ; hash:0c5a70421a87552f3dd4f910c55a7261bb3ed946, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    52 line
+    (github:zmre:ledgeline:loc:removed:rs)   1 line
+    (github:zmre:ledgeline:loc:total:rs)    51 line
+
+2026-12-07 zmre | reporter: DataTable, HledgerEngine, journal pre-flight, CLI query/check (plan 57 phase 1c)  ; hash:73dda2327ac09aceb196b5abdb967b9fde3a2201, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:args)        7 line
+    (github:zmre:ledgeline:loc:total:args)        7 line
+    (github:zmre:ledgeline:loc:added:journal)   105 line
+    (github:zmre:ledgeline:loc:total:journal)   105 line
+    (github:zmre:ledgeline:loc:added:lock)       15 line
+    (github:zmre:ledgeline:loc:total:lock)       15 line
+    (github:zmre:ledgeline:loc:added:md)        202 line
+    (github:zmre:ledgeline:loc:removed:md)        5 line
+    (github:zmre:ledgeline:loc:total:md)        197 line
+    (github:zmre:ledgeline:loc:added:noext)       3 line
+    (github:zmre:ledgeline:loc:removed:noext)     2 line
+    (github:zmre:ledgeline:loc:total:noext)       1 line
+    (github:zmre:ledgeline:loc:added:rs)       4206 line
+    (github:zmre:ledgeline:loc:removed:rs)        3 line
+    (github:zmre:ledgeline:loc:total:rs)       4203 line
+    (github:zmre:ledgeline:loc:added:timedot)    12 line
+    (github:zmre:ledgeline:loc:total:timedot)    12 line
+    (github:zmre:ledgeline:loc:added:toml)       61 line
+    (github:zmre:ledgeline:loc:removed:toml)      5 line
+    (github:zmre:ledgeline:loc:total:toml)       56 line
+
+2026-12-07 zmre | Merge phase 1c: DataTable, HledgerEngine, journal pre-flight, CLI query/check (plan 57)  ; hash:40e49dbf30b8baf9de1f2821c73dd7506ac1a671, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter: budget cells as hledger writes them, ledgeline.toml before the lone journal, data tables hidden behind charts in MBR (plan)  ; hash:a31491063e7c86b990873d40654b36b12265f1de, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)     19 line
+    (github:zmre:ledgeline:loc:removed:md)    3 line
+    (github:zmre:ledgeline:loc:total:md)     16 line
+    (github:zmre:ledgeline:loc:added:rs)    105 line
+    (github:zmre:ledgeline:loc:removed:rs)   18 line
+    (github:zmre:ledgeline:loc:total:rs)     87 line
+
+2026-12-07 zmre | reporter: read files outside the folder as Ledgeline desktop does (plan 57 §1/§3)  ; hash:013dfee654d6e81e212503a4e92ef5cfb76327cf, user:zmre
+    (github:zmre:ledgeline:commits)                 1 commit
+    (github:zmre:ledgeline:loc:added:journal)      26 line
+    (github:zmre:ledgeline:loc:removed:journal)     3 line
+    (github:zmre:ledgeline:loc:total:journal)      23 line
+    (github:zmre:ledgeline:loc:added:md)           80 line
+    (github:zmre:ledgeline:loc:removed:md)         15 line
+    (github:zmre:ledgeline:loc:total:md)           65 line
+    (github:zmre:ledgeline:loc:added:rs)         1133 line
+    (github:zmre:ledgeline:loc:removed:rs)        207 line
+    (github:zmre:ledgeline:loc:total:rs)          926 line
+    (github:zmre:ledgeline:loc:added:toml)          5 line
+    (github:zmre:ledgeline:loc:total:toml)          5 line
+
+2026-12-07 zmre | Merge: Reporter follows files outside the folder like Ledgeline (plan 57)  ; hash:2a46a2f43153afc3a347d05d6e87b1e234b83c09, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter: SVG renderer for every display type, CLI render, gallery (plan 57 phase 2a)  ; hash:e945432d0942d75a10b54cc59879e5de1bc3d484, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:journal)  1051 line
+    (github:zmre:ledgeline:loc:total:journal)  1051 line
+    (github:zmre:ledgeline:loc:added:lock)        1 line
+    (github:zmre:ledgeline:loc:total:lock)        1 line
+    (github:zmre:ledgeline:loc:added:md)         90 line
+    (github:zmre:ledgeline:loc:removed:md)        3 line
+    (github:zmre:ledgeline:loc:total:md)         87 line
+    (github:zmre:ledgeline:loc:added:rs)       8197 line
+    (github:zmre:ledgeline:loc:removed:rs)        6 line
+    (github:zmre:ledgeline:loc:total:rs)       8191 line
+    (github:zmre:ledgeline:loc:added:svg)         6 line
+    (github:zmre:ledgeline:loc:total:svg)         6 line
+    (github:zmre:ledgeline:loc:added:toml)        5 line
+    (github:zmre:ledgeline:loc:removed:toml)      2 line
+    (github:zmre:ledgeline:loc:total:toml)        3 line
+
+2026-12-07 zmre | Merge phase 2a: SVG renderer for every block type, render CLI, gallery (plan 57)  ; hash:4e5075d30bc6dd259866f2f4fbecc2805dfaa959, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter: tree-mode charts count each amount once  ; hash:d7f68de694f4d0da8b76e29dd38d70a7bd07138d, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    145 line
+    (github:zmre:ledgeline:loc:removed:rs)    7 line
+    (github:zmre:ledgeline:loc:total:rs)    138 line
+
+2026-12-07 zmre | reporter: snapshots embedded in reports, template blocks, CLI embed (plan 57 phase 2b)  ; hash:f9a94db18090cab9bee48651135f683f5d827a1f, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:lock)       3 line
+    (github:zmre:ledgeline:loc:total:lock)       3 line
+    (github:zmre:ledgeline:loc:added:md)       124 line
+    (github:zmre:ledgeline:loc:removed:md)       3 line
+    (github:zmre:ledgeline:loc:total:md)       121 line
+    (github:zmre:ledgeline:loc:added:rs)      3995 line
+    (github:zmre:ledgeline:loc:removed:rs)      81 line
+    (github:zmre:ledgeline:loc:total:rs)      3914 line
+    (github:zmre:ledgeline:loc:added:toml)      16 line
+    (github:zmre:ledgeline:loc:removed:toml)     2 line
+    (github:zmre:ledgeline:loc:total:toml)      14 line
+
+2026-12-07 zmre | Merge phase 2b: snapshot embed (inline/files, cleanup, orphans), embed CLI, template blocks (plan 57)  ; hash:67671ce1b6d8ff92eb0aaebf4ba7524b3ee6e3b4, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter: bound template loops that print nothing  ; hash:e19ffbf38f42b855f66732737c3646d94bbd6e02, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    10 line
+    (github:zmre:ledgeline:loc:total:md)    10 line
+    (github:zmre:ledgeline:loc:added:rs)    58 line
+    (github:zmre:ledgeline:loc:removed:rs)  10 line
+    (github:zmre:ledgeline:loc:total:rs)    48 line
+
+2026-12-07 zmre | reporter embed: keep snapshots when the journal can't be resolved, failed blocks fail the run  ; hash:89bed2c85f9f3578009a79be14599bf8ced87e3a, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    48 line
+    (github:zmre:ledgeline:loc:removed:rs)  15 line
+    (github:zmre:ledgeline:loc:total:rs)    33 line
+
+2026-12-07 zmre | reporter: Reporter's own report commands, native (plan 57 phase 7)  ; hash:77636af987c8199f5c821e5c7d8df29f12a92bbf, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:journal)   172 line
+    (github:zmre:ledgeline:loc:total:journal)   172 line
+    (github:zmre:ledgeline:loc:added:lock)        1 line
+    (github:zmre:ledgeline:loc:total:lock)        1 line
+    (github:zmre:ledgeline:loc:added:md)        306 line
+    (github:zmre:ledgeline:loc:removed:md)        4 line
+    (github:zmre:ledgeline:loc:total:md)        302 line
+    (github:zmre:ledgeline:loc:added:rs)       3992 line
+    (github:zmre:ledgeline:loc:removed:rs)       93 line
+    (github:zmre:ledgeline:loc:total:rs)       3899 line
+    (github:zmre:ledgeline:loc:added:timedot)    15 line
+    (github:zmre:ledgeline:loc:total:timedot)    15 line
+    (github:zmre:ledgeline:loc:added:toml)        9 line
+    (github:zmre:ledgeline:loc:total:toml)        9 line
+
+2026-12-07 zmre | Merge phase 7: Reporter's native report commands (aging, balances, statement, ledger, trial balance, core reports) (plan 57)  ; hash:b39703d41cc0681ebcdca0bc3036750e944a4c4a, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | plans/57: Patrick's accounting defaults for Reporter's report commands  ; hash:62a7acc1b7554412eaf741809df1e8f2fde863ac, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:md)  8 line
+    (github:zmre:ledgeline:loc:total:md)  8 line
+
+2026-12-07 zmre | reporter/PLAN: phases 1, 2 and 7 done, gallery approved, MBR PR #414  ; hash:9552828815aef9e53f9b400d004efa0d3dc903e6, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    1 line
+    (github:zmre:ledgeline:loc:removed:md)  1 line
+
+2026-12-07 zmre | reporter/PLAN: phase status  ; hash:14b811c74cebc822e7f1e42301643fa5baf09a2c, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    3 line
+    (github:zmre:ledgeline:loc:removed:md)  3 line
+
+2026-12-07 zmre | plans/57, reporter/PLAN: Patrick's trial-balance and renderer answers  ; hash:8cf37e2cd78153770bbc629096677e8ef381d593, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    8 line
+    (github:zmre:ledgeline:loc:removed:md)  2 line
+    (github:zmre:ledgeline:loc:total:md)    6 line
+
+2026-12-07 zmre | reporter: ActualVsGoal span=current|all (plan 57)  ; hash:7f1caf7b55c1d4d67002add5b830e0e993da3706, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      1 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:added:rs)    177 line
+    (github:zmre:ledgeline:loc:removed:rs)   46 line
+    (github:zmre:ledgeline:loc:total:rs)    131 line
+    (github:zmre:ledgeline:loc:added:svg)     1 line
+    (github:zmre:ledgeline:loc:total:svg)     1 line
+
+2026-12-07 zmre | reporter: cargo fmt the span=all change  ; hash:805009fd0f0d033f3ef7f99e2eedaeec06a71c4c, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    11 line
+    (github:zmre:ledgeline:loc:removed:rs)  11 line
+
+2026-12-07 zmre | reporter: the CLI reads better:/target: account tags into render hints (plan 57)  ; hash:d50e63015039912e14e04333e3e5a0cbb1b58803, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)     30 line
+    (github:zmre:ledgeline:loc:removed:md)    2 line
+    (github:zmre:ledgeline:loc:total:md)     28 line
+    (github:zmre:ledgeline:loc:added:rs)    288 line
+    (github:zmre:ledgeline:loc:removed:rs)    5 line
+    (github:zmre:ledgeline:loc:total:rs)    283 line
+
+2026-12-07 zmre | reporter/design: accounts editor mockups for the phase 6a session (plan 57 §6.1)  ; hash:4d5a7b428ab09ee13e037dd8913676d4d142e68d, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:css)   1928 line
+    (github:zmre:ledgeline:loc:total:css)   1928 line
+    (github:zmre:ledgeline:loc:added:html)    64 line
+    (github:zmre:ledgeline:loc:total:html)    64 line
+    (github:zmre:ledgeline:loc:added:js)    1117 line
+    (github:zmre:ledgeline:loc:total:js)    1117 line
+    (github:zmre:ledgeline:loc:added:md)     183 line
+    (github:zmre:ledgeline:loc:removed:md)     1 line
+    (github:zmre:ledgeline:loc:total:md)     182 line
+
+2026-12-07 zmre | Merge renderer follow-ups: ActualVsGoal span=all, account-tag hints in the CLI (plan 57)  ; hash:ab249b132d75248bbc6d2a3789a0a8f709459550, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | Merge phase 6a: accounts editor mockups for the design session (plan 57)  ; hash:1f5fd368ae8a2df747b83c931044b78a54837969, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | assistant: move ai/ into crates/ledgeline-assistant behind AssistantHost (plan 57 R2)  ; hash:7c7f04d87f212ac8719b3bcd20e6918a39b326ec, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:lock)      40 line
+    (github:zmre:ledgeline:loc:removed:lock)    16 line
+    (github:zmre:ledgeline:loc:total:lock)      24 line
+    (github:zmre:ledgeline:loc:added:rs)      2008 line
+    (github:zmre:ledgeline:loc:removed:rs)    1195 line
+    (github:zmre:ledgeline:loc:total:rs)       813 line
+    (github:zmre:ledgeline:loc:added:toml)      71 line
+    (github:zmre:ledgeline:loc:removed:toml)    35 line
+    (github:zmre:ledgeline:loc:total:toml)      36 line
+
+2026-12-07 zmre | release: publish ledgeline-assistant with the other crates  ; hash:daf6cf85fed9a326bcf377a95bc9a7411f4dde6a, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:md)       4 line
+    (github:zmre:ledgeline:loc:removed:md)     3 line
+    (github:zmre:ledgeline:loc:total:md)       1 line
+    (github:zmre:ledgeline:loc:added:noext)    3 line
+    (github:zmre:ledgeline:loc:removed:noext)  2 line
+    (github:zmre:ledgeline:loc:total:noext)    1 line
+    (github:zmre:ledgeline:loc:added:sh)       7 line
+    (github:zmre:ledgeline:loc:removed:sh)     6 line
+    (github:zmre:ledgeline:loc:total:sh)       1 line
+    (github:zmre:ledgeline:loc:added:yml)      2 line
+    (github:zmre:ledgeline:loc:removed:yml)    2 line
+
+2026-12-07 zmre | reporter/ARCHITECTURE, PLAN, docs: the shared assistant as built (R2)  ; hash:243f099f28593683e9b47987a45a7782222804a0, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    120 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:total:md)    119 line
+
+2026-12-07 zmre | ui: move the assistant UI into packages/ui/src/assistant (plan 57 R2)  ; hash:b4775b2a2fb66767c8e057dc85867327cee71663, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    119 line
+    (github:zmre:ledgeline:loc:removed:svelte)   60 line
+    (github:zmre:ledgeline:loc:total:svelte)     59 line
+    (github:zmre:ledgeline:loc:added:ts)        352 line
+    (github:zmre:ledgeline:loc:removed:ts)      263 line
+    (github:zmre:ledgeline:loc:total:ts)         89 line
+
+2026-12-07 zmre | Merge R2: shared assistant crate and UI (plan 57)  ; hash:66111ff45b1db56b2ed887973a1ae94c1b1fa361, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter/PLAN: drop a stray merge marker  ; hash:44457a257db6626305eae778db943d78232d67d9, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:removed:md)   1 line
+    (github:zmre:ledgeline:loc:total:md)    -1 line
+
+2026-12-07 zmre | audit: ignore GHSA-2756-j7rr-9464 (unzipper under exceljs's Node-only reader, not in the bundle)  ; hash:f7befc9d7ef8bd4f506da9cbc75adb3dcc4c639c, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:sh)    15 line
+    (github:zmre:ledgeline:loc:removed:sh)   2 line
+    (github:zmre:ledgeline:loc:total:sh)    13 line
+
+2026-12-07 zmre | invoicer: MBR 0.9.0 (plan 57 phase 3)  ; hash:2fd76053755fe4e1e38c4fcd1c91b60aa2ec094a, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:lock)    58 line
+    (github:zmre:ledgeline:loc:removed:lock)  19 line
+    (github:zmre:ledgeline:loc:total:lock)    39 line
+    (github:zmre:ledgeline:loc:added:toml)     3 line
+    (github:zmre:ledgeline:loc:removed:toml)   3 line
+
+2026-12-07 zmre | reporter/PLAN: phase 3 done (MBR 0.9.0), 6a: layout B chosen  ; hash:adbe067045ac899bbd71ac1b435743bb6886cc64, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    3 line
+    (github:zmre:ledgeline:loc:removed:md)  3 line
+
+2026-12-07 zmre | ui: live change events shared (R3)  ; hash:8cc1b535f3250d7b424c87d3f95a482cf2353f38, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     2 line
+    (github:zmre:ledgeline:loc:removed:svelte)   2 line
+    (github:zmre:ledgeline:loc:added:ts)        20 line
+    (github:zmre:ledgeline:loc:removed:ts)       9 line
+    (github:zmre:ledgeline:loc:total:ts)        11 line
+
+2026-12-07 zmre | accounts editor: Patrick's decisions (layout B, Settings in Ledgeline, rename, goals in Track, closed:)  ; hash:ebf5ffcf013d2c07b77b4640f3df4fa4ca69a338, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:md)  9 line
+    (github:zmre:ledgeline:loc:total:md)  9 line
+
+2026-12-07 zmre | ui: shared xlsx export core + tables workbook (R6)  ; hash:af98c2b7f84435ceb20db5338a2d4f65691ed909, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)      4 line
+    (github:zmre:ledgeline:loc:removed:svelte)   10 line
+    (github:zmre:ledgeline:loc:total:svelte)     -6 line
+    (github:zmre:ledgeline:loc:added:ts)        601 line
+    (github:zmre:ledgeline:loc:removed:ts)      354 line
+    (github:zmre:ledgeline:loc:total:ts)        247 line
+
+2026-12-07 zmre | shell: shared live change events (plan 57 R3) and the Reporter companion (R4)  ; hash:2001438866e01b161b056d14e753ff001447b53b, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:lock)      2 line
+    (github:zmre:ledgeline:loc:removed:lock)    1 line
+    (github:zmre:ledgeline:loc:total:lock)      1 line
+    (github:zmre:ledgeline:loc:added:rs)      178 line
+    (github:zmre:ledgeline:loc:removed:rs)     56 line
+    (github:zmre:ledgeline:loc:total:rs)      122 line
+    (github:zmre:ledgeline:loc:added:toml)     10 line
+    (github:zmre:ledgeline:loc:removed:toml)    5 line
+    (github:zmre:ledgeline:loc:total:toml)      5 line
+
+2026-12-07 zmre | invoicer e2e: wait for the full list before j (cursor follows its row across the reload)  ; hash:aede29536d6435d693eb451e1910fb7dfa30b1f8, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:ts)  4 line
+    (github:zmre:ledgeline:loc:total:ts)  4 line
+
+2026-12-07 zmre | reporter/web: the report-page widget  ; hash:38528e79e92fb4770be26ff0bb3f5be2a3715fe0, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:css)   138 line
+    (github:zmre:ledgeline:loc:total:css)   138 line
+    (github:zmre:ledgeline:loc:added:ts)   1179 line
+    (github:zmre:ledgeline:loc:total:ts)   1179 line
+
+2026-12-07 zmre | reporter/web: workspace member, flake re-pin, justfile recipes  ; hash:4d0079139ad580af9d5a2c7ee2ca112fbd94c0f5, user:zmre
+    (github:zmre:ledgeline:commits)                    1 commit
+    (github:zmre:ledgeline:loc:added:gitignore)       22 line
+    (github:zmre:ledgeline:loc:total:gitignore)       22 line
+    (github:zmre:ledgeline:loc:added:js)              58 line
+    (github:zmre:ledgeline:loc:total:js)              58 line
+    (github:zmre:ledgeline:loc:added:json)            69 line
+    (github:zmre:ledgeline:loc:removed:json)           1 line
+    (github:zmre:ledgeline:loc:total:json)            68 line
+    (github:zmre:ledgeline:loc:added:lock)            33 line
+    (github:zmre:ledgeline:loc:total:lock)            33 line
+    (github:zmre:ledgeline:loc:added:nix)              7 line
+    (github:zmre:ledgeline:loc:removed:nix)            6 line
+    (github:zmre:ledgeline:loc:total:nix)              1 line
+    (github:zmre:ledgeline:loc:added:noext)           28 line
+    (github:zmre:ledgeline:loc:removed:noext)          3 line
+    (github:zmre:ledgeline:loc:total:noext)           25 line
+    (github:zmre:ledgeline:loc:added:npmrc)            1 line
+    (github:zmre:ledgeline:loc:total:npmrc)            1 line
+    (github:zmre:ledgeline:loc:added:prettierignore)   9 line
+    (github:zmre:ledgeline:loc:total:prettierignore)   9 line
+    (github:zmre:ledgeline:loc:added:prettierrc)      10 line
+    (github:zmre:ledgeline:loc:total:prettierrc)      10 line
+    (github:zmre:ledgeline:loc:added:ts)              64 line
+    (github:zmre:ledgeline:loc:total:ts)              64 line
+
+2026-12-07 zmre | reporter/web: e2e specs (not run here)  ; hash:d3ccc481f770a43370609a5afe0853b85c252203, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)  284 line
+    (github:zmre:ledgeline:loc:total:ts)  284 line
+
+2026-12-07 zmre | reporter/web: SPA chrome, action registry, chooser, palette  ; hash:fda00a5ed0d9a26d088fbc165933020c9b6b5451, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:css)       25 line
+    (github:zmre:ledgeline:loc:total:css)       25 line
+    (github:zmre:ledgeline:loc:added:html)      36 line
+    (github:zmre:ledgeline:loc:total:html)      36 line
+    (github:zmre:ledgeline:loc:added:svelte)   683 line
+    (github:zmre:ledgeline:loc:total:svelte)   683 line
+    (github:zmre:ledgeline:loc:added:ts)      1199 line
+    (github:zmre:ledgeline:loc:total:ts)      1199 line
+
+2026-12-07 zmre | reporter/web: server capabilities and desktop menu actions  ; hash:3605c434f3c765cf8d4b598bde2197e28fc600bc, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    31 line
+    (github:zmre:ledgeline:loc:removed:svelte)   8 line
+    (github:zmre:ledgeline:loc:total:svelte)    23 line
+    (github:zmre:ledgeline:loc:added:ts)        89 line
+    (github:zmre:ledgeline:loc:removed:ts)       8 line
+    (github:zmre:ledgeline:loc:total:ts)        81 line
+
+2026-12-07 zmre | periodic: verify finds a goal added beside the account's goal of another period  ; hash:37295c784cd60cdf4e79605632966f5f2ae3b955, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    71 line
+    (github:zmre:ledgeline:loc:removed:rs)  30 line
+    (github:zmre:ledgeline:loc:total:rs)    41 line
+
+2026-12-07 zmre | ledgeline-reporter: CLI log and trackers (plan 57 §4.3)  ; hash:e36e19290f7550b80924b4c5715074688535ec4a, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    480 line
+    (github:zmre:ledgeline:loc:removed:rs)    1 line
+    (github:zmre:ledgeline:loc:total:rs)    479 line
+
+2026-12-07 zmre | reporter-core: Track core: trackers, entries per kind, tag index, goals, quick log (plan 57 §6)  ; hash:ecbb90efd26d197bd3f9d0b63a6fa684a755fc34, user:zmre
+    (github:zmre:ledgeline:commits)                 1 commit
+    (github:zmre:ledgeline:loc:added:journal)      38 line
+    (github:zmre:ledgeline:loc:total:journal)      38 line
+    (github:zmre:ledgeline:loc:added:rs)         3619 line
+    (github:zmre:ledgeline:loc:removed:rs)          1 line
+    (github:zmre:ledgeline:loc:total:rs)         3618 line
+    (github:zmre:ledgeline:loc:added:timeclock)     2 line
+    (github:zmre:ledgeline:loc:total:timeclock)     2 line
+    (github:zmre:ledgeline:loc:added:timedot)       5 line
+    (github:zmre:ledgeline:loc:total:timedot)       5 line
+
+2026-12-07 zmre | core: JournalEditor::add_transaction_to, date-ordered within a chosen file (plan 57 §6)  ; hash:836ba38c9dbde715066bc1a3ecea668fb0bf7f0b, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    180 line
+    (github:zmre:ledgeline:loc:removed:rs)    6 line
+    (github:zmre:ledgeline:loc:total:rs)    174 line
+
+2026-12-07 zmre | reporter/ARCHITECTURE, PLAN: the Track core as built (phase 6b)  ; hash:b30cb168b2331910b020916d2fbcea1d2b02a67c, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    175 line
+    (github:zmre:ledgeline:loc:removed:md)    3 line
+    (github:zmre:ledgeline:loc:total:md)    172 line
+
+2026-12-07 zmre | Merge phase 6b Track core: trackers, entries, tag index, goals, quick log, CLI log/trackers (plan 57)  ; hash:5f881751aa14df49f5e55bdf122e63cc5d70a0ff, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter: the app (plan 57 phase 4)  ; hash:15052eebf65d9c25d376be9c36d286397c0caef2, user:zmre
+    (github:zmre:ledgeline:commits)                 1 commit
+    (github:zmre:ledgeline:loc:added:gitignore)     1 line
+    (github:zmre:ledgeline:loc:total:gitignore)     1 line
+    (github:zmre:ledgeline:loc:added:lock)         17 line
+    (github:zmre:ledgeline:loc:total:lock)         17 line
+    (github:zmre:ledgeline:loc:added:rs)         4950 line
+    (github:zmre:ledgeline:loc:removed:rs)         12 line
+    (github:zmre:ledgeline:loc:total:rs)         4938 line
+    (github:zmre:ledgeline:loc:added:toml)         79 line
+    (github:zmre:ledgeline:loc:removed:toml)        5 line
+    (github:zmre:ledgeline:loc:total:toml)         74 line
+
+2026-12-07 zmre | reporter/PLAN, ARCHITECTURE: phase 4 built, decisions for review  ; hash:591ec332ea747b5d70a763e3f141b34781b119fe, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    115 line
+    (github:zmre:ledgeline:loc:removed:md)    4 line
+    (github:zmre:ledgeline:loc:total:md)    111 line
+
+2026-12-07 zmre | keys: spell the space bar as one step  ; hash:c20d4467ae836c76df8719e7e7a72b235da6c216, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:ts)  7 line
+    (github:zmre:ledgeline:loc:total:ts)  7 line
+
+2026-12-07 zmre | accounts: overview, bulk save, rename and closed: in core and server (plan 57 R5)  ; hash:5ae1889e513873b06ec23fd86c2c465b5a91b4d9, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:json)       1 line
+    (github:zmre:ledgeline:loc:removed:json)     1 line
+    (github:zmre:ledgeline:loc:added:md)        12 line
+    (github:zmre:ledgeline:loc:total:md)        12 line
+    (github:zmre:ledgeline:loc:added:rs)      2324 line
+    (github:zmre:ledgeline:loc:removed:rs)     248 line
+    (github:zmre:ledgeline:loc:total:rs)      2076 line
+
+2026-12-07 zmre | packages/ui: shared accounts editor, layout B (plan 57 R5)  ; hash:871ee7b0e100b52cfaeb3a78691c217cd9ff1d4b, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)  2118 line
+    (github:zmre:ledgeline:loc:total:svelte)  2118 line
+    (github:zmre:ledgeline:loc:added:ts)      2941 line
+    (github:zmre:ledgeline:loc:total:ts)      2941 line
+
+2026-12-07 zmre | web: Settings → Accounts uses the shared editor, closed accounts leave the pickers  ; hash:ea7a9cd0394de6030c141ef59d730cb8562fcb5a, user:zmre
+    (github:zmre:ledgeline:commits)                1 commit
+    (github:zmre:ledgeline:loc:added:md)         142 line
+    (github:zmre:ledgeline:loc:removed:md)        22 line
+    (github:zmre:ledgeline:loc:total:md)         120 line
+    (github:zmre:ledgeline:loc:added:svelte)      58 line
+    (github:zmre:ledgeline:loc:removed:svelte)   478 line
+    (github:zmre:ledgeline:loc:total:svelte)    -420 line
+    (github:zmre:ledgeline:loc:added:ts)         528 line
+    (github:zmre:ledgeline:loc:removed:ts)      1218 line
+    (github:zmre:ledgeline:loc:total:ts)        -690 line
+
+2026-12-07 zmre | Merge phase 4: Ledgeline Reporter app (shell, report view, widget, live updates, keyboard, export) (plan 57)  ; hash:1922bbab4a08fdcb5770442b699cffa8973c228e, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter-core: report undeclared tracker units, declare_commodity writes the directive  ; hash:fffcb583e8bfb71c9d8a7feec4cb1b225234398e, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    512 line
+    (github:zmre:ledgeline:loc:removed:rs)    6 line
+    (github:zmre:ledgeline:loc:total:rs)    506 line
+
+2026-12-07 zmre | reporter-core: quick log refuses a word that isn't the tracker's unit, notes after ,  ; hash:6b1ac7f812d81460d23be1071c566c6fba249350, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    80 line
+    (github:zmre:ledgeline:loc:removed:rs)  29 line
+    (github:zmre:ledgeline:loc:total:rs)    51 line
+
+2026-12-07 zmre | reporter-core: warn when a tracker's goals stack (hledger adds every rule)  ; hash:d36aab323773bf82de4b83b4b624ee464cb41d2b, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    51 line
+    (github:zmre:ledgeline:loc:removed:rs)   6 line
+    (github:zmre:ledgeline:loc:total:rs)    45 line
+
+2026-12-07 zmre | reporter/ARCHITECTURE, PLAN: Track core follow-ups (goals stacking, units, commodities)  ; hash:cec7b06ef55915a7562b1e51ed357d060a7aa98b, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    69 line
+    (github:zmre:ledgeline:loc:removed:md)   5 line
+    (github:zmre:ledgeline:loc:total:md)    64 line
+
+2026-12-07 zmre | ledgeline-reporter: log hints at an undeclared unit, --declare-commodity, trackers warns on stacked goals  ; hash:7792574ad915ce8c025349bd0bef54f8daeb5d4e, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    95 line
+    (github:zmre:ledgeline:loc:removed:rs)   4 line
+    (github:zmre:ledgeline:loc:total:rs)    91 line
+
+2026-12-07 zmre | Merge Track core follow-ups: stacked-goal warning, unit errors in quick log, undeclared commodities (plan 57)  ; hash:5f944cd8928570c2be697b1ace0b9771140ddd07, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | Merge R5: shared accounts editor, layout B, in Ledgeline's Settings → Accounts (plan 57)  ; hash:ef004839caff72275204848433ef867b1111e0ca, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter: first e2e run fixes (plan 57 phase 4)  ; hash:0367027fc3c82b5abb3d465b384141bbf35f05a2, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:md)         4 line
+    (github:zmre:ledgeline:loc:total:md)         4 line
+    (github:zmre:ledgeline:loc:added:svelte)    10 line
+    (github:zmre:ledgeline:loc:removed:svelte)   4 line
+    (github:zmre:ledgeline:loc:total:svelte)     6 line
+    (github:zmre:ledgeline:loc:added:ts)        44 line
+    (github:zmre:ledgeline:loc:removed:ts)      10 line
+    (github:zmre:ledgeline:loc:total:ts)        34 line
+
+2026-12-07 zmre | docs: the accounts screenshot shows the new editor, reporter/PLAN: phase 4 e2e green  ; hash:ed287038740779a8f78de14002b3711979039d14, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    1 line
+    (github:zmre:ledgeline:loc:removed:md)  1 line
+
+2026-12-07 zmre | core: accounts::service, the accounts editor's routes without the transport (plan 57)  ; hash:65c2eae6f407fb6d87a9fbfa0d3e789189da6914, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1564 line
+    (github:zmre:ledgeline:loc:removed:rs)  1181 line
+    (github:zmre:ledgeline:loc:total:rs)     383 line
+
+2026-12-07 zmre | reporter-core: track::summary (Today cards) and track::report (a tracker as a report)  ; hash:18ddf146f43e970deb065d4bd9555fd2b9413c59, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)  1142 line
+    (github:zmre:ledgeline:loc:total:rs)  1142 line
+
+2026-12-07 zmre | reporter-core: block and report writers for the editor (plan 57 phase 5)  ; hash:a2f2a7b9f35909801a5dbb9baa6966529882799c, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)   341 line
+    (github:zmre:ledgeline:loc:total:md)   341 line
+    (github:zmre:ledgeline:loc:added:rs)  3476 line
+    (github:zmre:ledgeline:loc:total:rs)  3476 line
+
+2026-12-07 zmre | ledgeline-reporter: /api/editor routes over reporter_core::edit (plan 57 phase 5)  ; hash:1a585f58e091f5e06dbd726e5cfe60738194f635, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1159 line
+    (github:zmre:ledgeline:loc:removed:rs)     7 line
+    (github:zmre:ledgeline:loc:total:rs)    1152 line
+
+2026-12-07 zmre | reporter: Track and accounts routes in the app server (plan 57 phase 6b)  ; hash:5c537d0e51f48220c638922926f50c407ce433f0, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:journal)    47 line
+    (github:zmre:ledgeline:loc:total:journal)    47 line
+    (github:zmre:ledgeline:loc:added:md)         14 line
+    (github:zmre:ledgeline:loc:total:md)         14 line
+    (github:zmre:ledgeline:loc:added:rs)       2015 line
+    (github:zmre:ledgeline:loc:removed:rs)        5 line
+    (github:zmre:ledgeline:loc:total:rs)       2010 line
+
+2026-12-07 zmre | ledgeline-reporter: editor pivots (tag index) and snapshot refresh routes  ; hash:519dd658c5d9ca8465c493b3657f25df458fe379, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    189 line
+    (github:zmre:ledgeline:loc:removed:rs)   40 line
+    (github:zmre:ledgeline:loc:total:rs)    149 line
+
+2026-12-07 zmre | reporter/web: the Track area, Quick log and Accounts (plan 57 phase 6b)  ; hash:7a20eaf5a3ac29eac5e37893544887af4a9d8087, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)                1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    1081 line
+    (github:zmre:ledgeline:loc:removed:svelte)     1 line
+    (github:zmre:ledgeline:loc:total:svelte)    1080 line
+    (github:zmre:ledgeline:loc:added:ts)         753 line
+    (github:zmre:ledgeline:loc:removed:ts)        14 line
+    (github:zmre:ledgeline:loc:total:ts)         739 line
+
+2026-12-07 zmre | reporter/web: e2e for Track and Accounts (written, not run)  ; hash:0bd7ca4017d3ce2f0bfbee512f4766d32335ec11, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:ts)    188 line
+    (github:zmre:ledgeline:loc:removed:ts)    3 line
+    (github:zmre:ledgeline:loc:total:ts)    185 line
+
+2026-12-07 zmre | reporter/ARCHITECTURE, PLAN: Track UI and Accounts area (plan 57 phase 6b)  ; hash:6cede9f7559226a1d9de9f133d7d9f8cc0de00c0, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    81 line
+    (github:zmre:ledgeline:loc:removed:md)   2 line
+    (github:zmre:ledgeline:loc:total:md)    79 line
+
+2026-12-07 zmre | reporter/web: block editor, report source, new report, starters (plan 57 phase 5)  ; hash:6d5a1c8633d509df6776b6768b8dd1153f97b789, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:args)        7 line
+    (github:zmre:ledgeline:loc:total:args)        7 line
+    (github:zmre:ledgeline:loc:added:journal)    40 line
+    (github:zmre:ledgeline:loc:total:journal)    40 line
+    (github:zmre:ledgeline:loc:added:json)        8 line
+    (github:zmre:ledgeline:loc:removed:json)      2 line
+    (github:zmre:ledgeline:loc:total:json)        6 line
+    (github:zmre:ledgeline:loc:added:lock)        5 line
+    (github:zmre:ledgeline:loc:total:lock)        5 line
+    (github:zmre:ledgeline:loc:added:md)         52 line
+    (github:zmre:ledgeline:loc:total:md)         52 line
+    (github:zmre:ledgeline:loc:added:svelte)    937 line
+    (github:zmre:ledgeline:loc:total:svelte)    937 line
+    (github:zmre:ledgeline:loc:added:ts)       1211 line
+    (github:zmre:ledgeline:loc:removed:ts)       14 line
+    (github:zmre:ledgeline:loc:total:ts)       1197 line
+
+2026-12-07 zmre | reporter/ARCHITECTURE, PLAN: phase 5 as built, decisions for review  ; hash:076f2263e9a8c7b20f219824eb67549e57de1747, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    167 line
+    (github:zmre:ledgeline:loc:removed:md)    3 line
+    (github:zmre:ledgeline:loc:total:md)    164 line
+
+2026-12-07 zmre | Merge phase 5: Reporter's block editor, report creation, gallery copy (plan 57)  ; hash:796881661d4a1a74333201f1990ef539f2a50c72, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | assistant: host words, file proposals, host tables, set_account_tag (plan 57 phase 8)  ; hash:407f9e6f3d2d655860f368850cd1a751daf13ccb, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1142 line
+    (github:zmre:ledgeline:loc:removed:rs)   114 line
+    (github:zmre:ledgeline:loc:total:rs)    1028 line
+
+2026-12-07 zmre | reporter/PLAN, ARCHITECTURE: phase 8 build log and as-built  ; hash:255096e5ac8886ed93aae1c7e7bfc5311d1f03ef, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    145 line
+    (github:zmre:ledgeline:loc:removed:md)    4 line
+    (github:zmre:ledgeline:loc:total:md)    141 line
+
+2026-12-07 zmre | reporter/web: the assistant panel, settings and e2e (plan 57 phase 8)  ; hash:0a303ee4af866775d5a0e02102cdf29cd04c77d8, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:json)      117 line
+    (github:zmre:ledgeline:loc:total:json)      117 line
+    (github:zmre:ledgeline:loc:added:svelte)    172 line
+    (github:zmre:ledgeline:loc:removed:svelte)    2 line
+    (github:zmre:ledgeline:loc:total:svelte)    170 line
+    (github:zmre:ledgeline:loc:added:ts)        652 line
+    (github:zmre:ledgeline:loc:removed:ts)        1 line
+    (github:zmre:ledgeline:loc:total:ts)        651 line
+
+2026-12-07 zmre | reporter: the assistant's host, prompt, docs and tools (plan 57 phase 8)  ; hash:4d7f07328bebf772a1b243e40e97b9d8fe49c88e, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:lock)        6 line
+    (github:zmre:ledgeline:loc:total:lock)        6 line
+    (github:zmre:ledgeline:loc:added:noext)       7 line
+    (github:zmre:ledgeline:loc:removed:noext)     5 line
+    (github:zmre:ledgeline:loc:total:noext)       2 line
+    (github:zmre:ledgeline:loc:added:rs)       3920 line
+    (github:zmre:ledgeline:loc:removed:rs)        5 line
+    (github:zmre:ledgeline:loc:total:rs)       3915 line
+    (github:zmre:ledgeline:loc:added:toml)       43 line
+    (github:zmre:ledgeline:loc:removed:toml)      1 line
+    (github:zmre:ledgeline:loc:total:toml)       42 line
+
+2026-12-07 zmre | reporter e2e: wait for the New report kinds before choosing one  ; hash:256a55e295d2d377e1a88a37f8057431cb9f43e5, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:ts)  2 line
+    (github:zmre:ledgeline:loc:total:ts)  2 line
+
+2026-12-07 zmre | Merge phase 6b UI: Track area and Reporter's Accounts area (plan 57)  ; hash:9d159d7b6b903a78fbe8d1dc38dea0fd4a1a5c12, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter Track: the commodity prompt focuses Add itself, cards don't take focus from a dialog, e2e waits for the folder and polls the write  ; hash:40f0e2f5c9314f408a5e5d2926b5252ed649a4e6, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    10 line
+    (github:zmre:ledgeline:loc:removed:svelte)   4 line
+    (github:zmre:ledgeline:loc:total:svelte)     6 line
+    (github:zmre:ledgeline:loc:added:ts)         3 line
+    (github:zmre:ledgeline:loc:removed:ts)       1 line
+    (github:zmre:ledgeline:loc:total:ts)         2 line
+
+2026-12-07 zmre | Merge phase 8: Reporter's assistant (host, prompt, tools, panel) (plan 57)  ; hash:19ebdf53772272cf288888419c13b1fed72ab865, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-07 zmre | reporter assistant: mod+j works from fields, closing results brings the chat back, e2e diff check is case-sensitive  ; hash:5b87a0a6ed38c28b17b2329c62a8e211436974ea, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    8 line
+    (github:zmre:ledgeline:loc:removed:svelte)  1 line
+    (github:zmre:ledgeline:loc:total:svelte)    7 line
+    (github:zmre:ledgeline:loc:added:ts)        8 line
+    (github:zmre:ledgeline:loc:removed:ts)      2 line
+    (github:zmre:ledgeline:loc:total:ts)        6 line
+
+2026-12-07 zmre | reporter/PLAN: phases 5, 6b and 8 done  ; hash:a948558b8728e669ea2ec11f9e5af1b7e2d1cf95, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    3 line
+    (github:zmre:ledgeline:loc:removed:md)  3 line
+
+2026-12-08 github | Traffic: 11 views, 5 unique  ; event:views
+    (github:zmre:ledgeline:traffic:views)           11 view
+    (github:zmre:ledgeline:traffic:unique-viewers)   5 visitor
+
+2026-12-08 github | Traffic: 193 clones, 32 unique  ; event:clones
+    (github:zmre:ledgeline:traffic:clones)          193 clone
+    (github:zmre:ledgeline:traffic:unique-cloners)   32 visitor
+
+2026-12-08 zmre | plans/58: Reporter UX rework after first use (Patrick, 2026-12-08)  ; hash:a2049a13b18c6b90d5e58a7b33a8328b9ce89620, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)  143 line
+    (github:zmre:ledgeline:loc:total:md)  143 line
+
+2026-12-08 zmre | reporter: problems store for the problems drawer (plan 58 U14)  ; hash:8d9c79220f2481d5d5aea30a2c87bcb25ecfde93, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:ts)  55 line
+    (github:zmre:ledgeline:loc:total:ts)  55 line
+
+2026-12-08 zmre | reporter: blocks added or edited always reach the page, focus ring only by keyboard (plan 58 D1, D2)  ; hash:0d2aa8f6ca9889495cb3c653bf6d3c73d0ca3305, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:css)      12 line
+    (github:zmre:ledgeline:loc:removed:css)     4 line
+    (github:zmre:ledgeline:loc:total:css)       8 line
+    (github:zmre:ledgeline:loc:added:rs)      234 line
+    (github:zmre:ledgeline:loc:removed:rs)     63 line
+    (github:zmre:ledgeline:loc:total:rs)      171 line
+    (github:zmre:ledgeline:loc:added:svelte)   17 line
+    (github:zmre:ledgeline:loc:total:svelte)   17 line
+    (github:zmre:ledgeline:loc:added:ts)      188 line
+    (github:zmre:ledgeline:loc:removed:ts)      5 line
+    (github:zmre:ledgeline:loc:total:ts)      183 line
+
+2026-12-08 zmre | plans/58: E dashboard layout editor  ; hash:3be9c6c2f77a522779e963db8fa130349675a4dc, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  20 line
+    (github:zmre:ledgeline:loc:total:md)  20 line
+
+2026-12-08 zmre | ui_prefs: a Favourites kind for Reporter's quick-log favourites (plan 58 U9)  ; hash:eff7b450682aa43d0d1d8a5adc7da1120e05fa60, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)  214 line
+    (github:zmre:ledgeline:loc:total:rs)  214 line
+
+2026-12-08 zmre | reporter-core: money quick log and month-day dates (plan 58 U10, U11)  ; hash:29f0bbcd60cdb6158bd8b5fa537310e88ebc2ebd, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1215 line
+    (github:zmre:ledgeline:loc:removed:rs)    32 line
+    (github:zmre:ledgeline:loc:total:rs)    1183 line
+
+2026-12-08 zmre | reporter-core: journal: written relative to the report, main journals, rename/move (plan 58 B)  ; hash:4dd817eee6823f2e25a8f63312164fe92f0d72d0, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    649 line
+    (github:zmre:ledgeline:loc:removed:rs)    2 line
+    (github:zmre:ledgeline:loc:total:rs)    647 line
+
+2026-12-08 zmre | reporter: Track saves reports with a relative journal, core reads the builder's books and a block's entries (plan 58 B)  ; hash:1c2dd016aebf12a3462cee6d1985a4d1561d68a6, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    167 line
+    (github:zmre:ledgeline:loc:removed:rs)   13 line
+    (github:zmre:ledgeline:loc:total:rs)    154 line
+
+2026-12-08 zmre | reporter: quick log reads money lines, favourites per folder, writes announced at once (plan 58 C)  ; hash:0bfd9c3949736cc61bf0c836173094b1215bd872, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    683 line
+    (github:zmre:ledgeline:loc:removed:rs)   50 line
+    (github:zmre:ledgeline:loc:total:rs)    633 line
+
+2026-12-08 zmre | reporter: authoring routes: journals, make relative, rename, folders, books, entries, Excel saved like PDF (plan 58 B, D6, D8)  ; hash:e5729b3ec9821d298857a35e7972595495797f49, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1021 line
+    (github:zmre:ledgeline:loc:removed:rs)    48 line
+    (github:zmre:ledgeline:loc:total:rs)     973 line
+
+2026-12-08 zmre | reporter: own MBR page template, no chrome, full-width dashboards, slides play at once (plan 58 U6-U8)  ; hash:9252dfcc0c13f2b5a9a8500d61d40e0b3d6725f9, user:zmre
+    (github:zmre:ledgeline:commits)                1 commit
+    (github:zmre:ledgeline:loc:added:css)         18 line
+    (github:zmre:ledgeline:loc:total:css)         18 line
+    (github:zmre:ledgeline:loc:added:html)        29 line
+    (github:zmre:ledgeline:loc:total:html)        29 line
+    (github:zmre:ledgeline:loc:added:rs)         235 line
+    (github:zmre:ledgeline:loc:removed:rs)         4 line
+    (github:zmre:ledgeline:loc:total:rs)         231 line
+    (github:zmre:ledgeline:loc:removed:svelte)   130 line
+    (github:zmre:ledgeline:loc:total:svelte)    -130 line
+    (github:zmre:ledgeline:loc:added:ts)           4 line
+    (github:zmre:ledgeline:loc:removed:ts)         4 line
+
+2026-12-08 zmre | reporter: top bar with Metrics and Reports tabs, options bars, Browse and Problems drawers, Settings page (plan 58 A)  ; hash:7fe72d790aca3220a17b3b99eeffaa6da81f9e8d, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:rs)          7 line
+    (github:zmre:ledgeline:loc:removed:rs)       15 line
+    (github:zmre:ledgeline:loc:total:rs)         -8 line
+    (github:zmre:ledgeline:loc:added:svelte)    760 line
+    (github:zmre:ledgeline:loc:removed:svelte)  102 line
+    (github:zmre:ledgeline:loc:total:svelte)    658 line
+    (github:zmre:ledgeline:loc:added:ts)        380 line
+    (github:zmre:ledgeline:loc:removed:ts)       21 line
+    (github:zmre:ledgeline:loc:total:ts)        359 line
+
+2026-12-08 zmre | reporter/PLAN, ARCHITECTURE: plan 58 A as built  ; hash:005b16122b98ba6c9806a0ed0b5c8d997adc8ef3, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    106 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:total:md)    105 line
+
+2026-12-08 zmre | reporter e2e: shell spec and fixture, specs follow the top bar, Browse, Settings page and ?tab=metrics (plan 58 A)  ; hash:38eb6279f468ca83bc40ca73c0b9ebfde02a25cd, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:journal)   24 line
+    (github:zmre:ledgeline:loc:total:journal)   24 line
+    (github:zmre:ledgeline:loc:added:md)        56 line
+    (github:zmre:ledgeline:loc:total:md)        56 line
+    (github:zmre:ledgeline:loc:added:ts)       259 line
+    (github:zmre:ledgeline:loc:removed:ts)      15 line
+    (github:zmre:ledgeline:loc:total:ts)       244 line
+
+2026-12-08 zmre | Merge plan 58 A: top bar, tabs, drawers, MBR page template  ; hash:c2f380ed1ed52f5b4df4d0c455e5c09713b367ce, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter web: Metrics filter, spatial keys, detail logging, quick log favourites and money (plan 58 C)  ; hash:2fb03ba4d8baaff8da4c6d57bd8cebd1ec44e8a9, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    667 line
+    (github:zmre:ledgeline:loc:removed:svelte)  201 line
+    (github:zmre:ledgeline:loc:total:svelte)    466 line
+    (github:zmre:ledgeline:loc:added:ts)        694 line
+    (github:zmre:ledgeline:loc:removed:ts)       25 line
+    (github:zmre:ledgeline:loc:total:ts)        669 line
+
+2026-12-08 zmre | reporter-core: grid layout model for the dashboard layout editor (plan 58 E)  ; hash:fe1351a9666ac27f2bf06d8fe62efd535cd31e1d, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)  2469 line
+    (github:zmre:ledgeline:loc:total:rs)  2469 line
+
+2026-12-08 zmre | reporter: New report with name, folder and journals, journal chooser, rename/move, Add block filter, full-window Expand with entries (plan 58 B, D6, D8)  ; hash:2a3b10c0a951e8fcfaf50995ef68a0a158073e16, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:css)         8 line
+    (github:zmre:ledgeline:loc:total:css)         8 line
+    (github:zmre:ledgeline:loc:added:svelte)    538 line
+    (github:zmre:ledgeline:loc:removed:svelte)   83 line
+    (github:zmre:ledgeline:loc:total:svelte)    455 line
+    (github:zmre:ledgeline:loc:added:ts)        484 line
+    (github:zmre:ledgeline:loc:removed:ts)        5 line
+    (github:zmre:ledgeline:loc:total:ts)        479 line
+
+2026-12-08 zmre | reporter: guided block builder: What, Measure, When, Group by, Commodity, then Display (plan 58 B)  ; hash:543bd5cbe41780f2277d48a42568132d11018c17, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    634 line
+    (github:zmre:ledgeline:loc:removed:svelte)  190 line
+    (github:zmre:ledgeline:loc:total:svelte)    444 line
+    (github:zmre:ledgeline:loc:added:ts)        430 line
+    (github:zmre:ledgeline:loc:total:ts)        430 line
+
+2026-12-08 zmre | reporter: the guided builder's commodity terms pass the validator (test)  ; hash:2817581d3d4eaee53ec76c30af27b0b10b267807, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:rs)  26 line
+    (github:zmre:ledgeline:loc:total:rs)  26 line
+
+2026-12-08 zmre | reporter e2e: Metrics walkthroughs (plan 58 C), keyboard only  ; hash:143eee230db6b7bdd5309b37f20b24f75a8b33bf, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:ts)    249 line
+    (github:zmre:ledgeline:loc:removed:ts)   17 line
+    (github:zmre:ledgeline:loc:total:ts)    232 line
+
+2026-12-08 zmre | reporter docs: plan 58 C build log and as-built notes  ; hash:65550ab71c5002741ef1dd136cf9ff7e40f8e0ee, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)  126 line
+    (github:zmre:ledgeline:loc:total:md)  126 line
+
+2026-12-08 zmre | reporter: e2e for plan 58 B authoring (written, not run), build log and as-built notes  ; hash:ab6e4770f1fb2757030e9efafb514c10f6937ba4, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)  116 line
+    (github:zmre:ledgeline:loc:total:md)  116 line
+    (github:zmre:ledgeline:loc:added:ts)  183 line
+    (github:zmre:ledgeline:loc:total:ts)  183 line
+
+2026-12-08 zmre | reporter: layout editor routes (plan 58 E)  ; hash:fa237569a27144d00c5f87d02256e8a32d360000, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    616 line
+    (github:zmre:ledgeline:loc:removed:rs)    9 line
+    (github:zmre:ledgeline:loc:total:rs)    607 line
+
+2026-12-08 zmre | reporter: rustfmt  ; hash:47cee45782c6e746bb4ad3fe72554ce24c7f0d2a, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    5 line
+    (github:zmre:ledgeline:loc:removed:rs)  2 line
+    (github:zmre:ledgeline:loc:total:rs)    3 line
+
+2026-12-08 zmre | Merge plan 58 B: reports authoring  ; hash:2d41eb0bef5e790601b593ff99693398d6347b51, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter/PLAN: plan 58 C test counts  ; hash:6fa0f66155da1db1615a03d0dbd23bed17bd95d3, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    3 line
+    (github:zmre:ledgeline:loc:removed:md)  2 line
+    (github:zmre:ledgeline:loc:total:md)    1 line
+
+2026-12-08 zmre | reporter: one publisher for the report's problems (B's, with A's warnings), no-journal reads the server's flag  ; hash:7187471b51ec6442fc225b35ac263b6dbe6b2aa0, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)      3 line
+    (github:zmre:ledgeline:loc:removed:svelte)    7 line
+    (github:zmre:ledgeline:loc:total:svelte)     -4 line
+    (github:zmre:ledgeline:loc:added:ts)         13 line
+    (github:zmre:ledgeline:loc:removed:ts)       59 line
+    (github:zmre:ledgeline:loc:total:ts)        -46 line
+
+2026-12-08 zmre | Merge plan 58 C: Metrics, quick log, money entries  ; hash:ca6d67623203d35fdafd2a3849ec11c2e0000c35, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: dashboard layout editor UI (plan 58 E)  ; hash:3d6322182b43c10b42c60ba0eaf2c03293b30a66, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:css)      44 line
+    (github:zmre:ledgeline:loc:total:css)      44 line
+    (github:zmre:ledgeline:loc:added:svelte)  677 line
+    (github:zmre:ledgeline:loc:total:svelte)  677 line
+    (github:zmre:ledgeline:loc:added:ts)      960 line
+    (github:zmre:ledgeline:loc:total:ts)      960 line
+
+2026-12-08 zmre | reporter docs: plan 58 E build log and as-built notes  ; hash:f5d5acba49df7e4ac867d35cac30d3bec0dd3739, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  99 line
+    (github:zmre:ledgeline:loc:total:md)  99 line
+
+2026-12-08 zmre | reporter e2e: layout editor spec and fixture (plan 58 E)  ; hash:4b9ad1fc62f39c5356a336d9444f4aca661565dd, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)   25 line
+    (github:zmre:ledgeline:loc:total:md)   25 line
+    (github:zmre:ledgeline:loc:added:ts)  129 line
+    (github:zmre:ledgeline:loc:total:ts)  129 line
+
+2026-12-08 zmre | reporter: post-merge fixes for plan 58 A–C  ; hash:db33c2dda26f440fb1bb89c921bf5d5306210c7e, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:md)        19 line
+    (github:zmre:ledgeline:loc:total:md)        19 line
+    (github:zmre:ledgeline:loc:added:svelte)    26 line
+    (github:zmre:ledgeline:loc:removed:svelte)   9 line
+    (github:zmre:ledgeline:loc:total:svelte)    17 line
+    (github:zmre:ledgeline:loc:added:ts)        21 line
+    (github:zmre:ledgeline:loc:removed:ts)       8 line
+    (github:zmre:ledgeline:loc:total:ts)        13 line
+
+2026-12-08 zmre | Merge plan 58 E: dashboard layout editor  ; hash:1550fc3b9f3c0e10fa89a7ed01185be4acfb852d, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: post-merge fixes for plan 58 E  ; hash:139ffbfe50f804bdd40e83608e30a4374f541009, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:rs)        28 line
+    (github:zmre:ledgeline:loc:removed:rs)       4 line
+    (github:zmre:ledgeline:loc:total:rs)        24 line
+    (github:zmre:ledgeline:loc:added:svelte)    21 line
+    (github:zmre:ledgeline:loc:removed:svelte)  19 line
+    (github:zmre:ledgeline:loc:total:svelte)     2 line
+    (github:zmre:ledgeline:loc:added:ts)        16 line
+    (github:zmre:ledgeline:loc:removed:ts)      13 line
+    (github:zmre:ledgeline:loc:total:ts)         3 line
+
+2026-12-08 zmre | reporter: Edit button and click-to-select on blocks, readable view toggles, cur: for statement cashflow, wide tables scroll  ; hash:4b4b9a439c48d2b949874f33d954c1ebc3bc9af8, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:css)        36 line
+    (github:zmre:ledgeline:loc:removed:css)       4 line
+    (github:zmre:ledgeline:loc:total:css)        32 line
+    (github:zmre:ledgeline:loc:added:md)         18 line
+    (github:zmre:ledgeline:loc:total:md)         18 line
+    (github:zmre:ledgeline:loc:added:rs)        103 line
+    (github:zmre:ledgeline:loc:removed:rs)        6 line
+    (github:zmre:ledgeline:loc:total:rs)         97 line
+    (github:zmre:ledgeline:loc:added:svelte)      8 line
+    (github:zmre:ledgeline:loc:removed:svelte)    8 line
+    (github:zmre:ledgeline:loc:added:ts)         73 line
+    (github:zmre:ledgeline:loc:removed:ts)       16 line
+    (github:zmre:ledgeline:loc:total:ts)         57 line
+
+2026-12-08 zmre | reporter: Reports tab first in the top bar  ; hash:009491e648e0499f3b353f671c38772e7d48f837, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:md)        1 line
+    (github:zmre:ledgeline:loc:removed:md)      1 line
+    (github:zmre:ledgeline:loc:added:svelte)    1 line
+    (github:zmre:ledgeline:loc:removed:svelte)  1 line
+    (github:zmre:ledgeline:loc:added:ts)        2 line
+    (github:zmre:ledgeline:loc:removed:ts)      2 line
+
+2026-12-08 zmre | reporter: layout editor moves and resizes areas (drag, edge handles, alt+arrows), one-click single-cell areas  ; hash:d344a0a8a2aa07c22e76b9df09c851a24e103538, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:css)        10 line
+    (github:zmre:ledgeline:loc:total:css)        10 line
+    (github:zmre:ledgeline:loc:added:svelte)    147 line
+    (github:zmre:ledgeline:loc:removed:svelte)   25 line
+    (github:zmre:ledgeline:loc:total:svelte)    122 line
+    (github:zmre:ledgeline:loc:added:ts)        179 line
+    (github:zmre:ledgeline:loc:removed:ts)        4 line
+    (github:zmre:ledgeline:loc:total:ts)        175 line
+
+2026-12-08 zmre | reporter: a block's table shows beside its charts, Table offers only table options, Edit source is Edit markdown  ; hash:3eed8e6127ef8506a7f2f4b7cae9ad7f3f5ca521, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:rs)        41 line
+    (github:zmre:ledgeline:loc:removed:rs)       9 line
+    (github:zmre:ledgeline:loc:total:rs)        32 line
+    (github:zmre:ledgeline:loc:added:svelte)    20 line
+    (github:zmre:ledgeline:loc:removed:svelte)  13 line
+    (github:zmre:ledgeline:loc:total:svelte)     7 line
+    (github:zmre:ledgeline:loc:added:ts)        29 line
+    (github:zmre:ledgeline:loc:removed:ts)       6 line
+    (github:zmre:ledgeline:loc:total:ts)        23 line
+
+2026-12-08 zmre | reporter: slides show their blocks, hide Edit/Expand and the ring, and shrink a block to fit its slide  ; hash:da1dd838546870d444f92af636882912f34cb58e, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:css)    15 line
+    (github:zmre:ledgeline:loc:total:css)    15 line
+    (github:zmre:ledgeline:loc:added:md)     17 line
+    (github:zmre:ledgeline:loc:total:md)     17 line
+    (github:zmre:ledgeline:loc:added:ts)    122 line
+    (github:zmre:ledgeline:loc:removed:ts)    1 line
+    (github:zmre:ledgeline:loc:total:ts)    121 line
+
+2026-12-08 zmre | reporter: Reports bar regrouped (browse/new left, views centred with Dashboard first, Blocks/Manage file/Export menus), remember the last viewed report (ledgeline.toml), Excel sheets named after blocks, Metrics focus per journal  ; hash:83573416b53a7e8157fedf8153f23ccd1cb6d27d, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:lock)        1 line
+    (github:zmre:ledgeline:loc:total:lock)        1 line
+    (github:zmre:ledgeline:loc:added:rs)        268 line
+    (github:zmre:ledgeline:loc:removed:rs)        4 line
+    (github:zmre:ledgeline:loc:total:rs)        264 line
+    (github:zmre:ledgeline:loc:added:svelte)    236 line
+    (github:zmre:ledgeline:loc:removed:svelte)   75 line
+    (github:zmre:ledgeline:loc:total:svelte)    161 line
+    (github:zmre:ledgeline:loc:added:toml)        4 line
+    (github:zmre:ledgeline:loc:total:toml)        4 line
+    (github:zmre:ledgeline:loc:added:ts)        158 line
+    (github:zmre:ledgeline:loc:removed:ts)       22 line
+    (github:zmre:ledgeline:loc:total:ts)        136 line
+
+2026-12-08 zmre | reporter: hide the bars (mod+.), headings don't fold sections, unit words agree with their numbers and unit= relabels, Value says its period, option help in the editor, blocks added at the end, Data/Display tabs centred, type icons, readable block warnings  ; hash:44aca54ca37b40688d46833eb5586208d4f8d2cf, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:css)         9 line
+    (github:zmre:ledgeline:loc:total:css)         9 line
+    (github:zmre:ledgeline:loc:added:lock)       11 line
+    (github:zmre:ledgeline:loc:total:lock)       11 line
+    (github:zmre:ledgeline:loc:added:rs)        195 line
+    (github:zmre:ledgeline:loc:removed:rs)       18 line
+    (github:zmre:ledgeline:loc:total:rs)        177 line
+    (github:zmre:ledgeline:loc:added:svelte)     95 line
+    (github:zmre:ledgeline:loc:removed:svelte)   28 line
+    (github:zmre:ledgeline:loc:total:svelte)     67 line
+    (github:zmre:ledgeline:loc:added:toml)        3 line
+    (github:zmre:ledgeline:loc:total:toml)        3 line
+    (github:zmre:ledgeline:loc:added:ts)         70 line
+    (github:zmre:ledgeline:loc:removed:ts)        5 line
+    (github:zmre:ledgeline:loc:total:ts)         65 line
+
+2026-12-08 zmre | reporter: each dashboard block drawn at its own width, blocks fill their cell's height, hover arrows move a block (alt+↑/↓)  ; hash:49d67cbcd16bccf1c6ee42c444b8d014a218e5f1, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:css)     30 line
+    (github:zmre:ledgeline:loc:removed:css)    2 line
+    (github:zmre:ledgeline:loc:total:css)     28 line
+    (github:zmre:ledgeline:loc:added:md)      20 line
+    (github:zmre:ledgeline:loc:total:md)      20 line
+    (github:zmre:ledgeline:loc:added:rs)      33 line
+    (github:zmre:ledgeline:loc:removed:rs)     6 line
+    (github:zmre:ledgeline:loc:total:rs)      27 line
+    (github:zmre:ledgeline:loc:added:svelte)   2 line
+    (github:zmre:ledgeline:loc:total:svelte)   2 line
+    (github:zmre:ledgeline:loc:added:ts)      84 line
+    (github:zmre:ledgeline:loc:removed:ts)    18 line
+    (github:zmre:ledgeline:loc:total:ts)      66 line
+
+2026-12-08 zmre | Shortcut hints on the view switcher, Blocks menu and empty page, Cmd+Shift+letter chords work in WebKit (the palette's ⌘⇧P)  ; hash:6122e915424bb7ebc60c475d6277cdf1aaacb171, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    51 line
+    (github:zmre:ledgeline:loc:removed:svelte)  27 line
+    (github:zmre:ledgeline:loc:total:svelte)    24 line
+    (github:zmre:ledgeline:loc:added:ts)        25 line
+    (github:zmre:ledgeline:loc:total:ts)        25 line
+
+2026-12-08 C6S | Starred  ; event:starred, user:C6S
+    (github:zmre:ledgeline:stars)  1 star = 12 star
+
+2026-12-08 zmre | reporter: a period under way stops at today ("2026-12-07 to today", "Dec 2026 so far"), axis ticks use unit= and plural unit words  ; hash:eedbf386bc4c09234962871295171093f58b4a4c, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    52 line
+    (github:zmre:ledgeline:loc:removed:rs)  13 line
+    (github:zmre:ledgeline:loc:total:rs)    39 line
+
+2026-12-08 zmre | reporter e2e: wait for the last j before opening a dialog  ; hash:3d7f527a4f6531a0c2b6e471345f662530b9df9d, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)    3 line
+    (github:zmre:ledgeline:loc:removed:ts)  1 line
+    (github:zmre:ledgeline:loc:total:ts)    2 line
+
+2026-12-08 zmre | reporter: pie colours its largest slices (only (other) is grey) and names the slice on hover, dashboard cells stretch to the row  ; hash:554db72cb4dd3d996cd0489a84ca0990735e7c70, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:css)     2 line
+    (github:zmre:ledgeline:loc:total:css)     2 line
+    (github:zmre:ledgeline:loc:added:md)     28 line
+    (github:zmre:ledgeline:loc:total:md)     28 line
+    (github:zmre:ledgeline:loc:added:rs)     26 line
+    (github:zmre:ledgeline:loc:removed:rs)    2 line
+    (github:zmre:ledgeline:loc:total:rs)     24 line
+    (github:zmre:ledgeline:loc:added:svg)     1 line
+    (github:zmre:ledgeline:loc:removed:svg)   1 line
+    (github:zmre:ledgeline:loc:added:ts)     11 line
+    (github:zmre:ledgeline:loc:total:ts)     11 line
+
+2026-12-08 zmre | reporter: fill=yes grows a chart into its dashboard cell's spare height, charts never scale up past their drawn size, tighter spacing in cells  ; hash:9444822115473546c2489972ab00144ce8d009cb, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:css)    12 line
+    (github:zmre:ledgeline:loc:removed:css)   1 line
+    (github:zmre:ledgeline:loc:total:css)    11 line
+    (github:zmre:ledgeline:loc:added:md)     29 line
+    (github:zmre:ledgeline:loc:total:md)     29 line
+    (github:zmre:ledgeline:loc:added:rs)     49 line
+    (github:zmre:ledgeline:loc:removed:rs)   12 line
+    (github:zmre:ledgeline:loc:total:rs)     37 line
+    (github:zmre:ledgeline:loc:added:ts)     65 line
+    (github:zmre:ledgeline:loc:removed:ts)    2 line
+    (github:zmre:ledgeline:loc:total:ts)     63 line
+
+2026-12-08 zmre | reporter: the hide-bars chevron sits right of Settings, refresh git.journal  ; hash:a3147a3acc426d503f830fd6a97e2a3ec88710eb, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    4 line
+    (github:zmre:ledgeline:loc:removed:svelte)  4 line
+
+2026-12-08 zmre | cargo fmt  ; hash:a680294e50005aeb4bc43407dfe219aa6a447bf5, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    168 line
+    (github:zmre:ledgeline:loc:removed:rs)   50 line
+    (github:zmre:ledgeline:loc:total:rs)    118 line
+
+2026-12-08 zmre | reporter: one focus ring — no inner chart ring on a j/k-selected block, none on the editor's Data/Display tabs  ; hash:305a05d41b01e993ba4cef6038b46effe3a84f85, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:css)        7 line
+    (github:zmre:ledgeline:loc:total:css)        7 line
+    (github:zmre:ledgeline:loc:added:svelte)     2 line
+    (github:zmre:ledgeline:loc:removed:svelte)   2 line
+    (github:zmre:ledgeline:loc:added:ts)        12 line
+    (github:zmre:ledgeline:loc:total:ts)        12 line
+
+2026-12-08 zmre | plans: 59 Reporter full entry and entry templates  ; hash:5b734375f5e9d4ea62aecf450fd3dd027f2662a2, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  70 line
+    (github:zmre:ledgeline:loc:total:md)  70 line
+
+2026-12-08 zmre | reporter-core: full entries of several rows, and templates tagged template:NAME (plan 59 F1–F5, F10)  ; hash:9bbecdaf5a27128dc638f9b4b5ef94e941f5e05d, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1688 line
+    (github:zmre:ledgeline:loc:removed:rs)    17 line
+    (github:zmre:ledgeline:loc:total:rs)    1671 line
+
+2026-12-08 zmre | reporter: full entry, templates and template favourites routes (plan 59 F2–F7)  ; hash:b7d46305db426c7a249e0c6f02bff1f8633ad83f, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    729 line
+    (github:zmre:ledgeline:loc:removed:rs)   53 line
+    (github:zmre:ledgeline:loc:total:rs)    676 line
+
+2026-12-08 zmre | reporter web: full entry in the quick logger, templates in its list and slots, Use as template… (plan 59 F1–F9)  ; hash:8ba68fb1035bbf710b7169b39b8e2b41da86204a, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    698 line
+    (github:zmre:ledgeline:loc:removed:svelte)   90 line
+    (github:zmre:ledgeline:loc:total:svelte)    608 line
+    (github:zmre:ledgeline:loc:added:ts)        609 line
+    (github:zmre:ledgeline:loc:removed:ts)       16 line
+    (github:zmre:ledgeline:loc:total:ts)        593 line
+
+2026-12-08 zmre | reporter: a pinned template is sent as {template} alone, e2e for full entry and templates (plan 59)  ; hash:086642b96143d11747b763a30caec393521733bf, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:rs)         13 line
+    (github:zmre:ledgeline:loc:removed:rs)        2 line
+    (github:zmre:ledgeline:loc:total:rs)         11 line
+    (github:zmre:ledgeline:loc:added:svelte)      1 line
+    (github:zmre:ledgeline:loc:removed:svelte)    1 line
+    (github:zmre:ledgeline:loc:added:ts)        209 line
+    (github:zmre:ledgeline:loc:removed:ts)        2 line
+    (github:zmre:ledgeline:loc:total:ts)        207 line
+
+2026-12-08 zmre | reporter docs: plan 59 build log and As built: full entry and entry templates  ; hash:361a510812db089dfd52dd1b781992c2c3ad64bd, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    134 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:total:md)    133 line
+
+2026-12-08 zmre | Merge plan 59: full entry and entry templates  ; hash:330a20c18ecd1532bde838955abd33d00c29877b, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: Use as template… focuses its name field on open  ; hash:7173b48670393d9afc38360c3662d6ca6fffde88, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    17 line
+    (github:zmre:ledgeline:loc:removed:svelte)   5 line
+    (github:zmre:ledgeline:loc:total:svelte)    12 line
+
+2026-12-08 zmre | graphics: Reporter's logo sources: script "r" on Ledgeline's art in red  ; hash:13c57d9757c5efe08136990b24f702ff48deb213, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:json)   76 line
+    (github:zmre:ledgeline:loc:total:json)   76 line
+    (github:zmre:ledgeline:loc:added:py)    145 line
+    (github:zmre:ledgeline:loc:total:py)    145 line
+    (github:zmre:ledgeline:loc:added:svg)   113 line
+    (github:zmre:ledgeline:loc:total:svg)   113 line
+
+2026-12-08 zmre | icons: `just icons` makes Reporter's icons and every Windows .ico  ; hash:9fc6784bdea9c331a8e806c8ef575048142b8002, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:noext)   1 line
+    (github:zmre:ledgeline:loc:total:noext)   1 line
+    (github:zmre:ledgeline:loc:added:sh)     58 line
+    (github:zmre:ledgeline:loc:removed:sh)    2 line
+    (github:zmre:ledgeline:loc:total:sh)     56 line
+    (github:zmre:ledgeline:loc:added:svg)    96 line
+    (github:zmre:ledgeline:loc:total:svg)    96 line
+
+2026-12-08 zmre | reporter docs: phase 9 build log: the logo  ; hash:2dffe089e9b3a968e672ee0ed999b5a38975e0cc, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  33 line
+    (github:zmre:ledgeline:loc:total:md)  33 line
+
+2026-12-08 zmre | reporter: its own window icon, top-bar logo and favicon (plan 57 phase 9)  ; hash:2586aa3e60641aecbe384676ebe7f8c2071b5a57, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:rs)         6 line
+    (github:zmre:ledgeline:loc:removed:rs)       4 line
+    (github:zmre:ledgeline:loc:total:rs)         2 line
+    (github:zmre:ledgeline:loc:added:svelte)     5 line
+    (github:zmre:ledgeline:loc:removed:svelte)  13 line
+    (github:zmre:ledgeline:loc:total:svelte)    -8 line
+
+2026-12-08 zmre | packaging: Ledgeline Reporter in the flake (plan 57 phase 9)  ; hash:4418531e9237cba858c4d87af1096db5bd2b437f, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:in)      55 line
+    (github:zmre:ledgeline:loc:total:in)      55 line
+    (github:zmre:ledgeline:loc:added:nix)    155 line
+    (github:zmre:ledgeline:loc:removed:nix)    9 line
+    (github:zmre:ledgeline:loc:total:nix)    146 line
+
+2026-12-08 zmre | reporter: publishable crates (plan 57 phase 9)  ; hash:6570fe83268f053ebaa125c9d93aea32674f75c5, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:toml)    34 line
+    (github:zmre:ledgeline:loc:removed:toml)   8 line
+    (github:zmre:ledgeline:loc:total:toml)    26 line
+
+2026-12-08 zmre | reporter: a Windows GUI program, as Ledgeline and the invoicer are  ; hash:fa2167baf39513c4908b508fc56515a1b6bf8049, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:rs)  8 line
+    (github:zmre:ledgeline:loc:total:rs)  8 line
+
+2026-12-08 zmre | ci: Reporter's deps layer, app and SPA checks (plan 57 phase 9)  ; hash:49c75505260c13eb25eba26f5baea35cdbfa3572, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:yml)    41 line
+    (github:zmre:ledgeline:loc:removed:yml)  14 line
+    (github:zmre:ledgeline:loc:total:yml)    27 line
+
+2026-12-08 zmre | release: ship Ledgeline Reporter (plan 57 phase 9)  ; hash:101ad86a4bbbcbc040d297d6f30995cdb5ade5c1, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:noext)    10 line
+    (github:zmre:ledgeline:loc:removed:noext)   7 line
+    (github:zmre:ledgeline:loc:total:noext)     3 line
+    (github:zmre:ledgeline:loc:added:sh)       36 line
+    (github:zmre:ledgeline:loc:removed:sh)     24 line
+    (github:zmre:ledgeline:loc:total:sh)       12 line
+    (github:zmre:ledgeline:loc:added:txt)       6 line
+    (github:zmre:ledgeline:loc:removed:txt)     4 line
+    (github:zmre:ledgeline:loc:total:txt)       2 line
+    (github:zmre:ledgeline:loc:added:wxs)      69 line
+    (github:zmre:ledgeline:loc:total:wxs)      69 line
+    (github:zmre:ledgeline:loc:added:yml)      66 line
+    (github:zmre:ledgeline:loc:removed:yml)    45 line
+    (github:zmre:ledgeline:loc:total:yml)      21 line
+
+2026-12-08 zmre | docs: releasing and building cover Ledgeline Reporter (plan 57 phase 9)  ; hash:091734e71b7ffadcae37f8be0d5205c82cf5944a, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    76 line
+    (github:zmre:ledgeline:loc:removed:md)  51 line
+    (github:zmre:ledgeline:loc:total:md)    25 line
+
+2026-12-08 zmre | audit: the SPA ignores hold for Reporter's bundle too (plan 57 phase 9)  ; hash:e9330ccc6347ab367f4efc6d1c624fa432658ada, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:sh)  6 line
+    (github:zmre:ledgeline:loc:total:sh)  6 line
+
+2026-12-08 zmre | reporter docs: phase 9 build log: packaging  ; hash:f6a65930a5372df52fe537a401a16a021e09cfa2, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  52 line
+    (github:zmre:ledgeline:loc:total:md)  52 line
+
+2026-12-08 zmre | shell: Reporter's bundle and MSI exist now (plan 57 phase 9)  ; hash:0a9f992f0db228255b7198ee015783aadf52beda, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    2 line
+    (github:zmre:ledgeline:loc:removed:rs)  2 line
+
+2026-12-08 zmre | reporter docs: invented books and gallery report for the manual's display-type images  ; hash:ef1828c865125d08065fb933c94b146b4b2049db, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:html)        9 line
+    (github:zmre:ledgeline:loc:total:html)        9 line
+    (github:zmre:ledgeline:loc:added:journal)  1551 line
+    (github:zmre:ledgeline:loc:total:journal)  1551 line
+    (github:zmre:ledgeline:loc:added:md)         89 line
+    (github:zmre:ledgeline:loc:total:md)         89 line
+    (github:zmre:ledgeline:loc:added:py)        107 line
+    (github:zmre:ledgeline:loc:total:py)        107 line
+    (github:zmre:ledgeline:loc:added:sh)         16 line
+    (github:zmre:ledgeline:loc:total:sh)         16 line
+    (github:zmre:ledgeline:loc:added:svg)        10 line
+    (github:zmre:ledgeline:loc:total:svg)        10 line
+
+2026-12-08 zmre | docs: Ledgeline Reporter user manual (plan 57 phase 9)  ; hash:38b37659d0693a4221363c6b5c8e1cd78cb3c4cb, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)  1742 line
+    (github:zmre:ledgeline:loc:total:md)  1742 line
+
+2026-12-08 zmre | reporter docs: phase 9 build log entry for the manual  ; hash:568e1d8c7a5c7b3d18faa76aabd43e7603ede365, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  33 line
+    (github:zmre:ledgeline:loc:total:md)  33 line
+
+2026-12-08 zmre | docs: Reporter code layout for maintainers  ; hash:231e8306e839bfefc8ff7742c2c225cdbc32084c, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)  109 line
+    (github:zmre:ledgeline:loc:total:md)  109 line
+
+2026-12-08 zmre | Merge phase 9: Reporter docs  ; hash:9022b089f9d99dfc25c3757a9788c7adcb8e886a, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: colors= help says what it takes (slots 1–14, other, in, out)  ; hash:8fe7935fc6d1b9d9b176a716b918cc301e424c95, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    3 line
+    (github:zmre:ledgeline:loc:removed:rs)  1 line
+    (github:zmre:ledgeline:loc:total:rs)    2 line
+
+2026-12-08 zmre | reporter: sample folders and their generator, the gallery is now the samples' reports (plan 57 §12, phase 9)  ; hash:e4df44da0b09032bf122fe9c9291af8c17d20d75, user:zmre
+    (github:zmre:ledgeline:commits)                1 commit
+    (github:zmre:ledgeline:loc:added:journal)  11793 line
+    (github:zmre:ledgeline:loc:total:journal)  11793 line
+    (github:zmre:ledgeline:loc:added:md)         876 line
+    (github:zmre:ledgeline:loc:removed:md)       249 line
+    (github:zmre:ledgeline:loc:total:md)         627 line
+    (github:zmre:ledgeline:loc:added:rs)        2265 line
+    (github:zmre:ledgeline:loc:removed:rs)       102 line
+    (github:zmre:ledgeline:loc:total:rs)        2163 line
+    (github:zmre:ledgeline:loc:added:timedot)   1349 line
+    (github:zmre:ledgeline:loc:total:timedot)   1349 line
+    (github:zmre:ledgeline:loc:added:toml)         6 line
+    (github:zmre:ledgeline:loc:total:toml)         6 line
+
+2026-12-08 zmre | just reporter-samples, flake source keeps reporter/samples (MERGE SEAM samples)  ; hash:b594ea31b5256a9382582fafaae755d7d872b1b7, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:nix)    5 line
+    (github:zmre:ledgeline:loc:total:nix)    5 line
+    (github:zmre:ledgeline:loc:added:noext)  8 line
+    (github:zmre:ledgeline:loc:total:noext)  8 line
+
+2026-12-08 zmre | reporter: Open sample… (palette, File menu, no-folder screen) writes a sample as of today under the cache and opens it, e2e spec on its own server (plan 57 §12)  ; hash:cbcbc5651d3b5d8cdfccbc8156a3ac732c85c83f, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:rs)      243 line
+    (github:zmre:ledgeline:loc:removed:rs)      7 line
+    (github:zmre:ledgeline:loc:total:rs)      236 line
+    (github:zmre:ledgeline:loc:added:svelte)   94 line
+    (github:zmre:ledgeline:loc:total:svelte)   94 line
+    (github:zmre:ledgeline:loc:added:ts)      132 line
+    (github:zmre:ledgeline:loc:total:ts)      132 line
+
+2026-12-08 zmre | reporter docs: phase 9 samples build log (MERGE SEAM samples)  ; hash:b91a348d3dc0cc1df4a5223bd6d2c28234ef27cc, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    64 line
+    (github:zmre:ledgeline:loc:removed:md)   2 line
+    (github:zmre:ledgeline:loc:total:md)    62 line
+
+2026-12-08 zmre | Merge phase 9: samples and gallery  ; hash:da575d991aad5c173b6720db5cefa8a462389927, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: a block written by hand isn't 'changed' just by opening it in the editor  ; hash:aafb83ae2601e2797581a9ffbb80c8693bda1e15, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)    8 line
+    (github:zmre:ledgeline:loc:removed:ts)  1 line
+    (github:zmre:ledgeline:loc:total:ts)    7 line
+
+2026-12-08 zmre | reporter docs: phase 9 packaging: the nix build verified  ; hash:457ee62cde2c2cd72ffcdcd12e465296bcac1502, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    7 line
+    (github:zmre:ledgeline:loc:removed:md)  1 line
+    (github:zmre:ledgeline:loc:total:md)    6 line
+
+2026-12-08 zmre | Merge phase 9: packaging and release wiring  ; hash:25ff8b38f7ce7f15a6fc4ee80cdeb1643b38c548, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: sample folders live inside reporter-core so the crate packages them  ; hash:d244f61bc380d78ddfd444b8369e5a1c8741521e, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:md)        10 line
+    (github:zmre:ledgeline:loc:total:md)        10 line
+    (github:zmre:ledgeline:loc:added:nix)        3 line
+    (github:zmre:ledgeline:loc:removed:nix)      6 line
+    (github:zmre:ledgeline:loc:total:nix)       -3 line
+    (github:zmre:ledgeline:loc:added:noext)      3 line
+    (github:zmre:ledgeline:loc:removed:noext)    3 line
+    (github:zmre:ledgeline:loc:added:rs)        12 line
+    (github:zmre:ledgeline:loc:removed:rs)      24 line
+    (github:zmre:ledgeline:loc:total:rs)       -12 line
+    (github:zmre:ledgeline:loc:added:toml)       1 line
+    (github:zmre:ledgeline:loc:removed:toml)     1 line
+
+2026-12-08 zmre | icons: Reporter's "r" is now an upright, heavy "sans" r  ; hash:6de1b1ce2858f8547a97cf3bd429d565376a2798, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      7 line
+    (github:zmre:ledgeline:loc:removed:md)    5 line
+    (github:zmre:ledgeline:loc:total:md)      2 line
+    (github:zmre:ledgeline:loc:added:py)     48 line
+    (github:zmre:ledgeline:loc:removed:py)   26 line
+    (github:zmre:ledgeline:loc:total:py)     22 line
+    (github:zmre:ledgeline:loc:added:sh)      2 line
+    (github:zmre:ledgeline:loc:removed:sh)    2 line
+    (github:zmre:ledgeline:loc:added:svg)     5 line
+    (github:zmre:ledgeline:loc:removed:svg)   5 line
+
+2026-12-08 zmre | icons: Reporter's "r" 22% lighter (sans-light)  ; hash:27c82585e5e40a0b92e9afd00b521428220a2c37, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     7 line
+    (github:zmre:ledgeline:loc:removed:md)   5 line
+    (github:zmre:ledgeline:loc:total:md)     2 line
+    (github:zmre:ledgeline:loc:added:py)     9 line
+    (github:zmre:ledgeline:loc:removed:py)   7 line
+    (github:zmre:ledgeline:loc:total:py)     2 line
+    (github:zmre:ledgeline:loc:added:svg)    5 line
+    (github:zmre:ledgeline:loc:removed:svg)  5 line
+
+2026-12-08 zmre | Merge phase 9: Reporter logo (sans-light r)  ; hash:d18d1cbe1fd3b9dcd94562c74bd3f05c00512a84, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: render loads template blocks as embed does  ; hash:8351b949b7a8b0875df5d612242aeab7f27066ba, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     1 line
+    (github:zmre:ledgeline:loc:removed:md)   1 line
+    (github:zmre:ledgeline:loc:added:rs)    66 line
+    (github:zmre:ledgeline:loc:removed:rs)  17 line
+    (github:zmre:ledgeline:loc:total:rs)    49 line
+
+2026-12-08 zmre | reporter: bars and lines colour the series they show  ; hash:f079ded696c350f27e326f1a420044458a4b1666, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    72 line
+    (github:zmre:ledgeline:loc:removed:rs)   3 line
+    (github:zmre:ledgeline:loc:total:rs)    69 line
+
+2026-12-08 zmre | reporter: a one-period Line says it needs two periods  ; hash:daa31e1727f6d3859d7bb2121a2a7d395773fc8f, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     6 line
+    (github:zmre:ledgeline:loc:total:md)     6 line
+    (github:zmre:ledgeline:loc:added:rs)    40 line
+    (github:zmre:ledgeline:loc:removed:rs)   4 line
+    (github:zmre:ledgeline:loc:total:rs)    36 line
+
+2026-12-08 zmre | reporter: Table group= groups detail reports with subtotals  ; hash:10c418e1e2eb4ad853918bb1169747f05a4e2f75, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)     25 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:total:md)     24 line
+    (github:zmre:ledgeline:loc:added:rs)    369 line
+    (github:zmre:ledgeline:loc:removed:rs)   19 line
+    (github:zmre:ledgeline:loc:total:rs)    350 line
+
+2026-12-08 zmre | reporter: PLAN build log for the render fixes  ; hash:71fcf0d99a932067f21afcb156e028f3cbcdcd64, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  32 line
+    (github:zmre:ledgeline:loc:total:md)  32 line
+
+2026-12-08 zmre | reporter: moving a report rewrites its relative paths, snapshot images follow the UI pref  ; hash:f4728d90ae4ca0908edaf0367f149447f7826c73, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    762 line
+    (github:zmre:ledgeline:loc:removed:rs)  107 line
+    (github:zmre:ledgeline:loc:total:rs)    655 line
+    (github:zmre:ledgeline:loc:added:ts)      4 line
+    (github:zmre:ledgeline:loc:total:ts)      4 line
+
+2026-12-08 zmre | Merge render/CLI gap fixes  ; hash:f1e45dd1718988db855e7850c91f7ef75506beab, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: a hand-made [reporter] journals narrows Track and Metrics  ; hash:c394e2f51ff85a06514a2608630ba138b8f8ba9c, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    244 line
+    (github:zmre:ledgeline:loc:removed:rs)    9 line
+    (github:zmre:ledgeline:loc:total:rs)    235 line
+
+2026-12-08 zmre | reporter: snapshots: auto writes after the data changes, once per 10 minutes  ; hash:2e1841d3af0abd619f2777388b1372520519382e, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    383 line
+    (github:zmre:ledgeline:loc:removed:rs)    6 line
+    (github:zmre:ledgeline:loc:total:rs)    377 line
+
+2026-12-08 zmre | reporter: slides advance on their own, docs and e2e for the app fixes  ; hash:4d8e52db7393671e3408592beec2328af4779e22, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:css)      34 line
+    (github:zmre:ledgeline:loc:total:css)      34 line
+    (github:zmre:ledgeline:loc:added:md)       99 line
+    (github:zmre:ledgeline:loc:removed:md)      7 line
+    (github:zmre:ledgeline:loc:total:md)       92 line
+    (github:zmre:ledgeline:loc:added:rs)       43 line
+    (github:zmre:ledgeline:loc:total:rs)       43 line
+    (github:zmre:ledgeline:loc:added:svelte)    2 line
+    (github:zmre:ledgeline:loc:total:svelte)    2 line
+    (github:zmre:ledgeline:loc:added:ts)      466 line
+    (github:zmre:ledgeline:loc:removed:ts)      7 line
+    (github:zmre:ledgeline:loc:total:ts)      459 line
+
+2026-12-08 zmre | reporter: rustfmt  ; hash:22ee6149e8209b49fc61adfc8fec214cb1714503, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)     2 line
+    (github:zmre:ledgeline:loc:removed:rs)   3 line
+    (github:zmre:ledgeline:loc:total:rs)    -1 line
+
+2026-12-08 zmre | Merge app-side gap fixes  ; hash:2b3ae4da493d3689aeb3bc2a67e6366fa17f5ac9, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-08 zmre | reporter: the slideshow and slide fitting wait for MBR's deck, a hand move through the deck pauses the slideshow  ; hash:ee8b2fec380fb81a5c8f46d5264fa9b042246faa, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    20 line
+    (github:zmre:ledgeline:loc:removed:ts)   4 line
+    (github:zmre:ledgeline:loc:total:ts)    16 line
+
+2026-12-08 zmre | reporter e2e: the move test brings its own args file  ; hash:69ddec3ec60be4f8cc459ec70dfa19b705833990, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)    4 line
+    (github:zmre:ledgeline:loc:removed:ts)  2 line
+    (github:zmre:ledgeline:loc:total:ts)    2 line
+
+2026-12-08 zmre | reporter web: the source editor keeps a CRLF report's line endings on save  ; hash:0b8542ed175ae5c252b409c3da62e6fcefba6921, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)      9 line
+    (github:zmre:ledgeline:loc:removed:svelte)    1 line
+    (github:zmre:ledgeline:loc:total:svelte)      8 line
+    (github:zmre:ledgeline:loc:added:ts)        110 line
+    (github:zmre:ledgeline:loc:removed:ts)        6 line
+    (github:zmre:ledgeline:loc:total:ts)        104 line
+
+2026-12-08 zmre | reporter web: a late builder or source reply no longer overwrites a newer edit  ; hash:29e7f9611eeac067075040e0a19f222ef59c7654, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:ts)    156 line
+    (github:zmre:ledgeline:loc:removed:ts)    1 line
+    (github:zmre:ledgeline:loc:total:ts)    155 line
+
+2026-12-08 zmre | reporter: frontmatter scalars are checked by reading them back, titles are one line, .MD names end in .md  ; hash:b352c0d36f66c2f52faf166a9ecaf757236b4a76, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    186 line
+    (github:zmre:ledgeline:loc:removed:rs)   35 line
+    (github:zmre:ledgeline:loc:total:rs)    151 line
+
+2026-12-08 zmre | assistant: tag changes to one declared account are one line edit  ; hash:ff666da2f86e4bdbcded75f0f506e5a6c8abfc47, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    53 line
+    (github:zmre:ledgeline:loc:removed:rs)   5 line
+    (github:zmre:ledgeline:loc:total:rs)    48 line
+
+2026-12-08 zmre | accounts: a rename renames every declaration of the account  ; hash:a2fbd1bbd04126004959ef197e6253d3a9161fbd, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    37 line
+    (github:zmre:ledgeline:loc:removed:rs)  17 line
+    (github:zmre:ledgeline:loc:total:rs)    20 line
+
+2026-12-08 zmre | reporter track: commodity lines inside a comment block declare nothing  ; hash:92397ae93c00f3dfb750d0db9d3776baa4e50f02, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    47 line
+    (github:zmre:ledgeline:loc:removed:rs)   4 line
+    (github:zmre:ledgeline:loc:total:rs)    43 line
+
+2026-12-08 zmre | reporter security: refuse CSV data and rules includes before hledger runs, drop the assistant's totals tool  ; hash:287f3a7f25428a30866229199303647e5e356c2f, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      4 line
+    (github:zmre:ledgeline:loc:total:md)      4 line
+    (github:zmre:ledgeline:loc:added:rs)    267 line
+    (github:zmre:ledgeline:loc:removed:rs)   15 line
+    (github:zmre:ledgeline:loc:total:rs)    252 line
+
+2026-12-08 zmre | reporter web: Enter while an IME composes commits the candidate, not the form  ; hash:5d77a7ba506b7bc3b867100881eee8e8a05c9d00, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    30 line
+    (github:zmre:ledgeline:loc:removed:svelte)   1 line
+    (github:zmre:ledgeline:loc:total:svelte)    29 line
+    (github:zmre:ledgeline:loc:added:ts)        22 line
+    (github:zmre:ledgeline:loc:total:ts)        22 line
+
+2026-12-08 zmre | reporter web: Metrics cards keep their own typed value, chips and busy state  ; hash:4dda771209a61673e1b7d6065f05e5937435f4ab, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     8 line
+    (github:zmre:ledgeline:loc:removed:svelte)   6 line
+    (github:zmre:ledgeline:loc:total:svelte)     2 line
+    (github:zmre:ledgeline:loc:added:ts)        95 line
+    (github:zmre:ledgeline:loc:removed:ts)      10 line
+    (github:zmre:ledgeline:loc:total:ts)        85 line
+
+2026-12-08 zmre | reporter track: a note that would read as a status or code is refused  ; hash:67e8cb3af354fe730bf13db40d48714b939c8ccb, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    55 line
+    (github:zmre:ledgeline:loc:removed:rs)   3 line
+    (github:zmre:ledgeline:loc:total:rs)    52 line
+
+2026-12-08 zmre | reporter track: Use as template checks the entry's description too  ; hash:25f27ce5e232d7d918bd1845a06e671cb26dd134, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:rs)  32 line
+    (github:zmre:ledgeline:loc:total:rs)  32 line
+
+2026-12-08 zmre | reporter web: late renders and leftover requests stay with their own block and report  ; hash:07acb1bc680b08366536208c70f996e7e336d5e9, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:ts)    198 line
+    (github:zmre:ledgeline:loc:removed:ts)   18 line
+    (github:zmre:ledgeline:loc:total:ts)    180 line
+
+2026-12-08 zmre | reporter track: undo keeps the bytes the write itself read and wrote  ; hash:f21c0994ac5b64fcf994edc8c08434760c780c1d, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    112 line
+    (github:zmre:ledgeline:loc:removed:rs)   50 line
+    (github:zmre:ledgeline:loc:total:rs)     62 line
+
+2026-12-08 zmre | reporter security: serve /.mbr/ scripts only from Reporter or MBR's built-ins, take the token off window  ; hash:6b8a01250a1d20ab5a0b02ef9d4f0a42652e6a66, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      1 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:added:rs)    216 line
+    (github:zmre:ledgeline:loc:removed:rs)    4 line
+    (github:zmre:ledgeline:loc:total:rs)    212 line
+    (github:zmre:ledgeline:loc:added:ts)     57 line
+    (github:zmre:ledgeline:loc:total:ts)     57 line
+
+2026-12-08 zmre | reporter: Duplicate and Track's Save as report announce the new file  ; hash:48ba5d07014bb800cf0e497f6860056478c0994f, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    26 line
+    (github:zmre:ledgeline:loc:removed:rs)   7 line
+    (github:zmre:ledgeline:loc:total:rs)    19 line
+
+2026-12-08 zmre | edit: append_directives writes a CRLF journal's own line ending  ; hash:6728b0dee00004f594381fa7e5b33d337bdeeeb2, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    25 line
+    (github:zmre:ledgeline:loc:removed:rs)   2 line
+    (github:zmre:ledgeline:loc:total:rs)    23 line
+
+2026-12-08 zmre | reporter security: a folder's .mbr/config.toml can't pick MBR's template or static folder, no oEmbed fetches  ; hash:9e37db82cb78921a361be955ea3e958741784035, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     1 line
+    (github:zmre:ledgeline:loc:removed:md)   1 line
+    (github:zmre:ledgeline:loc:added:rs)    53 line
+    (github:zmre:ledgeline:loc:removed:rs)   3 line
+    (github:zmre:ledgeline:loc:total:rs)    50 line
+
+2026-12-08 zmre | reporter: plan notes for the SPA and widget review fixes  ; hash:e9099be0bce53bc3ca1ef51736ec644bef7f292f, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  44 line
+    (github:zmre:ledgeline:loc:total:md)  44 line
+
+2026-12-08 zmre | reporter web: an expand message with an unusable mark opens the block without it  ; hash:77bfe3446a321ea8aef7d26df1bf6ae0bc14271d, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    20 line
+    (github:zmre:ledgeline:loc:removed:ts)   4 line
+    (github:zmre:ledgeline:loc:total:ts)    16 line
+
+2026-12-08 zmre | reporter widget: without sessionStorage a stale page reloads once per mismatch, not on every render  ; hash:faaf5cc7ddd46fdf9b8c7e10dafc624187f52af5, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    47 line
+    (github:zmre:ledgeline:loc:removed:ts)   5 line
+    (github:zmre:ledgeline:loc:total:ts)    42 line
+
+2026-12-08 zmre | reporter web: Edit as text compacts the canvas as it is now  ; hash:4f6c143be93180e475397f7b5d0eb7c2b3ff0c6a, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     8 line
+    (github:zmre:ledgeline:loc:removed:svelte)   1 line
+    (github:zmre:ledgeline:loc:total:svelte)     7 line
+    (github:zmre:ledgeline:loc:added:ts)        84 line
+    (github:zmre:ledgeline:loc:removed:ts)       5 line
+    (github:zmre:ledgeline:loc:total:ts)        79 line
+
+2026-12-08 zmre | reporter: rename refuses a linked report and handles a case-only rename  ; hash:6761c49d94f75c28b323f5ef4a9daa4b7d0c7d41, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    149 line
+    (github:zmre:ledgeline:loc:removed:rs)   18 line
+    (github:zmre:ledgeline:loc:total:rs)    131 line
+
+2026-12-08 zmre | reporter: automatic snapshots skip reports reading outside the folder, a panicking write releases its report  ; hash:ededcfc85eb7695c93ac1c16f042389cea591cde, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      2 line
+    (github:zmre:ledgeline:loc:removed:md)    2 line
+    (github:zmre:ledgeline:loc:added:rs)    200 line
+    (github:zmre:ledgeline:loc:removed:rs)   19 line
+    (github:zmre:ledgeline:loc:total:rs)    181 line
+
+2026-12-08 zmre | reporter: a move rewrites raw HTML src/href and drops a changed block's image definition  ; hash:ce93a19670d047ccc52f9690268b5010a6f3cf39, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)  113 line
+    (github:zmre:ledgeline:loc:total:rs)  113 line
+
+2026-12-08 zmre | reporter security: template output keeps only lr- classes and stays inside its box in the app  ; hash:83f00edc9fa0deafe0faa6a8f87001fab516c1dc, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:css)       16 line
+    (github:zmre:ledgeline:loc:total:css)       16 line
+    (github:zmre:ledgeline:loc:added:md)         2 line
+    (github:zmre:ledgeline:loc:removed:md)       1 line
+    (github:zmre:ledgeline:loc:total:md)         1 line
+    (github:zmre:ledgeline:loc:added:rs)        48 line
+    (github:zmre:ledgeline:loc:removed:rs)       6 line
+    (github:zmre:ledgeline:loc:total:rs)        42 line
+    (github:zmre:ledgeline:loc:added:svelte)     4 line
+    (github:zmre:ledgeline:loc:removed:svelte)   4 line
+
+2026-12-08 zmre | reporter: a PDF export no longer changes the user's view  ; hash:98cce7145e0847d7339c8e0dead1e279792da2db, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    92 line
+    (github:zmre:ledgeline:loc:removed:rs)  12 line
+    (github:zmre:ledgeline:loc:total:rs)    80 line
+
+2026-12-08 zmre | reporter: watch every source's real folder and match changes by real path  ; hash:7348cd0d70f5acf8dd04f2bb6313d0b864168afa, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    101 line
+    (github:zmre:ledgeline:loc:removed:rs)    9 line
+    (github:zmre:ledgeline:loc:total:rs)     92 line
+
+2026-12-08 zmre | reporter PLAN: the core review fixes (MERGE SEAM (core review fixes))  ; hash:669b165eeb85ea61cb79f93cafd125f8289c25ba, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  47 line
+    (github:zmre:ledgeline:loc:total:md)  47 line
+
+2026-12-08 zmre | hledger: resolve the PATH fallback to an absolute path, skipping relative entries, find the sibling beside the real binary  ; hash:900f3357a04866ba0642ad3c55108e5726e10aa0, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      1 line
+    (github:zmre:ledgeline:loc:total:md)      1 line
+    (github:zmre:ledgeline:loc:added:rs)    127 line
+    (github:zmre:ledgeline:loc:removed:rs)   17 line
+    (github:zmre:ledgeline:loc:total:rs)    110 line
+
+2026-12-08 zmre | reporter security: the temp fallback for templates and samples must be private to this user  ; hash:7912cbd0a677c576f16b04a17e8a1df1e1cbcae2, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    158 line
+    (github:zmre:ledgeline:loc:removed:rs)   15 line
+    (github:zmre:ledgeline:loc:total:rs)    143 line
+
+2026-12-08 zmre | reporter security: the CLI's root search is bounded outside the home folder  ; hash:0a1a63bce60e9038f16626f131aeed06429f13a2, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     1 line
+    (github:zmre:ledgeline:loc:removed:md)   1 line
+    (github:zmre:ledgeline:loc:added:rs)    81 line
+    (github:zmre:ledgeline:loc:removed:rs)   1 line
+    (github:zmre:ledgeline:loc:total:rs)    80 line
+
+2026-12-08 zmre | reporter security: CLI CSV cells never start a spreadsheet formula  ; hash:ec2b23a169cdc0202cc90c7bbe163dec438272e6, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     2 line
+    (github:zmre:ledgeline:loc:removed:md)   2 line
+    (github:zmre:ledgeline:loc:added:rs)    54 line
+    (github:zmre:ledgeline:loc:removed:rs)   3 line
+    (github:zmre:ledgeline:loc:total:rs)    51 line
+
+2026-12-08 zmre | reporter PLAN: security review fixes (MERGE SEAM (security fixes))  ; hash:0ef739ab27eb66217e79a7c443616db094e14605, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  55 line
+    (github:zmre:ledgeline:loc:total:md)  55 line
+
+2026-12-09 github | Traffic: 23 views, 4 unique  ; event:views
+    (github:zmre:ledgeline:traffic:views)           23 view
+    (github:zmre:ledgeline:traffic:unique-viewers)   4 visitor
+
+2026-12-09 github | Traffic: 271 clones, 16 unique  ; event:clones
+    (github:zmre:ledgeline:traffic:clones)          271 clone
+    (github:zmre:ledgeline:traffic:unique-cloners)   16 visitor
+
+2026-12-09 zmre | reporter security: clippy in the preflight test, security.md names Track and run_source precisely  ; hash:6dc694cda486ad23c5e835be903f90f2322ecc32, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    1 line
+    (github:zmre:ledgeline:loc:removed:md)  1 line
+    (github:zmre:ledgeline:loc:added:rs)    1 line
+    (github:zmre:ledgeline:loc:removed:rs)  1 line
+
+2026-12-09 zmre | Merge review fixes: sec  ; hash:ef7f4e9c1d91110057f7f3b59dcfaaf27167d66f, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | Merge review fixes: web  ; hash:d5c680bb066a3b065af6e6f90f4d2d50ae3db761, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | Merge review fixes: core  ; hash:b7523ea59067db97bfc593c395868eceaf0647c5, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | reporter: drop stray merge markers from PLAN.md  ; hash:06e60fa3cbbd2fa06e83a1729c14468918a5486e, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:removed:md)   4 line
+    (github:zmre:ledgeline:loc:total:md)    -4 line
+
+2026-12-09 zmre | reporter: a save never deletes an args file, the notice offers Delete  ; hash:0d42bfed09f1c538302733948cbbcd0988a6bf27, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:md)        6 line
+    (github:zmre:ledgeline:loc:removed:md)      4 line
+    (github:zmre:ledgeline:loc:total:md)        2 line
+    (github:zmre:ledgeline:loc:added:rs)      197 line
+    (github:zmre:ledgeline:loc:removed:rs)     39 line
+    (github:zmre:ledgeline:loc:total:rs)      158 line
+    (github:zmre:ledgeline:loc:added:svelte)   39 line
+    (github:zmre:ledgeline:loc:total:svelte)   39 line
+    (github:zmre:ledgeline:loc:added:ts)       47 line
+    (github:zmre:ledgeline:loc:removed:ts)      9 line
+    (github:zmre:ledgeline:loc:total:ts)       38 line
+
+2026-12-09 zmre | reporter: saves survive snapshot writes and unrelated edits on disk  ; hash:b5e5c042370cb0acd829d7d2360dd14c8fa6e6c3, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:md)       12 line
+    (github:zmre:ledgeline:loc:removed:md)      2 line
+    (github:zmre:ledgeline:loc:total:md)       10 line
+    (github:zmre:ledgeline:loc:added:rs)      658 line
+    (github:zmre:ledgeline:loc:removed:rs)     13 line
+    (github:zmre:ledgeline:loc:total:rs)      645 line
+    (github:zmre:ledgeline:loc:added:svelte)   48 line
+    (github:zmre:ledgeline:loc:total:svelte)   48 line
+    (github:zmre:ledgeline:loc:added:ts)      513 line
+    (github:zmre:ledgeline:loc:removed:ts)     22 line
+    (github:zmre:ledgeline:loc:total:ts)      491 line
+
+2026-12-09 zmre | reporter: Use as template sends the entry's note  ; hash:7809a719e0bea8512c75d4e16ff2dcb1d515e121, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     1 line
+    (github:zmre:ledgeline:loc:removed:svelte)   1 line
+    (github:zmre:ledgeline:loc:added:ts)        32 line
+    (github:zmre:ledgeline:loc:removed:ts)       2 line
+    (github:zmre:ledgeline:loc:total:ts)        30 line
+
+2026-12-09 zmre | reporter CLI: log names an outside file it wrote to on stderr  ; hash:da61f7537239b87a70a0532d81c3a9db8753dabb, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      1 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:added:rs)    112 line
+    (github:zmre:ledgeline:loc:removed:rs)    1 line
+    (github:zmre:ledgeline:loc:total:rs)    111 line
+
+2026-12-09 zmre | Nix default installs all three apps: say so in the flake, README and docs  ; hash:0931dd752c5b855cc3b15303ee600c0a7ea7aba9, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     5 line
+    (github:zmre:ledgeline:loc:removed:md)   4 line
+    (github:zmre:ledgeline:loc:total:md)     1 line
+    (github:zmre:ledgeline:loc:added:nix)    5 line
+    (github:zmre:ledgeline:loc:removed:nix)  4 line
+    (github:zmre:ledgeline:loc:total:nix)    1 line
+
+2026-12-09 zmre | accounts: a merging rename carries tags and comments onto the target  ; hash:f92ced7e943973aec0357d64481b1bb0c73135ed, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:md)        2 line
+    (github:zmre:ledgeline:loc:removed:md)      1 line
+    (github:zmre:ledgeline:loc:total:md)        1 line
+    (github:zmre:ledgeline:loc:added:rs)      599 line
+    (github:zmre:ledgeline:loc:removed:rs)     15 line
+    (github:zmre:ledgeline:loc:total:rs)      584 line
+    (github:zmre:ledgeline:loc:added:svelte)   13 line
+    (github:zmre:ledgeline:loc:total:svelte)   13 line
+    (github:zmre:ledgeline:loc:added:ts)       26 line
+    (github:zmre:ledgeline:loc:removed:ts)      1 line
+    (github:zmre:ledgeline:loc:total:ts)       25 line
+
+2026-12-09 zmre | reporter widget: the stale-page reload marker survives the reload without sessionStorage  ; hash:9e37c0ceeac571542630982c449c27ef789ebeed, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:ts)    102 line
+    (github:zmre:ledgeline:loc:removed:ts)    6 line
+    (github:zmre:ledgeline:loc:total:ts)     96 line
+
+2026-12-09 zmre | reporter: PLAN build log for the 2026-12-09 decisions  ; hash:50f0e6e122c3059313fd0cf7a04cc71a06df13a1, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  69 line
+    (github:zmre:ledgeline:loc:total:md)  69 line
+
+2026-12-09 zmre | Merge review decisions  ; hash:0ea23746082ad0ba507c411c6a2aa0f446c88546, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | parse: an account directive's indented , lines carry its comment and tags, as in hledger 2  ; hash:c7d5aec3a6a4ff5d1d38caf26c4818b41a389f58, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:noext)    1 line
+    (github:zmre:ledgeline:loc:total:noext)    1 line
+    (github:zmre:ledgeline:loc:added:rs)     402 line
+    (github:zmre:ledgeline:loc:removed:rs)    32 line
+    (github:zmre:ledgeline:loc:total:rs)     370 line
+
+2026-12-09 zmre | rename: use the parser's account tags, keep a merged declaration with subdirectives, with a warning  ; hash:accfaf6b8fde2a1f706da3dafc9499d06a6c451e, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:rs)        275 line
+    (github:zmre:ledgeline:loc:removed:rs)      164 line
+    (github:zmre:ledgeline:loc:total:rs)        111 line
+    (github:zmre:ledgeline:loc:added:svelte)      6 line
+    (github:zmre:ledgeline:loc:removed:svelte)    1 line
+    (github:zmre:ledgeline:loc:total:svelte)      5 line
+    (github:zmre:ledgeline:loc:added:ts)         34 line
+    (github:zmre:ledgeline:loc:removed:ts)        3 line
+    (github:zmre:ledgeline:loc:total:ts)         31 line
+
+2026-12-09 zmre | accounts editors: read and edit tags on a directive's indented , lines  ; hash:9ecfd9f22d46908e3a7c658dc55f0a5414aefa63, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    282 line
+    (github:zmre:ledgeline:loc:removed:rs)   64 line
+    (github:zmre:ledgeline:loc:total:rs)    218 line
+
+2026-12-09 zmre | docs: tags on an account directive's indented comment lines  ; hash:e233cc3bc68071af7905a1bcfd15202c6ebd89e6, user:zmre, coauthor:Claude
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    16 line
+    (github:zmre:ledgeline:loc:removed:md)   3 line
+    (github:zmre:ledgeline:loc:total:md)    13 line
+
+2026-12-09 zmre | Merge: account directive tags on indented lines (hledger parity), merges keep declarations with subdirectives, with a warning  ; hash:c7ff9d2fb3c073ebac043261abb6a14308024d44, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | reporter e2e: on-disk save tests start over under a fresh name if an early snapshot lands  ; hash:e805375e4228eec3aaabaa845d8b5fde06c03a02, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    24 line
+    (github:zmre:ledgeline:loc:removed:ts)  16 line
+    (github:zmre:ledgeline:loc:total:ts)     8 line
+
+2026-12-09 zmre | Opened PR #173: Ledgeline Reporter (plans 57–59): reports, metrics, packaging and docs  ; pr:173, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 1 pr
+
+2026-12-09 zmre | Merge origin/main into the Reporter branch: deps updates (genai 0.7.7, calamine 0.40, bun), re-pinned SPA hashes  ; hash:037d7407d21ae5354e8da0ad90d12618aa3890f9, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | reporter: Windows — report paths with backslashes (MBR's filePath), case-only renames without file ids, portable tests (home without \\?\, no /etc, unwritable dir)  ; hash:b2d12eadcdc6ae93e1e7919c3f94a51f5e59c89f, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    41 line
+    (github:zmre:ledgeline:loc:removed:rs)   7 line
+    (github:zmre:ledgeline:loc:total:rs)    34 line
+    (github:zmre:ledgeline:loc:added:ts)     2 line
+    (github:zmre:ledgeline:loc:removed:ts)   1 line
+    (github:zmre:ledgeline:loc:total:ts)     1 line
+
+2026-12-09 zmre | Windows: compare a verbatim root and a plain path in one spelling (outside files read ../home, not C:/…), in-memory vault wording on Windows  ; hash:419403f969357d8c0e51f281c95f246d1f129358, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    8 line
+    (github:zmre:ledgeline:loc:removed:rs)  1 line
+    (github:zmre:ledgeline:loc:total:rs)    7 line
+
+2026-12-09 zmre | reporter test: compare hledger's absolute paths in the plain spelling (Windows verbatim)  ; hash:dd160f5e51576262d21698bc69c876c2b5656738, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    13 line
+    (github:zmre:ledgeline:loc:removed:rs)   8 line
+    (github:zmre:ledgeline:loc:total:rs)     5 line
+
+2026-12-09 mocsa | Opened issue #174: Beancount support?  ; issue:174, event:opened, user:mocsa
+    (github:zmre:ledgeline:issues:opened)  1 issue
+    (github:zmre:ledgeline:issues:open)    1 issue = 2 issue
+
+2026-12-09 zmre | reporter test: /etc as a system folder is Unix-only  ; hash:2c512a66612df006b8f1ba32307102514774fe56, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    6 line
+    (github:zmre:ledgeline:loc:removed:rs)  3 line
+    (github:zmre:ledgeline:loc:total:rs)    3 line
+
+2026-12-09 zmre | feat(cli): hidden `ledgeline bench` + engine-compare scripts  ; hash:ed2608d4fd5418a8e1aca80ce046363ddf9cff44, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:awk)    9 line
+    (github:zmre:ledgeline:loc:total:awk)    9 line
+    (github:zmre:ledgeline:loc:added:py)    97 line
+    (github:zmre:ledgeline:loc:total:py)    97 line
+    (github:zmre:ledgeline:loc:added:rs)   564 line
+    (github:zmre:ledgeline:loc:total:rs)   564 line
+    (github:zmre:ledgeline:loc:added:sh)    77 line
+    (github:zmre:ledgeline:loc:total:sh)    77 line
+
+2026-12-09 zmre | perf(core): skip lot config for lot-free journals, cheaper dates  ; hash:18e5c7302535b4dd341ca16cf87edefa1019a32a, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    212 line
+    (github:zmre:ledgeline:loc:removed:rs)   40 line
+    (github:zmre:ledgeline:loc:total:rs)    172 line
+
+2026-12-09 zmre | perf(core): dedupe before allocating in snapshot payloads  ; hash:cda7164e748b0eca21fb2c9c7d1ec242c76ddee7, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    191 line
+    (github:zmre:ledgeline:loc:removed:rs)   52 line
+    (github:zmre:ledgeline:loc:total:rs)    139 line
+
+2026-12-09 zmre | perf(bench): render register's running total incrementally  ; hash:9440f69f45187cc7ce839fc7b832b3943cfb4fc1, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    397 line
+    (github:zmre:ledgeline:loc:removed:rs)   54 line
+    (github:zmre:ledgeline:loc:total:rs)    343 line
+
+2026-12-09 zmre | perf(desktop): mimalloc as the ledgeline binary's allocator  ; hash:ffee46dc901ed6f2563a5c38bdc42d12c91f1233, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:lock)    19 line
+    (github:zmre:ledgeline:loc:total:lock)    19 line
+    (github:zmre:ledgeline:loc:added:rs)      49 line
+    (github:zmre:ledgeline:loc:removed:rs)    15 line
+    (github:zmre:ledgeline:loc:total:rs)      34 line
+    (github:zmre:ledgeline:loc:added:toml)    10 line
+    (github:zmre:ledgeline:loc:removed:toml)   1 line
+    (github:zmre:ledgeline:loc:total:toml)     9 line
+
+2026-12-09 zmre | chore(bench): TOOLS filter in engine-compare runner  ; hash:dc427e3caa0221e39659cc41e4be79e32f45c077, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:sh)    20 line
+    (github:zmre:ledgeline:loc:removed:sh)  12 line
+    (github:zmre:ledgeline:loc:total:sh)     8 line
+
+2026-12-09 zmre | Merge pull request #173 from zmre/2026-12-06-explorer  ; hash:adc4ff65fd5443f0e8f77e3f9f08a8443fab191c, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | Merged PR #173: Ledgeline Reporter (plans 57–59): reports, metrics, packaging and docs  ; pr:173, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 0 pr
+
+2026-12-09 zmre | Closed issue #168: balance sheet line drop down different format than all the others  ; issue:168, event:closed, user:zmre
+    (github:zmre:ledgeline:issues:closed:completed)   1 issue
+    (github:zmre:ledgeline:issues:open)              -1 issue = 1 issue
+
+2026-12-09 zmre | perf(core): share account and commodity names across postings  ; hash:d9e1f187346059f470f7b982452f7c49ed3179f5, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:lock)     1 line
+    (github:zmre:ledgeline:loc:total:lock)     1 line
+    (github:zmre:ledgeline:loc:added:rs)    1583 line
+    (github:zmre:ledgeline:loc:removed:rs)  1263 line
+    (github:zmre:ledgeline:loc:total:rs)     320 line
+    (github:zmre:ledgeline:loc:added:toml)     3 line
+    (github:zmre:ledgeline:loc:total:toml)     3 line
+
+2026-12-09 zmre | perf(core): keep shared names in wire, view rows and report maps  ; hash:371d21961befe2b044358cd2e3750b869579f3e0, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:rs)      141 line
+    (github:zmre:ledgeline:loc:removed:rs)    147 line
+    (github:zmre:ledgeline:loc:total:rs)       -6 line
+    (github:zmre:ledgeline:loc:added:toml)      2 line
+    (github:zmre:ledgeline:loc:removed:toml)    1 line
+    (github:zmre:ledgeline:loc:total:toml)      1 line
+
+2026-12-09 zmre | Revert "perf(core): keep shared names in wire, view rows and report maps"  ; hash:b9b06b1e77b2a3e89530dd7c0223b92f3f083a9e, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:rs)      147 line
+    (github:zmre:ledgeline:loc:removed:rs)    141 line
+    (github:zmre:ledgeline:loc:total:rs)        6 line
+    (github:zmre:ledgeline:loc:added:toml)      1 line
+    (github:zmre:ledgeline:loc:removed:toml)    2 line
+    (github:zmre:ledgeline:loc:total:toml)     -1 line
+
+2026-12-09 zmre | Revert "perf(core): share account and commodity names across postings"  ; hash:00a6b307154e4b954ebe3df6777ab259fdcd280e, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:removed:lock)     1 line
+    (github:zmre:ledgeline:loc:total:lock)      -1 line
+    (github:zmre:ledgeline:loc:added:rs)      1263 line
+    (github:zmre:ledgeline:loc:removed:rs)    1583 line
+    (github:zmre:ledgeline:loc:total:rs)      -320 line
+    (github:zmre:ledgeline:loc:removed:toml)     3 line
+    (github:zmre:ledgeline:loc:total:toml)      -3 line
+
+2026-12-09 zmre | perf(core): stop copying names in a few hot loops  ; hash:7bae724719c666133e026bb874d5cc5b0f7fba6f, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    79 line
+    (github:zmre:ledgeline:loc:removed:rs)  46 line
+    (github:zmre:ledgeline:loc:total:rs)    33 line
+
+2026-12-09 zmre | perf(parse): ASCII fast path for per-line trims  ; hash:f53d35bab4167c40098654b5fab263a9f3e9fea0, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    164 line
+    (github:zmre:ledgeline:loc:removed:rs)   37 line
+    (github:zmre:ledgeline:loc:total:rs)    127 line
+
+2026-12-09 zmre | Opened PR #175: perf: faster engine load and register, hidden `ledgeline bench`  ; pr:175, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 1 pr
+
+2026-12-09 zmre | Merge pull request #175 from zmre/2026-12-09-bench  ; hash:d75faf0cb9a79a88ea62626f14e135fdb61223c1, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | Merged PR #175: perf: faster engine load and register, hidden `ledgeline bench`  ; pr:175, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 0 pr
+
+2026-12-09 zmre | chore: remove design plans, add a stable tag for Nix users  ; hash:16938948af2d7e7e54f12cadc3d105dc4d616772, user:zmre
+    (github:zmre:ledgeline:commits)                     1 commit
+    (github:zmre:ledgeline:loc:added:conf)              1 line
+    (github:zmre:ledgeline:loc:removed:conf)            1 line
+    (github:zmre:ledgeline:loc:added:css)              17 line
+    (github:zmre:ledgeline:loc:removed:css)            17 line
+    (github:zmre:ledgeline:loc:added:csv)               1 line
+    (github:zmre:ledgeline:loc:removed:csv)             1 line
+    (github:zmre:ledgeline:loc:added:gitignore)         3 line
+    (github:zmre:ledgeline:loc:removed:gitignore)       3 line
+    (github:zmre:ledgeline:loc:added:html)              6 line
+    (github:zmre:ledgeline:loc:removed:html)            6 line
+    (github:zmre:ledgeline:loc:added:in)                1 line
+    (github:zmre:ledgeline:loc:removed:in)              1 line
+    (github:zmre:ledgeline:loc:added:journal)         168 line
+    (github:zmre:ledgeline:loc:removed:journal)       168 line
+    (github:zmre:ledgeline:loc:added:js)                1 line
+    (github:zmre:ledgeline:loc:removed:js)              1 line
+    (github:zmre:ledgeline:loc:added:json)             24 line
+    (github:zmre:ledgeline:loc:removed:json)           24 line
+    (github:zmre:ledgeline:loc:added:md)              249 line
+    (github:zmre:ledgeline:loc:removed:md)          38467 line
+    (github:zmre:ledgeline:loc:total:md)           -38218 line
+    (github:zmre:ledgeline:loc:added:nix)              24 line
+    (github:zmre:ledgeline:loc:removed:nix)            24 line
+    (github:zmre:ledgeline:loc:added:noext)            19 line
+    (github:zmre:ledgeline:loc:removed:noext)          19 line
+    (github:zmre:ledgeline:loc:added:py)                5 line
+    (github:zmre:ledgeline:loc:removed:py)              5 line
+    (github:zmre:ledgeline:loc:added:rs)             2958 line
+    (github:zmre:ledgeline:loc:removed:rs)           3045 line
+    (github:zmre:ledgeline:loc:total:rs)              -87 line
+    (github:zmre:ledgeline:loc:added:sh)               29 line
+    (github:zmre:ledgeline:loc:removed:sh)             29 line
+    (github:zmre:ledgeline:loc:added:svelte)          934 line
+    (github:zmre:ledgeline:loc:removed:svelte)        939 line
+    (github:zmre:ledgeline:loc:total:svelte)           -5 line
+    (github:zmre:ledgeline:loc:added:swift)            72 line
+    (github:zmre:ledgeline:loc:removed:swift)          73 line
+    (github:zmre:ledgeline:loc:total:swift)            -1 line
+    (github:zmre:ledgeline:loc:added:timedot)           3 line
+    (github:zmre:ledgeline:loc:removed:timedot)         3 line
+    (github:zmre:ledgeline:loc:added:toml)             67 line
+    (github:zmre:ledgeline:loc:removed:toml)           69 line
+    (github:zmre:ledgeline:loc:total:toml)             -2 line
+    (github:zmre:ledgeline:loc:added:ts)             2280 line
+    (github:zmre:ledgeline:loc:removed:ts)           2294 line
+    (github:zmre:ledgeline:loc:total:ts)              -14 line
+    (github:zmre:ledgeline:loc:added:tsv)               6 line
+    (github:zmre:ledgeline:loc:removed:tsv)             6 line
+    (github:zmre:ledgeline:loc:added:wxs)               1 line
+    (github:zmre:ledgeline:loc:removed:wxs)             1 line
+    (github:zmre:ledgeline:loc:added:yml)              69 line
+    (github:zmre:ledgeline:loc:removed:yml)            24 line
+    (github:zmre:ledgeline:loc:total:yml)              45 line
+
+2026-12-09 zmre | feat(prices): route each symbol to its own prices file  ; hash:ea31b5369081bf101bfe8efc09fa17f5f5785304, user:zmre
+    (github:zmre:ledgeline:commits)                1 commit
+    (github:zmre:ledgeline:loc:added:md)          63 line
+    (github:zmre:ledgeline:loc:removed:md)        24 line
+    (github:zmre:ledgeline:loc:total:md)          39 line
+    (github:zmre:ledgeline:loc:added:rs)        1946 line
+    (github:zmre:ledgeline:loc:removed:rs)       494 line
+    (github:zmre:ledgeline:loc:total:rs)        1452 line
+    (github:zmre:ledgeline:loc:added:svelte)      26 line
+    (github:zmre:ledgeline:loc:removed:svelte)    40 line
+    (github:zmre:ledgeline:loc:total:svelte)     -14 line
+    (github:zmre:ledgeline:loc:added:ts)         137 line
+    (github:zmre:ledgeline:loc:removed:ts)       188 line
+    (github:zmre:ledgeline:loc:total:ts)         -51 line
+
+2026-12-09 zmre | Opened PR #176: Remove design plans, add a stable tag for Nix users  ; pr:176, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 1 pr
+
+2026-12-09 zmre | Opened PR #177: Route each symbol's prices to its own file (hledger prices/ layout)  ; pr:177, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 2 pr
+
+2026-12-09 zmre | Merge pull request #177 from zmre/2026-12-09-smart-prices  ; hash:bae4a9e00704a9ec89fde1997e03beb33924a4c2, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-09 zmre | Merged PR #176: Remove design plans, add a stable tag for Nix users  ; pr:176, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 1 pr
+
+2026-12-09 zmre | Merged PR #177: Route each symbol's prices to its own file (hledger prices/ layout)  ; pr:177, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 0 pr
+
+2026-12-10 github | Traffic: 20 views, 7 unique  ; event:views
+    (github:zmre:ledgeline:traffic:views)           20 view
+    (github:zmre:ledgeline:traffic:unique-viewers)   7 visitor
+
+2026-12-10 github | Traffic: 279 clones, 20 unique  ; event:clones
+    (github:zmre:ledgeline:traffic:clones)          279 clone
+    (github:zmre:ledgeline:traffic:unique-cloners)   20 visitor
+
+2026-12-10 zmre | feat: ledgeline-apple-email-import and order-tag matching  ; hash:5b52c7cc2875af56e75584a960affa7221519b0f, user:zmre
+    (github:zmre:ledgeline:commits)                     1 commit
+    (github:zmre:ledgeline:loc:added:crt)              24 line
+    (github:zmre:ledgeline:loc:total:crt)              24 line
+    (github:zmre:ledgeline:loc:added:csv)              17 line
+    (github:zmre:ledgeline:loc:total:csv)              17 line
+    (github:zmre:ledgeline:loc:added:eml)            1659 line
+    (github:zmre:ledgeline:loc:total:eml)            1659 line
+    (github:zmre:ledgeline:loc:added:gitattributes)     3 line
+    (github:zmre:ledgeline:loc:total:gitattributes)     3 line
+    (github:zmre:ledgeline:loc:added:gitignore)         3 line
+    (github:zmre:ledgeline:loc:total:gitignore)         3 line
+    (github:zmre:ledgeline:loc:added:journal)          64 line
+    (github:zmre:ledgeline:loc:total:journal)          64 line
+    (github:zmre:ledgeline:loc:added:lock)            151 line
+    (github:zmre:ledgeline:loc:removed:lock)            8 line
+    (github:zmre:ledgeline:loc:total:lock)            143 line
+    (github:zmre:ledgeline:loc:added:mbox)             79 line
+    (github:zmre:ledgeline:loc:total:mbox)             79 line
+    (github:zmre:ledgeline:loc:added:md)              288 line
+    (github:zmre:ledgeline:loc:total:md)              288 line
+    (github:zmre:ledgeline:loc:added:nix)              35 line
+    (github:zmre:ledgeline:loc:removed:nix)             1 line
+    (github:zmre:ledgeline:loc:total:nix)              34 line
+    (github:zmre:ledgeline:loc:added:pkcs8)             5 line
+    (github:zmre:ledgeline:loc:total:pkcs8)             5 line
+    (github:zmre:ledgeline:loc:added:rs)             4183 line
+    (github:zmre:ledgeline:loc:removed:rs)             22 line
+    (github:zmre:ledgeline:loc:total:rs)             4161 line
+    (github:zmre:ledgeline:loc:added:rules)            53 line
+    (github:zmre:ledgeline:loc:total:rules)            53 line
+    (github:zmre:ledgeline:loc:added:svelte)            1 line
+    (github:zmre:ledgeline:loc:removed:svelte)          1 line
+    (github:zmre:ledgeline:loc:added:toml)             79 line
+    (github:zmre:ledgeline:loc:total:toml)             79 line
+    (github:zmre:ledgeline:loc:added:ts)                4 line
+    (github:zmre:ledgeline:loc:removed:ts)              4 line
+
+2026-12-10 zmre | Opened PR #179: feat: ledgeline-apple-email-import and order-tag matching  ; pr:179, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 1 pr
+
+2026-12-10 zmre | docs(apple-email-import): working Mail rule script  ; hash:8d53a986508089386819e4cd0ee6ad00af962ed9, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    48 line
+    (github:zmre:ledgeline:loc:removed:md)  12 line
+    (github:zmre:ledgeline:loc:total:md)    36 line
+
+2026-12-11 github | Traffic: 8 views, 3 unique  ; event:views
+    (github:zmre:ledgeline:traffic:views)           8 view
+    (github:zmre:ledgeline:traffic:unique-viewers)  3 visitor
+
+2026-12-11 github | Traffic: 157 clones, 20 unique  ; event:clones
+    (github:zmre:ledgeline:traffic:clones)          157 clone
+    (github:zmre:ledgeline:traffic:unique-cloners)   20 visitor
+
+2026-12-11 zmre | test(apple-email-import): normalize hledger's CRLF output on Windows  ; hash:30dc0c261fafb5405fe4f4b81351292b7f209417, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    4 line
+    (github:zmre:ledgeline:loc:removed:rs)  1 line
+    (github:zmre:ledgeline:loc:total:rs)    3 line
+
+2026-12-11 zmre | Merge pull request #179 from zmre/2026-12-10-apple-resolver  ; hash:82e7669face966b489c73df87fdea974cd78cf5c, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | Merged PR #179: feat: ledgeline-apple-email-import and order-tag matching  ; pr:179, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 0 pr
+
+2026-12-11 zmre | docs: closed periods on the reconciliation and closing page  ; hash:c60316291d5ff3280130a671e5cb86c4d04fe13a, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    23 line
+    (github:zmre:ledgeline:loc:removed:md)   3 line
+    (github:zmre:ledgeline:loc:total:md)    20 line
+
+2026-12-11 zmre | feat(core): strict Dec parse that refuses ambiguous separators  ; hash:6eaffdf49df3d14789f6e70a327da7a4b47952b3, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)  186 line
+    (github:zmre:ledgeline:loc:total:rs)  186 line
+
+2026-12-11 zmre | feat(journal): automatic running balance for one selected account  ; hash:33c13ba79e4ead2cfc8338939b1e66940302b7dc, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:json)        1 line
+    (github:zmre:ledgeline:loc:removed:json)      1 line
+    (github:zmre:ledgeline:loc:added:rs)          9 line
+    (github:zmre:ledgeline:loc:total:rs)          9 line
+    (github:zmre:ledgeline:loc:added:svelte)    114 line
+    (github:zmre:ledgeline:loc:removed:svelte)   20 line
+    (github:zmre:ledgeline:loc:total:svelte)     94 line
+    (github:zmre:ledgeline:loc:added:ts)        190 line
+    (github:zmre:ledgeline:loc:removed:ts)        4 line
+    (github:zmre:ledgeline:loc:total:ts)        186 line
+
+2026-12-11 zmre | fix(journal): show a failed rows load with Retry instead of loading forever  ; hash:835149e43e64c15cf1495b524be75acd8880881f, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    97 line
+    (github:zmre:ledgeline:loc:removed:ts)  12 line
+    (github:zmre:ledgeline:loc:total:ts)    85 line
+
+2026-12-11 zmre | fix(core): bare amounts under D follow the usual decimal-mark order  ; hash:2d1a5dbdde8042137dbed77921f3eafbe9165872, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    37 line
+    (github:zmre:ledgeline:loc:removed:rs)  10 line
+    (github:zmre:ledgeline:loc:total:rs)    27 line
+
+2026-12-11 zmre | feat(core): hide problems by problems: tag or ignore-problems-through cutoff  ; hash:c6fc2436c6f8d0fca582807f7caf9332b7e81756, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1043 line
+    (github:zmre:ledgeline:loc:removed:rs)    53 line
+    (github:zmre:ledgeline:loc:total:rs)     990 line
+
+2026-12-11 zmre | feat(receivables): links optional, settlement sources, refunds, position  ; hash:a4e125f4cbc59ec9b5f5fb39f6fb5b3d61194ecc, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    760 line
+    (github:zmre:ledgeline:loc:removed:rs)  109 line
+    (github:zmre:ledgeline:loc:total:rs)    651 line
+
+2026-12-11 zmre | fix(settle): an overpayment never outranks an exact or short fit  ; hash:ffdf9eafb633b3458f0459deb6b9f9417b87a5f0, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    57 line
+    (github:zmre:ledgeline:loc:removed:rs)   2 line
+    (github:zmre:ledgeline:loc:total:rs)    55 line
+
+2026-12-11 zmre | feat(journal): running balance over a search counts matching transactions only  ; hash:208a09fc67cc406426db2a141209b9e11c76face, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:csv)    12 line
+    (github:zmre:ledgeline:loc:total:csv)    12 line
+    (github:zmre:ledgeline:loc:added:rs)    343 line
+    (github:zmre:ledgeline:loc:removed:rs)   56 line
+    (github:zmre:ledgeline:loc:total:rs)    287 line
+    (github:zmre:ledgeline:loc:added:sh)      6 line
+    (github:zmre:ledgeline:loc:total:sh)      6 line
+
+2026-12-11 zmre | feat(qb-import): per-row update choice and conflict details on the wire  ; hash:31c39cf14dfc8a11793020a973901a4a7c1ec1f9, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    458 line
+    (github:zmre:ledgeline:loc:removed:rs)   56 line
+    (github:zmre:ledgeline:loc:total:rs)    402 line
+
+2026-12-11 zmre | fix(invoicer): exact hours in the books' decimal mark, strict cells, total and deposit rows  ; hash:424329cae658532f9d64babf07cc6dcabfa18cb0, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)     34 line
+    (github:zmre:ledgeline:loc:removed:md)   17 line
+    (github:zmre:ledgeline:loc:total:md)     17 line
+    (github:zmre:ledgeline:loc:added:rs)    836 line
+    (github:zmre:ledgeline:loc:removed:rs)   64 line
+    (github:zmre:ledgeline:loc:total:rs)    772 line
+    (github:zmre:ledgeline:loc:added:ts)     52 line
+    (github:zmre:ledgeline:loc:removed:ts)    5 line
+    (github:zmre:ledgeline:loc:total:ts)     47 line
+
+2026-12-11 zmre | fix(server): no bodyless 500s  ; hash:492efae89f913d947f1bdf10b234c1d9b76e65cf, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    193 line
+    (github:zmre:ledgeline:loc:removed:rs)   17 line
+    (github:zmre:ledgeline:loc:total:rs)    176 line
+
+2026-12-11 zmre | feat(server): stderr log with -v/--debug, logged 500s and readable panics  ; hash:65058893f57716db1530cffadbb349f2ff368f11, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:lock)      4 line
+    (github:zmre:ledgeline:loc:total:lock)      4 line
+    (github:zmre:ledgeline:loc:added:rs)      379 line
+    (github:zmre:ledgeline:loc:removed:rs)      4 line
+    (github:zmre:ledgeline:loc:total:rs)      375 line
+    (github:zmre:ledgeline:loc:added:toml)     17 line
+    (github:zmre:ledgeline:loc:removed:toml)    2 line
+    (github:zmre:ledgeline:loc:total:toml)     15 line
+
+2026-12-11 zmre | feat(server): hidden problem counts and the ignore and cutoff writes  ; hash:105004461ccdbc18d8bb04378a2027e8acdb18c9, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    657 line
+    (github:zmre:ledgeline:loc:removed:rs)   21 line
+    (github:zmre:ledgeline:loc:total:rs)    636 line
+
+2026-12-11 zmre | feat(journal): debit and credit totals in the footer  ; hash:fc14a1856147d8e52b7cd929c45b00ca0ed4356c, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:rs)        262 line
+    (github:zmre:ledgeline:loc:removed:rs)        7 line
+    (github:zmre:ledgeline:loc:total:rs)        255 line
+    (github:zmre:ledgeline:loc:added:svelte)     43 line
+    (github:zmre:ledgeline:loc:removed:svelte)    3 line
+    (github:zmre:ledgeline:loc:total:svelte)     40 line
+    (github:zmre:ledgeline:loc:added:ts)        159 line
+    (github:zmre:ledgeline:loc:total:ts)        159 line
+
+2026-12-11 zmre | fix(apple-email-import): read each storefront's decimal mark  ; hash:3bfabfa436b8dfd14baa2bd562a02820d90e4ef5, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    11 line
+    (github:zmre:ledgeline:loc:removed:md)   2 line
+    (github:zmre:ledgeline:loc:total:md)     9 line
+    (github:zmre:ledgeline:loc:added:rs)    89 line
+    (github:zmre:ledgeline:loc:removed:rs)  17 line
+    (github:zmre:ledgeline:loc:total:rs)    72 line
+
+2026-12-11 zmre | fix(import): never lose id matching, skipped rows or errors silently  ; hash:25aab0b697cfed23664bd0d3a92328cd34cd80b0, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:md)         35 line
+    (github:zmre:ledgeline:loc:removed:md)        2 line
+    (github:zmre:ledgeline:loc:total:md)         33 line
+    (github:zmre:ledgeline:loc:added:rs)        545 line
+    (github:zmre:ledgeline:loc:removed:rs)       92 line
+    (github:zmre:ledgeline:loc:total:rs)        453 line
+    (github:zmre:ledgeline:loc:added:svelte)     13 line
+    (github:zmre:ledgeline:loc:removed:svelte)    1 line
+    (github:zmre:ledgeline:loc:total:svelte)     12 line
+    (github:zmre:ledgeline:loc:added:ts)         95 line
+    (github:zmre:ledgeline:loc:removed:ts)        2 line
+    (github:zmre:ledgeline:loc:total:ts)         93 line
+
+2026-12-11 zmre | feat(web): show the year on dates that aren't this year's  ; hash:51b5fa0074473ad6bf00108374d5e2d0037ff0b9, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     98 line
+    (github:zmre:ledgeline:loc:removed:svelte)   75 line
+    (github:zmre:ledgeline:loc:total:svelte)     23 line
+    (github:zmre:ledgeline:loc:added:ts)        245 line
+    (github:zmre:ledgeline:loc:removed:ts)       48 line
+    (github:zmre:ledgeline:loc:total:ts)        197 line
+
+2026-12-11 zmre | feat(server): POST /api/client-log for the SPAs' uncaught errors  ; hash:5399bb54e7d5418d3b325f854bf8a7e990c427d0, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    265 line
+    (github:zmre:ledgeline:loc:removed:rs)    2 line
+    (github:zmre:ledgeline:loc:total:rs)    263 line
+
+2026-12-11 zmre | feat(web): ignore problems from the drawer, hidden footer and cutoff  ; hash:a06154971fa14e115cb0f168e02f01514efe24c2, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    249 line
+    (github:zmre:ledgeline:loc:removed:svelte)    6 line
+    (github:zmre:ledgeline:loc:total:svelte)    243 line
+    (github:zmre:ledgeline:loc:added:ts)        418 line
+    (github:zmre:ledgeline:loc:removed:ts)       17 line
+    (github:zmre:ledgeline:loc:total:ts)        401 line
+
+2026-12-11 zmre | fix(web): label the startup metrics horizon "Metrics through"  ; hash:0fd0266bcc8f06037e00cfd11dde523f5049ec75, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:md)        1 line
+    (github:zmre:ledgeline:loc:removed:md)      1 line
+    (github:zmre:ledgeline:loc:added:svelte)    1 line
+    (github:zmre:ledgeline:loc:removed:svelte)  1 line
+    (github:zmre:ledgeline:loc:added:ts)        8 line
+    (github:zmre:ledgeline:loc:removed:ts)      8 line
+
+2026-12-11 zmre | fix(import): cap hledger's stderr in import errors at its last 15 lines  ; hash:878094c446252b87e7aa642a26936ccb84c77880, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    42 line
+    (github:zmre:ledgeline:loc:removed:rs)   5 line
+    (github:zmre:ledgeline:loc:total:rs)    37 line
+
+2026-12-11 zmre | fix(assistant): refuse amounts the books' decimal mark would misread  ; hash:627ef936424fa8eab586e0d8d1a338d692e1b611, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      2 line
+    (github:zmre:ledgeline:loc:total:md)      2 line
+    (github:zmre:ledgeline:loc:added:rs)    251 line
+    (github:zmre:ledgeline:loc:removed:rs)   18 line
+    (github:zmre:ledgeline:loc:total:rs)    233 line
+
+2026-12-11 zmre | docs: ignoring problems, the ignore-problems-through key, Metrics through  ; hash:243c94b63f0d9a1033da9582c366a67a3568b5d8, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    103 line
+    (github:zmre:ledgeline:loc:removed:md)    6 line
+    (github:zmre:ledgeline:loc:total:md)     97 line
+
+2026-12-11 zmre | test: settings over a config written by a newer version  ; hash:79a95f75790dde3c4f77c4e08b671b77f391d3eb, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)  258 line
+    (github:zmre:ledgeline:loc:total:rs)  258 line
+
+2026-12-11 zmre | fix(shell): a missing build asset is a 404, not the HTML shell  ; hash:3e804e02933d7359214cb238c754949ee990e730, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:rs)  23 line
+    (github:zmre:ledgeline:loc:total:rs)  23 line
+
+2026-12-11 zmre | Merge branch '2026-12-11-problems'  ; hash:e4e5e9ceb0f220f52b5231e93ce260246594afc1, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | feat(imports): list each differing row with a per-row choice  ; hash:69b9c0a21b7449068a47b0766c650f64c1e3051a, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:md)         14 line
+    (github:zmre:ledgeline:loc:removed:md)        5 line
+    (github:zmre:ledgeline:loc:total:md)          9 line
+    (github:zmre:ledgeline:loc:added:svelte)    320 line
+    (github:zmre:ledgeline:loc:removed:svelte)   26 line
+    (github:zmre:ledgeline:loc:total:svelte)    294 line
+    (github:zmre:ledgeline:loc:added:ts)        614 line
+    (github:zmre:ledgeline:loc:removed:ts)       68 line
+    (github:zmre:ledgeline:loc:total:ts)        546 line
+
+2026-12-11 zmre | Merge branch '2026-12-11-qb-years'  ; hash:d40abbcf4bd3d6da0c03e1af01785b1988d86455, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | fix(edit): roll back a multi-file save that fails part-way  ; hash:42f5068a4ca261033d9e3fc684748a1372a14d99, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    377 line
+    (github:zmre:ledgeline:loc:removed:rs)   30 line
+    (github:zmre:ledgeline:loc:total:rs)    347 line
+
+2026-12-11 zmre | fix(invoicer): receivables without links, figures match their lists  ; hash:9ce2c499a8089263c4e8016a35be93796eed2f78, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:json)    128 line
+    (github:zmre:ledgeline:loc:removed:json)   11 line
+    (github:zmre:ledgeline:loc:total:json)    117 line
+    (github:zmre:ledgeline:loc:added:rs)      616 line
+    (github:zmre:ledgeline:loc:removed:rs)    137 line
+    (github:zmre:ledgeline:loc:total:rs)      479 line
+
+2026-12-11 zmre | feat(ui-prefs): shared receivableMatching preference  ; hash:f33df66f3f5d749155e286509206102850f6eb28, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:json)     1 line
+    (github:zmre:ledgeline:loc:removed:json)   1 line
+    (github:zmre:ledgeline:loc:added:rs)      60 line
+    (github:zmre:ledgeline:loc:removed:rs)     4 line
+    (github:zmre:ledgeline:loc:total:rs)      56 line
+
+2026-12-11 zmre | feat(settings): choose how unlinked payments match invoices  ; hash:a9a95e6508e4543c61ec66851a14fcdcadc6c187, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:md)          9 line
+    (github:zmre:ledgeline:loc:removed:md)        7 line
+    (github:zmre:ledgeline:loc:total:md)          2 line
+    (github:zmre:ledgeline:loc:added:svelte)     73 line
+    (github:zmre:ledgeline:loc:removed:svelte)    8 line
+    (github:zmre:ledgeline:loc:total:svelte)     65 line
+    (github:zmre:ledgeline:loc:added:ts)        209 line
+    (github:zmre:ledgeline:loc:removed:ts)       25 line
+    (github:zmre:ledgeline:loc:total:ts)        184 line
+
+2026-12-11 zmre | fix(types): fold G/V/C subtypes wherever an account type is compared  ; hash:922996692cc89f67379e45fad0248d9533f674a6, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    100 line
+    (github:zmre:ledgeline:loc:removed:rs)   20 line
+    (github:zmre:ledgeline:loc:total:rs)     80 line
+    (github:zmre:ledgeline:loc:added:ts)     36 line
+    (github:zmre:ledgeline:loc:removed:ts)   14 line
+    (github:zmre:ledgeline:loc:total:ts)     22 line
+
+2026-12-11 zmre | feat(journal): export the filtered journal as an hledger journal  ; hash:2d9adc2a7358ff9467cd450f15fec8e3929be223, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:journal)    69 line
+    (github:zmre:ledgeline:loc:total:journal)    69 line
+    (github:zmre:ledgeline:loc:added:noext)       1 line
+    (github:zmre:ledgeline:loc:total:noext)       1 line
+    (github:zmre:ledgeline:loc:added:rs)        655 line
+    (github:zmre:ledgeline:loc:removed:rs)        2 line
+    (github:zmre:ledgeline:loc:total:rs)        653 line
+    (github:zmre:ledgeline:loc:added:svelte)    117 line
+    (github:zmre:ledgeline:loc:removed:svelte)    6 line
+    (github:zmre:ledgeline:loc:total:svelte)    111 line
+    (github:zmre:ledgeline:loc:added:ts)        292 line
+    (github:zmre:ledgeline:loc:removed:ts)       19 line
+    (github:zmre:ledgeline:loc:total:ts)        273 line
+
+2026-12-11 zmre | feat(reporter): aging falls back to the shared receivableMatching  ; hash:2f8aef6e9b6203b6459cc587ed171a0733e790bb, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    88 line
+    (github:zmre:ledgeline:loc:removed:rs)  25 line
+    (github:zmre:ledgeline:loc:total:rs)    63 line
+
+2026-12-11 zmre | feat(ui): error page, error boundaries and client error reporting  ; hash:81995ad3e5a07d8260f064a39def766d9ed0b102, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    346 line
+    (github:zmre:ledgeline:loc:removed:svelte)  104 line
+    (github:zmre:ledgeline:loc:total:svelte)    242 line
+    (github:zmre:ledgeline:loc:added:ts)        415 line
+    (github:zmre:ledgeline:loc:removed:ts)        2 line
+    (github:zmre:ledgeline:loc:total:ts)        413 line
+
+2026-12-11 zmre | fix(sync): write a linked account through the journal editor  ; hash:ba95219a5f3317318f8423828e31415e258eb295, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    278 line
+    (github:zmre:ledgeline:loc:removed:rs)  112 line
+    (github:zmre:ledgeline:loc:total:rs)    166 line
+
+2026-12-11 zmre | feat(export): mark xlsx journal groups with the transaction's id  ; hash:34bf6072b90b1c9b72eee0b175801ac415b6089b, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     1 line
+    (github:zmre:ledgeline:loc:removed:md)   1 line
+    (github:zmre:ledgeline:loc:added:rs)    33 line
+    (github:zmre:ledgeline:loc:removed:rs)   3 line
+    (github:zmre:ledgeline:loc:total:rs)    30 line
+    (github:zmre:ledgeline:loc:added:ts)    94 line
+    (github:zmre:ledgeline:loc:removed:ts)   7 line
+    (github:zmre:ledgeline:loc:total:ts)    87 line
+
+2026-12-11 zmre | fix(web): keep long engine error bodies and type 5xx sentences as EngineError  ; hash:a38ab39f021e4cf3a124652912593e4f615d7fa6, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    3 line
+    (github:zmre:ledgeline:loc:total:svelte)    3 line
+    (github:zmre:ledgeline:loc:added:ts)      115 line
+    (github:zmre:ledgeline:loc:removed:ts)     30 line
+    (github:zmre:ledgeline:loc:total:ts)       85 line
+
+2026-12-11 zmre | test(receivables): QuickBooks-shaped books and figure-equals-list  ; hash:8a3e4410046e8c747d4b1055a28742cbceb7cb88, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:csv)       10 line
+    (github:zmre:ledgeline:loc:total:csv)       10 line
+    (github:zmre:ledgeline:loc:added:journal)   82 line
+    (github:zmre:ledgeline:loc:total:journal)   82 line
+    (github:zmre:ledgeline:loc:added:md)         1 line
+    (github:zmre:ledgeline:loc:total:md)         1 line
+    (github:zmre:ledgeline:loc:added:rs)       238 line
+    (github:zmre:ledgeline:loc:removed:rs)       1 line
+    (github:zmre:ledgeline:loc:total:rs)       237 line
+    (github:zmre:ledgeline:loc:added:sh)         8 line
+    (github:zmre:ledgeline:loc:total:sh)         8 line
+
+2026-12-11 zmre | fix(invoicer): always book a due: tag  ; hash:57d49e8a77ec67dde6f113218a1523874b9a4c10, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    28 line
+    (github:zmre:ledgeline:loc:removed:rs)   1 line
+    (github:zmre:ledgeline:loc:total:rs)    27 line
+
+2026-12-11 zmre | docs(journal): automatic and search running balances, Dr/Cr totals, both export formats  ; hash:c455e47335bf66359e339317ae21c8392dc3c3e4, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)    100 line
+    (github:zmre:ledgeline:loc:removed:md)   16 line
+    (github:zmre:ledgeline:loc:total:md)     84 line
+    (github:zmre:ledgeline:loc:removed:rs)    1 line
+    (github:zmre:ledgeline:loc:total:rs)     -1 line
+
+2026-12-11 zmre | fix(web): read typed amounts in the commodity's decimal mark  ; hash:2a4eb860ce992ceb99039b3b67de7f84f7e1b536, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      4 line
+    (github:zmre:ledgeline:loc:total:md)      4 line
+    (github:zmre:ledgeline:loc:added:ts)    237 line
+    (github:zmre:ledgeline:loc:removed:ts)   45 line
+    (github:zmre:ledgeline:loc:total:ts)    192 line
+
+2026-12-11 zmre | style: cargo fmt, keep the ui-prefs defaults test under json!'s recursion limit  ; hash:72c0c84f3fa8b1a28a6c7759e3ebd76ebbc249ed, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    140 line
+    (github:zmre:ledgeline:loc:removed:rs)   42 line
+    (github:zmre:ledgeline:loc:total:rs)     98 line
+
+2026-12-11 zmre | fix(ui): surface failures that were swallowed or left stale  ; hash:7651749b66a0a9c7639e9e358cfa34750dcc9643, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    115 line
+    (github:zmre:ledgeline:loc:removed:svelte)   28 line
+    (github:zmre:ledgeline:loc:total:svelte)     87 line
+    (github:zmre:ledgeline:loc:added:ts)         94 line
+    (github:zmre:ledgeline:loc:removed:ts)       12 line
+    (github:zmre:ledgeline:loc:total:ts)         82 line
+
+2026-12-11 zmre | feat(invoicer-web): dashboard balance line, per-commodity links and the unfiled explanation  ; hash:fba7b4ad7133d367f2b3930f4d0043f947f0c1a7, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)    160 line
+    (github:zmre:ledgeline:loc:removed:svelte)   34 line
+    (github:zmre:ledgeline:loc:total:svelte)    126 line
+    (github:zmre:ledgeline:loc:added:ts)        185 line
+    (github:zmre:ledgeline:loc:removed:ts)       47 line
+    (github:zmre:ledgeline:loc:total:ts)        138 line
+
+2026-12-11 zmre | style: prettier  ; hash:ac6aa4bf3244cb126b913dc36c21f39b6f9e25ec, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     1 line
+    (github:zmre:ledgeline:loc:removed:svelte)   1 line
+    (github:zmre:ledgeline:loc:added:ts)         1 line
+    (github:zmre:ledgeline:loc:removed:ts)       3 line
+    (github:zmre:ledgeline:loc:total:ts)        -2 line
+
+2026-12-11 zmre | fix(ui): tolerate unknown display-only values and unformattable dates  ; hash:8e59bd1c713aa8c421003977a4d717834188103a, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:ts)    116 line
+    (github:zmre:ledgeline:loc:removed:ts)   21 line
+    (github:zmre:ledgeline:loc:total:ts)     95 line
+
+2026-12-11 zmre | test(journal): live running balance over a search counts matching transactions  ; hash:13f70389f51acec1dda055294fb59f75cd3d5092, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    13 line
+    (github:zmre:ledgeline:loc:removed:ts)   2 line
+    (github:zmre:ledgeline:loc:total:ts)    11 line
+
+2026-12-11 zmre | style: clippy and fmt  ; hash:ff4c76d7db6279896afb63bb59f54290d2489cc3, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    50 line
+    (github:zmre:ledgeline:loc:removed:rs)  20 line
+    (github:zmre:ledgeline:loc:total:rs)    30 line
+
+2026-12-11 zmre | test(web): handleError keeps the message, every Settings tab opens clean  ; hash:39cc5d692bfeb867f1cf796cee8831e7f1a02e77, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:ts)  43 line
+    (github:zmre:ledgeline:loc:total:ts)  43 line
+
+2026-12-11 zmre | feat(invoicer): the Books panel says how each payment was matched  ; hash:601cc85e124704c90342ecf9324ff4885428b448, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:rs)        7 line
+    (github:zmre:ledgeline:loc:total:rs)        7 line
+    (github:zmre:ledgeline:loc:added:svelte)    7 line
+    (github:zmre:ledgeline:loc:removed:svelte)  1 line
+    (github:zmre:ledgeline:loc:total:svelte)    6 line
+    (github:zmre:ledgeline:loc:added:ts)        7 line
+    (github:zmre:ledgeline:loc:total:ts)        7 line
+
+2026-12-11 zmre | docs: seeing what went wrong (-v, --debug, error page) and changelog  ; hash:6f1b73a47784f68e8e8bc49773301a032d4904e3, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  28 line
+    (github:zmre:ledgeline:loc:total:md)  28 line
+
+2026-12-11 zmre | Merge branch '2026-12-11-journal'  ; hash:d09e8c27ceaf6306ab470ac7a232168dd9632241, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | docs(changelog): one Fixed list for 0.5.1  ; hash:fa37f667d5b5f10d110ef8ad8b65b9ce784346b5, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:removed:md)   1 line
+    (github:zmre:ledgeline:loc:total:md)    -1 line
+
+2026-12-11 zmre | docs: links are optional, the three ways payments match, and Home's balance line  ; hash:7715f19383b30169d0fa105b769fa68c738bdda0, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    69 line
+    (github:zmre:ledgeline:loc:removed:md)  17 line
+    (github:zmre:ledgeline:loc:total:md)    52 line
+
+2026-12-11 zmre | fix(reporter): subtract children from parents only in tree tables  ; hash:c7681503edf3458ecc6a48ed7d682c35e980d6f8, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    104 line
+    (github:zmre:ledgeline:loc:removed:rs)   10 line
+    (github:zmre:ledgeline:loc:total:rs)     94 line
+
+2026-12-11 zmre | fix(assistant): bucket totals and finds by posting date  ; hash:ad8d9af4bc635ec64905ffcf5a8c87a35302990b, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    90 line
+    (github:zmre:ledgeline:loc:removed:rs)  16 line
+    (github:zmre:ledgeline:loc:total:rs)    74 line
+
+2026-12-11 zmre | fix(types): infer account types from names exactly as hledger 2 does  ; hash:fc76989fe0076e513682989e0f489888d14064e8, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:json)    72 line
+    (github:zmre:ledgeline:loc:removed:json)   2 line
+    (github:zmre:ledgeline:loc:total:json)    70 line
+    (github:zmre:ledgeline:loc:added:md)       1 line
+    (github:zmre:ledgeline:loc:removed:md)     1 line
+    (github:zmre:ledgeline:loc:added:rs)      99 line
+    (github:zmre:ledgeline:loc:removed:rs)    67 line
+    (github:zmre:ledgeline:loc:total:rs)      32 line
+    (github:zmre:ledgeline:loc:added:ts)      25 line
+    (github:zmre:ledgeline:loc:removed:ts)    11 line
+    (github:zmre:ledgeline:loc:total:ts)      14 line
+
+2026-12-11 zmre | docs(changelog): write safety, account types and assistant dates  ; hash:804b315199f1f10e8ba310ec7603affe2dbae256, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:md)  5 line
+    (github:zmre:ledgeline:loc:total:md)  5 line
+
+2026-12-11 zmre | feat(invoicer): config prints the receivable matching in use  ; hash:f2d0074b1cacd3e7d5bd0a88f835969963fdf069, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:json)   2 line
+    (github:zmre:ledgeline:loc:total:json)   2 line
+    (github:zmre:ledgeline:loc:added:md)     1 line
+    (github:zmre:ledgeline:loc:removed:md)   1 line
+    (github:zmre:ledgeline:loc:added:rs)    23 line
+    (github:zmre:ledgeline:loc:removed:rs)   5 line
+    (github:zmre:ledgeline:loc:total:rs)    18 line
+
+2026-12-11 zmre | fix(reporter): Show entries of a historical report starts at the beginning  ; hash:6b0eacabd79d59db476e7de9e60c742f9f19663f, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:md)         3 line
+    (github:zmre:ledgeline:loc:removed:md)       1 line
+    (github:zmre:ledgeline:loc:total:md)         2 line
+    (github:zmre:ledgeline:loc:added:rs)        98 line
+    (github:zmre:ledgeline:loc:total:rs)        98 line
+    (github:zmre:ledgeline:loc:added:svelte)     9 line
+    (github:zmre:ledgeline:loc:removed:svelte)   4 line
+    (github:zmre:ledgeline:loc:total:svelte)     5 line
+    (github:zmre:ledgeline:loc:added:ts)         2 line
+    (github:zmre:ledgeline:loc:total:ts)         2 line
+
+2026-12-11 zmre | test(invoicer): Grand total is a default total word  ; hash:258958969723719e79bb96220319aa9e787989d7, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:json)    4 line
+    (github:zmre:ledgeline:loc:removed:json)  2 line
+    (github:zmre:ledgeline:loc:total:json)    2 line
+    (github:zmre:ledgeline:loc:added:rs)      1 line
+    (github:zmre:ledgeline:loc:removed:rs)    1 line
+    (github:zmre:ledgeline:loc:added:ts)      1 line
+    (github:zmre:ledgeline:loc:removed:ts)    1 line
+
+2026-12-11 zmre | test(invoicer): re-record config snapshots for Grand total  ; hash:6d7172e2cacc9e53dc88d6fb87b45c3084b61c1e, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:json)    4 line
+    (github:zmre:ledgeline:loc:removed:json)  2 line
+    (github:zmre:ledgeline:loc:total:json)    2 line
+
+2026-12-11 zmre | Merge branch '2026-12-11-errors'  ; hash:d2e911bb5b8dd455c1846c86715a022002fa8350, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | chore: drop an import the errors merge left unused  ; hash:bbd220014b5206b216c98d578654eaed8bbe1f8b, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    1 line
+    (github:zmre:ledgeline:loc:removed:rs)  1 line
+
+2026-12-11 zmre | refactor(core): sort unapplied credits by key  ; hash:02f82326f586411878387535da2c9e7b8021fe80, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)     1 line
+    (github:zmre:ledgeline:loc:removed:rs)   2 line
+    (github:zmre:ledgeline:loc:total:rs)    -1 line
+
+2026-12-11 zmre | test(sync): shortDate lost its locale argument in the years merge  ; hash:59960e5a2d8e461e0fb7a933a803a400079de7a9, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)    1 line
+    (github:zmre:ledgeline:loc:removed:ts)  1 line
+
+2026-12-11 zmre | style: prettier  ; hash:d0f6563422ac08408a9b9c8adf19041070c5c1f8, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)    7 line
+    (github:zmre:ledgeline:loc:removed:ts)  2 line
+    (github:zmre:ledgeline:loc:total:ts)    5 line
+
+2026-12-11 zmre | fix(reporter): a tracker counts in its usual commodity, not the latest  ; hash:3fd8b63842a388506d57194334d1568b02d0761f, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      1 line
+    (github:zmre:ledgeline:loc:removed:md)    1 line
+    (github:zmre:ledgeline:loc:added:rs)    114 line
+    (github:zmre:ledgeline:loc:removed:rs)    7 line
+    (github:zmre:ledgeline:loc:total:rs)    107 line
+
+2026-12-11 zmre | fix(reporter): holding Space checks off once  ; hash:71c85569f001aa0e7764c52154bc11fc537789d7, user:zmre
+    (github:zmre:ledgeline:commits)              1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     1 line
+    (github:zmre:ledgeline:loc:removed:svelte)   1 line
+    (github:zmre:ledgeline:loc:added:ts)        61 line
+    (github:zmre:ledgeline:loc:removed:ts)       3 line
+    (github:zmre:ledgeline:loc:total:ts)        58 line
+
+2026-12-11 zmre | fix(reporter): a negative goal is reached below zero  ; hash:100c5ecc0676f1f140dde418199837479efbd844, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)     4 line
+    (github:zmre:ledgeline:loc:total:md)     4 line
+    (github:zmre:ledgeline:loc:added:rs)    46 line
+    (github:zmre:ledgeline:loc:removed:rs)   5 line
+    (github:zmre:ledgeline:loc:total:rs)    41 line
+    (github:zmre:ledgeline:loc:added:ts)    10 line
+    (github:zmre:ledgeline:loc:removed:ts)   2 line
+    (github:zmre:ledgeline:loc:total:ts)     8 line
+
+2026-12-11 zmre | Merge branch '2026-12-11-decimal'  ; hash:3ed504ea2769d861637df961a1cb8093ae1bba01, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | Merge branch '2026-12-11-receivables'  ; hash:4e4f22d23e6441ab993ed94e0d2d02cac637b984, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | style: prettier  ; hash:d5c5606053c14eee86b9cd8ba6e6bf20a3a2b87f, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)    2 line
+    (github:zmre:ledgeline:loc:removed:ts)  1 line
+    (github:zmre:ledgeline:loc:total:ts)    1 line
+
+2026-12-11 zmre | docs(changelog): Reporter fixes  ; hash:466080af6fe4a22c797ea8ccbb113e2eb2121bde, user:zmre
+    (github:zmre:ledgeline:commits)       1 commit
+    (github:zmre:ledgeline:loc:added:md)  5 line
+    (github:zmre:ledgeline:loc:total:md)  5 line
+
+2026-12-11 zmre | test: re-snapshot ui-prefs wire after merging the two new prefs  ; hash:96ab843434390fd7f3f03099f29be3ba7302209c, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:json)    1 line
+    (github:zmre:ledgeline:loc:removed:json)  1 line
+
+2026-12-11 zmre | style: cargo fmt  ; hash:a41c2d6ff140f72082403a1692304ce7e65d5172, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    7 line
+    (github:zmre:ledgeline:loc:removed:rs)  1 line
+    (github:zmre:ledgeline:loc:total:rs)    6 line
+
+2026-12-11 zmre | fix(insights): 'new' instead of 0.0%, and no margin over negative revenue in the export  ; hash:30d369a1629c2b0b78dc7669fe46ea9ccfda5517, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:md)          2 line
+    (github:zmre:ledgeline:loc:total:md)          2 line
+    (github:zmre:ledgeline:loc:added:svelte)      2 line
+    (github:zmre:ledgeline:loc:removed:svelte)   12 line
+    (github:zmre:ledgeline:loc:total:svelte)    -10 line
+    (github:zmre:ledgeline:loc:added:ts)         52 line
+    (github:zmre:ledgeline:loc:removed:ts)        5 line
+    (github:zmre:ledgeline:loc:total:ts)         47 line
+
+2026-12-11 zmre | fix(export): the hledger export route answers a build failure with a message  ; hash:3be09da2c0ac79207caaf5888c95a72ad84667d4, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    2 line
+    (github:zmre:ledgeline:loc:removed:rs)  2 line
+
+2026-12-11 zmre | Merge branch '2026-12-11-integrity'  ; hash:081ebdced50be392fcd2319ed8fc3c6c909d9a40, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-11 zmre | docs(changelog): one New, Changed and Fixed list for 0.5.1  ; hash:c9858a5c9f38d2ecdef4cc5d553cea6df18b1326, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    10 line
+    (github:zmre:ledgeline:loc:removed:md)  16 line
+    (github:zmre:ledgeline:loc:total:md)    -6 line
+
+2026-12-11 zmre | test: fixes for the merged batch (fixture tree scans, view-setting count)  ; hash:74a9853c8fc27494f56e0fe010a591d5347bf627, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:journal)  1 line
+    (github:zmre:ledgeline:loc:total:journal)  1 line
+    (github:zmre:ledgeline:loc:added:rs)       5 line
+    (github:zmre:ledgeline:loc:total:rs)       5 line
+    (github:zmre:ledgeline:loc:added:ts)       1 line
+    (github:zmre:ledgeline:loc:removed:ts)     1 line
+
+2026-12-11 zmre | fix(problems): loading from an effect no longer reruns it forever  ; hash:acbbd92bf86adb9d8025e44685d1030c8a36c2d2, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:ts)    33 line
+    (github:zmre:ledgeline:loc:removed:ts)   6 line
+    (github:zmre:ledgeline:loc:total:ts)    27 line
+
+2026-12-11 zmre | Opened PR #180: Bug batch: receivables without links, import diffs, error handling, decimal marks, journal features  ; pr:180, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 1 pr
+
+2026-12-12 zmre | fix(accrual): a recognition save lands both files or neither  ; hash:b416b5988996191f272b0dc6f895a33859af272b, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      1 line
+    (github:zmre:ledgeline:loc:total:md)      1 line
+    (github:zmre:ledgeline:loc:added:rs)    600 line
+    (github:zmre:ledgeline:loc:removed:rs)   58 line
+    (github:zmre:ledgeline:loc:total:rs)    542 line
+
+2026-12-12 zmre | test(assistant): the proposals store and its approve requests  ; hash:be0fd701ba507c1a55d5e24d6532127ded044c11, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:ts)  427 line
+    (github:zmre:ledgeline:loc:total:ts)  427 line
+
+2026-12-12 zmre | fix(assistant): a proposed description is only a description  ; hash:391b5932886c68b9e792e5046b644c5d64ab7f43, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)      1 line
+    (github:zmre:ledgeline:loc:total:md)      1 line
+    (github:zmre:ledgeline:loc:added:rs)    374 line
+    (github:zmre:ledgeline:loc:removed:rs)    9 line
+    (github:zmre:ledgeline:loc:total:rs)    365 line
+
+2026-12-12 zmre | fix(import): report a rules revision with each dry run, and a route to check it  ; hash:2e2ca8d090bcd9a15e8e9ad0d4220dee1dbed14c, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    426 line
+    (github:zmre:ledgeline:loc:removed:rs)    6 line
+    (github:zmre:ledgeline:loc:total:rs)    420 line
+
+2026-12-12 zmre | fix(imports): re-run the dry run when a rules file in play changes  ; hash:531a0993440b38490a9d7394243b59b77d764a7d, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:md)          9 line
+    (github:zmre:ledgeline:loc:total:md)          9 line
+    (github:zmre:ledgeline:loc:added:svelte)     16 line
+    (github:zmre:ledgeline:loc:removed:svelte)    1 line
+    (github:zmre:ledgeline:loc:total:svelte)     15 line
+    (github:zmre:ledgeline:loc:added:ts)        310 line
+    (github:zmre:ledgeline:loc:removed:ts)        5 line
+    (github:zmre:ledgeline:loc:total:ts)        305 line
+
+2026-12-12 zmre | fix(receivables): a refund reverses a payment, never a new invoice  ; hash:aa1aff5c4355de4bbb6e8b8baa19708432fbf861, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    567 line
+    (github:zmre:ledgeline:loc:removed:rs)  144 line
+    (github:zmre:ledgeline:loc:total:rs)    423 line
+
+2026-12-12 zmre | fix(invoicer): match customer names one way everywhere  ; hash:8b05aed1ae01e89c0d593db399053471b00481c2, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    49 line
+    (github:zmre:ledgeline:loc:removed:rs)  13 line
+    (github:zmre:ledgeline:loc:total:rs)    36 line
+
+2026-12-12 zmre | fix(time): value unbilled time from the exact duration  ; hash:704969d0c60456db82c3b9b4bc6245ed09bbf6f7, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    39 line
+    (github:zmre:ledgeline:loc:removed:rs)   2 line
+    (github:zmre:ledgeline:loc:total:rs)    37 line
+
+2026-12-12 zmre | test(invoicer): booked lines round to the commodity and the total is their sum  ; hash:ee1f6b5b550edd37e572321db6d2320ab52ddaef, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:rs)  67 line
+    (github:zmre:ledgeline:loc:total:rs)  67 line
+
+2026-12-12 zmre | feat(apple-email-import): a storefront currency for $ and ¥  ; hash:c0e2993c4b3a43674ecefaf797f0548199b75452, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:md)     14 line
+    (github:zmre:ledgeline:loc:removed:md)    5 line
+    (github:zmre:ledgeline:loc:total:md)      9 line
+    (github:zmre:ledgeline:loc:added:rs)    288 line
+    (github:zmre:ledgeline:loc:removed:rs)   35 line
+    (github:zmre:ledgeline:loc:total:rs)    253 line
+
+2026-12-12 zmre | test(invoicer): unit tests for the bill table engine  ; hash:5df9eeec7e4df4d932dd178ddfffe32961c8bcaf, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)  494 line
+    (github:zmre:ledgeline:loc:total:rs)  494 line
+
+2026-12-12 zmre | test(receivables): figures equal their lists with refunds and future dates  ; hash:dfcd1c25ff66bef0eae6fb6a044bfd3be75904c1, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    215 line
+    (github:zmre:ledgeline:loc:removed:rs)   63 line
+    (github:zmre:ledgeline:loc:total:rs)    152 line
+
+2026-12-12 zmre | fix(accounts): edit the first declaration and key tag lists by position  ; hash:91637a31ad40c3d410d4f9f7cb14bed31ee597fb, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:rs)         90 line
+    (github:zmre:ledgeline:loc:removed:rs)        5 line
+    (github:zmre:ledgeline:loc:total:rs)         85 line
+    (github:zmre:ledgeline:loc:added:svelte)     17 line
+    (github:zmre:ledgeline:loc:removed:svelte)    4 line
+    (github:zmre:ledgeline:loc:total:svelte)     13 line
+    (github:zmre:ledgeline:loc:added:ts)        131 line
+    (github:zmre:ledgeline:loc:removed:ts)        2 line
+    (github:zmre:ledgeline:loc:total:ts)        129 line
+
+2026-12-12 zmre | feat(problems): warn about an account declared more than once  ; hash:684985a3ad269532b9ca181994373507183ced3d, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:rs)      436 line
+    (github:zmre:ledgeline:loc:removed:rs)      1 line
+    (github:zmre:ledgeline:loc:total:rs)      435 line
+    (github:zmre:ledgeline:loc:added:svelte)    3 line
+    (github:zmre:ledgeline:loc:total:svelte)    3 line
+
+2026-12-12 zmre | fix(engine): merge a repeated account declaration the way hledger does  ; hash:b2ef83e408945da73523fa4d627230ae327c57e1, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    156 line
+    (github:zmre:ledgeline:loc:removed:rs)    6 line
+    (github:zmre:ledgeline:loc:total:rs)    150 line
+
+2026-12-12 zmre | docs: accounts declared more than once  ; hash:c605abfa6ae9aeae030092a6ecf3a1f999ccf290, user:zmre
+    (github:zmre:ledgeline:commits)        1 commit
+    (github:zmre:ledgeline:loc:added:md)  17 line
+    (github:zmre:ledgeline:loc:total:md)  17 line
+
+2026-12-12 zmre | Merge branch '2026-12-12-imports' into 2026-12-11-bug-fixes  ; hash:f69bb0418c3a4a22ce65828f8b3b25ca52fe7931, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-12 zmre | Merge branch '2026-12-12-recognition-tests' into 2026-12-11-bug-fixes  ; hash:b3b4054e61926055b28201a2a729d1de53ac4b82, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-12 zmre | Merge branch '2026-12-12-dup-accounts' into 2026-12-11-bug-fixes  ; hash:6dfe3c1eecc8cc785dc37a5bd1a0d7b9881d0017, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-12 zmre | docs: refunds, the as-of rule and customer name matching  ; hash:2b167da14baae7484ec3363fbf1ac3cf047bb92d, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:md)    19 line
+    (github:zmre:ledgeline:loc:removed:md)   3 line
+    (github:zmre:ledgeline:loc:total:md)    16 line
+
+2026-12-12 zmre | docs(receivables): open() reads everything, views use open_on  ; hash:9eab6cc27802d2fd6f04391cf7a0a280dbb66939, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:rs)    4 line
+    (github:zmre:ledgeline:loc:removed:rs)  1 line
+    (github:zmre:ledgeline:loc:total:rs)    3 line
+
+2026-12-12 zmre | fix(reporter): a tag listed twice in a tracker's tags: is offered once  ; hash:7bba8c250ed5854a9d8d24fc22221ce87e90f178, user:zmre
+    (github:zmre:ledgeline:commits)          1 commit
+    (github:zmre:ledgeline:loc:added:rs)    21 line
+    (github:zmre:ledgeline:loc:removed:rs)   1 line
+    (github:zmre:ledgeline:loc:total:rs)    20 line
+
+2026-12-12 zmre | Merge branch '2026-12-12-invoicer-fixes' into 2026-12-11-bug-fixes  ; hash:eaf8b603e89bf9d87bfdef339f160043a34fbdbb, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-12 zmre | fix(import): rank a stage's candidate cards again when their rules files change  ; hash:594297fc159958d27a65824b2f280a7e5bae2ad4, user:zmre
+    (github:zmre:ledgeline:commits)           1 commit
+    (github:zmre:ledgeline:loc:added:rs)    589 line
+    (github:zmre:ledgeline:loc:removed:rs)   75 line
+    (github:zmre:ledgeline:loc:total:rs)    514 line
+
+2026-12-12 zmre | docs(imports): the rules-file cards follow rules edits too  ; hash:db493accfd395d92eb7ebe07f167fa6afe727a77, user:zmre
+    (github:zmre:ledgeline:commits)         1 commit
+    (github:zmre:ledgeline:loc:added:md)    9 line
+    (github:zmre:ledgeline:loc:removed:md)  4 line
+    (github:zmre:ledgeline:loc:total:md)    5 line
+
+2026-12-12 zmre | fix(imports): refresh the rules-file cards in place when their rules change  ; hash:a9e4288e6f5623e1cb4a7d2268e48946d52a4c2b, user:zmre
+    (github:zmre:ledgeline:commits)               1 commit
+    (github:zmre:ledgeline:loc:added:svelte)     13 line
+    (github:zmre:ledgeline:loc:removed:svelte)    7 line
+    (github:zmre:ledgeline:loc:total:svelte)      6 line
+    (github:zmre:ledgeline:loc:added:ts)        659 line
+    (github:zmre:ledgeline:loc:removed:ts)       49 line
+    (github:zmre:ledgeline:loc:total:ts)        610 line
+
+2026-12-12 zmre | Merge branch '2026-12-12-rules-cards' into 2026-12-11-bug-fixes  ; hash:ef4cc5a54c0836245359674ca0963224507abe80, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-13 zmre | Opened PR #181: QuickBooks: keep account names, and read the Account List for types and tags  ; pr:181, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 2 pr
+
+2026-12-13 zmre | perf(prices): compact price table, lazy price graph, lazy /prices  ; hash:64d7b71c044e3bff93f5ce68461acb612f3ffaa6, user:zmre
+    (github:zmre:ledgeline:commits)            1 commit
+    (github:zmre:ledgeline:loc:added:py)     173 line
+    (github:zmre:ledgeline:loc:total:py)     173 line
+    (github:zmre:ledgeline:loc:added:rs)    1931 line
+    (github:zmre:ledgeline:loc:removed:rs)   680 line
+    (github:zmre:ledgeline:loc:total:rs)    1251 line
+
+2026-12-13 zmre | build(hledger): bundle hledger main (2.0.99) on every platform  ; hash:1e515ec62b03cb19db90e9475fbcd44a8a5f73ca, user:zmre
+    (github:zmre:ledgeline:commits)             1 commit
+    (github:zmre:ledgeline:loc:added:json)     26 line
+    (github:zmre:ledgeline:loc:removed:json)   26 line
+    (github:zmre:ledgeline:loc:added:lock)     18 line
+    (github:zmre:ledgeline:loc:total:lock)     18 line
+    (github:zmre:ledgeline:loc:added:md)       35 line
+    (github:zmre:ledgeline:loc:removed:md)     26 line
+    (github:zmre:ledgeline:loc:total:md)        9 line
+    (github:zmre:ledgeline:loc:added:nix)      36 line
+    (github:zmre:ledgeline:loc:removed:nix)    24 line
+    (github:zmre:ledgeline:loc:total:nix)      12 line
+    (github:zmre:ledgeline:loc:added:rs)       14 line
+    (github:zmre:ledgeline:loc:removed:rs)      3 line
+    (github:zmre:ledgeline:loc:total:rs)       11 line
+    (github:zmre:ledgeline:loc:added:sh)       16 line
+    (github:zmre:ledgeline:loc:removed:sh)     16 line
+    (github:zmre:ledgeline:loc:added:yml)     111 line
+    (github:zmre:ledgeline:loc:removed:yml)    26 line
+    (github:zmre:ledgeline:loc:total:yml)      85 line
+
+2026-12-13 zmre | Merge branch '2026-12-13-hledger-main' into 2026-12-13-big-price-test  ; hash:c50092af80bcf601b15bdb1516f9dda851d8ca98, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-13 zmre | Opened PR #182: Large price files: compact storage and lazy graph, bundle hledger main (2.0.99)  ; pr:182, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 3 pr
+
+2026-12-13 zmre | Opened PR #183: ledgeline-fetcher: REST APIs to CSV for hledger rules  ; pr:183, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 4 pr
+
+2026-12-13 zmre | Merge pull request #180 from zmre/2026-12-11-bug-fixes  ; hash:c62c701acb1b8786c1002b27150a1b8e167d4814, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-13 zmre | Merged PR #180: Bug batch: receivables without links, import diffs, error handling, decimal marks, journal features  ; pr:180, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 3 pr
+
+2026-12-13 zmre | Merged PR #181: QuickBooks: keep account names, and read the Account List for types and tags  ; pr:181, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 2 pr
+
+2026-12-13 zmre | Merge remote-tracking branch 'origin/main' into 2026-12-13-big-price-test  ; hash:4ec60bf7a3b0567807968189fdb4c10d5c592a3d, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-13 zmre | Merge pull request #182 from zmre/2026-12-13-big-price-test  ; hash:3ff8dea6925ff11e1e41200567e28ab1cfdec8a9, user:zmre, merge:
+    (github:zmre:ledgeline:merges)  1 commit
+
+2026-12-13 git | Lines of code at 3ff8dea6  ; event:loc, rev:3ff8dea6
+    (github:zmre:ledgeline:loc:total:md)       15 line = 32484 line
+    (github:zmre:ledgeline:loc:total:rs)      -11 line = 567276 line
+    (github:zmre:ledgeline:loc:total:svelte)   -4 line = 72632 line
+    (github:zmre:ledgeline:loc:total:ts)      -14 line = 191321 line
+
+2026-12-13 zmre | Merged PR #182: Large price files: compact storage and lazy graph, bundle hledger main (2.0.99)  ; pr:182, event:merged, user:zmre
+    (github:zmre:ledgeline:prs:merged)   1 pr
+    (github:zmre:ledgeline:prs:open)    -1 pr = 1 pr
+
+2026-12-13 zmre | Opened PR #184: Ask before sending holdings to Yahoo Finance  ; pr:184, event:opened, user:zmre
+    (github:zmre:ledgeline:prs:opened)  1 pr
+    (github:zmre:ledgeline:prs:open)    1 pr = 2 pr
+
+2026-12-13 zmre | Starred  ; event:starred, user:zmre
+    (github:zmre:ledgeline:stars)  1 star = 13 star
+
+2026-12-13 zmre | Started watching  ; event:watched, user:zmre
+    (github:zmre:ledgeline:watchers)  1 watcher = 1 watcher

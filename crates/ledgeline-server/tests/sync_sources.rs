@@ -1,0 +1,1230 @@
+//! Sync sources (`[[sync.source]]`): fetcher recipes, watched CSVs and
+//! Apple receipt emails, over a scratch copy of `fixtures/sample.journal`.
+//!
+//! Hermetic: fetcher logins live in a `MemoryStore`, and the one "API" is an
+//! axum server on 127.0.0.1 inside the test. Every statement and email is
+//! invented here.
+//!
+//! The imports run hledger, so they are gated behind
+//! `LEDGELINE_HLEDGER_SYNC_CHECK=1` like `sync_endpoints.rs`. The routes,
+//! `ledgeline.toml`, status, dismissal and the "not on this computer" paths
+//! always run.
+
+mod common;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use ledgeline::{AppDirs, AppState, MemoryStore, router_with_state};
+use ledgeline_core::feeds::devices;
+use ledgeline_sync::auth::{Credential, Profile, Profiles, Secret, SecretStore};
+use ledgeline_sync::config::ProfileName;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+const SYNC_CHECK: &str = "LEDGELINE_HLEDGER_SYNC_CHECK";
+
+macro_rules! require_hledger {
+    () => {
+        if std::env::var_os(SYNC_CHECK).is_none() {
+            eprintln!("skipping: set {SYNC_CHECK}=1 (or run `just hledger-checks`)");
+            return;
+        }
+    };
+}
+
+/// 2026-09-01 12:00 UTC.
+const NOW: i64 = 1_788_264_000;
+
+struct Tree {
+    dir: TempDir,
+    state: AppState,
+    logins: Arc<ledgeline_sync::auth::MemoryStore>,
+}
+
+impl Tree {
+    fn new() -> Self {
+        let dir = TempDir::new().expect("temp dir");
+        std::fs::copy(
+            common::fixture_journal_path(),
+            dir.path().join("sample.journal"),
+        )
+        .expect("copy the sample journal");
+        let dirs = AppDirs::under(dir.path().join("app"));
+        dirs.create_all().expect("app dirs");
+        let logins = Arc::new(ledgeline_sync::auth::MemoryStore::new());
+        let state = AppState::from_journal_path(dir.path().join("sample.journal"))
+            .expect("opens")
+            .with_app_dirs(dirs)
+            .with_secret_store(Arc::new(MemoryStore::new()))
+            .with_fetcher_store(logins.clone());
+        Self { dir, state, logins }
+    }
+
+    fn path(&self, relative: &str) -> PathBuf {
+        self.dir.path().join(relative)
+    }
+
+    fn write(&self, relative: &str, text: &str) {
+        let path = self.path(relative);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, text).expect("write");
+    }
+
+    fn read(&self, relative: &str) -> String {
+        std::fs::read_to_string(self.path(relative)).unwrap_or_default()
+    }
+
+    /// Every file in the books folder (the app's own folders, which these
+    /// tests keep inside it, left out), relative and sorted.
+    fn books_files(&self) -> Vec<String> {
+        fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("read dir").flatten() {
+                let path = entry.path();
+                let relative = path.strip_prefix(root).expect("inside").to_string_lossy();
+                // The cache, and the device files sync state adds.
+                if relative == "app" || relative.starts_with(".ledgeline-sync-") {
+                    continue;
+                }
+                if path.is_dir() {
+                    walk(&path, root, out);
+                } else {
+                    out.push(relative.into_owned());
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(self.dir.path(), self.dir.path(), &mut out);
+        out.sort();
+        out
+    }
+
+    /// Every device's import state for source `id`, merged from the device
+    /// files in the books, as hledger's `.seen`/`.latest` text.
+    fn dedup(&self, id: &str) -> Value {
+        let files: Vec<devices::DeviceFile> = device_files(self)
+            .iter()
+            .map(|name| devices::parse(&self.read(name)).expect("device file").value)
+            .collect();
+        let merged = devices::merge(&files, ledgeline_sync::runner::now_seconds());
+        let Some(source) = merged.sources.get(id) else {
+            return Value::Null;
+        };
+        json!({
+            "seen": devices::seen_text(&source.dedup.seen),
+            "latest": source
+                .dedup
+                .latest
+                .map(|latest| devices::latest_text(latest.date, latest.count)),
+        })
+    }
+
+    /// Start source `id` from hledger's `.seen` text `seen`, as another
+    /// device left it.
+    fn seed(&self, id: &str, seen: &str) {
+        let other = devices::DeviceId::parse("bbbbbbbbbbbb").expect("id");
+        let mut file = devices::DeviceFile::new(other.clone(), NOW);
+        file.sources.entry(id.to_string()).or_default().dedup.seen =
+            devices::parse_seen(seen).value;
+        self.write(&devices::file_name(&other), &devices::serialize(&file));
+    }
+
+    /// Nothing is left in the cache's private staging folders.
+    fn staging_is_empty(&self) -> bool {
+        std::fs::read_dir(self.path("app/cache/sync-import"))
+            .map_or(true, |mut entries| entries.next().is_none())
+    }
+
+    async fn call(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.map_or_else(Body::empty, |body| {
+                Body::from(serde_json::to_vec(&body).expect("json"))
+            }))
+            .expect("request");
+        let response = router_with_state(self.state.clone())
+            .oneshot(request)
+            .await
+            .expect("responds");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        (
+            status,
+            serde_json::from_str(&text).unwrap_or(Value::String(text)),
+        )
+    }
+
+    async fn status(&self) -> Value {
+        let (status, body) = self.call("GET", "/api/sync/status", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    async fn source(&self, id: &str) -> Value {
+        let body = self.status().await;
+        body["sources"]
+            .as_array()
+            .expect("sources")
+            .iter()
+            .find(|s| s["id"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} in {body}"))
+    }
+
+    async fn add(&self, body: Value) -> Value {
+        let (status, answer) = self.call("POST", "/api/sync/sources", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer
+    }
+
+    async fn run(&self, id: &str) -> Value {
+        let (status, answer) = self
+            .call("POST", &format!("/api/sync/sources/{id}/run"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer
+    }
+
+    async fn add_login(&self, name: &str, host: &str) {
+        Profiles::new(self.logins.clone() as Arc<dyn SecretStore>)
+            .with_env(|_| None)
+            .add(
+                &ProfileName(name.into()),
+                &Profile::new(
+                    host,
+                    Credential::Bearer {
+                        token: Secret::new("test-token"),
+                    },
+                ),
+            )
+            .await
+            .expect("login stored");
+    }
+}
+
+/// How many times `needle` appears in `haystack`.
+fn count(haystack: &str, needle: &str) -> usize {
+    haystack.matches(needle).count()
+}
+
+const UID_RULES: &str = "skip 1\nfields date, id, amount, description\ndedup uid %id\n\
+                         date-format %Y-%m-%d\naccount1 assets:bank:checking\n\
+                         account2 expenses:groceries\ncurrency $\n";
+
+const DATE_RULES: &str = "skip 1\nfields date, id, amount, description\n\
+                          date-format %Y-%m-%d\naccount1 assets:bank:checking\n\
+                          account2 expenses:groceries\ncurrency $\n";
+
+// ---------------------------------------------------------------------------
+// Routes and ledgeline.toml
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn sources_are_added_changed_listed_and_removed() {
+    let tree = Tree::new();
+    tree.write("imports/watch.csv.rules", DATE_RULES);
+    tree.write("statements/a.csv", "date,id,amount,description\n");
+    tree.write("fetch/stripe.largs", "--url=https://api.example.test/x\n");
+    assert!(!tree.path("ledgeline.toml").exists());
+
+    let added = tree
+        .add(json!({
+            "kind": "csv",
+            "label": "Lakeside statements",
+            "watch": "statements/",
+            "rules": "imports/watch.csv.rules",
+            "target": "sample.journal"
+        }))
+        .await;
+    assert_eq!(added["id"], "lakeside-statements");
+    assert_eq!(added["kind"], "csv");
+    assert_eq!(added["enabled"], true);
+    assert!(added.get("problem").is_none(), "{added}");
+    assert!(
+        added.get("dismissed").is_none(),
+        "omitted when false: {added}"
+    );
+    let toml = tree.read("ledgeline.toml");
+    assert!(toml.contains("[[sync.source]]"), "{toml}");
+
+    // A second with the same name gets its own id.
+    let again = tree
+        .add(json!({
+            "kind": "csv", "label": "Lakeside statements", "watch": "statements/a.csv",
+            "rules": "imports/watch.csv.rules", "target": "sample.journal", "enabled": false
+        }))
+        .await;
+    assert_eq!(again["id"], "lakeside-statements-2");
+
+    let (status, patched) = tree
+        .call(
+            "PATCH",
+            "/api/sync/sources/lakeside-statements-2",
+            Some(json!({"label": "Old", "enabled": true, "watch": "nowhere/"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{patched}");
+    assert_eq!(patched["label"], "Old");
+    assert_eq!(patched["problem"]["code"], "missingFile", "{patched}");
+
+    // Untrusted paths are refused before they are written.
+    let (status, _) = tree
+        .call(
+            "POST",
+            "/api/sync/sources",
+            Some(
+                json!({"kind": "csv", "label": "x", "watch": "../out", "rules": "a.rules",
+                        "target": "sample.journal"}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, files) = tree
+        .call("GET", "/api/sync/sources/files?kind=csv", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(files, json!(["statements/a.csv"]));
+    let (_, files) = tree
+        .call("GET", "/api/sync/sources/files?kind=largs", None)
+        .await;
+    assert_eq!(files, json!(["fetch/stripe.largs"]));
+    let (_, files) = tree
+        .call("GET", "/api/sync/sources/files?kind=rules", None)
+        .await;
+    assert_eq!(files, json!(["imports/watch.csv.rules"]));
+
+    let (status, body) = tree
+        .call("DELETE", "/api/sync/sources/lakeside-statements-2", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"ok": true}));
+    let (status, _) = tree
+        .call("DELETE", "/api/sync/sources/lakeside-statements-2", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        tree.status().await["sources"].as_array().map(Vec::len),
+        Some(1)
+    );
+}
+
+#[tokio::test]
+async fn the_apple_rules_are_written_once_inside_the_books() {
+    let tree = Tree::new();
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/apple-rules",
+            Some(json!({"path": "apple-receipts.csv.rules"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"path": "apple-receipts.csv.rules"}));
+    let written = tree.read("apple-receipts.csv.rules");
+    assert!(written.contains("fields date, order_id"), "{written}");
+
+    // Never overwritten.
+    tree.write("apple-receipts.csv.rules", "# mine\n");
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/apple-rules",
+            Some(json!({"path": "apple-receipts.csv.rules"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(tree.read("apple-receipts.csv.rules"), "# mine\n");
+
+    for bad in [
+        "../apple.rules",
+        "/tmp/apple.rules",
+        ".hidden/apple.rules",
+        "apple.txt",
+    ] {
+        let (status, body) = tree
+            .call(
+                "POST",
+                "/api/sync/sources/apple-rules",
+                Some(json!({"path": bad})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn dismissing_is_per_computer_and_never_touches_ledgeline_toml() {
+    let tree = Tree::new();
+    tree.write("imports/watch.csv.rules", DATE_RULES);
+    tree.write("statements/a.csv", "date,id,amount,description\n");
+    tree.add(json!({
+        "kind": "csv", "label": "Box", "watch": "statements/",
+        "rules": "imports/watch.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let toml = tree.read("ledgeline.toml");
+
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/dismiss",
+            Some(json!({"kind": "source", "id": "box", "dismissed": true})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"ok": true}));
+    assert_eq!(tree.source("box").await["dismissed"], true);
+    assert_eq!(
+        tree.read("ledgeline.toml"),
+        toml,
+        "the shared file is untouched"
+    );
+    let global = tree.read("app/config/ui-prefs.toml");
+    assert!(global.contains("syncDismissed"), "{global}");
+
+    tree.call(
+        "POST",
+        "/api/sync/dismiss",
+        Some(json!({"kind": "source", "id": "box", "dismissed": false})),
+    )
+    .await;
+    assert!(tree.source("box").await.get("dismissed").is_none());
+
+    let (status, _) = tree
+        .call(
+            "POST",
+            "/api/sync/dismiss",
+            Some(json!({"kind": "account", "id": "box", "dismissed": true})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+// ---------------------------------------------------------------------------
+// Fetchers whose login isn't on this computer
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_fetcher_whose_login_is_elsewhere_is_quiet_in_auto_and_said_in_manual() {
+    let tree = Tree::new();
+    tree.write("imports/stripe.rules", DATE_RULES);
+    tree.write(
+        "fetch/stripe.largs",
+        "--url=http://127.0.0.1:9/list\n--auth=stripe\n--records=items\n--date=date\n\
+         --columns=date,id,amount,description\n",
+    );
+    tree.add(json!({
+        "kind": "fetcher", "label": "Stripe", "recipe": "fetch/stripe.largs",
+        "rules": "imports/stripe.rules", "target": "sample.journal"
+    }))
+    .await;
+    let source = tree.source("stripe").await;
+    assert_eq!(source["problem"]["code"], "notOnThisDevice", "{source}");
+    assert!(
+        source["problem"]["hint"]
+            .as_str()
+            .is_some_and(|hint| hint.contains("ledgeline-fetcher auth add stripe")),
+        "{source}"
+    );
+
+    // Auto sync skips it without recording anything.
+    tree.state.run_sync_once(NOW).await;
+    let source = tree.source("stripe").await;
+    assert!(source.get("lastRun").is_none(), "{source}");
+
+    // Sync now reports it, and the run is still ok.
+    let run = tree.state.run_sync_now(NOW).await;
+    assert_eq!(run["ok"], true, "{run}");
+    assert_eq!(
+        run["sources"][0]["problem"]["code"], "notOnThisDevice",
+        "{run}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Fetchers this computer hasn't allowed
+// ---------------------------------------------------------------------------
+
+/// A local API that counts the requests it answers (an empty list each).
+async fn counting_api() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::routing::get;
+    use std::sync::atomic::AtomicUsize;
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr").to_string();
+    let app = axum::Router::new().route(
+        "/list",
+        get(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            async { json!({"items": []}).to_string() }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    (addr, hits)
+}
+
+/// A recipe with no login, so only the approval stands between it and the
+/// network.
+fn open_recipe(addr: &str) -> String {
+    format!(
+        "@shared.largs\n--url=http://{addr}/list\n--records=items\n--date=date\n--since=all\n\
+         --columns=date,id,amount,description\n"
+    )
+}
+
+const SHARED_TOML: &str = "[[sync.source]]\nid = \"partner\"\nkind = \"fetcher\"\n\
+                           label = \"Partner's API\"\nrecipe = \"fetch/partner.largs\"\n\
+                           rules = \"imports/partner.rules\"\ntarget = \"sample.journal\"\n";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetcher_from_the_shared_file_waits_for_this_computers_approval() {
+    let tree = Tree::new();
+    let (addr, hits) = counting_api().await;
+    tree.write("imports/partner.rules", DATE_RULES);
+    tree.write("fetch/shared.largs", "--header=Accept: application/json\n");
+    tree.write("fetch/partner.largs", &open_recipe(&addr));
+    // As if it arrived with a `git pull`: written straight into the file.
+    tree.write("ledgeline.toml", SHARED_TOML);
+
+    let source = tree.source("partner").await;
+    let problem = &source["problem"];
+    assert_eq!(problem["code"], "needsApproval", "{source}");
+    assert_eq!(problem["hosts"], json!([addr]), "{source}");
+    assert!(
+        problem["message"]
+            .as_str()
+            .is_some_and(|m| m.contains(&addr)),
+        "{source}"
+    );
+    let fingerprint = problem["fingerprint"].as_str().expect("fingerprint");
+    assert_eq!(fingerprint.len(), 16, "{fingerprint}");
+
+    // Auto sync skips it without a word; Sync now and Run report it, the
+    // run still ok; nothing is fetched.
+    tree.state.run_sync_once(NOW).await;
+    assert!(tree.source("partner").await.get("lastRun").is_none());
+    let run = tree.state.run_sync_now(NOW).await;
+    assert_eq!(run["ok"], true, "{run}");
+    assert_eq!(
+        run["sources"][0]["problem"]["code"], "needsApproval",
+        "{run}"
+    );
+    assert_eq!(
+        tree.run("partner").await["problem"]["code"],
+        "needsApproval"
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "fetched before approval");
+
+    // A stale fingerprint is refused, and approves nothing.
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/partner/approve",
+            Some(json!({"fingerprint": "0000000000000000"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        tree.source("partner").await["problem"]["code"],
+        "needsApproval"
+    );
+
+    // Approved: saved on this computer only, and the fetcher runs.
+    let toml = tree.read("ledgeline.toml");
+    let (status, approved) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/partner/approve",
+            Some(json!({ "fingerprint": fingerprint })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert_eq!(approved["id"], "partner");
+    assert!(approved.get("problem").is_none(), "{approved}");
+    assert_eq!(
+        tree.read("ledgeline.toml"),
+        toml,
+        "the shared file is untouched"
+    );
+    let global = tree.read("app/config/ui-prefs.toml");
+    assert!(
+        global.contains(&format!("partner:{fingerprint}")),
+        "{global}"
+    );
+    tree.run("partner").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "fetched once approved");
+
+    // An included file changes (a `git pull`): asked again, not run.
+    tree.write(
+        "fetch/shared.largs",
+        "--header=Accept: application/json\n--detail-url=https://elsewhere.example.test/${id}\n",
+    );
+    let changed = tree.source("partner").await;
+    assert_eq!(changed["problem"]["code"], "needsApproval", "{changed}");
+    assert_ne!(changed["problem"]["fingerprint"], fingerprint, "{changed}");
+    assert_eq!(
+        changed["problem"]["hosts"],
+        json!([addr, "elsewhere.example.test"]),
+        "{changed}"
+    );
+    tree.run("partner").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "not fetched once changed");
+
+    // The recipe itself changes, too.
+    tree.write("fetch/shared.largs", "--header=Accept: application/json\n");
+    assert!(tree.source("partner").await.get("problem").is_none());
+    tree.write(
+        "fetch/partner.largs",
+        &format!("{}--param=extra=1\n", open_recipe(&addr)),
+    );
+    assert_eq!(
+        tree.source("partner").await["problem"]["code"],
+        "needsApproval"
+    );
+
+    // Removing the source forgets its approval.
+    tree.call("DELETE", "/api/sync/sources/partner", None).await;
+    let global = tree.read("app/config/ui-prefs.toml");
+    assert!(!global.contains("partner:"), "{global}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetcher_saved_through_this_computer_is_approved() {
+    let tree = Tree::new();
+    let (addr, hits) = counting_api().await;
+    tree.write("imports/mine.rules", DATE_RULES);
+    tree.write("fetch/shared.largs", "\n");
+    tree.write("fetch/mine.largs", &open_recipe(&addr));
+    tree.write(
+        "fetch/other.largs",
+        &format!("{}--param=x=1\n", open_recipe(&addr)),
+    );
+    let added = tree
+        .add(json!({
+            "kind": "fetcher", "label": "Mine", "recipe": "fetch/mine.largs",
+            "rules": "imports/mine.rules", "target": "sample.journal"
+        }))
+        .await;
+    assert!(added.get("problem").is_none(), "{added}");
+    tree.run("mine").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Pausing or renaming doesn't vouch for a recipe that changed...
+    tree.write(
+        "fetch/mine.largs",
+        &format!("{}--param=y=2\n", open_recipe(&addr)),
+    );
+    let (status, renamed) = tree
+        .call(
+            "PATCH",
+            "/api/sync/sources/mine",
+            Some(json!({"label": "Still mine"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["problem"]["code"], "needsApproval", "{renamed}");
+
+    // ...choosing the recipe does.
+    let (status, repointed) = tree
+        .call(
+            "PATCH",
+            "/api/sync/sources/mine",
+            Some(json!({"recipe": "fetch/other.largs"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{repointed}");
+    // The run may still fail without hledger (CI's sandbox); only approval matters here.
+    assert_ne!(repointed["problem"]["code"], "needsApproval", "{repointed}");
+
+    // Watched files contact nobody: never asked.
+    tree.write("statements/a.csv", "date,id,amount,description\n");
+    tree.write(
+        "ledgeline.toml",
+        &format!(
+            "{}\n[[sync.source]]\nid = \"box\"\nkind = \"csv\"\nlabel = \"Box\"\n\
+         watch = \"statements/\"\nrules = \"imports/mine.rules\"\ntarget = \"sample.journal\"\n",
+            tree.read("ledgeline.toml")
+        ),
+    );
+    assert!(tree.source("box").await.get("problem").is_none());
+    let (status, _) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/box/approve",
+            Some(json!({"fingerprint": "x"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_simplefin_connection_without_its_key_here_is_not_on_this_device() {
+    let tree = Tree::new();
+    tree.write(
+        "ledgeline.toml",
+        "[[sync.connection]]\nid = \"conn-1\"\nname = \"Bridge\"\n",
+    );
+    let body = tree.status().await;
+    let connection = &body["connections"][0];
+    assert_eq!(connection["notOnThisDevice"], true, "{body}");
+    assert_eq!(connection["state"], "elsewhere", "{body}");
+    assert!(connection.get("dismissed").is_none());
+
+    let (status, _) = tree
+        .call(
+            "POST",
+            "/api/sync/dismiss",
+            Some(json!({"kind": "connection", "id": "conn-1", "dismissed": true})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(tree.status().await["connections"][0]["dismissed"], true);
+}
+
+// ---------------------------------------------------------------------------
+// Imports (hledger)
+// ---------------------------------------------------------------------------
+
+/// Two differently named statements of one source share hledger's dedup
+/// state: a row in both is imported once.
+#[tokio::test]
+async fn overlapping_csvs_import_their_overlap_once_with_dedup_uid() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/uid.csv.rules", UID_RULES);
+    tree.write(
+        "inbox/august-a.csv",
+        "date,id,amount,description\n2026-08-01,u1,-10,Source row one\n\
+         2026-08-02,u2,-20,Source row two\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox/*.csv",
+        "rules": "imports/uid.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let books = tree.books_files();
+    let first = tree.run("inbox").await;
+    assert_eq!(first["lastResult"]["imported"], 2, "{first}");
+    assert!(first.get("problem").is_none(), "{first}");
+
+    // A later download overlaps the first and reaches back before it.
+    tree.write(
+        "inbox/august-b.csv",
+        "date,id,amount,description\n2026-07-30,u0,-5,Source row zero\n\
+         2026-08-02,u2,-20,Source row two\n2026-08-03,u3,-30,Source row three\n",
+    );
+    let second = tree.run("inbox").await;
+    assert_eq!(second["lastResult"]["imported"], 2, "{second}");
+    assert_eq!(second["lastResult"]["files"], 2, "{second}");
+    let journal = tree.read("sample.journal");
+    for row in ["one", "two", "three", "zero"] {
+        assert_eq!(count(&journal, &format!("Source row {row}")), 1, "{row}");
+    }
+    // hledger's state came back from the commits into this device's file;
+    // nothing else but the journal changed in the books.
+    let seen = tree.dedup("inbox")["seen"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    for row in [
+        "2026-07-30 u0",
+        "2026-08-01 u1",
+        "2026-08-02 u2",
+        "2026-08-03 u3",
+    ] {
+        assert_eq!(count(&seen, row), 1, "{row} in {seen:?}");
+    }
+    let mut now = tree.books_files();
+    now.retain(|file| !file.starts_with("inbox/"));
+    let mut expected = books.clone();
+    expected.retain(|file| !file.starts_with("inbox/"));
+    assert_eq!(now, expected);
+    assert!(tree.staging_is_empty());
+    // The user's files are left as they were.
+    assert!(tree.path("inbox/august-a.csv").is_file());
+
+    // Nothing new: nothing imported, and auto sync doesn't even run it.
+    assert_eq!(tree.run("inbox").await["lastResult"]["imported"], 0);
+    let before = tree.source("inbox").await["lastRun"].clone();
+    tree.state.run_sync_once(NOW + 86_400 * 400).await;
+    assert_eq!(tree.source("inbox").await["lastRun"], before);
+}
+
+/// Without `dedup uid`, hledger's date-based `.latest` still spans files.
+#[tokio::test]
+async fn overlapping_csvs_import_their_overlap_once_by_date() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/dates.csv.rules", DATE_RULES);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Dated row one\n\
+         2026-08-02,b,-20,Dated row two\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Dated", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    assert_eq!(tree.run("dated").await["lastResult"]["imported"], 2);
+    tree.write(
+        "inbox/two.csv",
+        "date,id,amount,description\n2026-08-02,b,-20,Dated row two\n\
+         2026-08-03,c,-30,Dated row three\n",
+    );
+    let second = tree.run("dated").await;
+    assert_eq!(second["lastResult"]["imported"], 1, "{second}");
+    let journal = tree.read("sample.journal");
+    assert_eq!(count(&journal, "Dated row two"), 1);
+    assert_eq!(count(&journal, "Dated row three"), 1);
+    // The newest date, once per row on it: what hledger skips by next time.
+    assert_eq!(tree.dedup("dated")["latest"], "2026-08-03\n");
+    assert!(!tree.path("imports/sync").exists());
+    assert!(tree.staging_is_empty());
+}
+
+/// The seed goes in: rows hledger's state says were imported (by another
+/// device, say) are skipped, and the state that comes back holds them all.
+#[tokio::test]
+async fn a_seeded_source_skips_what_its_state_has_seen() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/uid.csv.rules", UID_RULES);
+    tree.write(
+        "inbox/august.csv",
+        "date,id,amount,description\n2026-08-01,u1,-10,Seeded row one\n\
+         2026-08-02,u2,-20,Seeded row two\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox/*.csv",
+        "rules": "imports/uid.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    tree.seed("inbox", "2026-08-01 u1\n");
+    let books = tree.books_files();
+    let ran = tree.run("inbox").await;
+    assert_eq!(ran["lastResult"]["imported"], 1, "{ran}");
+    let journal = tree.read("sample.journal");
+    assert_eq!(count(&journal, "Seeded row one"), 0);
+    assert_eq!(count(&journal, "Seeded row two"), 1);
+    let seen = tree.dedup("inbox")["seen"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert_eq!(count(&seen, "2026-08-01 u1"), 1, "{seen:?}");
+    assert_eq!(count(&seen, "2026-08-02 u2"), 1, "{seen:?}");
+    assert_eq!(tree.books_files(), books);
+    assert!(tree.staging_is_empty());
+}
+
+/// Another device commits the same source while this one waits out its
+/// claim's settle: the import is seeded from what that device recorded, read
+/// after the settle, not from the files as they were before the claim.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_commit_another_device_records_during_the_settle_seeds_the_run() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/uid.csv.rules", UID_RULES);
+    tree.write(
+        "inbox/august.csv",
+        "date,id,amount,description\n2026-08-01,u1,-10,Settled row one\n\
+         2026-08-02,u2,-20,Settled row two\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Inbox", "watch": "inbox/*.csv",
+        "rules": "imports/uid.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    // Another device's file is already in the books, so the claim settles.
+    tree.seed("inbox", "");
+    let meanwhile = async {
+        tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
+        tree.seed("inbox", "2026-08-01 u1\n");
+    };
+    let (ran, ()) = tokio::join!(tree.run("inbox"), meanwhile);
+    assert_eq!(ran["lastResult"]["imported"], 1, "{ran}");
+    let journal = tree.read("sample.journal");
+    assert_eq!(
+        count(&journal, "Settled row one"),
+        0,
+        "the other device had it"
+    );
+    assert_eq!(count(&journal, "Settled row two"), 1);
+}
+
+/// Before device files, hledger's import state for a source lived in the
+/// books, in `<syncSourceDir>/sources/<id>/` (`imports/sync` when the
+/// setting is empty). This device's first file is seeded from it, and the
+/// old files are left exactly where they were.
+#[tokio::test]
+async fn the_old_import_state_in_the_books_seeds_this_devices_first_file() {
+    for (setting, dir) in [
+        ("", "imports/sync"),
+        ("[ui]\nsyncSourceDir = \"bank/feeds/\"\n\n", "bank/feeds"),
+    ] {
+        let tree = Tree::new();
+        tree.write("imports/uid.csv.rules", UID_RULES);
+        std::fs::create_dir_all(tree.path("inbox")).expect("inbox");
+        tree.add(json!({
+            "kind": "csv", "label": "Inbox", "watch": "inbox/*.csv",
+            "rules": "imports/uid.csv.rules", "target": "sample.journal"
+        }))
+        .await;
+        let toml = tree.read("ledgeline.toml");
+        tree.write("ledgeline.toml", &format!("{setting}{toml}"));
+        let seen = format!("{dir}/sources/inbox/.seen.inbox.csv");
+        let latest = format!("{dir}/sources/inbox/.latest.inbox.csv");
+        tree.write(&seen, "2026-08-01 u1\n2026-08-02 u2\n");
+        tree.write(&latest, "2026-08-02\n");
+
+        tree.run("inbox").await;
+        let state = tree.dedup("inbox");
+        assert_eq!(
+            state["seen"], "2026-08-01 u1\n2026-08-02 u2\n",
+            "{dir}: {state}"
+        );
+        assert_eq!(state["latest"], "2026-08-02\n", "{dir}: {state}");
+        assert_eq!(
+            tree.read(&seen),
+            "2026-08-01 u1\n2026-08-02 u2\n",
+            "left alone"
+        );
+        assert_eq!(tree.read(&latest), "2026-08-02\n", "left alone");
+    }
+}
+
+/// A rules file made for `source | ledgeline-fetcher …` pairs with its
+/// recipe here: Ledgeline names the CSV, so hledger never runs the command.
+#[tokio::test]
+async fn a_rules_files_source_command_is_never_run() {
+    require_hledger!();
+    let tree = Tree::new();
+    let marker = tree.path("the-command-ran");
+    tree.write(
+        "imports/cmd.rules",
+        &format!("source | touch {}\n{DATE_RULES}", marker.display()),
+    );
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-05,a,-10,Commanded row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Cmd", "watch": "inbox/one.csv",
+        "rules": "imports/cmd.rules", "target": "sample.journal"
+    }))
+    .await;
+    let ran = tree.run("cmd").await;
+    assert_eq!(ran["lastResult"]["imported"], 1, "{ran}");
+    assert!(
+        !marker.exists(),
+        "hledger ran the rules file's source command"
+    );
+}
+
+/// Saved receipt emails become one CSV through the bundled rules; saving more
+/// later imports only the new ones.
+#[tokio::test]
+async fn apple_receipt_emails_import_through_the_bundled_rules() {
+    require_hledger!();
+    let tree = Tree::new();
+    let fixtures =
+        common::fixtures_dir().join("../crates/ledgeline-apple-email-import/tests/fixtures/good");
+    let copy = |name: &str| {
+        std::fs::create_dir_all(tree.path("mail")).expect("mkdir");
+        std::fs::copy(fixtures.join(name), tree.path(&format!("mail/{name}"))).expect("copy");
+    };
+    copy("renewal-single-iap.eml");
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/apple-rules",
+            Some(json!({"path": "apple-receipts.csv.rules"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    tree.add(json!({
+        "kind": "apple-email", "label": "Apple", "watch": "mail",
+        "rules": "apple-receipts.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let first = tree.run("apple").await;
+    assert_eq!(first["lastResult"]["imported"], 1, "{first}");
+    assert!(first.get("problem").is_none(), "{first}");
+    assert_eq!(count(&tree.read("sample.journal"), "order:MZZ0000017"), 1);
+    // Unchanged: nothing new.
+    assert_eq!(tree.run("apple").await["lastResult"]["imported"], 0);
+    // An email that isn't a receipt is read and skipped quietly.
+    tree.write(
+        "mail/hello.eml",
+        "From: a@example.com\nSubject: hi\n\nhello\n",
+    );
+    let again = tree.run("apple").await;
+    assert_eq!(again["lastResult"]["imported"], 0, "{again}");
+    assert_eq!(again["lastResult"]["files"], 2, "{again}");
+}
+
+// ---------------------------------------------------------------------------
+// A fetcher against a local API
+// ---------------------------------------------------------------------------
+
+/// What the fake API answers: 200 with rows, or 401.
+static API_STATUS: AtomicU16 = AtomicU16::new(200);
+
+async fn serve_api() -> String {
+    use axum::routing::get;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr").to_string();
+    let app = axum::Router::new().route(
+        "/list",
+        get(|| async {
+            match API_STATUS.load(Ordering::SeqCst) {
+                200 => (
+                    StatusCode::OK,
+                    json!({"items": [
+                        {"id": "f1", "date": "2026-08-10", "amount": "-12.50", "description": "Fetched row one"},
+                        {"id": "f2", "date": "2026-08-11", "amount": "-7.25", "description": "Fetched row two"}
+                    ]})
+                    .to_string(),
+                ),
+                code => (
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::UNAUTHORIZED),
+                    "{\"error\":\"bad token\"}".to_string(),
+                ),
+            }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    addr
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fetcher_imports_once_and_a_refused_login_needs_login() {
+    require_hledger!();
+    let tree = Tree::new();
+    let addr = serve_api().await;
+    tree.add_login("fake", &addr).await;
+    tree.write("imports/fake.rules", UID_RULES);
+    tree.write(
+        "fetch/fake.largs",
+        &format!(
+            "--url=http://{addr}/list\n--auth=fake\n--records=items\n--date=date\n\
+             --since=all\n--columns=date,id,amount,description\n"
+        ),
+    );
+    tree.add(json!({
+        "kind": "fetcher", "label": "Fake", "recipe": "fetch/fake.largs",
+        "rules": "imports/fake.rules", "target": "sample.journal"
+    }))
+    .await;
+    assert!(tree.source("fake").await.get("problem").is_none());
+
+    API_STATUS.store(200, Ordering::SeqCst);
+    let first = tree.run("fake").await;
+    assert_eq!(first["lastResult"]["imported"], 2, "{first}");
+    let again = tree.run("fake").await;
+    assert_eq!(again["lastResult"]["imported"], 0, "{again}");
+    assert_eq!(count(&tree.read("sample.journal"), "Fetched row one"), 1);
+
+    API_STATUS.store(401, Ordering::SeqCst);
+    let refused = tree.run("fake").await;
+    assert_eq!(refused["problem"]["code"], "needsLogin", "{refused}");
+    API_STATUS.store(200, Ordering::SeqCst);
+}
+
+// ---------------------------------------------------------------------------
+// Shared books: device files, claims, the keep folder
+// ---------------------------------------------------------------------------
+
+/// The `.ledgeline-sync-*.toml` files in the books folder, sorted.
+fn device_files(tree: &Tree) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(tree.dir.path())
+        .expect("list")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".ledgeline-sync-"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Another device's file holding a claim on source `id`, started a minute
+/// ago by Reporter.
+fn claim_elsewhere(tree: &Tree, id: &str) -> i64 {
+    let now = ledgeline_sync::runner::now_seconds();
+    let started = now - 60;
+    let stamp = |epoch: i64| {
+        chrono::DateTime::from_timestamp(epoch, 0)
+            .expect("time")
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string()
+    };
+    tree.write(
+        ".ledgeline-sync-bbbbbbbbbbbb.toml",
+        &format!(
+            "version = 1\ndevice = \"bbbbbbbbbbbb\"\nupdated = {now}\n\n[source.{id}]\n\
+             running = {{ started = {start}, expires = {expires}, app = \"reporter\" }}\n",
+            now = stamp(now),
+            start = stamp(started),
+            expires = stamp(started + 600),
+        ),
+    );
+    started
+}
+
+#[tokio::test]
+async fn a_source_another_device_is_running_is_skipped_and_shown_quietly() {
+    let tree = Tree::new();
+    tree.write("imports/dates.csv.rules", DATE_RULES);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Busy row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Busy", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let since = claim_elsewhere(&tree, "busy");
+    let journal = tree.read("sample.journal");
+
+    let ran = tree.run("busy").await;
+    assert_eq!(
+        ran["syncingElsewhere"],
+        json!({"app": "reporter", "since": since}),
+        "{ran}"
+    );
+    assert!(ran.get("problem").is_none(), "quiet, not a problem: {ran}");
+    assert_eq!(tree.read("sample.journal"), journal, "nothing imported");
+    let shown = tree.source("busy").await;
+    assert_eq!(shown["syncingElsewhere"]["app"], "reporter", "{shown}");
+
+    // Sync now reports the skip, and writes no device file of its own.
+    let (status, now) = tree.call("POST", "/api/sync/now", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert_eq!(
+        now["syncingElsewhere"],
+        json!([{"kind": "source", "id": "busy", "app": "reporter", "since": since}]),
+        "{now}"
+    );
+    assert_eq!(
+        device_files(&tree),
+        vec![".ledgeline-sync-bbbbbbbbbbbb.toml"]
+    );
+}
+
+#[tokio::test]
+async fn fetched_csvs_are_kept_in_the_cache_and_the_keep_folder() {
+    let tree = Tree::new();
+    let fixtures =
+        common::fixtures_dir().join("../crates/ledgeline-apple-email-import/tests/fixtures/good");
+    std::fs::create_dir_all(tree.path("mail")).expect("mkdir");
+    std::fs::copy(
+        fixtures.join("renewal-single-iap.eml"),
+        tree.path("mail/renewal-single-iap.eml"),
+    )
+    .expect("copy");
+    let (status, body) = tree
+        .call(
+            "POST",
+            "/api/sync/sources/apple-rules",
+            Some(json!({"path": "apple-receipts.csv.rules"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    tree.add(json!({
+        "kind": "apple-email", "label": "Apple", "watch": "mail",
+        "rules": "apple-receipts.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let toml = tree.read("ledgeline.toml");
+    tree.write(
+        "ledgeline.toml",
+        &format!("[ui]\nsyncSourceDir = \"kept\"\n\n{toml}"),
+    );
+    // With or without hledger here, the converted CSV is kept first.
+    tree.run("apple").await;
+    // The stamped copies (until the import stages in the cache, its own
+    // `apple.csv` and hledger's dedup file sit beside them).
+    let kept: Vec<_> = std::fs::read_dir(tree.path("kept/sources/apple"))
+        .expect("the keep folder")
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("20"))
+        .collect();
+    assert_eq!(kept.len(), 1);
+    let cached = tree.path("app/cache/sync/fetched");
+    let books: Vec<_> = std::fs::read_dir(&cached)
+        .expect("cache")
+        .flatten()
+        .collect();
+    assert_eq!(books.len(), 1, "one books folder");
+    let copies: Vec<_> = std::fs::read_dir(books[0].path().join("sources").join("apple"))
+        .expect("cached")
+        .flatten()
+        .collect();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(
+        std::fs::read(kept[0].path()).expect("kept"),
+        std::fs::read(copies[0].path()).expect("cached")
+    );
+    // The heartbeat and the lock are local: none of it is in the books.
+    assert!(!tree.path("sync-owner").exists());
+}
+
+#[tokio::test]
+async fn a_second_device_leaves_a_source_the_first_already_ran() {
+    require_hledger!();
+    let tree = Tree::new();
+    tree.write("imports/dates.csv.rules", DATE_RULES);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Shared row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Shared", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let toml = tree.read("ledgeline.toml");
+    tree.write(
+        "ledgeline.toml",
+        &format!("[ui]\nautoSync = true\n\n{toml}"),
+    );
+    assert_eq!(tree.run("shared").await["lastResult"]["imported"], 1);
+    assert_eq!(device_files(&tree).len(), 1, "the first device's file");
+
+    // Another device: the same books, its own data and cache.
+    let dirs = AppDirs::under(tree.path("app-b"));
+    dirs.create_all().expect("dirs");
+    let other = AppState::from_journal_path(tree.path("sample.journal"))
+        .expect("opens")
+        .with_app_dirs(dirs)
+        .with_secret_store(Arc::new(MemoryStore::new()));
+    other
+        .run_sync_once(ledgeline_sync::runner::now_seconds())
+        .await;
+    assert_eq!(count(&tree.read("sample.journal"), "Shared row"), 1);
+    assert_eq!(
+        device_files(&tree).len(),
+        1,
+        "the second device had nothing to run, so wrote nothing"
+    );
+}

@@ -6,6 +6,7 @@
      from this computer only, and says how to stop SimpleFIN itself. -->
 <script lang="ts">
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {connectionNotHere, elsewhereText} from "../device";
     import type {ProblemEffect} from "../problemAction";
     import {syncStore} from "../syncStore.svelte";
     import type {WireConnection, WireLinkedAccount, WireRemoteAccount} from "../types";
@@ -44,6 +45,11 @@
         elsewhere: {label: "Syncs on another computer", dot: "status-neutral"},
     } as const;
     const elsewhere = $derived(connection.state === "elsewhere");
+    /** Set up on another device: a normal state for shared books, said quietly, never as a problem. */
+    const notHere = $derived(connectionNotHere(connection));
+    const label = $derived(notHere ? {label: "Not set up on this device", dot: "status-neutral"} : STATE[connection.state]);
+    /** Another device is running it right now: said quietly, never a problem. */
+    const heldElsewhere = $derived(elsewhereText(connection.syncingElsewhere));
 
     let menuOpen = $state(false);
     let confirmDisconnect = $state(false);
@@ -75,6 +81,14 @@
         else onLink(fresh);
     }
 
+    async function dismiss(dismissed: boolean): Promise<void> {
+        busy = true;
+        note = null;
+        const outcome = await syncStore.dismiss("connection", connection.id, dismissed);
+        busy = false;
+        if (!outcome.ok) note = {text: outcome.failure.message, error: true};
+    }
+
     async function copyDiagnostics(): Promise<void> {
         closeMenu();
         note = null;
@@ -96,8 +110,8 @@
     <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 class="font-semibold">{connection.name}</h3>
         <span class="flex items-center gap-1.5 text-sm text-muted">
-            <span class="status {STATE[connection.state].dot}" aria-hidden="true"></span>
-            {STATE[connection.state].label}
+            <span class="status {label.dot}" aria-hidden="true"></span>
+            {label.label}
         </span>
         <div class="ml-auto flex items-center gap-2">
             <WhoSeesData summary="who sees your data" />
@@ -118,7 +132,13 @@
                                 onReplaceToken(connection.id);
                             }}
                         >
-                            {connection.connected ? "Replace token…" : elsewhere ? "Sync from this computer too…" : "Connect on this computer…"}
+                            {connection.connected
+                                ? "Replace token…"
+                                : notHere
+                                  ? "Set up here…"
+                                  : elsewhere
+                                    ? "Sync from this computer too…"
+                                    : "Connect on this computer…"}
                         </button>
                     </li>
                     <li><button type="button" onclick={() => void copyDiagnostics()}>Copy diagnostic report</button></li>
@@ -145,14 +165,26 @@
         <DisconnectConfirm {connection} onDone={() => (confirmDisconnect = false)} />
     {/if}
 
-    {#if elsewhere}
+    {#if heldElsewhere !== null}
+        <p class="text-sm text-muted" role="status" data-testid="sync-connection-elsewhere">{heldElsewhere}</p>
+    {/if}
+
+    {#if notHere && connection.dismissed !== true}
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted" data-testid="sync-not-here">
+            <p>Not set up on this device. Someone else may sync it; nothing here needs fixing.</p>
+            <div class="flex gap-1">
+                <button type="button" class="btn btn-ghost btn-xs" onclick={() => onReplaceToken(connection.id)}>Set up here…</button>
+                <button type="button" class="btn btn-ghost btn-xs" disabled={busy} onclick={() => void dismiss(true)}>Dismiss</button>
+            </div>
+        </div>
+    {:else if elsewhere && !notHere}
         <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted" data-testid="sync-elsewhere">
             <p>Another computer syncs these accounts. New transactions arrive here when the ledger's files do.</p>
             <button type="button" class="btn btn-ghost btn-xs" onclick={() => onReplaceToken(connection.id)}>Sync from this computer too…</button>
         </div>
     {/if}
 
-    {#each connection.problems.filter((p) => p.severity !== "info") as problem, i (i)}
+    {#each notHere ? [] : connection.problems.filter((p) => p.severity !== "info") as problem, i (i)}
         <ProblemNotice {problem} scope={{connectionId: connection.id, accountKey: null}} {onEffect} busy={syncStore.running} />
     {/each}
 
@@ -162,7 +194,7 @@
 
     <ul class="rounded-box border border-base-content/10">
         {#each accounts as account (account.key)}
-            <LinkedAccountRow {account} {now} connected={connection.connected} {elsewhere} onOpen={onOpenAccount} {onEffect} />
+            <LinkedAccountRow {account} {now} connected={connection.connected} {elsewhere} {notHere} onOpen={onOpenAccount} {onEffect} />
         {/each}
         {#each unlinked as remote (remote.remoteId)}
             <li class="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-base-content/5 px-3 py-2 last:border-b-0" data-testid="sync-unlinked-row">

@@ -7,9 +7,12 @@
 //!
 //! Ledgeline offers every built-in tool (`tools::catalog`), including
 //! `ledgeline_report`, which reads Ledgeline's own `/api/reports/*` routes
-//! in-process through [`AssistantHost::internal_router`].
+//! in-process through [`AssistantHost::internal_router`], and one of its own:
+//! `propose_import_files` ([`import_files`]), which proposes new fetcher
+//! recipes and rules files.
 
 pub(crate) mod docs;
+mod import_files;
 pub(crate) mod prompt;
 #[cfg(test)]
 mod tests;
@@ -105,7 +108,9 @@ impl AssistantHost for LedgelineHost {
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
-        ledgeline_assistant::tools::catalog()
+        let mut tools = ledgeline_assistant::tools::catalog();
+        tools.push(Arc::new(import_files::ProposeImportFiles));
+        tools
     }
 
     fn app_docs(&self) -> Vec<Section> {
@@ -163,7 +168,7 @@ impl AssistantHost for LedgelineHost {
     }
 
     fn redact(&self, text: &str) -> String {
-        Redactor::for_journal(&self.0).apply(text)
+        Redactor::for_journal(&self.0.snapshot().journal).apply(text)
     }
 
     fn resolve_hledger(&self) -> Result<Hledger, AiError> {

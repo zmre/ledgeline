@@ -13,6 +13,7 @@
         now,
         connected,
         elsewhere = false,
+        notHere = false,
         onOpen,
         onEffect,
     }: {
@@ -22,13 +23,16 @@
         connected: boolean;
         /** Its connection syncs on another computer: this one has no history of its own to show. */
         elsewhere?: boolean;
+        /** Its connection isn't set up on this device (someone else syncs it): no history, nothing to fix here. */
+        notHere?: boolean;
         onOpen: (key: string) => void;
         onEffect: (effect: ProblemEffect) => void;
     } = $props();
 
     // Held rows included: "2 transactions need a look" with its Review is the
     // warning that makes the header's sync icon amber, so it shows where it is.
-    const problems = $derived(account.problems.filter((p) => p.severity !== "info"));
+    const problems = $derived(notHere ? [] : account.problems.filter((p) => p.severity !== "info"));
+    const line = $derived(notHere ? "Not set up on this device" : elsewhere ? "Synced on another computer" : accountLine(account, now));
 </script>
 
 <li class="flex flex-col gap-1 border-b border-base-content/5 px-3 py-2 last:border-b-0" data-testid="sync-linked-row" data-key={account.key}>
@@ -36,7 +40,7 @@
         <button type="button" class="link font-medium link-hover" onclick={() => onOpen(account.key)}>{account.label}</button>
         <span class="truncate font-mono text-xs text-muted">→ {account.journalAccount}</span>
     </div>
-    <span class="text-xs text-muted" data-testid="sync-linked-line">{elsewhere ? "Synced on another computer" : accountLine(account, now)}</span>
+    <span class="text-xs text-muted" data-testid="sync-linked-line">{line}</span>
     {#each problems as problem, i (i)}
         <ProblemNotice {problem} scope={{connectionId: connected ? account.connectionId : null, accountKey: account.key}} {onEffect} busy={syncStore.running} />
     {/each}

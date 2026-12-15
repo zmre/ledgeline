@@ -12,8 +12,8 @@
 // is to keep that one honest: it pins both states, so "the panel shows no
 // spinner" cannot quietly become true because the spinner stopped existing.
 
-import {render, screen} from "@testing-library/svelte";
-import {describe, expect, it} from "vitest";
+import {fireEvent, render, screen} from "@testing-library/svelte";
+import {describe, expect, it, vi} from "vitest";
 import DropTarget from "./DropTarget.svelte";
 
 const props = (busy: boolean) => ({formats: ["csv", "ofx"], busy, rejection: null, onFile: () => {}});
@@ -36,5 +36,28 @@ describe("COMPONENT DropTarget", () => {
         expect(screen.getByLabelText("Reading the file")).toBeDefined();
         expect(container.querySelector(".loading-spinner")).not.toBeNull();
         expect(screen.queryByRole("heading", {name: "Drop a statement here"})).toBeNull();
+    });
+
+    it("joins several dropped .eml into one mbox upload", async () => {
+        const onFile = vi.fn();
+        render(DropTarget, {props: {...props(false), formats: ["csv", "eml", "mbox"], onFile}});
+        const files = [new File(["Subject: one\n\nbody\n"], "one.eml"), new File(["Subject: two\n\nbody\n"], "two.eml")];
+        await fireEvent.drop(screen.getByTestId("imports-drop-target"), {dataTransfer: {files}});
+
+        await vi.waitFor(() => expect(onFile).toHaveBeenCalledTimes(1));
+        const upload = onFile.mock.calls[0]![0] as File;
+        expect(upload.name).toBe("apple-receipts.mbox");
+        const text = new TextDecoder().decode(new Uint8Array(await upload.arrayBuffer()));
+        expect(text.match(/^From ledgeline /gm)).toHaveLength(2);
+        expect(text).toContain("Subject: two");
+    });
+
+    it("still takes only the first of several statements", async () => {
+        const onFile = vi.fn();
+        render(DropTarget, {props: {...props(false), onFile}});
+        const first = new File(["a"], "a.csv");
+        await fireEvent.drop(screen.getByTestId("imports-drop-target"), {dataTransfer: {files: [first, new File(["b"], "b.eml")]}});
+
+        await vi.waitFor(() => expect(onFile).toHaveBeenCalledWith(first));
     });
 });

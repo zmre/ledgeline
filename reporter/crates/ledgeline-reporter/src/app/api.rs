@@ -18,6 +18,7 @@
 //! | `POST /api/blocks/render-all` | token or cookie | `{path, width?, widths?}`: every block (`widths`: each its own, by ordinal) |
 //! | `/api/editor/*` | token | the block editor and new reports ([`super::editor`]) |
 //! | `/api/track/*`, `/api/accounts*` | token | Track and the accounts editor ([`super::track`]) |
+//! | `/api/sync/status`, `POST /api/sync/now` | token | Sync now and its status ([`super::sync`]) |
 //! | `/api/samples`, `/api/samples/open` | token | the sample folders; `{id}` writes one as of today and opens it ([`super::samples`]) |
 //!
 //! The two render routes take the page's session cookie because the widget
@@ -277,6 +278,9 @@ async fn patch_ui_prefs(
     let body = body(payload)?;
     let patch = Patch::from_json(&prefs::SCHEMA, &body)?;
     let before = state.theme();
+    // MERGE SEAM (sync): "Keep dashboards updated" turned on syncs now.
+    #[cfg(feature = "sync")]
+    let woke = patch.sets_any(&[prefs::AUTO_SYNC]);
     let applied = {
         let state = state.clone();
         blocking(move || {
@@ -286,6 +290,10 @@ async fn patch_ui_prefs(
         })
         .await?
     };
+    #[cfg(feature = "sync")]
+    if woke {
+        state.sync().wake();
+    }
     // A new theme: the pages are rebuilt with it (MD7) and reload.
     if state.theme() != before
         && let Some(folder) = state.folder()

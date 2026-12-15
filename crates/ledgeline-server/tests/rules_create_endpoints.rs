@@ -906,3 +906,130 @@ async fn a_name_windows_cannot_hold_is_refused_with_its_reason() {
     assert!(message.contains("reserves for a device"), "{message}");
     assert!(!tree.dir.join("import/2026/CON.csv.rules").exists());
 }
+
+// ---------------------------------------------------------------------------
+// Apple receipt emails
+// ---------------------------------------------------------------------------
+
+/// [`create_body`], with `if` blocks in the save shape the SPA's
+/// `toSaveRequest` sends: groups of matchers (a whole-record matcher omits
+/// `field`), assignments, and `control` only when there is one.
+fn create_body_with_if_blocks(doc: &Value) -> Value {
+    let mut body = create_body(doc);
+    for item in body["items"].as_array_mut().expect("items") {
+        if item["kind"] != "ifBlock" {
+            continue;
+        }
+        let groups: Vec<Value> = item["groups"]
+            .as_array()
+            .expect("groups")
+            .iter()
+            .map(|group| {
+                let matchers: Vec<Value> = group["matchers"]
+                    .as_array()
+                    .expect("matchers")
+                    .iter()
+                    .map(|m| match m["field"].as_str() {
+                        Some(field) => json!({"field": field, "pattern": m["pattern"]}),
+                        None => json!({"pattern": m["pattern"]}),
+                    })
+                    .collect();
+                json!({"matchers": matchers})
+            })
+            .collect();
+        let assignments: Vec<Value> = item["assignments"]
+            .as_array()
+            .expect("assignments")
+            .iter()
+            .map(|a| json!({"field": a["field"], "value": a["value"]}))
+            .collect();
+        let mut typed = json!({"kind": "ifBlock", "groups": groups, "assignments": assignments});
+        if !item["control"].is_null() {
+            typed["control"] = item["control"].clone();
+        }
+        *item = typed;
+    }
+    body
+}
+
+/// Stage one of the receipt importer's synthetic receipts and return the id.
+async fn stage_apple_receipt(state: &AppState) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ledgeline-apple-email-import/tests/fixtures/good/itemized-mixed.eml");
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/import/stage")
+        .header(FILENAME, "receipt.eml")
+        .header(header::CONTENT_TYPE, "message/rfc822")
+        .body(Body::from(std::fs::read(path).expect("read fixture")))
+        .expect("request builds");
+    let response = router_with_state(state.clone())
+        .oneshot(request)
+        .await
+        .expect("router responds");
+    assert_eq!(response.status(), StatusCode::OK, "the receipt stages");
+    let bytes = http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .expect("body collects")
+        .to_bytes();
+    let value: Value = serde_json::from_slice(&bytes).expect("stage JSON");
+    value["stageId"].as_str().expect("a stage id").to_string()
+}
+
+#[tokio::test]
+async fn a_dropped_apple_receipt_drafts_the_bundled_rules_and_saves_them() {
+    let tree = Tree::standard();
+    let stage_id = stage_apple_receipt(&tree.state).await;
+    let id = "import/2026/apple-receipts.csv.rules";
+    let (status, body) = json(
+        &tree.state,
+        "POST",
+        "/api/rules-create",
+        Some(json!({"stageId": stage_id, "id": id, "account1": ""})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["doc"]["settings"]["fields"]["names"],
+        json!(ledgeline_apple_email_import::csv::COLUMNS),
+        "{body}"
+    );
+    assert_eq!(
+        body["doc"]["settings"]["account2"]["value"],
+        "assets:clearing:apple"
+    );
+    assert_eq!(body["columns"].as_array().map(Vec::len), Some(25));
+    assert!(
+        body["warnings"][0]
+            .as_str()
+            .is_some_and(|w| w.contains("Apple receipts")),
+        "{body}"
+    );
+    // Every item is something the create branch can write: nothing opaque.
+    assert!(
+        body["doc"]["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .all(|item| item["kind"] != "opaque"),
+        "{body}"
+    );
+
+    let (status, saved) = text(
+        &tree.state,
+        "PUT",
+        &format!("/api/rules/{id}"),
+        Some(create_body_with_if_blocks(&body["doc"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let written = tree.read(id);
+    assert!(
+        written.contains("\nfields date, order_id, document_no,"),
+        "{written}"
+    );
+    assert!(
+        written.contains("if %category In-App Purchase"),
+        "{written}"
+    );
+}

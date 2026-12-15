@@ -1,6 +1,7 @@
 //! Bank feeds: the pure half of bank sync.
 //!
-//! Nothing in this module touches the network, the filesystem or the clock.
+//! Nothing in this module touches the network or the clock, and only
+//! [`watch`] reads a directory (through the vault).
 //! `ledgeline-server` fetches, stores secrets and writes; this module only
 //! turns bytes into facts and facts into text:
 //!
@@ -11,7 +12,12 @@
 //! - [`dupes`] — which normalized rows the journal already holds by id, and
 //!   which look like a transaction already there under another id ("held");
 //! - [`config`] — the `[sync]` tables of `ledgeline.toml`, parsed tolerantly
-//!   and rewritten with `toml_edit` so nothing else in the file moves.
+//!   and rewritten with `toml_edit` so nothing else in the file moves;
+//! - [`devices`] — the per-device `.ledgeline-sync-<device>.toml` state files:
+//!   their format, the merge across devices, the `running` lock, the shared
+//!   schedule and hledger's `.seen`/`.latest` text;
+//! - [`watch`] — a watched source's files, expanded inside the journal's
+//!   folder through the vault (the one part here that reads a directory).
 //!
 //! # Trust
 //!
@@ -22,10 +28,12 @@
 //! sent and cleaned by [`normalize`] on its way into a CSV.
 
 pub mod config;
+pub mod devices;
 pub mod dupes;
 pub mod mcc;
 pub mod normalize;
 pub mod simplefin;
+pub mod watch;
 
 /// Provider-neutral result of one fetch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -5,6 +5,7 @@
 //
 // Pure, so the whole table is unit-tested. Relative imports only.
 
+import {notHereConnectionIds} from "./device";
 import type {Severity, WireConnection, WireLinkedAccount, WireProblem, WireSyncStatus, Who} from "./types";
 
 /** Where every problem's details link points: `docs/imports/bank-sync.md`, as the docs site publishes it. */
@@ -145,15 +146,20 @@ export interface PlacedProblem {
 
 /**
  * Every problem in `status`, connection-wide ones first, worst first within
- * each. Info-level ones are left out: the drawer is for things to fix.
+ * each. Info-level ones are left out: the drawer is for things to fix. So
+ * is everything under a connection that isn't set up on this device: someone
+ * else syncs it, and nothing here is wrong.
  */
 export function placedProblems(status: WireSyncStatus): PlacedProblem[] {
     const out: PlacedProblem[] = [];
     const byConn = new Map(status.connections.map((c): [string, WireConnection] => [c.id, c]));
+    const away = notHereConnectionIds(status);
     for (const c of status.connections) {
+        if (away.has(c.id)) continue;
         c.problems.forEach((problem, i) => out.push({problem, scope: {connectionId: c.id, accountKey: null}, where: c.name, key: `c:${c.id}:${i}`}));
     }
     for (const a of status.accounts as readonly WireLinkedAccount[]) {
+        if (away.has(a.connectionId)) continue;
         a.problems.forEach((problem, i) =>
             out.push({
                 problem,

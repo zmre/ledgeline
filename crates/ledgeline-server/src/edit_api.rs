@@ -87,14 +87,12 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use ledgeline_core::decimal::MAX_PARSE_PLACES;
 use ledgeline_core::edit::InsertPosition;
 use ledgeline_core::model::{
-    AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, Cost, CostKind,
-    Journal, Lot, Posting, PostingType, SourcePos, Status, Tindex, Transaction,
+    Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
 use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
-use ledgeline_core::{Dec, EditError, JournalEditor};
+use ledgeline_core::{EditError, JournalEditor};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -103,201 +101,17 @@ use crate::AppState;
 use crate::error::{AppError, editing_disabled};
 use crate::redact::Redactor;
 use crate::reports_api::WireDec;
+// The request wire, its checks and builders live in `ledgeline-core`, shared
+// with the import's review step; re-exported for this crate's other routes.
+pub(crate) use ledgeline_core::edit_wire::{
+    AddRequest, MAX_DESCRIPTION_BYTES, NONE, StatusIn, TAB, WireDecIn, build_transaction,
+    check_text, dec_from_wire, infer_style, refuse_generated,
+};
+use ledgeline_core::edit_wire::{generated_conflict, lots_generated_conflict};
 
 // ===========================================================================
 // Request body
 // ===========================================================================
-
-/// An exact decimal on the wire: `mantissa / 10^places`, mantissa STRING-encoded.
-///
-/// `pub(crate)` for [`crate::budget_api`], which takes the same shape for a
-/// budget goal and must reject the same absurd values through the same
-/// [`dec_from_wire`].
-#[derive(Deserialize)]
-pub(crate) struct WireDecIn {
-    pub(crate) mantissa: String,
-    pub(crate) places: u32,
-}
-
-/// A bare commodity + quantity, with no cost of its own: the priced side of a
-/// cost annotation, and the asserted side of a balance assertion.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PricedAmountIn {
-    commodity: String,
-    quantity: WireDecIn,
-}
-
-/// A `=` / `==` / `=*` / `==*` balance assertion on a posting — the
-/// reconciliation anchor that pins an account's running balance at that point.
-///
-/// The two flags pick the operator, exactly as the model stores them: `total`
-/// asserts the account holds ONLY this commodity (`==`), `inclusive` includes
-/// subaccounts (`=*`). Both default to `false`, i.e. a plain `=`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BalanceAssertionIn {
-    amount: PricedAmountIn,
-    #[serde(default)]
-    inclusive: bool,
-    #[serde(default)]
-    total: bool,
-}
-
-/// Real / unbalanced-virtual / balanced-virtual on the wire (hledger's `ptype`).
-///
-/// The spellings are exactly the ones this module SERIALIZES (see [`ptype_str`]),
-/// so a posting the API handed out round-trips straight back through it. An
-/// unrecognized value is rejected by serde as an unknown variant, which the
-/// handlers surface as a `400` — never a silent fallback to `Regular`, which is
-/// what DL-2 was: a `[budget:env]` envelope posting quietly rewritten as a real
-/// one, moving money onto the balance sheet that was never there.
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "camelCase")]
-enum PostingTypeIn {
-    Regular,
-    Virtual,
-    BalancedVirtual,
-}
-
-impl From<PostingTypeIn> for PostingType {
-    fn from(ptype: PostingTypeIn) -> Self {
-        match ptype {
-            PostingTypeIn::Regular => PostingType::Regular,
-            PostingTypeIn::Virtual => PostingType::Virtual,
-            PostingTypeIn::BalancedVirtual => PostingType::BalancedVirtual,
-        }
-    }
-}
-
-/// A `@`/`@@` cost annotation on a posting amount.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CostIn {
-    kind: CostKindIn,
-    amount: PricedAmountIn,
-}
-
-/// A single-commodity posting amount, optionally with a cost.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AmountIn {
-    commodity: String,
-    quantity: WireDecIn,
-    #[serde(default)]
-    cost: Option<CostIn>,
-    /// The amount's lot, as the user left it: date, label and
-    /// cost, every part optional (`{}` is a lot with none). Written in the
-    /// least syntax that holds it, or exactly as the file had it when it is
-    /// unchanged ([`ledgeline_core::lot_writer::settle_lots`]). Read only
-    /// with the request's `lotsAsSent`; without it, a replace keeps each lot
-    /// the file writes, as before.
-    #[serde(default)]
-    lot: Option<AmountLotIn>,
-}
-
-/// A lot annotation on the wire ([`AmountIn::lot`]).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AmountLotIn {
-    #[serde(default)]
-    date: Option<String>,
-    #[serde(default)]
-    label: Option<String>,
-    #[serde(default)]
-    cost: Option<CostIn>,
-}
-
-/// One posting: an account and an optional amount. No `amount` marks the elided
-/// leg whose value the parser infers from the balance. An optional `comment`
-/// carries a same-line posting comment (so a full replace round-trips it).
-///
-/// `type` and `balanceAssertion` exist so a REPLACE cannot silently destroy
-/// either (DL-2). Both are optional for backwards compatibility, but "absent"
-/// means "this posting has none" — so a client that reads a transaction and
-/// writes it back MUST echo them, exactly as it already echoes `comment`. The
-/// SPA does this in `editMapping.ts`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PostingIn {
-    account: String,
-    #[serde(default)]
-    status: Option<StatusIn>,
-    #[serde(default)]
-    amount: Option<AmountIn>,
-    #[serde(default)]
-    comment: Option<String>,
-    /// Real / virtual `(a)` / balanced-virtual `[a]`; absent = `regular`.
-    #[serde(default, rename = "type")]
-    ptype: Option<PostingTypeIn>,
-    /// The `= AMOUNT` reconciliation anchor; absent = no assertion.
-    #[serde(default)]
-    balance_assertion: Option<BalanceAssertionIn>,
-    /// Present only on a posting an `=` rule GENERATED, echoed from the row
-    /// it was read from (`RowPosting.generated`). Never written: a body that
-    /// carries one is refused with a `409` naming the rule, because writing it would turn the rule's output into a real
-    /// posting the rule then adds to a second time.
-    #[serde(default)]
-    generated: Option<GeneratedIn>,
-    /// Echoed from the row's lot info (`RowPosting.lot`). A
-    /// posting lot tracking generated (`generated: true`: an inferred gain
-    /// leg, a transfer fee's split) is dropped from a replace: hledger 2
-    /// infers it again on every read, so writing it would freeze it.
-    #[serde(default)]
-    lot: Option<LotIn>,
-}
-
-/// The lot info a posting carries on the read side.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LotIn {
-    #[serde(default)]
-    generated: bool,
-}
-
-/// The rule reference a generated posting carries on the read side.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GeneratedIn {
-    #[serde(default)]
-    query: Option<String>,
-}
-
-/// The `POST /api/transactions` (add) and `PUT /api/transactions/{index}`
-/// (full replace) request body. The optional `comment` (transaction-level) and
-/// per-posting `comment` let a replace round-trip comments; `POST` clients that
-/// omit them add a comment-free transaction (unchanged behavior).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AddRequest {
-    date: String,
-    #[serde(default)]
-    date2: Option<String>,
-    #[serde(default)]
-    status: Option<StatusIn>,
-    #[serde(default)]
-    code: Option<String>,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    comment: Option<String>,
-    postings: Vec<PostingIn>,
-    #[serde(default)]
-    position: Option<PositionIn>,
-    /// The client states every lot: each amount's `lot` is
-    /// what it wants, and an amount without one has none. Without it the
-    /// body's lots are ignored and a replace puts back each lot the file
-    /// writes (a client that predates lot editing cannot lose one).
-    #[serde(default)]
-    lots_as_sent: bool,
-}
-
-impl AddRequest {
-    /// Whether the client states every lot ([`Self::lots_as_sent`]).
-    pub(crate) fn lots_as_sent(&self) -> bool {
-        self.lots_as_sent
-    }
-}
 
 /// The `PATCH /api/transactions/{index}` request body: a surgical partial edit
 /// applying an optional new `description` and/or any number of per-posting
@@ -323,62 +137,6 @@ pub(crate) struct PatchRequest {
 struct PostingPatch {
     index: usize,
     account: String,
-}
-
-impl AddRequest {
-    /// The insert position, defaulting to `DateOrdered` (place the row next to its
-    /// chronological neighbors, across `include`d files) when the request omits a
-    /// position. `Append` remains available for callers that ask for it explicitly.
-    fn insert_position(&self) -> InsertPosition {
-        match self.position {
-            Some(PositionIn::Append) => InsertPosition::Append,
-            Some(PositionIn::DateOrdered) | None => InsertPosition::DateOrdered,
-        }
-    }
-}
-
-/// Transaction clearing status on the wire.
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum StatusIn {
-    Cleared,
-    Pending,
-    Unmarked,
-}
-
-impl From<StatusIn> for Status {
-    fn from(status: StatusIn) -> Self {
-        match status {
-            StatusIn::Cleared => Status::Cleared,
-            StatusIn::Pending => Status::Pending,
-            StatusIn::Unmarked => Status::Unmarked,
-        }
-    }
-}
-
-/// Cost kind on the wire (`@` unit vs `@@` total).
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-enum CostKindIn {
-    Unit,
-    Total,
-}
-
-impl From<CostKindIn> for CostKind {
-    fn from(kind: CostKindIn) -> Self {
-        match kind {
-            CostKindIn::Unit => CostKind::Unit,
-            CostKindIn::Total => CostKind::Total,
-        }
-    }
-}
-
-/// Where to place the new transaction.
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "camelCase")]
-enum PositionIn {
-    Append,
-    DateOrdered,
 }
 
 // ===========================================================================
@@ -587,7 +345,9 @@ pub(crate) fn bound(slot: &mut Option<JournalEditor>) -> Result<&mut JournalEdit
 /// locked operations can bypass it (SEC-15). The redaction is built only on the
 /// error path, so a successful edit pays nothing for it.
 pub(crate) fn redacted<T>(state: &AppState, outcome: Result<T, AppError>) -> Result<T, AppError> {
-    outcome.map_err(|error| Redactor::for_journal(state).redact_error(error))
+    outcome.map_err(|error| {
+        AppError::from(Redactor::for_journal(&state.snapshot().journal).redact_error(error.into()))
+    })
 }
 
 fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddResponse, AppError> {
@@ -724,42 +484,6 @@ fn settled(
         .map_err(|error| AppError::BadRequest(error.to_string()))
 }
 
-/// A `409` for a full replace that carries a posting an `=` rule generated.
-pub(crate) fn refuse_generated(request: &AddRequest) -> Result<(), AppError> {
-    match request
-        .postings
-        .iter()
-        .find_map(|posting| posting.generated.as_ref())
-    {
-        Some(generated) => Err(generated_conflict(generated.query.as_deref())),
-        None => Ok(()),
-    }
-}
-
-/// The `409` for an edit that reaches a generated posting: it names the rule,
-/// and where the edit belongs instead.
-fn generated_conflict(query: Option<&str>) -> AppError {
-    let rule = query.map_or_else(
-        || "an automatic posting rule".to_string(),
-        |query| format!("the automatic posting rule `= {query}`"),
-    );
-    AppError::Conflict(format!(
-        "That posting is generated by {rule}, not written in the journal. \
-         Edit the rule in Settings › Automatic postings instead."
-    ))
-}
-
-/// The `409` for an edit that reaches a posting hledger 2's lot tracking
-/// generated: it is re-inferred on every read, never written.
-fn lots_generated_conflict() -> AppError {
-    AppError::Conflict(
-        "That posting is generated by lot tracking (an inferred realised gain, or the fee part \
-         of a lot transfer), not written in the journal. Edit the lot postings it comes from \
-         instead."
-            .to_string(),
-    )
-}
-
 /// `postings`' positions, which address the transaction AS SERVED, mapped to
 /// the positions its file writes (what the editor counts lines by).
 ///
@@ -816,8 +540,8 @@ fn written_positions(
                 .and_then(|posting| posting.generated.as_ref())
             {
                 return Err(match origin.rule() {
-                    Some(rule) => generated_conflict(Some(rule.query.as_str())),
-                    None => lots_generated_conflict(),
+                    Some(rule) => generated_conflict(Some(rule.query.as_str())).into(),
+                    None => lots_generated_conflict().into(),
                 });
             }
             let above = applied
@@ -832,62 +556,6 @@ fn written_positions(
             })
         })
         .collect()
-}
-
-/// Flip the clearing status of transactions an **import** matched by row id.
-///
-/// The one seam `import_api` writes an existing transaction through, and it is
-/// deliberately the same sequence [`patch_transaction_locked`] uses —
-/// [`lock_editor`] → [`bound`] → [`JournalEditor::set_status`] →
-/// [`save_and_publish`], with [`resync_from_disk`] if one of several changes
-/// fails after an earlier one committed to memory. A second spelling of that
-/// sequence living in the import module is exactly how the editor and the
-/// served snapshot come to disagree with the file.
-///
-/// `JournalEditor::set_status` rewrites only the transaction's header line and
-/// re-parses to prove the status round-tripped, so nothing outside the one
-/// `*`/`!` marker moves.
-///
-/// # Why a callback rather than a `&[(Tindex, Status)]`
-///
-/// A `Tindex` is a **file-order** index over the whole tree, and an import has
-/// just appended to one of its files — so every index taken before the append
-/// may now name a different transaction. `choose` is handed the journal the
-/// editor is holding *at the moment of the write*, under the editor lock, so
-/// the caller resolves its rows against that journal (by id) and a stale index
-/// is unrepresentable rather than merely avoided.
-///
-/// Returns how many statuses were changed.
-pub(crate) fn set_statuses(
-    state: &AppState,
-    choose: &dyn Fn(&Journal) -> Vec<(Tindex, Status)>,
-) -> Result<usize, AppError> {
-    let mut guard = lock_editor(state)?;
-    let editor = bound(&mut guard)?;
-    let changes = choose(editor.journal());
-    if changes.is_empty() {
-        return Ok(0);
-    }
-    if let Err(error) = apply_statuses(editor, &changes) {
-        resync_from_disk(state, &mut guard)?;
-        return Err(error.into());
-    }
-    save_and_publish(state, &mut guard)?;
-    Ok(changes.len())
-}
-
-/// Apply each `(index, status)` to `editor` in order, stopping at the first
-/// error. The [`apply_patch`] of [`set_statuses`], and separate for the same
-/// borrow-checking reason: the mutable borrow of the editor has to end before
-/// the caller can re-sync the slot that lends it.
-fn apply_statuses(
-    editor: &mut JournalEditor,
-    changes: &[(Tindex, Status)],
-) -> Result<(), EditError> {
-    for (index, status) in changes {
-        editor.set_status(*index, *status)?;
-    }
-    Ok(())
 }
 
 /// One replacement chosen by [`add_and_replace_transactions`]' `replace`: the
@@ -1318,418 +986,14 @@ fn insertion_index(journal: &Journal, txn: &Transaction, position: InsertPositio
 // journal and echoed back by the edit popup always fits; small enough that a
 // hostile body cannot turn one header into megabytes of journal. The account
 // cap is the one the budget rules' posting lines already use.
-pub(crate) const MAX_DATE_BYTES: usize = 32;
-pub(crate) const MAX_CODE_BYTES: usize = 256;
-pub(crate) const MAX_DESCRIPTION_BYTES: usize = 1024;
-pub(crate) const MAX_COMMENT_BYTES: usize = 4096;
-const MAX_COMMODITY_BYTES: usize = 128;
-
-/// The ASCII control characters a field may carry, beyond none at all.
-pub(crate) const NONE: &[char] = &[];
-/// A tab is inert inside a description or code: it cannot end the line.
-pub(crate) const TAB: &[char] = &['\t'];
-/// A comment may also span lines: the model joins a multi-line comment's lines
-/// with `\n` (the read API hands that back, and the edit popup echoes it), and
-/// the writer renders each line as its own indented `; …` line.
-pub(crate) const COMMENT: &[char] = &['\t', '\n'];
-
-/// No ASCII control character outside `allowed`, and no more than `cap` bytes.
-///
-/// Every other write path (account directives, budget rules, aliases, rules
-/// files) refuses control characters in what it writes; the transaction routes
-/// did not. A `\n` in a field that renders onto one journal line is how a
-/// second, top-level line gets smuggled in — `alias /.*/=expenses:junk` or a
-/// `P` price directive — and the post-edit guards compare the transaction, not
-/// the lines around it. `\r` goes with it (a lone one is invisible damage), as
-/// does the rest of the control range, which has no meaning in a journal.
-pub(crate) fn check_text(
-    what: &str,
-    value: &str,
-    cap: usize,
-    allowed: &[char],
-) -> Result<(), AppError> {
-    if let Some(control) = ledgeline_core::text::first_ascii_control(value, allowed) {
-        return Err(AppError::BadRequest(format!(
-            "{what} may not contain the control character {control:?}"
-        )));
-    }
-    if value.len() > cap {
-        return Err(AppError::BadRequest(format!(
-            "{what} is {} bytes; the limit is {cap}",
-            value.len()
-        )));
-    }
-    Ok(())
-}
 
 // ===========================================================================
 // Build a `core::Transaction` from the request (with inferred styles)
 // ===========================================================================
 
-pub(crate) fn build_transaction(
-    journal: &Journal,
-    request: &AddRequest,
-) -> Result<Transaction, AppError> {
-    if request.date.trim().is_empty() {
-        return Err(AppError::BadRequest(
-            "a transaction needs a date".to_string(),
-        ));
-    }
-    check_text("a date", &request.date, MAX_DATE_BYTES, NONE)?;
-    if let Some(date2) = &request.date2 {
-        check_text("a secondary date", date2, MAX_DATE_BYTES, NONE)?;
-    }
-    if let Some(code) = &request.code {
-        check_text("a code", code, MAX_CODE_BYTES, TAB)?;
-    }
-    if let Some(description) = &request.description {
-        check_text("a description", description, MAX_DESCRIPTION_BYTES, TAB)?;
-    }
-    if let Some(comment) = &request.comment {
-        check_text("a comment", comment, MAX_COMMENT_BYTES, COMMENT)?;
-    }
-    if request.postings.is_empty() {
-        return Err(AppError::BadRequest(
-            "a transaction needs at least one posting".to_string(),
-        ));
-    }
-    let postings = request
-        .postings
-        .iter()
-        .filter(|posting| !posting.lot.as_ref().is_some_and(|lot| lot.generated))
-        .map(|posting| build_posting(journal, posting, request.lots_as_sent))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Transaction {
-        account_prefix: None,
-        // Placeholder; the editor reassigns file-order indices on reparse.
-        index: Tindex(0),
-        date: request.date.clone(),
-        // A blank/whitespace `date2` means "no secondary date"; otherwise store the
-        // trimmed value so `format_header` emits `DATE=DATE2` cleanly.
-        date2: request
-            .date2
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned),
-        status: request.status.map_or(Status::Unmarked, Status::from),
-        code: request.code.clone().unwrap_or_default(),
-        description: request.description.clone().unwrap_or_default(),
-        comment: comment_string(request.comment.as_deref()),
-        preceding_comment: String::new(),
-        tags: Vec::new(),
-        postings,
-        // Placeholder; recomputed on reparse.
-        source_span: (
-            SourcePos { line: 1, column: 1 },
-            SourcePos { line: 1, column: 1 },
-        ),
-        // Placeholder; the editor assigns the file the transaction lands in.
-        source_file: std::path::PathBuf::new(),
-    })
-}
-
-fn build_posting(
-    journal: &Journal,
-    input: &PostingIn,
-    lots_as_sent: bool,
-) -> Result<Posting, AppError> {
-    if input.account.trim().is_empty() {
-        return Err(AppError::BadRequest(
-            "a posting needs an account".to_string(),
-        ));
-    }
-    check_text("an account name", &input.account, MAX_ACCOUNT_BYTES, NONE)?;
-    if let Some(comment) = &input.comment {
-        check_text("a comment", comment, MAX_COMMENT_BYTES, COMMENT)?;
-    }
-    let amounts = match &input.amount {
-        Some(amount) => vec![build_amount(journal, amount, lots_as_sent)?],
-        None => Vec::new(),
-    };
-    let balance_assertion = input
-        .balance_assertion
-        .as_ref()
-        .map(|assertion| build_assertion(journal, assertion, &input.account))
-        .transpose()?;
-    Ok(Posting {
-        account_as_written: None,
-        status: input.status.map_or(Status::Unmarked, Status::from),
-        ptype: input.ptype.map_or(PostingType::Regular, PostingType::from),
-        account: AccountName(input.account.clone()),
-        amounts,
-        balance_assertion,
-        date: None,
-        date2: None,
-        comment: comment_string(input.comment.as_deref()),
-        tags: Vec::new(),
-        generated: None,
-        elided: false,
-        lot: None,
-    })
-}
-
-/// Build a [`BalanceAssertion`] from the wire, refusing the two shapes the
-/// journal must never be asked to hold (DL-2's "do not let a malformed
-/// assertion reach the core").
-///
-/// * **A blank commodity** in a journal with a `D` default-commodity directive
-///   would render as a BARE asserted number (`= 99.00`), which re-reads under
-///   that directive as a *different* commodity. That is a silent change of
-///   which balance is being anchored, and the round-trip guard cannot see it as
-///   one because the text it wrote is the text it reads back. Without a `D`, a
-///   bare number is the empty commodity it was sent as — the one books written
-///   in bare numbers (`2,500.00`) keep every balance in — so it is accepted.
-///
-/// An assertion on a posting with NO amount (`assets:cash  = $99.00`, the
-/// reconcile-to-statement idiom) is accepted: the formatter writes it after
-/// the bare account, and the round-trip guard compares it. That used to be
-/// refused, back when the formatter dropped it; since the SPA leaves an elided
-/// leg blank, it is how such a leg round-trips.
-fn build_assertion(
-    journal: &Journal,
-    input: &BalanceAssertionIn,
-    account: &str,
-) -> Result<BalanceAssertion, AppError> {
-    let bare_means_other = journal
-        .default_commodity
-        .as_ref()
-        .is_some_and(|default| !default.0.is_empty());
-    if input.amount.commodity.trim().is_empty() && bare_means_other {
-        return Err(AppError::BadRequest(format!(
-            "the balance assertion on '{account}' needs a commodity: a bare asserted number \
-             would re-read as the journal's default commodity (its `D` directive)"
-        )));
-    }
-    Ok(BalanceAssertion {
-        amount: build_priced_amount(journal, &input.amount)?,
-        inclusive: input.inclusive,
-        total: input.total,
-        // Placeholder; the reparse recomputes it, like the transaction's own span.
-        position: SourcePos { line: 1, column: 1 },
-    })
-}
-
-/// Normalize an optional wire comment into the model's stored form: the text
-/// with a single trailing newline (matching the parser's `build_comment`), or
-/// empty when absent or blank. The formatter re-adds the `  ; ` prefix and
-/// trims each line.
-///
-/// Only the END is trimmed. The model's first line is the same-line comment,
-/// so a comment that starts with a line break (`"\nid:7"`, what the read API
-/// serves for a comment written on its own `;` line) must keep it, or a
-/// re-render would hoist that line onto the header or posting line.
-fn comment_string(raw: Option<&str>) -> String {
-    match raw {
-        Some(text) if !text.trim().is_empty() => format!("{}\n", text.trim_end()),
-        _ => String::new(),
-    }
-}
-
-fn build_amount(
-    journal: &Journal,
-    input: &AmountIn,
-    lots_as_sent: bool,
-) -> Result<Amount, AppError> {
-    check_text("a commodity", &input.commodity, MAX_COMMODITY_BYTES, NONE)?;
-    let commodity = Commodity(input.commodity.clone());
-    let quantity = dec_from_wire(&input.quantity)?;
-    let style = infer_style(journal, &commodity, quantity.places);
-    let cost = match &input.cost {
-        Some(cost) => Some(Box::new(build_cost(journal, cost)?)),
-        None => None,
-    };
-    let mut amount = Amount {
-        commodity_as_written: None,
-        commodity,
-        quantity,
-        style,
-        cost,
-        lot: None,
-    };
-    // Without `lotsAsSent` the body's lots are not read: a replace puts the
-    // existing lot back on a posting sent without one, and drops the `@` the
-    // client derived from it (`edit::restore_lots`); a lot it cannot pair up
-    // is refused.
-    if lots_as_sent && let Some(lot) = &input.lot {
-        amount.lot = Some(Box::new(build_lot(journal, lot, &amount)?));
-    }
-    Ok(amount)
-}
-
-/// A lot from the wire ([`AmountLotIn`]), checked by
-/// [`ledgeline_core::lot_writer::described_lot`].
-fn build_lot(journal: &Journal, input: &AmountLotIn, units: &Amount) -> Result<Lot, AppError> {
-    let blank = |value: &Option<String>| {
-        value
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-    };
-    if let Some(label) = &input.label {
-        check_text("a lot label", label, MAX_DESCRIPTION_BYTES, NONE)?;
-    }
-    let cost = input
-        .cost
-        .as_ref()
-        .map(|cost| {
-            build_priced_amount(journal, &cost.amount).map(|amount| (cost.kind.into(), amount))
-        })
-        .transpose()?;
-    ledgeline_core::lot_writer::described_lot(
-        blank(&input.date),
-        input.label.clone().filter(|label| !label.is_empty()),
-        cost,
-        units,
-    )
-    .map_err(|error| AppError::BadRequest(error.to_string()))
-}
-
-fn build_cost(journal: &Journal, input: &CostIn) -> Result<Cost, AppError> {
-    Ok(Cost {
-        kind: input.kind.into(),
-        amount: build_priced_amount(journal, &input.amount)?,
-    })
-}
-
-/// A bare (cost-free) [`Amount`] from the wire, with its style inferred from the
-/// journal. Shared by the cost annotation and the balance assertion, which are
-/// the two places an amount can appear without a nested cost of its own.
-fn build_priced_amount(journal: &Journal, input: &PricedAmountIn) -> Result<Amount, AppError> {
-    check_text("a commodity", &input.commodity, MAX_COMMODITY_BYTES, NONE)?;
-    let commodity = Commodity(input.commodity.clone());
-    let quantity = dec_from_wire(&input.quantity)?;
-    let style = infer_style(journal, &commodity, quantity.places);
-    Ok(Amount {
-        commodity_as_written: None,
-        commodity,
-        quantity,
-        style,
-        cost: None,
-        lot: None,
-    })
-}
-
-/// The largest `|mantissa|` the edit wire accepts: 10^30, i.e. a 31-digit
-/// significand. `Dec` math is `i128` (max ~1.7×10^38), so this leaves eight
-/// decimal orders of headroom for the summing and price-scaling every report
-/// does, while still being astronomically larger than any real financial amount
-/// (a nonillion units, at ten decimal places). A value above this is a
-/// malformed or hostile client, not a transaction someone means to record.
-const MAX_WIRE_MANTISSA: i128 = 10_i128.pow(30);
-
-/// Convert a wire decimal to a [`Dec`], rejecting values the journal must never
-/// be asked to hold.
-///
-/// Both bounds are SEC-5. Neither the reparse-to-validate nor the round-trip
-/// guard downstream catches an absurd-but-self-consistent amount: they check
-/// that the value the client asked for is the value that landed, not that it was
-/// a sane thing to ask for. `places` is bounded by [`MAX_PARSE_PLACES`] — the
-/// precision the PARSER stores — so the wire cannot introduce an amount that
-/// re-reading the journal could never reproduce. Without it,
-/// `{"mantissa":"0","places":65534}` was accepted with a `201` and committed a
-/// multi-hundred-byte all-zeros amount line to the user's books.
-pub(crate) fn dec_from_wire(dec: &WireDecIn) -> Result<Dec, AppError> {
-    let mantissa = dec.mantissa.trim().parse::<i128>().map_err(|_| {
-        AppError::BadRequest(format!(
-            "invalid amount mantissa '{}': expected a base-10 integer string",
-            dec.mantissa
-        ))
-    })?;
-    if dec.places > MAX_PARSE_PLACES {
-        return Err(AppError::BadRequest(format!(
-            "amount places {} is out of range (expected 0..={MAX_PARSE_PLACES})",
-            dec.places
-        )));
-    }
-    if mantissa.unsigned_abs() > MAX_WIRE_MANTISSA.unsigned_abs() {
-        return Err(AppError::BadRequest(format!(
-            "amount mantissa '{}' is out of range (expected |mantissa| <= {MAX_WIRE_MANTISSA})",
-            dec.mantissa
-        )));
-    }
-    Ok(Dec::new(mantissa, dec.places))
-}
-
 // ===========================================================================
 // Amount-style inference
 // ===========================================================================
-
-/// Infer the display style for `commodity`: its declared canonical style, else
-/// the style of the first existing amount in that commodity anywhere in the
-/// journal, else a sensible default. The side/spacing/decimal-mark this yields is
-/// what makes the formatted amount re-parse to the same value (and pass the
-/// editor's round-trip guard).
-pub(crate) fn infer_style(journal: &Journal, commodity: &Commodity, places: u32) -> AmountStyle {
-    find_style_for(journal, commodity).unwrap_or_else(|| default_style(commodity, places))
-}
-
-fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyle> {
-    // 1. The declared canonical style (a `commodity`/`D` directive).
-    if let Some((_, style)) = journal
-        .commodity_styles
-        .iter()
-        .find(|(declared, _)| declared == commodity)
-    {
-        return Some(style.clone());
-    }
-    // 2. The first amount in this commodity anywhere: posting amounts (and any
-    //    nested cost amounts), balance assertions, and price directives.
-    let mut amounts: Vec<&Amount> = Vec::new();
-    for txn in &journal.transactions {
-        // A posting an `=` rule generated is skipped: its style is borrowed
-        // and its precision an exact product nobody typed.
-        for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
-            for amount in &posting.amounts {
-                collect_amounts(amount, &mut amounts);
-            }
-            if let Some(assertion) = &posting.balance_assertion {
-                collect_amounts(&assertion.amount, &mut amounts);
-            }
-        }
-    }
-    amounts
-        .into_iter()
-        .find(|amount| &amount.commodity == commodity)
-        .map(|amount| amount.style.clone())
-        // Price directives come last, in the order they were declared.
-        .or_else(|| {
-            journal
-                .prices
-                .iter()
-                .find(|price| price.target() == commodity)
-                .map(|price| price.style().clone())
-        })
-}
-
-/// Push `amount` and every amount nested in its cost chain onto `out`.
-fn collect_amounts<'a>(amount: &'a Amount, out: &mut Vec<&'a Amount>) {
-    out.push(amount);
-    if let Some(cost) = &amount.cost {
-        collect_amounts(&cost.amount, out);
-    }
-}
-
-/// A default style for a commodity the journal has never seen: a symbol-only
-/// commodity (e.g. `$`) renders on the left with no space; an alphabetic code
-/// (e.g. `EUR`, `AAPL`) on the right, spaced. `.` decimal mark round-trips.
-fn default_style(commodity: &Commodity, places: u32) -> AmountStyle {
-    let symbol_only =
-        !commodity.0.is_empty() && commodity.0.chars().all(|c| !c.is_ascii_alphanumeric());
-    let (side, spaced) = if symbol_only {
-        (CommoditySide::Left, false)
-    } else {
-        (CommoditySide::Right, true)
-    };
-    AmountStyle {
-        side,
-        spaced,
-        decimal_mark: Some('.'),
-        digit_groups: None,
-        precision: places,
-    }
-}
 
 // ===========================================================================
 // core -> native response mapping
@@ -1802,6 +1066,8 @@ fn costkind_str(kind: CostKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ledgeline_core::Dec;
+    use ledgeline_core::model::{AccountName, AmountStyle, Commodity, CommoditySide, SourcePos};
     use std::panic::AssertUnwindSafe;
 
     const ONE_TXN: &str = "\

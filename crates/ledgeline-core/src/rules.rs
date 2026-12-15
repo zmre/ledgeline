@@ -533,6 +533,9 @@ pub enum DirectiveName {
     Skip,
     /// `balance-type` — which assertion form generated balances use.
     BalanceType,
+    /// `dedup` — how `hledger import` recognises records it already imported
+    /// (`dedup uid %id`, …). Newer than hledger 2.0; kept verbatim.
+    Dedup,
 }
 
 /// A directive's value, interpreted just far enough to render a form control.
@@ -2324,7 +2327,7 @@ fn trimmed(content: &str, base: usize) -> (&str, usize) {
     (token(content), base + leading_space(content))
 }
 
-/// hledger's eleven rules-file directives.
+/// hledger's twelve rules-file directives.
 ///
 /// No keyword here is a prefix of another, so first-match is unambiguous — and
 /// [`classify_directive`] additionally requires a separator after the keyword,
@@ -2339,6 +2342,7 @@ const DIRECTIVES: &[(&str, DirectiveName)] = &[
     ("encoding", DirectiveName::Encoding),
     ("timezone", DirectiveName::Timezone),
     ("archive", DirectiveName::Archive),
+    ("dedup", DirectiveName::Dedup),
     ("source", DirectiveName::Source),
     ("skip", DirectiveName::Skip),
 ];
@@ -2383,9 +2387,10 @@ fn classify_directive(content: &str, base: usize) -> Option<Result<Directive, Op
         DirectiveName::Archive | DirectiveName::NewestFirst | DirectiveName::IntraDayReversed => {
             Some(DirectiveValue::Flag)
         }
-        DirectiveName::Encoding | DirectiveName::DateFormat | DirectiveName::Timezone => {
-            Some(DirectiveValue::Text(raw.to_string()))
-        }
+        DirectiveName::Encoding
+        | DirectiveName::DateFormat
+        | DirectiveName::Timezone
+        | DirectiveName::Dedup => Some(DirectiveValue::Text(raw.to_string())),
         DirectiveName::Separator => separator_value(token(raw)).map(DirectiveValue::Separator),
         DirectiveName::DecimalMark => match token(raw) {
             "." => Some(DirectiveValue::DecimalMark('.')),
@@ -3063,6 +3068,7 @@ pub const fn directive_keyword(name: DirectiveName) -> &'static str {
         DirectiveName::IntraDayReversed => "intra-day-reversed",
         DirectiveName::Skip => "skip",
         DirectiveName::BalanceType => "balance-type",
+        DirectiveName::Dedup => "dedup",
     }
 }
 
@@ -4700,12 +4706,18 @@ mod tests {
                 DirectiveName::BalanceType,
                 DirectiveValue::BalanceType(BalanceType::TotalInclusive),
             ),
+            (
+                "dedup",
+                "uid %id",
+                DirectiveName::Dedup,
+                DirectiveValue::Text("uid %id".to_string()),
+            ),
         ]
     }
 
     #[test]
     fn every_directive_classifies_with_and_without_its_colon() {
-        assert_eq!(directive_cases().len(), 11, "hledger has eleven directives");
+        assert_eq!(directive_cases().len(), 12, "hledger has twelve directives");
         for (keyword, text, name, value) in directive_cases() {
             let (spaced, coloned) = if text.is_empty() {
                 (format!("{keyword}\n"), format!("{keyword}:\n"))

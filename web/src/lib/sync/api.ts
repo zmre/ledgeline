@@ -5,23 +5,31 @@
 
 import {LedgelineApi} from "#lib/api/native.js";
 import {
+    decodeAppleRules,
     decodeConnectResult,
     decodeLinkPreviews,
     decodeManualAccounts,
     decodeRemoteAccounts,
     decodeSharePreview,
+    decodeSource,
+    decodeSourceFiles,
     decodeSyncRun,
     decodeSyncStatus,
 } from "./decode";
 import type {
+    SourceFileKind,
     WireAccountPatch,
     WireConnectResult,
+    WireDismiss,
     WireLinkPreview,
     WireLinkRequest,
     WireManualAccount,
     WireManualUpdate,
     WireRemoteAccount,
     WireSharePreview,
+    WireSourceCreate,
+    WireSourcePatch,
+    WireSourceStatus,
     WireSyncRun,
     WireSyncStatus,
 } from "./types";
@@ -42,6 +50,18 @@ export interface SyncApi {
     resolveHeld(key: string, heldId: string, action: "import" | "duplicate"): Promise<WireSyncStatus>;
     manual(): Promise<WireManualAccount[]>;
     putManual(body: WireManualUpdate): Promise<WireManualAccount[]>;
+    createSource(body: WireSourceCreate): Promise<WireSourceStatus>;
+    patchSource(id: string, patch: WireSourcePatch): Promise<WireSourceStatus>;
+    deleteSource(id: string): Promise<void>;
+    /** Run one source now; it may reach a remote API, so it waits as long as a sync. */
+    runSource(id: string): Promise<WireSourceStatus>;
+    sourceFiles(kind: SourceFileKind): Promise<string[]>;
+    /** Write the bundled Apple receipts rules file; answers the books-relative path written. */
+    appleRules(path: string): Promise<string>;
+    /** Allow a fetcher on this device, as `fingerprint` (the one shown) describes it. 409 when the recipe changed since. */
+    approveSource(id: string, fingerprint: string): Promise<WireSourceStatus>;
+    /** Hide or bring back a "Not set up on this device" notice. The answer is not needed: the status is re-read. */
+    dismiss(body: WireDismiss): Promise<void>;
 }
 
 /** Fetching a status or listing waits this long; a sync waits on the bank, through SimpleFIN, so it may take a while. */
@@ -67,5 +87,13 @@ export function liveSyncApi(serverUrl: string): SyncApi {
         resolveHeld: async (key, heldId, action) => decodeSyncStatus(await slow.syncResolveHeld(key, heldId, action)),
         manual: async () => decodeManualAccounts(await api.syncManual()),
         putManual: async (body) => decodeManualAccounts(await api.syncPutManual(body)),
+        createSource: async (body) => decodeSource(await api.syncCreateSource(body)),
+        patchSource: async (id, patch) => decodeSource(await api.syncPatchSource(id, patch)),
+        deleteSource: async (id) => void (await api.syncDeleteSource(id)),
+        runSource: async (id) => decodeSource(await slow.syncRunSource(id)),
+        sourceFiles: async (kind) => decodeSourceFiles(await api.syncSourceFiles(kind)),
+        appleRules: async (path) => decodeAppleRules(await api.syncAppleRules(path), path),
+        approveSource: async (id, fingerprint) => decodeSource(await api.syncApproveSource(id, {fingerprint})),
+        dismiss: async (body) => void (await api.syncDismiss(body)),
     };
 }

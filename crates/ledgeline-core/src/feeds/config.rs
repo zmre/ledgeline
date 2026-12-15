@@ -21,6 +21,16 @@
 //! account = "assets:invest:vanguard"
 //! downloadUrl = "https://…"
 //! nudge = true
+//!
+//! [[sync.source]]
+//! id = "stripe-invoices"     # slug; the key of its state and its folder
+//! kind = "fetcher"           # fetcher | csv | apple-email
+//! label = "Stripe invoices"
+//! recipe = "imports/fetch/stripe-invoices.largs"   # fetcher only
+//! watch = "downloads/chase-*.csv"                   # csv / apple-email
+//! rules = "imports/rules/stripe-invoices.rules"
+//! target = "2026.journal"
+//! enabled = true
 //! ```
 //!
 //! # Untrusted input
@@ -31,6 +41,12 @@
 //! as a keychain key, and drops a `downloadUrl` that isn't `http(s)`. It checks
 //! nothing on disk; the server resolves `rules` and `target` inside the
 //! journal's folder before using them.
+//!
+//! A `[[sync.source]]` names files by path, so [`parse`] also refuses a path
+//! that is absolute, climbs with `..`, or has a hidden component: every path
+//! it keeps is relative to the journal's folder and spelled with `/`. That is
+//! a check on the text only; the server still resolves each one inside the
+//! folder (symlinks included) before reading or running anything.
 //!
 //! [`parse`] never fails as a whole: a malformed entry is skipped with a
 //! warning, so one bad hand edit can't hide every other link.
@@ -104,6 +120,66 @@ pub struct ManualAccount {
     pub nudge: bool,
 }
 
+/// What a [`SourceLink`] reads from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourceKind {
+    /// A `ledgeline-fetcher` recipe (`recipe`): a REST API, as CSV.
+    Fetcher,
+    /// CSV files the user saves into the books folder (`watch`).
+    Csv,
+    /// Apple's receipt emails saved as `.eml` files (`watch`).
+    AppleEmail,
+}
+
+impl SourceKind {
+    /// Every kind, in the order the docs list them.
+    pub const ALL: [Self; 3] = [Self::Fetcher, Self::Csv, Self::AppleEmail];
+
+    /// The `kind` value in the file and on the wire.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fetcher => "fetcher",
+            Self::Csv => "csv",
+            Self::AppleEmail => "apple-email",
+        }
+    }
+
+    /// The kind spelled `text`, if any.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+
+    /// Whether this kind reads a `recipe` (else a `watch`).
+    #[must_use]
+    pub const fn uses_recipe(self) -> bool {
+        matches!(self, Self::Fetcher)
+    }
+}
+
+/// One `[[sync.source]]`: something other than a bank feed that sync imports
+/// from, through a rules file into a journal file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceLink {
+    /// 1–64 of `[A-Za-z0-9_-]`: the key of its state, and its folder's name.
+    pub id: String,
+    pub kind: SourceKind,
+    /// Display only; defaults to `id`.
+    pub label: String,
+    /// The fetcher recipe (`.largs`), journal-relative. Fetchers only.
+    pub recipe: Option<String>,
+    /// A file, folder or glob (`*`, `?` within a name), journal-relative.
+    /// `csv` and `apple-email` only.
+    pub watch: Option<String>,
+    /// Its rules file, journal-relative.
+    pub rules: String,
+    /// The journal file new transactions go to, journal-relative.
+    pub target: String,
+    /// `false` stops running it without removing it.
+    pub enabled: bool,
+}
+
 /// Everything under `[sync]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncConfig {
@@ -113,6 +189,8 @@ pub struct SyncConfig {
     pub accounts: Vec<AccountLink>,
     /// `[[sync.manual]]`, in file order.
     pub manual: Vec<ManualAccount>,
+    /// `[[sync.source]]`, in file order.
+    pub sources: Vec<SourceLink>,
 }
 
 impl SyncConfig {
@@ -126,6 +204,12 @@ impl SyncConfig {
     #[must_use]
     pub fn account(&self, key: &str) -> Option<&AccountLink> {
         self.accounts.iter().find(|a| a.key() == key)
+    }
+
+    /// The source with `id`.
+    #[must_use]
+    pub fn source(&self, id: &str) -> Option<&SourceLink> {
+        self.sources.iter().find(|s| s.id == id)
     }
 }
 
@@ -152,8 +236,8 @@ pub enum ConfigError {
 
 /// Read the `[sync]` tables. Never fails: problems come back as warnings, and
 /// the entries they concern are skipped. A later entry repeating an earlier
-/// one's key (connection id, `(connection, remoteId)`, manual `account`) is
-/// skipped too.
+/// one's key (connection id, `(connection, remoteId)`, manual `account`,
+/// source `id`) is skipped too.
 #[must_use]
 pub fn parse(text: &str) -> (SyncConfig, Vec<String>) {
     let document = match text.parse::<DocumentMut>() {
@@ -190,8 +274,12 @@ pub fn parse(text: &str) -> (SyncConfig, Vec<String>) {
             }
         }
     };
-    let (connection_tables, account_tables, manual_tables) =
-        (read("connection"), read("account"), read("manual"));
+    let (connection_tables, account_tables, manual_tables, source_tables) = (
+        read("connection"),
+        read("account"),
+        read("manual"),
+        read("source"),
+    );
 
     let connections = collect(
         "connection",
@@ -214,11 +302,19 @@ pub fn parse(text: &str) -> (SyncConfig, Vec<String>) {
         |m: &ManualAccount| m.account.clone(),
         &mut warnings,
     );
+    let sources = collect(
+        "source",
+        &source_tables,
+        read_source,
+        |s: &SourceLink| s.id.clone(),
+        &mut warnings,
+    );
     (
         SyncConfig {
             connections,
             accounts,
             manual,
+            sources,
         },
         warnings,
     )
@@ -385,6 +481,40 @@ fn read_manual(table: &dyn TableLike) -> Result<(ManualAccount, Vec<String>), St
     ))
 }
 
+fn read_source(table: &dyn TableLike) -> Result<(SourceLink, Vec<String>), String> {
+    let id = required_text(table, "id")?;
+    check_source_id(&id)?;
+    let kind_text = required_text(table, "kind")?;
+    let kind = SourceKind::parse(&kind_text).ok_or("`kind` isn't fetcher, csv or apple-email")?;
+    let label = optional_text(table, "label")?
+        .map(|label| sanitize(&label))
+        .filter(|label| !label.is_empty())
+        .unwrap_or_else(|| id.clone());
+    let path = |key: &str, glob: bool| -> Result<Option<String>, String> {
+        optional_text(table, key)?
+            .map(|text| check_books_path(key, &text, glob).map(|()| text))
+            .transpose()
+    };
+    let recipe = path("recipe", false)?;
+    let watch = path("watch", true)?;
+    let rules = required_text(table, "rules")?;
+    check_books_path("rules", &rules, false)?;
+    let target = required_text(table, "target")?;
+    check_books_path("target", &target, false)?;
+    let link = SourceLink {
+        id,
+        kind,
+        label,
+        recipe,
+        watch,
+        rules,
+        target,
+        enabled: optional_bool(table, "enabled", true)?,
+    };
+    check_source_paths(&link)?;
+    Ok((link, Vec::new()))
+}
+
 // ---------------------------------------------------------------------------
 // Validation, shared by reading and writing
 // ---------------------------------------------------------------------------
@@ -403,7 +533,7 @@ fn check_text(key: &str, text: &str) -> Result<(), String> {
 
 /// 1–64 of `[A-Za-z0-9_-]`: safe inside the keychain key
 /// `ledgeline.sync.<id>`, whatever a hostile file says.
-fn check_connection_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_connection_id(id: &str) -> Result<(), String> {
     let safe = (1..=64).contains(&id.len())
         && id
             .bytes()
@@ -412,6 +542,64 @@ fn check_connection_id(id: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err("the connection id isn't 1–64 letters, digits, `-` or `_`".into())
+    }
+}
+
+/// A source id: the same alphabet as a connection id, since it names a
+/// folder and a state key.
+pub(crate) fn check_source_id(id: &str) -> Result<(), String> {
+    check_connection_id(id)
+        .map_err(|_| "the source id isn't 1–64 letters, digits, `-` or `_`".into())
+}
+
+/// The longest path a source names.
+const MAX_PATH_BYTES: usize = 1024;
+
+/// A path relative to the journal's folder, as text: `/`-separated (a
+/// trailing `/` allowed), not absolute, no drive (`C:`) or `~`, no `\`,
+/// and no empty, `.`, `..` or hidden (`.`-led) component. With `glob`,
+/// components may hold `*` and `?`; without, neither.
+///
+/// # Errors
+/// Why the path is refused, naming `key`.
+pub fn check_books_path(key: &str, text: &str, glob: bool) -> Result<(), String> {
+    check_text(key, text)?;
+    let refuse = |why: &str| Err(format!("`{key}` {why}"));
+    if text.len() > MAX_PATH_BYTES {
+        return refuse("is too long");
+    }
+    if text.starts_with('/') || text.starts_with('~') || text.contains(':') {
+        return refuse("must be relative to the journal's folder");
+    }
+    if text.contains('\\') {
+        return refuse("must use `/` between folders");
+    }
+    if !glob && text.contains(['*', '?']) {
+        return refuse("can't hold `*` or `?`");
+    }
+    if text.contains(['[', ']', '{', '}']) {
+        return refuse("can't hold brackets or braces");
+    }
+    let trimmed = text.strip_suffix('/').unwrap_or(text);
+    for part in trimmed.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return refuse("must stay inside the journal's folder (no `..`, no empty part)");
+        }
+        if part.starts_with('.') {
+            return refuse("can't name a hidden file or folder");
+        }
+    }
+    Ok(())
+}
+
+/// The path a source's kind needs is there.
+fn check_source_paths(s: &SourceLink) -> Result<(), String> {
+    if s.kind.uses_recipe() && s.recipe.is_none() {
+        Err("a fetcher needs a `recipe`".into())
+    } else if !s.kind.uses_recipe() && s.watch.is_none() {
+        Err(format!("a {} source needs a `watch`", s.kind.as_str()))
+    } else {
+        Ok(())
     }
 }
 
@@ -476,6 +664,25 @@ fn validate_account(a: &AccountLink) -> Result<(), ConfigError> {
                 Err("`balanceSign` isn't 1 or -1".into())
             }
         })
+        .map_err(invalid)
+}
+
+fn validate_source(s: &SourceLink) -> Result<(), ConfigError> {
+    check_source_id(&s.id)
+        .and_then(|()| check_text("label", &s.label))
+        .and_then(|()| {
+            s.recipe
+                .as_deref()
+                .map_or(Ok(()), |p| check_books_path("recipe", p, false))
+        })
+        .and_then(|()| {
+            s.watch
+                .as_deref()
+                .map_or(Ok(()), |p| check_books_path("watch", p, true))
+        })
+        .and_then(|()| check_books_path("rules", &s.rules, false))
+        .and_then(|()| check_books_path("target", &s.target, false))
+        .and_then(|()| check_source_paths(s))
         .map_err(invalid)
 }
 
@@ -585,6 +792,46 @@ pub fn upsert_manual(text: &str, m: &ManualAccount) -> Result<String, ConfigErro
             },
         );
     })
+}
+
+/// Add the source, or update the one with the same `id` in place. A `None`
+/// `recipe` or `watch` removes that key.
+///
+/// # Errors
+/// As [`upsert_connection`].
+pub fn upsert_source(text: &str, s: &SourceLink) -> Result<String, ConfigError> {
+    validate_source(s)?;
+    edit_array(text, "source", |tables| {
+        upsert_table(
+            tables,
+            |t| str_of(t, "id") == Some(s.id.as_str()),
+            |table| {
+                set(table, "id", s.id.as_str());
+                set(table, "kind", s.kind.as_str());
+                set(table, "label", s.label.as_str());
+                for (key, value) in [("recipe", &s.recipe), ("watch", &s.watch)] {
+                    match value {
+                        Some(path) => set(table, key, path.as_str()),
+                        None => {
+                            table.remove(key);
+                        }
+                    }
+                }
+                set(table, "rules", s.rules.as_str());
+                set(table, "target", s.target.as_str());
+                set(table, "enabled", s.enabled);
+            },
+        );
+    })
+}
+
+/// Remove the source with `id`. Removing one that isn't there returns the
+/// text unchanged.
+///
+/// # Errors
+/// As [`upsert_connection`].
+pub fn remove_source(text: &str, id: &str) -> Result<String, ConfigError> {
+    remove_where(text, "source", |t| str_of(t, "id") == Some(id))
 }
 
 fn str_of<'a>(table: &'a Table, key: &str) -> Option<&'a str> {

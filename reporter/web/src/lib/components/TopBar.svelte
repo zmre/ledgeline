@@ -1,8 +1,9 @@
 <!-- The top bar, Ledgeline's layout: the logo and name on the
      left, the Reports and Metrics tabs in the middle, and on the right the
-     assistant (only while it is on), Problems with its count, Settings and
-     the open folder. Every control is a registered action or a link, so
-     each has a key (`g m`, `g r`, `mod+j`, `g p`, `mod+,`, `mod+o`). -->
+     sync status and Sync now (only when the books have sync), the assistant
+     (only while it is on), Problems with its count, Settings and the open
+     folder. Every control is a registered action or a link, so each has a
+     key (`g m`, `g r`, `mod+S`, `mod+j`, `g p`, `mod+,`, `mod+o`). -->
 <script lang="ts">
     import {page} from "$app/state";
     import {asset, resolve} from "$app/paths";
@@ -10,6 +11,7 @@
     import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
     import ActionButton from "./ActionButton.svelte";
     import Icon from "./Icon.svelte";
+    import SyncButton from "./SyncButton.svelte";
     import {tabHref} from "#lib/nav.js";
     import {problems} from "#lib/problems.svelte.js";
     import {TABS, tabOf, type Tab} from "#lib/shell.js";
@@ -53,6 +55,8 @@
         </ul>
     </nav>
     <div class="navbar-end min-w-0 gap-1">
+        <!-- MERGE SEAM (sync): Sync now and its status, when the books have sync. -->
+        <SyncButton />
         {#if assistantStatus.enabled}
             <ActionButton
                 action="assistant"

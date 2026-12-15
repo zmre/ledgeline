@@ -91,35 +91,14 @@ const DEFAULT_COUNT: usize = 12;
 // `tests/native_wire_golden.rs` and decoded by `nativeDecode.test.ts`, so a
 // renamed field fails on both sides instead of silently zeroing a report.
 
-/// An exact decimal on the wire: `mantissa / 10^places`.
-///
-/// This is the ONE `Dec` → wire encoding. It used to be written out four times
-/// (twice here, once inline inside [`wire_mixed`], and once as `edit_api`'s
-/// byte-identical `WireDecOut`); `edit_api` now serializes through this type, so
-/// the read and write wires cannot describe a decimal differently.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WireDec {
-    /// STRING-encoded significand (see the module doc): computed values can
-    /// exceed the JS safe-integer range, so a JSON number would lose precision.
-    mantissa: String,
-    places: u32,
-}
-
-impl From<Dec> for WireDec {
-    fn from(dec: Dec) -> Self {
-        Self {
-            mantissa: dec.mantissa.to_string(),
-            places: dec.places,
-        }
-    }
-}
-
 /// A commodity-keyed bag of exact quantities → the SPA `Map<string, Dec>`. Zero
 /// commodities are dropped, matching the engine's zero-free result contract.
 ///
 /// A plain function rather than a `From` impl: both `BTreeMap` and
 /// [`MixedAmount`] are foreign types, so the orphan rule forbids the impl.
+/// The report wire's exact decimal: `ledgeline_core::edit_wire::WireDec`.
+pub(crate) use ledgeline_core::edit_wire::WireDec;
+
 pub(crate) type WireMixed = BTreeMap<String, WireDec>;
 
 pub(crate) fn wire_mixed(ma: &MixedAmount) -> WireMixed {

@@ -91,11 +91,16 @@
     }
 
     /** A host file proposal's own heading; an ordinary change keeps "Proposed change". */
-    const KIND_LABEL: Record<ProposalKind, string> = {block: "Proposed report block", report: "Proposed report", entries: "Proposed tracker entries"};
+    const KIND_LABEL: Record<ProposalKind, string> = {
+        block: "Proposed report block",
+        report: "Proposed report",
+        entries: "Proposed tracker entries",
+        files: "Proposed new files",
+    };
     const kindLabel = $derived(data?.kind === undefined ? "Proposed change" : KIND_LABEL[data.kind]);
     /** The report an applied block or report proposal wrote, when the host can open it. */
     const openable = $derived(
-        data?.kind !== undefined && data.kind !== "entries" && typeof data.report === "string" && chat.onOpenReport !== null ? data.report : null
+        (data?.kind === "block" || data?.kind === "report") && typeof data.report === "string" && chat.onOpenReport !== null ? data.report : null
     );
 
     const CHECK_LABEL = (check: ProposalCheck): string => (check.ok === true ? "pass" : check.ok === false ? "FAIL" : check.note ? "note" : "not run");
@@ -201,7 +206,8 @@
         {#if data.files.length > 0}
             <section class="flex flex-col gap-1" aria-label="What changes">
                 {#each data.files as file, i (file.id)}
-                    <DiffView {file} open={i === 0 && pending} />
+                    <!-- New files are reviewed in full: every one starts open. -->
+                    <DiffView {file} open={(i === 0 || data.kind === "files") && pending} />
                 {/each}
             </section>
         {/if}

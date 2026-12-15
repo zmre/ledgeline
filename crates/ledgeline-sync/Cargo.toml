@@ -1,0 +1,124 @@
+[package]
+name = "ledgeline-sync"
+description = "Ledgeline's bank sync and imports engine (SimpleFIN, the keychain, the sync runner) and ledgeline-fetcher, which fetches records from REST APIs into a CSV for hledger rules files. A library and a CLI."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["hledger", "rest-api", "csv", "accounting", "plaintext-accounting"]
+categories = ["finance", "command-line-utilities"]
+# An allowlist, as the other published crates use: `recipes/` holds the
+# shipped recipes the README points to, and `tests/` stays out
+# because its suites read fixtures a crates.io copy has no use for.
+include = ["src/**/*", "recipes/**/*", "README.md", "Cargo.toml"]
+
+[lib]
+bench = false
+
+[[bin]]
+name = "ledgeline-fetcher"
+path = "src/main.rs"
+bench = false
+required-features = ["cli"]
+
+[features]
+default = ["cli", "keychain"]
+# The `ledgeline-fetcher` binary and what only it uses (argument parsing,
+# the hidden secret prompt). An app embedding the library leaves it out:
+# `default-features = false, features = ["keychain"]`.
+cli = ["dep:clap", "dep:rpassword"]
+# Credentials in the OS keychain: fetcher logins under `ledgeline.fetcher`,
+# bank connections' SimpleFIN access URLs under `ledgeline.sync`. Without it
+# only the fetcher's environment tokens work (no profile can be stored), and
+# connecting a bank is refused rather than falling back to a plaintext file.
+keychain = [
+  "dep:keyring-core",
+  "dep:apple-native-keyring-store",
+  "dep:zbus-secret-service-keyring-store",
+  "dep:windows-native-keyring-store",
+]
+# Test doubles for bank sync: the fake bridge (`runner::client::FakeBridge`),
+# plain http to a loopback SimpleFIN server, a private `sync-state.json`
+# folder and injected commit conflicts. For a host's e2e and integration
+# tests; never in a release build.
+test-fakes = []
+# Running hledger for the import pipeline (`ledgeline-core`'s `process`).
+# Without it, as in the iOS build, a sync's dry run answers that this build
+# can't run hledger. Ledgeline turns it on through its `external-tools`;
+# Reporter turns it on itself.
+process = ["ledgeline-core/process"]
+
+[dependencies]
+# The journal model, the feeds' pure pieces (config, normalize, dupes), the
+# vault and hledger's types, which the sync runner reads the books with.
+ledgeline-core = { workspace = true }
+# Apple receipt emails as CSV, for watched receipt folders (library only).
+ledgeline-apple-email-import = { workspace = true }
+serde = { workspace = true }
+# preserve_order: `columns` lists fields in the API's own order, whatever
+# else shares the build (the workspace turns it on anyway, via tera).
+serde_json = { workspace = true, features = ["preserve_order"] }
+thiserror = { workspace = true }
+csv = { workspace = true }
+itertools = { workspace = true }
+clap = { version = "4", features = ["derive"], optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "process", "sync"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "query"] }
+# The fallback trust roots where the OS store won't load (see http.rs).
+webpki-root-certs = "1"
+futures = "0.3"
+url = "2"
+sha2 = "0.11"
+dirs = "7"
+rpassword = { version = "7", optional = true }
+# Bank sync: the OS keychain (the `keychain` feature). keyring 4's
+# shape: `keyring-core` for the API plus only the native store per platform,
+# picked by hand rather than through the `keyring` facade (whose `v1` feature
+# has no iOS store and drags every platform's store into the lockfile).
+# Security.framework's login keychain on macOS, its protected-data keychain on
+# iOS (the only one there is), the Secret Service over zbus on Linux (pure
+# Rust, `crypto-rust`, `async-io` so it never needs to share our tokio
+# runtime), the Credential Manager on Windows. No openssl, no libdbus, no
+# native-tls. Every store reads the items keyring 3 wrote, unchanged: same
+# service/account (macOS, iOS), same `{user}.{service}` target name and UTF-16
+# blob (Windows), same `service`+`username` attributes (Linux). See
+# `runner::secrets` for the one exception and how it is handled.
+keyring-core = { version = "1.1", optional = true }
+# `FeedProvider` is a `dyn` trait object a host swaps for a fake in tests;
+# native async-fn-in-trait is not `dyn`-safe on stable.
+async-trait = "0.1"
+# The OS CSPRNG behind new connection ids.
+getrandom = { version = "0.4", features = ["std"] }
+
+[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
+optional = true
+features = ["keychain"]
+
+# The iOS app keeps the assistant's API keys through the same store (bank
+# sync stays hidden there): its protected-data keychain, the only one iOS has.
+[target.'cfg(target_os = "ios")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
+optional = true
+features = ["protected"]
+
+[target.'cfg(target_os = "linux")'.dependencies.zbus-secret-service-keyring-store]
+version = "1.0.1"
+optional = true
+features = ["rt-async-io-crypto-rust"]
+
+[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
+version = "1.1"
+optional = true
+default-features = false
+
+[dev-dependencies]
+tempfile = "3"
+# Encodes SimpleFIN setup tokens in the client's tests.
+base64 = "0.23"
+# test-util: paused time, so a test moves the run clock by hand.
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "test-util"] }
+axum = "0.8"

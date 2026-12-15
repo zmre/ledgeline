@@ -648,7 +648,7 @@ fn preview_of(
     let (id_matches, txns) = if unmapped.is_empty() {
         let built = build_and_classify(journal, Names::of(mode, &aliases), parsed)?;
         let staged = staged_text(&built)?;
-        let txns = crate::import_review::wire_txns(&snapshot, &staged, None, |at| {
+        let txns = crate::import_review::wire_txns(&snapshot.review_view(), &staged, None, |at| {
             let row = &built[at];
             StagedPlace::Qb(row.id.clone(), classification_word(&row.classification))
         });
@@ -656,7 +656,7 @@ fn preview_of(
             Some(wire_id_matches(
                 &snapshot.journal,
                 &built,
-                &Redactor::for_journal(state),
+                &Redactor::for_journal(&snapshot.journal),
             )),
             txns,
         )
@@ -740,7 +740,7 @@ fn staged_text(built: &[Classified]) -> Result<StagedText, AppError> {
         .map(|row| ledgeline_core::format_transaction(&row.transaction))
         .collect::<Vec<_>>()
         .join("\n");
-    StagedText::parse(&text)
+    StagedText::parse(&text).map_err(AppError::from)
 }
 
 /// Apply a commit's review overrides to the transactions it is
@@ -1443,7 +1443,11 @@ fn commit_scoped(
     crate::review_api::check_edits(review.journal_edits)?;
     let (snapshot, mut built) = classify_parsed(state, parsed, mode, &[])?;
     scope.check(&built, parsed.source)?;
-    let id_matches = wire_id_matches(&snapshot.journal, &built, &Redactor::for_journal(state));
+    let id_matches = wire_id_matches(
+        &snapshot.journal,
+        &built,
+        &Redactor::for_journal(&snapshot.journal),
+    );
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -1513,7 +1517,7 @@ fn commit_scoped(
     // fresh here so the ordering check sees the bytes it just wrote.
     let ordering = qb_ordering(&state.snapshot(), &touched, sorted);
 
-    let redactor = Redactor::for_journal(state);
+    let redactor = Redactor::for_journal(&state.snapshot().journal);
     Ok(WireQbCommit {
         imported,
         updated,

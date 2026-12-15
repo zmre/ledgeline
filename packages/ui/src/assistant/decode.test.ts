@@ -243,6 +243,7 @@ describe("UNIT assistant decode", () => {
             const entries = decodeProposal({...proposalBody(), kind: "entries", report: null});
             expect(entries.kind).toBe("entries");
             expect(entries.report).toBeNull();
+            expect(decodeProposal({...proposalBody(), kind: "files", report: null}).kind).toBe("files");
             expect("kind" in decodeProposal({...proposalBody(), kind: "macro"})).toBe(false);
             expect(() => decodeProposal({...proposalBody(), kind: "report", report: 7})).toThrow(/report/);
         });

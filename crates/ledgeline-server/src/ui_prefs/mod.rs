@@ -12,7 +12,7 @@ use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, Schema, UiPrefsError};
 use serde_json::Value as Json;
 
 pub(crate) use prefs::ledgeline::{
-    AUTO_PRICE_KEYS, AUTO_RECOGNIZE_KEYS, DEFAULT_SYNC_SOURCE_DIR, SYNC_KEYS,
+    AUTO_PRICE_KEYS, AUTO_RECOGNIZE_KEYS, SYNC_APPROVED, SYNC_DISMISSED, SYNC_KEYS,
 };
 pub use prefs::{BootAppearance, Patch, Pin, UiPrefsSession, WireUiPrefs};
 
@@ -158,23 +158,11 @@ pub(crate) fn return_income(state: &AppState) -> ledgeline_core::holdings::Retur
         .unwrap_or_default()
 }
 
-/// Bank sync's four settings, effective for `state`'s current journal. In
-/// browser mode — the e2e and live-contract harnesses — these are the
-/// defaults, so auto-sync is off and nothing reaches the network unasked.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SyncSettings {
-    pub(crate) auto_sync: bool,
-    /// Clamped to `3..=24` by the spec.
-    pub(crate) every_hours: u32,
-    /// Checked by [`ledgeline_core::ui_prefs::check_rel_dir`]; still resolved
-    /// inside the journal's folder before use.
-    pub(crate) source_dir: String,
-    /// `0` = keep forever.
-    pub(crate) keep_days: u32,
-    /// `manualRemindDays`: a manual account's row turns amber after this
-    /// many days with no new transaction.
-    pub(crate) remind_days: u32,
-}
+/// Bank sync's settings, effective for `state`'s current journal
+/// ([`sync_settings`]). In browser mode — the e2e and live-contract harnesses
+/// — these are the defaults, so auto-sync is off and nothing reaches the
+/// network unasked.
+pub(crate) use ledgeline_sync::runner::SyncSettings;
 
 /// Whether `autoRecognize` is on for `state`'s journal. Off in
 /// browser mode, like every background writer.
@@ -198,30 +186,7 @@ pub(crate) fn auto_sort_journal(state: &AppState) -> bool {
 
 /// See [`SyncSettings`].
 pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
-    let wire = current(state);
-    let whole = |key: &str, default: u32| {
-        wire.prefs()
-            .get(key)
-            .and_then(Json::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-            .unwrap_or(default)
-    };
-    SyncSettings {
-        auto_sync: wire
-            .prefs()
-            .get("autoSync")
-            .and_then(Json::as_bool)
-            .unwrap_or(false),
-        every_hours: whole("autoSyncEveryHours", 6),
-        source_dir: wire
-            .prefs()
-            .get("syncSourceDir")
-            .and_then(Json::as_str)
-            .unwrap_or(DEFAULT_SYNC_SOURCE_DIR)
-            .to_string(),
-        keep_days: whole("syncKeepSourceDays", 0),
-        remind_days: whole("manualRemindDays", 35),
-    }
+    SyncSettings::from_prefs(current(state).prefs())
 }
 
 /// The global `ui-prefs.toml` as text, `None` when there is none

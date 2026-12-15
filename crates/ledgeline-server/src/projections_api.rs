@@ -1673,7 +1673,13 @@ fn scenario_from_wire(
     let entries = scenario
         .lines
         .iter()
-        .map(|line| line.entry.as_ref().map(dec_from_wire).transpose())
+        .map(|line| {
+            line.entry
+                .as_ref()
+                .map(dec_from_wire)
+                .transpose()
+                .map_err(AppError::from)
+        })
         .collect::<Result<Vec<_>, AppError>>()?;
 
     let rules = auto_rules_from_wire(&scenario.auto_rules, styles)?;
