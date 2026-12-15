@@ -51,13 +51,7 @@ impl SyncHost for AppState {
     }
 
     fn sync_list(&self, list: SyncList) -> Vec<String> {
-        pref_list(
-            self,
-            match list {
-                SyncList::Dismissed => ui_prefs::SYNC_DISMISSED,
-                SyncList::Approved => ui_prefs::SYNC_APPROVED,
-            },
-        )
+        list.read(ui_prefs::current(self).prefs())
     }
 
     fn ledger_text(&self) -> Result<Option<String>, SyncError> {
@@ -102,20 +96,4 @@ impl SyncHost for AppState {
                 .map_err(SyncError::from)
         })
     }
-}
-
-/// A list preference's entries, for the open ledger.
-pub(crate) fn pref_list(state: &AppState, key: &str) -> Vec<String> {
-    ui_prefs::current(state)
-        .prefs()
-        .get(key)
-        .and_then(serde_json::Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
 }

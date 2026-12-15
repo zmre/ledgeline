@@ -157,6 +157,36 @@ pub struct SyncSettings {
 }
 
 impl SyncSettings {
+    /// The settings in `prefs`, the effective UI preferences of the open
+    /// books as `ledgeline_core::ui_prefs::current` answers them under
+    /// Ledgeline's schema (`autoSync`, `autoSyncEveryHours`,
+    /// `syncSourceDir`, `syncKeepSourceDays`, `manualRemindDays`): every app
+    /// that syncs reads them through this one function.
+    #[must_use]
+    pub fn from_prefs(prefs: &serde_json::Value) -> Self {
+        let whole = |key: &str, default: u32| {
+            prefs
+                .get(key)
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(default)
+        };
+        Self {
+            auto_sync: prefs
+                .get("autoSync")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            every_hours: whole("autoSyncEveryHours", 6),
+            source_dir: prefs
+                .get("syncSourceDir")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(ledgeline_core::ui_prefs::ledgeline::DEFAULT_SYNC_SOURCE_DIR)
+                .to_string(),
+            keep_days: whole("syncKeepSourceDays", 0),
+            remind_days: whole("manualRemindDays", 35),
+        }
+    }
+
     /// The keep folder, when one is set.
     #[must_use]
     pub fn keep_dir(&self) -> Option<&str> {
@@ -172,6 +202,33 @@ pub enum SyncList {
     Dismissed,
     /// `syncApproved`: fetcher recipes this device allowed to run.
     Approved,
+}
+
+impl SyncList {
+    /// Its preference key.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Dismissed => ledgeline_core::ui_prefs::ledgeline::SYNC_DISMISSED,
+            Self::Approved => ledgeline_core::ui_prefs::ledgeline::SYNC_APPROVED,
+        }
+    }
+
+    /// Its entries in `prefs` (as [`SyncSettings::from_prefs`] reads them).
+    #[must_use]
+    pub fn read(self, prefs: &serde_json::Value) -> Vec<String> {
+        prefs
+            .get(self.key())
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 /// A failed sync operation: the class of failure plus the sentence the user
@@ -198,5 +255,46 @@ impl From<SyncError> for SyncReply {
 impl From<WireProblem> for SyncReply {
     fn from(problem: WireProblem) -> Self {
         Self::Problem(Box::new(problem))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn settings_default_when_unset() {
+        let settings = SyncSettings::from_prefs(&json!({}));
+        assert_eq!(
+            settings,
+            SyncSettings {
+                auto_sync: false,
+                every_hours: 6,
+                source_dir: String::new(),
+                keep_days: 0,
+                remind_days: 35,
+            }
+        );
+    }
+
+    #[test]
+    fn settings_and_lists_read_the_wire_keys() {
+        let prefs = json!({
+            "autoSync": true,
+            "autoSyncEveryHours": 12,
+            "syncSourceDir": "bank/",
+            "syncKeepSourceDays": 30,
+            "manualRemindDays": 10,
+            "syncApproved": ["a", 3, "b"],
+        });
+        let settings = SyncSettings::from_prefs(&prefs);
+        assert!(settings.auto_sync);
+        assert_eq!(settings.every_hours, 12);
+        assert_eq!(settings.keep_dir(), Some("bank"));
+        assert_eq!((settings.keep_days, settings.remind_days), (30, 10));
+        assert_eq!(SyncList::Approved.read(&prefs), ["a", "b"]);
+        assert!(SyncList::Dismissed.read(&prefs).is_empty());
     }
 }
