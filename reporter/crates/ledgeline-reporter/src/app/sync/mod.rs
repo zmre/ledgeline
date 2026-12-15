@@ -29,8 +29,11 @@
 //!
 //! **Needing a person.** Reporter never asks for anything: a fetcher not
 //! allowed on this device, a refused login, held rows and a watched
-//! spreadsheet are counted ([`api::SyncSummary::needs_person`]) and the SPA
-//! says "open Ledgeline".
+//! spreadsheet are counted and the SPA says "open Ledgeline". A run answers
+//! its own ([`api::SyncSummary::needs_person`]); the status counts what is
+//! in `sync-state.json` now ([`api::needs_person`]), which Ledgeline's runs
+//! update too, so the count clears once the thing is fixed, whichever app
+//! ran last and whether or not Reporter ran at all.
 
 pub(crate) mod host;
 #[cfg(test)]
@@ -80,8 +83,6 @@ pub(crate) struct SyncState {
     books: Mutex<Option<Hosts>>,
     /// Turning the toggle on wakes the loop.
     wake: tokio::sync::Notify,
-    /// What the last run (auto or Sync now) left needing a person.
-    needs_person: Mutex<BTreeSet<String>>,
 }
 
 /// The hosts for one open folder.
@@ -102,7 +103,6 @@ impl SyncState {
             sessions: Mutex::new(default_sessions(browser)),
             books: Mutex::new(None),
             wake: tokio::sync::Notify::new(),
-            needs_person: Mutex::new(BTreeSet::new()),
         }
     }
 
@@ -121,24 +121,6 @@ impl SyncState {
     /// Wake the loop now (the toggle was turned on).
     pub(crate) fn wake(&self) {
         self.wake.notify_one();
-    }
-
-    fn remember(&self, summaries: &[api::SyncSummary]) {
-        let mut needs = self
-            .needs_person
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *needs = summaries
-            .iter()
-            .flat_map(|summary| summary.needs_person.iter().cloned())
-            .collect();
-    }
-
-    fn needs_person(&self) -> usize {
-        self.needs_person
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
     }
 }
 
@@ -271,9 +253,6 @@ pub(crate) async fn auto_tick(state: &AppState, now: i64) -> Vec<api::SyncSummar
             summaries.push(summary);
         }
     }
-    if !summaries.is_empty() {
-        state.sync().remember(&summaries);
-    }
     summaries
 }
 
@@ -283,7 +262,6 @@ pub(crate) async fn sync_now(state: &AppState, now: i64) -> Vec<api::SyncSummary
     for host in hosts_primed(state).await {
         summaries.push(api::sync_now(&host, App::Reporter, now).await);
     }
-    state.sync().remember(&summaries);
     summaries
 }
 
@@ -337,7 +315,8 @@ pub(crate) struct WireStatus {
     /// Ledgeline has these books open on this device: Reporter's auto sync
     /// waits for it.
     pub ledgeline_in_charge: bool,
-    /// What the last run left for a person, in Ledgeline.
+    /// What needs a person, in Ledgeline, as the last runs on this device
+    /// (either app's) left it.
     pub needs_person: usize,
 }
 
@@ -368,6 +347,7 @@ impl WireRun {
         needs_person.sort();
         needs_person.dedup();
         let mut problems: Vec<String> = summaries.iter().flat_map(failures).collect();
+        problems.sort();
         problems.dedup();
         Self {
             ok: summaries.iter().all(|s| s.run.ok),
@@ -429,10 +409,11 @@ pub(crate) fn status(state: &AppState, now: i64) -> WireStatus {
     let mut status = WireStatus {
         available: true,
         auto_sync: first.sync_settings().auto_sync,
-        needs_person: state.sync().needs_person(),
         ..WireStatus::default()
     };
+    let mut needs_person = BTreeSet::new();
     for host in &hosts {
+        needs_person.extend(api::needs_person(host));
         status.running |= host.session().running();
         status.ledgeline_in_charge |= api::ledgeline_in_charge(host, now);
         let Some(store) = device_store(host) else {
@@ -457,6 +438,7 @@ pub(crate) fn status(state: &AppState, now: i64) -> WireStatus {
             .into_iter()
             .any(|unit| claims::held_elsewhere(&merged, unit, store.me(), now).is_some());
     }
+    status.needs_person = needs_person.len();
     status
 }
 

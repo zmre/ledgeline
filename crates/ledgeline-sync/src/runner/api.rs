@@ -226,12 +226,6 @@ pub fn summarize(run: WireSyncRun) -> SyncSummary {
         .iter()
         .map(|unit| format!("{}.{}", unit.kind, unit.id))
         .collect();
-    let person_problem = |code: ProblemCode| {
-        matches!(
-            code,
-            ProblemCode::Revoked | ProblemCode::Payment | ProblemCode::TokenUsed
-        )
-    };
     let mut needs_person: Vec<String> = run
         .accounts
         .iter()
@@ -248,12 +242,7 @@ pub fn summarize(run: WireSyncRun) -> SyncSummary {
             run.sources
                 .iter()
                 .filter(|source| {
-                    source.problem.as_ref().is_some_and(|p| {
-                        matches!(
-                            p.code,
-                            SourceProblemCode::NeedsLogin | SourceProblemCode::NeedsApproval
-                        )
-                    }) || left_for_ledgeline(source)
+                    source_needs_person(source.problem.as_ref(), source.last_result.as_ref())
                 })
                 .map(|source| format!("source.{}", source.id)),
         )
@@ -271,15 +260,69 @@ pub fn summarize(run: WireSyncRun) -> SyncSummary {
     }
 }
 
-/// Whether `source` skipped a watched spreadsheet because this host can't
-/// read one ([`SPREADSHEETS_UNSUPPORTED`]): Ledgeline has to import it.
-fn left_for_ledgeline(source: &sources::SourceStatus) -> bool {
-    source.last_result.as_ref().is_some_and(|result| {
+/// A connection's problem only a person can fix: revoked, unpaid, a spent
+/// setup token.
+fn person_problem(code: ProblemCode) -> bool {
+    matches!(
+        code,
+        ProblemCode::Revoked | ProblemCode::Payment | ProblemCode::TokenUsed
+    )
+}
+
+/// Whether a source with `problem` and `result` needs a person: a fetcher
+/// refused its login or not allowed on this device, or a watched spreadsheet
+/// this host can't read ([`SPREADSHEETS_UNSUPPORTED`]) left for Ledgeline.
+fn source_needs_person(
+    problem: Option<&sources::SourceProblem>,
+    result: Option<&sources::LastResult>,
+) -> bool {
+    problem.is_some_and(|p| {
+        matches!(
+            p.code,
+            SourceProblemCode::NeedsLogin | SourceProblemCode::NeedsApproval
+        )
+    }) || result.is_some_and(|result| {
         result
             .warnings
             .iter()
             .any(|warning| warning.contains(SPREADSHEETS_UNSUPPORTED))
     })
+}
+
+/// What needs a person in the open journal's books now, named as
+/// [`SyncSummary::needs_person`] names them, from what the last runs on this
+/// device left in `sync-state.json` (every app's: Ledgeline and Reporter
+/// share it). So it clears when a later run, in either app, fixes it, with
+/// no run of the caller's own. Blocking.
+pub fn needs_person<H: SyncHost>(state: &H) -> Vec<String> {
+    let Ok((config, _)) = super::read_config(state) else {
+        return Vec::new();
+    };
+    let memory = super::read_state(state);
+    let accounts = config.accounts.iter().filter_map(|link| {
+        let key = link.key();
+        let account = memory.accounts.get(&key)?;
+        (!account.held.is_empty() || account.problems.iter().any(|p| person_problem(p.code)))
+            .then(|| format!("account.{key}"))
+    });
+    let connections = config.connections.iter().filter_map(|link| {
+        let connection = memory.connections.get(&link.id)?;
+        connection
+            .problems
+            .iter()
+            .any(|p| person_problem(p.code))
+            .then(|| format!("connection.{}", link.id))
+    });
+    let sources = config.sources.iter().filter_map(|source| {
+        let key = sources::state_key(state, &source.id)?;
+        let old = memory.sources.get(&key)?;
+        source_needs_person(old.problem.as_ref(), old.last_result.as_ref())
+            .then(|| format!("source.{}", source.id))
+    });
+    let mut needs: Vec<String> = accounts.chain(connections).chain(sources).collect();
+    needs.sort();
+    needs.dedup();
+    needs
 }
 
 /// One run of `request` at `now`, summarized. Never fails: every outcome is

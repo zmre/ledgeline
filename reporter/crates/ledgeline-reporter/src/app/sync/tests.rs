@@ -20,7 +20,7 @@ use ledgeline_core::feeds::devices;
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::security::{AccessToken, Security};
 use ledgeline_sync::runner::shared::BooksKey;
-use ledgeline_sync::runner::{SyncHost, SyncSession, owner};
+use ledgeline_sync::runner::{SyncHost, SyncSession, api, owner};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
@@ -294,6 +294,60 @@ async fn sync_now_leaves_a_unit_another_device_is_running() {
     let (_, run) = books.call("POST", "/api/sync/now", None).await;
     assert_eq!(run["syncingElsewhere"][0]["id"], "inbox", "{run}");
     assert_eq!(run["syncingElsewhere"][0]["app"], "ledgeline", "{run}");
+}
+
+/// What needs a person is what `sync-state.json` holds now, which every app
+/// on this device writes: it shows with no run of Reporter's own (auto sync
+/// off, Ledgeline in charge, nothing due) and clears once a later run fixes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn needs_person_follows_the_shared_sync_state_without_a_run() {
+    use ledgeline_core::import::SPREADSHEETS_UNSUPPORTED;
+    use ledgeline_sync::runner::{sources, update_state};
+    let books = Books::new(&source_toml());
+    let host = hosts(&books.state).remove(0);
+    let key = sources::state_key(&host, "inbox").expect("key");
+    let left = |warnings: Vec<String>| {
+        let key = key.clone();
+        update_state(&host, move |memory| {
+            memory.sources.entry(key).or_default().last_result = Some(sources::LastResult {
+                imported: 0,
+                files: 1,
+                warnings,
+            });
+        });
+    };
+    // Ledgeline's run (or an earlier one of Reporter's) left a spreadsheet.
+    left(vec![format!(
+        "may.xlsx wasn't imported: {SPREADSHEETS_UNSUPPORTED}"
+    )]);
+    let (_, status) = books.call("GET", "/api/sync/status", None).await;
+    assert_eq!(status["needsPerson"], 1, "{status}");
+    // A later run imported it: the count clears, with no run here.
+    assert!(
+        super::auto_tick(&books.state, NOW).await.is_empty(),
+        "auto is off"
+    );
+    left(Vec::new());
+    let (_, status) = books.call("GET", "/api/sync/status", None).await;
+    assert_eq!(status["needsPerson"], 0, "{status}");
+}
+
+#[test]
+fn a_runs_failures_are_listed_once_each() {
+    use ledgeline_sync::runner::wire::{WireProblem, WireSyncRun};
+    let summary = |problems: &[&str]| {
+        api::summarize(WireSyncRun {
+            ok: false,
+            requests_today: 0,
+            quota_warning: false,
+            accounts: Vec::new(),
+            problems: problems.iter().map(|p| WireProblem::setup(*p)).collect(),
+            sources: Vec::new(),
+            syncing_elsewhere: Vec::new(),
+        })
+    };
+    let run = super::WireRun::of(&[summary(&["b failed", "a failed"]), summary(&["b failed"])]);
+    assert_eq!(run.problems, vec!["a failed", "b failed"]);
 }
 
 // ---------------------------------------------------------------------------
