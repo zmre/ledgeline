@@ -1,5 +1,17 @@
 import {describe, expect, it} from "vitest";
 import {
+    accountListSummary,
+    accountTypeLabel,
+    canDeclareKept,
+    commitBlockedHint,
+    keepDeclareBody,
+    keepHasWork,
+    keptTagsFor,
+    keptTypeFor,
+    modeHelp,
+    tagsText,
+    typeSourceLabel,
+    untypedAccounts,
     bookChangedIn,
     bookExportTitle,
     bookSourceLabel,
@@ -18,7 +30,7 @@ import {
     qbIdMatchesSummary,
     qbReorderOffer,
 } from "./qbJournalModel";
-import type {AliasFile, QbFileOrdering, QbIdMatches, QbOrdering, QbPreview, StagedFile} from "./importTypes";
+import type {AliasFile, QbFileOrdering, QbIdMatches, QbKeepAccount, QbKeepPlan, QbOrdering, QbPreview, StagedFile} from "./importTypes";
 
 // Literal domain objects, not built through the decoder — the same discipline
 // `aliasModel.test.ts` follows (`alias()`), so a test cannot pass because a
@@ -160,6 +172,12 @@ describe("UNIT qbJournalModel — resolving unmapped accounts", () => {
 describe("UNIT qbJournalModel — the commit gate", () => {
     const preview = (unmapped: readonly string[]): QbPreview => ({
         stageId: "s1",
+        mode: "rename",
+        defaultMode: "rename",
+        canKeep: true,
+        accountList: null,
+        keep: null,
+        listTypes: {},
         source: "quickbooks-journal",
         sourceLabel: "QuickBooks",
         transactionCount: 1,
@@ -236,5 +254,99 @@ describe("UNIT qbJournalModel — per-file ordering after a commit", () => {
     it("is empty when every touched file is already in order", () => {
         const ordering: QbOrdering = {inOrder: true, files: [fileOrdering({journalId: "a", inOrder: true})], sorted: 0};
         expect(filesNeedingSort(ordering)).toEqual([]);
+    });
+});
+
+describe("UNIT qbJournalModel — keeping QuickBooks names", () => {
+    const account = (overrides: Partial<QbKeepAccount> = {}): QbKeepAccount => ({
+        source: "6000 Sales and Marketing",
+        name: "6000 Sales and Marketing",
+        parentOnly: false,
+        type: "X",
+        typeSource: "list",
+        qbType: "Expenses",
+        detailType: "Advertising/Promotional",
+        tags: [{name: "kpi", value: "sales-marketing"}],
+        note: "",
+        ...overrides,
+    });
+    const plan = (accounts: readonly QbKeepAccount[], overrides: Partial<QbKeepPlan> = {}): QbKeepPlan => ({
+        accounts,
+        declared: [],
+        aliased: 0,
+        sanitized: [],
+        ...overrides,
+    });
+    const untyped = account({source: "Legacy", name: "Legacy", type: null, typeSource: null, tags: []});
+
+    it("uses the suggestion until a type is picked", () => {
+        expect(keptTypeFor(account(), {})).toBe("X");
+        expect(keptTypeFor(account(), {"6000 Sales and Marketing": "A"})).toBe("A");
+        expect(keptTypeFor(untyped, {})).toBeNull();
+    });
+
+    it("keeps the list's tags only beside the list's type", () => {
+        expect(keptTagsFor(account(), {})).toEqual([{name: "kpi", value: "sales-marketing"}]);
+        expect(keptTagsFor(account(), {"6000 Sales and Marketing": "A"})).toEqual([]);
+    });
+
+    it("waits for every account to have a type", () => {
+        expect(untypedAccounts([account(), untyped], {})).toEqual([untyped]);
+        expect(canDeclareKept(plan([account(), untyped]), {})).toBe(false);
+        expect(canDeclareKept(plan([account(), untyped]), {Legacy: "C"})).toBe(true);
+        expect(keepDeclareBody("s1", plan([account(), untyped]), {})).toBeNull();
+        expect(keepDeclareBody("s1", plan([account(), untyped]), {Legacy: "C"})).toEqual({
+            stageId: "s1",
+            mode: "keep",
+            accounts: [
+                {source: "6000 Sales and Marketing", type: "X"},
+                {source: "Legacy", type: "C"},
+            ],
+        });
+    });
+
+    it("has work when only the list's tags are to be added", () => {
+        const tagsOnly = plan([], {declared: [{source: "A", name: "A", addTags: [{name: "type", value: "C"}], differs: null}]});
+        expect(keepHasWork(tagsOnly)).toBe(true);
+        expect(canDeclareKept(tagsOnly, {})).toBe(true);
+        const conflictOnly = plan([], {declared: [{source: "A", name: "A", addTags: [], differs: "declared L, the list says C"}]});
+        expect(keepHasWork(conflictOnly)).toBe(false);
+        expect(keepHasWork(plan([]))).toBe(false);
+    });
+
+    it("names types, sources and tags as the table shows them", () => {
+        expect(accountTypeLabel("X")).toBe("Expense");
+        expect(accountTypeLabel("C")).toBe("Cash");
+        expect(accountTypeLabel("?")).toBe("?");
+        expect(typeSourceLabel("list")).toBe("Account List");
+        expect(typeSourceLabel("number")).toBe("account number");
+        expect(typeSourceLabel("sign")).toBe("postings");
+        expect(typeSourceLabel("children")).toBe("sub-accounts");
+        expect(typeSourceLabel(null)).toBe("nothing to go on");
+        expect(
+            tagsText([
+                {name: "type", value: "L"},
+                {name: "bsgroup", value: "Credit cards"},
+            ])
+        ).toBe("type: L, bsgroup: Credit cards");
+        expect(tagsText([])).toBe("");
+    });
+
+    it("says what each mode writes, and why the default was picked", () => {
+        expect(modeHelp({mode: "keep", defaultMode: "keep"})).toContain("No aliases");
+        expect(modeHelp({mode: "keep", defaultMode: "keep"})).toContain("Picked from this ledger");
+        expect(modeHelp({mode: "rename", defaultMode: "keep"})).toContain("plain alias");
+        expect(modeHelp({mode: "rename", defaultMode: "keep"})).not.toContain("Picked");
+        expect(commitBlockedHint("keep")).toContain("Declare");
+        expect(commitBlockedHint("rename")).toContain("Map");
+    });
+
+    it("summarizes how the Account List lines up with the export", () => {
+        expect(accountListSummary({fileName: "list.xlsx", accounts: 49, unused: ["a", "b"], missing: []})).toBe(
+            "49 accounts in list.xlsx; 2 not used by this export; every export account is in it."
+        );
+        expect(accountListSummary({fileName: "list.csv", accounts: 1, unused: [], missing: ["6999 Uncategorized Expense"]})).toBe(
+            "1 account in list.csv; 1 export account missing from it."
+        );
     });
 });

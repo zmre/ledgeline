@@ -687,6 +687,10 @@ fn nothing_else_in_the_import_corpus_is_detected_as_a_quickbooks_journal() {
         "generate/headers/thousands-trap.csv",
         "generate/isolated/quickbooks-label.csv",
         "generate/isolated/check-number.csv",
+        // QuickBooks' Account List report, which sits beside the Journal
+        // exports and names the same accounts, but has no debits or credits.
+        "qb-journal/account-list.xlsx",
+        "qb-journal/account-list.csv",
     ];
     for name in corpus {
         assert!(

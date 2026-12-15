@@ -2180,7 +2180,59 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
     it("decodes the parsed groups and which accounts are unmapped", () => {
         // An engine that predates review sends no `txns`: read as
         // none; one that predates QIF sends no source: QuickBooks.
-        expect(decodeQbPreview(PREVIEW)).toEqual({...PREVIEW, source: "quickbooks-journal", sourceLabel: "QuickBooks", suggestedAccounts: {}, txns: []});
+        expect(decodeQbPreview(PREVIEW)).toEqual({
+            ...PREVIEW,
+            source: "quickbooks-journal",
+            sourceLabel: "QuickBooks",
+            suggestedAccounts: {},
+            txns: [],
+            // An engine that predates keeping QuickBooks names only ever renamed.
+            mode: "rename",
+            defaultMode: "rename",
+            canKeep: false,
+            accountList: null,
+            keep: null,
+            listTypes: {},
+        });
+    });
+
+    it("decodes the naming mode, keep mode's plan, the Account List and its types", () => {
+        const decoded = decodeQbPreview({
+            ...PREVIEW,
+            mode: "keep",
+            defaultMode: "keep",
+            canKeep: true,
+            accountList: {fileName: "account-list.xlsx", accounts: 49, unused: ["1310 Prepaid Insurance"], missing: []},
+            keep: {
+                accounts: [
+                    {
+                        source: "6000 Sales and Marketing",
+                        name: "6000 Sales and Marketing",
+                        parentOnly: true,
+                        type: "X",
+                        typeSource: "list",
+                        qbType: "Expenses",
+                        detailType: null,
+                        tags: [{name: "kpi", value: "sales-marketing"}],
+                        note: "",
+                    },
+                ],
+                declared: [{source: "A", name: "A", addTags: [], differs: "declared L"}],
+                aliased: 2,
+                sanitized: [{from: "(Legacy) Petty Cash", to: "Legacy Petty Cash"}],
+            },
+            listTypes: {"3000 Member Equity": {type: "E", qbType: "Equity", detailType: "Owner's Equity", tags: [], note: "Owners"}},
+        });
+        expect(decoded.mode).toBe("keep");
+        expect(decoded.canKeep).toBe(true);
+        expect(decoded.accountList?.unused).toEqual(["1310 Prepaid Insurance"]);
+        expect(decoded.keep?.accounts[0]?.typeSource).toBe("list");
+        expect(decoded.keep?.accounts[0]?.tags).toEqual([{name: "kpi", value: "sales-marketing"}]);
+        expect(decoded.keep?.declared[0]?.differs).toBe("declared L");
+        expect(decoded.keep?.sanitized).toEqual([{from: "(Legacy) Petty Cash", to: "Legacy Petty Cash"}]);
+        expect(decoded.listTypes["3000 Member Equity"]?.note).toBe("Owners");
+        expect(() => decodeQbPreview({...PREVIEW, mode: "sideways"})).toThrow(/mode/);
+        expect(() => decodeQbPreview({...PREVIEW, keep: {accounts: [{source: "a", name: "a", typeSource: "guess"}]}})).toThrow(/typeSource/);
     });
 
     it("decodes the suggested journal accounts, and refuses a non-string suggestion", () => {

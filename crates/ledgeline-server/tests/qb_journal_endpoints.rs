@@ -250,6 +250,15 @@ async fn every_qb_journal_route_requires_the_token() {
             "/api/import/qb-journal/0123456789abcdef0123456789abcdef".to_string(),
         ),
         ("POST", "/api/import/qb-journal/commit".to_string()),
+        ("POST", "/api/import/qb-journal/declare".to_string()),
+        (
+            "POST",
+            "/api/import/qb-journal/0123456789abcdef0123456789abcdef/account-list".to_string(),
+        ),
+        (
+            "DELETE",
+            "/api/import/qb-journal/0123456789abcdef0123456789abcdef/account-list".to_string(),
+        ),
     ] {
         assert_eq!(
             probe(method, uri.clone(), None).await,

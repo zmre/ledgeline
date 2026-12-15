@@ -17,13 +17,13 @@
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
 import {LedgelineApi, type QbJournalCommitBody} from "#lib/api/native.js";
-import {decodeQbCommitResult, decodeQbPreview, decodeSortResult} from "#lib/api/nativeDecode.js";
+import {decodeQbCommitResult, decodeQbDeclareResult, decodeQbPreview, decodeSortResult} from "#lib/api/nativeDecode.js";
 import {aliasListing, aliasStore} from "./aliasStore.svelte";
-import {isInFlight} from "./importModel";
-import type {QbCommitResult, QbPreview} from "./importTypes";
+import {headerFilename, isInFlight} from "./importModel";
+import type {QbCommitResult, QbDeclareResult, QbNameMode, QbPreview} from "./importTypes";
 import type {ReplayReport, StagedOverride, StagedRef, StagedSink, StagedTxn} from "./reviewTypes";
 import {createStagedEdits} from "./stagedEdits.svelte";
-import {defaultAliasTargetFile, mappingEdits} from "./qbJournalModel";
+import {defaultAliasTargetFile, keepDeclareBody, keptTypeFor, mappingEdits} from "./qbJournalModel";
 import {createResource} from "#lib/stores/resource.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 
@@ -48,8 +48,15 @@ import {settings} from "#lib/stores/settings.svelte.js";
  */
 export const QB_JOURNAL_COMMIT_TIMEOUT_MS = 10 * 60 * 1000;
 
+/**
+ * The naming mode the person picked, or null for the journal's own default
+ * (`QbPreview.defaultMode`). Read by every preview load, so a switch is a
+ * re-read of the same stage.
+ */
+let requestedMode = $state<QbNameMode | null>(null);
+
 export const preview = createResource<string, QbPreview>(async (serverUrl, stageId) =>
-    decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId))
+    decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId, requestedMode ?? undefined))
 );
 
 /** Keyed on the request body itself: the stage, and which changed rows are to be replaced. */
@@ -64,6 +71,16 @@ let previewKey: string | null = null;
 let drafts = $state<Record<string, string>>({});
 let mappingSaving = $state(false);
 let mappingError = $state<string | null>(null);
+
+/** Keep mode: the type picked for each pending account, by export name. Unpicked rows use the suggestion. */
+let typePicks = $state<Record<string, string>>({});
+let declaring = $state(false);
+let declareError = $state<string | null>(null);
+let lastDeclare = $state.raw<QbDeclareResult | null>(null);
+
+/** The Account List upload. */
+let listBusy = $state(false);
+let listError = $state<string | null>(null);
 
 /** `Import` was pressed, so a commit exists or is running. */
 let commitRequested = $state(false);
@@ -117,6 +134,13 @@ function failureMessage(error: unknown): string {
 
 /** Forget everything downstream of the previous stage — a new stage invalidates all of it. */
 function resetForNewStage(): void {
+    requestedMode = null;
+    typePicks = {};
+    declaring = false;
+    declareError = null;
+    lastDeclare = null;
+    listBusy = false;
+    listError = null;
     drafts = {};
     mappingSaving = false;
     mappingError = null;
@@ -165,7 +189,7 @@ export const qbJournalStore = {
     async refreshPreviewQuietly(serverUrl: string, stageId: string): Promise<void> {
         let fresh: QbPreview;
         try {
-            fresh = decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId));
+            fresh = decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId, requestedMode ?? undefined));
         } catch {
             return;
         }
@@ -216,6 +240,110 @@ export const qbJournalStore = {
         for (const ref of refs) edits.discard(ref);
     },
 
+    // --- naming mode ------------------------------------------------------------
+    /** The mode the preview on screen was built in. */
+    get mode(): QbNameMode {
+        return preview.value?.mode ?? requestedMode ?? "rename";
+    },
+    /** Switch between renaming and keeping QuickBooks' names: the same stage, read again in the other mode. */
+    async setMode(serverUrl: string, stageId: string, mode: QbNameMode): Promise<void> {
+        if (preview.value?.mode === mode) return;
+        requestedMode = mode;
+        drafts = {};
+        typePicks = {};
+        mappingError = null;
+        declareError = null;
+        lastDeclare = null;
+        await this.refreshPreview(serverUrl, stageId);
+    },
+
+    // --- keep mode: confirming types and declaring -------------------------------
+    get typePicks(): Readonly<Record<string, string>> {
+        return typePicks;
+    },
+    /** The type `source` will be declared with: the pick, else the suggestion, else null. */
+    typeFor(source: string): string | null {
+        const account = preview.value?.keep?.accounts.find((entry) => entry.source === source);
+        return account === undefined ? (typePicks[source] ?? null) : keptTypeFor(account, typePicks);
+    },
+    setType(source: string, letter: string): void {
+        typePicks = {...typePicks, [source]: letter};
+        declareError = null;
+    },
+    get declaring(): boolean {
+        return declaring;
+    },
+    get declareError(): string | null {
+        return declareError;
+    },
+    get lastDeclare(): QbDeclareResult | null {
+        return lastDeclare;
+    },
+
+    /** Declare every pending kept account with its type, then read the preview again: declared accounts drop off. */
+    async declareKept(serverUrl: string, stageId: string): Promise<boolean> {
+        const plan = preview.value?.keep;
+        const body = plan == null ? null : keepDeclareBody(stageId, plan, typePicks);
+        if (body === null) {
+            declareError = "Pick a type for every account first.";
+            return false;
+        }
+        return this.declare(serverUrl, stageId, body);
+    },
+
+    async declare(serverUrl: string, stageId: string, body: Parameters<LedgelineApi["qbJournalDeclare"]>[0]): Promise<boolean> {
+        declaring = true;
+        declareError = null;
+        try {
+            lastDeclare = decodeQbDeclareResult(await new LedgelineApi(serverUrl).qbJournalDeclare(body));
+        } catch (error) {
+            declareError = failureMessage(error);
+            return false;
+        } finally {
+            declaring = false;
+        }
+        typePicks = {};
+        await this.refreshPreview(serverUrl, stageId);
+        return true;
+    },
+
+    // --- the Account List -----------------------------------------------------
+    get listBusy(): boolean {
+        return listBusy;
+    },
+    get listError(): string | null {
+        return listError;
+    },
+    /** Hold `file` (QuickBooks' Account List) with the stage, then read the preview again with its types. */
+    async uploadList(serverUrl: string, stageId: string, file: File): Promise<boolean> {
+        listBusy = true;
+        listError = null;
+        try {
+            const bytes = await file.arrayBuffer();
+            await new LedgelineApi(serverUrl).qbJournalAccountList(stageId, headerFilename(file.name), bytes);
+        } catch (error) {
+            listError = failureMessage(error);
+            return false;
+        } finally {
+            listBusy = false;
+        }
+        await this.refreshPreview(serverUrl, stageId);
+        return true;
+    },
+    async removeList(serverUrl: string, stageId: string): Promise<void> {
+        listBusy = true;
+        listError = null;
+        try {
+            await new LedgelineApi(serverUrl).qbJournalRemoveAccountList(stageId);
+        } catch (error) {
+            listError = failureMessage(error);
+            return;
+        } finally {
+            listBusy = false;
+        }
+        await this.refreshPreview(serverUrl, stageId);
+    },
+
     // --- resolving unmapped accounts -----------------------------------------
     /** What the user typed for `account`, else the engine's suggestion, else blank. Clearing a field to blank sticks. */
     draftFor(account: string): string {
@@ -263,6 +391,13 @@ export const qbJournalStore = {
         if (!result.ok) {
             mappingError = result.failure.message;
             return false;
+        }
+        // With an Account List held, the new accounts the aliases point at are
+        // declared from it (accounts already declared are left alone). A
+        // failure here is reported but the mappings stand.
+        if (preview.value?.accountList != null) {
+            const sources = edits.flatMap((edit) => (edit.kind === "append" ? [edit.pattern] : []));
+            await this.declare(serverUrl, stageId, {stageId, mode: "rename", accounts: sources.map((source) => ({source}))});
         }
         // The rows that resolved are gone from the next preview; anything
         // still unmapped (blank, or refused by `mappingProblems`) is offered
@@ -321,6 +456,8 @@ export const qbJournalStore = {
         const chosen = [...updateIds];
         const body: QbJournalCommitBody = {
             stageId,
+            // The mode the preview on screen was built in, so the write names accounts the way the preview showed.
+            ...(preview.value === null ? {} : {mode: preview.value.mode}),
             // Only when some row takes the export's, so a commit that keeps every row is the body it always was.
             ...(chosen.length === 0 ? {} : {updateIds: chosen}),
             // Only when there are some, so a commit without review is the body it always was.

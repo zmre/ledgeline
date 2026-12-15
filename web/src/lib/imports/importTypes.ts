@@ -635,6 +635,88 @@ export interface QbIdMatches {
 }
 
 /**
+ * How a QuickBooks import names accounts: `rename` maps each QuickBooks
+ * account through the journal's aliases; `keep` writes QuickBooks' own names
+ * and declares each with a type.
+ */
+export type QbNameMode = "rename" | "keep";
+
+/** Where a suggested account type came from: the Account List, the account number, the postings' sign, or the account's children. */
+export type QbTypeSource = "list" | "number" | "sign" | "children";
+
+/** One tag an `account` declaration carries (`kpi: sales-marketing`). */
+export interface QbTag {
+    readonly name: string;
+    readonly value: string;
+}
+
+/** The QuickBooks Account List held with the export, and how it lines up with it. */
+export interface QbAccountListFit {
+    readonly fileName: string;
+    /** How many accounts the list names. */
+    readonly accounts: number;
+    /** List accounts the export never posts to (nor under). */
+    readonly unused: readonly string[];
+    /** Export accounts the list doesn't name: their types fall back to the number and the postings. */
+    readonly missing: readonly string[];
+}
+
+/** One account keep mode would declare. */
+export interface QbKeepAccount {
+    /** The name in the export. */
+    readonly source: string;
+    /** The account it is written as (made safe to write). */
+    readonly name: string;
+    /** Nothing posts to it directly; it is a parent of an account that does. */
+    readonly parentOnly: boolean;
+    /** The suggested hledger type letter (`A L E R X C V G`), or null when nothing suggests one. */
+    readonly type: string | null;
+    readonly typeSource: QbTypeSource | null;
+    readonly qbType: string | null;
+    readonly detailType: string | null;
+    /** Tags written beside the suggested type (none when another type is picked). */
+    readonly tags: readonly QbTag[];
+    /** The list's Description, written as the declaration's note. */
+    readonly note: string;
+}
+
+/** An account the journal already declares that the Account List would add tags to, or disagrees with. */
+export interface QbKeepDeclared {
+    readonly source: string;
+    readonly name: string;
+    readonly addTags: readonly QbTag[];
+    /** Why the list's type is not used: the declaration says otherwise. */
+    readonly differs: string | null;
+}
+
+/** Keep mode's plan. */
+export interface QbKeepPlan {
+    readonly accounts: readonly QbKeepAccount[];
+    readonly declared: readonly QbKeepDeclared[];
+    /** Export accounts an alias already maps; those keep their mapping. */
+    readonly aliased: number;
+    /** Every export account whose name had to change to be written. */
+    readonly sanitized: readonly {readonly from: string; readonly to: string}[];
+}
+
+/** Rename mode with an Account List: what a NEW target account of a QuickBooks account would be declared with. */
+export interface QbListType {
+    readonly type: string;
+    readonly qbType: string;
+    readonly detailType: string | null;
+    readonly tags: readonly QbTag[];
+    readonly note: string;
+}
+
+/** `POST /api/import/qb-journal/declare` — what was written. */
+export interface QbDeclareResult {
+    readonly declared: readonly string[];
+    readonly tagged: readonly string[];
+    readonly skipped: readonly {readonly account: string; readonly reason: string}[];
+    readonly files: readonly string[];
+}
+
+/**
  * `GET /api/import/qb-journal/{stageId}` — a staged export's parsed groups,
  * its date-format guess, and which accounts are still unmapped.
  *
@@ -644,6 +726,18 @@ export interface QbIdMatches {
  */
 export interface QbPreview {
     readonly stageId: string;
+    /** The mode this preview was built in. */
+    readonly mode: QbNameMode;
+    /** The mode the journal suggests: the names it already uses, else keep for a ledger with no transactions. */
+    readonly defaultMode: QbNameMode;
+    /** Keep mode is offered: QuickBooks only. */
+    readonly canKeep: boolean;
+    /** The Account List given with the export, or null. */
+    readonly accountList: QbAccountListFit | null;
+    /** Keep mode's plan; null in rename mode. In keep mode `unmappedAccounts` lists the accounts still to declare. */
+    readonly keep: QbKeepPlan | null;
+    /** Rename mode with an Account List: the declaration a new target of each unmapped account would get. */
+    readonly listTypes: Readonly<Record<string, QbListType>>;
     /** The source, in the stage `format` vocabulary (`quickbooks-journal`, `qif` …). */
     readonly source: string;
     /** The source name a person reads (`QuickBooks`, `QIF`). */

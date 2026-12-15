@@ -363,6 +363,59 @@ fn print_csv_report(report: &ledgeline::CliImportReport) {
     }
 }
 
+/// The account half of a QuickBooks Journal run's report: the naming mode,
+/// the Account List's fit, and the declarations written (or, on `--dry-run`,
+/// to be written).
+fn print_qb_accounts(report: &ledgeline::CliQbReport) {
+    let verb = if report.written.is_some() {
+        "declared"
+    } else {
+        "would declare"
+    };
+    println!("account names: {}", report.names);
+    if let Some(list) = &report.account_list {
+        println!(
+            "Account List: {} account{}, {} unused by this export, {} export account{} not in it",
+            list.accounts,
+            plural(list.accounts),
+            list.unused,
+            list.missing.len(),
+            plural(list.missing.len())
+        );
+        for name in &list.missing {
+            println!("  not in the Account List: {name}");
+        }
+    }
+    if !report.declared.is_empty() {
+        println!(
+            "{verb} {} account{}",
+            report.declared.len(),
+            plural(report.declared.len())
+        );
+        for name in &report.declared {
+            println!("  {name}");
+        }
+    }
+    if !report.tagged.is_empty() {
+        println!(
+            "{} tags to {} declared account{}",
+            if report.written.is_some() {
+                "added"
+            } else {
+                "would add"
+            },
+            report.tagged.len(),
+            plural(report.tagged.len())
+        );
+        for name in &report.tagged {
+            println!("  {name}");
+        }
+    }
+    for (account, reason) in &report.left_alone {
+        println!("  left alone: {account}: {reason}");
+    }
+}
+
 /// Render a QuickBooks Journal run's report. The QuickBooks
 /// analogue of [`print_csv_report`] — a separate function, not a shared one,
 /// for the same reason [`ledgeline::CliRunReport`] is an enum rather than one
@@ -403,6 +456,7 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
             report.new, report.unchanged, report.conflicting
         );
     }
+    print_qb_accounts(report);
     for conflict in &report.conflicts {
         println!("  conflicting id {}:", conflict.id);
         for diff in &conflict.diffs {
