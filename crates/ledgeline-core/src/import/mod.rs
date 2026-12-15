@@ -14,6 +14,7 @@
 pub mod error;
 pub mod handles;
 pub mod headless;
+pub mod host;
 pub mod stage;
 
 pub use error::{ImportError, TOOL_OUTPUT_LINES, editing_disabled, tool_output_tail};
@@ -24,4 +25,8 @@ pub use handles::{
 pub use headless::{
     DedupState, HeadlessCommit, HeadlessImport, HeadlessPreview, MAX_SEEN_BYTES, MAX_UPLOAD_BYTES,
     latest_name, seen_name,
+};
+pub use host::{
+    Books, EditorGuard, ImportHost, ReviewView, SPREADSHEETS_UNSUPPORTED, SpreadsheetReader, bound,
+    set_statuses,
 };
