@@ -10,6 +10,10 @@
 //!
 //! The id names the device's `.ledgeline-sync-<id>.toml` in the books. It is
 //! random, never a host or user name.
+//!
+//! On macOS it sits in `~/Library/Application Support/ledgeline`, and copying
+//! that folder to another Mac (Migration Assistant, a restored backup) copies
+//! the id: delete `sync-device-id` on the copy so it makes its own.
 
 use std::io;
 use std::path::{Path, PathBuf};

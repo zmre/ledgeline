@@ -357,7 +357,7 @@ If you only need a new token, use **Replace token…** instead. It keeps your li
 | Connections and sources you dismissed on this computer | `syncDismissed` in `ui-prefs.toml`, per ledger. Never in `ledgeline.toml`, so other computers still show them. |
 | Fetchers you allowed on this computer | `syncApproved` in `ui-prefs.toml`, per ledger, each with a fingerprint of its recipe. Never in `ledgeline.toml`, so the books can't allow their own fetchers. |
 | When each connection and source last synced, how far it fetched, today's SimpleFIN requests, and what hledger needs to skip rows already imported | One `.ledgeline-sync-<device>.toml` per computer in the journal's folder, so every computer sharing the books sees them. Each computer writes only its own file. See [A ledger shared between computers](#a-ledger-shared-between-computers). |
-| This computer's device id | `sync-device-id` in Ledgeline's data folder (`$LEDGELINE_DATA_DIR` when set; the `data` folder of the Windows portable zip). |
+| This computer's device id | `sync-device-id` in Ledgeline's data folder (`$LEDGELINE_DATA_DIR` when set; the `data` folder of the Windows portable zip). On macOS that is `~/Library/Application Support/ledgeline`, and copying it to another Mac copies the id, so delete `sync-device-id` on the copy. |
 | Recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs the history list. |
 | Fetched CSVs | Ledgeline's cache, for 30 days (see [Where the downloaded files go](#where-the-downloaded-files-go)). |
 
