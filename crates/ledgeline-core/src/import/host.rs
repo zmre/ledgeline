@@ -29,8 +29,33 @@ use super::ImportError;
 use super::stage::StageArea;
 
 /// The journal editor, locked: what [`ImportHost::lock_editor`] answers.
-/// `None` inside when no editor is bound (the books are read-only).
-pub type EditorGuard<'a> = Box<dyn DerefMut<Target = Option<JournalEditor>> + 'a>;
+/// `None` inside when no editor is bound (the books are read-only). Unlocked
+/// when dropped.
+///
+/// A newtype over the host's own guard (a `MutexGuard`, say) that derefs to
+/// the editor slot and nothing else, so `guard.as_mut()` is the slot's.
+pub struct EditorGuard<'a>(Box<dyn DerefMut<Target = Option<JournalEditor>> + 'a>);
+
+impl<'a> EditorGuard<'a> {
+    /// Wrap the host's guard.
+    pub fn new(guard: impl DerefMut<Target = Option<JournalEditor>> + 'a) -> Self {
+        Self(Box::new(guard))
+    }
+}
+
+impl std::ops::Deref for EditorGuard<'_> {
+    type Target = Option<JournalEditor>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for EditorGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
 
 /// What an app gives the import pipeline. See the module docs.
 ///

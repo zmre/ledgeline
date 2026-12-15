@@ -1,9 +1,12 @@
-//! The headless import the runner asks its host for: one staged CSV through
-//! the host's own import pipeline (stage, dry run, commit), with the very
-//! request the host's import screen sends, so a synced row lands exactly as
-//! the same CSV imported by hand would. Nothing here re-implements the
-//! import; [`super::SyncHost`]'s `stage_csv`, `stage_upload`, `dry_run` and
-//! `commit` run it.
+//! The headless import: one staged CSV through the import pipeline every host
+//! shares (`ledgeline_core::import`: stage, dry run, commit), with the very
+//! request the import screen sends, so a synced row lands exactly as the same
+//! CSV imported by hand would. Nothing here re-implements the import; the
+//! functions below run the core pipeline against the host, which supplies the
+//! books, the editor and hledger as an [`ImportHost`].
+//!
+//! Running hledger needs `ledgeline-core`'s `process` feature (this crate's
+//! `process`); without it the dry run answers that this build can't.
 //!
 //! # A private folder, and hledger's dedup state handed in and out
 //!
@@ -22,11 +25,61 @@ use std::sync::atomic::{AtomicU64, Ordering};
 // The import's handles and answers live with the pipeline in
 // `ledgeline_core::import`; re-exported so this module stays the runner's one
 // door to the import.
+use ledgeline_core::import::{ImportHost, pipeline};
+
+use super::SyncError;
+
 pub use ledgeline_core::import::{
     DedupState, HeadlessCommit, HeadlessImport, HeadlessPreview, MAX_ID_BYTES, MAX_ID_COMPONENTS,
     MAX_SEEN_BYTES, MAX_UPLOAD_BYTES, ends_with_suffix, latest_name, quoted, resolve_rules,
     seen_name, unresolved, validate_relative_id,
 };
+
+/// Stage `csv` (a header-plus-rows CSV the runner wrote) under the display
+/// name `name`. Answers the stage id.
+///
+/// # Errors
+/// The stage could not be written.
+pub fn stage_csv(state: &dyn ImportHost, name: &str, csv: &str) -> Result<String, SyncError> {
+    pipeline::stage_csv(state, name, csv)
+}
+
+/// Stage a statement file as the import screen's drop zone stages an upload:
+/// detected and converted, its first statement chosen. A spreadsheet needs the
+/// host's spreadsheet reader; a whole-book export is refused. Answers the
+/// stage id.
+///
+/// # Errors
+/// The file isn't a statement the host can read.
+pub fn stage_upload(state: &dyn ImportHost, name: &str, bytes: &[u8]) -> Result<String, SyncError> {
+    pipeline::stage_upload(state, name, bytes)
+}
+
+/// The import's dry run for a staged import, its CSV in `import.csv_dir`
+/// (never the books) with `import.seed` written beside it first.
+///
+/// # Errors
+/// The import's own refusal.
+pub fn dry_run(
+    state: &dyn ImportHost,
+    import: &HeadlessImport,
+) -> Result<HeadlessPreview, SyncError> {
+    pipeline::headless_dry_run(state, import)
+}
+
+/// The import's commit for a staged import: how many transactions it
+/// appended, and hledger's import state beside the CSV afterwards. The caller
+/// holds the host's `import_writes`.
+///
+/// # Errors
+/// The import's own refusal; [`SyncError::Conflict`] when the books changed
+/// under it.
+pub fn commit(
+    state: &dyn ImportHost,
+    import: &HeadlessImport,
+) -> Result<HeadlessCommit, SyncError> {
+    pipeline::headless_commit(state, import)
+}
 
 /// The folder under the cache that sync imports' private run folders go in.
 pub const IMPORT_DIR: &str = "sync-import";

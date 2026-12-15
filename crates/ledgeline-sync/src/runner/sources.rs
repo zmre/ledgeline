@@ -1263,9 +1263,9 @@ fn import_all<H: SyncHost>(
         let staged = if ours {
             String::from_utf8(bytes)
                 .map_err(|_| super::SyncError::BadRequest("the CSV isn't UTF-8".into()))
-                .and_then(|csv| state.stage_csv(&csv_name, &csv))
+                .and_then(|csv| super::import::stage_csv(state, &csv_name, &csv))
         } else {
-            state.stage_upload(&name, &bytes)
+            super::import::stage_upload(state, &name, &bytes)
         };
         let stage_id = match staged {
             Ok(id) => id,

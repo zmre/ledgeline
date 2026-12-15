@@ -15,6 +15,7 @@ pub mod error;
 pub mod handles;
 pub mod headless;
 pub mod host;
+pub mod pipeline;
 pub mod review;
 pub mod stage;
 

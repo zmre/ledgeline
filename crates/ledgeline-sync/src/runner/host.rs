@@ -1,52 +1,44 @@
 //! [`SyncHost`]: what the sync runner needs from the app it runs in.
 //!
 //! The runner reads the books, writes CSVs and rules files beside them and
-//! imports through the host's import pipeline, and none of that may depend on
-//! one particular app. Ledgeline's server implements this trait for its
-//! `AppState`; Reporter implements it for its own state. Everything else (the
-//! SimpleFIN client, the keychain, `sync-state.json`, the planner and the
-//! runner) lives in this crate.
+//! imports through the core import pipeline (`ledgeline_core::import`), and
+//! none of that may depend on one particular app. Ledgeline's server
+//! implements this trait for its `AppState`; Reporter implements it for its
+//! own state. Everything else (the SimpleFIN client, the keychain,
+//! `sync-state.json`, the planner and the runner) lives in this crate.
+//!
+//! A `SyncHost` is an [`ImportHost`]: the books, hledger, the editor's lock,
+//! save and publish, and the rest of what the import needs come from there,
+//! so the runner and the host's own import screen share them.
 //!
 //! The trait is used as a generic bound (`H: SyncHost`), never as a trait
-//! object: the editor guard is an associated type, and the blocking hook and
+//! object: the scratch folder is an associated type, and the blocking hook and
 //! the `ledgeline.toml` writer take closures.
 
 use std::future::Future;
-use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use ledgeline_core::hledger::Hledger;
-use ledgeline_core::{EditError, JournalEditor};
+use ledgeline_core::JournalEditor;
+use ledgeline_core::import::ImportHost;
 
 use super::SyncSession;
-use super::import::{HeadlessCommit, HeadlessImport, HeadlessPreview};
 use super::wire::WireProblem;
 
 /// What an app gives the sync runner. See the module docs.
 ///
 /// Every method but [`SyncHost::blocking`] may block (file reads, the
-/// editor's lock, hledger), so the runner only calls them from
-/// [`SyncHost::blocking`] or from code already on a blocking thread, except
-/// the cheap ones (`session`, `books`, `editing_enabled`, the two write
-/// locks).
-pub trait SyncHost: Clone + Send + Sync + 'static {
-    /// The journal editor, locked: what [`SyncHost::lock_editor`] answers.
-    /// `None` inside when no editor is bound (the books are read-only).
-    type Editor<'a>: DerefMut<Target = Option<JournalEditor>>
-    where
-        Self: 'a;
-
+/// editor's lock, hledger), so the runner only calls them, and the
+/// [`ImportHost`] methods, from [`SyncHost::blocking`] or from code already on
+/// a blocking thread, except the cheap ones (`session`, `books`,
+/// `editing_enabled`, the two write locks).
+pub trait SyncHost: ImportHost + Clone + Send + Sync + 'static {
     /// A private, empty folder for one hledger run, removed when dropped.
     type Scratch: AsRef<Path>;
 
     /// Bank sync's per-host session: the provider, the secret stores, the
     /// scheduler's memory, and the run's locks.
     fn session(&self) -> &SyncSession;
-
-    /// The open books, read once: the journal as served, as written, and
-    /// where it lives.
-    fn books(&self) -> Books;
 
     /// Whether this host may write the books at all.
     fn editing_enabled(&self) -> bool;
@@ -61,12 +53,6 @@ pub trait SyncHost: Clone + Send + Sync + 'static {
     /// kept. `None` turns the shared device files off: sync then runs on this
     /// device's own memory alone.
     fn data_dir(&self) -> Option<PathBuf>;
-
-    /// A resolved hledger.
-    ///
-    /// # Errors
-    /// None is usable here; the sentence says why and what to do.
-    fn hledger(&self) -> Result<Hledger, SyncError>;
 
     /// A fresh [`SyncHost::Scratch`] folder.
     ///
@@ -104,12 +90,6 @@ pub trait SyncHost: Clone + Send + Sync + 'static {
         edit: impl Fn(&str) -> Result<String, SyncError>,
     ) -> Result<(), SyncError>;
 
-    /// Lock the journal editor, recovering one a panic left half-edited.
-    ///
-    /// # Errors
-    /// The editor was poisoned and could not be re-read.
-    fn lock_editor(&self) -> Result<Self::Editor<'_>, SyncError>;
-
     /// The bound editor in `slot`.
     ///
     /// # Errors
@@ -119,62 +99,12 @@ pub trait SyncHost: Clone + Send + Sync + 'static {
         slot: &'e mut Option<JournalEditor>,
     ) -> Result<&'e mut JournalEditor, SyncError>;
 
-    /// Save the editor in `slot` and publish its journal; on a failed save,
-    /// re-read it from disk first.
-    ///
-    /// # Errors
-    /// The save failed (or nothing is bound).
-    fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), SyncError>;
-
-    /// Throw away any unsaved edit in `slot` by re-opening it from disk, and
-    /// publish what it read.
-    ///
-    /// # Errors
-    /// The file could not be re-read; the editor is unbound.
-    fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), SyncError>;
-
-    /// Re-read the books from disk after files changed under the editor;
-    /// `None` when no editor is bound.
-    fn reopen_editor(&self) -> Option<Result<(), EditError>>;
-
     /// `text` with the open journal's own absolute paths rewritten (files to
     /// their names, the folder away), as every message to a client is.
     fn redact_journal_paths(&self, text: &str) -> String;
 
     /// `text` with the folder `dir` rewritten away (`dir/x` → `x`).
     fn redact_dir(&self, text: &str, dir: &Path) -> String;
-
-    /// Stage `csv` (a header-plus-rows CSV the runner wrote) for a headless
-    /// import, under the display name `name`. Answers the stage id.
-    ///
-    /// # Errors
-    /// The stage could not be written.
-    fn stage_csv(&self, name: &str, csv: &str) -> Result<String, SyncError>;
-
-    /// Stage a statement file exactly as the host's drop zone stages an
-    /// upload: detected and converted, its first statement chosen. Answers
-    /// the stage id.
-    ///
-    /// # Errors
-    /// The file isn't a statement the host can read.
-    fn stage_upload(&self, name: &str, bytes: &[u8]) -> Result<String, SyncError>;
-
-    /// The host's import dry run for a staged import, its CSV in
-    /// `import.csv_dir` (never the books) with `import.seed` written beside
-    /// it first.
-    ///
-    /// # Errors
-    /// The import's own refusal.
-    fn dry_run(&self, import: &HeadlessImport) -> Result<HeadlessPreview, SyncError>;
-
-    /// The host's import commit for a staged import: how many transactions
-    /// it appended, and hledger's import state beside the CSV afterwards.
-    /// The caller holds [`SyncHost::import_writes`].
-    ///
-    /// # Errors
-    /// The import's own refusal; [`SyncError::Conflict`] when the books
-    /// changed under it.
-    fn commit(&self, import: &HeadlessImport) -> Result<HeadlessCommit, SyncError>;
 
     /// Run `job` on a blocking thread. The default spawns it on tokio's
     /// blocking pool; a host with its own scheduling for blocking work

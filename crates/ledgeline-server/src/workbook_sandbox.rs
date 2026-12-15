@@ -149,11 +149,11 @@ pub(crate) fn convert_statement(
 /// the bytes at all.
 ///
 /// Every upload is asked this, CSVs included, so a spawn per CSV is avoided by
-/// [`might_be_workbook`]. A worker that fails answers "not a QuickBooks
+/// [`ledgeline_core::convert::might_be_workbook`]. A worker that fails answers "not a QuickBooks
 /// export", which sends the file on to [`convert`] — and a workbook that killed
 /// the worker here will be refused there.
 pub(crate) fn qb_detect(bytes: &[u8]) -> bool {
-    if !might_be_workbook(bytes) {
+    if !ledgeline_core::convert::might_be_workbook(bytes) {
         return qb_journal::detect(bytes);
     }
     sandboxed(Job::QbDetect, bytes).unwrap_or(false)
@@ -162,23 +162,6 @@ pub(crate) fn qb_detect(bytes: &[u8]) -> bool {
 /// [`qb_journal::parse`], in the worker.
 pub(crate) fn qb_parse(bytes: &[u8]) -> Result<QbJournal, QbJournalError> {
     sandboxed(Job::QbParse, bytes).unwrap_or(Err(QbJournalError::Unreadable))
-}
-
-/// Whether any of `calamine`'s readers could open `bytes`.
-///
-/// xls is a compound file, and `calamine` checks its eight-byte signature at
-/// offset zero before reading anything else. xlsx and ods are zips, and a zip is
-/// found from its end-of-central-directory record, whose signature must appear
-/// somewhere in the bytes — which is why this does not just look for `PK` at the
-/// front: a zip with junk prepended still opens. A false positive costs one
-/// spawn; a false negative would parse in-process, so this errs wide.
-fn might_be_workbook(bytes: &[u8]) -> bool {
-    const COMPOUND_FILE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
-    const ZIP_END_OF_CENTRAL_DIRECTORY: &[u8] = b"PK\x05\x06";
-    bytes.starts_with(COMPOUND_FILE)
-        || bytes
-            .windows(ZIP_END_OF_CENTRAL_DIRECTORY.len())
-            .any(|window| window == ZIP_END_OF_CENTRAL_DIRECTORY)
 }
 
 // ---------------------------------------------------------------------------
@@ -684,10 +667,16 @@ mod tests {
 
     #[test]
     fn only_bytes_a_reader_could_open_are_sent_to_a_worker() {
-        assert!(!might_be_workbook(b"Date,Amount\n2026-01-05,-54.20\n"));
-        assert!(might_be_workbook(b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1rest"));
+        assert!(!ledgeline_core::convert::might_be_workbook(
+            b"Date,Amount\n2026-01-05,-54.20\n"
+        ));
+        assert!(ledgeline_core::convert::might_be_workbook(
+            b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1rest"
+        ));
         // A zip with something prepended still opens, so the end record is
         // what counts, not the leading `PK\x03\x04`.
-        assert!(might_be_workbook(b"junk before the archive PK\x05\x06tail"));
+        assert!(ledgeline_core::convert::might_be_workbook(
+            b"junk before the archive PK\x05\x06tail"
+        ));
     }
 }

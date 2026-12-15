@@ -1,32 +1,25 @@
 //! [`AppState`] as the sync runner's host: each [`SyncHost`] method is the
-//! one this crate's own screens use for the same job (the editor and its
-//! publish, the import pipeline, `ui_prefs`, the redactor), so a sync and
-//! the matching screen behave the same.
+//! one this crate's own screens use for the same job (`ui_prefs`, the
+//! redactor, the write locks), so a sync and the matching screen behave the
+//! same. The books, the editor and hledger come from its `ImportHost` impl
+//! (`crate::import_host`), which the import screen shares.
 
 use std::path::{Path, PathBuf};
-use std::sync::MutexGuard;
 
-use ledgeline_core::hledger::Hledger;
-use ledgeline_core::{EditError, JournalEditor};
+use ledgeline_core::JournalEditor;
 use ledgeline_sync::runner::host::Blocking;
-use ledgeline_sync::runner::import::{HeadlessCommit, HeadlessImport, HeadlessPreview};
-use ledgeline_sync::runner::{Books, SyncError, SyncHost, SyncList, SyncSession, SyncSettings};
+use ledgeline_sync::runner::{SyncError, SyncHost, SyncList, SyncSession, SyncSettings};
 
 use crate::AppState;
 use crate::error::AppError;
 use crate::redact::Redactor;
-use crate::{edit_api, import_api, stage, ui_prefs};
+use crate::{edit_api, stage, ui_prefs};
 
 impl SyncHost for AppState {
-    type Editor<'a> = MutexGuard<'a, Option<JournalEditor>>;
     type Scratch = stage::Scratch;
 
     fn session(&self) -> &SyncSession {
         self.sync()
-    }
-
-    fn books(&self) -> Books {
-        self.snapshot().books()
     }
 
     fn editing_enabled(&self) -> bool {
@@ -39,10 +32,6 @@ impl SyncHost for AppState {
 
     fn data_dir(&self) -> Option<PathBuf> {
         self.app_dirs().data_dir.clone()
-    }
-
-    fn hledger(&self) -> Result<Hledger, SyncError> {
-        Ok(import_api::resolve_hledger(self.app_dirs())?)
     }
 
     fn scratch(&self) -> std::io::Result<stage::Scratch> {
@@ -84,27 +73,11 @@ impl SyncHost for AppState {
         })?)
     }
 
-    fn lock_editor(&self) -> Result<MutexGuard<'_, Option<JournalEditor>>, SyncError> {
-        Ok(edit_api::lock_editor(self)?)
-    }
-
     fn bound<'e>(
         &self,
         slot: &'e mut Option<JournalEditor>,
     ) -> Result<&'e mut JournalEditor, SyncError> {
         Ok(edit_api::bound(slot)?)
-    }
-
-    fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), SyncError> {
-        Ok(edit_api::save_and_publish(self, slot)?)
-    }
-
-    fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), SyncError> {
-        Ok(edit_api::resync_from_disk(self, slot)?)
-    }
-
-    fn reopen_editor(&self) -> Option<Result<(), EditError>> {
-        AppState::reopen_editor(self)
     }
 
     fn redact_journal_paths(&self, text: &str) -> String {
@@ -113,22 +86,6 @@ impl SyncHost for AppState {
 
     fn redact_dir(&self, text: &str, dir: &Path) -> String {
         Redactor::default().hide_prefix(dir).apply(text)
-    }
-
-    fn stage_csv(&self, name: &str, csv: &str) -> Result<String, SyncError> {
-        Ok(import_api::stage_headless(self, name, csv)?)
-    }
-
-    fn stage_upload(&self, name: &str, bytes: &[u8]) -> Result<String, SyncError> {
-        Ok(import_api::stage_headless_upload(self, name, bytes)?)
-    }
-
-    fn dry_run(&self, import: &HeadlessImport) -> Result<HeadlessPreview, SyncError> {
-        Ok(import_api::headless_dry_run(self, import)?)
-    }
-
-    fn commit(&self, import: &HeadlessImport) -> Result<HeadlessCommit, SyncError> {
-        Ok(import_api::headless_commit(self, import)?)
     }
 
     /// This crate's blocking pool, so a sync shares the report slots every

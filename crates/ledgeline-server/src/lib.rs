@@ -64,6 +64,7 @@ mod error;
 mod export_cli;
 mod hledger;
 mod import_api;
+mod import_host;
 mod import_mail;
 mod intraday;
 mod invoicer_api;
