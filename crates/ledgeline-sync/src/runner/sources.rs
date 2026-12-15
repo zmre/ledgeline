@@ -772,9 +772,33 @@ async fn run_one<H: SyncHost>(
                     ));
                 }
             };
+            // The snapshot above is from before the claim, whose settle can
+            // wait seconds for other devices' files: read them again, so the
+            // due check, the seed and the fetch start see what another device
+            // recorded meanwhile.
+            let fresh = match run.store.clone() {
+                Some(store) => {
+                    let at = run.clock.now();
+                    state.blocking(move || Ok(store.merged(at))).await.ok()
+                }
+                None => None,
+            };
+            if auto
+                && !due(
+                    &ready,
+                    &before,
+                    fresh.as_ref(),
+                    &root,
+                    run.clock.now(),
+                    settings,
+                )
+            {
+                claim.release(run.clock).await;
+                return None;
+            }
             // Where every device's runs reached, and their import state; this
             // device's own without device files.
-            let progress = match (run.store.as_ref(), shared.as_ref()) {
+            let progress = match (run.store.as_ref(), fresh.as_ref()) {
                 (Some(store), Some(merged)) => Progress {
                     since: devices::fetch_start(merged, Unit::Source(&source.id)),
                     seed: super::shared::dedup_seed(merged, &source.id),

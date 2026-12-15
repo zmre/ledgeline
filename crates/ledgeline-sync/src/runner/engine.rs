@@ -552,67 +552,32 @@ async fn run_connection<H: SyncHost>(
             return out;
         }
     };
-    let facts = conn_facts(
-        &connection.id,
-        &ready_links,
-        &memory,
-        shared.as_ref(),
-        now,
-        access.is_some(),
-    );
-    out.requests_today = facts.requests_today;
+    let connected = access.is_some();
     let prefs = SyncPrefs {
         auto_sync: settings.auto_sync,
         every_hours: settings.every_hours,
     };
-    let backoff = state.session().auto().backoff_until(&connection.id, now);
-    let plan = auto::plan_sync(
-        now,
-        offset,
-        mode,
-        state.editing_enabled(),
-        prefs,
-        &facts,
-        backoff,
-    );
-    let (windows, accounts) = match plan {
-        SyncPlan::Fetch { windows, accounts } => (windows, accounts),
-        SyncPlan::NeedsUser(reason) => {
-            if mode == Mode::Manual {
-                let problem = match reason {
-                    NeedsUser::NotConnected if memory.elsewhere(&connection.id, false) => {
-                        WireProblem::elsewhere(&connection.id)
-                    }
-                    NeedsUser::NotConnected => WireProblem::not_connected(&connection.id),
-                    NeedsUser::Revoked => WireProblem::revoked(&connection.id),
-                    NeedsUser::Payment => {
-                        WireProblem::payment(&manage_for(&memory, &connection.id))
-                    }
-                };
-                for ready in &ready_links {
-                    out.accounts.push(failed_account(
-                        &ready.link,
-                        Outcome::Skipped,
-                        problem.clone(),
-                    ));
-                }
-                out.problems.push(problem);
-            }
-            return out;
-        }
-        SyncPlan::OverQuota { count, .. } => {
-            if mode == Mode::Manual {
-                out.problems.push(WireProblem::quota_refused(count));
-                out.quota_warning = true;
-            }
-            return out;
-        }
-        SyncPlan::Off
-        | SyncPlan::ReadOnly
-        | SyncPlan::NoLinks
-        | SyncPlan::NotDue { .. }
-        | SyncPlan::BackingOff { .. } => return out,
+    // The plan from every device's merged files (`shared`) at `at`; what it
+    // can't fetch is reported into `out` (a manual run's problems) and
+    // answers `None`.
+    let plan = |shared: Option<&Merged>, at: i64, out: &mut ConnRun| {
+        let facts = conn_facts(&connection.id, &ready_links, &memory, shared, at, connected);
+        out.requests_today = facts.requests_today;
+        let backoff = state.session().auto().backoff_until(&connection.id, at);
+        let plan = auto::plan_sync(
+            at,
+            offset,
+            mode,
+            state.editing_enabled(),
+            prefs,
+            &facts,
+            backoff,
+        );
+        fetch_or_report(plan, mode, &memory, &connection.id, &ready_links, out)
     };
+    if plan(shared.as_ref(), now, &mut out).is_none() {
+        return out;
+    }
     let Some(access) = access else {
         return out;
     };
@@ -636,6 +601,25 @@ async fn run_connection<H: SyncHost>(
             out.problems.push(WireProblem::setup(why));
             return out;
         }
+    };
+    // The files read above predate the claim, whose settle can wait seconds
+    // for other devices' files: plan again from them as they are now, so the
+    // fetch starts where another device's run that finished meanwhile
+    // reached, and an auto run another device just did isn't repeated.
+    let fresh = match ctx.store.clone() {
+        Some(store) => {
+            let at = ctx.clock.now();
+            state.blocking(move || Ok(store.merged(at))).await.ok()
+        }
+        None => None,
+    };
+    let Some((windows, accounts)) = plan(
+        fresh.as_ref().or(shared.as_ref()),
+        ctx.clock.now(),
+        &mut out,
+    ) else {
+        claim.release(ctx.clock).await;
+        return out;
     };
 
     // The network, outside every lock.
@@ -885,6 +869,54 @@ async fn run_connection<H: SyncHost>(
         })
         .await;
     out
+}
+
+/// The windows and accounts `plan` fetches, or `None` with what a manual run
+/// says about why not pushed into `out` (an auto run stays quiet).
+fn fetch_or_report(
+    plan: SyncPlan,
+    mode: Mode,
+    memory: &SyncState,
+    connection: &str,
+    ready_links: &[ReadyLink],
+    out: &mut ConnRun,
+) -> Option<(Vec<auto::Window>, Vec<String>)> {
+    match plan {
+        SyncPlan::Fetch { windows, accounts } => Some((windows, accounts)),
+        SyncPlan::NeedsUser(reason) => {
+            if mode == Mode::Manual {
+                let problem = match reason {
+                    NeedsUser::NotConnected if memory.elsewhere(connection, false) => {
+                        WireProblem::elsewhere(connection)
+                    }
+                    NeedsUser::NotConnected => WireProblem::not_connected(connection),
+                    NeedsUser::Revoked => WireProblem::revoked(connection),
+                    NeedsUser::Payment => WireProblem::payment(&manage_for(memory, connection)),
+                };
+                for ready in ready_links {
+                    out.accounts.push(failed_account(
+                        &ready.link,
+                        Outcome::Skipped,
+                        problem.clone(),
+                    ));
+                }
+                out.problems.push(problem);
+            }
+            None
+        }
+        SyncPlan::OverQuota { count, .. } => {
+            if mode == Mode::Manual {
+                out.problems.push(WireProblem::quota_refused(count));
+                out.quota_warning = true;
+            }
+            None
+        }
+        SyncPlan::Off
+        | SyncPlan::ReadOnly
+        | SyncPlan::NoLinks
+        | SyncPlan::NotDue { .. }
+        | SyncPlan::BackingOff { .. } => None,
+    }
 }
 
 /// The connection's manage URL, from its remembered host.
