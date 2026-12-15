@@ -29,7 +29,9 @@
 use std::fmt;
 use std::fs::File;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use ledgeline_core::feeds::devices::{self, App, ClaimStatus, DeviceFile, Unit};
 use tokio::task::JoinHandle;
@@ -44,8 +46,9 @@ pub const SETTLE: Duration = Duration::from_secs(5);
 pub const RENEW_EVERY: Duration = Duration::from_secs(2 * 60);
 
 /// The run's clock: the `now` it started at plus the time since, so claims
-/// made after a settle or a long fetch carry real times while a test's fake
-/// `now` stays where the test put it.
+/// made after a wait for the run lock, a settle or a long fetch carry real
+/// times while a test's fake `now` stays where the test put it. The time
+/// since is tokio's, so a test with paused time moves it by hand.
 #[derive(Debug, Clone, Copy)]
 pub struct Clock {
     base: i64,

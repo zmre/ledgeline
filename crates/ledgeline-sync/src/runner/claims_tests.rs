@@ -344,6 +344,20 @@ fn the_clock_moves_from_its_start() {
     assert_eq!(source().kind(), "source");
 }
 
+/// A run queued behind another for 90 seconds starts its clock at the time
+/// it got the run lock, not at the `now` read before it queued.
+#[tokio::test(start_paused = true)]
+async fn the_run_clock_counts_the_wait_for_the_run_lock() {
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    let busy = Arc::clone(&lock).lock_owned().await;
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        drop(busy);
+    });
+    let (_guard, clock) = crate::runner::engine::lock_run(&lock, NOW).await;
+    assert_eq!(clock.now(), NOW + 90);
+}
+
 #[tokio::test]
 async fn two_devices_take_turns_on_the_shared_schedule() {
     let books = Books::new();

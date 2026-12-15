@@ -51,9 +51,16 @@ impl RunCtx {
     }
 }
 
-/// Set a run up at `now`: the device store (migrated on first use) and the
-/// cache sweep. Blocking file I/O, so it runs on the host's blocking pool.
-pub async fn prepare<H: SyncHost>(state: &H, now: i64, app: App, config: &SyncConfig) -> RunCtx {
+/// Set a run up on `clock` (started before the wait for the run lock): the
+/// device store (migrated on first use) and the cache sweep. Blocking file
+/// I/O, so it runs on the host's blocking pool.
+pub async fn prepare<H: SyncHost>(
+    state: &H,
+    clock: Clock,
+    app: App,
+    config: &SyncConfig,
+) -> RunCtx {
+    let now = clock.now();
     let worker = state.clone();
     let config = config.clone();
     let store = state
@@ -72,7 +79,7 @@ pub async fn prepare<H: SyncHost>(state: &H, now: i64, app: App, config: &SyncCo
         .flatten();
     RunCtx {
         store,
-        clock: Clock::starting(now),
+        clock,
         app,
         settle: state.session().settle(),
     }

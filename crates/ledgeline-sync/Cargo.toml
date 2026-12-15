@@ -119,5 +119,6 @@ default-features = false
 tempfile = "3"
 # Encodes SimpleFIN setup tokens in the client's tests.
 base64 = "0.23"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+# test-util: paused time, so a test moves the run clock by hand.
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "test-util"] }
 axum = "0.8"

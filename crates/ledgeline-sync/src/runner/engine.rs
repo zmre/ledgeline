@@ -48,7 +48,7 @@ use ledgeline_core::feeds::devices::{self, App, Dedup, Merged, SyncDate, Unit};
 
 use super::api::RunCtx;
 use super::auto::{self, ConnFacts, LinkFacts, Mode, NeedsUser, SyncPlan, SyncPrefs};
-use super::claims::{self, Acquired, Elsewhere, UnitId};
+use super::claims::{self, Acquired, Clock, Elsewhere, UnitId};
 use super::client::{AccountsQuery, FeedError};
 use super::import::{DedupState, HeadlessCommit, HeadlessImport, HeadlessPreview, ImportDir};
 use super::state::{AccountState, ConnState, RemoteSummary, SyncState};
@@ -107,11 +107,24 @@ impl Drop for Running<'_> {
     }
 }
 
-/// One run at `now`. Never fails: every outcome is in the answer and in
-/// `sync-state.json`.
+/// Wait for a session's run `lock`, with the run's clock started at `now`
+/// before the wait: a run queued behind another reads the time it really
+/// starts at, not the `now` its caller read before queueing.
+pub async fn lock_run(
+    lock: &tokio::sync::Mutex<()>,
+    now: i64,
+) -> (tokio::sync::MutexGuard<'_, ()>, Clock) {
+    let clock = Clock::starting(now);
+    let guard = lock.lock().await;
+    (guard, clock)
+}
+
+/// One run asked for at `now`. Never fails: every outcome is in the answer
+/// and in `sync-state.json`.
 pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyncRun {
     let session = state.session();
-    let _one_at_a_time = session.run_lock().lock().await;
+    let (_one_at_a_time, clock) = lock_run(session.run_lock(), now).await;
+    let now = clock.now();
     session.set_running(true);
     let _running = Running(session);
 
@@ -148,7 +161,7 @@ pub async fn run<H: SyncHost>(state: &H, now: i64, request: &Request) -> WireSyn
         sources: Vec::new(),
         syncing_elsewhere: Vec::new(),
     };
-    let ctx = super::api::prepare(state, now, request.app, &config).await;
+    let ctx = super::api::prepare(state, clock, request.app, &config).await;
     let bank = !matches!(request.sources, Sources::Only(_));
     // Links whose connection this file doesn't list can't run anywhere.
     for link in config.accounts.iter().filter(wanted).filter(|_| bank) {
