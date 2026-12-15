@@ -449,13 +449,18 @@ pub struct LegacyConnection {
 }
 
 /// What one source's old state said: its last clean run from
-/// `sync-state.json`, and hledger's dedup files from the old
-/// `<syncSourceDir>/sources/<id>/` folder.
+/// `sync-state.json`, and hledger's import state from the two places it was
+/// kept before the device files. Both are merged into the seed (rows seen in
+/// either, the newer latest date).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LegacySource {
     pub last_success: Option<i64>,
-    pub seen_text: Option<String>,
-    pub latest_text: Option<String>,
+    /// As `sync-state.json` kept it (`SourceState::dedup`).
+    pub kept: DedupState,
+    /// hledger's own `.seen.<id>.csv` and `.latest.<id>.csv`, from the books'
+    /// old `<syncSourceDir>/sources/<id>/` folder (`imports/sync` when the
+    /// setting is empty). Read only: they are left in the books.
+    pub old_files: DedupState,
 }
 
 /// The old per-device state for one books folder, by connection and source id.
@@ -494,8 +499,14 @@ pub fn seed_from_legacy(
         }
     }
     for (id, old) in &legacy.sources {
-        let Parsed { value: dedup, .. } =
-            dedup_from_hledger(old.seen_text.as_deref(), old.latest_text.as_deref());
+        let parse =
+            |state: &DedupState| dedup_from_hledger(state.seen.as_deref(), state.latest.as_deref());
+        let Parsed {
+            value: mut dedup, ..
+        } = parse(&old.kept);
+        let Parsed { value: files, .. } = parse(&old.old_files);
+        dedup.seen.extend(files.seen);
+        dedup.latest = dedup.latest.max(files.latest);
         let mut state = SourceState {
             dedup,
             ..SourceState::default()

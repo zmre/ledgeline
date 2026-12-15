@@ -869,6 +869,47 @@ async fn a_commit_another_device_records_during_the_settle_seeds_the_run() {
     assert_eq!(count(&journal, "Settled row two"), 1);
 }
 
+/// Before device files, hledger's import state for a source lived in the
+/// books, in `<syncSourceDir>/sources/<id>/` (`imports/sync` when the
+/// setting is empty). This device's first file is seeded from it, and the
+/// old files are left exactly where they were.
+#[tokio::test]
+async fn the_old_import_state_in_the_books_seeds_this_devices_first_file() {
+    for (setting, dir) in [
+        ("", "imports/sync"),
+        ("[ui]\nsyncSourceDir = \"bank/feeds/\"\n\n", "bank/feeds"),
+    ] {
+        let tree = Tree::new();
+        tree.write("imports/uid.csv.rules", UID_RULES);
+        std::fs::create_dir_all(tree.path("inbox")).expect("inbox");
+        tree.add(json!({
+            "kind": "csv", "label": "Inbox", "watch": "inbox/*.csv",
+            "rules": "imports/uid.csv.rules", "target": "sample.journal"
+        }))
+        .await;
+        let toml = tree.read("ledgeline.toml");
+        tree.write("ledgeline.toml", &format!("{setting}{toml}"));
+        let seen = format!("{dir}/sources/inbox/.seen.inbox.csv");
+        let latest = format!("{dir}/sources/inbox/.latest.inbox.csv");
+        tree.write(&seen, "2026-08-01 u1\n2026-08-02 u2\n");
+        tree.write(&latest, "2026-08-02\n");
+
+        tree.run("inbox").await;
+        let state = tree.dedup("inbox");
+        assert_eq!(
+            state["seen"], "2026-08-01 u1\n2026-08-02 u2\n",
+            "{dir}: {state}"
+        );
+        assert_eq!(state["latest"], "2026-08-02\n", "{dir}: {state}");
+        assert_eq!(
+            tree.read(&seen),
+            "2026-08-01 u1\n2026-08-02 u2\n",
+            "left alone"
+        );
+        assert_eq!(tree.read(&latest), "2026-08-02\n", "left alone");
+    }
+}
+
 /// A rules file made for `source | ledgeline-fetcher …` pairs with its
 /// recipe here: Ledgeline names the CSV, so hledger never runs the command.
 #[tokio::test]

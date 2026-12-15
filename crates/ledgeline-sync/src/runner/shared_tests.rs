@@ -201,8 +201,15 @@ fn the_migration_seeds_my_file_once() {
             "amazon".to_string(),
             LegacySource {
                 last_success: Some(NOW - 7_200),
-                seen_text: Some("2026-12-01 order-1\n2026-12-02 order-2\n".to_string()),
-                latest_text: Some("2026-12-13\n2026-12-13\n".to_string()),
+                kept: dedup(
+                    Some("2026-12-01 order-1\n2026-12-02 order-2\n"),
+                    Some("2026-12-13\n2026-12-13\n"),
+                ),
+                // The books' old files: one row more, an older latest date.
+                old_files: dedup(
+                    Some("2026-11-30 order-0\n2026-12-01 order-1\n"),
+                    Some("2026-12-01\n"),
+                ),
             },
         )]
         .into_iter()
@@ -225,7 +232,7 @@ fn the_migration_seeds_my_file_once() {
     );
     assert_eq!(connection.fetched_through, SyncDate::from_iso("2026-12-14"));
     let source = &merged.sources["amazon"];
-    assert_eq!(source.dedup.seen.len(), 2);
+    assert_eq!(source.dedup.seen.len(), 3, "rows seen in either");
     assert_eq!(
         source.dedup.latest,
         Some(Latest {

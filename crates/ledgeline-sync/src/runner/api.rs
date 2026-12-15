@@ -6,7 +6,8 @@
 //! while Ledgeline has the books open.
 //!
 //! Every run starts with [`prepare`]: this device's view of the device files
-//! (made on first use, and seeded from `sync-state.json` the first time), and
+//! (made on first use, and seeded the first time from `sync-state.json` and
+//! the books' old per-source import state files, see [`migrate`]), and
 //! the sweep of fetched CSVs older than [`fetched::KEEP_DAYS`].
 
 use std::path::Path;
@@ -15,11 +16,12 @@ use std::time::Duration;
 
 use ledgeline_core::feeds::config::SyncConfig;
 use ledgeline_core::feeds::devices::App;
-use ledgeline_core::import::SPREADSHEETS_UNSUPPORTED;
+use ledgeline_core::import::{MAX_SEEN_BYTES, SPREADSHEETS_UNSUPPORTED};
 
 use super::auto::Mode;
 use super::claims::Clock;
 use super::engine::{self, Request, Sources};
+use super::import::DedupState;
 use super::shared::{self, DeviceStore, Legacy, LegacyConnection, LegacySource};
 use super::sources::{self, SourceProblemCode};
 use super::wire::{Outcome, ProblemCode, WireSyncRun};
@@ -85,10 +87,13 @@ pub async fn prepare<H: SyncHost>(
     }
 }
 
-/// Seed my device file from `sync-state.json` (last successes, today's
-/// requests and each source's import state), once: only when I have no file
-/// in these books yet, and only for what this device ran before (its own
-/// `sync-state.json` entries). Reads `sync-state.json`, never changes it.
+/// Seed my device file from the state kept before device files, once: only
+/// when I have no file in these books yet. From `sync-state.json`, what this
+/// device ran before (last successes, today's requests, a source's import
+/// state); from the books, each source's hledger import state in the old
+/// `<syncSourceDir>/sources/<id>/.seen.<id>.csv` and `.latest.<id>.csv`
+/// (`imports/sync` when `syncSourceDir` is empty). Both are only read: neither
+/// `sync-state.json` nor the old files are changed or removed.
 pub fn migrate<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig, now: i64) {
     let wrote = store.create_if_missing(|| {
         let legacy = legacy_state(state, config);
@@ -102,9 +107,41 @@ pub fn migrate<H: SyncHost>(state: &H, store: &DeviceStore, config: &SyncConfig,
     }
 }
 
-/// What `sync-state.json` says about these books.
+/// `syncSourceDir`'s default before device files: where each source's
+/// hledger import state was kept, under `sources/<id>/`.
+const OLD_SOURCE_DIR: &str = "imports/sync";
+
+/// hledger's import state for source `id` in the books' old
+/// `<source_dir>/sources/<id>/` folder, read through the vault and never
+/// changed. Missing or unreadable files read as none.
+fn old_dedup_files<H: SyncHost>(state: &H, source_dir: &str, id: &str) -> DedupState {
+    let Some(location) = state.books().storage() else {
+        return DedupState::default();
+    };
+    let vault = location.vault();
+    let root = location.root_dir();
+    let dir = match source_dir.trim_matches('/') {
+        "" => OLD_SOURCE_DIR,
+        dir => dir,
+    };
+    let read = |name: String| {
+        let path = root
+            .join(&format!("{dir}/{}/{id}/{name}", sources::SOURCES_FOLDER))
+            .ok()?;
+        let (bytes, _) = vault.read_pinned(&path, Some(MAX_SEEN_BYTES)).ok()?;
+        String::from_utf8(bytes).ok()
+    };
+    DedupState {
+        seen: read(format!(".seen.{id}.csv")),
+        latest: read(format!(".latest.{id}.csv")),
+    }
+}
+
+/// What `sync-state.json` and the books' old import state files say about
+/// these books.
 fn legacy_state<H: SyncHost>(state: &H, config: &SyncConfig) -> Legacy {
     let memory = super::read_state(state);
+    let source_dir = state.sync_settings().source_dir;
     let connections = config
         .connections
         .iter()
@@ -123,10 +160,15 @@ fn legacy_state<H: SyncHost>(state: &H, config: &SyncConfig) -> Legacy {
         .sources
         .iter()
         .filter_map(|source| {
-            // Only a source this device has run, with the import state it
-            // kept on this computer.
+            // What this device remembers of its own runs, and the import
+            // state in the books (whichever device's runs left it).
             let old = sources::state_key(state, &source.id)
-                .and_then(|key| memory.sources.get(&key).cloned())?;
+                .and_then(|key| memory.sources.get(&key).cloned());
+            let old_files = old_dedup_files(state, &source_dir, &source.id);
+            if old.is_none() && old_files == DedupState::default() {
+                return None;
+            }
+            let old = old.unwrap_or_default();
             let clean = old
                 .problem
                 .as_ref()
@@ -135,8 +177,8 @@ fn legacy_state<H: SyncHost>(state: &H, config: &SyncConfig) -> Legacy {
                 source.id.clone(),
                 LegacySource {
                     last_success: old.last_run.filter(|_| clean),
-                    seen_text: old.dedup.as_ref().and_then(|dedup| dedup.seen.clone()),
-                    latest_text: old.dedup.as_ref().and_then(|dedup| dedup.latest.clone()),
+                    kept: old.dedup.unwrap_or_default(),
+                    old_files,
                 },
             ))
         })
