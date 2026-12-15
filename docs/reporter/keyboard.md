@@ -25,6 +25,7 @@ On Windows and Linux, <kbd>⌘</kbd> is <kbd>Ctrl</kbd> and <kbd>⌥</kbd> is <k
 | <kbd>g</kbd> <kbd>p</kbd> | Show problems |
 | <kbd>⌘.</kbd> | Hide or show the bars |
 | <kbd>⌘J</kbd> | Open the assistant |
+| <kbd>⌘⇧S</kbd> | Sync now, when the books have [sync set up](index.md#keeping-dashboards-up-to-date) |
 | <kbd>q</kbd>, <kbd>⌘L</kbd> | Quick log |
 | <kbd>Q</kbd> | Full entry |
 | <kbd>⌘⌥1</kbd> to <kbd>⌘⌥0</kbd> | Quick log favourite 1 to 10, even while typing in a field |

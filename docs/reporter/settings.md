@@ -52,6 +52,7 @@ snapshot-images = "files"
 | `[reporter] snapshots` | `off` (default), `on-save`, `auto` | When the app writes [snapshots](snapshots.md), for reports with no `snapshots:` in their frontmatter. `on-save`: when you save a block. `auto`: that, and on its own when the data changes, at most every 10 minutes per report. |
 | `[reporter] snapshot-images` | `inline` (default), `files` | Where snapshot images go, for reports whose frontmatter and folder `ledgeline.toml` don't say. |
 | `autoSortJournal` | `true`, `false` | Ledgeline's **Keep in date order**. Reporter reads it and sorts a file after writing an entry. |
+| `autoSync` | `true`, `false` (default) | Ledgeline's automatic sync, which Reporter calls **Keep dashboards updated** in Settings → General. One setting for both apps. A ledger's `ledgeline.toml` can pin it under `[ui]`, and then the toggle says so and doesn't change it. See [Keeping dashboards up to date](index.md#keeping-dashboards-up-to-date). |
 
 Reporter also keeps two keys per folder, under `[ledgers."<folder path>"]`, which it writes as you use the app: the quick logger's pinned favourites (`reporter.favourites`) and the last report viewed (`reporter.lastReport`). It never writes them into the folder.
 
