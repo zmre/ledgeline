@@ -90,7 +90,7 @@ pub struct BalanceAssertionIn {
 
 /// Real / unbalanced-virtual / balanced-virtual on the wire (hledger's `ptype`).
 ///
-/// The spellings are exactly the ones this module SERIALIZES (see [`ptype_str`]),
+/// The spellings are exactly the ones this module SERIALIZES (see Ledgeline's `ptype_str`),
 /// so a posting the API handed out round-trips straight back through it. An
 /// unrecognized value is rejected by serde as an unknown variant, which the
 /// handlers surface as a `400` — never a silent fallback to `Regular`, which is
@@ -752,7 +752,7 @@ fn default_style(commodity: &Commodity, places: u32) -> AmountStyle {
 // ===========================================================================
 
 /// The most transactions one batch may edit: a card plus every similar
-/// candidate ([`review::SIMILAR_CAP`]), with room to spare.
+/// candidate ([`crate::review::SIMILAR_CAP`]), with room to spare.
 pub const MAX_BATCH: usize = 1_000;
 
 /// The longest tag name a batch may write. Tag names are words; this only
@@ -779,7 +779,7 @@ impl<'a> ReviewRow<'a> {
     }
 
     /// `row` with the markers for a transaction in `state` that is, or is
-    /// not, [`is_unknown`]. `pub(crate)`: an import's staged transactions
+    /// not, [`crate::review::is_unknown`]. Public: an import's staged transactions
     /// are in no review index, so they are judged directly.
     pub fn marked(row: Row<'a>, state: Option<&ReviewState>, unknown: bool) -> Self {
         Self {
@@ -978,7 +978,7 @@ fn check_ops(edit: &BatchEditIn) -> Result<(), ImportError> {
     check_op_list(&edit.ops)
 }
 
-/// [`check_ops`] over a bare op list — what an import's override carries:
+/// `check_ops` over a bare op list — what an import's override carries:
 /// the same ops, aimed at a staged transaction rather than a
 /// journal one.
 pub fn check_op_list(ops: &[EditOpIn]) -> Result<(), ImportError> {
@@ -1153,7 +1153,7 @@ pub fn check_fingerprint(
 }
 
 /// Check every edit's fingerprint against `editor` and apply them all as ONE
-/// [`JournalEditor::apply_batch`] — in memory; the caller saves. Returns the
+/// [`crate::JournalEditor::apply_batch`] — in memory; the caller saves. Returns the
 /// edited transactions' indices, in request order.
 ///
 /// On any error `editor` is unchanged (`apply_batch` is atomic), so there is

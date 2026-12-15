@@ -311,10 +311,10 @@ impl Stage {
     /// the destination's name so `.latest.NAME` keys correctly, and it *arrived*
     /// as whatever the user dropped (`Statement Feb 2026.xlsx`). Only the last
     /// one answers "which file did this import come from", which is what
-    /// `import_api::cli_argv` renders as `--input`.
+    /// [`super::pipeline::cli_argv`] renders as `--input`.
     ///
     /// Safe to put in a rendered command line without further checking: it comes
-    /// from `import_api::bare_filename`, which has already refused directory
+    /// from Ledgeline's filename header check (`import_api::bare_filename`), which has already refused directory
     /// separators, `..` and control characters.
     pub fn upload_name(&self) -> &str {
         &self.upload_name
@@ -325,7 +325,7 @@ impl Stage {
     ///
     /// Kept for the same reason as [`Stage::upload_name`]: `--input` alone no
     /// longer says which rows a `.qbo` holding three accounts imported, so the
-    /// command line `import_api::cli_argv` renders needs it too.
+    /// command line [`super::pipeline::cli_argv`] renders needs it too.
     pub fn statement(&self) -> Option<usize> {
         self.statement
     }
@@ -483,7 +483,7 @@ impl Stage {
             // state its destination has makes hledger propose every row as new,
             // and nothing downstream fails, so the only way that reaches a user
             // is as a plausible number. Callers refuse before they get here
-            // (`import_api::refuse_unusable_dedup_state`); this is the backstop
+            // ([`super::pipeline::refuse_unusable_dedup_state`]); this is the backstop
             // that makes forgetting to impossible, on the same principle as the
             // alignment above.
             Some(Latest::Unusable(reason)) => {
@@ -970,7 +970,7 @@ mod tests {
     /// A stage remembers the name the upload ARRIVED under, which is neither the
     /// name it is stored as (always `data.csv`) nor the name it will be saved as
     /// (the destination's). It is the only record of what the user actually
-    /// dropped, and `import_api::cli_argv` renders it as `--input`.
+    /// dropped, and [`super::pipeline::cli_argv`] renders it as `--input`.
     #[test]
     fn a_stage_remembers_the_name_the_upload_arrived_under() {
         let area = area();

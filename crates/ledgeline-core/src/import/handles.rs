@@ -9,7 +9,7 @@ use super::ImportError;
 /// Longest client-supplied relative handle accepted, in bytes. `PATH_MAX` on
 /// macOS; a handle longer than the platform's own limit cannot name a file that
 /// exists. Same number, and the same argument, as Ledgeline's
-/// `rules_api::MAX_ID_BYTES`.
+/// Ledgeline's rules routes (`rules_api::MAX_ID_BYTES`).
 pub const MAX_ID_BYTES: usize = 1024;
 
 /// How many `/`-separated components a handle may have. Matches

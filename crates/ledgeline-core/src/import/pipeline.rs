@@ -478,7 +478,7 @@ pub struct WireOrdering {
 
 /// One transaction a re-sort would move.
 ///
-/// `pub(crate)`: `qb_journal_api`'s per-file ordering report reuses this
+/// Public: Ledgeline's QuickBooks import's per-file ordering report reuses this
 /// exact shape rather than growing a second one for the same "what a re-sort
 /// would move" fact.
 #[derive(Serialize)]
@@ -668,7 +668,7 @@ pub fn native(location: &JournalLocation, path: &VaultPath) -> Result<PathBuf, I
 /// Resolve a `journalId` to the file it names.
 ///
 /// Layer 2, exactly as `Discovery::resolve` is for a rules id: the handle is
-/// matched by **string equality against [`journals::targets`]**, which is a
+/// matched by **string equality against [`crate::journals::targets`]**, which is a
 /// projection of the files *this parse actually read*, and then required to be
 /// one of the parse's own source files ([`JournalLocation::source_path`]) — so a
 /// handle can only ever name a file the include guard already admitted.
@@ -788,7 +788,7 @@ pub fn private_destination(
     Ok((vault, path, local))
 }
 
-/// Resolve a `stageId` through the staging area — see [`crate::stage`].
+/// Resolve a `stageId` through the staging area — see [`super::stage`].
 pub fn resolve_stage(
     state: &dyn ImportHost,
     raw: &str,
@@ -1846,7 +1846,7 @@ impl Plan {
     ///
     /// It is by construction a file IN that directory (the directory is defined
     /// as its parent), so the handle is its file name — the same string
-    /// [`journals::targets`] derives for it. Only [`cli_argv`] needs it, to
+    /// [`crate::journals::targets`] derives for it. Only [`cli_argv`] needs it, to
     /// decide whether `--root-journal` has to be said at all.
     pub fn root_journal_id(&self) -> Option<&str> {
         self.root_journal.file_name().and_then(|name| name.to_str())
@@ -2469,7 +2469,7 @@ pub fn mentions_id_tag(text: &str) -> bool {
 /// Sync the clearing statuses an id match found, on a **commit**.
 ///
 /// The one place the import pipeline writes an *existing* transaction, and it
-/// does so through [`edit_api::set_statuses`](crate::edit_api::set_statuses) —
+/// does so through [`set_statuses`] —
 /// the same `lock_editor` → `bound` → `set_status` → `save_and_publish`
 /// sequence, with the same re-sync on a partial failure, that
 /// `PATCH /api/transactions/{index}` has always used. Nothing new writes a
@@ -3676,7 +3676,7 @@ pub fn write_assertion(
 /// nothing written, when it is already in order. `journal_id` names the file
 /// in errors. The caller re-opens the editor.
 ///
-/// What [`run_sort`] does once confirmed, and what an import does on its own
+/// What Ledgeline's sort route does once confirmed, and what an import does on its own
 /// when `autoSortJournal` is on.
 pub fn sort_in_place(
     vault: &dyn Vault,
@@ -3824,7 +3824,7 @@ pub fn shell_quote(argument: &str) -> String {
 }
 
 /// Bank sync imports through exactly this pipeline — stage, [`run_dry_run`],
-/// [`run_commit`] — as [`run_cli_import`] does, with the very request types
+/// [`run_commit`] — as `ledgeline import` does, with the very request types
 /// the routes deserialize, so a synced row lands exactly as the same CSV
 /// imported by hand would. Nothing here re-implements the import. The handles
 /// ([`HeadlessImport`]) and the answer ([`HeadlessPreview`]) are
@@ -3879,7 +3879,7 @@ pub fn stage_csv(state: &dyn ImportHost, name: &str, csv: &str) -> Result<String
 ///
 /// A whole-book export (QuickBooks, QIF, a posting-row CSV preset) is refused:
 /// it imports through Ledgeline's own mapping screen, never through a rules
-/// file. So is a spreadsheet on a host without a [`SpreadsheetReader`].
+/// file. So is a spreadsheet on a host without a [`super::SpreadsheetReader`].
 ///
 /// # Errors
 /// The file isn't a statement this host can read.
@@ -3913,7 +3913,7 @@ pub struct StagedStatement {
 
 /// Detect, convert and stage the statement in `bytes`, its `statement`-th
 /// statement chosen (zero-based; a multi-statement OFX). A spreadsheet goes
-/// through the host's [`SpreadsheetReader`], and is refused with
+/// through the host's [`super::SpreadsheetReader`], and is refused with
 /// [`SPREADSHEETS_UNSUPPORTED`] when there is none.
 ///
 /// # Errors
@@ -3954,7 +3954,7 @@ pub fn convert_error(error: ConvertError) -> ImportError {
 /// Is this file a whole-book export (a QuickBooks Journal report, a QIF file,
 /// a posting-row CSV preset), and if so its parse
 /// ([`book_import::detect_and_parse_with`]). The QuickBooks workbook reader is
-/// the host's [`SpreadsheetReader`]; without one only a non-workbook
+/// the host's [`super::SpreadsheetReader`]; without one only a non-workbook
 /// QuickBooks export is recognised, so a workbook is never opened in process.
 ///
 /// `Some(Err(..))` is a file unmistakably in one of those formats that could
@@ -4001,7 +4001,7 @@ pub fn headless_dry_run(
 
 /// [`run_commit`] for a headless import: how many transactions it appended,
 /// and hledger's import state beside the CSV afterwards. The caller holds
-/// `AppState::import_writes`.
+/// the host's import write lock.
 pub fn headless_commit(
     state: &dyn ImportHost,
     import: &HeadlessImport,
@@ -4108,4 +4108,108 @@ pub fn print_invocation(
         .arg("--rules")
         .arg(rules)
         .timeout(IMPORT_TIMEOUT)
+}
+
+#[cfg(test)]
+mod staging_tests {
+    //! Headless staging against a host with no spreadsheet reader: CSV still
+    //! stages, a spreadsheet and a whole-book export are refused by name.
+
+    use super::*;
+    use crate::JournalEditor;
+    use crate::hledger_conf::UserConfDirs;
+    use crate::import::host::{Books, ImportHost};
+    use crate::import::stage::StageArea;
+
+    /// The least host staging needs: a staging area, no books, no editor.
+    struct Bare {
+        stages: StageArea,
+        conf: UserConfDirs,
+    }
+
+    impl Bare {
+        fn new() -> Self {
+            Self {
+                stages: StageArea::new(std::env::temp_dir()),
+                conf: UserConfDirs::default(),
+            }
+        }
+    }
+
+    impl ImportHost for Bare {
+        fn books(&self) -> Books {
+            unreachable!("staging never reads the books")
+        }
+        fn stages(&self) -> &StageArea {
+            &self.stages
+        }
+        fn hledger(&self) -> Result<Hledger, ImportError> {
+            Err(ImportError::Unavailable("no hledger here".into()))
+        }
+        fn hledger_conf_dirs(&self) -> &UserConfDirs {
+            &self.conf
+        }
+        fn temp_dir(&self) -> PathBuf {
+            std::env::temp_dir()
+        }
+        fn auto_sort_journal(&self) -> bool {
+            false
+        }
+        fn lock_editor(&self) -> Result<EditorGuard<'_>, ImportError> {
+            Err(crate::import::editing_disabled())
+        }
+        fn save_and_publish(&self, _: &mut Option<JournalEditor>) -> Result<(), ImportError> {
+            Err(crate::import::editing_disabled())
+        }
+        fn resync_from_disk(&self, _: &mut Option<JournalEditor>) -> Result<(), ImportError> {
+            Ok(())
+        }
+        fn reopen_editor(&self) -> Option<Result<(), crate::EditError>> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_csv_stages_without_a_spreadsheet_reader() {
+        let host = Bare::new();
+        let id = stage_upload(&host, "bank.csv", b"Date,Amount\n2026-01-05,-54.20\n")
+            .expect("a CSV stages");
+        let id = StageId::parse(&id).expect("a stage id");
+        assert!(host.stages().get(&id).is_some());
+    }
+
+    #[test]
+    fn a_spreadsheet_is_refused_without_a_reader() {
+        let host = Bare::new();
+        // An xlsx is a zip: its end-of-central-directory record is enough for
+        // detection, and nothing may open it in process.
+        let error = stage_upload(&host, "bank.xlsx", b"PK\x03\x04junkPK\x05\x06tail")
+            .expect_err("no reader, no spreadsheet");
+        assert_eq!(
+            error,
+            ImportError::BadRequest(SPREADSHEETS_UNSUPPORTED.to_string())
+        );
+    }
+
+    #[test]
+    fn a_whole_book_export_is_refused_by_name() {
+        let host = Bare::new();
+        let qif = b"!Type:Bank\nD01/05/2026\nT-54.20\nPCoffee\n^\n";
+        let error = stage_upload(&host, "books.qif", qif).expect_err("not a statement");
+        assert!(
+            matches!(&error, ImportError::BadRequest(message) if message.contains("QIF export")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_staged_csv_is_kept_under_its_name() {
+        let host = Bare::new();
+        let id = stage_csv(&host, "inbox.csv", "Date,Amount\n2026-01-05,-54.20\n").expect("staged");
+        let staged = host
+            .stages()
+            .get(&StageId::parse(&id).expect("a stage id"))
+            .expect("held");
+        assert_eq!(staged.upload_name(), "inbox.csv");
+    }
 }
