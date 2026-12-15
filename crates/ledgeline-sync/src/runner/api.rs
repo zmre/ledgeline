@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use ledgeline_core::feeds::config::SyncConfig;
 use ledgeline_core::feeds::devices::App;
+use ledgeline_core::import::SPREADSHEETS_UNSUPPORTED;
 
 use super::auto::Mode;
 use super::claims::Clock;
@@ -153,8 +154,9 @@ pub struct SyncSummary {
     pub elsewhere: Vec<String>,
     /// Units that need a person ("2 need attention — open Ledgeline"): held
     /// rows, a revoked or unpaid connection, a fetcher refused its login or
-    /// not allowed on this device (`account.<key>`, `connection.<id>`,
-    /// `source.<id>`).
+    /// not allowed on this device, a watched spreadsheet a host without a
+    /// spreadsheet reader left for Ledgeline (`account.<key>`,
+    /// `connection.<id>`, `source.<id>`).
     pub needs_person: Vec<String>,
     /// The run itself, as `POST /api/sync/now` answers it.
     pub run: WireSyncRun,
@@ -202,7 +204,7 @@ pub fn summarize(run: WireSyncRun) -> SyncSummary {
                             p.code,
                             SourceProblemCode::NeedsLogin | SourceProblemCode::NeedsApproval
                         )
-                    })
+                    }) || left_for_ledgeline(source)
                 })
                 .map(|source| format!("source.{}", source.id)),
         )
@@ -218,6 +220,17 @@ pub fn summarize(run: WireSyncRun) -> SyncSummary {
         needs_person,
         run,
     }
+}
+
+/// Whether `source` skipped a watched spreadsheet because this host can't
+/// read one ([`SPREADSHEETS_UNSUPPORTED`]): Ledgeline has to import it.
+fn left_for_ledgeline(source: &sources::SourceStatus) -> bool {
+    source.last_result.as_ref().is_some_and(|result| {
+        result
+            .warnings
+            .iter()
+            .any(|warning| warning.contains(SPREADSHEETS_UNSUPPORTED))
+    })
 }
 
 /// One run of `request` at `now`, summarized. Never fails: every outcome is
@@ -299,4 +312,57 @@ pub fn beat<H: SyncHost>(state: &H, now: i64) -> Option<shared::BooksKey> {
 /// Remove Ledgeline's heartbeat for `books` from the cache at `cache`.
 pub fn stop_beating(cache: &Path, books: &shared::BooksKey) {
     owner::stop(cache, books);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::sources::{LastResult, SourceStatus};
+
+    fn source(id: &str, warnings: &[&str]) -> SourceStatus {
+        SourceStatus {
+            id: id.to_string(),
+            kind: "csv",
+            label: id.to_string(),
+            recipe: None,
+            watch: Some("inbox/".to_string()),
+            rules: "imports/a.rules".to_string(),
+            target: "main.journal".to_string(),
+            enabled: true,
+            last_run: None,
+            last_result: Some(LastResult {
+                imported: 1,
+                files: 1,
+                warnings: warnings.iter().map(ToString::to_string).collect(),
+            }),
+            problem: None,
+            dismissed: false,
+            syncing_elsewhere: None,
+        }
+    }
+
+    fn run_of(sources: Vec<SourceStatus>) -> WireSyncRun {
+        WireSyncRun {
+            ok: true,
+            requests_today: 0,
+            quota_warning: false,
+            accounts: Vec::new(),
+            problems: Vec::new(),
+            sources,
+            syncing_elsewhere: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_spreadsheet_left_for_ledgeline_needs_a_person() {
+        let summary = summarize(run_of(vec![
+            source(
+                "box",
+                &[&format!("may.xlsx wasn't imported: {SPREADSHEETS_UNSUPPORTED}")],
+            ),
+            source("plain", &["one row had no date"]),
+        ]));
+        assert_eq!(summary.imported, 2);
+        assert_eq!(summary.needs_person, vec!["source.box".to_string()]);
+    }
 }
