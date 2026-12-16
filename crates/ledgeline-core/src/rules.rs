@@ -2379,7 +2379,10 @@ fn directive_value_start(rest: &str) -> Option<usize> {
 /// `None` means "not a directive line"; `Some(Err(_))` means "a directive whose
 /// value this module will not guess at", which is a *different* answer and the
 /// reason the return type is nested.
-pub(crate) fn classify_directive(content: &str, base: usize) -> Option<Result<Directive, OpaqueReason>> {
+pub(crate) fn classify_directive(
+    content: &str,
+    base: usize,
+) -> Option<Result<Directive, OpaqueReason>> {
     let &(keyword, name) = DIRECTIVES
         .iter()
         .find(|(keyword, _)| content.starts_with(keyword))?;

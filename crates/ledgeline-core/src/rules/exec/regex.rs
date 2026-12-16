@@ -293,7 +293,7 @@ impl Parser {
             self.at += 1;
             branches.push(self.concat()?);
         }
-        if branches.len() > 1 && branches.iter().any(|b| *b == Node::Empty) {
+        if branches.len() > 1 && branches.contains(&Node::Empty) {
             return Err("an alternative is empty".into());
         }
         Ok(if branches.len() == 1 {
