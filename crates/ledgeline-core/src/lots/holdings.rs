@@ -161,7 +161,7 @@ pub(crate) fn held_lots_with(
     }
     // An AVERAGE pool's lots all carry the pool's average cost: its units'
     // total cost (acquisitions at their cost, disposals and transfers at the
-    // average then) over its units, as hledger's AVERAGE costs show. An
+    // average then) over its units (hledger's `journalAveragePoolTotals`). An
     // AVERAGE pool is one account's lots; an AVERAGEALL pool every account's
     // of the same direction.
     let pool_of = |lot: &Running| -> String {

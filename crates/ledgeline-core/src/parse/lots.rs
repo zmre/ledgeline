@@ -410,7 +410,7 @@ fn literal_style(text: &str, amt: AmountCtx, precision: u32) -> Result<AmountSty
 }
 
 /// Why `inner` (a lot subaccount's text inside its braces) is not a complete
-/// lot name, in the words of hledger 2's own error for it.
+/// lot name, in hledger 2's words (`parseLotName`).
 pub(super) fn subaccount_problem(inner: &str) -> String {
     let text = format!("{{{inner}}}");
     let looks_dated = |part: &str| {

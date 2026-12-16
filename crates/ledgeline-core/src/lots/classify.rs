@@ -1,7 +1,6 @@
-//! Lot posting classification, and the split of a transfer's fee into a
-//! disposal, as hledger 2 does them on read: its manual's lot-tracking
-//! section and `doc/SPEC-lots.md` ("Lot postings") document the rules, and
-//! the lots corpus checks our reading against hledger's output.
+//! Lot posting classification: hledger 2.0's `transactionAutoSplitFeeOutflows`
+//! and `transactionClassifyLotPostings` (`Hledger.Data.Lots`), rule for rule.
+//! See hledger's `doc/SPEC-lots.md`, "Lot postings".
 
 use super::config::{Config, Direction};
 use super::work::{Work, WorkTxn, with_quantity};
@@ -565,8 +564,8 @@ impl<'a> Classifier<'a> {
     }
 }
 
-/// Postings compare by value: the same posting, or an identical one counts as
-/// the same (hledger treats identical postings alike).
+/// hledger compares postings by value (`q /= p`): the same posting, or an
+/// identical one.
 fn same_posting(a: &Work, b: &Work) -> bool {
     a.posting == b.posting
 }

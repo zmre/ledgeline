@@ -1,5 +1,5 @@
-//! Lot calculation, as hledger 2 does it on read (its manual's lot-tracking
-//! section, and its output in the lots corpus).
+//! Lot calculation: hledger 2.0's `journalCalculateLots` and
+//! `processTransaction` (`Hledger.Data.Lots`), ported function for function.
 //! Transactions are walked in date order (same-date ones in parse order);
 //! acquisitions create lots, disposals and transfers select them by the
 //! reduction method in force, and every lot posting is split into one
@@ -73,7 +73,7 @@ pub(crate) fn dates_needing_labels(txns: &[WorkTxn]) -> BTreeSet<(Commodity, Str
         .collect()
 }
 
-/// User labels must not make two acquisitions share a
+/// `validateUserLabels`: user labels must not make two acquisitions share a
 /// lot id. Returns the offending transaction's position and message.
 pub(crate) fn duplicate_user_label(txns: &[WorkTxn]) -> Option<(usize, String)> {
     let mut seen: BTreeMap<(Commodity, String, String), usize> = BTreeMap::new();
@@ -112,7 +112,7 @@ pub(crate) fn duplicate_user_label(txns: &[WorkTxn]) -> Option<(usize, String)> 
 }
 
 /// The cost restyled in the commodity's canonical style, its own precision
-/// kept, unrounded (as hledger shows a lot's cost).
+/// kept (hledger's `styleLotCbCost` with NoRounding).
 fn styled(cfg: &Config, basis: &Basis) -> Basis {
     Basis {
         cost: basis.cost.as_ref().map(|cost| restyle(cfg, cost)),
@@ -135,7 +135,8 @@ pub(crate) fn restyle(cfg: &Config, amount: &Amount) -> Amount {
     }
 }
 
-/// The cost widened to at least the commodity's canonical precision.
+/// The cost widened to at least the commodity's canonical precision
+/// (`widenLotCbCost`).
 fn widened(cfg: &Config, basis: &Basis) -> Basis {
     Basis {
         cost: basis
@@ -168,7 +169,7 @@ fn name_for(method: Method, basis: &Basis) -> String {
     }
 }
 
-/// Merging two bases: fields both have must agree.
+/// `mergeCostBasis`: fields both have must agree.
 fn merge(a: &Basis, b: &Basis) -> std::result::Result<(), ()> {
     let agree = |x: &Option<String>, y: &Option<String>| match (x, y) {
         (Some(x), Some(y)) => x == y,
@@ -185,7 +186,7 @@ fn merge(a: &Basis, b: &Basis) -> std::result::Result<(), ()> {
     }
 }
 
-/// Merging two bases under a method: under AVERAGE the cost is not compared.
+/// `mergeCostBasisForMethod`: under AVERAGE the cost is not compared.
 fn merge_for(method: Method, a: &Basis, b: &Basis) -> std::result::Result<(), ()> {
     if method.is_average() {
         merge(
@@ -248,7 +249,8 @@ fn reduce(state: &mut State, account: &str, commodity: &Commodity, consumed: &[(
     }
 }
 
-/// One commodity's lots, restricted to accounts of one direction.
+/// One commodity's lots, restricted to accounts of one direction
+/// (`lotStateForDirection`).
 fn lots_for(cfg: &Config, state: &State, direction: Direction, commodity: &Commodity) -> Lots {
     state
         .get(commodity)
@@ -398,8 +400,7 @@ struct Selection<'a> {
     selector: &'a Basis,
 }
 
-/// Select the lots a reduction takes, by the method in force; SPECID needs an
-/// explicit selector.
+/// `selectLots`.
 fn select(lots: &Lots, s: &Selection<'_>) -> Result<Vec<Selected>> {
     let method_line = format!("\nUsing {} ({}).", s.method.name(), s.method_source);
     if s.method == Method::Specid && s.selector.is_wildcard() {
@@ -494,7 +495,7 @@ fn select(lots: &Lots, s: &Selection<'_>) -> Result<Vec<Selected>> {
     Ok(selected)
 }
 
-/// Global compliance: the lots selected must be those an all-account
+/// `validateGlobalCompliance`: the lots selected must be those an all-account
 /// selection would take first.
 fn global_compliance(lots: &Lots, s: &Selection<'_>, selected: &[Selected]) -> Result<()> {
     let global: Vec<(LotId, Held)> = lots
@@ -554,7 +555,7 @@ fn global_compliance(lots: &Lots, s: &Selection<'_>, selected: &[Selected]) -> R
     fail(message)
 }
 
-/// Fold an acquisition into an AVERAGE pool, giving
+/// `updatePoolOnAcquire`: fold an acquisition into an AVERAGE pool, giving
 /// every pool lot the new average cost.
 fn update_pool(
     state: &mut State,
@@ -674,8 +675,7 @@ pub(crate) fn process(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn) -> Result<V
     Ok(out)
 }
 
-/// A real posting with an amount in a lotful commodity, to a lot-tracked
-/// account, that classification gave no lot role: hledger warns about it.
+/// `isUnclassifiedLotfulPosting`.
 pub(crate) fn unclassified_lotful(cfg: &Config, w: &Work) -> bool {
     w.is_real()
         && w.has_amount()
@@ -688,7 +688,7 @@ pub(crate) fn unclassified_lotful(cfg: &Config, w: &Work) -> bool {
         && !w.has_balancer_copied_basis()
 }
 
-/// The warning for an unclassified lotful posting.
+/// `unclassifiedLotWarning`.
 pub(crate) fn unclassified_message(cfg: &Config, w: &Work) -> String {
     let source = w
         .amounts()
@@ -734,7 +734,7 @@ fn fragment(w: &Work, lot_account: String, amount: Amount, styled: bool) -> Work
     part
 }
 
-/// The lot-split tag and the parent's balance assertion: several fragments share
+/// `preserveParentAssertion` and the lot-split tag: several fragments share
 /// the original's identity; a balance assertion moves to a zero posting on
 /// the parent, made inclusive.
 fn finish_fragments(w: &Work, mut parts: Vec<Work>, keep_assertion: bool) -> Vec<Work> {
@@ -771,7 +771,7 @@ fn finish_fragments(w: &Work, mut parts: Vec<Work>, keep_assertion: bool) -> Vec
     parts
 }
 
-/// An acquisition: create its lot (or fold it into an AVERAGE pool).
+/// `processAcquirePosting`.
 fn acquire(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Work> {
     let cfg = ctx.cfg;
     let account = w.account();
@@ -971,7 +971,7 @@ fn selector(w: &Work, outflow: impl Fn(&Amount) -> bool) -> Result<(Amount, Basi
     }
 }
 
-/// A disposal: select the lots it reduces and split it per lot.
+/// `processDisposePosting`.
 fn dispose(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Vec<Work>> {
     let cfg = ctx.cfg;
     let account = w.account();
@@ -1093,7 +1093,7 @@ fn dispose(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Ve
     Ok(finish_fragments(w, parts, keep))
 }
 
-/// Lots sent to equity (a closing entry).
+/// `reduceLotTransferToEquity`: lots sent to equity (a closing entry).
 fn to_equity(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Vec<Work>> {
     let cfg = ctx.cfg;
     let account = w.account();
@@ -1191,7 +1191,7 @@ fn transfer_commodity(w: &Work, label: &str) -> Result<Commodity> {
 /// One commodity's transfer: its from and to postings, by index.
 type TransferGroup = (Commodity, Vec<usize>, Vec<usize>);
 
-/// Transfer groups: per commodity, the from and to postings,
+/// `groupIndexedTransferPostings`: per commodity, the from and to postings,
 /// with equal totals.
 fn transfer_groups(t: &WorkTxn) -> Result<Vec<TransferGroup>> {
     let mut from: BTreeMap<Commodity, Vec<usize>> = BTreeMap::new();
@@ -1275,7 +1275,7 @@ fn transfer_groups(t: &WorkTxn) -> Result<Vec<TransferGroup>> {
     Ok(groups)
 }
 
-/// A transfer group: select each source's lots, then hand them out to
+/// `processTransferGroup`: select each source's lots, then hand them out to
 /// the destinations in order, splitting a lot at a boundary.
 fn transfer(
     ctx: &Ctx<'_>,
@@ -1510,7 +1510,8 @@ pub(crate) fn unit_price(amount: &Amount) -> Result<Option<Amount>> {
         .transpose()
 }
 
-/// A hint when a later same-date entry would have supplied the lots.
+/// A hint when a later same-date entry would have supplied the lots
+/// (`laterSupplyHint`).
 pub(crate) fn later_supply_hint(state: &State, t: &WorkTxn, later: &[&WorkTxn]) -> String {
     let unheld: Vec<(String, Commodity)> = t
         .postings

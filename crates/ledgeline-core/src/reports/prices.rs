@@ -3,8 +3,8 @@
 //! graph.
 //!
 //! Valuation walks the market-price GRAPH in effect at `as_of` rather than
-//! looking for a single direct price, as hledger's valuation does (its manual's
-//! "Finding market price" section, and its `--value` output): the shortest chain of *forward* prices
+//! looking for a single direct price, mirroring
+//! `Hledger.Data.Valuation.priceLookup`: the shortest chain of *forward* prices
 //! (`P`-declared or cost-inferred) from the commodity to the target, and only if
 //! there is none, the shortest chain that may additionally traverse *reversed*
 //! edges. Commodities from which the target is unreachable are SKIPPED (never
@@ -12,6 +12,11 @@
 //!
 //! See [`PriceGraph`] for the edge set, edge ordering and tie-breaking rules,
 //! all of which are held to hledger's behaviour.
+//!
+//! Provenance: the graph search (edge set, edge order, tie-breaking) was
+//! written by following hledger's own valuation code, so that part is derived
+//! from hledger (GPL-3.0-or-later, compatible with Ledgeline's
+//! AGPL-3.0-or-later). The rest of the module is our own.
 //!
 //! A [`PriceDb`] never copies a price: it is a stack of shared
 //! [`PriceTable`]s (the journal's own, the cost-inferred prices, live quotes,
@@ -491,7 +496,8 @@ impl PriceDb {
         &self.targets
     }
 
-    /// The market-price graph in effect at `as_of`. Memoized per date on this [`PriceDb`], so every
+    /// The market-price graph in effect at `as_of` — hledger's
+    /// `makePriceGraph`. Memoized per date on this [`PriceDb`], so every
     /// valuation at that date shares its edges and rates.
     #[must_use]
     pub fn graph_at(&self, as_of: &str) -> Arc<PriceGraph> {
@@ -522,8 +528,8 @@ pub fn on_or_before<'a, T>(items: &'a [T], as_of: &str, date_of: impl Fn(&T) -> 
     &items[..items.partition_point(|item| date_of(item) <= as_of)]
 }
 
-/// The market-price graph in effect on a single date, from
-/// [`PriceDb::graph_at`].
+/// The market-price graph in effect on a single date — hledger's `PriceGraph`,
+/// from [`PriceDb::graph_at`].
 ///
 /// hledger's preference order, which [`PriceGraph::rate`] reproduces:
 ///
@@ -536,8 +542,8 @@ pub fn on_or_before<'a, T>(items: &'a [T], as_of: &str, date_of: impl Fn(&T) -> 
 /// subsumes the direct-only lookup; and because a forward chain of ANY length
 /// is preferred over a reverse edge, `A→B→C` beats `1/(C→A)`.
 ///
-/// Ties between equal-length chains resolve as hledger resolves them (observed
-/// with crafted journals): edges are ordered by `(from, to)` ascending with
+/// Ties between equal-length chains resolve exactly as hledger's
+/// `pricesShortestPath` does: edges are ordered by `(from, to)` ascending with
 /// every reverse edge after every forward one (each in its originating forward
 /// edge's position), the breadth-first frontier is extended in order, and the
 /// left-most complete path at the first complete length wins. Verified against
@@ -639,7 +645,7 @@ impl PriceGraph {
     /// `node`'s outgoing edges, computed on first use. With `reverse`, the
     /// forward edges are followed by the reversed edges of pairs INTO `node`
     /// that have no forward edge back, ascending by the commodity they reach —
-    /// the order hledger's tie-breaking implies (forward edges before reverse).
+    /// their position in hledger's `forwardprices ++ reverseprices` list.
     fn edges(&self, state: &mut GraphState, node: usize, reverse: bool) -> Edges {
         let cached = if reverse {
             &state.all[node]
@@ -703,12 +709,12 @@ impl PriceGraph {
     }
 
     /// The rates along the shortest chain from `start` to `end`, or `None` when
-    /// there is none, in `O(V+E)` over the nodes it actually reaches.
+    /// there is none — hledger's `pricesShortestPath`, in `O(V+E)` over the
+    /// nodes it actually reaches.
     ///
-    /// hledger's choice is the one you get by enumerating every simple path
-    /// breadth-first, extending each partial path by its end node's edges in
-    /// edge-list order, and taking the left-most complete path of the first
-    /// complete length (verified in `tests/reports_prices.rs`). A plain
+    /// hledger enumerates every simple path breadth-first, extending each
+    /// partial path by its end node's edges in edge-list order, and takes the
+    /// left-most complete path of the first complete length. A plain
     /// breadth-first search that visits each node's edges in that same order
     /// and remembers, per node, only the edge that FIRST reached it picks the
     /// same chain.
@@ -751,16 +757,17 @@ impl PriceGraph {
 /// Maximum fractional places kept for a rate we DERIVE (a reversed edge or a
 /// multi-hop chain).
 ///
-/// hledger keeps a reciprocal rate to about 255 places — effectively exact —
-/// and merely *displays* it at 8 places (observed). `Dec` is `i128`-backed, so neither an unbounded
+/// hledger's rates are `Data.Decimal`s, so its `1/rate` saturates at that type's
+/// 255-place ceiling — effectively exact — and is merely *displayed* at
+/// `defaultMaxPrecision` (8). `Dec` is `i128`-backed, so neither an unbounded
 /// reciprocal nor an unbounded chain product is representable. We keep
 /// [`MAX_PARSE_PLACES`] places, the most a price can carry once parsed, which is
 /// finer than anything hledger prints, and round half-even beyond that.
 const MAX_RATE_PLACES: u32 = MAX_PARSE_PLACES;
 
 /// Combine a chain's edge rates into one rate, as hledger does: the exact
-/// product (with trailing zeros stripped) padded back out to the widest scale
-/// seen among the edges, which is the scale hledger's output shows.
+/// product (its `Decimal` multiply normalizes, stripping trailing zeros) padded
+/// back out to the widest scale seen among the edges (`setMinDecimalPlaces`).
 ///
 /// ROUNDING HAPPENS HERE, once per hop, and only above
 /// `max(MAX_RATE_PLACES, widest edge scale)`. A single-edge chain therefore
@@ -1634,11 +1641,11 @@ mod tests {
         rate: Dec,
     }
 
-    /// The path choice hledger makes, written the slow, obvious way (as our
-    /// valuation did it before the search went breadth-first): enumerate every
-    /// simple path level by level, extending each partial path by its end
-    /// node's still-unused edges in edge-list order, and take the left-most
-    /// complete path of the first complete length. Kept only as the oracle for [`PriceGraph::shortest_path`].
+    /// hledger's `pricesShortestPath` as it was ported before the search went
+    /// breadth-first: enumerate every simple path level by level, extending
+    /// each partial path by its end node's still-unused edges in edge-list
+    /// order, and take the left-most complete path of the first complete
+    /// length. Kept only as the oracle for [`PriceGraph::shortest_path`].
     fn enumerated_path(start: usize, end: usize, edges: &[OracleEdge]) -> Option<Vec<usize>> {
         let mut frontier: Vec<(Vec<usize>, Vec<usize>)> =
             vec![(Vec::new(), (0..edges.len()).collect())];
@@ -1778,8 +1785,8 @@ mod tests {
     fn reverse_rate_is_exact_when_it_terminates_and_rounded_otherwise() {
         assert_eq!(reverse_rate(Dec::new(5, 3)), Some(Dec::new(200, 0))); // 1/0.005
         assert_eq!(reverse_rate(Dec::new(4, 0)), Some(Dec::new(25, 2))); // 1/4
-        // 1/220 has a prime factor of 11 — hledger carries it to about 255
-        // places, we round half-even at MAX_RATE_PLACES.
+        // 1/220 has a prime factor of 11 — hledger carries it to `Data.Decimal`'s
+        // 255-place ceiling, we round half-even at MAX_RATE_PLACES.
         assert_eq!(
             reverse_rate(Dec::new(22000, 2)),
             Some(Dec::new(45_454_545, 10))
@@ -1789,7 +1796,7 @@ mod tests {
             Some(Dec::new(3_333_333_333, 10))
         );
         assert_eq!(reverse_rate(Dec::new(-2, 0)), Some(Dec::new(-5, 1)));
-        // hledger reverses a zero rate to a zero rate.
+        // hledger's `marketPriceReverse` maps a zero rate to a zero rate.
         assert_eq!(reverse_rate(Dec::zero()), Some(Dec::zero()));
     }
 
