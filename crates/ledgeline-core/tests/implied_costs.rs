@@ -19,12 +19,12 @@
 mod common;
 
 use ledgeline_core::edit::format_transaction;
+use ledgeline_core::export::load_journal;
 use ledgeline_core::implied_costs;
 use ledgeline_core::model::{Journal, PostingType};
 use ledgeline_core::oracle::{
     self, CanonTransaction, Difference, Tolerance, compare, compare_with,
 };
-use ledgeline_core::export::load_journal;
 use ledgeline_core::parse::{check_transaction_balances, parse_journal};
 use ledgeline_core::pipeline;
 use std::path::{Path, PathBuf};
@@ -95,7 +95,10 @@ fn explicit_text() -> String {
 fn the_served_journal_matches_hledger() {
     for (name, auto, json) in SERVED {
         let served = pipeline::processed_journal(&raw(name), auto);
-        report(name, &compare(&golden(json), &oracle::from_journal(&served)));
+        report(
+            name,
+            &compare(&golden(json), &oracle::from_journal(&served)),
+        );
     }
 }
 
@@ -149,6 +152,53 @@ fn hledger_reads_the_explicit_form_as_it_infers_the_implicit_one() {
     report(
         "core: explicit.journal",
         &compare(&golden("explicit.json"), &oracle::from_journal(&explicit)),
+    );
+}
+
+#[test]
+fn reports_value_a_conversion_at_its_inferred_cost() {
+    let raw = raw("conversions.journal");
+    let served = pipeline::processed_journal(&raw, false);
+    // `-B`: the euros count as the dollars they bought, as hledger's `bal -B`.
+    let eur = &served.transactions[0].postings[0].amounts[0];
+    let (commodity, quantity) = eur.at_cost_basis().expect("no overflow");
+    assert_eq!(
+        (commodity.0.as_str(), quantity),
+        ("$", ledgeline_core::Dec::new(-100, 0))
+    );
+    // A price inferred from it, as `hledger prices --infer-market-prices`
+    // shows: `P 2026-01-01 EUR $1.11111111`.
+    let prices =
+        ledgeline_core::reports::infer_market_prices(&served.transactions).expect("no overflow");
+    assert!(
+        prices.iter().any(|price| price.date == "2026-01-01"
+            && price.commodity.0 == "EUR"
+            && price.price.commodity.0 == "$"),
+        "{prices:?}"
+    );
+    // The hledger-web `/transactions` JSON carries the cost as hledger's does.
+    let wire = serde_json::to_value(ledgeline_core::wire::journal_to_transactions(&served))
+        .expect("serializes");
+    let hledger: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir().join("golden/conversions.json")).expect("golden"),
+    )
+    .expect("decodes");
+    let acost = |json: &serde_json::Value| {
+        let cost = &json[0]["tpostings"][0]["pamount"][0]["acost"];
+        (
+            cost["tag"].clone(),
+            cost["contents"]["acommodity"].clone(),
+            cost["contents"]["aquantity"]["decimalMantissa"].clone(),
+            cost["contents"]["aquantity"]["decimalPlaces"].clone(),
+        )
+    };
+    assert_eq!(acost(&wire), acost(&hledger));
+    // The journal view shows what the file writes, as `hledger print` does.
+    assert!(eur.shown_cost().is_none());
+    assert!(eur.written_cost().is_none());
+    assert_eq!(
+        format_transaction(&served.transactions[0]),
+        format_transaction(&raw.transactions[0])
     );
 }
 
@@ -234,7 +284,12 @@ fn live_hledger_matches_the_goldens_and_reads_the_explicit_form_back() {
         eprintln!("skipped: set {OPT_IN}=1 to run hledger");
         return;
     }
-    for (name, auto, json) in SERVED.iter().copied().chain([("explicit.journal", false, "explicit.json")]) {
+    for (name, auto, json) in
+        SERVED
+            .iter()
+            .copied()
+            .chain([("explicit.journal", false, "explicit.json")])
+    {
         report(
             &format!("live {name}"),
             &compare_with(

@@ -5582,9 +5582,7 @@ fn unbalanced_where(
                 .collect();
             // 0 balances; 2 does when hledger infers a conversion cost for it
             // ([`crate::implied_costs`]); 1 or 3+ never does.
-            if residual.is_empty()
-                || (residual.len() == 2 && converts(transaction, group, keep))
-            {
+            if residual.is_empty() || (residual.len() == 2 && converts(transaction, group, keep)) {
                 continue;
             }
             // hledger 2 also accepts a sale with an explicit basis whose gain
@@ -5619,7 +5617,11 @@ fn unbalanced_where(
 /// accepts: two commodities left over balance only then. Not when the two
 /// sums share a sign, or a priced amount is left over beside them (hledger
 /// reports both unbalanced).
-fn converts(transaction: &Transaction, group: PostingType, keep: &dyn Fn(&Posting) -> bool) -> bool {
+fn converts(
+    transaction: &Transaction,
+    group: PostingType,
+    keep: &dyn Fn(&Posting) -> bool,
+) -> bool {
     let kept = Transaction {
         postings: transaction
             .postings

@@ -399,7 +399,10 @@ mod tests {
         );
         assert_eq!(
             only("2026-01-01\n    assets:usd  $100\n    assets:eur  -90 EUR\n"),
-            ["assets:usd 100 $ @@ 90 EUR (inferred)", "assets:eur -90 EUR"]
+            [
+                "assets:usd 100 $ @@ 90 EUR (inferred)",
+                "assets:eur -90 EUR"
+            ]
         );
     }
 
@@ -463,8 +466,14 @@ mod tests {
             "2026-04-01\n    assets:a  5 EUR @ $1\n    assets:b  -5 EUR @ $1\n    assets:c  -90 \
              EUR\n    assets:d  $100\n",
         );
-        assert!(lines[0].starts_with("assets:a 5 EUR @ 1.1111111111"), "{lines:?}");
-        assert!(lines[2].starts_with("assets:c -90 EUR @ 1.1111111111"), "{lines:?}");
+        assert!(
+            lines[0].starts_with("assets:a 5 EUR @ 1.1111111111"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[2].starts_with("assets:c -90 EUR @ 1.1111111111"),
+            "{lines:?}"
+        );
     }
 
     #[test]
@@ -534,7 +543,10 @@ mod tests {
         )
         .unwrap();
         let explicit = make_costs_explicit(&raw.transactions[0]);
-        let cost = explicit.postings[0].amounts[0].cost.as_deref().expect("cost");
+        let cost = explicit.postings[0].amounts[0]
+            .cost
+            .as_deref()
+            .expect("cost");
         assert!(!cost.inferred);
         assert_eq!(cost.amount.quantity, Dec::new(333_333_333_333, 10));
         let plain = parse_journal("2026-01-01\n    a  $1\n    b  $-1\n", "c.journal").unwrap();

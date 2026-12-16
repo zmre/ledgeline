@@ -62,8 +62,8 @@ mod tests {
             accounts,
             ["assets:eur", "assets:x", "assets:y", "assets:usd"]
         );
-        for at in 0..3 {
-            let cost = postings[at].amounts[0].cost.as_deref().expect("a cost");
+        for (at, posting) in postings.iter().enumerate().take(3) {
+            let cost = posting.amounts[0].cost.as_deref().expect("a cost");
             assert_eq!(cost.kind, CostKind::Total, "posting {at}");
             assert!(cost.inferred, "posting {at}");
         }

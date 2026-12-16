@@ -61,7 +61,10 @@ pub(crate) use work::MAX_DISPLAY_PRECISION;
 /// `numerator / denominator` as lot tracking divides (exact when it
 /// terminates within twenty places, else rounded there), and whether it was
 /// exact; `None` on overflow.
-pub(crate) fn divide(numerator: crate::decimal::Dec, denominator: crate::decimal::Dec) -> Option<(crate::decimal::Dec, bool)> {
+pub(crate) fn divide(
+    numerator: crate::decimal::Dec,
+    denominator: crate::decimal::Dec,
+) -> Option<(crate::decimal::Dec, bool)> {
     work::div(numerator, denominator).ok()
 }
 
