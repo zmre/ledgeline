@@ -477,16 +477,20 @@ fn currency_spec(
     decimal_mark: Option<char>,
 ) -> Result<(Commodity, CommoditySide, bool), String> {
     let raw = raw.trim();
+    // A quoted symbol may hold digits (`"XY 1"`); it is still a symbol.
+    if let Some(symbol) = raw
+        .strip_prefix('"')
+        .and_then(|r| r.strip_suffix('"'))
+        .filter(|symbol| !symbol.contains('"'))
+    {
+        return Ok((Commodity(symbol.to_string()), CommoditySide::Left, false));
+    }
     if raw.chars().any(|c| c.is_ascii_digit()) {
         let (amount, _) = crate::parse::read_standalone_amount(raw, decimal_mark)
             .map_err(|_| format!("could not read the currency \"{raw}\""))?;
         return Ok((amount.commodity, amount.style.side, amount.style.spaced));
     }
-    let symbol = raw
-        .strip_prefix('"')
-        .and_then(|r| r.strip_suffix('"'))
-        .unwrap_or(raw);
-    Ok((Commodity(symbol.to_string()), CommoditySide::Left, false))
+    Ok((Commodity(raw.to_string()), CommoditySide::Left, false))
 }
 
 /// `value` with the currency rule's commodity, when it has none of its own.
@@ -641,6 +645,21 @@ mod tests {
         assert!(is_expression("-(₹15000 + ₹2.25)"));
         assert!(is_expression("800.00 * 0.05"));
         assert!(is_expression("-5 - $2"));
+    }
+
+    #[test]
+    fn a_currency_is_a_symbol_or_a_dummy_amount() {
+        let symbol = |raw: &str| {
+            let (commodity, side, spaced) = currency_spec(raw, None).expect("reads");
+            (commodity.0, side, spaced)
+        };
+        assert_eq!(symbol("EUR"), ("EUR".into(), CommoditySide::Left, false));
+        // Quoted, with a digit and a space in it, as hledger reads it.
+        assert_eq!(
+            symbol("\"XY 1\""),
+            ("XY 1".into(), CommoditySide::Left, false)
+        );
+        assert_eq!(symbol("1 EUR"), ("EUR".into(), CommoditySide::Right, true));
     }
 
     #[test]

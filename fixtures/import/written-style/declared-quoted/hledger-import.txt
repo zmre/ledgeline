@@ -1,0 +1,12 @@
+2026-02-01 Exchange
+    assets:from                        "XY 1" -1,000.00 @@ 925,50 "AB C"
+    assets:to                                    925,50 "AB C"
+
+2026-02-02 Again
+    assets:from                        "XY 1" -2,500. @@ 2.300, "AB C"
+    assets:to                                  2.300, "AB C"
+
+2026-02-03 Back
+    assets:from                         "XY 1" 1,234.56 @@ 1.100,00 "AB C"
+    assets:to                                 -1.100,00 "AB C"
+

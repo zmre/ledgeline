@@ -46,7 +46,7 @@ const CASES: [Case; 2] = [
         csv: "2026-02-01,Exchange,-1000.00,925.50\n\
               2026-02-02,Again,-2500,2300\n\
               2026-02-03,Back,1234.56,-1100.00\n",
-        cost: "$-1,000.00 @@ EUR925,50",
+        cost: "$-1,000.00 @@ 925,50 EUR",
     },
     // Two postings in it: a unit cost, `@`.
     Case {
@@ -57,7 +57,7 @@ const CASES: [Case; 2] = [
                 account3 assets:eur\namount3 %eur\ncurrency3 EUR\n",
         csv: "2026-03-01,Split,-600.00,-400.00,925.50\n\
               2026-03-02,Split again,-1500,-500,1800\n",
-        cost: "$-600.00 @ EUR0,9255",
+        cost: "$-600.00 @ 0,9255 EUR",
     },
 ];
 
