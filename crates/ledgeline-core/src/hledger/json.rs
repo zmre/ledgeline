@@ -317,9 +317,11 @@ pub struct Transaction {
 
 /// One `register` line: `[date, date2, description, posting, running total]`.
 /// The date and description are `null` on a transaction's second and later
-/// postings.
+/// postings. With a report interval (`register -M`) hledger puts the line's
+/// period (`{"tag": "MonthPeriod", …}`) where the secondary date goes; that
+/// reads as no secondary date, the date being the period's start.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(from = "(Option<String>, Option<String>, Option<String>, Posting, MixedAmount)")]
+#[serde(from = "(Option<String>, DateOrPeriod, Option<String>, Posting, MixedAmount)")]
 pub struct RegisterRow {
     /// The transaction's date, on its first line only.
     pub date: Option<String>,
@@ -486,10 +488,19 @@ impl From<(String, PeriodicReport, bool)> for Subreport {
     }
 }
 
+/// A register line's second field: a secondary date, `null`, or (with a
+/// report interval) the line's period, which is not a date.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DateOrPeriod {
+    Date(Option<String>),
+    Period(IgnoredAny),
+}
+
 impl
     From<(
         Option<String>,
-        Option<String>,
+        DateOrPeriod,
         Option<String>,
         Posting,
         MixedAmount,
@@ -498,7 +509,7 @@ impl
     fn from(
         (date, date2, description, posting, running): (
             Option<String>,
-            Option<String>,
+            DateOrPeriod,
             Option<String>,
             Posting,
             MixedAmount,
@@ -506,7 +517,10 @@ impl
     ) -> Self {
         Self {
             date,
-            date2,
+            date2: match date2 {
+                DateOrPeriod::Date(date2) => date2,
+                DateOrPeriod::Period(_) => None,
+            },
             description,
             posting,
             running,
@@ -698,5 +712,21 @@ mod tests {
         }))
         .expect("unit cost");
         assert_eq!(unit.cost.expect("cost").kind, CostKind::Unit);
+    }
+
+    /// `register -M` writes the line's period where the secondary date goes.
+    #[test]
+    fn an_interval_register_line_has_a_period_not_a_date2() {
+        let posting = json!({"paccount": "expenses:food", "pamount": [usd(100, 2)]});
+        let row: RegisterRow = serde_json::from_value(json!([
+            "2025-01-01", {"tag": "MonthPeriod", "contents": [2025, 1]}, null, posting, [usd(100, 2)]
+        ]))
+        .expect("an interval line");
+        assert_eq!(row.date.as_deref(), Some("2025-01-01"));
+        assert_eq!(row.date2, None);
+        let row: RegisterRow =
+            serde_json::from_value(json!(["2025-01-01", "2025-01-03", "Shop", posting, []]))
+                .expect("a plain line");
+        assert_eq!(row.date2.as_deref(), Some("2025-01-03"));
     }
 }
