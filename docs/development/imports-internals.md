@@ -9,7 +9,7 @@ tags: [development, imports]
 
 This page is for maintainers. It explains how the import pipeline works and why it is built the way it is. For how to use it, see the user pages:
 
-- [New transactions](../imports/new-transactions.md): drop a statement file, convert it to CSV, match it against your rules files, run `hledger import`, and check the result before anything is written.
+- [New transactions](../imports/new-transactions.md): drop a statement file, convert it to CSV, match it against your rules files, run the import, and check the result before anything is written.
 - [Editing rules files](../imports/rules-editor.md): find, read and edit hledger CSV import rules files (`*.rules`).
 - [Account aliases](../settings/account-aliases.md): the `alias` directives in your journal, which an import hands to `hledger --alias`. The editor lives in Settings. See [Account aliases](#account-aliases) below, and [the two homes an alias can live in](#the-two-homes-an-alias-can-live-in-and-what-each-affects) for why the same mapping in an `hledger.conf` is a different thing.
 - [Importing from QuickBooks](../imports/quickbooks.md): a separate pipeline for the QuickBooks Online Journal report.
@@ -279,15 +279,58 @@ checks that use them assert the **wrong** number as well as the right one:
 and `a_rules_files_own_skip_still_counts_after_the_preamble_is_stripped` (server,
 `LEDGELINE_HLEDGER_IMPORT_CHECK`, covering the candidate card, the dry-run and the commit).
 
-## hledger proposes; Ledgeline appends
+## Which engine runs an import
 
-> **`hledger import` never writes a user's journal. It previews, and it remembers.**
+Imports run on [the native rules engine](#the-native-rules-engine), which needs no hledger.
+`import/engine.rs` holds its side of each step, and `PlanEngine` in `import/pipeline.rs` picks the
+engine once per plan:
+
+- **Native**, the default. The rules file is loaded and run over the staged CSV when the plan is
+  resolved, so every later step (dry run, alias effect, review rows, balance, assertion, commit)
+  reads the same `Conversion`.
+- **hledger, as a fallback.** When the engine refuses a construct it doesn't run (an
+  `ExecError` marked `unsupported`: an encoding it can't decode, a regular expression whose
+  meaning differs from Rust's, `timezone`), the plan runs on hledger instead, if one resolves.
+  Any other engine error is the answer, shown as it is. The iOS build has no hledger, so it never
+  falls back.
+- **hledger, by preference.** The hidden global preference `engine = "hledger"` (global
+  `ui-prefs.toml` only, never `ledgeline.toml`) sends every import to hledger, for comparing the two
+  by hand. With no usable hledger it reads natively.
+
+The same choice (`engine::choose_print`) is made by every other reader of rules files: candidate
+scoring (`matching::signals_from_journal`, the native twin of `signals_from_hledger_json`), the
+three rule previews on the import screen and in the Journal view, bank sync's link preview and
+share identity check, and the assistant's check of a rules file it proposes. A preview whose
+rules file reads natively reads its edited copies natively too, so the comparison is between
+rules, never between engines.
+
+`/api/import/capabilities` says which engine imports run on (`engine: "native" | "hledger"`), so
+the screen only asks for hledger when the engine needs it.
+
+Two parts of a native import differ from the hledger path:
+
+- **The converted CSV.** Ledgeline stages every statement as a comma-separated UTF-8 CSV, so a
+  rules file's `separator` and `encoding` (which describe the bank's file) are set aside when the
+  engine reads the staged copy. hledger applies them to the converted file, which is how a
+  `separator ;` rules file misread its rows before.
+- **The writer.** The proposal is written by core's journal writer
+  (`engine::render_entries`), one entry followed by a blank line, in the decimal mark the target
+  journal declares for each commodity. An amount the rules left out stays out. The equivalence
+  test `the_appended_entries_are_hledgers_own_import` imports the same statement with
+  `hledger import` and compares the two journals by value with the oracle's comparator.
+  `write_inferred_costs` is where a two-commodity entry's implied cost will be written out
+  (`@@`), under the `importExplicitCosts` setting; for now it writes nothing.
+
+## The engine proposes; Ledgeline appends
+
+> **The engine never writes a user's journal. It previews, and it remembers.**
 
 The commit runs three steps where the obvious design would run one:
 
-1. `hledger import --dry-run` → the deduped proposal, on stdout;
+1. The dry run → the deduped proposal (`hledger import --dry-run` on hledger);
 2. Ledgeline appends that text, unaltered, with `edit::atomic_write`;
-3. `hledger import --catchup` → hledger records `.latest.NAME` itself.
+3. The catch-up → `.latest.NAME` / `.seen.NAME` written beside the data file (natively, through
+   `exec::dedup::after`, and only when they change; `hledger import --catchup` on hledger).
 
 ### Why
 
@@ -296,9 +339,9 @@ appends. It is the same string, not a second rendering of the proposal that coul
 one the user approved on screen. The rest of this section depends on that. The byte-compatibility
 test can compare whole files, and the entry count is taken from the text that was written.
 
-Splitting the write also means Ledgeline performs the one atomic write it needs, and hledger still
-maintains `.latest`. The dedup state stays in hledger's format, managed by hledger, and Ledgeline
-does not interpret it.
+Splitting the write also means Ledgeline performs the one atomic write it needs, and the state
+files are written only after it. They stay in hledger's format, byte for byte, so a book can be
+imported into by Ledgeline and by `hledger import` in turn.
 
 ### Commodity style: why imported amounts keep hledger's own spelling
 
@@ -388,10 +431,11 @@ hledger does *not* check whether the file already ends in a newline, so a journa
 one gets the first imported transaction on the line straight after the last posting. Ledgeline
 reproduces this exactly. An empty proposal appends nothing at all.
 
-`the_appended_bytes_are_hledgers_own_append` tests this end to end. A real `hledger import` imports
-the same statement into a copy of the same journal, and the test compares the two files byte for
-byte. Because nothing re-styles the proposal in between, this now holds for **every** journal,
-not only the ones declaring no commodity style.
+On hledger, the appended bytes are hledger's own. On the native engine the entries are core's
+writer's, so `the_appended_entries_are_hledgers_own_import` compares the result with a real
+`hledger import` of the same statement into a copy of the same journal by value, under the
+oracle's equivalence rule. The framing (the leading newline, no trailing blank line) is the same
+on both.
 
 ## Matching a re-download by row id
 
@@ -964,8 +1008,8 @@ A file with no `fields` line and no `include` is never offered as an import cand
 `rules/exec/` runs a rules file over a data file and returns the journal hledger would read from
 them, as a core `Journal`. It is a reimplementation of hledger's CSV reader. The behaviour comes
 from hledger's manual, its own test suite (`hledger/test/csv.test`) and probes of the binary, and
-the import oracle checks it against hledger itself (see [the oracle](oracle.md)). The import
-pipeline does not call it yet; it still runs `hledger import`.
+the import oracle checks it against hledger itself (see [the oracle](oracle.md)). Imports run on it
+(see [Which engine runs an import](#which-engine-runs-an-import)).
 
 `convert_file(csv, rules)` is the entry point. `convert` takes the data as bytes and reads rules
 files through a closure, so includes work from any vault. The steps follow the manual's own
@@ -1000,11 +1044,14 @@ once the data is being read.
 
 - **`source`.** `source_pattern` returns the pattern for file discovery. A `source | COMMAND`
   data-cleaning command is refused: Ledgeline doesn't run commands named in rules files.
-- **Aliases.** Account names come back as the rules produced them, so `--alias` style rewriting can
-  be applied to the journal afterwards.
+- **Aliases.** Account names come back as the rules produced them. `engine::CliAliases` applies
+  `--alias` values afterwards as hledger does (verified): left to right, each on the previous
+  result; `OLD=NEW` matches the whole name or a prefix ending at `:`, case-sensitively;
+  `/REGEX/=REPL` is case-insensitive and replaces every match.
 - **State files.** `dedup.rs` reads and writes their text; where they live is up to the caller.
-  `dedup record` (hashed whole-record keys) is refused for now, since the hash has to match
-  hledger's for the two to share a `.seen` file.
+  `dedup record` keys each record by `#` and 16 hex digits of 64-bit FNV-1a over its field values
+  joined by U+001F (merged records joined by U+001E), as hledger does, so the two share a `.seen`
+  file. A `dedup uid` whose value is empty falls back to the same hash.
 - **`timezone`, `%z`, `%Z`.** Refused: hledger converts such times to the computer's time zone,
   so the answer would depend on the machine.
 
