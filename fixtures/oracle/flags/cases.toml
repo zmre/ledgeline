@@ -12,6 +12,10 @@
 #   feb-aug.journal          2026-02-10 .. 2026-05-20, a posting dated
 #                            2026-08-03, a secondary date 2026-09-02
 #   no-transactions.journal  declarations only
+#   prices-after.journal     transactions 2026-01-10 .. 2026-03-05, P
+#                            directives 2025-11-01 .. 2026-07-15
+#   costs-only.journal       the same dates, prices only implied by @ costs
+#   prices-only.journal      one P directive, 2026-04-30
 #
 # Relative dates always come with --today, so no golden depends on the day it
 # was made.
@@ -369,3 +373,117 @@ name = "depth-compound"
 journals = ["fixtures/oracle/flags/jan-may.journal"]
 source = "bs -M --depth 1"
 notes = "depth in a compound report"
+
+[[case]]
+name = "value-end-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V"
+notes = "valued at period end: the day after the latest P directive is the inferred end"
+
+[[case]]
+name = "value-exchange-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -X USD"
+notes = "-X values at period end too"
+
+[[case]]
+name = "value-end-explicit-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=end"
+notes = "--value=end"
+
+[[case]]
+name = "value-cost-then-end-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -B -V"
+notes = "cost and end valuation together still extend"
+
+[[case]]
+name = "value-end-quarterly"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -Q --value=end,USD"
+notes = "whole quarters to past the latest price"
+
+[[case]]
+name = "value-end-no-interval"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "is -V"
+notes = "no interval: one column to the day after the latest price"
+
+[[case]]
+name = "value-end-start-not-moved"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V -E"
+notes = "a price before the first transaction doesn't move the start"
+
+[[case]]
+name = "value-end-explicit-end-wins"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V -e 2026-03"
+notes = "an explicit end wins over the price"
+
+[[case]]
+name = "value-end-compound"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "is -M -V"
+notes = "compound reports extend too"
+
+[[case]]
+name = "value-then-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=then"
+notes = "then valuation: prices don't count"
+
+[[case]]
+name = "value-now-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=now"
+notes = "now valuation: prices don't count"
+
+[[case]]
+name = "value-date-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=2026-06-01"
+notes = "valuation on a date: prices don't count"
+
+[[case]]
+name = "value-cost-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -B"
+notes = "cost alone: prices don't count"
+
+[[case]]
+name = "value-last-wins-then"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V --value=then"
+notes = "the last valuation flag decides"
+
+[[case]]
+name = "value-end-implied-prices"
+journals = ["fixtures/oracle/flags/costs-only.journal"]
+source = "bal -M -V"
+notes = "prices implied by @ costs never count"
+
+[[case]]
+name = "value-end-prices-only"
+journals = ["fixtures/oracle/flags/prices-only.journal"]
+source = "bal -M -V"
+notes = "prices only: the end stands in for the first day"
+
+[[case]]
+name = "value-end-prices-only-quarterly"
+journals = ["fixtures/oracle/flags/prices-only.journal"]
+source = "bal -Q -V"
+notes = "prices only, quarterly"
+
+[[case]]
+name = "areg-depth-query-ignored"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "areg assets:bank depth:1"
+notes = "aregister ignores depth: other accounts in full"
+
+[[case]]
+name = "areg-depth-flag-ignored"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "areg assets:bank --depth 1 -1"
+notes = "aregister ignores --depth and -NUM"

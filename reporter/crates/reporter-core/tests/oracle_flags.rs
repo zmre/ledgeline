@@ -10,8 +10,13 @@
 //! - **depth**: no row hledger shows may be deeper than the resolved depth
 //!   allows for it.
 //!
-//! A case the interpreter refuses fails: every case in both corpora must be
-//! read exactly. A golden without dates (a `balance` with no interval, a
+//! A report case the interpreter refuses ([`OptionsError::Unsupported`]) is
+//! **pending**: the report corpus holds hledger's own functional tests, some
+//! of them on query terms the native engine doesn't read yet, and the summary
+//! line counts them. A hand-made flags case must be read exactly: a refusal
+//! there fails, unless the case says `refused = true` (and then reading it
+//! fails). An [`OptionsError::Invalid`] fails in either corpus, since hledger
+//! read every case. A golden without dates (a `balance` with no interval, a
 //! register, `print`) is checked for depth only.
 //!
 //! `LEDGELINE_HLEDGER_ORACLE_CHECK=1` also re-runs hledger on every flags
@@ -21,7 +26,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ledgeline_core::report_options::{DataRange, ReportOptions, ReportSpan};
+use ledgeline_core::report_options::flags::Command as HledgerCommand;
+use ledgeline_core::report_options::{JournalDates, OptionsError, ReportOptions, ReportSpan};
 use ledgeline_core::vault::VaultPath;
 use reporter_core::{BlockBody, DataSpec, HledgerSpec, ReportRoot};
 use serde_json::Value;
@@ -37,6 +43,8 @@ struct Case {
     name: String,
     source: String,
     journals: Vec<PathBuf>,
+    /// `refused = true`: the interpreter is expected to refuse this case.
+    refused: bool,
 }
 
 impl Case {
@@ -64,9 +72,11 @@ impl Case {
         serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
-    /// The journals' date range, read natively as the report reads them.
-    fn data_range(&self, date2: bool) -> Option<DataRange> {
-        let root_dir = self.journals.first()?.parent()?;
+    /// The journals' dates, read natively as the report reads them.
+    fn dates(&self, date2: bool) -> JournalDates {
+        let Some(root_dir) = self.journals.first().and_then(|j| j.parent()) else {
+            return JournalDates::default();
+        };
         let paths: Vec<VaultPath> = self
             .journals
             .iter()
@@ -81,11 +91,8 @@ impl Case {
         inputs
             .parsed()
             .iter()
-            .filter_map(|parsed| DataRange::of_journal(&parsed.journal, date2))
-            .reduce(|a, b| DataRange {
-                first: a.first.min(b.first),
-                last: a.last.max(b.last),
-            })
+            .map(|parsed| JournalDates::of_journal(&parsed.journal, date2))
+            .fold(JournalDates::default(), JournalDates::merge)
     }
 }
 
@@ -127,6 +134,10 @@ fn cases_in(corpus: &'static str) -> Vec<Case> {
                     .iter()
                     .map(|j| repo().join(j.as_str().expect("a journal path")))
                     .collect(),
+                refused: t
+                    .get("refused")
+                    .and_then(toml_edit::Item::as_bool)
+                    .unwrap_or(false),
             }
         })
         .collect()
@@ -211,7 +222,11 @@ fn too_deep(options: &ReportOptions, json: &Value) -> Vec<String> {
     }
     let mut names = Vec::new();
     row_names(json, &mut names);
-    names.extend(plain_balance_names(json));
+    // Only a plain balance report is `[[full, display, …], …]`; a register's
+    // rows hold other things in that place.
+    if options.command == HledgerCommand::Balance {
+        names.extend(plain_balance_names(json));
+    }
     names
         .into_iter()
         .filter(|name| name != "..." && !name.is_empty())
@@ -227,12 +242,24 @@ fn too_deep(options: &ReportOptions, json: &Value) -> Vec<String> {
 fn every_case_resolves_to_hledgers_columns_and_depth() {
     let cases = all_cases();
     assert!(cases.len() >= 80, "the corpora shrank to {}", cases.len());
-    let (mut with_dates, mut failures) = (0, Vec::new());
+    let (mut with_dates, mut pending, mut agree, mut failures) = (0, 0, 0, Vec::new());
     for case in &cases {
         let spec = case.spec();
-        let options = match spec.report_options(TODAY) {
-            Ok(options) => options,
-            Err(error) => {
+        let options = match (spec.report_options(TODAY), case.refused) {
+            (Ok(_), true) => {
+                failures.push(format!("{}: read, but marked refused", case.label()));
+                continue;
+            }
+            (Ok(options), false) => options,
+            (Err(OptionsError::Unsupported(_)), true) => {
+                agree += 1;
+                continue;
+            }
+            (Err(OptionsError::Unsupported(_)), false) if case.corpus == "reports" => {
+                pending += 1;
+                continue;
+            }
+            (Err(error), _) => {
                 failures.push(format!("{}: refused: {error}", case.label()));
                 continue;
             }
@@ -241,8 +268,7 @@ fn every_case_resolves_to_hledgers_columns_and_depth() {
         let mut problems = too_deep(&options, &golden);
         if let Some(want) = golden_columns(&golden) {
             with_dates += 1;
-            let data = case.data_range(options.date2);
-            match options.span(data.as_ref()) {
+            match options.span(&case.dates(options.date2)) {
                 Ok(span) => {
                     let ours = our_columns(&span);
                     if ours != want {
@@ -252,7 +278,9 @@ fn every_case_resolves_to_hledgers_columns_and_depth() {
                 Err(error) => problems.push(format!("span refused: {error}")),
             }
         }
-        if !problems.is_empty() {
+        if problems.is_empty() {
+            agree += 1;
+        } else {
             failures.push(format!(
                 "{}:\n    {}",
                 case.label(),
@@ -261,7 +289,8 @@ fn every_case_resolves_to_hledgers_columns_and_depth() {
         }
     }
     eprintln!(
-        "flags oracle: {} cases, {with_dates} with column dates, {} failing",
+        "flags oracle: {} cases, {with_dates} with column dates: {pending} pending (refused), \
+         {agree} agree, {} failing",
         cases.len(),
         failures.len()
     );

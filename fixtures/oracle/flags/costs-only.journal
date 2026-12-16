@@ -1,0 +1,10 @@
+; Transactions 2026-01-10 .. 2026-03-05 whose costs imply prices; no P
+; directives.
+
+2026-01-10 a
+    expenses:food   10 EUR @ 1.10 USD
+    assets:cash
+
+2026-03-05 b
+    expenses:food   20 EUR @ 1.20 USD
+    assets:cash

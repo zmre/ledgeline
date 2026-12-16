@@ -1,0 +1,14 @@
+; Transactions 2026-01-10 .. 2026-03-05 in EUR; P directives from before the
+; first transaction to 2026-07-15, after the last.
+
+P 2025-11-01 EUR 1.05 USD
+P 2026-01-01 EUR 1.10 USD
+P 2026-07-15 EUR 1.20 USD
+
+2026-01-10 a
+    expenses:food   10 EUR
+    assets:cash
+
+2026-03-05 b
+    expenses:food   20 EUR
+    assets:cash
