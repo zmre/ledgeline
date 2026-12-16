@@ -243,10 +243,25 @@ impl From<&model::Amount> for CanonAmount {
             cost: amount.cost.as_deref().map(|cost| CanonCost {
                 kind: cost.kind,
                 commodity: cost.amount.commodity.0.clone(),
-                quantity: cost.amount.quantity,
+                quantity: signed_cost(amount, cost),
                 precision: cost.amount.style.precision,
             }),
         }
+    }
+}
+
+/// A cost's quantity as hledger's JSON carries it: a `@@` total takes the
+/// sign of the amount it annotates (`-100 USD @@ 90 EUR` is `TotalCost
+/// -90 EUR`), where the model keeps its magnitude; a unit cost is as it is.
+fn signed_cost(amount: &model::Amount, cost: &model::Cost) -> crate::decimal::Dec {
+    let quantity = cost.amount.quantity;
+    if cost.kind == CostKind::Total
+        && (amount.quantity.mantissa < 0) != (quantity.mantissa < 0)
+        && quantity.mantissa != 0
+    {
+        quantity.neg().unwrap_or(quantity)
+    } else {
+        quantity
     }
 }
 

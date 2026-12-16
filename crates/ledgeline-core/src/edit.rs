@@ -6495,7 +6495,8 @@ fn render_posting_amount(amount: &Amount, lot_in_account: bool) -> String {
         rendered.push(' ');
         rendered.push_str(&render_lot(lot));
     }
-    if let Some(cost) = &amount.cost {
+    // A cost inferred from the entry's amounts is not the file's to write.
+    if let Some(cost) = amount.written_cost() {
         let op = match cost.kind {
             CostKind::Unit => " @ ",
             CostKind::Total => " @@ ",

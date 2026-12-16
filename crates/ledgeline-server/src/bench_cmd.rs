@@ -3,8 +3,9 @@
 //!
 //! Pure engine, read-only. The journal is opened through the app's own load
 //! path — [`JournalEditor::open`] (one read of every file, `include`s
-//! confined to the journal's folder, ropes built) followed by hledger 2's lot
-//! tracking ([`ledgeline_core::lots::apply_shared`]), exactly what a
+//! confined to the journal's folder, ropes built) followed by the passes
+//! hledger runs on every read ([`ledgeline_core::pipeline::processed`]: lot
+//! tracking and inferred conversion costs), exactly what a
 //! [`crate::AppState`] snapshot starts from. Nothing else runs: no hledger
 //! subprocess, no `hledger.conf` (so `=` rules are NOT applied, as hledger
 //! without `--auto`), no preferences, no recents, no auto-prices, no sorting,
@@ -108,7 +109,7 @@ fn load(path: &Path) -> Result<Loaded, BenchError> {
         source,
     })?;
     let raw = Arc::clone(editor.journal());
-    let journal = ledgeline_core::lots::apply_shared(&raw);
+    let journal = ledgeline_core::pipeline::processed(&raw, false);
     Ok(Loaded { raw, journal })
 }
 

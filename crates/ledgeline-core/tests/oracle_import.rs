@@ -53,7 +53,13 @@ const ORDER_ONLY_FAILS: bool = true;
 fn native_import(csv: &Path, rules: &Path) -> Option<Result<Vec<CanonTransaction>, String>> {
     Some(
         exec::convert_file(csv, rules)
-            .map(|conversion| oracle::from_journal(&conversion.journal))
+            // hledger's JSON shows the entries as it reads them, with the
+            // conversion costs it infers.
+            .map(|conversion| {
+                oracle::from_journal(&ledgeline_core::implied_costs::apply_journal(
+                    &conversion.journal,
+                ))
+            })
             .map_err(|e| e.to_string()),
     )
 }
@@ -61,19 +67,7 @@ fn native_import(csv: &Path, rules: &Path) -> Option<Result<Vec<CanonTransaction
 /// Cases where the native engine and hledger knowingly differ, each with
 /// its root cause. They are reported, and don't fail the run; one that
 /// starts passing is reported too, so the list can shrink.
-const KNOWN_DIFFERENCES: &[(&str, &str)] = &[
-    ("upstream-csv-062", INFERRED_COST),
-    ("upstream-csv-063", INFERRED_COST),
-    ("upstream-csv-064", INFERRED_COST),
-    ("upstream-csv-069", INFERRED_COST),
-    ("upstream-csv-095", INFERRED_COST),
-];
-
-/// Why the two-commodity cases differ.
-const INFERRED_COST: &str = "an entry balanced by two commodities (-100 USD, 90 EUR): hledger's \
-     JSON carries the conversion cost it infers (`@@ -90 EUR`), which its print text leaves out; \
-     core's journal model keeps such a conversion implicit for every journal, so the comparison \
-     sees a cost on one side only";
+const KNOWN_DIFFERENCES: &[(&str, &str)] = &[];
 
 /// What a native engine's overlap detection did over two downloads of one
 /// account (`bank.csv`): the state after catching up on `old`, the

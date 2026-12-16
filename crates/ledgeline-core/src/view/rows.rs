@@ -290,7 +290,7 @@ impl<'a> RowContext<'a> {
     /// An amount as the file writes it: its written cost only, and its lot.
     fn written_amount(&self, amount: &Amount) -> RowAmount {
         RowAmount {
-            cost: amount.cost.as_deref().map(|cost| RowCost {
+            cost: amount.written_cost().map(|cost| RowCost {
                 commodity: cost.amount.commodity.0.clone(),
                 qty: magnitude(cost.amount.quantity).into(),
                 per: cost.kind == CostKind::Unit,
@@ -329,7 +329,9 @@ impl<'a> RowContext<'a> {
             qty: amount.quantity.into(),
             style: WireStyle::from(&self.declared.display_style(amount)),
             // TODO: show the lot itself; until then its derived per-unit cost.
-            cost: amount.effective_cost().map(|cost| RowCost {
+            // A cost inferred from the entry's amounts is left out, as
+            // `hledger print` leaves it out: the row shows what the file says.
+            cost: amount.shown_cost().map(|cost| RowCost {
                 commodity: cost.amount.commodity.0.clone(),
                 qty: cost
                     .amount

@@ -55,6 +55,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use work::{LotError, WorkTxn};
 
+/// The display precision hledger gives a non-terminating quotient.
+pub(crate) use work::MAX_DISPLAY_PRECISION;
+
+/// `numerator / denominator` as lot tracking divides (exact when it
+/// terminates within twenty places, else rounded there), and whether it was
+/// exact; `None` on overflow.
+pub(crate) fn divide(numerator: crate::decimal::Dec, denominator: crate::decimal::Dec) -> Option<(crate::decimal::Dec, bool)> {
+    work::div(numerator, denominator).ok()
+}
+
 /// An amount as hledger shows it in a lot name or message (`$50`).
 #[must_use]
 pub fn show_amount(amount: &Amount) -> String {

@@ -263,10 +263,10 @@ pub use sync::{
 /// serialized once at build time, and `Bytes::clone` is a refcount bump.
 pub(crate) struct Snapshot {
     /// The journal every READ serves — reports, views, insights, holdings,
-    /// checks: [`Self::raw`] with hledger 2's lot tracking applied
-    /// ([`ledgeline_core::lots::apply_journal`]; the same `Arc` when the book
-    /// uses no lots), then, with `--auto` in force ([`Self::auto`]), its `=`
-    /// rules ([`ledgeline_core::auto::apply_journal`]).
+    /// checks: [`Self::raw`] processed as hledger reads it
+    /// ([`ledgeline_core::pipeline::processed`]: lot tracking, inferred
+    /// conversion costs, then, with `--auto` in force ([`Self::auto`]), its
+    /// `=` rules; the same `Arc` when no pass changes the book).
     pub(crate) journal: Arc<Journal>,
     /// The journal as its files spell it, without generated postings — what
     /// the [`JournalEditor`] holds. Read it for anything that maps a posting
@@ -421,15 +421,11 @@ impl Snapshot {
             .clone()
             .or_else(|| JournalLocation::of_parsed(&raw).map(Arc::new));
         let auto = auto_api::auto_setting(storage.as_deref(), user);
-        // hledger 2 tracks lots on every read: the served
-        // journal has its lot processing, generated gain legs included. A
-        // journal without lots is shared as it is.
-        let lotted = ledgeline_core::lots::apply_shared(&raw);
-        let journal = if auto.in_force && !raw.auto_rules.is_empty() {
-            Arc::new(ledgeline_core::auto::apply_journal(&lotted))
-        } else {
-            lotted
-        };
+        // hledger tracks lots and infers conversion costs on every read: the
+        // served journal has them, generated gain legs included, then the
+        // `=` rules when `--auto` is in force. A journal no pass changes is
+        // shared as it is.
+        let journal = ledgeline_core::pipeline::processed(&raw, auto.in_force);
         let rest = (
             json_bytes(&wire::version_value()),
             json_bytes(&wire::journal_to_accountnames(&journal)),
