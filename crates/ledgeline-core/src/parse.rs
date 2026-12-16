@@ -4851,6 +4851,30 @@ fn read_amount(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
     })
 }
 
+/// One amount written on its own, as a journal posting would read it, with
+/// `decimal_mark` in force when given: the CSV rules engine reads each amount
+/// value this way (as hledger reads CSV amounts with its journal amount
+/// parser). The `bool` is whether it was an amount expression, which the
+/// caller writes into the generated entry as text so the entry rounds it.
+pub(crate) fn read_standalone_amount(
+    text: &str,
+    decimal_mark: Option<char>,
+) -> Result<(Amount, bool), ParseError> {
+    let styles = Styles::new();
+    let inherited = Styles::new();
+    let notes = RefCell::new(Vec::new());
+    let amt = AmountCtx {
+        styles: &styles,
+        default_mark: decimal_mark,
+        default_commodity: None,
+        inherited: &inherited,
+        default_year: None,
+        notes: &notes,
+    };
+    let read = read_amount(text, amt)?;
+    Ok((read.amount, read.expr.is_some()))
+}
+
 /// One amount, or an amount expression when it is not one: a plain amount is
 /// always tried first, so every amount that parsed before hledger 2 parses
 /// exactly as it did.

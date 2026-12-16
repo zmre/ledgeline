@@ -147,6 +147,21 @@ fn a_plain_number_expression_takes_the_d_commodity() {
 }
 
 #[test]
+fn a_bare_number_expression_rounds_to_its_left_operands_places() {
+    // Checked on hledger 2: 33.33, 3.3, 0, and 0.333 beside a 0.000.
+    let journal = parse(
+        "2026-01-15\n    x  100.00 / 3\n    y\n\n\
+         2026-01-15\n    x  1.0 * 3.333\n    y\n\n\
+         2026-01-15\n    x  1 / 3.00\n    y\n\n\
+         2026-01-15\n    x  1 / 3\n    z  0.000\n    y\n",
+    );
+    assert_eq!(quantity(&journal, 0, 0), (3333, 2, 2));
+    assert_eq!(quantity(&journal, 1, 0), (33, 1, 1));
+    assert_eq!(quantity(&journal, 2, 0), (0, 0, 0));
+    assert_eq!(quantity(&journal, 3, 0), (333, 3, 3));
+}
+
+#[test]
 fn a_cost_expression_stays_exact() {
     let journal = parse("2026-03-11 fx\n    a  10 GBP @ ($1 / 3)\n    b\n");
     let cost = txn(&journal, 0).postings[0].amounts[0]

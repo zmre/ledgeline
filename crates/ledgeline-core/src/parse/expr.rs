@@ -9,7 +9,8 @@
 //! - `+` and `-` need one commodity; a plain number takes the other side's
 //!   (`$10 + 5` is `$15`). The result is exact, at the wider operand's places.
 //! - `*` and `/` need a plain number on at least one side; the result is in the
-//!   other side's commodity (`1 / 1.25 EUR` is `0.8 EUR`).
+//!   other side's commodity (`1 / 1.25 EUR` is `0.8 EUR`). With two plain
+//!   numbers the result has the left one's places (`1 / 3.00` is 0).
 //! - The result of a `*` or `/` is rounded half-to-even to the ENTRY's places
 //!   for its commodity (the most places written in that commodity anywhere in
 //!   the transaction, costs and the plain numbers excluded). That needs the
@@ -129,20 +130,29 @@ fn plain_amount(
                 lot: None,
             }
         }
-        None => Amount {
-            commodity_as_written: None,
-            commodity: Commodity(String::new()),
-            quantity,
-            style: AmountStyle {
-                side: CommoditySide::Left,
-                spaced: false,
-                decimal_mark: Some('.'),
-                digit_groups: None,
-                precision: places,
-            },
-            cost: None,
-            lot: None,
+        None => {
+            // A bare-number result counts toward the entry's places for bare
+            // numbers: `100.00 / 3` is 33.33.
+            literals.push((Commodity(String::new()), places));
+            plain(quantity, places)
+        }
+    }
+}
+
+fn plain(quantity: Dec, places: u32) -> Amount {
+    Amount {
+        commodity_as_written: None,
+        commodity: Commodity(String::new()),
+        quantity,
+        style: AmountStyle {
+            side: CommoditySide::Left,
+            spaced: false,
+            decimal_mark: Some('.'),
+            digit_groups: None,
+            precision: places,
         },
+        cost: None,
+        lot: None,
     }
 }
 
@@ -281,7 +291,9 @@ impl Parser<'_, '_> {
 
     fn mul(&self, left: Value, right: Value) -> Result<Value, ParseError> {
         Ok(match (left, right) {
-            (Value::Plain(a, p), Value::Plain(b, q)) => Value::Plain(a.mul(b)?, p.max(q)),
+            // Two plain numbers keep the left one's places, as hledger does:
+            // `1.0 * 3.333` is 3.3.
+            (Value::Plain(a, p), Value::Plain(b, _)) => Value::Plain(a.mul(b)?, p),
             (Value::Amount(amount), Value::Plain(n, _))
             | (Value::Plain(n, _), Value::Amount(amount)) => {
                 let quantity = amount.quantity.mul(n)?;
@@ -303,7 +315,7 @@ impl Parser<'_, '_> {
             Ok(value)
         };
         Ok(match (left, right) {
-            (Value::Plain(a, p), Value::Plain(b, q)) => Value::Plain(quotient(a, b)?, p.max(q)),
+            (Value::Plain(a, p), Value::Plain(b, _)) => Value::Plain(quotient(a, b)?, p),
             (Value::Amount(amount), Value::Plain(n, _)) => {
                 let quantity = quotient(amount.quantity, n)?;
                 Value::Amount(restyled(amount, quantity, 0))
