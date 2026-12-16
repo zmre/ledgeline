@@ -502,7 +502,10 @@ impl Stage {
     /// takes, and it is sound here for a reason worth writing down: the only
     /// writer of this file is [`StageArea::put`], and the only thing it is ever
     /// given is `convert::to_csv` output, which is a `String`.
-    fn aligned_bytes(&self, skip: u32) -> std::io::Result<Vec<u8>> {
+    ///
+    /// # Errors
+    /// The canonical CSV can't be read.
+    pub fn aligned_bytes(&self, skip: u32) -> std::io::Result<Vec<u8>> {
         let csv = std::fs::read_to_string(self.data())?;
         Ok(convert::align_to_skip(&csv, skip).into_bytes())
     }

@@ -1521,14 +1521,48 @@ fn run_rule_preview(
             private_dir: None,
         },
     )?;
-    if import_review::has_include(&plan.rules_doc) {
+    let native = matches!(plan.engine, PlanEngine::Native(_));
+    // hledger reads the rule from a copy of the rules file in a temp folder,
+    // where an `include` would resolve against the wrong directory. The native
+    // engine reads the copy in place of the real file, so its includes resolve.
+    if !native && import_review::has_include(&plan.rules_doc) {
         return Ok(WireRulePreview::Failed(include_refusal(&request.rules_id)));
     }
     let (candidate, probe) = import_review::preview_rules(&plan.rules_doc, &request.rule)?;
-    let slot = plan.staged.preview_slot();
-    let previewed = preview_in(state, &plan, &slot, &candidate, &probe, &request.rules_id);
-    plan.staged.discard(&slot);
-    previewed
+    let proposals = if native {
+        native_previews(&plan, &candidate, &probe)?
+    } else {
+        let slot = plan.staged.preview_slot();
+        let proposals = hledger_previews(&plan, &slot, &candidate, &probe, &request.rules_id);
+        plan.staged.discard(&slot);
+        proposals?
+    };
+    match proposals {
+        Ok(proposals) => compare_previews(state, &plan.redactor, &proposals),
+        Err(failed) => Ok(WireRulePreview::Failed(failed)),
+    }
+}
+
+/// A rule preview's three proposals on the native engine, in process: the
+/// plan's own, and the rules file read with the candidate rule and with the
+/// probe in place of what is on disk.
+fn native_previews(
+    plan: &Plan,
+    candidate: &str,
+    probe: &str,
+) -> Result<Result<[String; 3], WireDryRunFailed>, AppError> {
+    let runs = [
+        propose(plan, Run::WithState, &plan.aliases.merged)?,
+        propose_with_rules(plan, candidate)?,
+        propose_with_rules(plan, probe)?,
+    ];
+    if let Some(failed) = runs.iter().find(|run| !run.ok) {
+        return Ok(Err(WireDryRunFailed {
+            ok: false,
+            stderr: plan.redactor.apply(&failed.status),
+        }));
+    }
+    Ok(Ok(runs.map(|run| run.entries)))
 }
 
 /// A rule preview's answer for a rules file that `include`s another: not
@@ -1592,15 +1626,20 @@ where
     Ok(Ok([before, after, probe]))
 }
 
-/// Run the three previews of [`rule_preview`] in the run directory `slot`.
-fn preview_in(
-    state: &AppState,
+/// Run the three previews of [`rule_preview`] through hledger, in the run
+/// directory `slot`.
+fn hledger_previews(
     plan: &Plan,
     slot: &str,
     candidate: &str,
     probe: &str,
     rules_id: &str,
-) -> Result<WireRulePreview, AppError> {
+) -> Result<Result<[String; 3], WireDryRunFailed>, AppError> {
+    let PlanEngine::Hledger(hledger) = &plan.engine else {
+        return Err(AppError::Internal(
+            "the hledger preview ran on a native plan".to_string(),
+        ));
+    };
     let (latest_vault, latest_dir) = plan.latest_dir();
     let csv = plan
         .staged
@@ -1628,11 +1667,11 @@ fn preview_in(
         .hide(&probe_path, rules_id);
 
     let rules = [plan.rules.as_path(), &candidate_path, &probe_path];
-    let proposals = match run_previews(
+    run_previews(
         rules,
         |rules| {
             import_invocation(
-                &plan.hledger,
+                hledger,
                 &plan.target,
                 rules,
                 &csv,
@@ -1641,11 +1680,16 @@ fn preview_in(
             )
         },
         &redactor,
-    )? {
-        Ok(proposals) => proposals,
-        Err(failed) => return Ok(WireRulePreview::Failed(failed)),
-    };
+    )
+}
 
+/// Compare a rule preview's three proposals (as the file is, with the rule,
+/// with the probe) as the dry run counts them.
+fn compare_previews(
+    state: &AppState,
+    redactor: &Redactor,
+    proposals: &[String; 3],
+) -> Result<WireRulePreview, AppError> {
     // The rows THIS import would write, as the dry run counts them: what the
     // journal already holds by id taken out.
     let snapshot = state.snapshot();
@@ -1661,7 +1705,7 @@ fn preview_in(
     };
     let [before, after, probed] =
         [&proposals[0], &proposals[1], &proposals[2]].map(|p| importable(p));
-    // hledger accepted the rule, but what it wrote is something our parser
+    // The engine accepted the rule, but what it wrote is something our parser
     // refuses — most often a value the rule assigns (an amount, a date). That
     // is the user's rule to fix, so it is a failed preview that says why, not
     // a server error.
@@ -1693,14 +1737,15 @@ fn preview_in(
     ))
 }
 
-/// A rule preview whose output hledger wrote but our parser refuses: the
+/// A rule preview whose output the engine wrote but our parser refuses: the
 /// failed shape, carrying the parser's (already redacted) complaint so the user
 /// can see which value of their rule to fix.
 pub(crate) fn unreadable_preview(error: &str) -> WireDryRunFailed {
     WireDryRunFailed {
         ok: false,
         stderr: format!(
-            "hledger accepted this rule, but what it produced could not be read back: {error}"
+            "the rules file accepted this rule, but what it produced could not be read back: \
+             {error}"
         ),
     }
 }

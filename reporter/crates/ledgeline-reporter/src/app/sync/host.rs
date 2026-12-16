@@ -27,6 +27,7 @@ use ledgeline_core::import::stage::{Scratch, StageArea};
 use ledgeline_core::import::{Books, EditorGuard, ImportError, ImportHost};
 use ledgeline_core::location::JournalLocation;
 use ledgeline_core::model::Journal;
+use ledgeline_core::import::engine::{self, EnginePreference, ImpliedCosts};
 use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, UiPrefsError};
 use ledgeline_core::vault::VaultPath;
 use ledgeline_core::{EditError, JournalEditor};
@@ -234,6 +235,22 @@ impl ImportHost for BooksHost {
         // binary, then `PATH`.
         Hledger::resolve(crate::app::blocks::candidates())
             .map_err(|error| ImportError::Unavailable(format!("hledger isn't available: {error}")))
+    }
+
+    fn engine_preference(&self) -> EnginePreference {
+        EnginePreference::from_pref(
+            self.prefs()
+                .get(engine::ENGINE_PREF)
+                .and_then(serde_json::Value::as_str),
+        )
+    }
+
+    fn implied_costs(&self) -> ImpliedCosts {
+        ImpliedCosts::from_pref(
+            self.prefs()
+                .get(engine::EXPLICIT_COSTS_PREF)
+                .and_then(serde_json::Value::as_bool),
+        )
     }
 
     fn hledger_conf_dirs(&self) -> &UserConfDirs {

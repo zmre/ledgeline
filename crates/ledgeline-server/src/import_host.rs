@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use ledgeline_core::convert::{ConvertError, SourceFormat, Tabular};
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::hledger_conf::UserConfDirs;
+use ledgeline_core::import::engine::{EnginePreference, ImpliedCosts};
 use ledgeline_core::import::stage::StageArea;
 use ledgeline_core::import::{
     Books, EditorGuard, ImportError, ImportHost, ReviewView, SpreadsheetReader,
@@ -32,6 +33,14 @@ impl ImportHost for AppState {
 
     fn hledger(&self) -> Result<Hledger, ImportError> {
         Ok(import_api::resolve_hledger(self.app_dirs())?)
+    }
+
+    fn engine_preference(&self) -> EnginePreference {
+        ui_prefs::import_engine(self)
+    }
+
+    fn implied_costs(&self) -> ImpliedCosts {
+        ui_prefs::implied_costs(self)
     }
 
     fn hledger_conf_dirs(&self) -> &UserConfDirs {

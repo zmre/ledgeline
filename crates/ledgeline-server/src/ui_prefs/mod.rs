@@ -184,6 +184,28 @@ pub(crate) fn auto_sort_journal(state: &AppState) -> bool {
         .unwrap_or(false)
 }
 
+/// Which engine imports prefer (the hidden global `engine` key): the native
+/// one unless it says `hledger`.
+pub(crate) fn import_engine(state: &AppState) -> ledgeline_core::import::engine::EnginePreference {
+    ledgeline_core::import::engine::EnginePreference::from_pref(
+        current(state)
+            .prefs()
+            .get(ledgeline_core::import::engine::ENGINE_PREF)
+            .and_then(Json::as_str),
+    )
+}
+
+/// How an import writes an entry balanced by two commodities
+/// (`importExplicitCosts`, on by default).
+pub(crate) fn implied_costs(state: &AppState) -> ledgeline_core::import::engine::ImpliedCosts {
+    ledgeline_core::import::engine::ImpliedCosts::from_pref(
+        current(state)
+            .prefs()
+            .get(ledgeline_core::import::engine::EXPLICIT_COSTS_PREF)
+            .and_then(Json::as_bool),
+    )
+}
+
 /// See [`SyncSettings`].
 pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
     SyncSettings::from_prefs(current(state).prefs())
