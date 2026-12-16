@@ -312,8 +312,9 @@ fn parse_alias(argument: &str) -> Result<CliAlias, ExecError> {
 /// The number style a proposal is written in, so the target journal reads
 /// every amount back as the same number: the decimal mark a `commodity`
 /// directive declares for that commodity, else the journal's own
-/// `decimal-mark`, else `.`. Digit groups are left out and each amount keeps
-/// the places the statement gave it, as `hledger import` does.
+/// `decimal-mark`, else `.`. Each amount keeps the places the statement gave
+/// it, as `hledger import` does. Core's writer never groups digits, where
+/// hledger applies the commodity's digit groups: the same number either way.
 #[derive(Debug, Clone, Default)]
 pub struct WriteStyle {
     journal_mark: Option<char>,
@@ -582,6 +583,28 @@ mod tests {
             ImpliedCosts::Explicit,
         );
         assert!(comma.contains("$-3,50"), "{comma}");
+    }
+
+    #[test]
+    fn a_proposal_keeps_the_statements_places_and_writes_no_digit_groups() {
+        let conversion = exec::convert(
+            Path::new("data.csv"),
+            b"2026-01-02,Pay,4200.5\n2026-01-03,Coffee,-3\n",
+            Path::new("data.csv.rules"),
+            &mut |_: &Path| {
+                Ok("fields date, description, amount\ncurrency $\naccount1 assets:bank\n"
+                    .to_string())
+            },
+        )
+        .expect("converts");
+        let declared = crate::parse_journal("commodity $1,000.00\n", "j").expect("parses");
+        let text = render_entries(
+            &conversion.journal.transactions,
+            &WriteStyle::of(&declared),
+            ImpliedCosts::Explicit,
+        );
+        assert!(text.contains("$4200.5\n"), "{text}");
+        assert!(text.contains("$-3\n"), "{text}");
     }
 
     #[test]

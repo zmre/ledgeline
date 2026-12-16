@@ -2651,6 +2651,8 @@ mod tests {
         expected["receivableMatching"] = json!("invoice-tag");
         expected["holdingsLookups"] = json!("ask");
         expected["intradayQuotes"] = json!(false);
+        expected["engine"] = json!("native");
+        expected["importExplicitCosts"] = json!(true);
         assert_eq!(prefs, expected);
     }
 
