@@ -4840,6 +4840,7 @@ fn read_amount(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
         amount.cost = Some(Box::new(Cost {
             kind,
             amount: cost_amount,
+            inferred: false,
         }));
     }
     if !lot_text.is_empty() {

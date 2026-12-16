@@ -279,6 +279,7 @@ fn priced(units: &Amount, price: Option<&Amount>) -> Amount {
             Box::new(Cost {
                 kind: CostKind::Unit,
                 amount: price.clone(),
+                inferred: false,
             })
         }),
         ..units.clone()

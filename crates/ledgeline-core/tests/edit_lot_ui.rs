@@ -163,6 +163,7 @@ fn a_removed_lot_stays_removed() {
         amount.cost = Some(Box::new(Cost {
             kind: CostKind::Unit,
             amount: dollars(60, 0),
+            inferred: false,
         }));
     }
     let text = replace_with_lots(&mut editor, 2, body);

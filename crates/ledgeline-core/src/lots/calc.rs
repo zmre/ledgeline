@@ -1075,6 +1075,7 @@ fn dispose(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Ve
             Some(cost) if many => Some(Box::new(Cost {
                 kind: CostKind::Unit,
                 amount: unit_cost(lot_amount.quantity, cost)?,
+                inferred: false,
             })),
             Some(cost) => Some(Box::new(cost.clone())),
         };

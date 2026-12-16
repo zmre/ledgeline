@@ -7556,6 +7556,7 @@ mod tests {
                         cost: Some(Box::new(Cost {
                             kind: CostKind::Unit,
                             amount: dollars(22000, 2),
+                            inferred: false,
                         })),
                         lot: None,
                     }],
@@ -7613,6 +7614,7 @@ mod tests {
                     cost: Some(Box::new(Cost {
                         kind: CostKind::Unit,
                         amount: dollars(22000, 2),
+                        inferred: false,
                     })),
                     lot: None,
                 }],

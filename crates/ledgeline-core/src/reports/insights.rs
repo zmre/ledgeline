@@ -1553,6 +1553,7 @@ mod tests {
         held.cost = Some(Box::new(Cost {
             kind: CostKind::Unit,
             amount: unit_cost,
+            inferred: false,
         }));
         held
     }

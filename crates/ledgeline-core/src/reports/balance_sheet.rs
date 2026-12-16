@@ -1645,6 +1645,7 @@ mod tests {
         a.cost = Some(Box::new(Cost {
             kind: CostKind::Unit,
             amount: cost,
+            inferred: false,
         }));
         a
     }

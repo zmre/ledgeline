@@ -1299,6 +1299,7 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
                 quantity: price,
                 ..money
             },
+            inferred: false,
         },
         None => Cost {
             kind: CostKind::Total,
@@ -1306,6 +1307,7 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
                 quantity: money.quantity.abs().unwrap_or(money.quantity),
                 ..money
             },
+            inferred: false,
         },
     };
     Amount {
