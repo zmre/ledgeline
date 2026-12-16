@@ -13,11 +13,6 @@
 //! See [`PriceGraph`] for the edge set, edge ordering and tie-breaking rules,
 //! all of which are held to hledger's behaviour.
 //!
-//! Provenance: the graph search (edge set, edge order, tie-breaking) was
-//! written by following hledger's own valuation code, so that part is derived
-//! from hledger (GPL-3.0-or-later, compatible with Ledgeline's
-//! AGPL-3.0-or-later). The rest of the module is our own.
-//!
 //! A [`PriceDb`] never copies a price: it is a stack of shared
 //! [`PriceTable`]s (the journal's own, the cost-inferred prices, live quotes,
 //! …), so building one per request costs only its small layers, however many

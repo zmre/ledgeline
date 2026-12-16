@@ -5,13 +5,6 @@
 //! `doc/SPEC-lots.md` describes the algorithm; each stage here names the
 //! hledger function it follows.
 //!
-//! # Provenance
-//!
-//! Unlike the rest of the native engines, which reimplement hledger's
-//! documented and observed behaviour, this module was written by following
-//! hledger's own lot-tracking code. It is derived from hledger
-//! (GPL-3.0-or-later, compatible with Ledgeline's AGPL-3.0-or-later).
-//!
 //! # Where it runs
 //!
 //! [`apply_journal`] is a pass over a parsed journal, like
