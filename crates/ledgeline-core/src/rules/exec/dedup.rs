@@ -14,6 +14,70 @@
 
 use std::collections::HashSet;
 
+use super::{Conversion, Dedup};
+
+/// One data file's import state, as text: `.latest.NAME` and `.seen.NAME`,
+/// each `None` when there is no such file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct State {
+    pub latest: Option<String>,
+    pub seen: Option<String>,
+}
+
+/// Which of `conversion`'s transactions an import against `before` would
+/// add: everything after `.latest` (by date), not in `.seen` (by key), or
+/// all of them under `dedup none`.
+#[must_use]
+pub fn fresh(conversion: &Conversion, before: &State) -> Vec<bool> {
+    match conversion.dedup {
+        Dedup::Date => {
+            let dates: Vec<&str> = conversion.origins.iter().map(|o| o.date.as_str()).collect();
+            new_since_latest(before.latest.as_deref(), &dates)
+        }
+        Dedup::Uid => {
+            let keys: Vec<&str> = conversion
+                .origins
+                .iter()
+                .map(|o| o.key.as_deref().unwrap_or_default())
+                .collect();
+            new_since_seen(before.seen.as_deref(), &keys)
+        }
+        Dedup::None => vec![true; conversion.origins.len()],
+    }
+}
+
+/// The state after importing the transactions of `conversion` marked in
+/// `imported` (what [`fresh`] answered for an import; all of them for a
+/// catch-up). `.latest` records the newest date of every transaction read;
+/// `.seen` gains the keys imported. The file the rules don't use is left as
+/// it was.
+#[must_use]
+pub fn after(conversion: &Conversion, before: &State, imported: &[bool]) -> State {
+    match conversion.dedup {
+        Dedup::Date => {
+            let dates: Vec<&str> = conversion.origins.iter().map(|o| o.date.as_str()).collect();
+            State {
+                latest: latest_text(before.latest.as_deref(), &dates),
+                seen: before.seen.clone(),
+            }
+        }
+        Dedup::Uid => {
+            let added: Vec<(&str, &str)> = conversion
+                .origins
+                .iter()
+                .zip(imported)
+                .filter(|(_, imported)| **imported)
+                .map(|(o, _)| (o.date.as_str(), o.key.as_deref().unwrap_or_default()))
+                .collect();
+            State {
+                latest: before.latest.clone(),
+                seen: seen_text(before.seen.as_deref(), &added),
+            }
+        }
+        Dedup::None => before.clone(),
+    }
+}
+
 /// A `dedup uid` key as hledger saves it: line breaks become spaces and the
 /// outer whitespace goes.
 #[must_use]
@@ -23,6 +87,36 @@ pub fn uid_key(rendered: &str) -> String {
         .replace(['\n', '\r'], " ")
         .trim()
         .to_string()
+}
+
+/// A record's `.seen` key when it has no `dedup uid` value of its own
+/// (`dedup record`, or a `dedup uid` template that renders empty), as hledger
+/// computes it: `#` and the 64-bit FNV-1a hash of the record's values, in
+/// 16 lowercase hex digits. The values are joined by U+001F; the records of
+/// a merged group are joined by U+001E.
+#[must_use]
+pub fn record_key<'a>(rows: impl IntoIterator<Item = &'a [String]>) -> String {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash = OFFSET;
+    let mut eat = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(PRIME);
+        }
+    };
+    for (r, row) in rows.into_iter().enumerate() {
+        if r > 0 {
+            eat("\u{1e}".as_bytes());
+        }
+        for (f, field) in row.iter().enumerate() {
+            if f > 0 {
+                eat("\u{1f}".as_bytes());
+            }
+            eat(field.as_bytes());
+        }
+    }
+    format!("#{hash:016x}")
 }
 
 /// A `.latest` file's date and how many times it is listed.
@@ -140,5 +234,21 @@ mod tests {
         let seen = seen_text(Some(&seen), &[("2025-12-31", "a4")]).unwrap();
         assert_eq!(seen, "2026-01-01 a1\n2026-01-02 a2\n2025-12-31 a4\n");
         assert_eq!(uid_key("  x\ny  "), "x y");
+    }
+
+    #[test]
+    fn record_keys_are_fnv_1a_over_the_values() {
+        // The published FNV-1a 64 test vectors: "" and "a".
+        assert_eq!(record_key(std::iter::empty()), "#cbf29ce484222325");
+        let a = vec!["a".to_string()];
+        assert_eq!(record_key([a.as_slice()]), "#af63dc4c8601ec8c");
+        // Keys hledger wrote to `.seen` for these records.
+        let one: Vec<String> = ["2026-01-01", "Alpha", "-1.00"].map(String::from).into();
+        assert_eq!(record_key([one.as_slice()]), "#d2e7f7d7458a9fa7");
+        let two: Vec<String> = ["2026-01-01", "cont", "x"].map(String::from).into();
+        assert_eq!(
+            record_key([one.as_slice(), two.as_slice()]),
+            "#2e2543ef13014eb5"
+        );
     }
 }

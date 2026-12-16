@@ -1,0 +1,8 @@
+# Overlap by the whole record: dedup record keys each record by a hash of its
+# values, kept in .seen. A comma inside a quoted value stays part of it.
+skip 1
+fields date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:misc
+dedup record

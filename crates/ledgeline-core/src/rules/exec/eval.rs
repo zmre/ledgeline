@@ -218,7 +218,7 @@ fn test(
             } else {
                 match regex
                     .captures(text)
-                    .map_err(|e| ExecError::at_rule(&matcher.loc, e.to_string()))?
+                    .map_err(|e| ExecError::at_rule(&matcher.loc, e.to_string()).unsupported())?
                 {
                     None => (false, Vec::new()),
                     Some(spans) => (
@@ -452,8 +452,10 @@ impl<'a> Values<'a> {
                     .iter()
                     .map(|arg| self.expr(arg, field, index, captures, at))
                     .collect::<Result<Vec<_>, _>>()?;
-                let text = template::apply(func, &args)
-                    .map_err(|message| ExecError::at_rule(at, message))?;
+                let text = template::apply(func, &args).map_err(|message| {
+                    let unsupported = super::regex::is_regex_message(&message);
+                    ExecError::at_rule(at, message).unsupported_if(unsupported)
+                })?;
                 Arg {
                     text: text.trim().to_string(),
                     number: None,

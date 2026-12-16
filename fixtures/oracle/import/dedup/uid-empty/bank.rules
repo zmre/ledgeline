@@ -1,0 +1,9 @@
+# dedup uid with an id column that is sometimes blank: a record whose id
+# renders empty is keyed by the hash of its values instead, as dedup record
+# would key it.
+skip 1
+fields id, date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:misc
+dedup uid %id

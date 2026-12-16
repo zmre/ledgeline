@@ -35,6 +35,8 @@ pub struct ReadError {
     pub line: usize,
     /// What is wrong.
     pub message: String,
+    /// The data may be fine: this reader doesn't know its encoding.
+    pub unsupported: bool,
 }
 
 /// The separator a data file's name implies when the rules give none.
@@ -57,14 +59,21 @@ pub fn separator_for(name: &str) -> char {
 /// A [`ReadError`] for an encoding name this reader does not know, or bytes
 /// that are not valid in the encoding.
 pub fn decode(bytes: &[u8], encoding: Option<&str>) -> Result<String, ReadError> {
-    let fail = |message: String| ReadError { line: 0, message };
+    let fail = |message: String| ReadError {
+        line: 0,
+        message,
+        unsupported: false,
+    };
     let label = encoding.map(str::trim).filter(|label| !label.is_empty());
     let text = match label {
         None => String::from_utf8(bytes.to_vec())
             .map_err(|_| fail("the data is not valid UTF-8; add an `encoding` rule".into()))?,
         Some(label) => {
-            let found = encoding_rs::Encoding::for_label(label.as_bytes())
-                .ok_or_else(|| fail(format!("the encoding `{label}` is not supported here")))?;
+            let found =
+                encoding_rs::Encoding::for_label(label.as_bytes()).ok_or_else(|| ReadError {
+                    unsupported: true,
+                    ..fail(format!("the encoding `{label}` is not supported here"))
+                })?;
             let (text, had_errors) = found.decode_without_bom_handling(bytes);
             if had_errors {
                 return Err(fail(format!("the data is not valid {label}")));
@@ -148,6 +157,7 @@ impl Csv<'_> {
         Err(ReadError {
             line: self.line,
             message: message.to_string(),
+            unsupported: false,
         })
     }
 

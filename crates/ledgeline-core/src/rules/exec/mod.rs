@@ -49,6 +49,11 @@ pub struct ExecError {
     pub record: Option<(usize, usize)>,
     /// What went wrong.
     pub message: String,
+    /// The rules use something this engine doesn't run (a construct whose
+    /// meaning it doesn't reproduce exactly, like `timezone` or a regular
+    /// expression feature), as opposed to rules or data hledger would refuse
+    /// too. A desktop app can hand such a file to hledger instead.
+    pub unsupported: bool,
 }
 
 impl ExecError {
@@ -58,6 +63,7 @@ impl ExecError {
             rule: Some(at.to_string()),
             record: None,
             message: message.into(),
+            unsupported: false,
         }
     }
 
@@ -67,6 +73,7 @@ impl ExecError {
             rule: Some(path.display().to_string()),
             record: None,
             message: message.into(),
+            unsupported: false,
         }
     }
 
@@ -76,6 +83,25 @@ impl ExecError {
             rule: None,
             record: None,
             message: message.into(),
+            unsupported: false,
+        }
+    }
+
+    /// This error, marked as a construct the engine doesn't run
+    /// ([`ExecError::unsupported`]).
+    #[must_use]
+    pub fn unsupported(mut self) -> Self {
+        self.unsupported = true;
+        self
+    }
+
+    /// This error, marked unsupported when `unsupported` is true.
+    #[must_use]
+    pub fn unsupported_if(self, unsupported: bool) -> Self {
+        if unsupported {
+            self.unsupported()
+        } else {
+            self
         }
     }
 
@@ -112,7 +138,7 @@ pub struct Origin {
     pub line: usize,
     /// Its date, `YYYY-MM-DD`.
     pub date: String,
-    /// Its `dedup uid` key, when the rules have one.
+    /// Its `.seen` key, when the rules use `dedup uid` or `dedup record`.
     pub key: Option<String>,
 }
 
@@ -132,7 +158,8 @@ pub struct Conversion {
 pub enum Dedup {
     /// `.latest.NAME`: overlap detection by date (the default).
     Date,
-    /// `.seen.NAME`: keys from `dedup uid` ([`Origin::key`]).
+    /// `.seen.NAME`: keys from `dedup uid` or `dedup record`
+    /// ([`Origin::key`]).
     Uid,
     /// No state.
     None,
@@ -198,7 +225,7 @@ pub fn source_pattern(program: &Program) -> Result<Option<String>, ExecError> {
 pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conversion, ExecError> {
     let data_name = csv.display().to_string();
     let text = reader::decode(bytes, program.settings.encoding.as_deref())
-        .map_err(|e| ExecError::at_file(csv, e.message))?;
+        .map_err(|e| ExecError::at_file(csv, e.message).unsupported_if(e.unsupported))?;
     let separator = program
         .settings
         .separator
@@ -207,7 +234,12 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         .map_err(|e| ExecError::at_file(csv, format!("line {}: {}", e.line, e.message)))?;
     let date = match &program.settings.date_format {
         Some((format, at)) => {
-            Some(dates::DateFormat::compile(format).map_err(|m| ExecError::at_rule(at, m))?)
+            // hledger's strptime knows more directives than this reader; it
+            // decides about the ones refused here.
+            Some(
+                dates::DateFormat::compile(format)
+                    .map_err(|m| ExecError::at_rule(at, m).unsupported())?,
+            )
         }
         None => None,
     };
@@ -217,21 +249,32 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
     };
     let groups = eval::groups(program, &formats, &records)?;
 
-    let uid = match &program.settings.dedup {
-        Some((DedupMode::Uid(template), at)) => Some((template, at)),
-        _ => None,
-    };
+    let keyed = matches!(
+        &program.settings.dedup,
+        Some((DedupMode::Uid(_) | DedupMode::Record, _))
+    );
     let mut entries = Vec::with_capacity(groups.len());
     for group in &groups {
         let line = group.rows[0].line;
         let wrap = |e: ExecError| e.on_record(group.number, line);
         let mut values = eval::Values::new(program, &formats, group).map_err(wrap)?;
         let entry = build::entry(program, &formats, &mut values).map_err(wrap)?;
-        let key = match uid {
-            Some((template, at)) => {
-                Some(dedup::uid_key(&values.render(template, at).map_err(wrap)?))
-            }
-            None => None,
+        let key = if keyed {
+            let rendered = match &program.settings.dedup {
+                Some((DedupMode::Uid(template), at)) => {
+                    dedup::uid_key(&values.render(template, at).map_err(wrap)?)
+                }
+                _ => String::new(),
+            };
+            // `dedup record`, and a `dedup uid` template that comes out
+            // empty, key the record by a hash of its values, as hledger does.
+            Some(if rendered.is_empty() {
+                dedup::record_key(group.rows.iter().map(|row| row.fields.as_slice()))
+            } else {
+                rendered
+            })
+        } else {
+            None
         };
         entries.push((
             entry,
@@ -279,15 +322,8 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
     }
     let dedup = match &program.settings.dedup {
         None | Some((DedupMode::Date, _)) => Dedup::Date,
-        Some((DedupMode::Uid(_), _)) => Dedup::Uid,
+        Some((DedupMode::Uid(_) | DedupMode::Record, _)) => Dedup::Uid,
         Some((DedupMode::None, _)) => Dedup::None,
-        Some((DedupMode::Record, at)) => {
-            return Err(ExecError::at_rule(
-                at,
-                "`dedup record` is not supported here yet; use `dedup uid` with the fields that \
-                 identify a record",
-            ));
-        }
     };
     Ok(Conversion {
         journal,

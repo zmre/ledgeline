@@ -441,7 +441,8 @@ fn canonical(field: HledgerField) -> String {
 
 fn template(value: &str, at: &Loc) -> Result<Template, ExecError> {
     Template::parse(value).map_err(|TemplateError { column, message }| {
-        err(at, format!("{message} (column {})", column + 1))
+        let unsupported = super::regex::is_regex_message(&message);
+        err(at, format!("{message} (column {})", column + 1)).unsupported_if(unsupported)
     })
 }
 
@@ -616,7 +617,7 @@ fn matcher(piece: &str, at: &Loc) -> Result<Matcher, ExecError> {
             loc: at.clone(),
         });
     }
-    let regex = HRegex::compile(text).map_err(|e| err(at, e.to_string()))?;
+    let regex = HRegex::compile(text).map_err(|e| err(at, e.to_string()).unsupported())?;
     Ok(Matcher {
         negated,
         field: None,
@@ -637,7 +638,7 @@ fn field_test(pattern: &str, at: &Loc) -> Result<Test, ExecError> {
             return day_or_month(rest.trim(), is_day, at);
         }
     }
-    let regex = HRegex::compile(pattern).map_err(|e| err(at, e.to_string()))?;
+    let regex = HRegex::compile(pattern).map_err(|e| err(at, e.to_string()).unsupported())?;
     Ok(Test::Regex(Box::new(regex)))
 }
 
@@ -874,7 +875,8 @@ fn check(program: &Program) -> Result<(), ExecError> {
             at,
             "the `timezone` rule is not supported here: hledger converts such date-times to the \
              computer's own time zone",
-        ));
+        )
+        .unsupported());
     }
     loops(program)
 }

@@ -104,61 +104,20 @@ fn native_dedup(old: &Path, new: &Path, rules: &Path) -> Option<Result<DedupOutc
 
 fn dedup_run(old: &Path, new: &Path, rules: &Path) -> Result<DedupOutcome, exec::ExecError> {
     use exec::dedup;
+    let state = |s: dedup::State| State {
+        latest: s.latest,
+        seen: s.seen,
+    };
     // Catching up reads every transaction and saves the state.
     let first = exec::convert_file(old, rules)?;
-    let dates = |c: &exec::Conversion| -> Vec<String> {
-        c.origins.iter().map(|o| o.date.clone()).collect()
-    };
-    let keys = |c: &exec::Conversion| -> Vec<String> {
-        c.origins
-            .iter()
-            .map(|o| o.key.clone().unwrap_or_default())
-            .collect()
-    };
-    let save = |before: &State, c: &exec::Conversion, fresh: &[bool]| -> State {
-        let dates = dates(c);
-        let keys = keys(c);
-        match c.dedup {
-            exec::Dedup::Date => {
-                let all: Vec<&str> = dates.iter().map(String::as_str).collect();
-                State {
-                    latest: dedup::latest_text(before.latest.as_deref(), &all),
-                    seen: None,
-                }
-            }
-            exec::Dedup::Uid => {
-                let imported: Vec<(&str, &str)> = dates
-                    .iter()
-                    .zip(&keys)
-                    .zip(fresh)
-                    .filter(|(_, fresh)| **fresh)
-                    .map(|((d, k), _)| (d.as_str(), k.as_str()))
-                    .collect();
-                State {
-                    latest: None,
-                    seen: dedup::seen_text(before.seen.as_deref(), &imported),
-                }
-            }
-            exec::Dedup::None => before.clone(),
-        }
-    };
-    let catchup = save(&State::default(), &first, &vec![true; first.origins.len()]);
-
+    let catchup = dedup::after(
+        &first,
+        &dedup::State::default(),
+        &vec![true; first.origins.len()],
+    );
     let second = exec::convert_file(new, rules)?;
-    let fresh = match second.dedup {
-        exec::Dedup::Date => {
-            let all = dates(&second);
-            let all: Vec<&str> = all.iter().map(String::as_str).collect();
-            dedup::new_since_latest(catchup.latest.as_deref(), &all)
-        }
-        exec::Dedup::Uid => {
-            let all = keys(&second);
-            let all: Vec<&str> = all.iter().map(String::as_str).collect();
-            dedup::new_since_seen(catchup.seen.as_deref(), &all)
-        }
-        exec::Dedup::None => vec![true; second.origins.len()],
-    };
-    let import = save(&catchup, &second, &fresh);
+    let fresh = dedup::fresh(&second, &catchup);
+    let import = dedup::after(&second, &catchup, &fresh);
     let proposed = oracle::from_journal(&second.journal)
         .into_iter()
         .zip(&fresh)
@@ -166,9 +125,9 @@ fn dedup_run(old: &Path, new: &Path, rules: &Path) -> Result<DedupOutcome, exec:
         .map(|(t, _)| t)
         .collect();
     Ok(DedupOutcome {
-        catchup,
+        catchup: state(catchup),
         proposed,
-        import,
+        import: state(import),
     })
 }
 

@@ -46,10 +46,20 @@ impl std::fmt::Display for RegexError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "the regular expression `{}` can't be used: {}",
+            "{REGEX_MESSAGE}`{}` can't be used: {}",
             self.pattern, self.reason
         )
     }
+}
+
+/// How a [`RegexError`]'s message begins.
+const REGEX_MESSAGE: &str = "the regular expression ";
+
+/// Whether `message` is a [`RegexError`]'s, passed on as text (through a
+/// `%{...}` expression's error, say).
+#[must_use]
+pub fn is_regex_message(message: &str) -> bool {
+    message.starts_with(REGEX_MESSAGE)
 }
 
 /// The most match attempts [`HRegex::captures`] makes for one match before
