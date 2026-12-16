@@ -1,10 +1,17 @@
-//! The flag table: every flag a report may use, with its arity
-//! and the commands it applies to, and every flag refused with a reason.
+//! The flag table: every flag a report may use, with its arity and the
+//! commands it applies to, and every flag refused with a reason. Reporter's
+//! block validator checks words against it, and [`super::interpret`] gives
+//! each allowed flag its meaning, so the allowlist and the meaning live in one
+//! place.
 //!
 //! The applicability sets were read off hledger 2.0 itself: each allowed flag
 //! was run against each allowed command, and the ones hledger answered
 //! "Unknown flag" for are left out of that command's set. Refusing them here
 //! gives the author the reason up front instead of an hledger error later.
+//!
+//! Reporter's own commands (`aging`, `balances` and the rest) share the
+//! period, status and `--pivot` flags, so their groups and their three own
+//! flags are in the table too.
 
 /// A set of commands, as bits. hledger's commands are grouped by the flags
 /// they take; Reporter's own commands have their own bits.
@@ -188,17 +195,20 @@ pub static FLAGS: &[FlagDef] = &[
 ];
 
 /// The allowed flag with this long name.
-pub(crate) fn by_long(name: &str) -> Option<&'static FlagDef> {
+#[must_use]
+pub fn by_long(name: &str) -> Option<&'static FlagDef> {
     FLAGS.iter().find(|f| f.long == name)
 }
 
 /// The allowed flag with this short letter.
-pub(crate) fn by_short(letter: char) -> Option<&'static FlagDef> {
+#[must_use]
+pub fn by_short(letter: char) -> Option<&'static FlagDef> {
     FLAGS.iter().find(|f| f.short == Some(letter))
 }
 
 /// The depth flag, which `-NUM` spells.
-pub(crate) fn depth() -> &'static FlagDef {
+#[must_use]
+pub fn depth() -> &'static FlagDef {
     by_long("depth").unwrap_or_else(|| unreachable!("--depth is in FLAGS"))
 }
 
@@ -265,11 +275,15 @@ pub static REFUSED: &[Refused] = &[
     refused(Some("width"), Some('w'), "it only affects terminal output"),
 ];
 
-pub(crate) fn refused_long(name: &str) -> Option<&'static Refused> {
+/// The refused flag with this long name.
+#[must_use]
+pub fn refused_long(name: &str) -> Option<&'static Refused> {
     REFUSED.iter().find(|r| r.long == Some(name))
 }
 
-pub(crate) fn refused_short(letter: char) -> Option<&'static Refused> {
+/// The refused flag with this short letter.
+#[must_use]
+pub fn refused_short(letter: char) -> Option<&'static Refused> {
     REFUSED.iter().find(|r| r.short == Some(letter))
 }
 
@@ -308,13 +322,131 @@ pub static OTHER_HLEDGER_FLAGS: &[&str] = &[
 /// The long names `prefix` abbreviates, allowed or refused. hledger
 /// (cmdargs) accepts any unambiguous prefix of a flag; reports must spell
 /// flags out, so the message can name the candidates instead.
-pub(crate) fn abbreviates(prefix: &str) -> Vec<&'static str> {
+#[must_use]
+pub fn abbreviates(prefix: &str) -> Vec<&'static str> {
     FLAGS
         .iter()
         .map(|f| f.long)
         .chain(REFUSED.iter().filter_map(|r| r.long))
         .filter(|long| long.len() > prefix.len() && long.starts_with(prefix))
         .collect()
+}
+
+/// One flag as used: which flag, and its value if it takes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagUse {
+    /// The flag.
+    pub flag: &'static FlagDef,
+    /// Its value: always `Some` for a value-taking flag, `None` for a
+    /// no-value one, either for `--budget[=DESC]`/`--forecast[=P]`.
+    pub value: Option<String>,
+}
+
+impl FlagUse {
+    /// The one argv word: `--long` or `--long=value`.
+    #[must_use]
+    pub fn canonical(&self) -> String {
+        match &self.value {
+            Some(value) => format!("--{}={value}", self.flag.long),
+            None => format!("--{}", self.flag.long),
+        }
+    }
+}
+
+/// The hledger commands reports may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// `balance`, `bal`.
+    Balance,
+    /// `register`, `reg`.
+    Register,
+    /// `aregister`, `areg`.
+    Aregister,
+    /// `print`.
+    Print,
+    /// `balancesheet`, `bs`.
+    BalanceSheet,
+    /// `balancesheetequity`, `bse`.
+    BalanceSheetEquity,
+    /// `incomestatement`, `is`.
+    IncomeStatement,
+    /// `cashflow`, `cf`.
+    Cashflow,
+}
+
+impl Command {
+    /// Every allowed command.
+    pub const ALL: [Self; 8] = [
+        Self::Balance,
+        Self::Register,
+        Self::Aregister,
+        Self::Print,
+        Self::BalanceSheet,
+        Self::BalanceSheetEquity,
+        Self::IncomeStatement,
+        Self::Cashflow,
+    ];
+
+    /// Its full name, which the canonical forms use.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Balance => "balance",
+            Self::Register => "register",
+            Self::Aregister => "aregister",
+            Self::Print => "print",
+            Self::BalanceSheet => "balancesheet",
+            Self::BalanceSheetEquity => "balancesheetequity",
+            Self::IncomeStatement => "incomestatement",
+            Self::Cashflow => "cashflow",
+        }
+    }
+
+    /// Its short alias, if it has one.
+    #[must_use]
+    pub const fn alias(self) -> Option<&'static str> {
+        match self {
+            Self::Balance => Some("bal"),
+            Self::Register => Some("reg"),
+            Self::Aregister => Some("areg"),
+            Self::Print => None,
+            Self::BalanceSheet => Some("bs"),
+            Self::BalanceSheetEquity => Some("bse"),
+            Self::IncomeStatement => Some("is"),
+            Self::Cashflow => Some("cf"),
+        }
+    }
+
+    /// The command a word names. Case matters, as it does to hledger.
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|c| c.name() == word || c.alias() == Some(word))
+    }
+
+    /// The flag group it belongs to.
+    #[must_use]
+    pub const fn applies(self) -> Commands {
+        match self {
+            Self::Balance => Commands::BALANCE,
+            Self::Register | Self::Aregister => Commands::REGISTER,
+            Self::Print => Commands::PRINT,
+            Self::BalanceSheet
+            | Self::BalanceSheetEquity
+            | Self::IncomeStatement
+            | Self::Cashflow => Commands::COMPOUND,
+        }
+    }
+
+    /// Whether it is one of the four compound reports.
+    #[must_use]
+    pub const fn is_compound(self) -> bool {
+        matches!(
+            self,
+            Self::BalanceSheet | Self::BalanceSheetEquity | Self::IncomeStatement | Self::Cashflow
+        )
+    }
 }
 
 #[cfg(test)]

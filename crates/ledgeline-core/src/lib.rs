@@ -111,6 +111,7 @@ pub mod qif_import;
 pub mod query;
 pub mod redact;
 pub mod reimport;
+pub mod report_options;
 pub mod reports;
 pub mod review;
 pub mod rules;
