@@ -1033,3 +1033,32 @@ fn too_many_columns_are_refused() {
     let o = bal(&["--daily", "--period=2000..2026"], &[]);
     assert!(matches!(o.span(None), Err(OptionsError::Unsupported(_))));
 }
+
+/// The allowlist and the meaning stay together: every flag an hledger report
+/// may use is interpreted, and only Reporter's own flags are not.
+#[test]
+fn every_allowed_hledger_flag_has_a_meaning() {
+    for def in flags::FLAGS {
+        let value = match def.arity {
+            flags::Arity::None | flags::Arity::Optional => None,
+            flags::Arity::Required => Some(
+                match def.long {
+                    "depth" | "drop" => "1",
+                    "value" => "end",
+                    "exchange" => "USD",
+                    "period" | "begin" | "end" | "today" => "2026",
+                    "pivot" => "payee",
+                    "alias" => "a=b",
+                    "by" => "customer",
+                    "buckets" => "30",
+                    other => panic!("no sample value for --{other}"),
+                }
+                .to_string(),
+            ),
+        };
+        let used = FlagUse { flag: def, value };
+        let result = interpret::<&str>(Command::Balance, &[used], &[], TODAY);
+        let hledgers = def.applies.contains(flags::Commands::HLEDGER);
+        assert_eq!(result.is_ok(), hledgers, "--{}: {result:?}", def.long);
+    }
+}

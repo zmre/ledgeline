@@ -41,12 +41,17 @@ pub struct DataRange {
 impl DataRange {
     /// The range of `journal`'s transaction and posting dates (secondary
     /// dates, falling back to primary ones, when `date2`), or `None` when it
-    /// has no transactions. Pass the journal a report reads: after auto
+    /// has no transactions. Timedot and timeclock entries count, as hledger
+    /// reads them as transactions. Pass the journal a report reads: after auto
     /// postings and forecast transactions are added, since hledger's span
     /// includes forecast transactions.
     #[must_use]
     pub fn of_journal(journal: &Journal, date2: bool) -> Option<Self> {
-        let mut dates = journal.transactions.iter().flat_map(|txn| {
+        let txns = journal
+            .transactions
+            .iter()
+            .chain(&journal.time_transactions);
+        let mut dates = txns.flat_map(|txn| {
             let txn_date = if date2 {
                 txn.date2.as_deref().unwrap_or(&txn.date)
             } else {
