@@ -14,6 +14,11 @@ use crate::reports::periods::Interval;
 
 const TODAY: &str = "2026-12-07";
 
+/// Flags or query terms, in a case table.
+type Words = &'static [&'static str];
+/// An expected bound, in a case table.
+type Bound = Option<&'static str>;
+
 /// A flag from its canonical form: `--long` or `--long=value`.
 fn flag(word: &str) -> FlagUse {
     let long = word.strip_prefix("--").expect("a long flag");
@@ -285,7 +290,7 @@ fn each_bound_comes_from_the_last_flag_that_sets_it() {
 
 #[test]
 fn date_queries_intersect_with_the_flags_wherever_they_are() {
-    let cases: &[(&[&str], &[&str], Option<&str>, Option<&str>)] = &[
+    let cases: &[(Words, Words, Bound, Bound)] = &[
         (
             &["--monthly", "--period=2026-03..2026-06"],
             &["date:2026-02..2026-05"],
@@ -725,7 +730,7 @@ fn columns(command: Command, flags: &[&str], query: &[&str], data: Option<&DataR
 #[test]
 fn the_report_span_follows_hledger() {
     use Command::{Balance, BalanceSheet};
-    let cases: &[(Command, &[&str], &[&str], Option<DataRange>, &str)] = &[
+    let cases: &[(Command, Words, Words, Option<DataRange>, &str)] = &[
         // Inferred starts align to the unit; the end widens to whole units.
         (
             Balance,
