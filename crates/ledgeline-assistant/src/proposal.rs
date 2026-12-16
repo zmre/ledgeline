@@ -2192,10 +2192,12 @@ fn invariant_check(
             depth,
         } => match trees {
             // No hledger here (the iOS app): the same promise, checked natively.
+            // Both sides as hledger reads them (lot tracking, inferred
+            // conversion costs), so a balance at cost is hledger's `-B`.
             None => query_terms(query).map_err(|e| e.0).and_then(|terms| {
                 native::balance_differences(
-                    base.journal(),
-                    staged.journal(),
+                    &ledgeline_core::pipeline::processed(base.journal(), false),
+                    &ledgeline_core::pipeline::processed(staged.journal(), false),
                     &terms,
                     *monthly,
                     valuation.as_deref(),
