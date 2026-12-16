@@ -1,0 +1,71 @@
+[
+  [
+    "2019-01-01",
+    null,
+    "",
+    {
+      "paccount": "a",
+      "pamount": [
+        {
+          "acommodity": "",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 100000000,
+            "decimalPlaces": 1,
+            "floatingPoint": 10000000
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": [
+              " ",
+              [
+                3,
+                3
+              ]
+            ],
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "VirtualPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "1"
+    },
+    [
+      {
+        "acommodity": "",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 100000000,
+          "decimalPlaces": 1,
+          "floatingPoint": 10000000
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            " ",
+            [
+              3,
+              3
+            ]
+          ],
+          "asprecision": 1,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

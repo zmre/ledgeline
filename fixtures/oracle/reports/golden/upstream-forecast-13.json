@@ -1,0 +1,458 @@
+[
+  [
+    "2021-09-04",
+    null,
+    "",
+    {
+      "paccount": "income:client1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -10,
+            "decimalPlaces": 0,
+            "floatingPoint": -10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "2"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -10,
+          "decimalPlaces": 0,
+          "floatingPoint": -10
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    null,
+    null,
+    null,
+    {
+      "paccount": "assets:receivables:contractor1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 10,
+            "decimalPlaces": 0,
+            "floatingPoint": 10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "2"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 0,
+          "decimalPlaces": 0,
+          "floatingPoint": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    "2021-09-05",
+    null,
+    "",
+    {
+      "paccount": "income:client1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -10,
+            "decimalPlaces": 0,
+            "floatingPoint": -10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "3"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -10,
+          "decimalPlaces": 0,
+          "floatingPoint": -10
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    null,
+    null,
+    null,
+    {
+      "paccount": "assets:receivables:contractor1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 10,
+            "decimalPlaces": 0,
+            "floatingPoint": 10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "3"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 0,
+          "decimalPlaces": 0,
+          "floatingPoint": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    "2021-09-11",
+    null,
+    "",
+    {
+      "paccount": "income:client1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -10,
+            "decimalPlaces": 0,
+            "floatingPoint": -10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "4"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -10,
+          "decimalPlaces": 0,
+          "floatingPoint": -10
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    null,
+    null,
+    null,
+    {
+      "paccount": "assets:receivables:contractor1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 10,
+            "decimalPlaces": 0,
+            "floatingPoint": 10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "4"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 0,
+          "decimalPlaces": 0,
+          "floatingPoint": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    "2021-09-12",
+    null,
+    "",
+    {
+      "paccount": "income:client1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -10,
+            "decimalPlaces": 0,
+            "floatingPoint": -10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "5"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -10,
+          "decimalPlaces": 0,
+          "floatingPoint": -10
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    null,
+    null,
+    null,
+    {
+      "paccount": "assets:receivables:contractor1",
+      "pamount": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 10,
+            "decimalPlaces": 0,
+            "floatingPoint": 10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "5"
+    },
+    [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 0,
+          "decimalPlaces": 0,
+          "floatingPoint": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

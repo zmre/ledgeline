@@ -1,0 +1,122 @@
+[
+  [
+    "2010-01-01",
+    {
+      "contents": "2010-01-01",
+      "tag": "DayPeriod"
+    },
+    null,
+    {
+      "paccount": "a",
+      "pamount": [
+        {
+          "acommodity": "",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 2,
+            "decimalPlaces": 0,
+            "floatingPoint": 2
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": "2010-01-01",
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": ""
+    },
+    [
+      {
+        "acommodity": "",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 2,
+          "decimalPlaces": 0,
+          "floatingPoint": 2
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    "2010-01-02",
+    {
+      "contents": "2010-01-02",
+      "tag": "DayPeriod"
+    },
+    null,
+    {
+      "paccount": "a",
+      "pamount": [
+        {
+          "acommodity": "",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 1,
+            "decimalPlaces": 0,
+            "floatingPoint": 1
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": "2010-01-02",
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": ""
+    },
+    [
+      {
+        "acommodity": "",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 3,
+          "decimalPlaces": 0,
+          "floatingPoint": 3
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

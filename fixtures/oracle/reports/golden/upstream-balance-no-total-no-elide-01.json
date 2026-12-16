@@ -1,0 +1,24 @@
+[
+  [],
+  [
+    {
+      "acommodity": "$",
+      "acost": null,
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": 0,
+        "decimalPlaces": 0,
+        "floatingPoint": 0
+      },
+      "astyle": {
+        "ascommodityside": "R",
+        "ascommodityspaced": false,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 0,
+        "asrounding": "HardRounding"
+      }
+    }
+  ]
+]
+

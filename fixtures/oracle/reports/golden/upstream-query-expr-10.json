@@ -1,0 +1,227 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "transactiontag:A\n",
+    "tdate": "2022-01-01",
+    "tdate2": null,
+    "tdescription": "Transaction 1",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "assets:bank:main",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -1,
+              "decimalPlaces": 0,
+              "floatingPoint": -1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "A comment\n",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "expenses:food",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1,
+              "decimalPlaces": 0,
+              "floatingPoint": 1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 1,
+        "sourceName": "fixtures/oracle/reports/upstream/query-expr/01.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 4,
+        "sourceName": "fixtures/oracle/reports/upstream/query-expr/01.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "transactiontag",
+        "A"
+      ]
+    ]
+  },
+  {
+    "tcode": "",
+    "tcomment": "transactiontag:A\n",
+    "tdate": "2022-01-01",
+    "tdate2": null,
+    "tdescription": "Transaction 2",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "assets:bank:main",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -1,
+              "decimalPlaces": 0,
+              "floatingPoint": -1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "assets:bank:secondary",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -1,
+              "decimalPlaces": 0,
+              "floatingPoint": -1
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "atag:a\n",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "atag",
+            "a"
+          ]
+        ],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "expenses:food",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 2,
+              "decimalPlaces": 0,
+              "floatingPoint": 2
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 5,
+        "sourceName": "fixtures/oracle/reports/upstream/query-expr/01.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 9,
+        "sourceName": "fixtures/oracle/reports/upstream/query-expr/01.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "transactiontag",
+        "A"
+      ]
+    ]
+  }
+]

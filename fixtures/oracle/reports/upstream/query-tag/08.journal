@@ -1,0 +1,5 @@
+account a    ; type:A
+account a:aa
+
+2022-01-01
+  (a:aa)    1

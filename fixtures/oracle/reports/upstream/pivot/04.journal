@@ -1,0 +1,7 @@
+2016/02/16 Test Transaction
+    Account1                                   2 EUR
+    ; TAG: fun
+    Account2                                  -1 EUR
+    ; TAG: value
+    Account2                                  -1 EUR
+    ; TAG: hidden

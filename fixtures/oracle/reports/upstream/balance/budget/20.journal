@@ -1,0 +1,10 @@
+~ monthly
+    (expenses:food)   $500
+
+2024-01-05 * grocery
+    expenses:food      $100
+    assets:bank
+
+2024-01-15 grocery
+    expenses:food       $50
+    assets:bank

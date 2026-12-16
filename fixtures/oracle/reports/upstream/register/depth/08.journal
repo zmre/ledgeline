@@ -1,0 +1,8 @@
+2025-01-01 rent
+  expenses:rent             800
+  assets:bank
+
+2025-01-04 shopping
+  expenses:food:groceries   200
+  expenses:household         50
+  assets:bank

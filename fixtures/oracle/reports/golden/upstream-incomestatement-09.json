@@ -1,0 +1,103 @@
+{
+  "cbrDates": [
+    [
+      null,
+      null
+    ]
+  ],
+  "cbrSubreports": [
+    [
+      "Revenues",
+      {
+        "prDates": [
+          [
+            null,
+            null
+          ]
+        ],
+        "prRows": [
+          {
+            "prrAmounts": [
+              []
+            ],
+            "prrAverage": [],
+            "prrName": "revenues",
+            "prrTotal": []
+          },
+          {
+            "prrAmounts": [
+              []
+            ],
+            "prrAverage": [],
+            "prrName": "revenues:aa",
+            "prrTotal": []
+          },
+          {
+            "prrAmounts": [
+              []
+            ],
+            "prrAverage": [],
+            "prrName": "revenues:ab",
+            "prrTotal": []
+          },
+          {
+            "prrAmounts": [
+              []
+            ],
+            "prrAverage": [],
+            "prrName": "revenues:ac:aca",
+            "prrTotal": []
+          }
+        ],
+        "prTotals": {
+          "prrAmounts": [
+            []
+          ],
+          "prrAverage": [],
+          "prrName": [],
+          "prrTotal": []
+        }
+      },
+      true
+    ],
+    [
+      "Expenses",
+      {
+        "prDates": [
+          [
+            null,
+            null
+          ]
+        ],
+        "prRows": [
+          {
+            "prrAmounts": [
+              []
+            ],
+            "prrAverage": [],
+            "prrName": "expenses",
+            "prrTotal": []
+          }
+        ],
+        "prTotals": {
+          "prrAmounts": [
+            []
+          ],
+          "prrAverage": [],
+          "prrName": [],
+          "prrTotal": []
+        }
+      },
+      false
+    ]
+  ],
+  "cbrTitle": "Income Statement ..",
+  "cbrTotals": {
+    "prrAmounts": [
+      []
+    ],
+    "prrAverage": [],
+    "prrName": [],
+    "prrTotal": []
+  }
+}

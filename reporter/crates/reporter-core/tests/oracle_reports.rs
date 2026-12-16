@@ -80,6 +80,8 @@ struct Case {
     name: String,
     source: String,
     journals: Vec<PathBuf>,
+    /// The hledger test file it was taken from, if any.
+    upstream: Option<String>,
 }
 
 impl Case {
@@ -147,6 +149,7 @@ fn cases() -> Vec<Case> {
                 name: text("name"),
                 source: text("source"),
                 journals,
+                upstream: t.get("upstream").and_then(|v| v.as_str()).map(String::from),
             }
         })
         .collect()
@@ -176,17 +179,28 @@ fn report(case: &Case, diffs: &[TableDifference]) -> String {
 #[test]
 fn every_case_validates_and_its_golden_decodes() {
     let cases = cases();
-    assert!(cases.len() >= 25, "the corpus shrank to {}", cases.len());
+    let upstream = cases.iter().filter(|c| c.upstream.is_some()).count();
+    assert!(
+        cases.len() - upstream >= 25,
+        "the corpus shrank to {}",
+        cases.len() - upstream
+    );
+    assert!(
+        upstream >= 300,
+        "the cases from hledger's tests shrank to {upstream}"
+    );
+    let mut empty = 0;
     for case in &cases {
         for journal in &case.journals {
             assert!(journal.is_file(), "{}: no {}", case.name, journal.display());
         }
         let table = case.golden();
-        assert!(
-            !table.rows.is_empty() || table.totals.is_some(),
-            "{}: an empty table",
-            case.name
-        );
+        // Some of hledger's tests check that a report comes out empty; a case
+        // written here should show something.
+        if table.rows.is_empty() && table.totals.is_none() {
+            assert!(case.upstream.is_some(), "{}: an empty table", case.name);
+            empty += 1;
+        }
         assert_eq!(
             compare_tables_with(&table, &table, Tolerance::Exact),
             Vec::new(),
@@ -194,6 +208,10 @@ fn every_case_validates_and_its_golden_decodes() {
             case.name
         );
     }
+    eprintln!(
+        "report oracle corpus: {} cases ({upstream} from hledger's tests, {empty} of them empty reports)",
+        cases.len()
+    );
 }
 
 #[test]

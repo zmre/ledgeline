@@ -1,0 +1,91 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2024-02-10",
+    "tdate2": null,
+    "tdescription": "Whole Foods",
+    "tindex": 3,
+    "tpostings": [
+      {
+        "paccount": "expenses:food",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 30,
+              "decimalPlaces": 0,
+              "floatingPoint": 30
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "3"
+      },
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -30,
+              "decimalPlaces": 0,
+              "floatingPoint": -30
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "3"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 11,
+        "sourceName": "fixtures/oracle/reports/upstream/query-find/01.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 14,
+        "sourceName": "fixtures/oracle/reports/upstream/query-find/01.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

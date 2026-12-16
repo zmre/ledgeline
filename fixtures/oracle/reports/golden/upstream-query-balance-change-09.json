@@ -1,0 +1,125 @@
+[
+  [
+    [
+      "expenses:books",
+      "expenses:books",
+      0,
+      [
+        {
+          "acommodity": "%",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 169014084507,
+            "decimalPlaces": 10,
+            "floatingPoint": 16.9014084507
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "NoRounding"
+          }
+        }
+      ]
+    ],
+    [
+      "expenses:food:dining",
+      "expenses:food:dining",
+      0,
+      [
+        {
+          "acommodity": "%",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 154929577465,
+            "decimalPlaces": 10,
+            "floatingPoint": 15.4929577465
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "NoRounding"
+          }
+        }
+      ]
+    ],
+    [
+      "expenses:food:groceries",
+      "expenses:food:groceries",
+      0,
+      [
+        {
+          "acommodity": "%",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 323943661972,
+            "decimalPlaces": 10,
+            "floatingPoint": 32.3943661972
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "NoRounding"
+          }
+        }
+      ]
+    ],
+    [
+      "expenses:gifts",
+      "expenses:gifts",
+      0,
+      [
+        {
+          "acommodity": "%",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 352112676056,
+            "decimalPlaces": 10,
+            "floatingPoint": 35.2112676056
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "NoRounding"
+          }
+        }
+      ]
+    ]
+  ],
+  [
+    {
+      "acommodity": "%",
+      "acost": null,
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 0,
+        "floatingPoint": 100
+      },
+      "astyle": {
+        "ascommodityside": "R",
+        "ascommodityspaced": true,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 1,
+        "asrounding": "NoRounding"
+      }
+    }
+  ]
+]
+

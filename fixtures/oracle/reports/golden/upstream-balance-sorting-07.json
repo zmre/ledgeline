@@ -1,0 +1,209 @@
+[
+  [
+    [
+      "a",
+      "a",
+      0,
+      [
+        {
+          "acommodity": "X",
+          "acost": {
+            "contents": {
+              "acommodity": "Y",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 1,
+                "decimalPlaces": 0,
+                "floatingPoint": 1
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": false,
+                "asdecimalmark": null,
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "NoRounding"
+              }
+            },
+            "tag": "UnitCost"
+          },
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 2,
+            "decimalPlaces": 0,
+            "floatingPoint": 2
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        },
+        {
+          "acommodity": "X",
+          "acost": {
+            "contents": {
+              "acommodity": "Y",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 2,
+                "decimalPlaces": 0,
+                "floatingPoint": 2
+              },
+              "astyle": {
+                "ascommodityside": "R",
+                "ascommodityspaced": false,
+                "asdecimalmark": null,
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "NoRounding"
+              }
+            },
+            "tag": "UnitCost"
+          },
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 2,
+            "decimalPlaces": 0,
+            "floatingPoint": 2
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ],
+    [
+      "b",
+      "b",
+      0,
+      [
+        {
+          "acommodity": "X",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 3,
+            "decimalPlaces": 0,
+            "floatingPoint": 3
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ]
+  ],
+  [
+    {
+      "acommodity": "X",
+      "acost": null,
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": 3,
+        "decimalPlaces": 0,
+        "floatingPoint": 3
+      },
+      "astyle": {
+        "ascommodityside": "R",
+        "ascommodityspaced": false,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 0,
+        "asrounding": "HardRounding"
+      }
+    },
+    {
+      "acommodity": "X",
+      "acost": {
+        "contents": {
+          "acommodity": "Y",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 1,
+            "decimalPlaces": 0,
+            "floatingPoint": 1
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": false,
+            "asdecimalmark": null,
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "NoRounding"
+          }
+        },
+        "tag": "UnitCost"
+      },
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0,
+        "floatingPoint": 2
+      },
+      "astyle": {
+        "ascommodityside": "R",
+        "ascommodityspaced": false,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 0,
+        "asrounding": "HardRounding"
+      }
+    },
+    {
+      "acommodity": "X",
+      "acost": {
+        "contents": {
+          "acommodity": "Y",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 2,
+            "decimalPlaces": 0,
+            "floatingPoint": 2
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": false,
+            "asdecimalmark": null,
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "NoRounding"
+          }
+        },
+        "tag": "UnitCost"
+      },
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": 2,
+        "decimalPlaces": 0,
+        "floatingPoint": 2
+      },
+      "astyle": {
+        "ascommodityside": "R",
+        "ascommodityspaced": false,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 0,
+        "asrounding": "HardRounding"
+      }
+    }
+  ]
+]
+

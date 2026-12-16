@@ -1,0 +1,170 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2018-10-07",
+    "tdate2": null,
+    "tdescription": "MARKET",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "expenses:groceries:food",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 20,
+              "decimalPlaces": 0,
+              "floatingPoint": 20
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "budget:groceries",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -20,
+              "decimalPlaces": 0,
+              "floatingPoint": -20
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "BalancedVirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_generated-posting",
+            "= ^expenses:groceries"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:bank:checking",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 20,
+              "decimalPlaces": 0,
+              "floatingPoint": 20
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "BalancedVirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_generated-posting",
+            "= ^expenses:groceries"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:bank:checking",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -20,
+              "decimalPlaces": 0,
+              "floatingPoint": -20
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 5,
+        "sourceName": "fixtures/oracle/reports/upstream/journal/auto-postings/03.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 8,
+        "sourceName": "fixtures/oracle/reports/upstream/journal/auto-postings/03.journal"
+      }
+    ],
+    "tstatus": "Cleared",
+    "ttags": [
+      [
+        "_modified-transaction",
+        ""
+      ]
+    ]
+  }
+]

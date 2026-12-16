@@ -1,0 +1,21 @@
+~ 2021-01-03  sixth, because forecast transactions come after normal transactions
+    (a)           6
+
+2021-01-03 fifth
+    (a)           5
+
+2021-01-02 third
+    (a)           3
+
+2021-01-02 fourth, because same day is in parse order
+    (a)           4
+
+2021-01-01 first
+    (a)           1
+
+2021-01-03 second, because of posting date
+    (a)           2  ; date:2021-01-01
+
+2021-01-04 seventh, because posting date is not matching
+    (a)           7
+    (b)           0  ; date:2021-01-01

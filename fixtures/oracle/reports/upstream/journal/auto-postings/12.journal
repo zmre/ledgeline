@@ -1,0 +1,7 @@
+= ^expenses:groceries
+    [budget:groceries]                           *-1
+    [assets:bank:checking]                        *1
+
+2020/10/7 * MARKET
+    expenses:groceries:food
+    assets:bank:checking                         $-20

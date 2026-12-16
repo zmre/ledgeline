@@ -1,0 +1,26 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2017-01-01",
+    "tdate2": null,
+    "tdescription": "%",
+    "tindex": 1,
+    "tpostings": [],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 1,
+        "sourceName": "fixtures/oracle/reports/upstream/journal/status/01.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
+        "sourceName": "fixtures/oracle/reports/upstream/journal/status/01.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

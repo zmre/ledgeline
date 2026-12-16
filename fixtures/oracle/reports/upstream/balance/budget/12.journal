@@ -1,0 +1,19 @@
+~ monthly from 2019-01
+  expenses:bills     $100  ; bills has a $100 budget of its own, separate from subaccounts
+  expenses:bills:a    $20  ; a has non-zero budget and non-zero posted amount
+  expenses:bills:b   $200  ; b's budget is larger than bills'; we can see it's added to, not part of, that
+  expenses:bills:c    $50  ; c has a budget but no postings
+  expenses:bills:f     $0  ; f has an explicit zero budget
+  income:cash              ; cash has a negative $370 budget balancing the above
+
+2019-01-01 transaction1
+  income:cash
+  expenses:bills:a    $10
+  expenses:bills:b    $40
+  expenses:bills:d    $20  ; d has postings but no budget
+  expenses:bills:e    $10  ; e has postings summing to zero, and no budget
+  expenses:bills:f    $10
+
+2019-01-02 transaction2
+  income:cash
+  expenses:bills:e    -$10

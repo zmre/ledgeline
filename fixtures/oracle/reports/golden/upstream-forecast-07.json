@@ -1,0 +1,31 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2000-02-01",
+    "tdate2": null,
+    "tdescription": "forecast",
+    "tindex": 2,
+    "tpostings": [],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 3,
+        "sourceName": "fixtures/oracle/reports/upstream/forecast/07.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 4,
+        "sourceName": "fixtures/oracle/reports/upstream/forecast/07.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "_generated-transaction",
+        "~ next month"
+      ]
+    ]
+  }
+]

@@ -1,0 +1,7 @@
+account a
+account b
+account c
+
+2025-01-01 txn
+    a       1
+    c      -1

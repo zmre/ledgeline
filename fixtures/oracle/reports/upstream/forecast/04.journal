@@ -1,0 +1,11 @@
+2016/01/01
+    expenses:fun  $10 ; more fireworks
+    assets:cash
+
+2016/12/02
+    expenses:housing  $600
+    assets:cash
+
+~ yearly from 2016
+    income  $-10000 ; bonus
+    assets:cash

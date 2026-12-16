@@ -1,0 +1,31 @@
+2026-01-05 groceries
+    assets:checking
+    expenses:food:groceries     150
+
+2026-01-10 gift
+    assets:checking
+    expenses:gifts               50
+
+2026-01-20 books
+    assets:checking
+    expenses:books              120
+
+2026-02-05 groceries
+    assets:checking
+    expenses:food:groceries      80
+
+2026-02-06 snacks
+    assets:checking
+    expenses:food:snacks         20
+
+2026-02-08 restaurant
+    assets:checking
+    expenses:food:dining        110
+
+2026-02-10 gift
+    assets:checking
+    expenses:gifts              200
+
+2026-03-01 salary
+    income:salary             -1000
+    assets:checking

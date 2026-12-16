@@ -1,0 +1,52 @@
+{
+  "cbrDates": [
+    [
+      {
+        "contents": "2016-10-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2016-11-01",
+        "tag": "Exact"
+      }
+    ]
+  ],
+  "cbrSubreports": [
+    [
+      "Cash flows",
+      {
+        "prDates": [
+          [
+            {
+              "contents": "2016-10-01",
+              "tag": "Exact"
+            },
+            {
+              "contents": "2016-11-01",
+              "tag": "Exact"
+            }
+          ]
+        ],
+        "prRows": [],
+        "prTotals": {
+          "prrAmounts": [
+            []
+          ],
+          "prrAverage": [],
+          "prrName": [],
+          "prrTotal": []
+        }
+      },
+      true
+    ]
+  ],
+  "cbrTitle": "Cashflow Statement 2016-10",
+  "cbrTotals": {
+    "prrAmounts": [
+      []
+    ],
+    "prrAverage": [],
+    "prrName": [],
+    "prrTotal": []
+  }
+}

@@ -1,0 +1,7 @@
+2026-01-01 groceries paid cash
+    expenses:food             10
+    assets:cash
+
+2026-01-02 groceries paid by card
+    expenses:food             20
+    liabilities:card

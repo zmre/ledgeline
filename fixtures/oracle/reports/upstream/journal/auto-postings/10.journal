@@ -1,0 +1,8 @@
+= ^Expenses:Joint
+    Expenses:Joint                                               *-1
+    Liabilities:Joint:Bob                                       *0.5
+    Liabilities:Joint:Bill                                      *0.5
+
+2018/01/01
+    Expenses:Joint:Widgets                                   $100.00
+    Assets:Joint:Bank                                        -£50.00

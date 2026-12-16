@@ -1,0 +1,4 @@
+2016/02/16 Member Fee Payment John Doe
+    assets:bank account                                   2 EUR
+    income:member fees                                  -2 EUR
+      ; member: John Doe

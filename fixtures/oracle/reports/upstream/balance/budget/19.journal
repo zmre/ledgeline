@@ -1,0 +1,7 @@
+2023-07-01
+    expenses:rent                  $100
+    income:gifts:cash
+
+~ monthly
+    (income:employment)           $-100
+    (income:gifts:cash)           $-100

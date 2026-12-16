@@ -1,0 +1,8 @@
+account revenues:b
+account revenues:a
+account expenses:y
+account expenses:x
+
+2025-01-01 txn
+    revenues:a      -1
+    expenses:x       1

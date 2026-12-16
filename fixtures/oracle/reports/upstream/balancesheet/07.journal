@@ -1,0 +1,13 @@
+2018-10-01
+   income:whatever
+   assets:bank      $100
+   assets:bank:subaccount  $10
+   assets:bank:this subaccount should disappear  $10
+
+2018-10-02
+   assets:bank:this subaccount should disappear  -$10
+   assets:bank
+
+2018-10-03
+   assets:this account should not disappear:subaccount   -$10
+   assets:this account should not disappear

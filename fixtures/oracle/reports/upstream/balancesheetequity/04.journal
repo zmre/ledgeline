@@ -1,0 +1,9 @@
+2019-01-01 opening
+    assets:cash               1000 EUR
+    equity:opening
+
+2019-01-10 buy
+    assets:shares             10 ETF @ 11 EUR
+    assets:cash
+
+P 2019-02-01 ETF 13 EUR
