@@ -778,6 +778,13 @@ export const settings = {
         state.autoSortJournal = on;
         save({autoSortJournal: on}, true);
     },
+    get importExplicitCosts(): boolean {
+        return state.importExplicitCosts;
+    },
+    set importExplicitCosts(on: boolean) {
+        state.importExplicitCosts = on;
+        save({importExplicitCosts: on}, true);
+    },
     /**
      * Check for a newer release on startup — "ask" until the
      * consent dialog is answered. App-wide, never in a ledger's file.

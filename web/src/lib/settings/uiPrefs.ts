@@ -172,6 +172,7 @@ export const PINNABLE_UI_PREF_KEYS = [
     "receivableMatching",
     "returnIncomeAccounts",
     "autoSortJournal",
+    "importExplicitCosts",
     "journalRows",
     "journalAmounts",
     "journalAutoRunning",
@@ -296,6 +297,12 @@ export interface UiPrefs {
      */
     autoSortJournal: boolean;
     /**
+     * Write the cost an imported entry's two commodities imply (`@@`)
+     * rather than leaving it for hledger to infer. On by default. Not in
+     * effect yet: imports write entries as the statement gives them.
+     */
+    importExplicitCosts: boolean;
+    /**
      * Check GitHub for a newer release on startup. "ask" until the
      * consent dialog is answered; app-wide (never in a ledger's file).
      */
@@ -364,6 +371,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "receivableMatching",
     "returnIncomeAccounts",
     "autoSortJournal",
+    "importExplicitCosts",
     "checkForUpdates",
     "skippedUpdateVersion",
     "journalRows",
@@ -501,6 +509,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     receivableMatching: RECEIVABLE_MATCHING_DEFAULT,
     returnIncomeAccounts: [...RETURN_INCOME_DEFAULT],
     autoSortJournal: false,
+    importExplicitCosts: true,
     checkForUpdates: CHECK_PREF_DEFAULT,
     skippedUpdateVersion: null,
     journalRows: JOURNAL_ROWS_DEFAULT,
@@ -575,6 +584,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
             : base.receivableMatching,
         returnIncomeAccounts: Array.isArray(parsed.returnIncomeAccounts) ? cleanFilters(parsed.returnIncomeAccounts) : [...base.returnIncomeAccounts],
         autoSortJournal: flag(parsed.autoSortJournal, base.autoSortJournal),
+        importExplicitCosts: flag(parsed.importExplicitCosts, base.importExplicitCosts),
         checkForUpdates: isCheckPref(parsed.checkForUpdates) ? parsed.checkForUpdates : base.checkForUpdates,
         // Checked by the engine, which compares it as a version; "" is none.
         skippedUpdateVersion: typeof parsed.skippedUpdateVersion === "string" && parsed.skippedUpdateVersion !== "" ? parsed.skippedUpdateVersion : null,

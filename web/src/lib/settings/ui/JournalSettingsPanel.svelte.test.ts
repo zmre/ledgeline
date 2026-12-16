@@ -1,5 +1,6 @@
 // Settings → Journal: the row layout and amounts choices and the
-// `autoSortJournal` toggle read and write the settings store; the notice of
+// `autoSortJournal` and `importExplicitCosts` toggles read and write the
+// settings store; the notice of
 // files read outside the folder (issue #157) reads the journal store.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
@@ -18,6 +19,7 @@ vi.mock("#lib/stores/journal.svelte.js", () => ({
 
 afterEach(() => {
     settings.autoSortJournal = false;
+    settings.importExplicitCosts = true;
     settings.journalRows = "auto";
     settings.journalAmounts = "signed";
     settings.journalDetail = false;
@@ -31,6 +33,14 @@ describe("COMPONENT JournalSettingsPanel", () => {
         expect(toggle.checked).toBe(false);
         await fireEvent.click(toggle);
         expect(settings.autoSortJournal).toBe(true);
+    });
+
+    it("writes imported costs out by default, and saves turning it off", async () => {
+        render(JournalSettingsPanel);
+        const toggle = screen.getByTestId("journal-explicit-costs") as HTMLInputElement;
+        expect(toggle.checked).toBe(true);
+        await fireEvent.click(toggle);
+        expect(settings.importExplicitCosts).toBe(false);
     });
 
     it("shows the setting as saved", () => {

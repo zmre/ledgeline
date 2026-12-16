@@ -5438,6 +5438,8 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                   })(),
         // Defaulted when absent, like the keys above.
         autoSortJournal: prefs.autoSortJournal === undefined ? false : bool("autoSortJournal"),
+        // Defaulted when absent, like the keys above.
+        importExplicitCosts: prefs.importExplicitCosts === undefined ? true : bool("importExplicitCosts"),
         // Defaulted when absent like the keys above. No skipped
         // version may come as null or "" (the engine's empty string).
         checkForUpdates:
