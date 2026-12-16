@@ -28,6 +28,11 @@ autobenches = false
 # `HledgerError::Disabled` without spawning anything. Turned on by
 # `ledgeline`'s `external-tools` feature.
 process = []
+# `oracle`: canonical transactions and the comparator that checks an engine's
+# answer against hledger's committed goldens (`fixtures/oracle/`). Test
+# support: off by default, turned on by the suites that use it (this crate's
+# own through the dev-dependency below).
+oracle = []
 
 [dependencies]
 serde = { workspace = true }
@@ -64,6 +69,8 @@ url = "2"
 rustix = { workspace = true }
 
 [dev-dependencies]
+# This crate's own `oracle` feature, for its oracle suites.
+ledgeline-core = { path = ".", features = ["oracle"] }
 proptest = { workspace = true }
 proptest-derive = { workspace = true }
 # Builds the allocation-bomb workbooks the spreadsheet tests feed the reader.

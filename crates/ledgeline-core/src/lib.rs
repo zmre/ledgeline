@@ -94,6 +94,10 @@ pub mod lots;
 pub mod matching;
 pub mod model;
 pub mod new_ledger;
+// hledger as the reference: canonical transactions and the equivalence
+// comparator the oracle suites use. Test support, off by default.
+#[cfg(feature = "oracle")]
+pub mod oracle;
 pub mod parse;
 pub mod periodic;
 pub mod pinned;
