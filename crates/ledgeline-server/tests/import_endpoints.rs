@@ -2808,6 +2808,64 @@ async fn a_semicolon_separator_rules_file_reads_the_staged_statement() {
     assert!(entries.contains("$-3.25"), "{entries}");
 }
 
+/// **A conversion is written with the cost hledger infers, unless the
+/// `importExplicitCosts` setting is off.** A statement moving dollars into
+/// euros makes entries balanced by two commodities. By default the dry run
+/// (and so the commit) writes the cost (`@@`), grouped and marked as the
+/// journal's `commodity` directives write each commodity; with the setting
+/// off, the amounts alone.
+#[tokio::test]
+async fn an_imported_conversion_writes_its_cost_unless_the_setting_is_off() {
+    let tree = Tree::bare();
+    std::fs::write(
+        tree.path("main.journal"),
+        format!("commodity $1,000.00\ncommodity 1.000,00 EUR\n\n{OPENING}"),
+    )
+    .expect("rewrite the journal");
+    std::fs::write(
+        tree.path("import/bank.csv.rules"),
+        "skip 1\nfields date, description, usd, eur\n\
+         account1 assets:bank:checking\namount1 %usd\ncurrency1 $\n\
+         account2 assets:bank:euro\namount2 %eur\ncurrency2 EUR\n",
+    )
+    .expect("write rules");
+    let tree = Tree {
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    };
+    let statement = "Date,Description,USD,EUR\n2026-01-15,Exchange,-1000.00,925.50\n";
+    async fn dry_run(tree: &Tree, statement: &str) -> Value {
+        let (_, staged) = upload(tree, "bank.csv", statement.as_bytes().to_vec()).await;
+        let id = staged["stageId"].as_str().expect("a stageId");
+        let (status, response) = post(
+            tree,
+            "/api/import/dry-run",
+            dry_run_body(id, "import/bank.csv.rules"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        response
+    }
+
+    let response = dry_run(&tree, statement).await;
+    let entries = as_text(&response["entries"]);
+    assert!(entries.contains("$-1,000.00 @@ EUR925,50\n"), "{response}");
+
+    std::fs::write(
+        tree.path("ledgeline.toml"),
+        "[ui]\nimportExplicitCosts = false\n",
+    )
+    .expect("turn the setting off");
+    let tree = Tree {
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    };
+    let response = dry_run(&tree, statement).await;
+    let entries = as_text(&response["entries"]);
+    assert!(entries.contains("$-1,000.00\n"), "{response}");
+    assert!(!entries.contains('@'), "{response}");
+}
+
 /// **The entries Ledgeline appends are the entries `hledger import` appends.**
 ///
 /// The same statement is imported into a copy of the same journal by
