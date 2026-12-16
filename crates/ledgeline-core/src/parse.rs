@@ -1097,9 +1097,12 @@ fn parse_journal_source(
         // `=QUERY` with no space is an auto-posting rule too: hledger reads
         // `=revenue:other` exactly as `= revenue:other` (verified, 1.52), so
         // it must not fall through to "unsupported directive" and refuse the
-        // whole file.
+        // whole file. Likewise `~monthly` with no space is a periodic rule,
+        // as hledger reads it.
         let keyword = if trimmed.starts_with('=') {
             "="
+        } else if trimmed.starts_with('~') {
+            "~"
         } else {
             trimmed.split_whitespace().next().unwrap_or("")
         };
@@ -3139,7 +3142,9 @@ fn parse_price_directive(
     // which split a quoted symbol (`"green apples"` became `"green`) and left
     // the rest of the name in front of the price.
     let (commodity, rest) = split_price_commodity(rest).ok_or_else(malformed)?;
-    let price_str = rest.fast_trim();
+    // A `;` comment may follow the price, as on any directive.
+    let (price_str, _comment) = split_comment(rest);
+    let price_str = price_str.fast_trim();
     if price_str.is_empty() {
         return Err(malformed());
     }
@@ -4154,15 +4159,16 @@ fn parse_transaction(
         parse_header(lines[start]).map_err(|e| locate(source_name, header_no, lines[start], e))?;
     let date = normalize_date(&header.date, default_year)
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
+    // A yearless secondary date (`2014/1/1=1/2`), like a posting's yearless
+    // `date:`/`date2:` tag (`3/4`), takes the primary date's year, ahead of
+    // any `Y` directive: hledger reads `2014/12/31=1/2` as 2014-01-02.
+    let txn_year = iso_year(&date);
     let date2 = header
         .date2
         .as_deref()
-        .map(|d| normalize_date(d, default_year))
+        .map(|d| normalize_date(d, txn_year))
         .transpose()
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
-    // A posting's `date:`/`date2:` tag may be yearless (`3/4`); hledger infers
-    // the year from the transaction's primary date.
-    let txn_year = iso_year(&date);
 
     let mut header = header;
     let mut raw_postings: Vec<RawPosting> = Vec::new();
@@ -7642,6 +7648,52 @@ mod tests {
             .map(|t| t.date.as_str())
             .collect();
         assert_eq!(dates, vec!["2026-01-15", "2026-02-05", "2024-07-01"]);
+    }
+
+    #[test]
+    fn a_periodic_rule_may_have_no_space_after_the_tilde() {
+        let text = concat!(
+            "~weekly\n",
+            "    (expenses:food)   $10\n",
+            "\n",
+            "2026-01-05 x\n",
+            "    a   $1\n",
+            "    b\n",
+        );
+        let journal = parse_journal(text, "j.journal").unwrap();
+        assert_eq!(journal.periodic_transactions.len(), 1);
+        assert_eq!(journal.transactions.len(), 1);
+    }
+
+    #[test]
+    fn a_price_directive_may_end_with_a_comment() {
+        let text = concat!(
+            "D 1000.00 H\n",
+            "P 2015/08/15 EEEE  41.66   ; priced in the default commodity\n",
+            "P 2015/08/16 EEEE  $42 ; in dollars\n",
+        );
+        let journal = parse_journal(text, "j.journal").unwrap();
+        let targets: Vec<&str> = journal
+            .prices
+            .iter()
+            .map(|p| p.target().0.as_str())
+            .collect();
+        assert_eq!(targets, vec!["H", "$"]);
+    }
+
+    #[test]
+    fn a_yearless_secondary_date_takes_the_primary_year() {
+        let text = concat!(
+            "Y 2010\n",
+            "\n",
+            "2014/12/31=1/2 x\n",
+            "    a   $1\n",
+            "    b\n",
+        );
+        let journal = parse_journal(text, "j.journal").unwrap();
+        assert_eq!(journal.transactions[0].date2.as_deref(), Some("2014-01-02"));
+        let journal = parse_journal("2014/1/1=1/2 x\n    a   $1\n    b\n", "j.journal").unwrap();
+        assert_eq!(journal.transactions[0].date2.as_deref(), Some("2014-01-02"));
     }
 
     #[test]
