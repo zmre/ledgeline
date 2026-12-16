@@ -1,0 +1,8 @@
+2026-02-01 Pay
+    assets:from                                 -925,50 EUR = -925,50 EUR
+    expenses:to                                  925,50 EUR
+
+2026-02-02 Big
+    assets:from                               -2.300, EUR = -3.225,50 EUR
+    expenses:to                                2.300, EUR
+
