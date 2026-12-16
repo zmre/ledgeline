@@ -22,6 +22,15 @@
 //!   amountless posting compares as zero.
 //! - `cur:` — a regex that must match the WHOLE commodity symbol.
 //! - `status:` / `status:!` / `status:*`, `depth:N`, `date:PERIOD`.
+//! - `date2:PERIOD` — the secondary date (the posting's, else the
+//!   transaction's), falling back to the primary date where there is none.
+//! - `type:CODES` — one or more of hledger's account type letters
+//!   `ALERXCVGUM`, case-insensitive (`type:RX`, `type:ALE`, `type:C`). An
+//!   account's type is the `type:` tag declared on it or its nearest
+//!   ancestor (passed in the inherited tags), else the one its name implies.
+//!   `A`, `E` and `R` also match their subtypes: `C` (cash) under `A`, `V`
+//!   (conversion), `U` (unrealised gain) and `M` (imbalance) under `E`, `G`
+//!   (gain) under `R`. Checked with hledger 2.0.99 `bal type:…`.
 //! - `real:` and `real:1` select real postings; any other value (`real:0`,
 //!   but also `real:yes`, `real:true`) selects virtual ones.
 //! - `not:` negates any term.
@@ -31,8 +40,9 @@
 //!
 //! # What is refused, and how
 //!
-//! `expr:`/`any:`/`all:` boolean queries, `date2:`, `type:`, open-ended dates
-//! and a regex the `regex` crate cannot compile are not guessed at. The query
+//! `expr:`/`any:`/`all:` boolean queries, `change:`/`balance:`/`find:`,
+//! relative dates (they need a "today") and a regex the `regex` crate cannot
+//! compile are not guessed at. The query
 //! is [`Query::unsupported`] and says why; a rule holding one is kept, shown
 //! and never fires — the same "still parsed, still carried, locked" contract
 //! period expressions have. A query this module misread would
@@ -93,6 +103,50 @@ enum Term {
     Real(bool),
     Depth(usize),
     Date(Option<String>, Option<String>),
+    Date2(Option<String>, Option<String>),
+    Type(TypeMask),
+}
+
+/// A set of hledger account type letters, as `type:` reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TypeMask(u16);
+
+impl TypeMask {
+    const LETTERS: &'static str = "alerxcvgum";
+
+    fn parse(value: &str) -> Option<Self> {
+        if value.is_empty() {
+            return None;
+        }
+        value.chars().try_fold(Self(0), |mask, c| {
+            let at = Self::LETTERS.find(c.to_ascii_lowercase())?;
+            Some(Self(mask.0 | 1 << at))
+        })
+    }
+
+    fn has(self, letter: char) -> bool {
+        Self::LETTERS
+            .find(letter)
+            .is_some_and(|at| self.0 & (1 << at) != 0)
+    }
+
+    /// Whether an account of type `ty` matches, subtypes folded into their
+    /// parents.
+    fn admits(self, ty: crate::lots::config::AcctType) -> bool {
+        use crate::lots::config::AcctType;
+        match ty {
+            AcctType::Asset => self.has('a'),
+            AcctType::Cash => self.has('a') || self.has('c'),
+            AcctType::Liability => self.has('l'),
+            AcctType::Equity => self.has('e'),
+            AcctType::Conversion => self.has('e') || self.has('v'),
+            AcctType::UnrealisedGain => self.has('e') || self.has('u'),
+            AcctType::Imbalance => self.has('e') || self.has('m'),
+            AcctType::Revenue => self.has('r'),
+            AcctType::Gain => self.has('r') || self.has('g'),
+            AcctType::Expense => self.has('x'),
+        }
+    }
 }
 
 impl Query {
@@ -101,7 +155,28 @@ impl Query {
     #[must_use]
     pub fn parse(raw: &str) -> Self {
         let raw = raw.trim().to_string();
-        let compiled = compile(&raw);
+        let compiled = tokens(&raw).and_then(|tokens| compile(&tokens));
+        Self { raw, compiled }
+    }
+
+    /// A query from terms already split, as a command line's arguments are:
+    /// each term is one word however many spaces it holds, and quotes in it
+    /// are literal. Infallible, as [`Query::parse`].
+    #[must_use]
+    pub fn from_terms<S: AsRef<str>>(terms: &[S]) -> Self {
+        let terms: Vec<String> = terms.iter().map(|t| t.as_ref().to_string()).collect();
+        let raw = terms
+            .iter()
+            .map(|t| {
+                if t.is_empty() || t.contains(char::is_whitespace) {
+                    format!("'{t}'")
+                } else {
+                    t.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let compiled = compile(&terms);
         Self { raw, compiled }
     }
 
@@ -174,7 +249,9 @@ impl Query {
 
     /// Whether this query matches `posting` of `txn`. `inherited` is the tags
     /// the posting inherits beyond its own and its transaction's (its
-    /// account's and commodity's). An unsupported query matches nothing.
+    /// account's and commodity's); a `type:` term finds the account's
+    /// declared type there, so leaving them out reads every account's type
+    /// from its name alone. An unsupported query matches nothing.
     #[must_use]
     pub fn matches(
         &self,
@@ -243,9 +320,38 @@ fn term_matches(
         Term::Depth(depth) => posting.account.0.split(':').count() <= *depth,
         Term::Date(start, end) => {
             let date = posting.date.as_deref().unwrap_or(&txn.date);
-            start.as_deref().is_none_or(|s| date >= s) && end.as_deref().is_none_or(|e| date < e)
+            in_bounds(date, start.as_deref(), end.as_deref())
+        }
+        Term::Date2(start, end) => {
+            let date = posting
+                .date2
+                .as_deref()
+                .or(txn.date2.as_deref())
+                .or(posting.date.as_deref())
+                .unwrap_or(&txn.date);
+            in_bounds(date, start.as_deref(), end.as_deref())
+        }
+        Term::Type(mask) => {
+            account_type(&posting.account.0, inherited).is_some_and(|ty| mask.admits(ty))
         }
     }
+}
+
+fn in_bounds(date: &str, start: Option<&str>, end: Option<&str>) -> bool {
+    start.is_none_or(|s| date >= s) && end.is_none_or(|e| date < e)
+}
+
+/// An account's type: the `type:` tag among the tags it inherits (its own
+/// declaration's first, then its ancestors'), else the one its name implies.
+fn account_type(
+    account: &str,
+    inherited: &[(String, String)],
+) -> Option<crate::lots::config::AcctType> {
+    inherited
+        .iter()
+        .find(|(name, _)| name == "type")
+        .and_then(|(_, value)| crate::lots::config::AcctType::parse(value))
+        .or_else(|| crate::lots::config::infer_type(account))
 }
 
 /// `amt:` — each of the posting's amounts compared against `n`, signed or by
@@ -286,15 +392,15 @@ fn note(description: &str) -> &str {
         .map_or(description, |(_, note)| note.trim())
 }
 
-fn compile(raw: &str) -> Result<Compiled, String> {
+fn compile(tokens: &[String]) -> Result<Compiled, String> {
     let mut compiled = Compiled {
         descriptions: Vec::new(),
         accounts: Vec::new(),
         statuses: Vec::new(),
         others: Vec::new(),
     };
-    for token in tokens(raw)? {
-        let (negated, term) = term(&token)?;
+    for token in tokens {
+        let (negated, term) = term(token)?;
         match (negated, term) {
             (false, Term::Desc(pattern)) => compiled.descriptions.push(pattern),
             (false, Term::Acct(pattern)) => compiled.accounts.push(pattern),
@@ -350,6 +456,10 @@ fn term(token: &str) -> Result<(bool, Term), String> {
         negated = !negated;
         rest = after;
     }
+    if rest.starts_with("::") {
+        // hledger 2's short form of `find:`, not an account name.
+        return Err("`::` (find:) queries are not supported yet".to_string());
+    }
     let (prefix, value) = rest.split_once(':').unwrap_or(("", rest));
     let term = match prefix {
         "acct" => Term::Acct(pattern(value)?),
@@ -382,7 +492,15 @@ fn term(token: &str) -> Result<(bool, Term), String> {
                 .ok_or_else(|| format!("`date:{value}` is not a period this engine reads"))?;
             Term::Date(start, end)
         }
-        "date2" | "type" | "expr" | "any" | "all" => {
+        "date2" => {
+            let (start, end) = crate::parse::date_query_bounds(value)
+                .ok_or_else(|| format!("`date2:{value}` is not a period this engine reads"))?;
+            Term::Date2(start, end)
+        }
+        "type" => Term::Type(TypeMask::parse(value).ok_or_else(|| {
+            format!("`type:{value}` is not a set of account type letters (ALERXCVGUM)")
+        })?),
+        "expr" | "any" | "all" | "change" | "balance" | "find" => {
             return Err(format!("`{prefix}:` queries are not supported yet"));
         }
         // Not a query prefix: an account name with colons in it, which is the
@@ -681,8 +799,12 @@ mod tests {
     fn a_query_this_engine_cannot_evaluate_says_why_and_matches_nothing() {
         for query in [
             "expr:'food and not lunch'",
-            "type:X",
-            "date2:2026",
+            "any:cash",
+            "change:>100",
+            "find:lunch",
+            "::lunch",
+            "type:Z",
+            "date2:last month",
             "(unclosed",
             "'open quote",
         ] {
@@ -692,6 +814,90 @@ mod tests {
             let txn = &journal.transactions[0];
             assert!(!parsed.matches(txn, &txn.postings[0], &[]));
         }
+    }
+
+    /// `type:` reads the declared `type:` tag (the account's or its nearest
+    /// ancestor's, as inherited tags carry it), else the name's type, with
+    /// `A`, `E`, `R` taking their subtypes. Every expectation is `hledger bal
+    /// -N type:…`'s over this journal (hledger 2.0.99, 2026-12-15).
+    #[test]
+    fn type_matches_declared_then_inferred_account_types_as_hledger_does() {
+        let journal = parse_journal(
+            "account money       ; type: C\n\
+             account stuff:owed  ; type: L\n\
+             2026-01-01 x\n\
+             \x20   money:wallet       10 USD\n\
+             \x20   asset:thing         1 USD\n\
+             \x20   assets:thing        1 USD\n\
+             \x20   revenue:x          -2 USD\n\
+             \x20   income:y           -2 USD\n\
+             \x20   stuff:owed:card    -3 USD\n\
+             \x20   liability:z        -1 USD\n\
+             \x20   expense:food        1 USD\n\
+             \x20   equity:conversion  -1 USD\n\
+             \x20   expenses:misc      -4 USD\n",
+            "t.journal",
+        )
+        .expect("parses");
+        let accounts = |query: &str| -> Vec<String> {
+            let mut found: Vec<String> = Query::parse(query)
+                .matching_postings(&journal)
+                .into_iter()
+                .map(|(_, posting)| posting.account.0.clone())
+                .collect();
+            found.sort();
+            found
+        };
+        assert_eq!(
+            accounts("type:A"),
+            ["asset:thing", "assets:thing", "money:wallet"]
+        );
+        assert_eq!(accounts("type:C"), ["money:wallet"]);
+        assert_eq!(accounts("type:L"), ["liability:z", "stuff:owed:card"]);
+        assert_eq!(accounts("type:R"), ["income:y", "revenue:x"]);
+        assert_eq!(accounts("type:X"), ["expense:food", "expenses:misc"]);
+        assert_eq!(accounts("type:E"), ["equity:conversion"]);
+        assert_eq!(
+            accounts("type:rx"),
+            ["expense:food", "expenses:misc", "income:y", "revenue:x"]
+        );
+        assert_eq!(accounts("not:type:ALERX"), Vec::<String>::new());
+    }
+
+    /// `date2:` matches the secondary date, else the primary one (`hledger
+    /// reg date2:2026-02` lists both, hledger 2.0.99, 2026-12-15).
+    #[test]
+    fn date2_matches_secondary_dates_falling_back_to_primary() {
+        let text = "2026-01-15=2026-02-03 lunch\n    expenses:food  20 USD\n    liabilities:card\n\n\
+                    2026-02-01 salary\n    assets:bank  3000 USD\n    income:salary\n\n\
+                    2026-02-20=2026-03-01 late\n    expenses:food  5 USD\n    liabilities:card\n";
+        let q = Query::from_terms(&["date2:2026-02", "expenses"]);
+        assert_eq!(q.unsupported(), None);
+        let journal = parse_journal(text, "d.journal").expect("parses");
+        let hits: Vec<&str> = q
+            .matching_postings(&journal)
+            .into_iter()
+            .map(|(txn, _)| txn.description.as_str())
+            .collect();
+        assert_eq!(hits, ["lunch"]);
+        assert_eq!(
+            matched_in(text, "date2:2026-02"),
+            [
+                "15 expenses:food",
+                "15 liabilities:card",
+                "01 assets:bank",
+                "01 income:salary"
+            ]
+        );
+    }
+
+    /// Terms already split keep their spaces and quotes as written.
+    #[test]
+    fn from_terms_takes_each_term_whole() {
+        let q = Query::from_terms(&["desc:team lunch"]);
+        assert_eq!(q.unsupported(), None);
+        assert_eq!(q.raw(), "'desc:team lunch'");
+        assert_eq!(Query::from_terms::<&str>(&[]).raw(), "");
     }
 
     /// The forecast-only idiom: hidden tags are tags.
