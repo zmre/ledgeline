@@ -2888,7 +2888,8 @@ fn classify_matcher(text: &str, base: usize) -> Result<Matcher, OpaqueReason> {
 
 /// Classify a one-line construct.
 ///
-/// The order mirrors hledger's `rulesp`, and it is load-bearing exactly once:
+/// The order matches how hledger reads a rules file (directives first), and it
+/// is load-bearing exactly once:
 /// `skip` is a directive keyword *and* a field name, and trying directives first
 /// is what makes a top-level `skip 1` the directive it is.
 fn classify_line(content: &str, base: usize) -> Classified {
@@ -4204,7 +4205,7 @@ mod tests {
 
     #[test]
     fn indented_whitespace_only_line_keeps_the_block_open() {
-        // hledger's `skipNonNewlineSpaces1` consumes it as a no-op assignment.
+        // hledger reads it as a no-op assignment and keeps the block open.
         let doc = parsed("if FOO\n  account2  a\n   \n  account3  b\nskip 1\n");
         assert_eq!(
             bodies(&doc),
@@ -4950,8 +4951,8 @@ mod tests {
             unreachable!()
         };
         assert_eq!(fields.names, ["date", "amount"]);
-        // hledger's `fieldnamelistp` needs `skipNonNewlineSpaces1` after the
-        // optional `:`, so this one is not a field list at all.
+        // hledger needs a space after `fields` and its optional `:`, so it
+        // does not read this one as a field list at all.
         assert_eq!(
             opaque_reason("fields:date, amount\n"),
             OpaqueReason::Unclassified

@@ -880,7 +880,7 @@ fn tagged(
 }
 
 /// The date a posting is reported under: its own `date:` tag, else its
-/// transaction's — hledger's `postingDate`.
+/// transaction's, as hledger reports it.
 fn posting_date<'a>(
     txn: &'a ledgeline_core::model::Transaction,
     posting: &'a ledgeline_core::model::Posting,

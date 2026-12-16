@@ -19,7 +19,7 @@ pub enum RootCategory {
 }
 
 /// Categorize by hledger's root account name, matched as a WHOLE segment and
-/// case-insensitively, the way hledger 2.0's `accountNameInferType` reads it:
+/// case-insensitively, the way hledger 2.0 infers a type from a name:
 /// `debts:card` is a liability, while `assetsx` and `incometax:federal` are
 /// nothing at all (verified with `hledger accounts --types`). The one root
 /// matcher behind every name inference, [`infer_account_type`] and the lots

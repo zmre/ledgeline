@@ -51,7 +51,7 @@ pub enum Status {
 }
 
 /// Whether a posting is real, an unbalanced virtual (`(a)`), or a balanced
-/// virtual (`[a]`) posting. Mirrors hledger's `ptype`.
+/// virtual (`[a]`) posting. Matches the `ptype` field of hledger's JSON output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PostingType {
     /// A normal, balanced posting.
@@ -237,7 +237,7 @@ impl Amount {
     /// about whether a journal balances.
     ///
     /// A `@@` TOTAL cost is a magnitude and takes the sign of the amount it
-    /// annotates (hledger's `amountCost`), so `-3 AAPL @@ $600.00` costs
+    /// annotates (as hledger reads it), so `-3 AAPL @@ $600.00` costs
     /// `$-600.00`.
     ///
     /// With no `@`/`@@`, a lot annotation's cost stands in for it, as hledger 2
@@ -676,7 +676,7 @@ pub struct AccountDeclaration {
     /// comment, or a `;` line after any of them is read and ignored.
     pub subdirectives: Vec<String>,
     /// Position of the `account` keyword (column is always 1 for a top-level
-    /// directive). Mirrors hledger's `adisourcepos`.
+    /// directive). Matches the `adisourcepos` field of hledger's JSON output.
     pub position: SourcePos,
     /// The resolved file this was declared in, like [`Transaction::source_file`].
     pub source_file: PathBuf,

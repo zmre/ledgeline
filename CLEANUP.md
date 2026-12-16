@@ -269,8 +269,8 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   *Scenario:* `= tag:payee=acme / (auto:hit) 1` over `2026-01-01 * (42) acme | team lunch`: hledger
   adds the posting under both legs, Ledgeline nothing and no diagnostic; `= tag:payee=bob` over
   `dinner ; payee: bob`: Ledgeline generates two postings, hledger none.
-  *Evidence:* query.rs:300-303 (no payee/note branch), 165-173; hledger-lib 1.52 Query.hs
-  matchesPosting (Tag n v) special-cases 'payee'/'note'; ran hledger 1.52 print --auto on four
+  *Evidence:* query.rs:300-303 (no payee/note branch), 165-173; hledger 1.52's output shows
+  `tag:payee`/`tag:note` matching the description's payee/note; ran hledger 1.52 print --auto on four
   scratch journals and the real crate via a throwaway binary — outputs as quoted;
   docs/journal/automatic-postings.md:43 and query.rs:14-17 describe tag: purely as a tag match.
 
@@ -958,8 +958,8 @@ silently. Where a fix is cheap, it is usually "call the helper that already does
   purpose.
   *Scenario:* `= inacct:expenses:food desc:rent / (budget:fired) 1`: hledger generates 2 postings,
   Ledgeline 0 with unsupported null; `= not:inacct:zzz desc:rent`: Ledgeline 2, hledger 0.
-  *Evidence:* query.rs:292, 322, 325-327, 239, 134; auto.rs:84; hledger-lib 1.52 Query.hs:294-298,
-  327, 279; ran hledger 1.52 and a throwaway crate on scratch journals — counts as quoted.
+  *Evidence:* query.rs:292, 322, 325-327, 239, 134; auto.rs:84; ran hledger 1.52 and a throwaway
+  crate on scratch journals — counts as quoted.
 
 - **E5** `crates/ledgeline-core/src/reports/account_report.rs:211` (CONFIRMED)
   account_report_from walks every column map once per section (6 passes, including sections that

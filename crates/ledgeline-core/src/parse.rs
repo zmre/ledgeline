@@ -5671,7 +5671,7 @@ fn group_residual<'a>(
         })
 }
 
-/// hledger's `amountLooksZero`, reproduced exactly: a residual counts as zero
+/// hledger's balanced-entry zero test, as its output shows it: a residual counts as zero
 /// when it rounds away at `precision` decimal places (`|mantissa| <= 5·10^(e-d-1)`
 /// once `e > d`), and must be exactly zero otherwise.
 ///
