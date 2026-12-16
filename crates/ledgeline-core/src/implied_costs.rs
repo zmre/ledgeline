@@ -216,14 +216,12 @@ type PricedKey<'a> = (&'a Commodity, &'a Commodity, Option<Dec>);
 
 /// The cost `group` of `txn` would get, if any (see the module docs).
 fn plan(txn: &Transaction, group: PostingType) -> Option<Plan> {
-    let postings: Vec<&Posting> = txn.postings.iter().filter(|p| p.ptype == group).collect();
-    if postings
-        .iter()
-        .any(|posting| posting.elided && !posting.is_balance_assignment())
-    {
+    // Iterated, not collected: this runs over every entry of every read.
+    let postings = || txn.postings.iter().filter(move |p| p.ptype == group);
+    if postings().any(|posting| posting.elided && !posting.is_balance_assignment()) {
         return None;
     }
-    let amounts = || postings.iter().flat_map(|posting| &posting.amounts);
+    let amounts = || postings().flat_map(|posting: &Posting| &posting.amounts);
     // A cheap exit for the common entry, in one commodity with no cost.
     let first = amounts().next()?;
     if amounts().all(|amount| amount.cost.is_none() && amount.commodity == first.commodity) {
