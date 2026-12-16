@@ -273,6 +273,7 @@ pub static REFUSED: &[Refused] = &[
         "Reporter draws its own charts: add a display block",
     ),
     refused(Some("width"), Some('w'), "it only affects terminal output"),
+    refused(Some("layout"), None, OUTPUT),
 ];
 
 /// The refused flag with this long name.
@@ -303,7 +304,6 @@ pub static OTHER_HLEDGER_FLAGS: &[&str] = &[
     "infer-imbalance",
     "infer-market-prices",
     "lang",
-    "layout",
     "locations",
     "match",
     "new",
