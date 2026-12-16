@@ -20,6 +20,11 @@
 //!   MAGNITUDES. A posting holding more than one commodity matches when any
 //!   one of its amounts does (not "always", as hledger's manual says); an
 //!   amountless posting compares as zero.
+//! - `amt:>$50`, `amt:<200 EUR`, `amt:-$10`, `amt:>="A B" 7` — the same, over
+//!   only the amounts in that commodity (case-sensitive); an amountless
+//!   posting has none, so never matches. Reports then show only that
+//!   commodity's amounts, as for `cur:` ([`Query::admits_commodity`]); a
+//!   negated one narrows nothing. Checked with hledger 2.0.99 `reg`/`bal`.
 //! - `cur:` — a regex that must match the WHOLE commodity symbol.
 //! - `status:` / `status:!` / `status:*`, `depth:N`, `date:PERIOD`.
 //! - `date2:PERIOD` — the secondary date (the posting's, else the
@@ -96,8 +101,7 @@ enum Term {
     Note(Regex),
     Code(Regex),
     Tag(Regex, Option<Regex>),
-    Amt(Ordering, bool, Dec),
-    AmtOr(Ordering, Ordering, bool, Dec),
+    Amt(AmountTest),
     Cur(Regex),
     Status(Status),
     Real(bool),
@@ -105,6 +109,32 @@ enum Term {
     Date(Option<String>, Option<String>),
     Date2(Option<String>, Option<String>),
     Type(TypeMask),
+}
+
+/// An `amt:` comparison.
+#[derive(Debug, Clone)]
+struct AmountTest {
+    /// The orderings of `quantity.cmp(n)` that pass (`<=` is two).
+    accept: (Ordering, Option<Ordering>),
+    /// Signed, or by magnitude.
+    signed: bool,
+    n: Dec,
+    /// Only amounts in this commodity are compared (`amt:>$50`).
+    commodity: Option<String>,
+}
+
+impl AmountTest {
+    fn accepts(&self, quantity: Dec) -> bool {
+        let compared = if self.signed {
+            Ok(quantity)
+        } else {
+            quantity.abs()
+        };
+        compared.is_ok_and(|q| {
+            let ordering = q.cmp(&self.n);
+            ordering == self.accept.0 || Some(ordering) == self.accept.1
+        })
+    }
 }
 
 /// A set of hledger account type letters, as `type:` reads them.
@@ -193,9 +223,12 @@ impl Query {
     }
 
     /// Whether `commodity` passes this query's `cur:` terms (each ANDed,
-    /// `not:cur:` negated), ignoring every other term. A query with no
-    /// `cur:` term, or one that can't be evaluated, passes everything: it is
-    /// for reports that filter amounts by commodity after they are computed.
+    /// `not:cur:` negated) and its `amt:` terms that name a commodity
+    /// (`amt:>$50` admits only `$`; negated, it narrows nothing), ignoring
+    /// every other term. A query with neither, or one that can't be
+    /// evaluated, passes everything: it is for reports that filter amounts by
+    /// commodity after they are computed, as hledger shows only the matching
+    /// commodity's amounts for both.
     #[must_use]
     pub fn admits_commodity(&self, commodity: &str) -> bool {
         let Ok(compiled) = &self.compiled else {
@@ -203,6 +236,10 @@ impl Query {
         };
         compiled.others.iter().all(|(negated, term)| match term {
             Term::Cur(pattern) => pattern.is_match(commodity) != *negated,
+            Term::Amt(AmountTest {
+                commodity: Some(symbol),
+                ..
+            }) => *negated || symbol == commodity,
             _ => true,
         })
     }
@@ -307,10 +344,7 @@ fn term_matches(
                     name.is_match(tag) && value.as_ref().is_none_or(|v| v.is_match(tag_value))
                 })
         }
-        Term::Amt(ordering, signed, n) => amount_matches(posting, *signed, *n, |o| o == *ordering),
-        Term::AmtOr(a, b, signed, n) => {
-            amount_matches(posting, *signed, *n, |o| o == *a || o == *b)
-        }
+        Term::Amt(test) => amount_matches(posting, test),
         Term::Cur(pattern) => posting
             .amounts
             .iter()
@@ -357,23 +391,22 @@ fn account_type(
 /// `amt:` — each of the posting's amounts compared against `n`, signed or by
 /// magnitude; the term matches when ANY of them is accepted. An amountless
 /// posting compares as zero. (hledger's manual says a multi-commodity
-/// posting always matches; hledger 1.52 does this instead.)
-fn amount_matches(
-    posting: &Posting,
-    signed: bool,
-    n: Dec,
-    accept: impl Fn(Ordering) -> bool,
-) -> bool {
-    let amountless = posting.amounts.is_empty().then(Dec::zero);
+/// posting always matches; hledger 1.52 does this instead.) With a
+/// commodity, only that commodity's amounts are compared, and an amountless
+/// posting has none.
+fn amount_matches(posting: &Posting, test: &AmountTest) -> bool {
+    let amountless = (posting.amounts.is_empty() && test.commodity.is_none()).then(Dec::zero);
     let mut quantities = posting
         .amounts
         .iter()
+        .filter(|amount| {
+            test.commodity
+                .as_ref()
+                .is_none_or(|symbol| *symbol == amount.commodity.0)
+        })
         .map(|amount| amount.quantity)
         .chain(amountless);
-    quantities.any(|quantity| {
-        let compared = if signed { Ok(quantity) } else { quantity.abs() };
-        compared.is_ok_and(|q| accept(q.cmp(&n)))
-    })
+    quantities.any(|quantity| test.accepts(quantity))
 }
 
 /// The description before `|`, trimmed; the whole description when there is
@@ -510,24 +543,86 @@ fn term(token: &str) -> Result<(bool, Term), String> {
     Ok((negated, term))
 }
 
-/// `amt:` — `[<|<=|>|>=|=]N`, signed when `N` is written with a sign or is
-/// zero.
+/// `amt:` — `[<|<=|>|>=|=]AMOUNT`, signed when the number is written with a
+/// sign or is zero. AMOUNT is a number with an optional commodity symbol
+/// before or after it, spaced or not, the sign on either side of a leading
+/// symbol (`$50`, `-$50`, `$-50`, `50 EUR`, `EUR-4`, `"A B" 7`). The number
+/// has a `.` decimal mark and no digit groups, as hledger requires.
 fn amount_term(value: &str) -> Result<Term, String> {
-    let (operator, number) = ["<=", ">=", "<", ">", "="]
+    let (operator, amount) = ["<=", ">=", "<", ">", "="]
         .iter()
         .find_map(|op| value.strip_prefix(op).map(|rest| (*op, rest)))
         .unwrap_or(("=", value));
-    let number = number.trim();
-    let n = Dec::parse(number, '.')
-        .map_err(|_| format!("`amt:{value}` is not a number this engine reads"))?;
+    let unreadable = || format!("`amt:{value}` is not an amount this engine reads");
+    let (number, commodity) = split_amount(amount.trim()).ok_or_else(unreadable)?;
+    let n = Dec::parse(&number, '.').map_err(|_| unreadable())?;
     let signed = number.starts_with(['+', '-']) || n == Dec::new(0, 0);
-    Ok(match operator {
-        "<" => Term::Amt(Ordering::Less, signed, n),
-        ">" => Term::Amt(Ordering::Greater, signed, n),
-        "<=" => Term::AmtOr(Ordering::Less, Ordering::Equal, signed, n),
-        ">=" => Term::AmtOr(Ordering::Greater, Ordering::Equal, signed, n),
-        _ => Term::Amt(Ordering::Equal, signed, n),
-    })
+    let accept = match operator {
+        "<" => (Ordering::Less, None),
+        ">" => (Ordering::Greater, None),
+        "<=" => (Ordering::Less, Some(Ordering::Equal)),
+        ">=" => (Ordering::Greater, Some(Ordering::Equal)),
+        _ => (Ordering::Equal, None),
+    };
+    Ok(Term::Amt(AmountTest {
+        accept,
+        signed,
+        n,
+        commodity,
+    }))
+}
+
+/// Split an `amt:` amount into its signed number and its commodity symbol,
+/// or `None` when it isn't one number with at most one symbol and one sign.
+fn split_amount(text: &str) -> Option<(String, Option<String>)> {
+    fn sign(text: &str) -> (Option<char>, &str) {
+        match text.chars().next() {
+            Some(c @ ('+' | '-')) => (Some(c), text[1..].trim_start()),
+            _ => (None, text),
+        }
+    }
+    fn symbol(text: &str) -> Option<(String, &str)> {
+        if let Some(quoted) = text.strip_prefix('"') {
+            let (inside, rest) = quoted.split_once('"')?;
+            return (!inside.is_empty()).then(|| (inside.to_string(), rest.trim_start()));
+        }
+        let end = text
+            .find(|c: char| {
+                c.is_ascii_digit() || c.is_whitespace() || "-+.,;@*\"{}=()[]<>".contains(c)
+            })
+            .unwrap_or(text.len());
+        (end > 0).then(|| (text[..end].to_string(), text[end..].trim_start()))
+    }
+    let (sign_before, rest) = sign(text);
+    let (prefix, rest) = match symbol(rest) {
+        Some((symbol, rest)) => (Some(symbol), rest),
+        None => (None, rest),
+    };
+    let (sign_after, rest) = sign(rest);
+    let sign = match (sign_before, sign_after) {
+        (Some(_), Some(_)) => return None,
+        (a, b) => a.or(b),
+    };
+    let digits = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(rest.len());
+    if digits == 0 {
+        return None;
+    }
+    let (number, rest) = (&rest[..digits], rest[digits..].trim_start());
+    let suffix = match (rest.is_empty(), &prefix) {
+        (true, _) => None,
+        (false, Some(_)) => return None,
+        (false, None) => {
+            let (symbol, rest) = symbol(rest)?;
+            if !rest.is_empty() {
+                return None;
+            }
+            Some(symbol)
+        }
+    };
+    let number = sign.map_or_else(|| number.to_string(), |s| format!("{s}{number}"));
+    Some((number, prefix.or(suffix)))
 }
 
 /// A case-insensitive infix regex, as every hledger query pattern is.
@@ -790,6 +885,122 @@ mod tests {
                 "`{query}`"
             );
         }
+    }
+
+    const COMMODITY_JOURNAL: &str = "\
+2026-01-01 multi
+    expenses:a   $10
+    expenses:b   5 EUR
+    assets:checking
+
+2026-01-02 empty
+    (virtual:x)
+
+2026-01-03 cost
+    expenses:c   100 EUR @ $1.10
+    assets:checking
+
+2026-01-04 neg
+    expenses:d   $-30
+    assets:checking   $30
+
+2026-01-05 spaced
+    expenses:e   \"A B\" 7
+    expenses:f   EUR 60
+    assets:checking
+";
+
+    /// `amt:` with a commodity compares only that commodity's amounts, and an
+    /// amountless leg has none. Every expectation is `hledger reg -E`'s over
+    /// [`COMMODITY_JOURNAL`] (hledger 2.0.99, 2026-12-15).
+    #[test]
+    fn amt_with_a_commodity_compares_only_that_commoditys_amounts() {
+        let dollars_over_5: &[&str] = &[
+            "01 expenses:a",
+            "01 assets:checking",
+            "03 assets:checking",
+            "04 expenses:d",
+            "04 assets:checking",
+        ];
+        let eur_over_5: &[&str] = &["03 expenses:c", "05 expenses:f", "05 assets:checking"];
+        let ten: &[&str] = &["01 expenses:a", "01 assets:checking"];
+        let cases: &[(&str, &[&str])] = &[
+            ("amt:>$5", dollars_over_5),
+            ("'amt:> $5'", dollars_over_5),
+            ("amt:>$5.5", dollars_over_5),
+            ("'amt:>5 EUR'", eur_over_5),
+            ("amt:>5EUR", eur_over_5),
+            ("amt:>EUR5", eur_over_5),
+            ("'amt:>EUR 5'", eur_over_5),
+            ("'amt:>50 eur'", &[]),
+            ("'amt:>5 USD'", &[]),
+            ("amt:$10", ten),
+            ("amt:=$10", ten),
+            ("amt:<$20", ten),
+            ("amt:$-10", &["01 assets:checking"]),
+            ("amt:-$10", &["01 assets:checking"]),
+            (
+                "amt:>-$40",
+                &[
+                    "01 expenses:a",
+                    "01 assets:checking",
+                    "04 expenses:d",
+                    "04 assets:checking",
+                ],
+            ),
+            ("amt:<$-20", &["03 assets:checking", "04 expenses:d"]),
+            ("amt:<-$20", &["03 assets:checking", "04 expenses:d"]),
+            ("amt:>$+5", &["01 expenses:a", "04 assets:checking"]),
+            ("amt:>+$5", &["01 expenses:a", "04 assets:checking"]),
+            ("amt:>$100", &["03 assets:checking"]),
+            ("'amt:\"A B\"7'", &["05 expenses:e", "05 assets:checking"]),
+            (
+                "'amt:>=\"A B\" 7'",
+                &["05 expenses:e", "05 assets:checking"],
+            ),
+            ("amt:$0", &[]),
+            ("amt:<$1", &[]),
+            (
+                "not:amt:>$5",
+                &[
+                    "01 expenses:b",
+                    "02 virtual:x",
+                    "03 expenses:c",
+                    "05 expenses:e",
+                    "05 expenses:f",
+                    "05 assets:checking",
+                ],
+            ),
+        ];
+        for (query, want) in cases {
+            assert_eq!(matched_in(COMMODITY_JOURNAL, query), *want, "`{query}`");
+        }
+        // hledger refuses these too.
+        for query in [
+            "amt:>$1,000",
+            "amt:$",
+            "amt:>4,5EUR",
+            "amt:-$-5",
+            "'amt:$5 EUR'",
+        ] {
+            assert!(Query::parse(query).unsupported().is_some(), "`{query}`");
+        }
+    }
+
+    /// A report shows only the commodity a positive `amt:` names (`bal
+    /// amt:<$5` shows `$-3`, not `$-3, -10 EUR`); two such terms naming
+    /// different commodities show nothing; a negated one narrows nothing.
+    #[test]
+    fn amt_with_a_commodity_narrows_the_amounts_a_report_shows() {
+        let dollars = Query::parse("amt:<$5");
+        assert!(dollars.admits_commodity("$"));
+        assert!(!dollars.admits_commodity("EUR"));
+        assert!(!dollars.only_commodities());
+        let both = Query::parse("amt:$3 'amt:>9 EUR'");
+        assert!(!both.admits_commodity("$") && !both.admits_commodity("EUR"));
+        let negated = Query::parse("not:amt:>$5");
+        assert!(negated.admits_commodity("$") && negated.admits_commodity("EUR"));
+        assert!(Query::parse("amt:>5").admits_commodity("EUR"));
     }
 
     /// The two forms this commit does not evaluate are refused by name rather
