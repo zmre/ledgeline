@@ -1,7 +1,7 @@
 //! The lot-aware stages hledger 2 runs before and during transaction
-//! balancing (`journalInferPostingsTransactedCost`,
-//! `journalCheckAcquireBasis`, `transactionTagGainPostings`, and the lot rules
-//! in `Hledger.Data.Balancing`). The parser has already balanced every entry
+//! balancing: an acquisition's basis becomes its price, a written basis is
+//! checked against its price, a disposal's gain postings are set aside, and
+//! the lot rules of balancing apply. The parser has already balanced every entry
 //! the hledger 1 way; for an entry that involves lots, its amountless legs are
 //! inferred again here, with a disposal's gain postings set aside, so they
 //! read as hledger 2 reads them.
@@ -22,7 +22,7 @@ pub(crate) fn prebalance(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
     rebalance(cfg, t)
 }
 
-/// `journalInferPostingsTransactedCost`: an acquire-shaped amount with a lot
+/// Transacted cost from the basis: an acquire-shaped amount with a lot
 /// cost and no `@` gets the basis as its `@`, unless the entry looks like a
 /// transfer.
 fn infer_transacted_cost(cfg: &Config, t: &mut WorkTxn) {
@@ -102,7 +102,7 @@ fn transfer_group_shape(
     negative.mantissa > 0 && negative == positive && elsewhere
 }
 
-/// `journalCheckAcquireBasis`: an acquisition's written basis and price must
+/// Acquisition basis check: an acquisition's written basis and price must
 /// agree, at the basis' written precision; when they agree only there, the
 /// exact price replaces the basis.
 fn check_acquire_basis(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
@@ -163,7 +163,7 @@ pub(crate) fn has_dispose_shape(cfg: &Config, account: &str, amounts: &[Amount])
     })
 }
 
-/// `transactionTagGainPostings`: in a disposal, the user-written gain
+/// Gain-posting tagging: in a disposal, the user-written gain
 /// postings (a Gain-typed account, or failing that the heuristic) are tagged
 /// `gain`, so balancing sets them aside.
 pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
@@ -331,7 +331,7 @@ fn lot_related_both_signs(
         && amounts().any(|amount| amount.quantity.mantissa < 0)
 }
 
-/// `lotMismatchCommodities`: lot-related commodities, both signs, whose
+/// Lot-related commodities, both signs, whose
 /// residual is not one posting's amount.
 pub(crate) fn lot_mismatch(
     cfg: &Config,
@@ -363,7 +363,7 @@ pub(crate) fn lot_mismatch(
         .collect())
 }
 
-/// The postings' amounts summed as written (hledger's `sumPostings`).
+/// The postings' amounts summed as written.
 fn raw_sum(t: &WorkTxn, postings: &[usize]) -> Result<Sum> {
     let mut sum = Sum::default();
     for &at in postings {
@@ -374,7 +374,7 @@ fn raw_sum(t: &WorkTxn, postings: &[usize]) -> Result<Sum> {
     Ok(sum)
 }
 
-/// `costInferrerFor`: two unpriced commodities left over, with opposite
+/// Cost inference: two unpriced commodities left over, with opposite
 /// signs, get a conversion cost, on the lot side when one side is a lot.
 fn infer_costs(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()> {
     let postings = counted(t, group);
@@ -486,7 +486,7 @@ fn infer_costs(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()> 
     Ok(())
 }
 
-/// `transactionInferBalancingAmount`: the one amountless posting of the
+/// Amount inference: the one amountless posting of the
 /// group takes the negated sum of the others at transacted cost.
 fn infer_amounts(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()> {
     let postings = counted(t, group);
@@ -534,7 +534,7 @@ fn infer_amounts(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()
     }
 }
 
-/// `transactionCheckBalanced`, for one group.
+/// The balanced-entry check, for one group.
 fn check_balanced(cfg: &Config, t: &WorkTxn, group: PostingType) -> Result<()> {
     let postings = counted(t, group);
     let mut sum = Sum::default();
@@ -626,7 +626,9 @@ fn local_precision(t: &WorkTxn, commodity: &Commodity, residual: &Amount) -> u32
         .unwrap_or(residual.style.precision)
 }
 
-/// hledger's `amountLooksZero` at `precision`.
+/// Does the residual look zero at `precision`: at most half a unit in its last
+/// place, so it displays as zero there (how hledger judges a residual when it
+/// checks that an entry balances).
 pub(crate) fn looks_zero(residual: Dec, precision: u32) -> bool {
     let Some(extra) = residual.places.checked_sub(precision + 1) else {
         return residual.mantissa == 0;

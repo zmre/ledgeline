@@ -129,8 +129,8 @@ test("reports: balance sheet shows known fixture numbers", async ({page}) => {
 
     // Total equity = assets − liabilities = $209,941.695 exactly. We show
     // $209,941.70: `formatDec` rounds half AWAY FROM ZERO everywhere in this app.
-    // hledger's CLI happens to print $209,941.70 too, but only because Haskell's
-    // half-to-even `round` lands on the even cent here; on a half-cent whose
+    // hledger's CLI happens to print $209,941.70 too, but only because its
+    // half-to-even rounding lands on the even cent here; on a half-cent whose
     // lower neighbour is even the two would differ by a cent, as a display
     // convention, not a disagreement.
     // There is no separate net-worth line: it would repeat this figure.

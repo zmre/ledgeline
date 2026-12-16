@@ -13,7 +13,7 @@ export type Severity = "error" | "warning" | "info";
  * One finding, anchored to EITHER a transaction or an account — never both, and
  * never neither.
  *
- * `txnIndex` is hledger's 1-based `Transaction.index` (the engine's `tindex`).
+ * `txnIndex` is hledger's 1-based transaction index (`tindex` in its JSON and the engine's).
  * It is null for a finding about an ACCOUNT — an `account` directive
  * (`account-tag`) or a running balance (`negative-cash`) — which has no one
  * transaction to point at. Consumers that jump to or flag a row must treat null

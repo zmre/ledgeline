@@ -1,4 +1,4 @@
-//! Realised gains: hledger 2.0's `journalAddOrCheckGainPostings`. A priced
+//! Realised gains, as hledger 2 infers and checks them on read. A priced
 //! disposal with no gain posting gets one (generated, to the Gain account); a
 //! written gain amount is checked against the calculated gain at the entry's
 //! precision, then made exact; one amountless gain posting is filled in.
@@ -11,7 +11,7 @@ use crate::model::{
 };
 use std::collections::BTreeMap;
 
-/// The disposal gain, as amounts by commodity (`postingDisposalGain` summed).
+/// The disposal gain, as amounts by commodity, summed over the disposals.
 fn disposal_gain(t: &WorkTxn) -> Result<BTreeMap<Commodity, Amount>> {
     let mut gain: BTreeMap<Commodity, Amount> = BTreeMap::new();
     for w in &t.postings {
@@ -78,7 +78,7 @@ fn local_precisions(t: &WorkTxn) -> BTreeMap<Commodity, u32> {
     places
 }
 
-/// `setLocalGainPrecision`: the entry's precision for the commodity when it
+/// The gain's display precision: the entry's precision for the commodity when it
 /// is at least one, else two places for a non-integer, else none.
 fn local_style(precisions: &BTreeMap<Commodity, u32>, amount: &Amount) -> Amount {
     let precision = match precisions.get(&amount.commodity) {

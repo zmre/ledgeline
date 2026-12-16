@@ -1,5 +1,6 @@
 //! The working form of a transaction while lot tracking runs over it, and the
-//! amount arithmetic hledger's lot code does (`Hledger.Data.Amount`).
+//! amount arithmetic lot tracking needs, with the precisions hledger's
+//! output shows.
 
 use crate::decimal::{Dec, DecError};
 use crate::model::{
@@ -7,8 +8,8 @@ use crate::model::{
     PostingType, Transaction,
 };
 
-/// The display precision hledger gives a non-terminating quotient
-/// (`defaultMaxDisplayPrecision`).
+/// The display precision hledger gives a non-terminating quotient (observed:
+/// eight places).
 pub(crate) const MAX_DISPLAY_PRECISION: u32 = 8;
 
 /// The places a non-terminating quotient (a cost derived from a total, an
@@ -42,7 +43,7 @@ pub(crate) struct Basis {
     pub(crate) label: Option<String>,
     /// The per-unit cost, styled as it will be shown.
     pub(crate) cost: Option<Amount>,
-    /// The cost was restyled as a lot name's (`styleLotCbCost`) rather than
+    /// The cost was restyled as a lot name's rather than
     /// rewritten by an AVERAGE pool update. hledger compares merged lots'
     /// costs with their styles, so two equal costs of different lineage do
     /// not agree; see `merge_amounts`.
@@ -102,7 +103,7 @@ impl Basis {
         }
     }
 
-    /// hledger's `showLotName`: `{2026-01-15, "L", $50}`.
+    /// The lot's name as hledger writes it: `{2026-01-15, "L", $50}`.
     pub(crate) fn name(&self) -> String {
         let parts: Vec<String> = [
             self.date.clone(),
@@ -182,7 +183,7 @@ impl Work {
         &self.posting.account.0
     }
 
-    /// hledger's `isReal`.
+    /// A real (unparenthesised, unbracketed) posting.
     pub(crate) fn is_real(&self) -> bool {
         self.posting.ptype == PostingType::Regular
     }
@@ -202,7 +203,7 @@ impl Work {
     }
 
     /// The balancer copied a basis into a posting the file wrote no amount
-    /// for (hledger's `hasBalancerCopiedBasis`).
+    /// for.
     pub(crate) fn has_balancer_copied_basis(&self) -> bool {
         !self.written_has_amount() && self.has_cost_basis()
     }
@@ -234,7 +235,7 @@ impl WorkTxn {
     }
 }
 
-/// `quantity × unit`, normalised (hledger's `multiplyQuantities`).
+/// `quantity × unit`, normalised.
 pub(crate) fn mul(quantity: Dec, unit: Dec) -> Result<Dec> {
     Ok(quantity.mul(unit)?)
 }
@@ -290,7 +291,7 @@ fn divide_at(n: Dec, d: Dec, places: u32) -> Option<(Dec, bool)> {
     Some((Dec::new(rounded, places), false))
 }
 
-/// hledger's `divideAmountAndUpdatePrecision`: the amount divided by `n`,
+/// The amount divided by `n`,
 /// shown with the quotient's own digits, at most eight.
 pub(crate) fn divide_amount(amount: &Amount, n: Dec) -> Result<Amount> {
     let (quantity, _) = div(amount.quantity, n)?;
@@ -308,8 +309,7 @@ pub(crate) fn divide_amount(amount: &Amount, n: Dec) -> Result<Amount> {
     })
 }
 
-/// A cost's per-unit form for an amount of `quantity` (hledger's
-/// `amountCostToUnitCost`).
+/// A cost's per-unit form for an amount of `quantity`.
 pub(crate) fn unit_cost(quantity: Dec, cost: &Cost) -> Result<Amount> {
     match cost.kind {
         CostKind::Unit => Ok(cost.amount.clone()),
@@ -321,8 +321,7 @@ pub(crate) fn unit_cost(quantity: Dec, cost: &Cost) -> Result<Amount> {
     }
 }
 
-/// The value an amount contributes to its transaction's balance (hledger's
-/// `amountCost`): its transacted cost when it has one, else itself, lot
+/// The value an amount contributes to its transaction's balance: its transacted cost when it has one, else itself, lot
 /// annotation included (a lot basis is not a cost; an inferred leg copies it).
 pub(crate) fn transacted_value(amount: &Amount) -> Result<Amount> {
     match amount.cost.as_deref() {
@@ -342,7 +341,7 @@ pub(crate) fn transacted_value(amount: &Amount) -> Result<Amount> {
                     }
                 }
             };
-            // The product shows all its digits (hledger's `amountCost`).
+            // The product shows all its digits, as in hledger's output.
             let mut value = plain(&cost.amount, quantity);
             value.style.precision = value.style.precision.max(quantity.places);
             Ok(value)
@@ -363,8 +362,7 @@ pub(crate) fn plain(amount: &Amount, quantity: Dec) -> Amount {
 }
 
 /// An amount with the quantity replaced and the display precision reset to
-/// the quantity's own digits (hledger's `amountSetQuantity`, whose
-/// NaturalPrecision shows every digit).
+/// the quantity's own digits, so every digit shows.
 pub(crate) fn with_quantity(amount: &Amount, quantity: Dec) -> Amount {
     Amount {
         quantity,
@@ -376,12 +374,12 @@ pub(crate) fn with_quantity(amount: &Amount, quantity: Dec) -> Amount {
     }
 }
 
-/// hledger's `amountRoundedQuantity`: the quantity at its display precision.
+/// The quantity rounded (half to even) to its display precision.
 pub(crate) fn rounded_quantity(amount: &Amount) -> Dec {
     amount.quantity.rounded_even(amount.style.precision)
 }
 
-/// hledger's `lotCostsMatch`: same commodity, and equal exactly, or one
+/// Do two lot costs match: same commodity, and equal exactly, or one
 /// equals the other at its display precision or at its own written places.
 pub(crate) fn costs_match(x: &Amount, y: &Amount) -> bool {
     x.commodity == y.commodity

@@ -114,7 +114,7 @@ pub struct WireQuantity {
     floating_point: f64,
 }
 
-/// The most places hledger's JSON gives a quantity (`decimalKV`): more are
+/// The most places hledger's JSON gives a quantity (observed): more are
 /// rounded half to even.
 const JSON_MAX_PLACES: u32 = 10;
 

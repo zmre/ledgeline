@@ -296,7 +296,7 @@ fn a_non_terminating_reciprocal_no_longer_drops_the_cash_leg() {
         "2026-02-28",
     );
     assert!(unpriced.is_empty(), "the $ leg must be valued, not skipped");
-    // hledger's 1/220 runs to `Data.Decimal`'s 255-place ceiling and nets to
+    // hledger's 1/220 runs to about 255 places and nets to
     // ~1e-250; ours rounds at 10 places, so the residue is ~1e-7 AAPL — six
     // orders of magnitude below a share.
     assert!(value.abs().expect("abs") < Dec::new(1, 6));

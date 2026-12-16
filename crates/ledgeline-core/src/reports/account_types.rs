@@ -232,7 +232,8 @@ pub fn parse_account_type_tag(value: &str) -> Option<AccountType> {
 /// hledger's name-based type inference — the fallback when nothing in the
 /// ancestry is declared. `None` when no convention matches.
 ///
-/// hledger 2.0's `accountNameInferType`, subtypes included: a whole-segment
+/// hledger 2.0's name inference (as `hledger accounts --types` shows it),
+/// subtypes included: a whole-segment
 /// root ([`categorize`](super::accounts::categorize)), then Cash below an asset root ([`matches_cash_name`]),
 /// Conversion (`equity:trading`, `equity:conversion`, …) and Gain
 /// (`income:capital gains`, `revenues:losses`, …) by their second segment. The

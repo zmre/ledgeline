@@ -1,9 +1,10 @@
 //! What a journal declares about lots: which commodities are lotful, which
 //! accounts opt out, the reduction method in force, the account types lot
-//! tracking reads, and where inferred gains go. Ported from hledger 2.0's
-//! `Hledger.Data.Journal` and `Hledger.Data.AccountName` (the account-type
-//! map lot tracking consults is hledger's own, not the report engine's
-//! [`crate::reports::account_types`], whose name inference has no Gain).
+//! tracking reads, and where inferred gains go, as hledger 2 reads them (its
+//! manual's lot-tracking and account-types sections, and its output). The
+//! account-type map lot tracking consults follows hledger's own typing, not
+//! the report engine's [`crate::reports::account_types`], whose name
+//! inference has no Gain.
 
 use crate::model::{
     AccountDeclaration, Amount, AmountStyle, Commodity, Journal, Posting, PostingType, Transaction,
@@ -49,7 +50,7 @@ impl AcctType {
         matches!(self, Self::Revenue | Self::Gain | Self::Expense)
     }
 
-    /// hledger's `parseAccountType`, plus the plurals Ledgeline accepts
+    /// The `type:` values hledger accepts, plus the plurals Ledgeline accepts
     /// elsewhere (`reports::account_types`).
     fn parse(value: &str) -> Option<Self> {
         Some(match value.trim().to_lowercase().as_str() {
@@ -113,7 +114,7 @@ pub(crate) enum Method {
 }
 
 impl Method {
-    /// hledger's `parseReductionMethod`.
+    /// The reduction methods hledger's manual lists, case-insensitively.
     pub(crate) fn parse(value: &str) -> Option<Self> {
         Some(match value.trim().to_uppercase().as_str() {
             "FIFO" => Self::Fifo,
@@ -177,8 +178,8 @@ pub(crate) struct Config {
     types: BTreeMap<String, AcctType>,
     /// Inferred gain postings go here.
     pub(crate) gain_account: String,
-    /// The canonical display style of each commodity (hledger's
-    /// `journalCommodityStyles`): declared, else inferred from the amounts.
+    /// The canonical display style of each commodity, as hledger picks it:
+    /// declared, else inferred from the amounts.
     pub(crate) styles: BTreeMap<Commodity, AmountStyle>,
 }
 
@@ -244,7 +245,8 @@ impl Config {
         !self.commodity_lots.is_empty()
     }
 
-    /// The account's type, as hledger's `accountNameType` finds it.
+    /// The account's type, as hledger finds it: its own or its nearest
+    /// ancestor's, else inferred from the name.
     pub(crate) fn account_type(&self, account: &str) -> Option<AcctType> {
         self_and_ancestors(account)
             .find_map(|name| self.types.get(name).copied())
@@ -285,7 +287,7 @@ impl Config {
     }
 
     /// The method in force for `commodity` in `account`, and where it came
-    /// from (hledger's `resolveReductionMethodForAccount`).
+    /// from (named the way hledger's lot errors name it).
     pub(crate) fn method(&self, account: &str, commodity: &Commodity) -> (Method, String) {
         if let Some(method) = self_and_ancestors(account)
             .find_map(|name| self.account_lots.get(name))
@@ -304,7 +306,7 @@ impl Config {
     }
 
     /// The commodity `lots:` tag values and account `lots:` tag values that
-    /// hledger 2 refuses, as messages (`journalCheckLotsTagValues`).
+    /// hledger 2 refuses, as messages.
     pub(crate) fn tag_value_problems(&self, journal: &Journal) -> Vec<(TagSite, String)> {
         const METHODS: &str =
             "FIFO, LIFO, HIFO, AVERAGE, SPECID, FIFOALL, LIFOALL, HIFOALL, AVERAGEALL";
@@ -385,7 +387,7 @@ fn has_lots_tag(tags: &[(String, String)]) -> bool {
         .any(|(name, _)| name.eq_ignore_ascii_case("lots"))
 }
 
-/// Does the journal use lots at all (hledger's `journalHasLotFeatures`): a
+/// Does the journal use lots at all: a
 /// `lots:` tag on a commodity or account declaration, or a lot annotation on
 /// any posting? Reads only those, so a caller can skip building a [`Config`]
 /// (account types, commodity styles) for the common journal without lots.
@@ -408,7 +410,7 @@ pub(crate) fn has_lot_features(journal: &Journal) -> bool {
             .any(|posting| posting.amounts.iter().any(|amount| amount.lot.is_some()))
 }
 
-/// hledger's commodity styles (`journalCommodityStyles`): a declared style,
+/// hledger's commodity styles, as its output shows them: a declared style,
 /// else the first written amount's style with the most places any written
 /// amount uses (an inferred amount does not count), else likewise from the
 /// costs, for a commodity only costs mention.
@@ -464,7 +466,8 @@ pub(crate) fn self_and_ancestors(name: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// hledger's `accountNameInferType`: an English top-level name
+/// hledger's account-type inference from names (documented in its manual's
+/// account-types section): an English top-level name
 /// ([`categorize`], the one root matcher), refined by the subtype regexes.
 /// The reports' own inference reads this too
 /// ([`infer_account_type`](crate::reports::account_types::infer_account_type)),
@@ -527,7 +530,7 @@ fn is_gain(part: &str) -> bool {
     matches!(rest, "gain" | "gains" | "loss" | "losses")
 }
 
-/// hledger's `journalAccountTypes`: every account name in the journal (and
+/// The journal's account types, as hledger assigns them: every account name in the journal (and
 /// each ancestor) with its declared type, else its parent's declared type,
 /// else its inferred type (skipping types some account declares), else its
 /// parent's inferred type.
@@ -584,7 +587,7 @@ fn account_types(
     types
 }
 
-/// hledger's `journalBaseGainAccount`: the first account declared `type: G`,
+/// Where inferred gains go: the first account declared `type: G`,
 /// else the alphabetically first account of Gain type, else `revenues:gain`.
 fn gain_account(accounts: &[AccountDeclaration], types: &BTreeMap<String, AcctType>) -> String {
     accounts

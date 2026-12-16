@@ -2,7 +2,7 @@
 //!
 //! A `Dec` is `mantissa / 10^places`. This mirrors the TypeScript `Dec = {m:
 //! bigint; p: number}` in `web/src/lib/domain/money.ts` and, crucially, the
-//! semantics of the Haskell `Data.Decimal` used by hledger:
+//! decimal arithmetic hledger's output shows (verified against its JSON):
 //!
 //! - addition/subtraction align to the larger scale and do **not** normalize
 //!   (trailing zeros are kept),
@@ -120,7 +120,7 @@ impl Dec {
     }
 
     /// Exact addition. Result scale is `max(self.places, other.places)`; no
-    /// normalization (matching `Data.Decimal`).
+    /// normalization (hledger's sums keep their trailing zeros too).
     pub fn add(self, other: Self) -> Result<Self, DecError> {
         let places = self.places.max(other.places);
         let a = self.rescaled(places)?;
@@ -138,7 +138,7 @@ impl Dec {
     }
 
     /// Exact multiplication. Scales add, then the result is normalized (trailing
-    /// zeros stripped), matching `Data.Decimal`'s `normalizeDecimal`.
+    /// zeros stripped), as hledger's products show.
     pub fn mul(self, other: Self) -> Result<Self, DecError> {
         let mantissa = self
             .mantissa
@@ -166,10 +166,9 @@ impl Dec {
     /// cent, which is precision the inputs never had.
     ///
     /// # Why half away from zero
-    /// It is what `Data.Decimal`'s `roundTo` does, and what a reader expects of a
-    /// displayed average: `$100.335` over three periods reads as `$100.34`, not
-    /// as `$100.33`. Banker's rounding is for repeated accumulation, and nothing
-    /// accumulates this.
+    /// It is what a reader expects of a displayed average: `$100.335` over
+    /// three periods reads as `$100.34`, not as `$100.33`. Banker's rounding is
+    /// for repeated accumulation, and nothing accumulates this.
     ///
     /// # Errors
     /// [`DecError::DivideByZero`] when `count` is zero; the arithmetic itself
@@ -197,7 +196,7 @@ impl Dec {
     ///
     /// Returns the quotient and whether it is EXACT. An exact quotient (one
     /// that terminates within `max_places`) comes back normalized, as
-    /// `Data.Decimal` gives a terminating rational: `$500 / 10` is `50`, and
+    /// hledger shows a terminating quotient: `$500 / 10` is `50`, and
     /// `$50.00 / 10` is `5`. An inexact one is rounded half-to-even at
     /// `max_places` — a repeating decimal is never exact at any scale, so the
     /// caller decides what precision to show it at.
@@ -245,7 +244,7 @@ impl Dec {
     }
 
     /// Round to at most `places` fractional digits, half to even (banker's
-    /// rounding, `Data.Decimal`'s `roundTo`), never padding: a value already
+    /// rounding), never padding: a value already
     /// within `places` comes back unchanged. hledger 2 rounds the result of a
     /// `*` or `/` amount expression this way.
     #[must_use]
@@ -258,8 +257,7 @@ impl Dec {
     /// Growing precision (`places >= self.places`) pads with zeros — the same
     /// operation [`Dec::rescaled`] does, since nothing is discarded and there
     /// is nothing to round. Shrinking drops the excess digits with the same
-    /// "half away from zero" convention [`Dec::div_int`] uses, matching
-    /// `Data.Decimal`'s `roundTo`.
+    /// "half away from zero" convention [`Dec::div_int`] uses.
     ///
     /// # Why this exists
     /// A value read off a **formula's cached result** (a spreadsheet `SUM`
@@ -486,7 +484,7 @@ impl Dec {
     }
 
     /// Round to `target` fractional places using round-half-to-even (banker's
-    /// rounding), matching `Data.Decimal`. Returns `self` unchanged when
+    /// rounding), as hledger's output rounds. Returns `self` unchanged when
     /// `target >= places`, and otherwise **always** returns a value at scale
     /// `target` — see the closed-cap argument below.
     #[must_use]
