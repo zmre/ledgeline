@@ -35,15 +35,13 @@ mkdir -p "$OUT"
 
 count=0
 while IFS=$'\t' read -r _ name journals source; do
-    # The source is split the way a shell would, so it must not be able to
-    # do anything else a shell would.
-    case "$source" in
-        *['$`;&<>()\']*)
-            echo "ERROR: $name: the source may not contain \$ \` ; & < > ( ) or \\" >&2
-            exit 1
-            ;;
-    esac
-    eval "words=($source)"
+    # Split into words honouring single and double quotes, with no
+    # expansion of any kind (xargs, not eval), so `amt:>0` or `'not:a$'`
+    # are just words.
+    words=()
+    while IFS= read -r -d '' word; do
+        words+=("$word")
+    done < <(printf '%s\n' "$source" | xargs printf '%s\0')
     files=()
     for journal in $journals; do
         files+=(-f "$journal")
