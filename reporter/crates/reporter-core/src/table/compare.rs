@@ -8,9 +8,11 @@
 //!   and signs, and which cells have a total, an average or a goal.
 //! - **Numbers:** every quantity equal, or within half a unit of the
 //!   commodity's display precision as hledger styled it ([`DataTable::styles`]).
-//!   A commodity missing from one side's cell is zero there, so `$0` and an
-//!   empty cell agree, and `$0.01` against an empty cell is a sign failure.
-//!   Signs are always exact.
+//!   [`Tolerance::Exact`] drops the half unit, for checking hledger against
+//!   its own committed answers. A commodity missing from one side's cell is
+//!   zero there, so `$0` and an empty cell agree, and `$0.001` against an
+//!   empty cell is a zero-vs-non-zero failure. Opposite signs and zero
+//!   against non-zero always fail, whatever the tolerance.
 //! - **Order:** rows are an ordered list; when reordering them alone would
 //!   make the tables equal, one order-only difference says so.
 //!
@@ -20,7 +22,8 @@
 use std::fmt;
 
 use ledgeline_core::Dec;
-use ledgeline_core::oracle::{QuantityVerdict, check_quantity, half_unit, plain};
+pub use ledgeline_core::oracle::Tolerance;
+use ledgeline_core::oracle::{QuantityVerdict, check_quantity, plain, verdict_note};
 
 use super::{Cell, DataTable, Mixed, Row};
 
@@ -41,9 +44,12 @@ pub enum TableField {
     Sections,
     /// Whether a cell, total, average, goal or totals row is there at all.
     Presence,
-    /// The sign of a number: always a failure.
+    /// Opposite non-zero signs: always a failure.
     Sign,
-    /// A number beyond half a display unit.
+    /// Zero on one side, non-zero on the other: always a failure, even
+    /// within half a display unit.
+    ZeroVsNonZero,
+    /// A number beyond the tolerance.
     Quantity,
 }
 
@@ -64,6 +70,7 @@ impl TableField {
             Self::Sections => "sections",
             Self::Presence => "presence",
             Self::Sign => "sign",
+            Self::ZeroVsNonZero => "zero vs non-zero",
             Self::Quantity => "quantity",
         }
     }
@@ -97,11 +104,24 @@ impl fmt::Display for TableDifference {
     }
 }
 
-/// Every difference between hledger's table and an engine's. Empty means
-/// equivalent.
+/// Every difference between hledger's table and an engine's, with numbers
+/// allowed half a display unit apart. Empty means equivalent.
 #[must_use]
 pub fn compare_tables(expected: &DataTable, actual: &DataTable) -> Vec<TableDifference> {
-    let cmp = Comparer { expected };
+    compare_tables_with(expected, actual, Tolerance::HalfDisplayUnit)
+}
+
+/// [`compare_tables`] under a chosen [`Tolerance`].
+#[must_use]
+pub fn compare_tables_with(
+    expected: &DataTable,
+    actual: &DataTable,
+    tolerance: Tolerance,
+) -> Vec<TableDifference> {
+    let cmp = Comparer {
+        expected,
+        tolerance,
+    };
     let mut out = Vec::new();
     let shape = |t: &DataTable| {
         format!(
@@ -185,6 +205,7 @@ fn exact(out: &mut Vec<TableDifference>, at: &str, field: TableField, e: String,
 
 struct Comparer<'a> {
     expected: &'a DataTable,
+    tolerance: Tolerance,
 }
 
 impl Comparer<'_> {
@@ -319,9 +340,11 @@ impl Comparer<'_> {
             .filter_map(|commodity| {
                 let (e, a) = (expected.get(commodity), actual.get(commodity));
                 let precision = self.precision(commodity, e);
-                let field = match check_quantity(e, a, precision) {
+                let verdict = check_quantity(e, a, precision, self.tolerance);
+                let field = match verdict {
                     QuantityVerdict::Equal | QuantityVerdict::Rounded => return None,
                     QuantityVerdict::SignFlip => TableField::Sign,
+                    QuantityVerdict::ZeroVsNonZero => TableField::ZeroVsNonZero,
                     QuantityVerdict::TooFar => TableField::Quantity,
                 };
                 let show = |v: Dec| {
@@ -332,9 +355,11 @@ impl Comparer<'_> {
                     }
                 };
                 let actual = match field {
-                    TableField::Quantity => {
-                        format!("{} (beyond ±{})", show(a), plain(half_unit(precision)))
-                    }
+                    TableField::Quantity => format!(
+                        "{} ({})",
+                        show(a),
+                        verdict_note(verdict, precision, self.tolerance)
+                    ),
                     _ => show(a),
                 };
                 Some(TableDifference {
@@ -356,10 +381,15 @@ mod tests {
 
     /// `bal` over two accounts, dollars at precision 2.
     fn table() -> DataTable {
+        table_at(2)
+    }
+
+    /// `bal` over two accounts, dollars at `precision`.
+    fn table_at(precision: u32) -> DataTable {
         let amount = |m: i64| {
             serde_json::json!([{"acommodity": "$",
                 "aquantity": {"decimalMantissa": m, "decimalPlaces": 3},
-                "astyle": {"ascommodityside": "L", "ascommodityspaced": false, "asprecision": 2}}])
+                "astyle": {"ascommodityside": "L", "ascommodityspaced": false, "asprecision": precision}}])
         };
         let json = serde_json::json!([
             [
@@ -410,11 +440,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_flip_fails_and_an_empty_cell_is_zero() {
+    fn opposite_signs_fail_and_an_empty_cell_is_zero() {
         let mut ours = table();
         set(&mut ours, 1, -10_555, 3);
         assert_eq!(
             fields(&compare_tables(&table(), &ours)),
+            vec![TableField::Sign]
+        );
+        // -0.01 against 0.01: within half a unit at precision 0, still a sign failure.
+        let (mut minus, mut plus) = (table_at(0), table_at(0));
+        set(&mut minus, 1, -1, 2);
+        set(&mut plus, 1, 1, 2);
+        assert_eq!(
+            fields(&compare_tables(&minus, &plus)),
             vec![TableField::Sign]
         );
 
@@ -423,11 +461,60 @@ mod tests {
         let mut empty = table();
         empty.rows[0].cells[0].value = Mixed::default();
         assert_eq!(compare_tables(&zero, &empty), Vec::new());
-        let mut cent = table();
-        set(&mut cent, 0, 1, 2);
+    }
+
+    #[test]
+    fn zero_against_non_zero_fails_as_its_own_kind() {
+        // An empty cell against $0.001 is within half a unit at precision 2,
+        // and still fails.
+        let mut empty = table();
+        empty.rows[0].cells[0].value = Mixed::default();
+        let mut tenth = table();
+        set(&mut tenth, 0, 1, 3);
+        let diffs = compare_tables(&empty, &tenth);
+        assert_eq!(fields(&diffs), vec![TableField::ZeroVsNonZero]);
+        assert!(
+            diffs[0]
+                .to_string()
+                .contains("zero vs non-zero: hledger 0 $ | ours 0.001 $"),
+            "{}",
+            diffs[0]
+        );
+        let mut zero = table();
+        set(&mut zero, 0, 0, 2);
         assert_eq!(
-            fields(&compare_tables(&empty, &cent)),
-            vec![TableField::Sign]
+            fields(&compare_tables(&tenth, &zero)),
+            vec![TableField::ZeroVsNonZero]
+        );
+    }
+
+    #[test]
+    fn rounding_at_display_precision_passes() {
+        // 1.004 against 1.00 at precision 2.
+        let mut hledger = table();
+        set(&mut hledger, 1, 1_004, 3);
+        let mut ours = table();
+        set(&mut ours, 1, 100, 2);
+        assert_eq!(compare_tables(&hledger, &ours), Vec::new());
+    }
+
+    #[test]
+    fn exact_tolerance_allows_no_rounding() {
+        let mut ours = table();
+        set(&mut ours, 1, 1_056, 2);
+        assert_eq!(compare_tables(&table(), &ours), Vec::new());
+        let diffs = compare_tables_with(&table(), &ours, Tolerance::Exact);
+        assert_eq!(fields(&diffs), vec![TableField::Quantity]);
+        assert!(
+            diffs[0]
+                .to_string()
+                .contains("hledger 10.555 $ | ours 10.56 $ (exact)"),
+            "{}",
+            diffs[0]
+        );
+        assert_eq!(
+            compare_tables_with(&table(), &table(), Tolerance::Exact),
+            Vec::new()
         );
     }
 

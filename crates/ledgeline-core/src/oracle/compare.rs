@@ -43,9 +43,13 @@ pub enum Field {
     PostingStatus,
     /// The set of commodities (and costs) in a posting's amount.
     Commodities,
-    /// The sign of an amount: always a failure, whatever the size.
+    /// Opposite non-zero signs (`0.01` against `-0.01`): always a failure,
+    /// whatever the size.
     Sign,
-    /// A quantity beyond half a display unit.
+    /// Zero on one side and non-zero on the other: always a failure, even
+    /// within half a display unit, so every such difference gets a look.
+    ZeroVsNonZero,
+    /// A quantity beyond the tolerance.
     Quantity,
     /// A cost: its kind, commodity, sign or quantity.
     Cost,
@@ -87,6 +91,7 @@ impl Field {
             Self::PostingStatus => "posting status",
             Self::Commodities => "commodities",
             Self::Sign => "sign",
+            Self::ZeroVsNonZero => "zero vs non-zero",
             Self::Quantity => "quantity",
             Self::Cost => "cost",
             Self::Assertion => "balance assertion",
@@ -150,16 +155,31 @@ impl fmt::Display for Difference {
     }
 }
 
+/// How far apart two quantities may be and still agree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tolerance {
+    /// Equal at full precision. For checking hledger against its own
+    /// committed answers, where any change at all is news.
+    Exact,
+    /// At most half a unit of the commodity's display precision. For an
+    /// engine against hledger's answers.
+    #[default]
+    HalfDisplayUnit,
+}
+
 /// How two quantities compare under the equivalence rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuantityVerdict {
     /// Equal at full precision.
     Equal,
-    /// Different, but by at most half a display unit (passes).
+    /// Different, but within the tolerance (passes).
     Rounded,
-    /// Different signs (zero counts as its own sign): always fails.
+    /// Opposite non-zero signs: always fails.
     SignFlip,
-    /// Further apart than half a display unit: fails.
+    /// Zero on one side, non-zero on the other: always fails, whatever the
+    /// tolerance.
+    ZeroVsNonZero,
+    /// Further apart than the tolerance: fails.
     TooFar,
 }
 
@@ -178,21 +198,34 @@ pub fn half_unit(precision: u32) -> Dec {
 }
 
 /// Compare `actual` with hledger's `expected`, shown at `precision` decimal
-/// places. The sign is checked first, so a flip of `0.01` fails even where
-/// half a unit is wider.
+/// places. Zero against non-zero and opposite signs are checked first, so
+/// `0` against `0.001` or `0.01` against `-0.01` fails even where half a
+/// unit is wider.
 #[must_use]
-pub fn check_quantity(expected: Dec, actual: Dec, precision: u32) -> QuantityVerdict {
-    if expected.mantissa.signum() != actual.mantissa.signum() {
+pub fn check_quantity(
+    expected: Dec,
+    actual: Dec,
+    precision: u32,
+    tolerance: Tolerance,
+) -> QuantityVerdict {
+    let (e, a) = (expected.mantissa.signum(), actual.mantissa.signum());
+    if (e == 0) != (a == 0) {
+        return QuantityVerdict::ZeroVsNonZero;
+    }
+    if e != a {
         return QuantityVerdict::SignFlip;
     }
     if expected == actual {
         return QuantityVerdict::Equal;
     }
-    // Overflow (absurd scales) is not a pass.
-    let within = expected
-        .sub(actual)
-        .and_then(Dec::abs)
-        .is_ok_and(|gap| gap <= half_unit(precision));
+    let within = match tolerance {
+        Tolerance::Exact => false,
+        // Overflow (absurd scales) is not a pass.
+        Tolerance::HalfDisplayUnit => expected
+            .sub(actual)
+            .and_then(Dec::abs)
+            .is_ok_and(|gap| gap <= half_unit(precision)),
+    };
     if within {
         QuantityVerdict::Rounded
     } else {
@@ -263,25 +296,36 @@ fn quoted(text: &str) -> String {
 }
 
 /// Every difference between hledger's transactions (`expected`) and an
-/// engine's (`actual`). Empty means equivalent.
+/// engine's (`actual`), with quantities allowed half a display unit apart.
+/// Empty means equivalent.
+#[must_use]
+pub fn compare(expected: &[CanonTransaction], actual: &[CanonTransaction]) -> Vec<Difference> {
+    compare_with(expected, actual, Tolerance::HalfDisplayUnit)
+}
+
+/// [`compare`] under a chosen [`Tolerance`].
 ///
 /// Equal counts are compared position by position. Unequal counts report the
 /// count, then pair the transactions by date and description (longest common
 /// subsequence) to name the missing and extra ones, and compare the pairs.
 #[must_use]
-pub fn compare(expected: &[CanonTransaction], actual: &[CanonTransaction]) -> Vec<Difference> {
+pub fn compare_with(
+    expected: &[CanonTransaction],
+    actual: &[CanonTransaction],
+    tolerance: Tolerance,
+) -> Vec<Difference> {
     if expected.len() == actual.len() {
         let diffs: Vec<Difference> = expected
             .iter()
             .zip(actual)
             .enumerate()
-            .flat_map(|(i, (e, a))| compare_transaction(i + 1, e, a))
+            .flat_map(|(i, (e, a))| compare_transaction(i + 1, e, a, tolerance))
             .collect();
         if diffs.is_empty() {
             return diffs;
         }
         return match permutation(expected, actual, |e, a| {
-            compare_transaction(0, e, a).is_empty()
+            compare_transaction(0, e, a, tolerance).is_empty()
         }) {
             Some(order) => vec![Difference {
                 transaction: None,
@@ -313,7 +357,12 @@ pub fn compare(expected: &[CanonTransaction], actual: &[CanonTransaction]) -> Ve
     for &(i, j) in &pairs {
         matched_e[i] = true;
         matched_a[j] = true;
-        diffs.extend(compare_transaction(i + 1, &expected[i], &actual[j]));
+        diffs.extend(compare_transaction(
+            i + 1,
+            &expected[i],
+            &actual[j],
+            tolerance,
+        ));
     }
     let summary = |txn: &CanonTransaction| show_transaction(txn);
     diffs.extend(
@@ -419,6 +468,7 @@ fn compare_transaction(
     index: usize,
     expected: &CanonTransaction,
     actual: &CanonTransaction,
+    tolerance: Tolerance,
 ) -> Vec<Difference> {
     let at = txn_ref(index, expected);
     let mut diffs = Vec::new();
@@ -460,7 +510,12 @@ fn compare_transaction(
         show_tags(&expected.tags),
         show_tags(&actual.tags),
     );
-    diffs.extend(compare_postings(&at, &expected.postings, &actual.postings));
+    diffs.extend(compare_postings(
+        &at,
+        &expected.postings,
+        &actual.postings,
+        tolerance,
+    ));
     diffs
 }
 
@@ -468,6 +523,7 @@ fn compare_postings(
     at: &TxnRef,
     expected: &[CanonPosting],
     actual: &[CanonPosting],
+    tolerance: Tolerance,
 ) -> Vec<Difference> {
     let accounts = |postings: &[CanonPosting]| {
         postings
@@ -489,13 +545,13 @@ fn compare_postings(
         .iter()
         .zip(actual)
         .enumerate()
-        .flat_map(|(i, (e, a))| compare_posting(at, i + 1, e, a))
+        .flat_map(|(i, (e, a))| compare_posting(at, i + 1, e, a, tolerance))
         .collect();
     if diffs.is_empty() {
         return diffs;
     }
     match permutation(expected, actual, |e, a| {
-        compare_posting(at, 0, e, a).is_empty()
+        compare_posting(at, 0, e, a, tolerance).is_empty()
     }) {
         Some(_) => vec![Difference {
             transaction: Some(at.clone()),
@@ -513,6 +569,7 @@ fn compare_posting(
     index: usize,
     expected: &CanonPosting,
     actual: &CanonPosting,
+    tolerance: Tolerance,
 ) -> Vec<Difference> {
     let here = PostingRef {
         index,
@@ -558,10 +615,14 @@ fn compare_posting(
         show_tags(&expected.tags),
         show_tags(&actual.tags),
     );
-    for (f, e, a) in compare_amounts(&expected.amounts, &actual.amounts) {
+    for (f, e, a) in compare_amounts(&expected.amounts, &actual.amounts, tolerance) {
         push(f, e, a);
     }
-    for (f, e, a) in compare_assertion(expected.assertion.as_ref(), actual.assertion.as_ref()) {
+    for (f, e, a) in compare_assertion(
+        expected.assertion.as_ref(),
+        actual.assertion.as_ref(),
+        tolerance,
+    ) {
         push(f, e, a);
     }
     diffs
@@ -582,7 +643,11 @@ fn amount_key(amount: &CanonAmount) -> (String, Option<(bool, String)>) {
 
 type Finding = (Field, String, String);
 
-fn compare_amounts(expected: &[CanonAmount], actual: &[CanonAmount]) -> Vec<Finding> {
+fn compare_amounts(
+    expected: &[CanonAmount],
+    actual: &[CanonAmount],
+    tolerance: Tolerance,
+) -> Vec<Finding> {
     let mut keys_e: Vec<_> = expected.iter().map(amount_key).collect();
     let mut keys_a: Vec<_> = actual.iter().map(amount_key).collect();
     keys_e.sort();
@@ -600,54 +665,88 @@ fn compare_amounts(expected: &[CanonAmount], actual: &[CanonAmount]) -> Vec<Find
             let key = amount_key(e);
             actual.iter().find(|a| amount_key(a) == key).map(|a| (e, a))
         })
-        .flat_map(|(e, a)| compare_amount(e, a))
+        .flat_map(|(e, a)| compare_amount(e, a, tolerance))
         .collect()
 }
 
 /// One paired amount: its quantity, then its cost's.
-fn compare_amount(expected: &CanonAmount, actual: &CanonAmount) -> Vec<Finding> {
+fn compare_amount(
+    expected: &CanonAmount,
+    actual: &CanonAmount,
+    tolerance: Tolerance,
+) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let verdict = check_quantity(expected.quantity, actual.quantity, expected.precision);
-    if let Some(field) = failing_field(verdict, Field::Quantity) {
+    let verdict = check_quantity(
+        expected.quantity,
+        actual.quantity,
+        expected.precision,
+        tolerance,
+    );
+    if let Some(field) = failing_field(verdict) {
         findings.push((
             field,
             show_full(expected),
-            with_tolerance(show_full(actual), verdict, expected.precision),
+            explain(show_full(actual), verdict, expected.precision, tolerance),
         ));
     }
     if let (Some(e), Some(a)) = (&expected.cost, &actual.cost) {
-        let verdict = check_quantity(e.quantity, a.quantity, e.precision);
-        if failing_field(verdict, Field::Cost).is_some() {
+        let verdict = check_quantity(e.quantity, a.quantity, e.precision, tolerance);
+        if failing_field(verdict).is_some() {
             findings.push((
                 Field::Cost,
                 show_full(expected),
-                with_tolerance(show_full(actual), verdict, e.precision),
+                explain(show_full(actual), verdict, e.precision, tolerance),
             ));
         }
     }
     findings
 }
 
-fn failing_field(verdict: QuantityVerdict, quantity: Field) -> Option<Field> {
+/// The field a failing quantity is reported under, or `None` for a pass.
+const fn failing_field(verdict: QuantityVerdict) -> Option<Field> {
     match verdict {
         QuantityVerdict::Equal | QuantityVerdict::Rounded => None,
         QuantityVerdict::SignFlip => Some(Field::Sign),
-        QuantityVerdict::TooFar => Some(quantity),
+        QuantityVerdict::ZeroVsNonZero => Some(Field::ZeroVsNonZero),
+        QuantityVerdict::TooFar => Some(Field::Quantity),
     }
 }
 
-fn with_tolerance(shown: String, verdict: QuantityVerdict, precision: u32) -> String {
-    match verdict {
-        QuantityVerdict::TooFar => {
-            format!("{shown} (beyond ±{})", plain(half_unit(precision)))
+/// The engine's value, with why it failed when the field alone doesn't say
+/// (a cost or an assertion is reported under its own field).
+fn explain(
+    shown: String,
+    verdict: QuantityVerdict,
+    precision: u32,
+    tolerance: Tolerance,
+) -> String {
+    let why = verdict_note(verdict, precision, tolerance);
+    if why.is_empty() {
+        shown
+    } else {
+        format!("{shown} ({why})")
+    }
+}
+
+/// A short note on a failing verdict: `beyond ±0.005`, `exact`, `sign`,
+/// `zero vs non-zero`; empty for a pass.
+#[must_use]
+pub fn verdict_note(verdict: QuantityVerdict, precision: u32, tolerance: Tolerance) -> String {
+    match (verdict, tolerance) {
+        (QuantityVerdict::Equal | QuantityVerdict::Rounded, _) => String::new(),
+        (QuantityVerdict::SignFlip, _) => "sign".to_string(),
+        (QuantityVerdict::ZeroVsNonZero, _) => "zero vs non-zero".to_string(),
+        (QuantityVerdict::TooFar, Tolerance::Exact) => "exact".to_string(),
+        (QuantityVerdict::TooFar, Tolerance::HalfDisplayUnit) => {
+            format!("beyond ±{}", plain(half_unit(precision)))
         }
-        _ => shown,
     }
 }
 
 fn compare_assertion(
     expected: Option<&CanonAssertion>,
     actual: Option<&CanonAssertion>,
+    tolerance: Tolerance,
 ) -> Vec<Finding> {
     let show = |assertion: Option<&CanonAssertion>| match assertion {
         None => "(none)".to_string(),
@@ -665,14 +764,19 @@ fn compare_assertion(
                 && e.inclusive == a.inclusive
                 && e.amount.commodity == a.amount.commodity =>
         {
-            let verdict = check_quantity(e.amount.quantity, a.amount.quantity, e.amount.precision);
+            let verdict = check_quantity(
+                e.amount.quantity,
+                a.amount.quantity,
+                e.amount.precision,
+                tolerance,
+            );
             if verdict.passes() {
                 Vec::new()
             } else {
                 vec![(
                     Field::Assertion,
                     show(expected),
-                    with_tolerance(show(actual), verdict, e.amount.precision),
+                    explain(show(actual), verdict, e.amount.precision, tolerance),
                 )]
             }
         }

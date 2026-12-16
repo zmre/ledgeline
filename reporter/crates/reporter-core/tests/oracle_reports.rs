@@ -13,7 +13,8 @@
 //!
 //! `LEDGELINE_HLEDGER_ORACLE_CHECK=1` runs every spec's canonical argv on
 //! hledger (`$LEDGELINE_HLEDGER`, else `hledger` on PATH) and compares the
-//! table with the golden's, which catches stale goldens after an hledger
+//! table with the golden's, with quantities exactly equal
+//! ([`Tolerance::Exact`]), which catches stale goldens after an hledger
 //! bump. Regenerate with `scripts/gen-report-corpus.sh` and review the diff.
 //!
 //! See docs/development/oracle.md.
@@ -23,13 +24,17 @@ use std::process::Command;
 
 use ledgeline_core::vault::VaultPath;
 use reporter_core::engine::{Engine, EngineError};
-use reporter_core::table::compare::{TableDifference, compare_tables};
+use reporter_core::table::compare::{
+    TableDifference, Tolerance, compare_tables, compare_tables_with,
+};
 use reporter_core::{BlockBody, DataSpec, DataTable, HledgerSpec, NativeEngine, ReportRoot};
 
 /// The environment variable that opts in to the live hledger comparison.
 const OPT_IN: &str = "LEDGELINE_HLEDGER_ORACLE_CHECK";
 
-/// Whether a difference that is only about row order fails a case.
+/// Whether a difference that is only about order (rows) fails a case.
+/// It does: order is part of hledger's answer. The comparator reports it
+/// as its own "order only" kind, so such failures are easy to triage.
 const ORDER_ONLY_FAILS: bool = true;
 
 /// The native engine's today. No case uses a relative period, so any fixed
@@ -183,7 +188,7 @@ fn every_case_validates_and_its_golden_decodes() {
             case.name
         );
         assert_eq!(
-            compare_tables(&table, &table),
+            compare_tables_with(&table, &table, Tolerance::Exact),
             Vec::new(),
             "{}: a golden must equal itself",
             case.name
@@ -265,7 +270,8 @@ fn hledger_still_gives_the_committed_answers() {
         }
         let live = DataTable::from_hledger_json(&spec, &output.stdout)
             .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-        let diffs = compare_tables(&case.golden(), &live);
+        // Exact: hledger against its own answer has no reason to round.
+        let diffs = compare_tables_with(&case.golden(), &live, Tolerance::Exact);
         if !diffs.is_empty() {
             problems.push(report(&case, &diffs));
         }

@@ -102,7 +102,7 @@ fn just_over_half_a_unit_fails() {
 #[test]
 fn a_sign_flip_of_one_cent_fails() {
     // 0.01 against -0.01: 0.02 apart, which half a unit at precision 0
-    // would allow, but a flip fails whatever the size.
+    // would allow, but opposite signs fail whatever the size.
     let cent = |m: i128| {
         let mut books = books();
         books[0].postings[0].amounts[0] = amount("$", m, 2, 0);
@@ -248,26 +248,97 @@ fn commodity_and_cost_differences_fail() {
 #[test]
 fn quantity_verdicts() {
     let d = Dec::new;
+    let half = Tolerance::HalfDisplayUnit;
     assert_eq!(
-        check_quantity(d(100, 2), d(1, 0), 2),
+        check_quantity(d(100, 2), d(1, 0), 2, half),
         QuantityVerdict::Equal
     );
     assert_eq!(
-        check_quantity(d(10_555, 3), d(1_056, 2), 2),
+        check_quantity(d(10_555, 3), d(1_056, 2), 2, half),
         QuantityVerdict::Rounded
     );
     assert_eq!(
-        check_quantity(d(10_555, 3), d(10_5501, 4), 2),
+        check_quantity(d(10_555, 3), d(10_5501, 4), 2, half),
         QuantityVerdict::Rounded
     );
     assert_eq!(
-        check_quantity(d(10_555, 3), d(10_5499, 4), 2),
+        check_quantity(d(10_555, 3), d(10_5499, 4), 2, half),
+        QuantityVerdict::TooFar
+    );
+    // 1.004 against 1.00 at precision 2: within half a unit.
+    assert_eq!(
+        check_quantity(d(1_004, 3), d(100, 2), 2, half),
+        QuantityVerdict::Rounded
+    );
+    // Zero against 0.001: within half a unit, but its own failure.
+    assert_eq!(
+        check_quantity(d(0, 0), d(1, 3), 2, half),
+        QuantityVerdict::ZeroVsNonZero
+    );
+    assert_eq!(
+        check_quantity(d(1, 3), d(0, 2), 2, half),
+        QuantityVerdict::ZeroVsNonZero
+    );
+    // -0.01 against 0.01: opposite non-zero signs.
+    assert_eq!(
+        check_quantity(d(-1, 2), d(1, 2), 0, half),
+        QuantityVerdict::SignFlip
+    );
+}
+
+#[test]
+fn exact_tolerance_allows_no_rounding() {
+    let d = Dec::new;
+    let exact = Tolerance::Exact;
+    assert_eq!(
+        check_quantity(d(100, 2), d(1, 0), 2, exact),
+        QuantityVerdict::Equal
+    );
+    assert_eq!(
+        check_quantity(d(1_004, 3), d(100, 2), 2, exact),
         QuantityVerdict::TooFar
     );
     assert_eq!(
-        check_quantity(d(0, 0), d(1, 3), 2),
-        QuantityVerdict::SignFlip
+        check_quantity(d(0, 0), d(1, 3), 2, exact),
+        QuantityVerdict::ZeroVsNonZero
     );
+
+    let mut actual = books();
+    actual[0].postings[0].amounts[0].quantity = Dec::new(3_451, 3);
+    assert_eq!(compare(&books(), &actual), Vec::new());
+    let diffs = compare_with(&books(), &actual, exact);
+    assert_eq!(fields(&diffs), vec![Field::Quantity]);
+    assert!(
+        diffs[0]
+            .to_string()
+            .contains("quantity: hledger 3.45 $ | ours 3.451 $ (exact)"),
+        "{}",
+        diffs[0]
+    );
+}
+
+#[test]
+fn zero_against_a_fraction_fails_as_its_own_kind() {
+    // 0 against 0.001 at precision 2 is within half a unit, and still fails.
+    let mut expected = books();
+    expected[0].postings[0].amounts[0] = amount("$", 0, 0, 2);
+    let mut actual = expected.clone();
+    actual[0].postings[0].amounts[0] = amount("$", 1, 3, 2);
+    let diffs = compare(&expected, &actual);
+    assert_eq!(fields(&diffs), vec![Field::ZeroVsNonZero]);
+    assert!(
+        diffs[0]
+            .to_string()
+            .contains("zero vs non-zero: hledger 0 $ | ours 0.001 $"),
+        "{}",
+        diffs[0]
+    );
+    assert!(!diffs[0].field.is_order_only());
+}
+
+#[test]
+fn plain_writes_decimals() {
+    let d = Dec::new;
     assert_eq!(plain(d(-645, 2)), "-6.45");
     assert_eq!(plain(d(5, 3)), "0.005");
     assert_eq!(plain(d(12, 0)), "12");

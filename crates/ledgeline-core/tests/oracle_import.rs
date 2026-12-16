@@ -14,7 +14,8 @@
 //!
 //! `LEDGELINE_HLEDGER_ORACLE_CHECK=1` re-runs hledger (`$LEDGELINE_HLEDGER`,
 //! else `hledger` on PATH) on every case and compares its answer with the
-//! committed golden under the same rule: after an hledger bump this is what
+//! committed golden under the same rule, except that quantities must be
+//! exactly equal ([`Tolerance::Exact`]): after an hledger bump this is what
 //! says the goldens are stale. Regenerate them with
 //! `scripts/gen-import-corpus.sh` and review the diff.
 //!
@@ -25,13 +26,17 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ledgeline_core::oracle::{CanonTransaction, Difference, compare, from_hledger_print};
+use ledgeline_core::oracle::{
+    CanonTransaction, Difference, Tolerance, compare_with, from_hledger_print,
+};
 
 /// The environment variable that opts in to the live hledger comparison.
 const OPT_IN: &str = "LEDGELINE_HLEDGER_ORACLE_CHECK";
 
-/// Whether a difference that is only about order fails a case. Order is
-/// reported on its own so this can be relaxed later in one place.
+/// Whether a difference that is only about order (transactions or
+/// postings) fails a case. It does: order is part of hledger's answer. The
+/// comparator reports it as its own "order only" kind, so such failures are
+/// easy to triage.
 const ORDER_ONLY_FAILS: bool = true;
 
 // ---------------------------------------------------------------------------
@@ -230,9 +235,14 @@ fn state_diffs(case: &str, step: &str, expected: &State, actual: &State) -> Vec<
     out
 }
 
-fn dedup_problems(case: &str, expected: &DedupOutcome, actual: &DedupOutcome) -> Vec<String> {
+fn dedup_problems(
+    case: &str,
+    expected: &DedupOutcome,
+    actual: &DedupOutcome,
+    tolerance: Tolerance,
+) -> Vec<String> {
     let mut problems = state_diffs(case, "catchup", &expected.catchup, &actual.catchup);
-    let diffs = compare(&expected.proposed, &actual.proposed);
+    let diffs = compare_with(&expected.proposed, &actual.proposed, tolerance);
     if failing(&diffs) {
         problems.push(report(&format!("{case} (proposed)"), &diffs));
     }
@@ -297,7 +307,7 @@ fn every_case_has_its_golden_and_canonicalises() {
         // record), so only decoding and self-equality are required.
         let transactions = golden(&case.name);
         assert_eq!(
-            compare(&transactions, &transactions),
+            compare_with(&transactions, &transactions, Tolerance::Exact),
             Vec::new(),
             "{}: a golden must equal itself",
             case.name
@@ -329,7 +339,11 @@ fn dry_run_text_parses_to_what_was_imported() {
         let parsed = ledgeline_core::parse_journal(&text, "dry-run.journal")
             .unwrap_or_else(|e| panic!("{}: {e}", dedup.name));
         let ours = ledgeline_core::oracle::from_journal(&parsed);
-        let diffs = compare(&golden_dedup(&dedup.name).proposed, &ours);
+        let diffs = compare_with(
+            &golden_dedup(&dedup.name).proposed,
+            &ours,
+            Tolerance::HalfDisplayUnit,
+        );
         assert!(diffs.is_empty(), "{}", report(&dedup.name, &diffs));
     }
 }
@@ -351,7 +365,8 @@ fn the_native_import_engine_matches_hledger() {
                     case.name
                 )),
                 (Some(Ok(ours)), false) => {
-                    let diffs = compare(&golden(&case.name), &ours);
+                    let diffs =
+                        compare_with(&golden(&case.name), &ours, Tolerance::HalfDisplayUnit);
                     if failing(&diffs) {
                         Verdict::Fail(report(&case.name, &diffs))
                     } else {
@@ -377,7 +392,12 @@ fn native_overlap_detection_matches_hledger() {
                     dedup.name
                 )),
                 Some(Ok(ours)) => {
-                    let problems = dedup_problems(&dedup.name, &golden_dedup(&dedup.name), &ours);
+                    let problems = dedup_problems(
+                        &dedup.name,
+                        &golden_dedup(&dedup.name),
+                        &ours,
+                        Tolerance::HalfDisplayUnit,
+                    );
                     if problems.is_empty() {
                         Verdict::Pass
                     } else {
@@ -518,7 +538,8 @@ fn hledger_still_gives_the_committed_answers() {
             (true, false) => {
                 let live = from_hledger_print(&String::from_utf8_lossy(&output.stdout))
                     .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-                let diffs = compare(&golden(&case.name), &live);
+                // Exact: hledger against its own answer has no reason to round.
+                let diffs = compare_with(&golden(&case.name), &live, Tolerance::Exact);
                 if !diffs.is_empty() {
                     problems.push(report(&case.name, &diffs));
                 }
@@ -532,6 +553,7 @@ fn hledger_still_gives_the_committed_answers() {
                     &dedup.name,
                     &golden_dedup(&dedup.name),
                     &live,
+                    Tolerance::Exact,
                 ));
             }
             Err(message) => problems.push(message),

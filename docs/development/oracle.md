@@ -35,13 +35,16 @@ Both `oracle` features are off by default. Each crate turns its own on for its t
 
 Results are compared as parsed values, never as text. Whitespace, alignment, digit grouping and the number of displayed decimals don't matter.
 
-- **Exact:** dates and secondary dates, status marks, codes, descriptions, comments (each line trimmed, blank lines dropped), accounts, real or virtual postings, commodities, cost kinds (`@` or `@@`), balance assertion flags, tags, the number of transactions and of postings in each, and the sign of every amount.
+- **Exact:** dates and secondary dates, transaction and posting status marks, codes, descriptions, transaction and posting comments (each line trimmed, blank lines dropped), accounts, real or virtual postings, commodities, costs (`@` or `@@`, their commodity, and their quantity under the same rule as any quantity), balance assertions (present or not, `=`/`==`, `*`, and the asserted amount), tags, the number of transactions and of postings in each, and the sign of every amount.
 - **Quantities** must be equal at full precision, or differ by at most half a unit of the commodity's display precision. The precision is hledger's (`asprecision` in its JSON). At precision 2, `10.555` against `10.56` passes and `10.555` against `10.561` fails.
-- **A sign flip always fails**, whatever its size: `0.01` against `-0.01` fails even where half a unit is wider. Zero counts as its own sign.
+- **Opposite signs always fail**, whatever their size: `0.01` against `-0.01` fails even where half a unit is wider. The difference is reported as `sign`.
+- **Zero against non-zero always fails**, even within half a unit: `0` against `0.001` at precision 2 is reported as `zero vs non-zero`. A small amount that one side has and the other doesn't usually has a cause worth finding.
 - **A posting on another account always fails.**
-- **Order:** postings and report rows are ordered lists. When the only difference is the order (of postings, transactions or rows), the comparator reports one order-only difference instead of a list of field mismatches. The suites fail on it for now (`ORDER_ONLY_FAILS`), and that can be relaxed in one place.
+- **Order:** postings, transactions and report rows are ordered lists, and order is part of hledger's answer. When the only difference is the order, the comparator reports one difference of its own kind (`posting order (order only)`, `transaction order (order only)`, `row order (order only)`) instead of a list of field mismatches, so it is easy to tell apart from a wrong number. It still fails the case (`ORDER_ONLY_FAILS` in each suite).
 
-In a report table, a commodity missing from one side's cell counts as zero there, so an empty cell and `$0` agree. Commodity styles (symbol side, spacing, digit groups) are display and aren't compared.
+In a report table, a commodity missing from one side's cell counts as zero there, so an empty cell and `$0` agree, and an empty cell against `$0.001` is a zero-vs-non-zero failure. Commodity styles (symbol side, spacing, digit groups) are display and aren't compared.
+
+The half-unit allowance is for an engine against hledger (`Tolerance::HalfDisplayUnit`, the default of `compare` and `compare_tables`). The live check below compares hledger with its own committed answers, where any change at all is news, so it uses `Tolerance::Exact` (`compare_with`, `compare_tables_with`): quantities must be equal at full precision, and everything else is the same.
 
 ### Tags
 
@@ -74,7 +77,7 @@ LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
 
 The always-on suites print a summary such as `import oracle: 153 pending, 0 passing, 0 failing`. A pending case has no native engine yet and doesn't fail the test. A failing case does, and the failure lists its differences.
 
-The live check is part of `just hledger-checks`. It takes the binary from `LEDGELINE_HLEDGER` (else `hledger` on `PATH`), runs it with `--no-conf`, a scrubbed environment and `LC_ALL=C.UTF-8`, and compares its answer with the golden under the same rule. In its messages "hledger" is the golden and "ours" is the live hledger.
+The live check is part of `just hledger-checks`. It takes the binary from `LEDGELINE_HLEDGER` (else `hledger` on `PATH`), runs it with `--no-conf`, a scrubbed environment and `LC_ALL=C.UTF-8`, and compares its answer with the golden under the same rule, with quantities exactly equal. In its messages "hledger" is the golden and "ours" is the live hledger.
 
 | Variable | Effect |
 | --- | --- |

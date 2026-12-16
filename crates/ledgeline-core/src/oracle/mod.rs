@@ -20,13 +20,16 @@
 //! - **Quantities** are equal at full precision, or differ by at most half a
 //!   unit of the commodity's display precision as hledger reported it (its
 //!   `asprecision`): `10.555` against `10.56` passes at precision 2,
-//!   `10.555` against `10.561` does not.
-//! - A sign flip always fails, whatever its size, and so does a posting on a
-//!   different account.
+//!   `10.555` against `10.561` does not. [`Tolerance::Exact`] drops the half
+//!   unit, for checking hledger against its own committed answers.
+//! - Opposite non-zero signs always fail, whatever their size
+//!   ([`Field::Sign`]). So does zero against non-zero, even within half a
+//!   unit ([`Field::ZeroVsNonZero`]): each one is worth a look. So does a
+//!   posting on a different account.
 //! - Postings are an ordered list. When the only difference is their order
 //!   (or the order of the transactions), the comparator says so with one
 //!   order-only difference ([`Field::is_order_only`]) rather than a list of
-//!   field mismatches, so callers can decide what order is worth.
+//!   field mismatches, so it is easy to triage. The suites fail on it.
 //!
 //! # Tags
 //!
@@ -48,6 +51,6 @@ pub use canon::{
     from_journal, normalize_comment, own_tags,
 };
 pub use compare::{
-    Difference, Field, PostingRef, QuantityVerdict, TxnRef, check_quantity, compare, half_unit,
-    plain,
+    Difference, Field, PostingRef, QuantityVerdict, Tolerance, TxnRef, check_quantity, compare,
+    compare_with, half_unit, plain, verdict_note,
 };
