@@ -1,0 +1,6 @@
+fields date, desc, amt, cur
+description %desc
+account1 assets:a
+amount1 %amt %cur
+account2 assets:b
+amount2 -90 %cur

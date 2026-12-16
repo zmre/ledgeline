@@ -1,0 +1,6 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/081.csv.rules:3:23:
+  |
+3 |  comment %{lower(%desc}
+  |                       ^
+unexpected '}'
+expecting ')', ',', or reference

@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/079.csv.rules:2:15:
+  |
+2 | description %{uper(%desc)}
+  |               ^
+unknown function "uper" (known functions: upper, lower, capitalize, capitalise, trim, negate, abs, concat, join, default, replace, substr)

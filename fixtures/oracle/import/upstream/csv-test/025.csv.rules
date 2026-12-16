@@ -1,0 +1,5 @@
+fields date, description, amount, balance
+currency $
+account1 (assets:myacct)
+separator TAB
+

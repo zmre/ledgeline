@@ -1,0 +1,4 @@
+fields date, a
+account1 x
+amount1  %a + 2
+account2 y

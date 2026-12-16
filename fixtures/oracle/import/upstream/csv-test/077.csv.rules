@@ -1,0 +1,7 @@
+fields date, desc, amt
+amount %amt USD
+account1 assets:bank
+description %{replace(%desc, " *ref#([0-9]+)", "")}
+if %desc at (.*)
+ account2 expenses:%{lower(\1)}
+ comment ref:%{replace(%desc, ".*ref#([0-9]+).*", "\1")}

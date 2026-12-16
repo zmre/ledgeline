@@ -1,0 +1,9 @@
+fields date, desc, amt
+description %desc
+amount %amt USD
+account1 assets:bank
+
+if|account2|comment
+; a comment row
+fuel|expenses:fuel|vroom
+  ; an indented comment row

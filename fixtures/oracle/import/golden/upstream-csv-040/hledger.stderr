@@ -1,0 +1,6 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/040.csv.rules:6:3:
+  |
+6 |   myaccount2 acct
+  |   ^^^^^^^^^^^^
+unexpected "myaccount2 a"
+expecting if rule

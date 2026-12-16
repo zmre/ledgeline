@@ -1,0 +1,4 @@
+fields date, a
+account1 expenses:tax
+amount1  %a * 0.05
+account2 liabilities:card

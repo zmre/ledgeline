@@ -1,0 +1,7 @@
+fields date, description, amount
+account1 assets
+if %date month 11..2
+ account2 winter
+if %date month 3
+& %date day 13..17
+ account2 renewal

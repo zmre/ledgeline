@@ -1,0 +1,3 @@
+account1 assets:bank:checking
+fields date, description, account2, amount
+

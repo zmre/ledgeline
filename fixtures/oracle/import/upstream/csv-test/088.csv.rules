@@ -1,0 +1,4 @@
+fields date, card
+account1 a
+amount 0
+comment last4:%{substr(%card, -4)}, mid:%{substr(%card, -8, 4)}, clamped:%{substr(%card, -99, 3)}

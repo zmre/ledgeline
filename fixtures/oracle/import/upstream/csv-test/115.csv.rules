@@ -1,0 +1,10 @@
+fields date, description, amount, settled
+date-format %m/%d/%Y
+account1 assets
+if %date >= 2025-02-01
+& %date < 2025-04-01
+ account2 feb-mar
+if %settled <= 2025-02-01
+ comment settled early
+if ! %settled > 2025-01-01
+ code unsettled

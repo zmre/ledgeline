@@ -270,7 +270,7 @@ fn summarize(what: &str, verdicts: &[(String, Verdict)]) {
 #[test]
 fn every_case_has_its_golden_and_canonicalises() {
     let cases = cases();
-    assert!(cases.len() >= 30, "the corpus shrank to {}", cases.len());
+    assert!(cases.len() >= 150, "the corpus shrank to {}", cases.len());
     for case in &cases {
         assert!(
             case.csv.is_file(),
@@ -293,8 +293,9 @@ fn every_case_has_its_golden_and_canonicalises() {
             );
             continue;
         }
+        // No transactions is a real answer (a rules file that skips every
+        // record), so only decoding and self-equality are required.
         let transactions = golden(&case.name);
-        assert!(!transactions.is_empty(), "{}: no transactions", case.name);
         assert_eq!(
             compare(&transactions, &transactions),
             Vec::new(),

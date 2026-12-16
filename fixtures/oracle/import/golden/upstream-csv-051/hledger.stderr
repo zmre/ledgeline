@@ -1,0 +1,6 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/051.csv:1:13:
+  |
+1 | 2022-01-01,B"B",C
+  |             ^
+unexpected '"'
+expecting ',', end of input, end of line, or unescaped character

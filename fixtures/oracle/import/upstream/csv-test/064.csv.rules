@@ -1,0 +1,7 @@
+merge 1
+date %1
+description %2
+account1 assets:bank:%4
+amount1 %3 %4
+account2 assets:bank:%4_2
+amount2 %3_2 %4_2

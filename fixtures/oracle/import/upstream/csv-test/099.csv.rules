@@ -1,0 +1,6 @@
+fields date, a, b
+currency $
+account1 x
+amount1  (%a + %b)
+account2 y
+amount2  -%a - $%b

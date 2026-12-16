@@ -1,0 +1,2 @@
+fields date, amt
+amount  %amt @@ 1 EUR

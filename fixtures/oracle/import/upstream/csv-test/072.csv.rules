@@ -1,0 +1,17 @@
+fields date, desc, amt
+description %desc
+amount %amt USD
+account1 assets:bank
+
+if
+; a comment between matchers
+groceries
+# another comment
+fuel
+ ; an indented comment before the rules
+ account2 expenses:stuff
+
+ comment  found:
+ # a trailing indented comment
+
+account1 assets:cash

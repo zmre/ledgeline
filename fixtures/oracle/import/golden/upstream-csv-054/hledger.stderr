@@ -1,0 +1,20 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/054.csv:1:
+1 | 2022-01-01,1
+
+While converting this record with rules file fixtures/oracle/import/upstream/csv-test/054.csv.rules:
+could not use "assets    1" as the account name for posting 1
+record: 2022-01-01,1
+  %1 date  2022-01-01
+  %2 amt   1
+hledger field assignment rules:
+  account1:    assets    %amt                (fixtures/oracle/import/upstream/csv-test/054.csv.rules:2)
+  date:        %1                            (fixtures/oracle/import/upstream/csv-test/054.csv.rules:1)
+
+the parse error is:      1:7:
+  |
+1 | assets    1
+  |       ^
+unexpected space
+expecting end of input
+
+you may need to change your account1 rules

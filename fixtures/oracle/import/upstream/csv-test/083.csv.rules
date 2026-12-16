@@ -1,0 +1,4 @@
+fields date, desc, amt, ref
+amount %amt USD
+account1 assets:bank
+comment %{join(", ", concat("note:", %desc), %ref, "  ", "x")}

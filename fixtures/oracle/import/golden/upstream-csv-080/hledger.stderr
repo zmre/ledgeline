@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/080.csv.rules:2:15:
+  |
+2 | description %{upper(%desc, %amt)}
+  |               ^
+upper takes 1 argument, but was given 2

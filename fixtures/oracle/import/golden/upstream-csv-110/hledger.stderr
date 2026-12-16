@@ -1,0 +1,7 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/110.csv.rules:3:1:
+  |
+3 | source ./b.csv
+  | ^
+only one source rule is allowed, but this is another one.
+To read several data files, use one rules file for each
+(they can share common rules with include).

@@ -1,0 +1,8 @@
+fields date, description, comment, amt
+amount %amt USD
+account1 assets:bank
+if amazon
+ comment %{join(", ", comment, "shop:amazon")}
+if refund
+ comment %{join(", ", comment, "refund:")}
+ comment %{comment} (checked)

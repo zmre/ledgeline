@@ -1,0 +1,6 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/094.csv.rules:2:5:
+  |
+2 | ifs account2
+  |     ^
+unexpected 'a'
+expecting delimiter (a punctuation character)

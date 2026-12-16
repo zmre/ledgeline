@@ -1,0 +1,22 @@
+fields date, time, timezone, description, type, status_, currency, grossamount, feeamount, netamount, fromemail, toemail, code, itemtitle, itemid, referencetxnid, receiptid, balance, note
+account1 sm:assets:online:paypal
+amount1 %netamount
+account2 sm:expenses:unknown
+account3 JS:expenses:banking:paypal
+amount3 %feeamount
+balance %18
+code %13
+currency $
+date %1
+date-format %m/%d/%Y
+description %description for %itemtitle
+if Conditional Empty Fee
+    account3
+# XXX skip this one for now, not sure what should be done
+# 2018/12/22 (987654321) Someone for Joyful Systems
+#     sm:assets:online:paypal              $6.66 = $99.60
+#     sm:expenses:unknown
+#     JS:expenses:banking:paypal
+if ,Empty fee
+  skip
+

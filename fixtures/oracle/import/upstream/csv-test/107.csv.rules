@@ -1,0 +1,8 @@
+fields date, a, b
+currency1 1 USD
+currency2 1EUR
+account1 x
+amount1  %a
+account2 y
+amount2  %b
+account3 z

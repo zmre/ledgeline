@@ -1,0 +1,7 @@
+fields date, a, b
+currency $
+account1 x
+amount1  %a
+account2 y
+amount2  -(%b + 0)
+account3 z

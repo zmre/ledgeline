@@ -1,0 +1,6 @@
+fields date, a
+decimal-mark .
+currency 1.000,00 EUR
+account1 x
+amount1  %a
+account2 y

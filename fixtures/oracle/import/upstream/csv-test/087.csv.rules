@@ -1,0 +1,4 @@
+fields date, desc, amt
+comment %{description}
+if fuel
+ description %desc %{comment}

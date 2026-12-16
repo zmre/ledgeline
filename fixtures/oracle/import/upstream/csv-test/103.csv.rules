@@ -1,0 +1,4 @@
+fields date, a, b
+account1 x
+amount1  %a + %b EUR @ $2
+account2 y

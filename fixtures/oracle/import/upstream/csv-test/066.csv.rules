@@ -1,0 +1,5 @@
+fields date, type, desc, amt, cur
+account1 assets:a
+amount1 %amt %cur
+if %type CONVERT
+ merge 0

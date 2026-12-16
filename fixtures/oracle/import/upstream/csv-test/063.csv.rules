@@ -1,0 +1,12 @@
+fields date, type, desc, amt, cur
+description %desc
+account1 assets:broker:cash
+amount1 %amt %cur
+if %type TRADE
+ merge 2
+ account2 assets:broker:%cur_2
+ amount2 %amt_2 %cur_2
+ account3 expenses:fees
+ amount3 %amt_3 %cur_3
+ account4 assets:broker:cash
+ amount4 -%amt_3 %cur_3

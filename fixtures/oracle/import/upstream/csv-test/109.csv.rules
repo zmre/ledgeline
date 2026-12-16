@@ -1,0 +1,4 @@
+fields date, a, cat
+account1 expenses:%cat
+amount1  %a
+account2 y

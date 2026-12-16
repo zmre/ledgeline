@@ -1,0 +1,12 @@
+fields date, a, b, c, d, e
+account1 x
+amount1  %a
+account2 y
+amount2  %b
+account3 z
+amount3  %c
+account4 w
+amount4  %d
+account5 u
+amount5  %e
+account6 v

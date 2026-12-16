@@ -1,0 +1,8 @@
+separator ;
+decimal-mark ,
+fields date, description, amount
+account1 assets
+ifs      | account2
+%amount = 50.5 | fifty
+%amount > 100  | big
+! %amount > -100 | below-100

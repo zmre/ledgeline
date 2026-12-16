@@ -1,0 +1,1 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/066.csv.rules: could not parse merge value as a positive number: 0

@@ -15,6 +15,9 @@
 #             it: words split shell-style, an hledger command first. Use
 #             fixed dates, never relative periods or a bare --forecast: a
 #             golden must not depend on the day it was made.
+#
+# Optional keys: `notes`, and `upstream` for a case taken from one of
+# hledger's own test files (e.g. "hledger/test/balance/budget.test").
 
 # --- spike S3 books (Reporter's own fixture) ---------------------------------
 
