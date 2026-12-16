@@ -1,0 +1,8 @@
+# hledger refuses (?i): its regexes have no inline flags (matching already
+# ignores case). An error case: an engine must refuse this file too.
+skip 1
+fields date, description, amount-out, amount-in
+date-format %m/%d/%Y
+account1 assets:bank:checking
+if %description (?i)unknown
+    comment2 review:yes

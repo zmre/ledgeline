@@ -1,0 +1,235 @@
+# The CSV-import oracle corpus: what hledger makes of each CSV + rules pair.
+#
+# `scripts/gen-import-corpus.sh` runs hledger over every case and writes
+# `golden/<name>/`; `crates/ledgeline-core/tests/oracle_import.rs` compares
+# each golden with a native engine's answer. See docs/development/oracle.md.
+#
+# Kept to a flat subset of TOML the generator reads with awk: one
+# `key = "value"` per line, double-quoted, no escapes. Paths are relative to
+# the repository root.
+#
+# [[case]]: `hledger print -O json -f CSV --rules RULES`.
+#   expect = "error" when hledger refuses the pair: the golden is its stderr,
+#   kept for reference; an engine must refuse too, in its own words.
+# [[dedup]]: overlap detection across two downloads of one account. The old
+#   CSV is caught up (`import --catchup`), then the new one is imported; the
+#   golden is what the import proposes and the state files after each step.
+
+# --- fixtures/rules -----------------------------------------------------------
+
+[[case]]
+name = "rules-simple-checking"
+csv = "fixtures/rules/simple/checking.csv"
+rules = "fixtures/rules/simple/checking.csv.rules"
+notes = "inline and stacked-matcher if blocks, date-format"
+
+[[case]]
+name = "rules-simple-and-groups"
+csv = "fixtures/rules/simple/and-groups.csv"
+rules = "fixtures/rules/simple/and-groups.csv.rules"
+notes = "& and && AND-groups"
+
+[[case]]
+name = "rules-simple-control-flow"
+csv = "fixtures/rules/simple/control-flow.csv"
+rules = "fixtures/rules/simple/control-flow.csv.rules"
+notes = "block-level skip and end"
+
+[[case]]
+name = "rules-simple-creditcard1"
+csv = "fixtures/rules/simple/creditcard1.csv"
+rules = "fixtures/rules/simple/creditcard1.csv.rules"
+notes = "amount-in/amount-out, balance-type, aligned values"
+
+[[case]]
+name = "rules-advanced-mixed"
+csv = "fixtures/rules/advanced/mixed.csv"
+rules = "fixtures/rules/advanced/mixed.csv.rules"
+notes = "if table, && and & !, match groups, skip N + end, commentN, separator"
+
+[[case]]
+name = "rules-tree-bank"
+csv = "fixtures/rules/tree/import/2026/bank.csv"
+rules = "fixtures/rules/tree/import/2026/bank.csv.rules"
+
+[[case]]
+name = "rules-edge-bom"
+csv = "fixtures/oracle/import/edge.csv"
+rules = "fixtures/rules/edge/bom.rules"
+notes = "rules file with a UTF-8 BOM"
+
+[[case]]
+name = "rules-edge-crlf"
+csv = "fixtures/oracle/import/edge.csv"
+rules = "fixtures/rules/edge/crlf.rules"
+notes = "rules file with CRLF line ends"
+
+[[case]]
+name = "rules-edge-no-final-newline"
+csv = "fixtures/oracle/import/edge.csv"
+rules = "fixtures/rules/edge/no-final-newline.rules"
+
+[[case]]
+name = "rules-edge-empty"
+csv = "fixtures/oracle/import/edge.csv"
+rules = "fixtures/rules/edge/empty.rules"
+expect = "error"
+notes = "no date field"
+
+[[case]]
+name = "rules-edge-only-comments"
+csv = "fixtures/oracle/import/edge.csv"
+rules = "fixtures/rules/edge/only-comments.rules"
+expect = "error"
+
+# --- fixtures/import ----------------------------------------------------------
+
+[[case]]
+name = "import-delimited-preamble"
+csv = "fixtures/import/delimited/preamble.csv"
+rules = "fixtures/import/delimited/preamble.csv.rules"
+notes = "a bank preamble before the header"
+
+[[case]]
+name = "match-checking"
+csv = "fixtures/import/match/checking.csv"
+rules = "fixtures/import/match/checking.csv.rules"
+
+[[case]]
+name = "match-creditcard"
+csv = "fixtures/import/match/creditcard.csv"
+rules = "fixtures/import/match/creditcard.csv.rules"
+
+[[case]]
+name = "match-statement-account"
+csv = "fixtures/import/match/statement-account.csv"
+rules = "fixtures/import/match/statement-account.csv.rules"
+notes = "account1 interpolates a column"
+
+[[case]]
+name = "match-garbage-success"
+csv = "fixtures/import/match/checking.csv"
+rules = "fixtures/import/match/garbage-success.rules"
+notes = "a mismatched rules file hledger reads happily: amountless postings"
+
+[[case]]
+name = "match-no-currency"
+csv = "fixtures/import/match/checking.csv"
+rules = "fixtures/import/match/no-currency.rules"
+notes = "bare-number amounts"
+
+[[case]]
+name = "match-wrong-dateformat"
+csv = "fixtures/import/match/checking.csv"
+rules = "fixtures/import/match/wrong-dateformat.rules"
+expect = "error"
+notes = "a German date-format against US dates"
+
+[[case]]
+name = "match-wrong-dateformat-euro"
+csv = "fixtures/oracle/import/euro.csv"
+rules = "fixtures/import/match/wrong-dateformat.rules"
+notes = "the same rules on the data they were written for"
+
+[[case]]
+name = "shared-wells-ofx"
+csv = "fixtures/import/shared-categories/wells-ofx.csv"
+rules = "fixtures/import/shared-categories/wells-ofx.csv.rules"
+
+[[case]]
+name = "shared-split-wells-ofx"
+csv = "fixtures/import/shared-categories/wells-ofx.csv"
+rules = "fixtures/import/shared-categories/split/wells-ofx.csv.rules"
+notes = "include of a shared categories file"
+
+[[case]]
+name = "shared-split-wells-ofx-sync"
+csv = "fixtures/import/shared-categories/split/wells-ofx.sync.csv"
+rules = "fixtures/import/shared-categories/split/wells-ofx.sync.csv.rules"
+
+[[case]]
+name = "shared-firsttech-visa"
+csv = "fixtures/import/shared-categories/firsttech-visa.csv"
+rules = "fixtures/import/shared-categories/firsttech-visa.csv.rules"
+
+[[case]]
+name = "shared-split-firsttech-visa"
+csv = "fixtures/import/shared-categories/firsttech-visa.csv"
+rules = "fixtures/import/shared-categories/split/firsttech-visa.csv.rules"
+
+[[case]]
+name = "shared-split-firsttech-visa-sync"
+csv = "fixtures/import/shared-categories/split/firsttech-visa.sync.csv"
+rules = "fixtures/import/shared-categories/split/firsttech-visa.sync.csv.rules"
+
+[[case]]
+name = "shared-feed-checking"
+csv = "fixtures/import/shared-categories/feed/checking.sync.csv"
+rules = "fixtures/import/shared-categories/feed/checking.sync.csv.rules"
+notes = "the default bank-feed template"
+
+# --- other fixture folders ----------------------------------------------------
+
+[[case]]
+name = "review-chase"
+csv = "fixtures/review-rules/import/chase.csv"
+rules = "fixtures/review-rules/import/chase.csv.rules"
+
+[[case]]
+name = "review-citi-2026"
+csv = "fixtures/review-rules/import/citi-2026.csv"
+rules = "fixtures/review-rules/import/citi-2026.csv.rules"
+
+[[case]]
+name = "review-paypal"
+csv = "fixtures/review-rules/import/paypal.csv"
+rules = "fixtures/review-rules/import/paypal.csv.rules"
+notes = "includes paypal-common.rules"
+
+[[case]]
+name = "corpus-include-csv"
+csv = "fixtures/corpus/hledger2/include-csv.csv"
+rules = "fixtures/corpus/hledger2/include-csv.csv.rules"
+
+# --- targeted features (fixtures/oracle/import/features) ----------------------
+
+[[case]]
+name = "feature-balances-newest-first"
+csv = "fixtures/oracle/import/features/balances-newest-first.csv"
+rules = "fixtures/oracle/import/features/balances-newest-first.csv.rules"
+notes = "balance assertions, balance-type ==, newest-first with a same-day pair, code, status"
+
+[[case]]
+name = "feature-costs-and-postings"
+csv = "fixtures/oracle/import/features/costs-and-postings.csv"
+rules = "fixtures/oracle/import/features/costs-and-postings.csv.rules"
+notes = "separator ;, decimal-mark ,, date2, unit cost, three postings, comments and tags"
+
+[[case]]
+name = "feature-table-and-backrefs"
+csv = "fixtures/oracle/import/features/table-and-backrefs.csv"
+rules = "fixtures/oracle/import/features/table-and-backrefs.csv.rules"
+notes = "if table, match-group backrefs, field matcher, currency with a trailing space"
+
+[[case]]
+name = "feature-inline-regex-flag"
+csv = "fixtures/oracle/import/features/table-and-backrefs.csv"
+rules = "fixtures/oracle/import/features/inline-regex-flag.rules"
+expect = "error"
+notes = "(?i) is not a regex hledger accepts"
+
+# --- overlap detection ---------------------------------------------------------
+
+[[dedup]]
+name = "dedup-latest"
+old = "fixtures/oracle/import/dedup/latest/old.csv"
+new = "fixtures/oracle/import/dedup/latest/new.csv"
+rules = "fixtures/oracle/import/dedup/latest/bank.rules"
+notes = ".latest by date, with records sharing the last date"
+
+[[dedup]]
+name = "dedup-uid"
+old = "fixtures/oracle/import/dedup/uid/old.csv"
+new = "fixtures/oracle/import/dedup/uid/new.csv"
+rules = "fixtures/oracle/import/dedup/uid/bank.rules"
+notes = "dedup uid: .seen ids, a late-arriving older record"

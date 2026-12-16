@@ -1,0 +1,2 @@
+hledger: Error: fixtures/rules/edge/empty.rules:
+Please specify (at top level) the date field. Eg: date %1

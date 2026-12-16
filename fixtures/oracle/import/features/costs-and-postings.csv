@@ -1,0 +1,3 @@
+date;settle;symbol;shares;price;fee;total;memo
+2026-04-01;2026-04-03;AAPL;10;150,25;1,00;-1503,50;buy apple
+2026-04-15;2026-04-17;MSFT;-2;400,00;1,50;798,50;sell msft

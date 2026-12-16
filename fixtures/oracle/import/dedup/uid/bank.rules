@@ -1,0 +1,7 @@
+# Overlap by id: dedup uid keeps a .seen file of every id imported.
+skip 1
+fields id, date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:misc
+dedup uid %id

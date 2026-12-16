@@ -1,0 +1,14 @@
+hledger: Error: fixtures/import/match/checking.csv:2:
+2 | 01/15/2024,ACME PAYROLL,,3000.00
+
+While converting this record with rules file fixtures/import/match/wrong-dateformat.rules:
+could not parse "01/15/2024" as a date using date format "%d.%m.%Y"
+record: 01/15/2024,ACME PAYROLL,,3000.00
+  %1 date         01/15/2024
+  %2 description  ACME PAYROLL
+  %3 amount-out   
+  %4 amount-in    3000.00
+the date rule is:   %1                       (fixtures/import/match/wrong-dateformat.rules:16)
+the date-format is: %d.%m.%Y
+you may need to change your date rule, change your date-format rule, or change your skip rule
+for m/d/y or d/m/y dates, use date-format %-m/%-d/%Y or date-format %-d/%-m/%Y

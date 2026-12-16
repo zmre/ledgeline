@@ -1,0 +1,20 @@
+# amount-out/amount-in, an if table, a regex match group reused in a value,
+# and a field matcher (matching ignores case).
+skip 1
+fields date, description, amount-out, amount-in
+date-format %m/%d/%Y
+currency USD 
+account1 assets:bank:checking
+account2 expenses:unknown
+
+if,account2,comment
+CAFE|COFFEE,expenses:food:dining,kind:food
+HARDWARE,expenses:home,kind:home
+EMPLOYER,income:salary,kind:pay
+
+if %description TRANSFER TO SAVINGS ([0-9]+)
+    account2 assets:bank:savings-\1
+    description Transfer to savings \1
+
+if %description unknown
+    comment2 review:yes

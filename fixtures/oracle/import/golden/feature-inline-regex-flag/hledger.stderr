@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/features/inline-regex-flag.rules:8:1:
+  |
+8 |     comment2 review:yes
+  | ^
+CSV parser: This regular expression is invalid or unsupported, please correct it: (?i)unknown

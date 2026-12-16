@@ -1,0 +1,18 @@
+# Balance assertions from a balance column, newest-first records with two
+# on one day, a code column and a status from a column.
+skip 1
+newest-first
+fields date, code, description, amount, balance, cleared
+currency $
+account1 assets:bank:checking
+balance-type ==
+if %cleared y
+    status *
+if %cleared n
+    status !
+if Payroll
+    account2 income:salary
+if Grocer|Coffee
+    account2 expenses:food
+if Opening
+    account2 equity:opening
