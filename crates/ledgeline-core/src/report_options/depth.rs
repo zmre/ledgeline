@@ -13,6 +13,9 @@
 //!   `expenses:food:dining`, since `food` first matches `expenses:food`).
 //!   Equally specific rules: the later one wins, which is how a later
 //!   `--depth assets=2` overrides an earlier `--depth assets=1`.
+//! - `aregister` ignores depth altogether, flags and query terms alike, and
+//!   lists the other accounts at full depth (hledger #1448), so its
+//!   [`DepthSpec`] is always unlimited.
 
 use regex::{Regex, RegexBuilder};
 

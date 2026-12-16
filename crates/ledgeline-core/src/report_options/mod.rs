@@ -67,7 +67,7 @@ use thiserror::Error;
 pub use dates::{DateSpan, PeriodParts, ReportInterval};
 pub use depth::{DepthRule, DepthSpec};
 pub use flags::{Command, FlagUse};
-pub use span::{DataRange, ReportSpan, report_span};
+pub use span::{DataRange, JournalDates, ReportSpan, report_span};
 
 use crate::model::Status;
 use crate::query::Query;
@@ -271,18 +271,37 @@ pub struct ReportOptions {
 }
 
 impl ReportOptions {
-    /// The report's columns over a journal whose dates are `data` (see
-    /// [`DataRange::of_journal`]; pass it with this report's
+    /// The report's columns over a journal whose dates are `dates` (see
+    /// [`JournalDates::of_journal`]; pass it with this report's
     /// [`Self::date2`]).
     ///
     /// # Errors
     /// [`OptionsError::Unsupported`] for more columns than a report may have.
-    pub fn span(&self, data: Option<&DataRange>) -> Result<ReportSpan, OptionsError> {
+    pub fn span(&self, dates: &JournalDates) -> Result<ReportSpan, OptionsError> {
         report_span(
             self.begin.as_deref(),
             self.end.as_deref(),
             self.interval,
-            data,
+            dates.range.as_ref(),
+            if self.values_at_period_end() {
+                dates.last_price.as_deref()
+            } else {
+                None
+            },
+        )
+    }
+
+    /// Whether amounts are valued at each period's end (`-V`, `-X`,
+    /// `--value=end`, `--market`): then `P` directive dates can extend the
+    /// report's end, as hledger extends it.
+    #[must_use]
+    pub fn values_at_period_end(&self) -> bool {
+        matches!(
+            self.valuation,
+            Some(Valuation {
+                date: ValuationDate::End,
+                ..
+            })
         )
     }
 }
@@ -637,6 +656,27 @@ fn apply_query<S: AsRef<str>>(
     if let Some(n) = query_flat {
         o.depth.flat = Some(o.depth.flat.map_or(n, |m| m.min(n)));
     }
+    if o.command == Command::Aregister {
+        // aregister ignores every depth limit, flag or query, and lists the
+        // other accounts at full depth (hledger #1448).
+        o.depth = DepthSpec::default();
+    } else {
+        apply_depth_rules(o, flag_rules, query_rules)?;
+    }
+    let query = Query::from_terms(&filters);
+    if let Some(reason) = query.unsupported() {
+        return Err(OptionsError::Unsupported(reason.to_string()));
+    }
+    o.query = query;
+    Ok(())
+}
+
+/// Set the per-account depth rules, from the flags or the query terms.
+fn apply_depth_rules(
+    o: &mut ReportOptions,
+    flag_rules: Vec<DepthRule>,
+    query_rules: Vec<DepthRule>,
+) -> Result<(), OptionsError> {
     if !flag_rules.is_empty() && !query_rules.is_empty() {
         return Err(OptionsError::Unsupported(
             "per-account depths given both as --depth REGEX=N and as depth:REGEX=N".to_string(),
@@ -652,11 +692,6 @@ fn apply_query<S: AsRef<str>>(
             "depth 0 together with per-account depths".to_string(),
         ));
     }
-    let query = Query::from_terms(&filters);
-    if let Some(reason) = query.unsupported() {
-        return Err(OptionsError::Unsupported(reason.to_string()));
-    }
-    o.query = query;
     Ok(())
 }
 

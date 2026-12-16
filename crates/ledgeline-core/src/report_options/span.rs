@@ -8,10 +8,12 @@
 //!    bounds and they don't leave a day between them, the report is empty
 //!    (hledger shows one column with no dates).
 //! 2. **A missing bound comes from the journal**: the first day it has a
-//!    transaction or posting date on, or the day after the last. Price
-//!    dates don't count, and with `--date2` secondary dates count instead of
-//!    primary ones. The journal is all of it, not just what the query
-//!    matches.
+//!    transaction or posting date on, or the day after the last. With
+//!    `--date2` secondary dates count instead of primary ones. The journal is
+//!    all of it, not just what the query matches. `P` price dates count only
+//!    when amounts are valued at period end (`-V`, `-X`, `--value=end`,
+//!    `--market`), and then only for the end: the day after the latest `P`
+//!    directive, if that is later. Prices inferred from `@` costs never count.
 //! 3. **No interval:** one column over those days, or empty when they don't
 //!    leave a day (a start after the journal's end, or no journal dates).
 //! 4. **With an interval:** a start given explicitly is kept as it is
@@ -22,7 +24,8 @@
 //!    one reaches the end, so the last column always runs to a whole
 //!    interval, past an explicit `-e` if need be. There is always at least
 //!    one column: a period wholly outside the journal still shows its first
-//!    interval.
+//!    interval. With no start at all (a journal of prices only), the end
+//!    stands in for the journal's first day.
 
 use super::OptionsError;
 use super::dates::{DateSpan, ReportInterval, align, step};
@@ -76,6 +79,49 @@ impl DataRange {
     }
 }
 
+/// What a journal (or several, merged) contributes to a report's span: its
+/// [`DataRange`] and its latest `P` directive date.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JournalDates {
+    /// The transaction and posting dates, if there are any.
+    pub range: Option<DataRange>,
+    /// The latest `P` directive's date, if there are any.
+    pub last_price: Option<String>,
+}
+
+impl JournalDates {
+    /// `journal`'s dates: see [`DataRange::of_journal`] (pass this report's
+    /// `date2`). `P` directives count with their own date either way.
+    #[must_use]
+    pub fn of_journal(journal: &Journal, date2: bool) -> Self {
+        Self {
+            range: DataRange::of_journal(journal, date2),
+            last_price: journal
+                .prices
+                .iter()
+                .map(|p| p.date())
+                .max()
+                .map(str::to_string),
+        }
+    }
+
+    /// Both journals' dates, as one report over both sees them.
+    #[must_use]
+    pub fn merge(self, other: Self) -> Self {
+        let range = match (self.range, other.range) {
+            (Some(a), Some(b)) => Some(DataRange {
+                first: a.first.min(b.first),
+                last: a.last.max(b.last),
+            }),
+            (a, b) => a.or(b),
+        };
+        Self {
+            range,
+            last_price: self.last_price.max(other.last_price),
+        }
+    }
+}
+
 /// What a report covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReportSpan {
@@ -100,7 +146,9 @@ impl ReportSpan {
 }
 
 /// The span of a report asking for `[begin, end)` (either bound optional)
-/// split by `interval`, over a journal whose dates are `data`.
+/// split by `interval`, over a journal whose dates are `data`. `last_price`
+/// is the latest `P` directive date when the report values at period end
+/// (`None` otherwise): it can only push an inferred end later.
 ///
 /// # Errors
 /// [`OptionsError::Unsupported`] when the report would have more than
@@ -110,13 +158,17 @@ pub fn report_span(
     end: Option<&str>,
     interval: Option<ReportInterval>,
     data: Option<&DataRange>,
+    last_price: Option<&str>,
 ) -> Result<ReportSpan, OptionsError> {
     if let (Some(begin), Some(end)) = (begin, end)
         && begin >= end
     {
         return Ok(ReportSpan::Empty);
     }
-    let data_end = data.map(|d| add_days(&d.last, 1));
+    let data_end = data
+        .map(|d| d.last.as_str())
+        .max(last_price)
+        .map(|last| add_days(last, 1));
     let Some(interval) = interval else {
         let start = begin.or(data.map(|d| d.first.as_str()));
         let stop = end.or(data_end.as_deref());
@@ -131,7 +183,7 @@ pub fn report_span(
     let start = match begin {
         Some(begin) => begin.to_string(),
         None => {
-            let first = match (data, end) {
+            let first = match (data, end.or(data_end.as_deref())) {
                 (Some(d), Some(end)) => d.first.as_str().min(end),
                 (Some(d), None) => d.first.as_str(),
                 (None, Some(end)) => end,

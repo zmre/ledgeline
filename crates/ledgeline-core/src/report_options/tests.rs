@@ -593,6 +593,19 @@ fn depth_combines_as_hledger_combines_it() {
             "{flags:?}"
         );
     }
+    // aregister ignores every depth: `areg checking depth:1`, `--depth 1`
+    // and `--depth assets=1` all list `income:salary:x` in full.
+    for (flags, query) in [
+        (&[][..], &["checking", "depth:1"][..]),
+        (&["--depth=1"][..], &["checking"][..]),
+        (
+            &["--depth=assets=1", "--depth=0"][..],
+            &["checking", "depth:food=1"][..],
+        ),
+    ] {
+        let areg = opts(Command::Aregister, flags, query).expect("reads");
+        assert!(areg.depth.is_unlimited(), "{flags:?} {query:?}");
+    }
     // Query rules read the same.
     assert_eq!(
         depth(&[], &["depth:food=2", "depth:expenses=1"], "expenses:rent"),
@@ -717,7 +730,11 @@ fn g() -> DataRange {
 
 fn columns(command: Command, flags: &[&str], query: &[&str], data: Option<&DataRange>) -> String {
     let o = opts(command, flags, query).unwrap_or_else(|e| panic!("{flags:?}: {e}"));
-    match o.span(data).expect("a span") {
+    let dates = JournalDates {
+        range: data.cloned(),
+        last_price: None,
+    };
+    match o.span(&dates).expect("a span") {
         ReportSpan::Empty => "empty".to_string(),
         ReportSpan::Columns(columns) => columns
             .iter()
@@ -1031,12 +1048,103 @@ fn the_data_range_counts_posting_dates_not_prices_and_date2_on_request() {
     );
     let empty = crate::parse_journal("account assets:x\n", "e.journal").expect("parses");
     assert_eq!(DataRange::of_journal(&empty, false), None);
+    // The P date is kept apart, for reports valued at period end.
+    let dates = JournalDates::of_journal(&journal, false);
+    assert_eq!(dates.last_price.as_deref(), Some("2026-09-15"));
+    assert_eq!(dates.range, Some(g()));
+}
+
+/// The columns of `bal FLAGS` over `journal`, its dates read as a report
+/// reads them.
+fn columns_over(journal: &str, flags: &[&str]) -> String {
+    let journal = crate::parse_journal(journal, "v.journal").expect("parses");
+    let o = bal(flags, &[]);
+    let dates = JournalDates::of_journal(&journal, o.date2);
+    match o.span(&dates).expect("a span") {
+        ReportSpan::Empty => "empty".to_string(),
+        ReportSpan::Columns(columns) => columns
+            .iter()
+            .map(|c| format!("{}..{}", c.start, c.end))
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// Observed with hledger 2.0.99 (`bal … -O json`, `prDates`).
+#[test]
+fn prices_extend_the_end_only_when_valued_at_period_end() {
+    let v = "P 2000-01-01 A 1 B\nP 2000-04-15 A 4 B\n\n\
+             2000-01-01\n    (a)  1 A\n\n2000-02-10\n    (a)  1 A\n";
+    let to_march = "2000-01-01..2000-02-01 2000-02-01..2000-03-01";
+    let to_may = "2000-01-01..2000-02-01 2000-02-01..2000-03-01 \
+                  2000-03-01..2000-04-01 2000-04-01..2000-05-01";
+    let cases: &[(Words, &str)] = &[
+        (&["--monthly"], to_march),
+        // Valued at period end, in every spelling, with cost too: the day
+        // after the latest P directive is the inferred end.
+        (&["--monthly", "--value=end"], to_may),
+        (&["--monthly", "--market"], to_may),
+        (&["--monthly", "--exchange=B"], to_may),
+        (&["--monthly", "--value=end,B"], to_may),
+        (&["--monthly", "--cost", "--market"], to_may),
+        (&["--monthly", "--value=then", "--market"], to_may),
+        (&["--monthly", "--historical", "--market"], to_may),
+        // Any other valuation, or cost alone: prices don't count.
+        (&["--monthly", "--market", "--value=then"], to_march),
+        (&["--monthly", "--value=now"], to_march),
+        (&["--monthly", "--value=2000-06-01"], to_march),
+        (&["--monthly", "--value=cost"], to_march),
+        (&["--monthly", "--cost"], to_march),
+        // Explicit bounds win; the start is never taken from prices.
+        (&["--monthly", "--market", "--end=2000-03-01"], to_march),
+        (
+            &["--monthly", "--market", "--begin=2000-02-01"],
+            "2000-02-01..2000-03-01 2000-03-01..2000-04-01 2000-04-01..2000-05-01",
+        ),
+        (
+            &["--quarterly", "--market"],
+            "2000-01-01..2000-04-01 2000-04-01..2000-07-01",
+        ),
+        // With no interval too.
+        (&["--market"], "2000-01-01..2000-04-16"),
+        (&[], "2000-01-01..2000-02-11"),
+    ];
+    for (flags, want) in cases {
+        assert_eq!(columns_over(v, flags), *want, "{flags:?}");
+    }
+    // Daily: the last column is the latest price's day.
+    let daily = columns_over(v, &["--daily", "--market"]);
+    assert!(daily.ends_with(" 2000-04-15..2000-04-16"), "{daily}");
+    // Prices before the journal don't move its start.
+    let early = "P 1999-10-01 A 1 B\nP 2000-04-15 A 4 B\n\n2000-01-01\n    (a)  1 A\n";
+    assert_eq!(columns_over(early, &["--monthly", "--market"]), to_may);
+    // Prices inferred from costs never count.
+    let costs = "2000-01-01\n    (a)  1 A @ 2 B\n\n2000-02-10\n    (a)  1 A @ 3 B\n";
+    assert_eq!(columns_over(costs, &["--monthly", "--market"]), to_march);
+    // Prices only: the end stands in for the journal's first day.
+    let prices = "P 2000-04-30 A 4 B\n";
+    let cases: &[(Words, &str)] = &[
+        (&["--monthly", "--market"], "2000-05-01..2000-06-01"),
+        (&["--quarterly", "--market"], "2000-04-01..2000-07-01"),
+        (&["--yearly", "--market"], "2000-01-01..2001-01-01"),
+        (
+            &["--monthly", "--market", "--end=2000-03-01"],
+            "2000-03-01..2000-04-01",
+        ),
+        (&["--monthly"], "empty"),
+    ];
+    for (flags, want) in cases {
+        assert_eq!(columns_over(prices, flags), *want, "{flags:?}");
+    }
 }
 
 #[test]
 fn too_many_columns_are_refused() {
     let o = bal(&["--daily", "--period=2000..2026"], &[]);
-    assert!(matches!(o.span(None), Err(OptionsError::Unsupported(_))));
+    assert!(matches!(
+        o.span(&JournalDates::default()),
+        Err(OptionsError::Unsupported(_))
+    ));
 }
 
 /// The allowlist and the meaning stay together: every flag an hledger report
