@@ -126,6 +126,12 @@ pub struct Cost {
     pub kind: CostKind,
     /// The price amount itself.
     pub amount: Amount,
+    /// The file writes no `@`/`@@` here: hledger inferred this cost from an
+    /// entry balanced by two commodities ([`crate::implied_costs`]). Reports
+    /// value through it like any other cost, while the editor and every
+    /// writer leave it out and the journal view shows the amount as written.
+    /// `false` for a cost read from a file or sent in a request.
+    pub inferred: bool,
 }
 
 /// How a lot annotation was written, so a writer puts it back the same way
@@ -337,12 +343,36 @@ impl Amount {
             return Some(CostView {
                 kind: cost.kind,
                 amount: &cost.amount,
+                inferred: cost.inferred,
             });
         }
         self.lot_cost().map(|lot| CostView {
             kind: CostKind::Unit,
             amount: &lot.basis,
+            inferred: false,
         })
+    }
+
+    /// The cost the journal view shows: [`Self::effective_cost`], without a
+    /// cost inferred from the entry's amounts ([`Cost::inferred`]), which the
+    /// file does not write and `hledger print` does not show.
+    #[must_use]
+    pub fn shown_cost(&self) -> Option<CostView<'_>> {
+        match self.cost.as_deref() {
+            Some(cost) if cost.inferred => self.lot_cost().map(|lot| CostView {
+                kind: CostKind::Unit,
+                amount: &lot.basis,
+                inferred: false,
+            }),
+            _ => self.effective_cost(),
+        }
+    }
+
+    /// The written `@`/`@@`: [`Self::cost`] unless it was inferred
+    /// ([`Cost::inferred`]). What a writer puts in a file.
+    #[must_use]
+    pub fn written_cost(&self) -> Option<&Cost> {
+        self.cost.as_deref().filter(|cost| !cost.inferred)
     }
 }
 
@@ -354,6 +384,8 @@ pub struct CostView<'a> {
     pub kind: CostKind,
     /// The price amount.
     pub amount: &'a Amount,
+    /// Inferred from the entry's amounts ([`Cost::inferred`]).
+    pub inferred: bool,
 }
 
 impl CostView<'_> {
@@ -363,6 +395,7 @@ impl CostView<'_> {
         Cost {
             kind: self.kind,
             amount: self.amount.clone(),
+            inferred: self.inferred,
         }
     }
 }

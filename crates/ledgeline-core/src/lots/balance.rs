@@ -53,6 +53,7 @@ fn infer_transacted_cost(cfg: &Config, t: &mut WorkTxn) {
                 amount.cost = Some(Box::new(Cost {
                     kind: CostKind::Unit,
                     amount: super::calc::restyle(cfg, &cost),
+                    inferred: false,
                 }));
             }
         }
@@ -446,6 +447,7 @@ fn infer_costs(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()> 
         Cost {
             kind: CostKind::Total,
             amount: negated_to,
+            inferred: false,
         }
     } else {
         let (unit, exact) = div(to.quantity, from.quantity)?;
@@ -472,6 +474,7 @@ fn infer_costs(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()> 
                 lot: None,
                 ..to.clone()
             },
+            inferred: false,
         }
     };
     for &at in &postings {

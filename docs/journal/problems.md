@@ -156,7 +156,7 @@ The first thirteen come from Ledgeline's engine. If you point the app at a plain
 
 A transaction's postings don't sum to zero. The message says what is left over.
 
-Ledgeline balances the way hledger does. A posting with a cost (`10 AAPL @ $150`) counts in the cost commodity. Real postings and `[bracketed]` virtual postings each balance on their own. `(parenthesized)` virtual postings don't have to balance. Each group may leave out one amount, and two missing amounts in one group is also an error.
+Ledgeline balances the way hledger does. A posting with a cost (`10 AAPL @ $150`) counts in the cost commodity. An entry with no cost written that leaves two commodities over, one going in and one going out (`-90 EUR` and `$100`), is a conversion: hledger works out the cost, and so does Ledgeline. Two commodities that both go the same way, or a third amount left over beside them, is unbalanced. Real postings and `[bracketed]` virtual postings each balance on their own. `(parenthesized)` virtual postings don't have to balance. Each group may leave out one amount, and two missing amounts in one group is also an error.
 
 To fix it, correct the amount that is wrong, or leave one posting's amount blank so hledger fills it in.
 

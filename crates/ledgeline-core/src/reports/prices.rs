@@ -1198,6 +1198,7 @@ mod tests {
         a.cost = Some(Box::new(Cost {
             kind: CostKind::Unit,
             amount: amount(cost_commodity, cost_mantissa, cost_places),
+            inferred: false,
         }));
         a
     }

@@ -610,6 +610,7 @@ fn build_cost(journal: &Journal, input: &CostIn) -> Result<Cost, ImportError> {
     Ok(Cost {
         kind: input.kind.into(),
         amount: build_priced_amount(journal, &input.amount)?,
+        inferred: false,
     })
 }
 

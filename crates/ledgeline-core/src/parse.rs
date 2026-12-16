@@ -4840,6 +4840,7 @@ fn read_amount(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
         amount.cost = Some(Box::new(Cost {
             kind,
             amount: cost_amount,
+            inferred: false,
         }));
     }
     if !lot_text.is_empty() {
@@ -5501,10 +5502,11 @@ const BALANCED_GROUPS: [PostingType; 2] = [PostingType::Regular, PostingType::Ba
 /// # hledger's rule, reproduced exactly
 ///
 /// A group balances when the number of commodities with a NON-ZERO residual is
-/// 0 or **2**. Two is not a typo: hledger treats a two-commodity residual as an
-/// implicit conversion and infers the cost that balances it, so
-/// `a 10 AAA` / `b $-50.00` loads cleanly (verified against
-/// `hledger -f … check autobalanced`). One, or three or more, is unbalanced.
+/// 0, or **2** when hledger reads them as a conversion and infers the cost that
+/// balances it ([`crate::implied_costs`]), so `a 10 AAA` / `b $-50.00` loads
+/// cleanly (verified against `hledger -f … check autobalanced`). Two sums of
+/// the same sign, or two beside a priced amount that does not cancel, are
+/// unbalanced, as are one, or three or more.
 ///
 /// "Non-zero" is [`looks_zero`], hledger's own test — see there for why an
 /// exact-zero test is wrong, and for the guarantee that the tolerance can never
@@ -5578,8 +5580,9 @@ fn unbalanced_where(
                     lot: None,
                 })
                 .collect();
-            // 0 balances; 2 is hledger's inferred conversion; 1 or 3+ is not.
-            if balances(residual.len()) {
+            // 0 balances; 2 does when hledger infers a conversion cost for it
+            // ([`crate::implied_costs`]); 1 or 3+ never does.
+            if residual.is_empty() || (residual.len() == 2 && converts(transaction, group, keep)) {
                 continue;
             }
             // hledger 2 also accepts a sale with an explicit basis whose gain
@@ -5608,6 +5611,27 @@ fn unbalanced_where(
         }
     }
     Ok(failures)
+}
+
+/// Whether hledger infers a conversion cost for the `group` postings `keep`
+/// accepts: two commodities left over balance only then. Not when the two
+/// sums share a sign, or a priced amount is left over beside them (hledger
+/// reports both unbalanced).
+fn converts(
+    transaction: &Transaction,
+    group: PostingType,
+    keep: &dyn Fn(&Posting) -> bool,
+) -> bool {
+    let kept = Transaction {
+        postings: transaction
+            .postings
+            .iter()
+            .filter(|posting| keep(posting))
+            .cloned()
+            .collect(),
+        ..transaction.clone()
+    };
+    crate::implied_costs::infers_cost(&kept, group)
 }
 
 /// Whether a group with this many non-zero commodity residuals balances: 0

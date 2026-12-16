@@ -211,7 +211,7 @@ impl ReporterHost {
             match served.as_ref() {
                 Some(was) if Arc::ptr_eq(&was.raw, &raw) => was.clone(),
                 _ => Served {
-                    journal: Arc::new(ledgeline_core::auto::apply_journal(&raw)),
+                    journal: ledgeline_core::pipeline::processed(&raw, true),
                     raw,
                     books: Arc::new(Books::new(
                         Arc::clone(editor.vault()),

@@ -51,6 +51,8 @@ Every engine is checked against hledger:
 
 Equivalence means the same dates, accounts, commodities, signs and amounts. Formatting can differ, and so can rounding within a commodity's display precision.
 
+hledger does some work on every read, after parsing: it tracks lots, infers the cost of an entry balanced by two commodities (`-90 EUR` / `$100` reads as `-90 EUR @@ $100`), and, with `--auto`, applies the `=` rules. Core keeps the parsed journal exactly as the files write it, since the editor writes from it, and runs the same steps as passes over a copy: `pipeline::processed` runs `lots`, `implied_costs` and `auto` in hledger's order. The server serves that journal and every report reads it. A cost `implied_costs` adds is marked `inferred`: reports value through it as hledger does (`-B`, the prices it infers from costs), while the writers leave it out and the journal view shows the entry as written, as `hledger print` does. `implied_costs::make_costs_explicit` gives a writer, such as an import, the same costs to write out, and `tests/implied_costs.rs` checks that hledger reads them back with the numbers it infers.
+
 ## Server: `crates/ledgeline-server`
 
 The server is an axum `Router` over an `AppState`. Every host links the library, and `main.rs` is the desktop and headless binary.
