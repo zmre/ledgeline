@@ -202,7 +202,7 @@ fn every_refused_flag_is_refused_with_its_reason() {
 
 #[test]
 fn unknown_flags_are_refused() {
-    for source in ["bal -I", "bal --layout=tidy", "bal -é"] {
+    for source in ["bal -I", "bal --round=hard", "bal -é"] {
         assert!(matches!(err(source), SpecError::UnknownFlag(_)), "{source}");
     }
 }

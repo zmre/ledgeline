@@ -1015,10 +1015,19 @@ fn expand_bulk(
     if let Some(reason) = parsed.unsupported() {
         return Err(format!("the query \"{query}\" can't be used: {reason}"));
     }
+    // Each posting with the tags its account declarations give it, so `tag:`
+    // and `type:` see what hledger's `print` query sees.
+    let account_tags = ledgeline_core::wire::account_tag_map(&books.accounts);
     let matched: Vec<&Transaction> = books
         .transactions
         .iter()
-        .filter(|txn| txn.postings.iter().any(|p| parsed.matches(txn, p, &[])))
+        .filter(|txn| {
+            txn.postings.iter().any(|p| {
+                let inherited =
+                    ledgeline_core::wire::inherited_account_tags(&p.account, &account_tags);
+                parsed.matches(txn, p, &inherited)
+            })
+        })
         .collect();
     if matched.is_empty() {
         return Err(format!("the query \"{query}\" matches no transactions"));

@@ -40,7 +40,7 @@ report.md ─parse─▶ blocks ─validate─▶ DataSpec ─Engine─▶ DataT
 ```
 
 - `report` reads the frontmatter, sections, blocks and snapshot regions. `grammar` parses a block body and gives it an id.
-- `spec` is the allowlist. It turns source words into a typed `DataSpec` or a reason. The flag table in `spec/flags.rs` lists every flag with its arity and the commands it applies to, read off hledger 2.0 itself.
+- `spec` is the allowlist. It turns source words into a typed `DataSpec` or a reason. The flag table lists every flag with its arity and the commands it applies to, read off hledger 2.0 itself. It lives in `ledgeline_core::report_options::flags` (re-exported as `spec::flags`), beside the interpreter that gives each flag its meaning: `HledgerSpec::report_options(today)` resolves a block into core's typed `ReportOptions` for a native engine. See [Report options](#report-options).
 - `root` resolves a report's journals and runs the pre-flight parse through core's `LocalVault::following_links_out`, so the guards match Ledgeline's desktop.
 - `engine::HledgerEngine` runs the canonical argv through `ledgeline_core::hledger` (scrubbed environment, timeout, output cap, at most four at once) and decodes the JSON into a `DataTable` (`table`). `native::NativeEngine` computes aging, balances, the cash-flow statement, the ledger, the trial balance and the rest from the parsed journal.
 - `blocks` is the display-type registry: names, options, `option_help`. The grammar, the editor's forms, the renderer, the CLI and the assistant's docs all read it.
@@ -49,6 +49,53 @@ report.md ─parse─▶ blocks ─validate─▶ DataSpec ─Engine─▶ DataT
 - `edit` holds the editor's minimal text writers, each parsed back and checked before it returns. `layout` parses and writes `grid-template`.
 
 `reporter-core` is pure Rust over `ledgeline-core`: it starts no process unless the `hledger` feature is on, reads and writes files through a `Vault`, and takes today's date from its caller. That keeps it iOS-safe for later.
+
+## Report options
+
+A block such as `bal expenses -M --depth 2 -H` is an hledger command line. On the desktop hledger decides what it means; a native engine has to know. `ledgeline_core::report_options` works that out for every caller and returns a typed `ReportOptions`: the requested period and interval, depth, accumulation, calculation, cost and valuation, layout, totals, pivot, statuses and the rest. `ReportOptions::span` then gives the report's columns over a journal. The rules come from hledger's manual, its own tests, and what hledger 2.0.99 answered on small journals, and each one is recorded in a test.
+
+| Path | What it is |
+| --- | --- |
+| `crates/ledgeline-core/src/report_options/flags.rs` | The flag table, re-exported as `spec::flags` |
+| `report_options/mod.rs` | `ReportOptions`, `interpret()` and the precedence rules |
+| `report_options/dates.rs` | Smart dates and period expressions, with today passed in |
+| `report_options/depth.rs` | `--depth N`, `-N`, `depth:N` and per-account `REGEX=N` depths |
+| `report_options/span.rs` | The report span: the columns a report has over a journal |
+| `reporter-core/tests/oracle_flags.rs`, `fixtures/oracle/flags/` | Every report case's columns and depth against hledger's JSON |
+
+Reporter calls it through `HledgerSpec::report_options(today)`. An error doesn't invalidate the block, since hledger can still run it; it says what the native engine can't read yet. `HledgerEngine` still runs the canonical argv. The assistant's `hledger_argv` (`crates/ledgeline-assistant/src/tools/books.rs`) still builds its own argv: to share the interpreter it can build `FlagUse`s from its structured arguments and call `interpret`. Import flags can do the same.
+
+```rust
+let options = interpret(command, &flags, &query_terms, today)?;
+let data = DataRange::of_journal(&journal, options.date2); // after --auto/--forecast
+let columns = options.span(data.as_ref())?;
+```
+
+Argument syntax (attached values, combined short flags, `-NUM`, `--budget=`/`--forecast=`, `--`) is the validator's job, documented and tested in `spec/mod.rs`. The interpreter reads flags in order, and these rules were checked against hledger (tests in `report_options/tests.rs`, cases in `fixtures/oracle/flags/cases.toml`):
+
+| Rule | hledger 2.0.99 |
+| --- | --- |
+| `-b`, `-e`, `-p` | For each bound, the last flag that sets it wins. `-p` sets only the bounds it names: `-e 2026-04 -p "from 2026-02"` keeps the end. |
+| `date:` terms | Intersect with the flags' period and each other, wherever written. |
+| Interval | The last of `-D/-W/-M/-Q/-Y` and an interval in `-p`; a `-p` without one keeps it. A `date:` interval beats every flag, and the last such term wins. |
+| `--today` | Applies wherever written; the last wins. |
+| `-H`, `--cumulative`, `--change` | The last wins; `bs` and `bse` default to historical. |
+| `--sum`, `--budget`, `--count`, `--valuechange`, `--gain` | The last wins. |
+| Cost and value | Two axes. `-B`, `--value=cost|transacted` convert to cost, and a later `-V` doesn't undo it (`-B -V` = `-V -B`). Of `-V`, `-X`, `--value=then|end|now|DATE[,COMM]` the last wins. `--value` words are case-sensitive, with `c t e n` abbreviations and exact dates only. |
+| Depth | Flags: the last wins. `depth:` terms: the smallest. Together: the smaller. A `REGEX=N` rule beats the flat depth where it matches; of several, the one whose first match is the deepest prefix of the account wins, then the later one. |
+| `--flat`, `--tree` | The last wins; flat by default. |
+| `-C`, `-P`, `-U` | Combine; `status:` narrows further. |
+| Repeated flags | `--alias` accumulates; `--pivot`, `--drop`, `--forecast`: the last wins. |
+
+Dates: `2 months ago` is that whole month and `3 weeks ago` that whole week; `thismonth` needs no space; `qN`, month names, `M/D` and a bare day are in today's year or month.
+
+The span (`span.rs`): a missing bound comes from the journal's first transaction or posting date, or the day after its last (price dates don't count; with `--date2`, secondary dates do), not from what the query matches. With no interval there is one column, or none. With an interval an explicit start stays as given; an inferred one moves back to the start of its unit (Monday, or the 1st of the month, quarter or year). Columns step from that start until one reaches the end, so the last column runs past an explicit `-e` to a whole interval, and there is always at least one. A requested period with no day in it is empty.
+
+Refused as "not supported by the native engine yet", never guessed: intervals on a custom day (`every 15th day`, `every tue`: hledger starts their first column by different rules), `last|next WEEKDAY` and `MONTHNAME`, years over four digits, `not:date:`, `--value=cost,COMM`, `-B` with `--value=transacted`, `--depth 0` with per-account depths, per-account depths given both ways, and `expr:`, `any:`, `all:`, `change:`, `balance:`, `find:` terms.
+
+Found along the way: hledger 2.0.99 ignores price dates for the report end (the manual says otherwise), rejects the manual's `-p "1/1 4/1"`, reads `-p 2026-03-10..12` as the 12th of the current month, and shows only the matched row for `--depth 0 --depth expenses=1`.
+
+To add a rule: probe hledger (`-O json` shows `prDates`, or `cbrDates` for `bs` and friends), add a case to `fixtures/oracle/flags/cases.toml` with `--today` for any relative date, run `scripts/gen-report-corpus.sh fixtures/oracle/flags`, and record the observation in `report_options/tests.rs`.
 
 ## The app
 

@@ -3658,6 +3658,22 @@ pub fn date_query_bounds(text: &str) -> Option<(Option<String>, Option<String>)>
     (bounds.start.is_some() || bounds.end.is_some()).then_some((bounds.start, bounds.end))
 }
 
+/// The span `[start, end)` of one absolute smart date written as a single
+/// token (`2026`, `2026-03`, `2026-03-05`, `20260305`, `2026q2`; `-`, `/` and
+/// `.` separate), or `None`. The date grammar period bounds use, shared with
+/// the report-options interpreter so the two cannot read a date differently.
+pub(crate) fn absolute_date_span(token: &str) -> Option<(String, String)> {
+    smart_date(token).map(|date| (iso_ymd(date.start), iso_ymd(date.end)))
+}
+
+/// The interval words of a period expression (`monthly`, `every 2 weeks`,
+/// `biweekly`, `every 15th day of month`, …), read as a periodic rule reads
+/// them; `None` when they aren't interval words. Shared with the
+/// report-options interpreter.
+pub(crate) fn interval_words(tokens: &[&str]) -> Option<PeriodKind> {
+    parse_interval_words(tokens)
+}
+
 /// A period expression's bounds, ISO `YYYY-MM-DD`. `end` is EXCLUSIVE.
 #[derive(Debug, Default)]
 struct Bounds {

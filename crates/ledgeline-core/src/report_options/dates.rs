@@ -1,0 +1,397 @@
+//! hledger's smart dates and period expressions, as the report flags
+//! (`-b`, `-e`, `-p`, `--today`, `--forecast=`) and `date:` queries read them.
+//!
+//! "Today" is always the caller's: nothing here reads a clock. Every form
+//! below was checked against hledger 2.0.99 with `--today 2026-12-07` (a
+//! Monday); see `tests::smart_dates_read_as_hledger_reads_them`.
+//!
+//! # Smart dates
+//!
+//! A smart date names a span; as a bound (`-b`, `-e`, `from`, `to`) it means
+//! the span's first day, and every end is exclusive.
+//!
+//! - Absolute: `2026`, `2026-03`, `2026-03-05` (`-`, `/`, `.` separate, and a
+//!   month or day may have one digit), `202603`, `20260305`, `2026q2`.
+//! - `today`, `yesterday`, `tomorrow`.
+//! - `this|last|next day|week|month|quarter|year`, with or without the space
+//!   (`thismonth`). Weeks start on Monday.
+//! - `N units ago`, `N units ahead`, `in N units`: the whole unit `N` units
+//!   away (`2 months ago` is all of that month, `3 weeks ago` that week).
+//! - `qN` (that quarter of today's year), a month name (`oct`, `october`: that
+//!   month of today's year), `M/D` (that day of today's year), a bare day
+//!   number (that day of today's month).
+//!
+//! Refused, though hledger reads them: `last|this|next WEEKDAY` and
+//! `last|this|next MONTHNAME`, whose "previous or next occurrence" rule
+//! depends on where today falls; years of more than four digits.
+//!
+//! # Period expressions
+//!
+//! `[INTERVAL] [in] [PERIOD]`, where PERIOD is one smart date (its whole
+//! span), `D1..D2`, `D1-D2`, `D1 to D2`, `D1 .. D2`, `D1 - D2`,
+//! `from|since D [to D2]`, or `to|until D` (an end with no start).
+//! `in` takes one date only, `until` only starts the expression (hledger
+//! rejects `from D until D2`), and two dates side by side aren't a range.
+//!
+//! The interval is `daily` … `yearly`, `biweekly`, `fortnightly`,
+//! `bimonthly`, or `every [N] day(s)|week(s)|month(s)|quarter(s)|year(s)`.
+//! Intervals on a custom day (`every 15th day`, `every tue`, `every 11/05`,
+//! `every mon,wed,fri`) are refused: hledger starts their first column by
+//! rules that differ between the forms (`every 15th day` starts after the
+//! journal's first date, `every 2nd monday` before it).
+
+use crate::model::{PeriodExpr, PeriodKind};
+use crate::parse::{absolute_date_span, interval_words};
+use crate::reports::periods::{Interval, add_days, add_months};
+
+use super::OptionsError;
+
+/// A span of days, `[start, end)`, ISO `YYYY-MM-DD`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DateSpan {
+    /// The first day in it.
+    pub start: String,
+    /// The first day after it.
+    pub end: String,
+}
+
+impl DateSpan {
+    fn new(start: String, end: String) -> Self {
+        Self { start, end }
+    }
+}
+
+/// A report interval: `every` units per column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReportInterval {
+    /// The unit.
+    pub unit: Interval,
+    /// How many units each column spans (1 for `-M`, 2 for `biweekly`).
+    pub every: u32,
+}
+
+impl ReportInterval {
+    /// One unit per column, as `-D/-W/-M/-Q/-Y` set.
+    #[must_use]
+    pub const fn one(unit: Interval) -> Self {
+        Self { unit, every: 1 }
+    }
+}
+
+/// What a period expression says: an interval and either bound, each
+/// optional. `end` is exclusive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeriodParts {
+    /// The report interval, when the expression starts with one.
+    pub interval: Option<ReportInterval>,
+    /// The first day, when the expression sets one.
+    pub begin: Option<String>,
+    /// The first day after, when the expression sets one.
+    pub end: Option<String>,
+}
+
+/// The span of a smart date, `today` being the caller's.
+///
+/// # Errors
+/// [`OptionsError`] naming the date.
+pub fn smart_date(text: &str, today: &str) -> Result<DateSpan, OptionsError> {
+    let lower = text.trim().to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    date_phrase(&words, today).ok_or_else(|| unreadable("date", text))
+}
+
+/// The first day of a smart date (`-b`, `-e`, `--today`).
+///
+/// # Errors
+/// [`OptionsError`] naming the date.
+pub fn smart_date_start(text: &str, today: &str) -> Result<String, OptionsError> {
+    smart_date(text, today).map(|span| span.start)
+}
+
+/// Read a period expression (`-p`, `date:`), `today` being the caller's.
+///
+/// # Errors
+/// [`OptionsError`] naming the expression: unreadable, or a form the native
+/// engine refuses (an interval on a custom day).
+pub fn period_expression(text: &str, today: &str) -> Result<PeriodParts, OptionsError> {
+    let lower = text.trim().to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    // The interval half has no marker where it ends (`monthly 2026` vs
+    // `every 2 weeks`), so every cut is tried, longest interval first.
+    let mut custom_day = false;
+    for cut in (0..=words.len()).rev() {
+        let (head, tail) = words.split_at(cut);
+        let interval = if head.is_empty() {
+            None
+        } else {
+            match interval_words(head) {
+                Some(PeriodKind::Every { unit, multiplier }) => Some(ReportInterval {
+                    unit: interval_of(unit),
+                    every: multiplier,
+                }),
+                Some(PeriodKind::Anchored { .. } | PeriodKind::Annual { .. }) => {
+                    custom_day = true;
+                    continue;
+                }
+                _ => continue,
+            }
+        };
+        if let Some((begin, end)) = bounds(tail, today) {
+            return Ok(PeriodParts {
+                interval,
+                begin,
+                end,
+            });
+        }
+    }
+    if custom_day {
+        return Err(OptionsError::Unsupported(format!(
+            "the period `{}`: intervals on a custom day (every 15th day, every tue, \
+             every 11/05, …) are not read natively yet; use daily, weekly, monthly, \
+             quarterly, yearly or every N days|weeks|months|quarters|years",
+            text.escape_debug()
+        )));
+    }
+    Err(unreadable("period", text))
+}
+
+/// The forms a date may take, for messages.
+const DATE_FORMS: &str = "YYYY, YYYY-MM, YYYY-MM-DD, YYYYqN, qN, a month name, M/D, today, \
+                          yesterday, tomorrow, this/last/next day|week|month|quarter|year, \
+                          N units ago|ahead, or in N units";
+
+fn unreadable(what: &str, text: &str) -> OptionsError {
+    OptionsError::Unsupported(format!(
+        "the {what} `{}` (write it as {DATE_FORMS})",
+        text.escape_debug()
+    ))
+}
+
+const fn interval_of(unit: PeriodExpr) -> Interval {
+    match unit {
+        PeriodExpr::Daily => Interval::Daily,
+        PeriodExpr::Weekly => Interval::Weekly,
+        PeriodExpr::Monthly => Interval::Monthly,
+        PeriodExpr::Quarterly => Interval::Quarterly,
+        PeriodExpr::Yearly => Interval::Yearly,
+    }
+}
+
+/// The bounds a PERIOD sets, `None` when it isn't one.
+fn bounds(words: &[&str], today: &str) -> Option<(Option<String>, Option<String>)> {
+    let is_to = |w: &str| matches!(w, "to" | ".." | "-");
+    let start = |words: &[&str]| date_phrase(words, today).map(|span| span.start);
+    if words.is_empty() {
+        return Some((None, None));
+    }
+    // One date: its whole span. (`in 2 months` is a date itself, so this
+    // comes before the `in D` form.)
+    if let Some(span) = date_phrase(words, today) {
+        return Some((Some(span.start), Some(span.end)));
+    }
+    match words {
+        ["in", rest @ ..] => {
+            let span = date_phrase(rest, today)?;
+            Some((Some(span.start), Some(span.end)))
+        }
+        ["from" | "since", rest @ ..] => match rest.iter().position(|w| is_to(w)) {
+            Some(at) => Some((Some(start(&rest[..at])?), Some(start(&rest[at + 1..])?))),
+            None => match (start(rest), rest) {
+                (Some(from), _) => Some((Some(from), None)),
+                // `from D1..D2`: a joined range after `from`.
+                (None, [one]) => joined(one, today).and_then(|(from, to)| Some((Some(from?), to))),
+                (None, _) => None,
+            },
+        },
+        ["to" | "until" | ".." | "-", rest @ ..] => Some((None, Some(start(rest)?))),
+        [one] => joined(one, today),
+        _ => {
+            let at = words.iter().position(|w| is_to(w))?;
+            Some((Some(start(&words[..at])?), Some(start(&words[at + 1..])?)))
+        }
+    }
+}
+
+/// One word holding a range: `D1..D2`, `D1..`, `..D2`, `D1-D2`, `D1-`.
+fn joined(word: &str, today: &str) -> Option<(Option<String>, Option<String>)> {
+    let start = |w: &str| single_word(w, today).map(|span| span.start);
+    if let Some((from, to)) = word.split_once("..") {
+        let from = (!from.is_empty()).then(|| start(from)).flatten();
+        let to = (!to.is_empty()).then(|| start(to)).flatten();
+        let wanted_from = !word.starts_with("..");
+        let wanted_to = !word.ends_with("..");
+        if (wanted_from && from.is_none()) || (wanted_to && to.is_none()) {
+            return None;
+        }
+        return Some((from, to));
+    }
+    if let Some(from) = word.strip_suffix('-') {
+        return start(from).map(|from| (Some(from), None));
+    }
+    // A dash between two dates. A lone day number after it is refused, as
+    // hledger refuses `2026-13` ("more likely a mistyped date").
+    word.match_indices('-').find_map(|(at, _)| {
+        let (left, right) = (&word[..at], &word[at + 1..]);
+        if right.bytes().all(|b| b.is_ascii_digit()) && right.len() <= 2 {
+            return None;
+        }
+        Some((Some(start(left)?), Some(start(right)?)))
+    })
+}
+
+/// A smart date written as one or more words.
+fn date_phrase(words: &[&str], today: &str) -> Option<DateSpan> {
+    match words {
+        [one] => single_word(one, today),
+        [which @ ("this" | "last" | "next"), unit] => {
+            unit_span(unit_of(unit)?, today, shift_of(which))
+        }
+        [count, unit, direction @ ("ago" | "ahead")] => {
+            let n = count_of(count)?;
+            unit_span(
+                unit_of(unit)?,
+                today,
+                if *direction == "ago" { -n } else { n },
+            )
+        }
+        ["in", count, unit] => unit_span(unit_of(unit)?, today, count_of(count)?),
+        _ => None,
+    }
+}
+
+/// A smart date written as one word.
+fn single_word(word: &str, today: &str) -> Option<DateSpan> {
+    if let Some((start, end)) = absolute_date_span(word) {
+        return Some(DateSpan::new(start, end));
+    }
+    match word {
+        "today" => return unit_span(Interval::Daily, today, 0),
+        "yesterday" => return unit_span(Interval::Daily, today, -1),
+        "tomorrow" => return unit_span(Interval::Daily, today, 1),
+        _ => {}
+    }
+    for which in ["this", "last", "next"] {
+        if let Some(unit) = word.strip_prefix(which).and_then(unit_of) {
+            return unit_span(unit, today, shift_of(which));
+        }
+    }
+    let year = &today[..4];
+    if let Some(quarter) = word.strip_prefix('q')
+        && let [digit @ b'1'..=b'4'] = quarter.as_bytes()
+    {
+        let (start, end) = absolute_date_span(&format!("{year}q{}", char::from(*digit)))?;
+        return Some(DateSpan::new(start, end));
+    }
+    if let Some(month) = month_number(word) {
+        let (start, end) = absolute_date_span(&format!("{year}-{month:02}"))?;
+        return Some(DateSpan::new(start, end));
+    }
+    if let Some((month, day)) = word.split_once('/') {
+        if !short_number(month) || !short_number(day) {
+            return None;
+        }
+        let (start, end) = absolute_date_span(&format!("{year}-{month}-{day}"))?;
+        return Some(DateSpan::new(start, end));
+    }
+    if short_number(word) {
+        let (start, end) = absolute_date_span(&format!("{}-{word}", &today[..7]))?;
+        return Some(DateSpan::new(start, end));
+    }
+    None
+}
+
+fn short_number(text: &str) -> bool {
+    (1..=2).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn shift_of(which: &str) -> i64 {
+    match which {
+        "last" => -1,
+        "next" => 1,
+        _ => 0,
+    }
+}
+
+/// A count of units: a whole number up to 10 000.
+fn count_of(word: &str) -> Option<i64> {
+    word.parse::<i64>()
+        .ok()
+        .filter(|n| (0..=10_000).contains(n))
+}
+
+fn unit_of(word: &str) -> Option<Interval> {
+    Some(match word.strip_suffix('s').unwrap_or(word) {
+        "day" => Interval::Daily,
+        "week" => Interval::Weekly,
+        "month" => Interval::Monthly,
+        "quarter" => Interval::Quarterly,
+        "year" => Interval::Yearly,
+        _ => return None,
+    })
+}
+
+fn month_number(word: &str) -> Option<u32> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    MONTHS
+        .iter()
+        .zip(1..)
+        .find(|(name, _)| word == **name || (word.len() == 3 && name.starts_with(word)))
+        .map(|(_, n)| n)
+}
+
+/// The unit containing `date`, shifted by `n` units.
+fn unit_span(unit: Interval, date: &str, n: i64) -> Option<DateSpan> {
+    let start = align(date, ReportInterval::one(unit));
+    let first = step(&start, ReportInterval::one(unit), n);
+    let next = step(&start, ReportInterval::one(unit), n + 1);
+    Some(DateSpan::new(first, next))
+}
+
+/// The start of the unit containing `date`: the day itself, the Monday on or
+/// before it, the first of its month, quarter or year. A multi-unit interval
+/// aligns to its single unit (`every 2 quarters` from 2026-02-10 starts on
+/// 2026-01-01, verified).
+#[must_use]
+pub fn align(date: &str, interval: ReportInterval) -> String {
+    let month = |date: &str| date[5..7].parse::<u32>().unwrap_or(1);
+    match interval.unit {
+        Interval::Daily => date.to_string(),
+        Interval::Weekly => {
+            let weekday = crate::reports::periods::weekday_of(date);
+            add_days(date, 1 - weekday)
+        }
+        Interval::Monthly => format!("{}-01", &date[..7]),
+        Interval::Quarterly => {
+            let first = (month(date) - 1) / 3 * 3 + 1;
+            format!("{}-{first:02}-01", &date[..4])
+        }
+        Interval::Yearly => format!("{}-01-01", &date[..4]),
+    }
+}
+
+/// `start` moved by `n` intervals, counted from `start` itself so a month-end
+/// start keeps its day where it can (2026-01-31, 02-28, 03-31: verified).
+#[must_use]
+pub fn step(start: &str, interval: ReportInterval, n: i64) -> String {
+    let k = n * i64::from(interval.every);
+    match interval.unit {
+        Interval::Daily => add_days(start, k),
+        Interval::Weekly => add_days(start, 7 * k),
+        Interval::Monthly => add_months(start, k),
+        Interval::Quarterly => add_months(start, 3 * k),
+        Interval::Yearly => add_months(start, 12 * k),
+    }
+}

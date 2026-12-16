@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Regenerate the report oracle goldens under fixtures/oracle/reports/golden/
 # from the real hledger, for every case in fixtures/oracle/reports/cases.toml.
+# Another corpus in the same format can be named as the argument
+# (`scripts/gen-report-corpus.sh fixtures/oracle/flags`).
 #
 # Each case is a Reporter block's source line over fixture journals. hledger
 # answers it with `-O json`, which is committed so a native report engine can
@@ -26,7 +28,7 @@ HLEDGER=${HLEDGER:-hledger}
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 unset LEDGER_FILE
 
-DIR=fixtures/oracle/reports
+DIR=${1:-fixtures/oracle/reports}
 MANIFEST=$DIR/cases.toml
 OUT=$DIR/golden
 

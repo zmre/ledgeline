@@ -51,7 +51,7 @@ impl AcctType {
 
     /// hledger's `parseAccountType`, plus the plurals Ledgeline accepts
     /// elsewhere (`reports::account_types`).
-    fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         Some(match value.trim().to_lowercase().as_str() {
             "a" | "asset" | "assets" => Self::Asset,
             "c" | "cash" => Self::Cash,
