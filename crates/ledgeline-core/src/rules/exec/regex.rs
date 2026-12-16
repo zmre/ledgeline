@@ -137,7 +137,12 @@ impl HRegex {
         let start = found.start();
         let mut matcher = Matcher { text, steps: 0 };
         let mut all = AllEnds::default();
-        all.walk(&mut matcher, &[&self.tree], start, vec![None; self.groups + 1]);
+        all.walk(
+            &mut matcher,
+            &[&self.tree],
+            start,
+            vec![None; self.groups + 1],
+        );
         if matcher.steps > MAX_STEPS {
             return Err(RegexError {
                 pattern: self.source.clone(),
@@ -462,7 +467,9 @@ impl Parser {
                         continue;
                     }
                     Some('.' | '=') => {
-                        return Err("collating elements (`[.x.]`, `[=x=]`) are not supported".into());
+                        return Err(
+                            "collating elements (`[.x.]`, `[=x=]`) are not supported".into()
+                        );
                     }
                     _ => {}
                 }
@@ -768,21 +775,23 @@ fn item_matches(item: &ClassItem, c: char) -> bool {
     match item {
         ClassItem::Char(x) => *x == c,
         ClassItem::Range(lo, hi) => (*lo..=*hi).contains(&c),
-        ClassItem::Named(name) => c.is_ascii()
-            && match *name {
-                "alnum" => c.is_ascii_alphanumeric(),
-                "alpha" => c.is_ascii_alphabetic(),
-                "blank" => c == ' ' || c == '\t',
-                "cntrl" => c.is_ascii_control(),
-                "digit" => c.is_ascii_digit(),
-                "graph" => c.is_ascii_graphic(),
-                "lower" => c.is_ascii_lowercase(),
-                "print" => c.is_ascii_graphic() || c == ' ',
-                "punct" => c.is_ascii_punctuation(),
-                "space" => c.is_ascii_whitespace() || c == '\x0b',
-                "upper" => c.is_ascii_uppercase(),
-                _ => c.is_ascii_hexdigit(),
-            },
+        ClassItem::Named(name) => {
+            c.is_ascii()
+                && match *name {
+                    "alnum" => c.is_ascii_alphanumeric(),
+                    "alpha" => c.is_ascii_alphabetic(),
+                    "blank" => c == ' ' || c == '\t',
+                    "cntrl" => c.is_ascii_control(),
+                    "digit" => c.is_ascii_digit(),
+                    "graph" => c.is_ascii_graphic(),
+                    "lower" => c.is_ascii_lowercase(),
+                    "print" => c.is_ascii_graphic() || c == ' ',
+                    "punct" => c.is_ascii_punctuation(),
+                    "space" => c.is_ascii_whitespace() || c == '\x0b',
+                    "upper" => c.is_ascii_uppercase(),
+                    _ => c.is_ascii_hexdigit(),
+                }
+        }
     }
 }
 
@@ -821,7 +830,10 @@ mod tests {
         assert_eq!(caps("(a|ab)(c|bcd)", "abcd")[2].as_deref(), Some("bcd"));
         assert_eq!(caps("x(a*)(ab)?b", "xaab")[1].as_deref(), Some("aa"));
         assert_eq!(caps("x(a*)(ab)?b", "xaab")[2], None);
-        assert_eq!(caps("(....-..)", "2024-01 SUB")[1].as_deref(), Some("2024-01"));
+        assert_eq!(
+            caps("(....-..)", "2024-01 SUB")[1].as_deref(),
+            Some("2024-01")
+        );
     }
 
     #[test]
@@ -848,7 +860,9 @@ mod tests {
 
     #[test]
     fn what_hledger_refuses_is_refused() {
-        for bad in ["(?i)x", "x**", "x+?", "a|", "*x", "(x", "x)", "x\\", "[[.a.]]"] {
+        for bad in [
+            "(?i)x", "x**", "x+?", "a|", "*x", "(x", "x)", "x\\", "[[.a.]]",
+        ] {
             assert!(HRegex::compile(bad).is_err(), "{bad}");
         }
     }

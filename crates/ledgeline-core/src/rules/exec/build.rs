@@ -20,7 +20,7 @@
 //!   `(X)` is `-X`, two negatives cancel (`--X`, `-(X)`), and a lone sign is
 //!   an empty value. A value with an operator is an amount expression.
 //! - **Currency**: `currencyN`, else `currency`, gives a commodity to an
-//!   amount that has none: a bare symbol goes on the left with no space; a
+//!   amount (or plain-number expression's result) that has none: a bare symbol goes on the left with no space; a
 //!   dummy amount (`1 USD`) shows the side and spacing.
 //! - **Accounts**: an assigned but empty `accountN` drops the posting; an
 //!   unassigned one with an amount or balance is `expenses:unknown`, or
@@ -29,6 +29,8 @@
 //! - **Text**: a description's line breaks become spaces and its `;` become
 //!   `.,`; a code's `)` become `]`; a literal `\n` in a comment starts a new
 //!   comment line.
+//! - **Dates**: `date` and an assigned `date2` must both read as dates, so an
+//!   empty `date2` is an error.
 
 use super::ExecError;
 use super::eval::{Formats, Values};
@@ -64,20 +66,27 @@ pub struct Entry {
 /// An [`ExecError`] (without the record attached; the caller adds it) for a
 /// date that can't be read, an amount hledger would refuse, or an account
 /// name it would reject.
-pub fn entry(program: &Program, formats: &Formats, values: &mut Values<'_>) -> Result<Entry, ExecError> {
+pub fn entry(
+    program: &Program,
+    formats: &Formats,
+    values: &mut Values<'_>,
+) -> Result<Entry, ExecError> {
     let mark = program.settings.decimal_mark.unwrap_or('.');
     let date_text = values.get("date")?.unwrap_or_default();
     let date = read_date(program, formats, values, "date", date_text.trim())?;
+    // An assigned date2 must be a date, even an empty one (as in hledger).
     let date2 = match values.get("date2")? {
-        Some(text) if !text.trim().is_empty() => {
-            Some(read_date(program, formats, values, "date2", text.trim())?)
-        }
-        _ => None,
+        Some(text) => Some(read_date(program, formats, values, "date2", text.trim())?),
+        None => None,
     };
     let status = values.get("status")?.unwrap_or_default();
     let status = status.trim();
     if !matches!(status, "" | "*" | "!") {
-        return Err(field_error(values, "status", format!("`{status}` is not a status (use *, ! or nothing)")));
+        return Err(field_error(
+            values,
+            "status",
+            format!("`{status}` is not a status (use *, ! or nothing)"),
+        ));
     }
     let code = values
         .get("code")?
@@ -217,7 +226,9 @@ fn posting(
     // The amount.
     let mut candidates: Vec<(String, bool, Value)> = Vec::new();
     for (field, numbered) in amount_fields(n, p1_virtual) {
-        let Some(raw) = values.get(&field)? else { continue };
+        let Some(raw) = values.get(&field)? else {
+            continue;
+        };
         let raw = raw.trim();
         if raw.is_empty() {
             continue;
@@ -256,18 +267,28 @@ fn posting(
     let amount = match chosen {
         None => None,
         Some((field, numbered, value)) => {
-            let value = with_currency(value, currency.as_ref());
-            let value = if field.ends_with("-out") { negate(value) } else { value };
-            let value = if !numbered && n == 2 { to_cost(negate(value)) } else { value };
+            let value = with_currency(value, currency.as_ref(), program.settings.decimal_mark);
+            let value = if field.ends_with("-out") {
+                negate(value)
+            } else {
+                value
+            };
+            let value = if !numbered && n == 2 {
+                to_cost(negate(value))
+            } else {
+                value
+            };
             Some(value)
         }
     };
 
     // The balance.
     let balance = match values.get(&format!("balance{n}"))? {
-        Some(raw) if !raw.trim().is_empty() => read_value(raw.trim(), program.settings.decimal_mark)
-            .map_err(|message| field_error(values, &format!("balance{n}"), message))?
-            .map(|value| with_currency(value, currency.as_ref())),
+        Some(raw) if !raw.trim().is_empty() => {
+            read_value(raw.trim(), program.settings.decimal_mark)
+                .map_err(|message| field_error(values, &format!("balance{n}"), message))?
+                .map(|value| with_currency(value, currency.as_ref(), program.settings.decimal_mark))
+        }
         _ => None,
     };
 
@@ -278,15 +299,27 @@ fn posting(
             if account.is_empty() {
                 return Ok(None);
             }
-            check_account(&account)
-                .map_err(|message| field_error(values, &format!("account{n}"), format!("could not use \"{account}\" as the account name for posting {n}: {message}")))?;
+            check_account(&account).map_err(|message| {
+                field_error(
+                    values,
+                    &format!("account{n}"),
+                    format!(
+                        "could not use \"{account}\" as the account name for posting {n}: {message}"
+                    ),
+                )
+            })?;
             account
         }
         None if amount.is_some() || balance.is_some() => {
             let negative = amount
                 .as_ref()
                 .is_some_and(|v| v.amount.quantity.mantissa < 0);
-            if negative { "income:unknown" } else { "expenses:unknown" }.to_string()
+            if negative {
+                "income:unknown"
+            } else {
+                "expenses:unknown"
+            }
+            .to_string()
         }
         None => return Ok(None),
     };
@@ -362,7 +395,11 @@ pub fn simplify_sign(text: &str) -> Option<String> {
     if t.is_empty() {
         return None;
     }
-    Some(if negative { format!("-{t}") } else { t.to_string() })
+    Some(if negative {
+        format!("-{t}")
+    } else {
+        t.to_string()
+    })
 }
 
 /// Whether a value holds an arithmetic operator: `*`, `/`, or a `+`/`-` that
@@ -381,8 +418,10 @@ fn is_expression(text: &str) -> bool {
                     && after.is_some_and(char::is_ascii_digit);
                 let sign = match before {
                     None => true,
-                    Some(b) => matches!(b, '(' | '+' | '-' | '*' | '/' | '@')
-                        || (!b.is_ascii_digit() && *b != ')' && *b != '.' && *b != ','),
+                    Some(b) => {
+                        matches!(b, '(' | '+' | '-' | '*' | '/' | '@')
+                            || (!b.is_ascii_digit() && *b != ')' && *b != '.' && *b != ',')
+                    }
                 };
                 if !(sign || exponent) {
                     return true;
@@ -433,7 +472,10 @@ fn split_cost(raw: &str) -> (&str, Option<&str>) {
 
 /// A currency rule's value: a bare symbol (left, no space), or a dummy
 /// amount whose symbol, side and spacing are used.
-fn currency_spec(raw: &str, decimal_mark: Option<char>) -> Result<(Commodity, CommoditySide, bool), String> {
+fn currency_spec(
+    raw: &str,
+    decimal_mark: Option<char>,
+) -> Result<(Commodity, CommoditySide, bool), String> {
     let raw = raw.trim();
     if raw.chars().any(|c| c.is_ascii_digit()) {
         let (amount, _) = crate::parse::read_standalone_amount(raw, decimal_mark)
@@ -447,28 +489,46 @@ fn currency_spec(raw: &str, decimal_mark: Option<char>) -> Result<(Commodity, Co
     Ok((Commodity(symbol.to_string()), CommoditySide::Left, false))
 }
 
-fn with_currency(value: Value, currency: Option<&(Commodity, CommoditySide, bool)>) -> Value {
+/// `value` with the currency rule's commodity, when it has none of its own.
+/// A plain-number expression is worked out first, as hledger does: `800.00
+/// * 0.05` with currency EUR is EUR40.00.
+fn with_currency(
+    value: Value,
+    currency: Option<&(Commodity, CommoditySide, bool)>,
+    decimal_mark: Option<char>,
+) -> Value {
     let Some((commodity, side, spaced)) = currency else {
         return value;
     };
     if !value.amount.commodity.0.is_empty() {
         return value;
     }
-    let mut amount = value.amount;
+    let mut amount = match &value.expr {
+        Some(expr) => evaluate_alone(expr, decimal_mark).unwrap_or(value.amount),
+        None => value.amount,
+    };
     amount.commodity = commodity.clone();
     amount.style.side = *side;
     amount.style.spaced = *spaced;
-    let expr = value.expr.map(|expr| {
-        let zero = render_amount(
-            &Amount {
-                quantity: crate::Dec::new(0, 0),
-                ..amount.clone()
-            },
-            '.',
-        );
-        format!("{zero} + ({expr})")
-    });
-    Value { amount, expr }
+    Value { amount, expr: None }
+}
+
+/// A plain-number expression's value, rounded as the journal parser rounds
+/// it in an entry of its own.
+fn evaluate_alone(expr: &str, decimal_mark: Option<char>) -> Option<Amount> {
+    let header = decimal_mark
+        .map(|mark| format!("decimal-mark {mark}\n"))
+        .unwrap_or_default();
+    let text = format!("{header}2000-01-01\n    a  {expr}\n    b\n");
+    let journal = crate::parse::parse_journal(&text, "expression.journal").ok()?;
+    journal
+        .transactions
+        .first()?
+        .postings
+        .first()?
+        .amounts
+        .first()
+        .cloned()
 }
 
 fn negate(value: Value) -> Value {
@@ -521,13 +581,15 @@ fn render_value(value: &Value, mark: char) -> String {
 /// An amount as journal text, every digit kept, with `mark` as its decimal
 /// mark and no digit groups.
 fn render_amount(amount: &Amount, mark: char) -> String {
+    // Every digit of the quantity, and the places its style shows.
+    let places = amount.quantity.places.max(amount.style.precision);
     let style = AmountStyle {
-        precision: amount.quantity.places,
+        precision: places,
         decimal_mark: Some(mark),
         digit_groups: None,
         ..amount.style.clone()
     };
-    let number = crate::display::format_dec(amount.quantity, &style, amount.quantity.places);
+    let number = crate::display::format_dec(amount.quantity, &style, places);
     let symbol = &amount.commodity.0;
     let symbol = if symbol.chars().all(crate::parse::is_commodity_char) {
         symbol.clone()
@@ -591,8 +653,14 @@ mod tests {
 
     #[test]
     fn descriptions_and_comments() {
-        assert_eq!(description("Flubber Co\n\n\nCo\nCo\n\n"), "Flubber Co Co Co");
+        assert_eq!(
+            description("Flubber Co\n\n\nCo\nCo\n\n"),
+            "Flubber Co Co Co"
+        );
         assert_eq!(description("a; b"), "a., b");
-        assert_eq!(comment_text("ttag:tval\\nttag2:"), vec!["ttag:tval", "ttag2:"]);
+        assert_eq!(
+            comment_text("ttag:tval\\nttag2:"),
+            vec!["ttag:tval", "ttag2:"]
+        );
     }
 }

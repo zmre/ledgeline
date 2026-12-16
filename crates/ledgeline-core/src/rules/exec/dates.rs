@@ -167,7 +167,9 @@ impl DateFormat {
                     );
                 }
                 other => {
-                    return Err(format!("the date format directive %{other} is not supported"));
+                    return Err(format!(
+                        "the date format directive %{other} is not supported"
+                    ));
                 }
             }
         }
@@ -178,10 +180,9 @@ impl DateFormat {
     #[must_use]
     pub fn parse(&self, value: &str) -> Option<(i32, u32, u32)> {
         let mut parts = Parts::default();
-        let rest = self
-            .items
-            .iter()
-            .try_fold(value.trim(), |rest, item| read_item(*item, rest, &mut parts))?;
+        let rest = self.items.iter().try_fold(value.trim(), |rest, item| {
+            read_item(*item, rest, &mut parts)
+        })?;
         if !rest.trim().is_empty() {
             return None;
         }
@@ -222,7 +223,8 @@ fn read_item<'v>(item: Item, rest: &'v str, parts: &mut Parts) -> Option<&'v str
     match item {
         Item::Literal(c) => {
             let next = rest.chars().next()?;
-            (next == c || next.to_lowercase().eq(c.to_lowercase())).then(|| &rest[next.len_utf8()..])
+            (next == c || next.to_lowercase().eq(c.to_lowercase()))
+                .then(|| &rest[next.len_utf8()..])
         }
         Item::Space => Some(rest.trim_start()),
         Item::Number { field, width, pad } => {
@@ -258,8 +260,7 @@ fn read_item<'v>(item: Item, rest: &'v str, parts: &mut Parts) -> Option<&'v str
         Item::WeekdayFull => read_name(rest, &WEEKDAYS, false).map(|(_, rest)| rest),
         Item::AmPm => {
             let head = rest.get(..2)?;
-            (head.eq_ignore_ascii_case("am") || head.eq_ignore_ascii_case("pm"))
-                .then(|| &rest[2..])
+            (head.eq_ignore_ascii_case("am") || head.eq_ignore_ascii_case("pm")).then(|| &rest[2..])
         }
     }
 }
@@ -309,7 +310,9 @@ pub fn parse_default(value: &str) -> Option<(i32, u32, u32)> {
         || y.len() != 4
         || !(1..=2).contains(&m.len())
         || !(1..=2).contains(&d.len())
-        || ![y, m, d].iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()))
+        || ![y, m, d]
+            .iter()
+            .all(|p| p.bytes().all(|b| b.is_ascii_digit()))
     {
         return None;
     }
@@ -363,9 +366,18 @@ mod tests {
 
     #[test]
     fn default_formats() {
-        assert_eq!(parse_default("2020-1-5").map(iso).as_deref(), Some("2020-01-05"));
-        assert_eq!(parse_default("2020/01/05").map(iso).as_deref(), Some("2020-01-05"));
-        assert_eq!(parse_default("2020.01.05").map(iso).as_deref(), Some("2020-01-05"));
+        assert_eq!(
+            parse_default("2020-1-5").map(iso).as_deref(),
+            Some("2020-01-05")
+        );
+        assert_eq!(
+            parse_default("2020/01/05").map(iso).as_deref(),
+            Some("2020-01-05")
+        );
+        assert_eq!(
+            parse_default("2020.01.05").map(iso).as_deref(),
+            Some("2020-01-05")
+        );
         assert_eq!(parse_default("2020-01-05 10:00"), None);
         assert_eq!(parse_default("20200105"), None);
         assert_eq!(parse_default("2020-01/05"), None);
@@ -375,20 +387,38 @@ mod tests {
     #[test]
     fn padding_follows_the_directive() {
         assert_eq!(parse("%m/%d/%Y", "1/5/2020"), None);
-        assert_eq!(parse("%-m/%-d/%Y", "1/5/2020").as_deref(), Some("2020-01-05"));
+        assert_eq!(
+            parse("%-m/%-d/%Y", "1/5/2020").as_deref(),
+            Some("2020-01-05")
+        );
         assert_eq!(parse("%Y-%m-%d", "2020-1-5"), None);
         assert_eq!(parse("%Y%m%d", "20200105").as_deref(), Some("2020-01-05"));
-        assert_eq!(parse("%e.%m.%Y", "5.01.2020").as_deref(), Some("2020-01-05"));
-        assert_eq!(parse("%d/%Y/%m", "10/2009/09").as_deref(), Some("2009-09-10"));
+        assert_eq!(
+            parse("%e.%m.%Y", "5.01.2020").as_deref(),
+            Some("2020-01-05")
+        );
+        assert_eq!(
+            parse("%d/%Y/%m", "10/2009/09").as_deref(),
+            Some("2009-09-10")
+        );
     }
 
     #[test]
     fn names_years_times_and_ordinals() {
-        assert_eq!(parse("%d %b %Y", "05 jan 2020").as_deref(), Some("2020-01-05"));
+        assert_eq!(
+            parse("%d %b %Y", "05 jan 2020").as_deref(),
+            Some("2020-01-05")
+        );
         assert_eq!(parse("%d %b %Y", "05 January 2020"), None);
         assert_eq!(parse("%d %B %Y", "05 Jan 2020"), None);
-        assert_eq!(parse("%d-%b-%y", "05-Jan-20").as_deref(), Some("2020-01-05"));
-        assert_eq!(parse("%d-%b-%y", "05-Jan-69").as_deref(), Some("1969-01-05"));
+        assert_eq!(
+            parse("%d-%b-%y", "05-Jan-20").as_deref(),
+            Some("2020-01-05")
+        );
+        assert_eq!(
+            parse("%d-%b-%y", "05-Jan-69").as_deref(),
+            Some("1969-01-05")
+        );
         assert_eq!(parse("%m/%d", "01/15").as_deref(), Some("1970-01-15"));
         assert_eq!(
             parse("%m/%d/%Y %l:%M %p", "01/05/2020  9:30 PM").as_deref(),

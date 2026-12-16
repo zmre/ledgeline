@@ -279,7 +279,11 @@ fn compare(ordering: std::cmp::Ordering, op: Op) -> bool {
     use std::cmp::Ordering::{Equal, Greater, Less};
     matches!(
         (op, ordering),
-        (Op::Lt, Less) | (Op::Le, Less | Equal) | (Op::Gt, Greater) | (Op::Ge, Greater | Equal) | (Op::Eq, Equal)
+        (Op::Lt, Less)
+            | (Op::Le, Less | Equal)
+            | (Op::Gt, Greater)
+            | (Op::Ge, Greater | Equal)
+            | (Op::Eq, Equal)
     )
 }
 
@@ -357,7 +361,10 @@ impl<'a> Values<'a> {
 
     /// The last assignment to `field`, for error messages.
     pub fn assignment(&self, field: &str) -> Option<&'a Assignment> {
-        self.assigned.get(field).and_then(|list| list.last()).map(|(a, _)| *a)
+        self.assigned
+            .get(field)
+            .and_then(|list| list.last())
+            .map(|(a, _)| *a)
     }
 
     /// `field`'s final value, `None` when nothing assigns it.
@@ -384,7 +391,9 @@ impl<'a> Values<'a> {
         for part in &assignment.template.parts {
             match part {
                 Part::Text(text) => out.push_str(text),
-                Part::Csv(field_ref) => out.push_str(csv_value(self.program, self.group, field_ref)),
+                Part::Csv(field_ref) => {
+                    out.push_str(csv_value(self.program, self.group, field_ref))
+                }
                 Part::Group(n) => out.push_str(self.group_text(captures, *n)),
                 Part::Expr(expr) => {
                     let value = self.expr(expr, field, index, captures, &assignment.loc)?;
@@ -458,12 +467,18 @@ impl<'a> Values<'a> {
     /// # Errors
     ///
     /// As [`Self::get`].
-    pub fn render(&mut self, template: &Template, at: &super::program::Loc) -> Result<String, ExecError> {
+    pub fn render(
+        &mut self,
+        template: &Template,
+        at: &super::program::Loc,
+    ) -> Result<String, ExecError> {
         let mut out = String::new();
         for part in &template.parts {
             match part {
                 Part::Text(text) => out.push_str(text),
-                Part::Csv(field_ref) => out.push_str(csv_value(self.program, self.group, field_ref)),
+                Part::Csv(field_ref) => {
+                    out.push_str(csv_value(self.program, self.group, field_ref))
+                }
                 Part::Group(_) => {}
                 Part::Expr(expr) => {
                     let value = self.expr(expr, "", 0, 0, at)?;

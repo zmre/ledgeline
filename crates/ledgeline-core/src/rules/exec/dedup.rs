@@ -18,13 +18,21 @@ use std::collections::HashSet;
 /// outer whitespace goes.
 #[must_use]
 pub fn uid_key(rendered: &str) -> String {
-    rendered.replace("\r\n", " ").replace(['\n', '\r'], " ").trim().to_string()
+    rendered
+        .replace("\r\n", " ")
+        .replace(['\n', '\r'], " ")
+        .trim()
+        .to_string()
 }
 
 /// A `.latest` file's date and how many times it is listed.
 #[must_use]
 pub fn read_latest(text: &str) -> Option<(String, usize)> {
-    let dates: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let dates: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let latest = dates.iter().max()?;
     let count = dates.iter().filter(|d| *d == latest).count();
     Some(((*latest).to_string(), count))
@@ -71,7 +79,11 @@ pub fn latest_text(old: Option<&str>, dates: &[&str]) -> Option<String> {
 pub fn seen_keys(text: &str) -> HashSet<String> {
     text.lines()
         .filter(|line| !line.trim().is_empty())
-        .map(|line| line.split_once(' ').map_or(line, |(_, key)| key).to_string())
+        .map(|line| {
+            line.split_once(' ')
+                .map_or(line, |(_, key)| key)
+                .to_string()
+        })
         .collect()
 }
 
@@ -107,15 +119,24 @@ mod tests {
     fn latest_skips_the_dates_already_seen() {
         let latest = latest_text(None, &["2026-01-01", "2026-01-02", "2026-01-02"]);
         assert_eq!(latest.as_deref(), Some("2026-01-02\n2026-01-02\n"));
-        let fresh = new_since_latest(latest.as_deref(), &["2026-01-02", "2026-01-02", "2026-01-02", "2026-01-05"]);
+        let fresh = new_since_latest(
+            latest.as_deref(),
+            &["2026-01-02", "2026-01-02", "2026-01-02", "2026-01-05"],
+        );
         assert_eq!(fresh, vec![false, false, true, true]);
-        assert_eq!(latest_text(Some("2026-01-02\n"), &[]).as_deref(), Some("2026-01-02\n"));
+        assert_eq!(
+            latest_text(Some("2026-01-02\n"), &[]).as_deref(),
+            Some("2026-01-02\n")
+        );
     }
 
     #[test]
     fn seen_keeps_old_lines_and_appends() {
         let seen = seen_text(None, &[("2026-01-01", "a1"), ("2026-01-02", "a2")]).unwrap();
-        assert_eq!(new_since_seen(Some(&seen), &["a2", "a4"]), vec![false, true]);
+        assert_eq!(
+            new_since_seen(Some(&seen), &["a2", "a4"]),
+            vec![false, true]
+        );
         let seen = seen_text(Some(&seen), &[("2025-12-31", "a4")]).unwrap();
         assert_eq!(seen, "2026-01-01 a1\n2026-01-02 a2\n2025-12-31 a4\n");
         assert_eq!(uid_key("  x\ny  "), "x y");

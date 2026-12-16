@@ -73,8 +73,7 @@ pub struct TemplateError {
     pub message: String,
 }
 
-const FUNCTIONS: &str =
-    "upper, lower, capitalize, capitalise, trim, negate, abs, concat, join, default, replace, substr";
+const FUNCTIONS: &str = "upper, lower, capitalize, capitalise, trim, negate, abs, concat, join, default, replace, substr";
 
 impl Template {
     /// Parse an assignment's value.
@@ -303,12 +302,10 @@ impl ExprParser<'_> {
                     self.at += 1;
                 }
                 let text: String = self.chars[start..self.at].iter().collect();
-                text.parse()
-                    .map(Expr::Num)
-                    .map_err(|_| TemplateError {
-                        column: start,
-                        message: format!("`{text}` is not a number"),
-                    })
+                text.parse().map(Expr::Num).map_err(|_| TemplateError {
+                    column: start,
+                    message: format!("`{text}` is not a number"),
+                })
             }
             c if c.is_alphabetic() => {
                 let len = name_len(&self.chars[self.at..]);
@@ -322,9 +319,11 @@ impl ExprParser<'_> {
                 }
                 let lower = name.to_lowercase();
                 if readable_hledger_field(&lower) {
-                    Ok(Expr::Hledger(
-                        if lower == "balance" { "balance1".into() } else { lower },
-                    ))
+                    Ok(Expr::Hledger(if lower == "balance" {
+                        "balance1".into()
+                    } else {
+                        lower
+                    }))
                 } else {
                     Err(TemplateError {
                         column: start,
@@ -354,7 +353,9 @@ impl ExprParser<'_> {
                     self.at += 1;
                     return Ok(args);
                 }
-                Some(c) => return Err(self.error(&format!("unexpected {c:?}, expecting `)` or `,`"))),
+                Some(c) => {
+                    return Err(self.error(&format!("unexpected {c:?}, expecting `)` or `,`")));
+                }
                 None => return Err(self.error("expected `)`")),
             }
         }
@@ -367,7 +368,9 @@ fn call(name: &str, args: Vec<Expr>, column: usize) -> Result<Expr, TemplateErro
         let n = args.len();
         if n < min || max.is_some_and(|max| n > max) {
             let wanted = match max {
-                Some(max) if max == min => format!("{min} argument{}", if min == 1 { "" } else { "s" }),
+                Some(max) if max == min => {
+                    format!("{min} argument{}", if min == 1 { "" } else { "s" })
+                }
                 Some(max) => format!("{min} to {max} arguments"),
                 None => format!("at least {min} argument{}", if min == 1 { "" } else { "s" }),
             };
@@ -388,17 +391,20 @@ fn call(name: &str, args: Vec<Expr>, column: usize) -> Result<Expr, TemplateErro
         "replace" => {
             arity(3, Some(3))?;
             let Expr::Str(pattern) = &args[1] else {
-                return Err(fail("replace's regular expression must be double-quoted text".into()));
+                return Err(fail(
+                    "replace's regular expression must be double-quoted text".into(),
+                ));
             };
-            let regex =
-                HRegex::compile(pattern).map_err(|error| fail(error.to_string()))?;
+            let regex = HRegex::compile(pattern).map_err(|error| fail(error.to_string()))?;
             Func::Replace(Box::new(regex))
         }
         "substr" => {
             arity(2, Some(3))?;
             match &args[1] {
                 Expr::Num(0) => {
-                    return Err(fail("substr's position should be a number other than 0".into()));
+                    return Err(fail(
+                        "substr's position should be a number other than 0".into(),
+                    ));
                 }
                 Expr::Num(_) => {}
                 _ => return Err(fail("substr's position must be a number".into())),
@@ -555,7 +561,10 @@ mod tests {
 
     #[test]
     fn references_groups_and_literals() {
-        assert_eq!(parts("assets:%(type)checking"), ["T:assets:", "F:type", "T:checking"]);
+        assert_eq!(
+            parts("assets:%(type)checking"),
+            ["T:assets:", "F:type", "T:checking"]
+        );
         assert_eq!(parts("50%off"), ["T:50", "F:off"]);
         assert_eq!(parts("100% sure"), ["T:100% sure"]);
         assert_eq!(parts("%amount-in USD"), ["F:amount-in", "T: USD"]);
@@ -568,7 +577,10 @@ mod tests {
     fn expression_mistakes_are_found_when_read() {
         let err = |text: &str| Template::parse(text).unwrap_err().message;
         assert!(err("%{uper(%desc)}").contains("unknown function \"uper\""));
-        assert_eq!(err("%{upper(%desc, %amt)}"), "upper takes 1 argument, but was given 2");
+        assert_eq!(
+            err("%{upper(%desc, %amt)}"),
+            "upper takes 1 argument, but was given 2"
+        );
         assert!(err("%{lower(%desc}").contains("unexpected '}'"));
         assert!(err("%{desc}").contains("unknown hledger field \"desc\""));
         assert!(err("%{substr(%card, 0)}").contains("other than 0"));
@@ -593,7 +605,11 @@ mod tests {
             number: t.parse().ok(),
         };
         let substr = |args: &[&str]| {
-            apply(&Func::Substr, &args.iter().map(|a| arg(a)).collect::<Vec<_>>()).unwrap()
+            apply(
+                &Func::Substr,
+                &args.iter().map(|a| arg(a)).collect::<Vec<_>>(),
+            )
+            .unwrap()
         };
         assert_eq!(substr(&["4111222233334444", "-4"]), "4444");
         assert_eq!(substr(&["4111222233334444", "-8", "4"]), "3333");

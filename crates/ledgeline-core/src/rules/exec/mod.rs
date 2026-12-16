@@ -146,8 +146,11 @@ pub enum Dedup {
 /// An [`ExecError`] naming the rules line and, once the data is being read,
 /// the record, for anything hledger would refuse.
 pub fn convert_file(csv: &Path, rules: &Path) -> Result<Conversion, ExecError> {
-    let bytes = std::fs::read(csv).map_err(|e| ExecError::at_file(csv, format!("can't read it: {e}")))?;
-    convert(csv, &bytes, rules, &mut |path: &Path| std::fs::read_to_string(path))
+    let bytes =
+        std::fs::read(csv).map_err(|e| ExecError::at_file(csv, format!("can't read it: {e}")))?;
+    convert(csv, &bytes, rules, &mut |path: &Path| {
+        std::fs::read_to_string(path)
+    })
 }
 
 /// [`convert_file`] with the data given as bytes (named `csv`, for its
@@ -196,11 +199,16 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
     let data_name = csv.display().to_string();
     let text = reader::decode(bytes, program.settings.encoding.as_deref())
         .map_err(|e| ExecError::at_file(csv, e.message))?;
-    let separator = program.settings.separator.unwrap_or_else(|| reader::separator_for(&data_name));
+    let separator = program
+        .settings
+        .separator
+        .unwrap_or_else(|| reader::separator_for(&data_name));
     let records = reader::records(&text, separator, program.settings.skip.unwrap_or(0))
         .map_err(|e| ExecError::at_file(csv, format!("line {}: {}", e.line, e.message)))?;
     let date = match &program.settings.date_format {
-        Some((format, at)) => Some(dates::DateFormat::compile(format).map_err(|m| ExecError::at_rule(at, m))?),
+        Some((format, at)) => {
+            Some(dates::DateFormat::compile(format).map_err(|m| ExecError::at_rule(at, m))?)
+        }
         None => None,
     };
     let formats = eval::Formats {
@@ -220,15 +228,20 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         let mut values = eval::Values::new(program, &formats, group).map_err(wrap)?;
         let entry = build::entry(program, &formats, &mut values).map_err(wrap)?;
         let key = match uid {
-            Some((template, at)) => Some(dedup::uid_key(&values.render(template, at).map_err(wrap)?)),
+            Some((template, at)) => {
+                Some(dedup::uid_key(&values.render(template, at).map_err(wrap)?))
+            }
             None => None,
         };
-        entries.push((entry, Origin {
-            record: group.number,
-            line,
-            date: String::new(),
-            key,
-        }));
+        entries.push((
+            entry,
+            Origin {
+                record: group.number,
+                line,
+                date: String::new(),
+                key,
+            },
+        ));
     }
     for (entry, origin) in &mut entries {
         origin.date.clone_from(&entry.date);
@@ -250,6 +263,20 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         Ok(journal) => journal,
         Err(error) => return Err(locate(&entries, &header, &source_name, &error.to_string())),
     };
+    // The journal parser reports an unbalanced entry rather than refusing
+    // the file; hledger refuses CSV data that makes one.
+    let unbalanced = crate::parse::check_transaction_balances(&journal)
+        .map_err(|e| ExecError::plain(e.to_string()))?;
+    if let Some(problem) = unbalanced.first()
+        && let Some((entry, origin)) = entries.get(problem.transaction_index)
+    {
+        return Err(ExecError::plain(format!(
+            "the transaction generated from this record is unbalanced: {}\n{}",
+            problem.message(),
+            entry.text.trim_end()
+        ))
+        .on_record(origin.record, origin.line));
+    }
     let dedup = match &program.settings.dedup {
         None | Some((DedupMode::Date, _)) => Dedup::Date,
         Some((DedupMode::Uid(_), _)) => Dedup::Uid,
@@ -281,7 +308,12 @@ fn generated_name(csv: &Path) -> String {
 /// The error a failed journal parse comes to: each entry is tried on its
 /// own to find the record behind it. An entry that only fails alongside the
 /// others (a balance assignment, say) is reported without one.
-fn locate(entries: &[(build::Entry, Origin)], header: &str, name: &str, message: &str) -> ExecError {
+fn locate(
+    entries: &[(build::Entry, Origin)],
+    header: &str,
+    name: &str,
+    message: &str,
+) -> ExecError {
     for (entry, origin) in entries {
         let text = format!("{header}{}", entry.text);
         if let Err(error) = crate::parse::parse_journal(&text, name) {
@@ -292,7 +324,9 @@ fn locate(entries: &[(build::Entry, Origin)], header: &str, name: &str, message:
             .on_record(origin.record, origin.line);
         }
     }
-    ExecError::plain(format!("the generated transactions are not valid: {message}"))
+    ExecError::plain(format!(
+        "the generated transactions are not valid: {message}"
+    ))
 }
 
 /// Put the transactions in hledger's order: records read newest first
@@ -329,7 +363,11 @@ mod tests {
 
     /// Convert `csv` (as `data.csv`) with the rules `rules`, plus any other
     /// rules files in `others`.
-    pub(crate) fn run(csv: &str, rules: &str, others: &[(&str, &str)]) -> Result<Conversion, ExecError> {
+    pub(crate) fn run(
+        csv: &str,
+        rules: &str,
+        others: &[(&str, &str)],
+    ) -> Result<Conversion, ExecError> {
         let mut files: HashMap<PathBuf, String> = others
             .iter()
             .map(|(name, text)| (PathBuf::from(name), (*text).to_string()))
@@ -340,10 +378,9 @@ mod tests {
             csv.as_bytes(),
             Path::new("data.csv.rules"),
             &mut |path: &Path| {
-                files
-                    .get(path)
-                    .cloned()
-                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no such file"))
+                files.get(path).cloned().ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::NotFound, "no such file")
+                })
             },
         )
     }
@@ -357,7 +394,13 @@ mod tests {
                 let amounts: Vec<String> = posting
                     .amounts
                     .iter()
-                    .map(|a| format!("{}{}", a.commodity.0, crate::display::format_dec(a.quantity, &a.style, a.quantity.places)))
+                    .map(|a| {
+                        format!(
+                            "{}{}",
+                            a.commodity.0,
+                            crate::display::format_dec(a.quantity, &a.style, a.quantity.places)
+                        )
+                    })
                     .collect();
                 out.push_str(&format!("  {} {}\n", posting.account.0, amounts.join(", ")));
             }
@@ -387,7 +430,10 @@ mod tests {
         )
         .unwrap_err();
         let text = error.to_string();
-        assert!(text.starts_with("data.csv.rules:1: could not parse \"not a date\""), "{text}");
+        assert!(
+            text.starts_with("data.csv.rules:1: could not parse \"not a date\""),
+            "{text}"
+        );
         assert!(text.ends_with("(CSV record 2, line 2)"), "{text}");
     }
 
@@ -398,7 +444,10 @@ mod tests {
         assert!(source_pattern(&program).is_err());
         let mut read = |_: &Path| Ok("source ~/Downloads/bank*.csv\ndate %1\n".to_string());
         let program = program::load(Path::new("r.rules"), &mut read).unwrap();
-        assert_eq!(source_pattern(&program).unwrap().as_deref(), Some("~/Downloads/bank*.csv"));
+        assert_eq!(
+            source_pattern(&program).unwrap().as_deref(),
+            Some("~/Downloads/bank*.csv")
+        );
     }
 
     #[test]
@@ -409,5 +458,242 @@ mod tests {
         );
         let order: Vec<&str> = out.lines().filter(|l| !l.starts_with(' ')).collect();
         assert_eq!(order, vec!["2026-01-01 z", "2026-01-02 a", "2026-01-02 b"]);
+    }
+
+    // Each expectation below is what hledger 2 prints for the same files.
+
+    fn print_with(csv: &str, rules: &str, others: &[(&str, &str)]) -> String {
+        let conversion = run(csv, rules, others).unwrap_or_else(|e| panic!("{e}"));
+        let mut out = String::new();
+        for txn in &conversion.journal.transactions {
+            out.push_str(&txn.date);
+            if let Some(date2) = &txn.date2 {
+                out.push_str(&format!("={date2}"));
+            }
+            out.push_str(&format!(" {}", txn.description));
+            if !txn.comment.is_empty() {
+                out.push_str(&format!(" ; {}", txn.comment.trim()));
+            }
+            out.push('\n');
+            for posting in &txn.postings {
+                let amounts: Vec<String> = posting
+                    .amounts
+                    .iter()
+                    .map(|a| {
+                        let number =
+                            crate::display::format_dec(a.quantity, &a.style, a.quantity.places);
+                        match (a.commodity.0.as_str(), a.style.side) {
+                            ("", _) => number,
+                            (c, crate::model::CommoditySide::Left) => format!("{c}{number}"),
+                            (c, crate::model::CommoditySide::Right) => format!("{number} {c}"),
+                        }
+                    })
+                    .collect();
+                let assertion = posting
+                    .balance_assertion
+                    .as_ref()
+                    .map(|b| format!(" = {}", b.amount.quantity.mantissa))
+                    .unwrap_or_default();
+                out.push_str(
+                    &format!(
+                        "  {} {}{assertion}\n",
+                        posting.account.0,
+                        amounts.join(", ")
+                    )
+                    .replace(" \n", "\n"),
+                );
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn if_rules_or_and_and_not() {
+        let out = print_with(
+            "2026-01-01,Coffee shop,-3\n2026-01-02,Tea house,-2\n2026-01-03,Tea house,-9\n2026-01-04,Rent,-500\n",
+            "fields date, description, amount\naccount1 assets:bank\nif Coffee\n account2 expenses:coffee\n\
+             if %description Tea\n& %amount -2\n account2 expenses:tea\nif ! %description Rent\n comment not rent\n",
+            &[],
+        );
+        assert_eq!(
+            out,
+            "2026-01-01 Coffee shop ; not rent\n  assets:bank -3\n  expenses:coffee 3\n\
+             2026-01-02 Tea house ; not rent\n  assets:bank -2\n  expenses:tea 2\n\
+             2026-01-03 Tea house ; not rent\n  assets:bank -9\n  expenses:unknown 9\n\
+             2026-01-04 Rent\n  assets:bank -500\n  expenses:unknown 500\n"
+        );
+    }
+
+    #[test]
+    fn if_tables_and_match_groups() {
+        let out = print_with(
+            "2026-01-01,Grocery store,-30\n2026-01-02,Gas station,-40\n",
+            "fields date, description, amount\naccount1 assets:bank\nif,account2,description\n\
+             %description (gro)cery,expenses:\\1,shop \\1\n%description gas,expenses:fuel,\n",
+            &[],
+        );
+        assert_eq!(
+            out,
+            "2026-01-01 shop Gro\n  assets:bank -30\n  expenses:Gro 30\n\
+             2026-01-02 Gas station\n  assets:bank -40\n  expenses:fuel 40\n"
+        );
+    }
+
+    #[test]
+    fn skip_and_end_in_if_rules() {
+        let out = print_with(
+            "title\n2026-01-01,a,1\nSUBTOTAL,x,1\n2026-01-02,b,2\nEND,,\n2026-01-03,c,3\n",
+            "skip 1\nfields date, description, amount\naccount1 assets:bank\nif ^SUBTOTAL\n skip\nif ^END\n end\n",
+            &[],
+        );
+        assert_eq!(
+            out,
+            "2026-01-01 a\n  assets:bank 1\n  income:unknown -1\n2026-01-02 b\n  assets:bank 2\n  income:unknown -2\n"
+        );
+    }
+
+    #[test]
+    fn merged_records_and_their_fields() {
+        let out = print_with(
+            "2026-09-02,CONVERT,-100.00,USD\n2026-09-02,CONVERT,90.00,EUR\n2026-09-03,PAY,-5.00,USD\n",
+            "fields date, type, amt, cur\ndescription %type\naccount1 assets:%cur\namount1 %amt %cur\n\
+             if %type CONVERT\n merge 1\n account2 assets:%cur_2\n amount2 %amt_2 %cur_2\nif %type PAY\n account2 expenses:misc\n",
+            &[],
+        );
+        assert_eq!(
+            out,
+            "2026-09-02 CONVERT\n  assets:USD -100.00 USD\n  assets:EUR 90.00 EUR\n\
+             2026-09-03 PAY\n  assets:USD -5.00 USD\n  expenses:misc 5.00 USD\n"
+        );
+    }
+
+    #[test]
+    fn yearless_dates_and_date2() {
+        let out = print_with(
+            "15/03,Shop,1.50,20/03\n02/12,Other,2,\n",
+            "fields d, description, amount, d2\ndate-format %d/%m\ndate %d\naccount1 a\nif Shop\n date2 %d2\n",
+            &[],
+        );
+        assert_eq!(
+            out,
+            "1970-03-15=1970-03-20 Shop\n  a 1.50\n  income:unknown -1.50\n1970-12-02 Other\n  a 2\n  income:unknown -2\n"
+        );
+        // An assigned date2 that is empty is an error.
+        let error = run(
+            "15/03,Shop,1,\n",
+            "fields d, description, amount, d2\ndate-format %d/%m\ndate %d\ndate2 %d2\n",
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("could not parse \"\" as a date"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn includes_and_field_references() {
+        let out = print_with(
+            "2026-01-01,a,1\n",
+            "include common.rules\naccount1 assets:%desc\n",
+            &[(
+                "common.rules",
+                "fields date, desc, amount\ndescription <%desc> %(desc)x %{upper(%desc)}\n",
+            )],
+        );
+        assert_eq!(
+            out,
+            "2026-01-01 <a> ax A\n  assets:a 1\n  income:unknown -1\n"
+        );
+    }
+
+    #[test]
+    fn newest_first_and_intra_day_reversed() {
+        let out = print_with(
+            "2026-01-02,b2,1\n2026-01-02,b1,1\n2026-01-01,a2,1\n2026-01-01,a1,1\n",
+            "fields date, description, amount\nnewest-first\nintra-day-reversed\naccount1 a\n",
+            &[],
+        );
+        let order: Vec<&str> = out.lines().filter(|l| !l.starts_with(' ')).collect();
+        assert_eq!(
+            order,
+            vec![
+                "2026-01-01 a2",
+                "2026-01-01 a1",
+                "2026-01-02 b2",
+                "2026-01-02 b1"
+            ]
+        );
+    }
+
+    #[test]
+    fn balance_assertions_and_currency() {
+        let conversion = run(
+            "2026-01-01,a,10,110\n2026-01-02,b,-5,\n",
+            "fields date, description, amount, balance\nbalance-type ==\ncurrency $\naccount1 assets:bank\naccount2 income:x\n",
+            &[],
+        )
+        .unwrap();
+        let first = &conversion.journal.transactions[0].postings[0];
+        let assertion = first.balance_assertion.as_ref().expect("an assertion");
+        assert_eq!(assertion.amount.commodity.0, "$");
+        assert_eq!(assertion.amount.quantity, crate::Dec::new(110, 0));
+        assert!(assertion.total);
+        assert!(
+            conversion.journal.transactions[1].postings[0]
+                .balance_assertion
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn amount_expressions_take_the_currency() {
+        let out = print_with(
+            "2026-01-01,a,800.00\n",
+            "fields date, description, amt\namount1 %amt * 0.05\ncurrency EUR\naccount1 a\naccount2 b\n",
+            &[],
+        );
+        assert_eq!(out, "2026-01-01 a\n  a EUR40.00\n  b EUR-40.00\n");
+    }
+
+    #[test]
+    fn amount_in_and_out() {
+        let out = print_with(
+            "2026-01-01,a,,5\n2026-01-02,b,(7),\n2026-01-03,c,--3,\n",
+            "fields date, description, amount-in, amount-out\naccount1 a\n",
+            &[],
+        );
+        assert_eq!(
+            out,
+            "2026-01-01 a\n  a -5\n  expenses:unknown 5\n2026-01-02 b\n  a -7\n  expenses:unknown 7\n\
+             2026-01-03 c\n  a 3\n  income:unknown -3\n"
+        );
+        let error = run(
+            "2026-01-01,a,2,5\n",
+            "fields date, description, amount-in, amount-out\naccount1 a\n",
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("more than one non-zero amount"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn dedup_uid_keys() {
+        let conversion = run(
+            "x1,2026-01-01,a,1\n\" x2\n\",2026-01-02,b,1\n",
+            "fields id, date, description, amount\naccount1 a\ndedup uid %id\n",
+            &[],
+        )
+        .unwrap();
+        assert_eq!(conversion.dedup, Dedup::Uid);
+        let keys: Vec<Option<&str>> = conversion
+            .origins
+            .iter()
+            .map(|o| o.key.as_deref())
+            .collect();
+        assert_eq!(keys, vec![Some("x1"), Some("x2")]);
     }
 }

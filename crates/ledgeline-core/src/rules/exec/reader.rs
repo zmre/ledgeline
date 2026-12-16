@@ -256,7 +256,11 @@ mod tests {
             fields(text, ',', 0),
             vec![vec!["a", "b\nc", "say \"hi\""], vec!["d", "e", "f"]]
         );
-        let lines: Vec<usize> = records(text, ',', 0).unwrap().iter().map(|r| r.line).collect();
+        let lines: Vec<usize> = records(text, ',', 0)
+            .unwrap()
+            .iter()
+            .map(|r| r.line)
+            .collect();
         assert_eq!(lines, vec![1, 3]);
     }
 
@@ -269,14 +273,20 @@ mod tests {
     #[test]
     fn skip_happens_before_csv_parsing() {
         assert!(records("2022-01-01,B\"B\",C\n", ',', 0).is_err());
-        assert_eq!(fields("2022-01-01,B\"B\",C\n", ',', 1), Vec::<Vec<String>>::new());
+        assert_eq!(
+            fields("2022-01-01,B\"B\",C\n", ',', 1),
+            Vec::<Vec<String>>::new()
+        );
     }
 
     #[test]
     fn strictness() {
         assert!(records("\"a\" ,b\n", ',', 0).is_err());
         assert!(records("\"a\nb\n", ',', 0).is_err());
-        assert_eq!(fields("a;b;c\r\nd;e;f", ';', 0), vec![vec!["a", "b", "c"], vec!["d", "e", "f"]]);
+        assert_eq!(
+            fields("a;b;c\r\nd;e;f", ';', 0),
+            vec![vec!["a", "b", "c"], vec!["d", "e", "f"]]
+        );
     }
 
     #[test]

@@ -26,9 +26,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::ExecError;
 use super::regex::HRegex;
 use super::template::{FieldRef, Template, TemplateError};
-use super::ExecError;
 use crate::rules::{
     self, BalanceType, DirectiveName, DirectiveValue, HledgerField, ItemKind, RulesDoc, Separator,
 };
@@ -333,7 +333,9 @@ impl Loader<'_, '_, '_> {
                 Some(field) => self.program.top.push(Assignment {
                     field: canonical(field),
                     template: Template {
-                        parts: vec![super::template::Part::Csv(FieldRef::new(&(index + 1).to_string()))],
+                        parts: vec![super::template::Part::Csv(FieldRef::new(
+                            &(index + 1).to_string(),
+                        ))],
                     },
                     loc: at.clone(),
                 }),
@@ -342,7 +344,12 @@ impl Loader<'_, '_, '_> {
         self.program.fields = names;
     }
 
-    fn top_assignment(&mut self, field: HledgerField, value: &str, at: &Loc) -> Result<(), ExecError> {
+    fn top_assignment(
+        &mut self,
+        field: HledgerField,
+        value: &str,
+        at: &Loc,
+    ) -> Result<(), ExecError> {
         match field {
             HledgerField::Control(rules::ControlField::End) => {
                 self.program.end = true;
@@ -369,11 +376,15 @@ impl Loader<'_, '_, '_> {
     ) -> Result<(), ExecError> {
         let lines: Vec<&str> = body
             .split_inclusive('\n')
-            .map(|l| l.strip_suffix('\n').map_or(l, |l| l.strip_suffix('\r').unwrap_or(l)))
+            .map(|l| {
+                l.strip_suffix('\n')
+                    .map_or(l, |l| l.strip_suffix('\r').unwrap_or(l))
+            })
             .collect();
         let at = loc(file, first_line);
         let header = lines.first().copied().unwrap_or("");
-        let is_table = matches!(kind, ItemKind::Opaque(o) if o.reason == rules::OpaqueReason::IfTable);
+        let is_table =
+            matches!(kind, ItemKind::Opaque(o) if o.reason == rules::OpaqueReason::IfTable);
         if is_table {
             let rows = table(&lines, file, first_line)?;
             self.program.blocks.extend(rows);
@@ -398,7 +409,10 @@ impl Loader<'_, '_, '_> {
         }
         Err(err(
             &at,
-            format!("this line is not a rule hledger reads: `{}`", rules::sanitize_display(header, 60)),
+            format!(
+                "this line is not a rule hledger reads: `{}`",
+                rules::sanitize_display(header, 60)
+            ),
         ))
     }
 }
@@ -418,7 +432,11 @@ fn star_line(text: &str) -> Option<u32> {
 
 fn canonical(field: HledgerField) -> String {
     let name = rules::field_name_text(field);
-    if name == "balance" { "balance1".into() } else { name }
+    if name == "balance" {
+        "balance1".into()
+    } else {
+        name
+    }
 }
 
 fn template(value: &str, at: &Loc) -> Result<Template, ExecError> {
@@ -454,7 +472,10 @@ fn merge_count(rest: &str, at: &Loc) -> Result<usize, ExecError> {
     }
     match value.parse::<usize>() {
         Ok(n) if n > 0 => Ok(n),
-        _ => Err(err(at, format!("a merge value must be a positive number, not {value}"))),
+        _ => Err(err(
+            at,
+            format!("a merge value must be a positive number, not {value}"),
+        )),
     }
 }
 
@@ -530,8 +551,15 @@ fn block(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Block, Exe
             "merge" => merge = Some(merge_count(rest, &at)?),
             _ => {
                 let indent = rules::leading_space(line);
-                let parsed = rules::assignment_at(line, 0, indent)
-                    .ok_or_else(|| err(&at, format!("`{}` is not a field assignment", rules::sanitize_display(content, 60))))?;
+                let parsed = rules::assignment_at(line, 0, indent).ok_or_else(|| {
+                    err(
+                        &at,
+                        format!(
+                            "`{}` is not a field assignment",
+                            rules::sanitize_display(content, 60)
+                        ),
+                    )
+                })?;
                 let value = &line[parsed.value_span.clone()];
                 assignments.push(assignment(parsed.field, value, &at)?);
             }
@@ -614,10 +642,16 @@ fn field_test(pattern: &str, at: &Loc) -> Result<Test, ExecError> {
 }
 
 fn comparison(pattern: &str, at: &Loc) -> Result<Test, ExecError> {
-    let (op, rest) = [("<=", Op::Le), (">=", Op::Ge), ("<", Op::Lt), (">", Op::Gt), ("=", Op::Eq)]
-        .iter()
-        .find_map(|(text, op)| pattern.strip_prefix(text).map(|rest| (*op, rest.trim())))
-        .unwrap_or((Op::Eq, pattern));
+    let (op, rest) = [
+        ("<=", Op::Le),
+        (">=", Op::Ge),
+        ("<", Op::Lt),
+        (">", Op::Gt),
+        ("=", Op::Eq),
+    ]
+    .iter()
+    .find_map(|(text, op)| pattern.strip_prefix(text).map(|rest| (*op, rest.trim())))
+    .unwrap_or((Op::Eq, pattern));
     let invalid = || {
         err(
             at,
@@ -673,7 +707,9 @@ fn day_or_month(text: &str, is_day: bool, at: &Loc) -> Result<Test, ExecError> {
     let invalid = || {
         err(
             at,
-            format!("`{text}` is not valid here. It should be {what}, or a range of them like 1..5"),
+            format!(
+                "`{text}` is not valid here. It should be {what}, or a range of them like 1..5"
+            ),
         )
     };
     let number = |t: &str| -> Option<u32> {
@@ -681,7 +717,10 @@ fn day_or_month(text: &str, is_day: bool, at: &Loc) -> Result<Test, ExecError> {
         (t.bytes().all(|b| b.is_ascii_digit()) && (1..=max).contains(&n)).then_some(n)
     };
     let (first, last) = match text.split_once("..") {
-        Some((a, b)) => (number(a).ok_or_else(invalid)?, number(b).ok_or_else(invalid)?),
+        Some((a, b)) => (
+            number(a).ok_or_else(invalid)?,
+            number(b).ok_or_else(invalid)?,
+        ),
         None => {
             let n = number(text).ok_or_else(invalid)?;
             (n, n)
@@ -719,7 +758,12 @@ fn table(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Vec<Block>
         .chars()
         .next()
         .filter(|c| !c.is_alphanumeric() && !c.is_whitespace())
-        .ok_or_else(|| err(&at, "an `ifs` table needs a delimiter (a punctuation character) after `ifs`"))?;
+        .ok_or_else(|| {
+            err(
+                &at,
+                "an `ifs` table needs a delimiter (a punctuation character) after `ifs`",
+            )
+        })?;
     let columns: Vec<Column> = split_cells(&after[delimiter.len_utf8()..], delimiter)
         .into_iter()
         .map(|name| {
@@ -850,7 +894,9 @@ fn loops(program: &Program) -> Result<(), ExecError> {
         for name in refs {
             if name != assignment.field {
                 entry.insert(name);
-                first_at.entry(assignment.field.as_str()).or_insert(&assignment.loc);
+                first_at
+                    .entry(assignment.field.as_str())
+                    .or_insert(&assignment.loc);
             }
         }
     }
@@ -895,7 +941,10 @@ fn loops(program: &Program) -> Result<(), ExecError> {
             cycle.sort_unstable();
             return Err(err(
                 &at,
-                format!("these hledger fields depend on each other in a loop: {}", cycle.join(", ")),
+                format!(
+                    "these hledger fields depend on each other in a loop: {}",
+                    cycle.join(", ")
+                ),
             ));
         }
     }
