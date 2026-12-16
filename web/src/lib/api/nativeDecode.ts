@@ -1240,6 +1240,7 @@ interface RawJournalTarget {
 }
 
 interface RawImportCapabilities {
+    engine?: unknown;
     hledger?: RawHledgerStatus;
     formats?: unknown[];
     journals?: RawJournalTarget[];
@@ -4458,6 +4459,8 @@ export function decodeImportCapabilities(raw: unknown): ImportCapabilities {
         throw new ApiShapeError("import capabilities: expected a journals array");
     }
     return Object.freeze({
+        // An engine from before the native one only ran hledger.
+        engine: caps.engine === "native" ? "native" : "hledger",
         hledger: decodeHledgerStatus(caps.hledger, "import capabilities hledger"),
         formats: frozen(decodeStrings(caps.formats, "import capabilities formats")),
         journals: frozen(caps.journals.map((target, i) => decodeJournalTarget(target, `import capabilities journals[${i}]`))),

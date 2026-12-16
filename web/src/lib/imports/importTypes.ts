@@ -103,7 +103,12 @@ export interface AliasListing {
 }
 
 /** `GET /api/import/capabilities` — what this screen may offer at all. */
+/** The engine imports run on: Ledgeline's own rules engine, or hledger when the hidden `engine` preference asks for it. */
+export type ImportEngine = "native" | "hledger";
+
 export interface ImportCapabilities {
+    /** `native` needs no hledger; a rules file it refuses still goes to hledger when there is one. */
+    readonly engine: ImportEngine;
     readonly hledger: HledgerStatus;
     /** Lowercase extensions, no dots: `["csv","tsv","ofx",…]`. Drives the picker's `accept`. */
     readonly formats: readonly string[];

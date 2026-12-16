@@ -28,7 +28,7 @@
     import MatchOverlay from "#lib/matching/ui/MatchOverlay.svelte";
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
     import ReviewOverlay from "#lib/review/ui/ReviewOverlay.svelte";
-    import {actionRunsDryRun, importAction, shows, visibleSections} from "../importModel";
+    import {actionRunsDryRun, importAction, importsRunnable, shows, visibleSections} from "../importModel";
     import {importStore} from "../importStore.svelte";
     import {isBookImportStage} from "../qbJournalModel";
     import type {StagedRef} from "../reviewTypes";
@@ -48,7 +48,7 @@
     const sections = $derived(
         visibleSections({
             capabilitiesLoaded: importStore.capabilities !== null,
-            hledgerAvailable: importStore.capabilities?.hledger.available === true,
+            importsRunnable: importsRunnable(importStore.capabilities),
             editable: importStore.capabilities?.editable === true,
             staged: importStore.hasStagedOutcome,
             dryRunRequested: importStore.dryRunRequested,
@@ -161,8 +161,8 @@
     {#snippet children(capabilities)}
         <!-- `imports-new` anchors "the New Transactions panel is what rendered",
              which is a different claim from any one section being visible. Every
-             section below is conditional — a machine without hledger sees only
-             the banner, a server with no journal bound sees only the read-only
+             section below is conditional — an hledger-only engine with no
+             hledger sees only the banner, a server with no journal bound sees only the read-only
              notice — so a test that asserted on the drop target would be
              asserting on the test machine's hledger installation. -->
         <div class="flex flex-col gap-3" data-testid="imports-new">

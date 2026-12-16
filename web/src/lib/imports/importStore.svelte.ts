@@ -829,7 +829,7 @@ export const importStore = {
                 const error = importStore.dryRunError;
                 if (error !== null) return error.message;
                 const run = importStore.dryRun;
-                return run !== null && !run.ok ? run.stderr.trim() || "hledger could not regenerate the import." : null;
+                return run !== null && !run.ok ? run.stderr.trim() || "The import could not be run again." : null;
             },
         };
     },

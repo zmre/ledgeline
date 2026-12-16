@@ -1990,8 +1990,12 @@ impl PlanEngine {
         skip: u32,
         aliases: &[String],
     ) -> Result<Self, ImportError> {
-        if state.engine_preference() == engine::EnginePreference::Hledger {
-            return Ok(Self::Hledger(state.hledger()?));
+        // A preference for hledger with none usable imports natively, as
+        // every other reader of the preference does (`engine::choose_print`).
+        if state.engine_preference() == engine::EnginePreference::Hledger
+            && let Ok(hledger) = state.hledger()
+        {
+            return Ok(Self::Hledger(hledger));
         }
         let bytes = staged.aligned_bytes(skip).map_err(stage_failed)?;
         let conversion = engine::convert(

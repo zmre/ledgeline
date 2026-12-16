@@ -26,6 +26,7 @@ use ledgeline_core::feeds::config::{
     self as feed_config, AccountLink, ConnectionLink, DEFAULT_KIND, SyncConfig,
 };
 use ledgeline_core::feeds::dupes;
+use ledgeline_core::import::engine::{self as import_engine, NativeInput, Printed};
 use ledgeline_core::feeds::normalize::{
     FeedColumns, NormalizeOptions, fetched_ids, normalize, to_csv,
 };
@@ -1368,9 +1369,6 @@ fn print_with<H: SyncHost>(
     link: &CheckedLink,
     csv: &str,
 ) -> Result<String, WireProblem> {
-    let hledger = state
-        .hledger()
-        .map_err(|error| WireProblem::hledger(&error.to_string()))?;
     let scratch = state.scratch().map_err(|error| {
         WireProblem::other(
             format!("no scratch folder ({})", error.kind()),
@@ -1408,6 +1406,21 @@ fn print_with<H: SyncHost>(
         };
         write(name, &text.unwrap_or_default())?;
     }
+    let hledger = match print_natively(
+        state,
+        &dir.join("sync.csv"),
+        &dir.join("sync.csv.rules"),
+        true,
+    ) {
+        Printed::Native(journal) => return Ok(import_engine::print_text(&journal)),
+        Printed::Failed(error) => {
+            return Err(WireProblem::rules(
+                &link.rules_id,
+                &state.redact_dir(&error.to_string(), dir),
+            ));
+        }
+        Printed::Hledger(hledger) => hledger,
+    };
     let output = hledger
         .invoke(["-f".as_ref(), dir.join("sync.csv").as_os_str()])
         // As the rules wrote them (see `Hledger::as_written`).
@@ -1425,6 +1438,38 @@ fn print_with<H: SyncHost>(
             &state.redact_dir(&output.stderr_lossy(), dir),
         ))
     }
+}
+
+/// `print` of the CSV at `csv` through `rules` on the native rules engine,
+/// or the host's hledger when the user prefers it or the engine refuses the
+/// rules file. With `fallback` false, never hledger.
+fn print_natively<H: SyncHost>(
+    state: &H,
+    csv: &std::path::Path,
+    rules: &std::path::Path,
+    fallback: bool,
+) -> Printed<ledgeline_core::hledger::Hledger> {
+    let bytes = match std::fs::read(csv) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return Printed::Failed(ledgeline_core::rules::exec::ExecError::plain(format!(
+                "the CSV could not be read ({})",
+                error.kind()
+            )));
+        }
+    };
+    import_engine::choose_print(
+        state.engine_preference(),
+        &NativeInput {
+            data: csv,
+            bytes: &bytes,
+            rules,
+            converted: false,
+        },
+        &mut import_engine::read_from_disk,
+        &[],
+        || fallback.then(|| state.hledger().ok()).flatten(),
+    )
 }
 
 /// `POST /api/sync/link`: write each link's rules (and share), `[sync]`
@@ -1888,10 +1933,23 @@ fn identity_check<H: SyncHost>(
     else {
         return Ok(None);
     };
-    let hledger = state
-        .hledger()
-        .map_err(|error| WireProblem::hledger(&error.to_string()))?;
+    // The engine that reads the manual file as it is reads the split copy
+    // too, so the two prints differ only if the split changed what it reads.
+    let hledger = match print_natively(state, &csv, &manual, true) {
+        Printed::Hledger(hledger) => Some(hledger),
+        Printed::Native(_) | Printed::Failed(_) => None,
+    };
     let print = |rules: &std::path::Path| {
+        let Some(hledger) = &hledger else {
+            return Ok(match print_natively(state, &csv, rules, false) {
+                Printed::Native(journal) => {
+                    (true, import_engine::print_text(&journal), String::new())
+                }
+                Printed::Failed(error) => (false, String::new(), error.to_string()),
+                // Not offered hledger, the engine never hands over to it.
+                Printed::Hledger(_) => (false, String::new(), String::new()),
+            });
+        };
         hledger
             .invoke(["-f".as_ref(), csv.as_os_str()])
             .args(hledger.as_written())

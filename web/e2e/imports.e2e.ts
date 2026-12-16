@@ -122,7 +122,7 @@ test("navigates to Imports and lists the rules files beside the journal", async 
     // decision, and a silent flip back to the editor would go unnoticed.
     await expect(page.getByRole("tab", {name: "New Transactions"})).toHaveAttribute("aria-selected", "true");
     // The panel root, not any section inside it. Which sections render depends
-    // on whether the test machine has hledger and whether a journal is bound,
+    // on whether imports can run and whether a journal is bound,
     // and neither is what this test is about.
     await expect(page.getByTestId("imports-new")).toBeVisible();
 
@@ -425,11 +425,11 @@ test("drafts a rules file for a CSV nothing can read, and writes it", async ({pa
     rmSync(CREATED_RULES, {force: true});
     await page.goto("/imports");
 
-    // The engine has to be able to run hledger for the candidate list to mean
-    // anything. Without it the screen shows only the banner, and this test
+    // The engine has to be able to run imports for the candidate list to mean
+    // anything. Without that the screen shows only the banner, and this test
     // would be asserting on the machine rather than on the feature.
     const drop = page.getByTestId("imports-drop-target");
-    if ((await drop.count()) === 0) test.skip(true, "this engine cannot run hledger");
+    if ((await drop.count()) === 0) test.skip(true, "this engine cannot run imports");
 
     await page.locator('input[type="file"]').setInputFiles({
         name: "dropped.csv",
@@ -526,7 +526,7 @@ test("refuses to create a rules file over one that already exists", async ({page
     // presses Create.
     await page.goto("/imports");
     const drop = page.getByTestId("imports-drop-target");
-    if ((await drop.count()) === 0) test.skip(true, "this engine cannot run hledger");
+    if ((await drop.count()) === 0) test.skip(true, "this engine cannot run imports");
 
     await page.locator('input[type="file"]').setInputFiles({
         name: "dropped.csv",
@@ -579,7 +579,7 @@ const SHORT_VIEWPORT = {width: 1280, height: 600};
 test("a rules file edited on disk re-runs the dry run on screen", async ({page}) => {
     await page.goto("/imports");
     await expect(page.getByTestId("imports-new")).toBeVisible();
-    if ((await page.getByTestId("imports-drop-target").count()) === 0) test.skip(true, "this engine cannot run hledger");
+    if ((await page.getByTestId("imports-drop-target").count()) === 0) test.skip(true, "this engine cannot run imports");
 
     await page.locator('input[type="file"]').setInputFiles({name: "scratch.csv", mimeType: "text/csv", buffer: Buffer.from(CSV)});
     await page.getByRole("radio", {name: /scratch\/imports-e2e\/scratch\.csv\.rules/}).check();
@@ -598,7 +598,7 @@ test("a rules file edited on disk re-runs the dry run on screen", async ({page})
 test("a rules file edited or made on disk refreshes the candidate cards in place", async ({page}) => {
     await page.goto("/imports");
     await expect(page.getByTestId("imports-new")).toBeVisible();
-    if ((await page.getByTestId("imports-drop-target").count()) === 0) test.skip(true, "this engine cannot run hledger");
+    if ((await page.getByTestId("imports-drop-target").count()) === 0) test.skip(true, "this engine cannot run imports");
 
     const fresh = new URL("fresh.csv.rules", SCRATCH_DIR);
     try {
@@ -639,7 +639,7 @@ test.describe("review before writing", () => {
     test("reviews an unknown, remembers a rule, and writes both", async ({page}) => {
         await page.goto("/imports");
         await expect(page.getByTestId("imports-new")).toBeVisible();
-        if ((await page.getByTestId("imports-drop-target").count()) === 0) test.skip(true, "this engine cannot run hledger");
+        if ((await page.getByTestId("imports-drop-target").count()) === 0) test.skip(true, "this engine cannot run imports");
 
         // 1. Stage the docs' checking.csv; its rules file is the one candidate.
         await page.locator('input[type="file"]').setInputFiles({name: "checking.csv", mimeType: "text/csv", buffer: readFileSync(CHECKING_CSV)});

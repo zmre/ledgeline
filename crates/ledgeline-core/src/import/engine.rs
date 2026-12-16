@@ -118,6 +118,75 @@ pub fn convert(input: &NativeInput<'_>, read: &mut ReadFile<'_>) -> Result<Conve
     exec::convert_with(&program, input.data, input.bytes)
 }
 
+/// [`convert`], then `aliases` over every posting: what
+/// `hledger --alias=… print -f DATA --rules RULES` prints, as transactions.
+/// Candidate scoring and the rule previews read this.
+///
+/// # Errors
+/// As [`convert`] and [`CliAliases::parse`].
+pub fn print(
+    input: &NativeInput<'_>,
+    read: &mut ReadFile<'_>,
+    aliases: &[String],
+) -> Result<Journal, ExecError> {
+    let aliases = CliAliases::parse(aliases)?;
+    let mut journal = convert(input, read)?.journal;
+    aliases.apply_to(&mut journal)?;
+    Ok(journal)
+}
+
+/// Which engine reads a rules file for a caller with its own hledger code: a
+/// preview, a check, a score. See [`choose_print`].
+#[derive(Debug)]
+pub enum Printed<H> {
+    /// The native engine read it, aliases applied.
+    Native(Journal),
+    /// Run it on this hledger instead: the user asked for hledger, or the
+    /// engine refused a construct it doesn't run and hledger is here.
+    Hledger(H),
+    /// The engine's error, for the caller to show.
+    Failed(ExecError),
+}
+
+/// [`print`] on the native engine, or the caller's hledger when `prefer`
+/// asks for it or the engine refused something it doesn't run.
+/// `hledger` is only called when one of those happens. A preference for
+/// hledger with none usable reads natively rather than failing.
+pub fn choose_print<H>(
+    prefer: EnginePreference,
+    input: &NativeInput<'_>,
+    read: &mut ReadFile<'_>,
+    aliases: &[String],
+    hledger: impl FnOnce() -> Option<H>,
+) -> Printed<H> {
+    let mut hledger = Some(hledger);
+    let mut resolve = || hledger.take().and_then(|resolve| resolve());
+    if prefer == EnginePreference::Hledger
+        && let Some(found) = resolve()
+    {
+        return Printed::Hledger(found);
+    }
+    match print(input, read, aliases) {
+        Ok(journal) => Printed::Native(journal),
+        Err(error) if error.unsupported => match resolve() {
+            Some(found) => Printed::Hledger(found),
+            None => Printed::Failed(error),
+        },
+        Err(error) => Printed::Failed(error),
+    }
+}
+
+/// A journal the native engine printed, as journal text: what
+/// `hledger print` would answer, in core's writer's syntax.
+#[must_use]
+pub fn print_text(journal: &Journal) -> String {
+    render_entries(
+        &journal.transactions,
+        &WriteStyle::of(journal),
+        ImpliedCosts::Explicit,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // --alias
 // ---------------------------------------------------------------------------

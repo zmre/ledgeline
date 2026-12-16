@@ -1,5 +1,5 @@
 <!-- The Problems drawer's "hledger version" group: one warning
-     when the book uses lots and the hledger Ledgeline runs is 1.x, which
+     when the book uses lots and the configured hledger is 1.x, which
      tracks no lots, so its own reports read the book differently. It comes
      from `/api/lots/status`, not `/api/diagnostics`: the configured hledger is
      the app's, not the journal's. Ledgeline keeps working either way. -->

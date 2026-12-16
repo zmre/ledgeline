@@ -787,7 +787,8 @@ export interface QbDeclareBody {
 /**
  * Longest error body shown to a user; a longer one is cut here with "…". Most
  * of the engine's are single sentences, but an import failure carries the
- * tail of hledger's own output (capped by the engine at 15 lines), and that
+ * rules engine's message (or the tail of hledger's output, capped by the
+ * engine at 15 lines), and that
  * is the half that says what to fix.
  */
 export const MAX_ERROR_BODY_CHARS = 2000;

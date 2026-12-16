@@ -183,6 +183,11 @@ const MAX_FILENAME_BYTES: usize = 255;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireCapabilities {
+    /// The engine imports run on: `native` (Ledgeline's own rules engine,
+    /// which needs no hledger) unless the hidden `engine` preference asks
+    /// for hledger and one is usable. A rules file the native engine
+    /// refuses still goes to hledger when there is one.
+    engine: &'static str,
     hledger: WireHledger,
     formats: Vec<&'static str>,
     journals: Vec<WireJournal>,
@@ -734,7 +739,8 @@ pub(crate) fn resolve_hledger(dirs: &AppDirs) -> Result<Hledger, AppError> {
 // Handlers
 // ===========================================================================
 
-/// `GET /api/import/capabilities` — hledger, formats, target journals.
+/// `GET /api/import/capabilities` — the engine, hledger, formats, target
+/// journals.
 pub(crate) async fn capabilities(State(state): State<AppState>) -> Result<Response, AppError> {
     let editable = state.editing_enabled();
     let snapshot = state.snapshot();
@@ -744,7 +750,14 @@ pub(crate) async fn capabilities(State(state): State<AppState>) -> Result<Respon
     let Json(body) = compute(move || {
         let prefs = prefs::load(state.app_dirs());
         let resolved = crate::hledger::resolve(&prefs, state.app_dirs());
+        let engine = match crate::ui_prefs::import_engine(&state) {
+            ledgeline_core::import::engine::EnginePreference::Hledger if resolved.is_ok() => {
+                "hledger"
+            }
+            _ => "native",
+        };
         Ok(WireCapabilities {
+            engine,
             hledger: WireHledger::from(&resolved),
             formats: convert_formats(),
             journals: targets_of(&snapshot)
@@ -985,20 +998,17 @@ fn preview_of(tabular: &Tabular) -> WirePreview {
 ///
 /// Candidate scoring needs the journal's own directory to scan for rules
 /// files. Without a journal there is nothing to score against — which is not
-/// an error, just an empty list. Without a usable hledger the list is empty
-/// too, but the rules files are still listed, so the revision agrees with
-/// [`current_candidates_revision`] and a poll does not ask for a ranking it
-/// cannot have.
+/// an error, just an empty list. Candidates are read by the native rules
+/// engine; one it refuses is read by hledger when there is one.
 fn rank_stage(state: &AppState, staged: &Stage, data: &Tabular) -> Ranked {
     let snapshot = state.snapshot();
     let Some(location) = snapshot.storage() else {
         return Ranked::default();
     };
-    let Ok(hledger) = resolve_hledger(state.app_dirs()) else {
-        return Ranked {
-            listing: rules::rules_ids_in(location.vault(), location.main()),
-            ..Ranked::default()
-        };
+    let engine = CandidateEngine {
+        prefer: crate::ui_prefs::import_engine(state),
+        app_dirs: state.app_dirs(),
+        hledger: std::cell::OnceCell::new(),
     };
     // The same merged set the dry-run will use — both homes, config first — so a
     // candidate card's sample accounts are the accounts the import proposes. Two
@@ -1012,7 +1022,97 @@ fn rank_stage(state: &AppState, staged: &Stage, data: &Tabular) -> Ranked {
     )
     .merged;
     let hints = matching::NameHints::new(staged.upload_name(), account_hint(data));
-    rank_candidates(&hledger, &location, staged, data, &aliases, &hints)
+    rank_candidates(&engine, &location, staged, data, &aliases, &hints)
+}
+
+/// The engines a candidate may be read by: the native one, and hledger,
+/// resolved once and only if a candidate needs it.
+struct CandidateEngine<'a> {
+    prefer: ledgeline_core::import::engine::EnginePreference,
+    app_dirs: &'a AppDirs,
+    hledger: std::cell::OnceCell<Option<Hledger>>,
+}
+
+impl CandidateEngine<'_> {
+    /// `hledger print` of `data` through `rules`, read natively where the
+    /// engine runs the rules file.
+    fn print(&self, data: &Path, rules: &Path, aliases: &[String]) -> Option<CandidatePrint> {
+        use ledgeline_core::import::engine::{self, NativeInput, Printed};
+        let bytes = std::fs::read(data).ok()?;
+        let printed = engine::choose_print(
+            self.prefer,
+            &NativeInput {
+                data,
+                bytes: &bytes,
+                rules,
+                converted: true,
+            },
+            &mut engine::read_from_disk,
+            aliases,
+            || {
+                self.hledger
+                    .get_or_init(|| resolve_hledger(self.app_dirs).ok())
+                    .clone()
+            },
+        );
+        match printed {
+            Printed::Native(journal) => Some(CandidatePrint::Native(journal)),
+            Printed::Hledger(hledger) => {
+                print_json(&hledger, data, rules, aliases).map(CandidatePrint::Json)
+            }
+            Printed::Failed(_) => None,
+        }
+    }
+}
+
+/// A candidate's transactions: the native engine's, or `hledger print -O
+/// json`'s.
+enum CandidatePrint {
+    Native(ledgeline_core::model::Journal),
+    Json(Value),
+}
+
+impl CandidatePrint {
+    fn signals(&self, expected: Option<&str>) -> Option<Signals> {
+        match self {
+            Self::Native(journal) => Some(matching::signals_from_journal(journal, expected)),
+            Self::Json(json) => matching::signals_from_hledger_json(json, expected).ok(),
+        }
+    }
+
+    fn newest(&self) -> Option<String> {
+        match self {
+            Self::Native(journal) => journal
+                .transactions
+                .iter()
+                .map(|txn| txn.date.clone())
+                .max(),
+            Self::Json(json) => newest_printed_date(json),
+        }
+    }
+
+    /// The first couple of transactions, flattened for display.
+    fn sample(&self) -> Vec<WireProposed> {
+        /// Enough to recognise your own statement, few enough to render in a card.
+        const SAMPLE_TXNS: usize = 2;
+        match self {
+            Self::Native(journal) => journal
+                .transactions
+                .iter()
+                .take(SAMPLE_TXNS)
+                .map(|txn| WireProposed {
+                    date: txn.date.clone(),
+                    description: txn.description.clone(),
+                    postings: txn
+                        .postings
+                        .iter()
+                        .map(|posting| posting.account.0.clone())
+                        .collect(),
+                })
+                .collect(),
+            Self::Json(json) => sample_from_json(json, SAMPLE_TXNS),
+        }
+    }
 }
 
 /// Keep what `ranked` was ranked from and over on the stage, so a later poll
@@ -1106,18 +1206,20 @@ struct Ranked {
 /// Score every plausible rules file against the staged data, best first.
 ///
 /// Two stages, as `matching.rs` specifies. Stage 1 is pure and rejects the
-/// obviously-wrong so stage 2 is cheap; stage 2 runs
-/// `hledger print -f DATA --rules R -O json` on at most
-/// [`MAX_SCORED_CANDIDATES`](matching::MAX_SCORED_CANDIDATES) survivors and
-/// derives the signals from the JSON — `-O json` precisely so no human-readable
-/// output is ever regex-scraped.
+/// obviously-wrong so stage 2 is cheap; stage 2 reads the statement through
+/// each of at most
+/// [`MAX_SCORED_CANDIDATES`](matching::MAX_SCORED_CANDIDATES) survivors with
+/// the native rules engine and derives the signals from the transactions.
+/// A rules file the engine refuses is read by
+/// `hledger print -f DATA --rules R -O json` instead, when hledger is here —
+/// `-O json` precisely so no human-readable output is ever regex-scraped.
 ///
-/// The pre-rank that decides *which* eight survivors get a subprocess is by
+/// The pre-rank that decides *which* eight survivors get read is by
 /// modification time, the same tie-break [`matching::rank`] applies afterwards:
 /// a user with `checking-2024.csv.rules` and `checking-2025.csv.rules` is still
 /// importing into the one they touched most recently.
 fn rank_candidates(
-    hledger: &Hledger,
+    engine: &CandidateEngine<'_>,
     location: &JournalLocation,
     staged: &Stage,
     data: &Tabular,
@@ -1163,15 +1265,15 @@ fn rank_candidates(
             let found = &discovery.files[at];
             let data = staged.aligned(skip).ok()?;
             let token = found.path().in_play_token();
-            // hledger reads the rules file by its real path; a vault with
-            // none has no candidates to score.
-            let json = print_json(hledger, &data, &found.path().local_path()?, aliases)?;
+            // The rules file is read by its real path; a vault with none
+            // has no candidates to score.
+            let printed = engine.print(&data, &found.path().local_path()?, aliases)?;
             let expected = pass
                 .expected_commodity
                 .clone()
                 .or_else(|| statement_currency.clone());
-            let signals = matching::signals_from_hledger_json(&json, expected.as_deref())
-                .ok()?
+            let signals = printed
+                .signals(expected.as_deref())?
                 .with_prefilter(&pass);
             Some((
                 Ranking {
@@ -1185,8 +1287,8 @@ fn rank_candidates(
                     affinity: hints.affinity(&found.id, found.account1.as_deref()),
                 },
                 CandidateExtras {
-                    newest: newest_printed_date(&json),
-                    sample: sample_from_json(&json),
+                    newest: printed.newest(),
+                    sample: printed.sample(),
                     account1: found.account1.clone(),
                     account2: found.account2.clone(),
                     rules: Some((found.path().clone(), token)),
@@ -1268,13 +1370,11 @@ fn score_value(score: Score) -> f32 {
 
 /// The first couple of transactions out of `hledger print -O json`, flattened
 /// for display.
-fn sample_from_json(json: &Value) -> Vec<WireProposed> {
-    /// Enough to recognise your own statement, few enough to render in a card.
-    const SAMPLE_TXNS: usize = 2;
+fn sample_from_json(json: &Value, count: usize) -> Vec<WireProposed> {
     json.as_array()
         .into_iter()
         .flatten()
-        .take(SAMPLE_TXNS)
+        .take(count)
         .map(|txn| WireProposed {
             date: field(txn, "tdate"),
             description: field(txn, "tdescription"),
