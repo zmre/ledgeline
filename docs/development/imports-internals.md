@@ -28,6 +28,7 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 | `crates/ledgeline-core/src/rules/discovery.rs` | The directory scan, `RulesPath`, `Discovery::resolve`, the CSV preview |
 | `crates/ledgeline-core/src/rules/matching.rs` | Scoring a rules file against dropped data with the two-stage matcher |
 | `crates/ledgeline-core/src/rules/generate.rs` | Drafting a NEW rules file from a CSV: column guessing, `date-format`, `decimal-mark` |
+| `crates/ledgeline-core/src/rules/exec/` | The native rules engine: runs a rules file over CSV data the way hledger's CSV reader does |
 | `crates/ledgeline-core/src/convert/` | Statement preprocessors: `ofx`, `spreadsheet`, `delimited`, shared `encoding` |
 | `crates/ledgeline-core/src/reimport.rs` | Matching a re-downloaded statement against the journal by row id, and the four-way split that follows |
 | `crates/ledgeline-core/src/sort.rs` | Format-preserving date sort of a journal file |
@@ -958,6 +959,79 @@ It relies on these facts (hledger 2.0 and 1.52, verified against the binaries):
 A file with no `fields` line and no `include` is never offered as an import candidate
 (`matching::reads_csv_alone`), because a categories file cannot read a CSV alone.
 
+## The native rules engine
+
+`rules/exec/` runs a rules file over a data file and returns the journal hledger would read from
+them, as a core `Journal`. It is a reimplementation of hledger's CSV reader. The behaviour comes
+from hledger's manual, its own test suite (`hledger/test/csv.test`) and probes of the binary, and
+the import oracle checks it against hledger itself (see [the oracle](oracle.md)). The import
+pipeline does not call it yet; it still runs `hledger import`.
+
+`convert_file(csv, rules)` is the entry point. `convert` takes the data as bytes and reads rules
+files through a closure, so includes work from any vault. The steps follow the manual's own
+description of how rules are evaluated:
+
+| Module | What it does |
+| --- | --- |
+| `program.rs` | Reads the rules into a `Program`: settings (last one wins, except `skip` and `source`), top-level assignments, `if` blocks and tables. Includes are inlined depth first, relative to the including file. It uses the `rules.rs` parser for the file's structure, so there is one parser for rules files, and parses the constructs the editor leaves opaque (tables, negation, `skip N`, match groups). Anything hledger refuses at load time is refused here, with the file and line. |
+| `reader.rs` | Decodes the data (`encoding`, else UTF-8; a byte-order mark is dropped) and splits it into records: the `separator`, else the extension's, strict RFC 4180, quoted values across lines. The top-level `skip N` drops lines of text before any CSV parsing, so a header that isn't valid CSV can still be skipped. |
+| `regex.rs` | hledger's regular expressions are POSIX extended ones (regex-tdfa): case-insensitive, leftmost-longest, with POSIX rules for which text a group captures. `(?i)`-style flags and other constructs whose meaning differs from Rust's are refused. Matching uses the `regex` crate, after the pattern is parsed and re-rendered. Capture positions are worked out POSIX's way. |
+| `dates.rs` | `date-format` (strptime-like, with hledger's padding rules) and the default `YYYY-MM-DD`/`/`/`.` form. A yearless format gives 1970, as hledger's does. |
+| `template.rs` | Field values: `%N`, `%name`, `%(name)`, `\N` match groups and `%{...}` expressions with hledger's functions (`upper`, `replace`, `substr` and the rest). |
+| `eval.rs` | Applies `skip`/`end`/`merge` and matches `if` rules (OR of AND groups, `!`, comparisons, `day`/`month`), then works out each hledger field's value. A field's own earlier value is visible to a later assignment; the last assignment wins. |
+| `build.rs` | Turns the values into journal text: amounts and their sign rules, currency, unknown accounts, balance assertions, comments, status, code. |
+| `dedup.rs` | The import state files, `.latest.NAME` and `.seen.NAME`, as plain functions over text. |
+
+The generated text is read back by core's journal parser. That is where hledger reads it too: a
+CSV amount goes through hledger's journal amount parser, and the entry is balanced, its
+assignments resolved and its expressions rounded as a journal entry would be. Ledgeline's parser
+already does all of that to hledger's rules, so the engine does not repeat it. An entry that
+doesn't balance is refused, naming the record. Each transaction keeps its record number and line
+(`Origin`), and its `dedup uid` key when there is one.
+
+Transactions come out in hledger's order: data read newest first (said by `newest-first`, or seen
+from the first date being after the last) is reversed, `intra-day-reversed` reverses each day's
+records, and then a stable sort by date.
+
+Errors are our own wording. They name the rules file and line, and the CSV record and its line
+once the data is being read.
+
+### What it leaves to the caller
+
+- **`source`.** `source_pattern` returns the pattern for file discovery. A `source | COMMAND`
+  data-cleaning command is refused: Ledgeline doesn't run commands named in rules files.
+- **Aliases.** Account names come back as the rules produced them, so `--alias` style rewriting can
+  be applied to the journal afterwards.
+- **State files.** `dedup.rs` reads and writes their text; where they live is up to the caller.
+  `dedup record` (hashed whole-record keys) is refused for now, since the hash has to match
+  hledger's for the two to share a `.seen` file.
+- **`timezone`, `%z`, `%Z`.** Refused: hledger converts such times to the computer's time zone,
+  so the answer would depend on the machine.
+
+### Where it and hledger differ
+
+The oracle lists these in `KNOWN_DIFFERENCES` in `tests/oracle_import.rs`, each with its cause.
+
+- **Inferred conversion costs.** For an entry balanced by two commodities (`-100 USD`, `90 EUR`),
+  hledger's JSON carries the cost it infers (`@@ -90 EUR`), though its print text leaves it out.
+  Core's journal model keeps such a conversion implicit for every journal, so the comparison sees a
+  cost on one side only.
+- **A yearless `date:` tag in a posting comment.** hledger drops that posting's tags (and doesn't
+  set its date); Ledgeline reads the tag. No corpus case has one.
+
+### Behaviours worth knowing
+
+- An assigned `date2` must be a date, even when its value is empty.
+- A `fields` list needs at least two names.
+- A whole-record matcher sees the record's values joined by commas, whatever the separator.
+- In a function call, a regex or replacement that isn't a plain word goes in double quotes, where
+  `\\` is one backslash and `\"` a quote: `%{replace(%desc, "\\*[0-9]+", "")}` removes `*1234`.
+  Outside quotes, a backslash starts a match-group reference.
+- An unnumbered `amount` applies to posting 2 only when posting 1 is not a `(virtual)` one; any
+  numbered amount for a posting overrides the unnumbered ones.
+- With two plain numbers, `*` and `/` keep the left one's places: `100.00 / 3` is 33.33, `1 / 3.00`
+  is 0.
+
 ## Concurrency
 
 Each response carries a `revision`, a fingerprint of the file's **raw bytes**. A save must echo it,
@@ -976,6 +1050,8 @@ just rules-check           # every fixture is a rules file REAL hledger accepts
 cargo test -p ledgeline-core --test rules            # round-trip + isolation + properties
 cargo test -p ledgeline-core --test rules_security   # the scan's guards
 cargo test -p ledgeline-core --test rules_generate   # drafting a new file from a CSV
+cargo test -p ledgeline-core --lib rules::exec      # the native rules engine
+cargo test -p ledgeline-core --test oracle_import    # the engine against hledger's answers
 cargo test -p ledgeline --test rules_endpoints
 cargo test -p ledgeline --test rules_create_endpoints  # the create boundary
 just snapshot-rules-wire   # ONLY when the wire contract changed on purpose
