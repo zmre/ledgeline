@@ -39,6 +39,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 
 ### Fixed
 
+- **Amount expressions keep their decimal places.** In an amount expression, multiplying or dividing two plain numbers now keeps the left number's places, as hledger does: `(100.00 / 3)` is 33.33, where Ledgeline read 33.
 - **Reporter's own commands read dates as hledger does.** In `aging`, `ledger`, `trial-balance` and the other commands Reporter computes, `-p "from 2026-02"` after `-e 2026-04` now keeps the end date instead of dropping it, and `-b "3 months ago"` starts at the beginning of that month, as it does in hledger blocks. `--layout` in a block is now refused with the reason (Reporter controls hledger's output), as the [commands page](reporter/commands.md#flags-you-cant-use) already said.
 - **`amt:` queries can name a commodity.** An auto posting rule such as `= expenses amt:>$50`, or `amt:<200 EUR`, was never applied, because its query was read as unreadable. Such a term now compares only the amounts in that commodity, as hledger does, so the rule applies.
 - **Rules files with `dedup uid` preview what they will import.** The import preview now carries hledger's `.seen` record beside the CSV, as it already did `.latest`, so rows hledger has already imported no longer show as new in the preview and then vanish at **Import**.
