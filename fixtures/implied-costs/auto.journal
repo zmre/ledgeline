@@ -12,3 +12,9 @@
 2026-02-01 exchange
     assets:eur  -90.00 EUR
     assets:usd  $100.00
+
+; Declared, so the diagnostics sweep reads no typo in the rules.
+account assets:eur:shadow
+account assets:eur:mirror
+account memo:usd
+account memo:eur
