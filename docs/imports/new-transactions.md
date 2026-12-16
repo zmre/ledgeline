@@ -159,6 +159,22 @@ To re-sort after every import, turn on **Settings → Journal → Keep in date o
 
 ![Settings → Journal with Keep in date order switched off](../settings/images/journal.png)
 
+### How amounts are written
+
+Each amount keeps the decimals the statement gave it, in your journal's decimal mark and digit groups: a journal that declares `commodity $1,000.00` gets `$4,200.5` for a statement's `4200.5`, as `hledger import` writes it. A commodity your journal doesn't declare is grouped the way its amounts are already written. A whole number with digit groups ends in its decimal mark, such as `$1,234.`, which is how hledger writes it so that nobody reads `1,234` as one point two three four.
+
+### Imported costs
+
+Some statements move one commodity against another: a currency exchange takes dollars out and puts euros in. hledger reads an entry like that as a conversion and works out its cost. Ledgeline writes that cost into the entry, so the file says what hledger reads:
+
+```journal
+2026-02-01 Exchange
+    assets:usd  $-1,000.00 @@ 925,50 EUR
+    assets:eur  925,50 EUR
+```
+
+`@@` is the total cost. When the first commodity is on more than one posting, each gets a unit cost (`@`) instead. To write the two amounts alone, turn off **Settings → Journal → Imported costs** (`importExplicitCosts`). hledger and Ledgeline read both forms as the same conversion. An entry with a posting left blank for hledger to fill gets no cost either way.
+
 ## Re-downloading a statement
 
 hledger de-duplicates imports by date. It remembers the newest date it imported from a CSV and skips every row on or before it. That works for statements that only ever grow, but not when you download the same period twice. A card charge that first appeared as a pending hold and later settled would never be updated.

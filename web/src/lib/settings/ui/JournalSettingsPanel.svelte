@@ -173,8 +173,8 @@
         </label>
         <p class="text-sm text-muted">
             When a statement row moves one commodity against another (a purchase in a foreign currency, say), the entry balances only at a cost. With this
-            on, imports will write that cost out (<code>@@</code>) so every tool reads the same numbers. Not in effect yet: imports write entries as the statement
-            gives them, and the cost is inferred whenever the journal is read.
+            on, imports write the cost hledger works out for it (<code>@@</code>, or <code>@</code> per unit), so the file says what hledger reads. Off,
+            they write the two amounts alone, and hledger works the cost out each time it reads the journal.
         </p>
     </section>
 

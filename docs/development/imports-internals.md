@@ -314,12 +314,22 @@ Two parts of a native import differ from the hledger path:
   engine reads the staged copy. hledger applies them to the converted file, which is how a
   `separator ;` rules file misread its rows before.
 - **The writer.** The proposal is written by core's journal writer
-  (`engine::render_entries`), one entry followed by a blank line, in the decimal mark the target
-  journal declares for each commodity. An amount the rules left out stays out. The equivalence
-  test `the_appended_entries_are_hledgers_own_import` imports the same statement with
+  (`engine::render_entries`, through `edit::format_transaction_grouped`), one entry followed by
+  a blank line, in each commodity's decimal mark and digit groups as `hledger import` writes them
+  (`engine::WriteStyle`): a `commodity` directive's, else those of the first amount in the
+  journal written with digit groups, else no groups and the journal's `decimal-mark` (or `.`).
+  Each amount keeps the statement's places, and a grouped whole number ends in its decimal mark
+  (`$1,234.`), as hledger writes it, so the text reads back as the same number with or without
+  the directives. An amount the rules left out stays out. The equivalence test
+  `the_appended_entries_are_hledgers_own_import` imports the same statement with
   `hledger import` and compares the two journals by value with the oracle's comparator.
-  `write_inferred_costs` is where a two-commodity entry's implied cost will be written out
-  (`@@`), under the `importExplicitCosts` setting; for now it writes nothing.
+- **Conversion costs.** An entry balanced by two commodities (`$-1000.00`, `925.50 EUR`) is
+  written with the cost hledger infers made explicit (`$-1,000.00 @@ 925,50 EUR`, or `@` when the
+  first commodity has several postings), by `implied_costs::make_costs_explicit`, after a blank
+  leg is blanked: an entry with a blank leg infers no cost. `hledger import` writes the same
+  `@@`. With `importExplicitCosts = false` the entry keeps the two amounts alone.
+  `tests/import_written_costs.rs` reads both forms back, in core and (live) in hledger, against
+  hledger's own read of the statement.
 
 ## The engine proposes; Ledgeline appends
 
@@ -394,7 +404,8 @@ tenfold error on a bank balance but a **wrong share quantity**. A cosmetic gain 
 even behind a guard that currently works. (The motivating user's own rules file has a commented-out
 `#currency $ # messes up stock quantities`, so they had already hit a version of this problem.)
 
-So imported amounts keep hledger's own spelling.
+So imported amounts keep hledger's own spelling. The native writer keeps the same rule: the
+declared digit groups, the statement's places.
 `imported_amounts_keep_hledgers_own_spelling_not_the_declared_style` asserts it, so the behaviour
 cannot change back by accident.
 
@@ -1059,10 +1070,6 @@ once the data is being read.
 
 The oracle lists these in `KNOWN_DIFFERENCES` in `tests/oracle_import.rs`, each with its cause.
 
-- **Inferred conversion costs.** For an entry balanced by two commodities (`-100 USD`, `90 EUR`),
-  hledger's JSON carries the cost it infers (`@@ -90 EUR`), though its print text leaves it out.
-  Core's journal model keeps such a conversion implicit for every journal, so the comparison sees a
-  cost on one side only.
 - **A yearless `date:` tag in a posting comment.** hledger drops that posting's tags (and doesn't
   set its date); Ledgeline reads the tag. No corpus case has one.
 
