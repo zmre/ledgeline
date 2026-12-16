@@ -696,4 +696,15 @@ mod tests {
             .collect();
         assert_eq!(keys, vec![Some("x1"), Some("x2")]);
     }
+
+    #[test]
+    fn whole_record_matchers_see_commas_and_functions_take_quoted_regexes() {
+        let out = print_with(
+            "2026-01-01;ACME*12 a;5\n",
+            "separator ;\nfields date, description, amount\naccount1 a\nif ^2026-01-01,acme\n account2 commajoined\n\
+             description %{replace(%description, \"\\\\*[0-9]+\", \"\")}\n",
+            &[],
+        );
+        assert_eq!(out, "2026-01-01 ACME a\n  a 5\n  commajoined -5\n");
+    }
 }

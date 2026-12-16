@@ -157,19 +157,6 @@ impl Template {
             _ => false,
         })
     }
-
-    /// The CSV fields the value reads.
-    pub(crate) fn csv_refs(&self) -> Vec<&FieldRef> {
-        let mut out = Vec::new();
-        for part in &self.parts {
-            match part {
-                Part::Csv(field) => out.push(field),
-                Part::Expr(expr) => expr.csv_refs(&mut out),
-                _ => {}
-            }
-        }
-        out
-    }
 }
 
 impl FieldRef {
@@ -185,14 +172,6 @@ impl Expr {
         match self {
             Self::Hledger(name) => out.push(name.clone()),
             Self::Call(_, args) => args.iter().for_each(|arg| arg.hledger_refs(out)),
-            _ => {}
-        }
-    }
-
-    fn csv_refs<'a>(&'a self, out: &mut Vec<&'a FieldRef>) {
-        match self {
-            Self::Csv(field) => out.push(field),
-            Self::Call(_, args) => args.iter().for_each(|arg| arg.csv_refs(out)),
             _ => {}
         }
     }
@@ -265,8 +244,10 @@ impl ExprParser<'_> {
                             self.at += 1;
                             break;
                         }
-                        Some('\\') if self.chars.get(self.at + 1) == Some(&'"') => {
-                            text.push('"');
+                        // `\"` and `\\` are the only escapes; any other
+                        // backslash is kept (checked on hledger 2).
+                        Some('\\') if matches!(self.chars.get(self.at + 1), Some('"' | '\\')) => {
+                            text.push(self.chars[self.at + 1]);
                             self.at += 2;
                         }
                         Some(&other) => {
