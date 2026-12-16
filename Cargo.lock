@@ -3473,6 +3473,7 @@ dependencies = [
  "chrono",
  "dunce",
  "ledgeline-core",
+ "ledgeline-reporter-core",
  "pluralizer",
  "proptest",
  "pulldown-cmark",

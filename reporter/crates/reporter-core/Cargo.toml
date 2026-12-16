@@ -29,6 +29,11 @@ include = [
 # default so the iOS build (and anything else without a process to spawn)
 # never links the runner's spawning half; `ledgeline-reporter` turns it on.
 hledger = ["ledgeline-core/process", "dep:chrono"]
+# `table::compare`: two DataTables under the oracle's equivalence rule
+# (core's `oracle`), for the suites that check an engine against hledger's
+# committed goldens. Test support, off by default; this crate's own tests
+# turn it on through the dev-dependency below.
+oracle = ["ledgeline-core/oracle"]
 
 [dependencies]
 # Shared hledger rules (query-term checks; later the runner and JSON decoder).
@@ -81,6 +86,8 @@ ammonia = "4"
 base64 = "0.22"
 
 [dev-dependencies]
+# This crate's own `oracle` feature, for its oracle suite.
+ledgeline-reporter-core = { path = ".", features = ["oracle"] }
 proptest = { workspace = true }
 # Scratch report roots for the journal-resolution and cache tests.
 tempfile = "3"

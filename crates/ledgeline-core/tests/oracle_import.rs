@@ -538,7 +538,7 @@ fn hledger_still_gives_the_committed_answers() {
     }
     assert!(
         problems.is_empty(),
-        "the import goldens are stale (rerun scripts/gen-import-corpus.sh and review the diff):\n{}",
+        "the import goldens are stale (rerun scripts/gen-import-corpus.sh and review the diff; \"hledger\" is the golden, \"ours\" the live hledger):\n{}",
         problems.join("\n\n")
     );
     eprintln!("import oracle goldens confirmed against {version}");

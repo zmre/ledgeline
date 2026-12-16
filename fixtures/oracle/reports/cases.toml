@@ -1,0 +1,178 @@
+# The report oracle corpus: what hledger's report commands answer, as a
+# Reporter block would ask them.
+#
+# `scripts/gen-report-corpus.sh` runs hledger over every case and writes
+# `golden/<name>.json`; `reporter/crates/reporter-core/tests/oracle_reports.rs`
+# turns each golden into a DataTable and compares it with a native engine's.
+# See docs/development/oracle.md.
+#
+# Kept to a flat subset of TOML the generator reads with awk: one
+# `key = "value"` or `key = ["a", "b"]` per line, double-quoted, no escapes.
+#
+#   journals  the books, as -f files in order (repository-relative; no
+#             spaces). Every journal sits under the first one's folder.
+#   source    the block's source line, exactly as a Reporter block carries
+#             it: words split shell-style, an hledger command first. Use
+#             fixed dates, never relative periods or a bare --forecast: a
+#             golden must not depend on the day it was made.
+
+# --- spike S3 books (Reporter's own fixture) ---------------------------------
+
+[[case]]
+name = "s3-bal"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal"
+
+[[case]]
+name = "s3-bal-tree-depth"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -t --depth 1"
+
+[[case]]
+name = "s3-bal-pct"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -% expenses"
+
+[[case]]
+name = "s3-bal-monthly-pivot"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M --pivot color expenses"
+
+[[case]]
+name = "s3-bal-historical"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M -H body"
+
+[[case]]
+name = "s3-bal-total-average"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M -T -A fitness"
+
+[[case]]
+name = "s3-bal-budget"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M --budget -b 2026-10 -e 2027-01"
+
+[[case]]
+name = "s3-bal-count-daily"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -D --count habits -b 2026-12-01 -e 2026-12-04"
+
+[[case]]
+name = "s3-reg"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "reg fitness"
+
+[[case]]
+name = "s3-areg"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "areg assets:checking"
+
+[[case]]
+name = "s3-print"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "print"
+
+[[case]]
+name = "s3-bs-monthly"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bs -M"
+
+[[case]]
+name = "s3-bse"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bse"
+
+[[case]]
+name = "s3-is-monthly"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "is -M"
+
+[[case]]
+name = "s3-cf"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "cf"
+
+# --- the sample books ---------------------------------------------------------
+
+[[case]]
+name = "sample-bal-quarterly-depth"
+journals = ["fixtures/sample.journal"]
+source = "bal -Q --depth 2 -b 2025-01-01 -e 2026-01-01 expenses"
+
+[[case]]
+name = "sample-bal-yearly-tree"
+journals = ["fixtures/sample.journal"]
+source = "bal -Y -t --depth 2 income expenses"
+
+[[case]]
+name = "sample-bal-valued"
+journals = ["fixtures/sample.journal"]
+source = "bal -V -e 2026-01-01 assets"
+
+[[case]]
+name = "sample-bal-cost"
+journals = ["fixtures/sample.journal"]
+source = "bal -B assets:broker"
+
+[[case]]
+name = "sample-reg-monthly-food"
+journals = ["fixtures/sample.journal"]
+source = "reg -M expenses:food -b 2025-01-01 -e 2025-07-01"
+
+[[case]]
+name = "sample-areg-checking"
+journals = ["fixtures/sample.journal"]
+source = "areg assets:bank:checking -b 2026-01-01 -e 2026-03-01"
+
+[[case]]
+name = "sample-print-period"
+journals = ["fixtures/sample.journal"]
+source = "print -b 2026-06-01 -e 2026-07-01"
+
+[[case]]
+name = "sample-bs-quarterly"
+journals = ["fixtures/sample.journal"]
+source = "bs -Q -b 2025-01-01 -e 2026-01-01 --depth 3"
+
+[[case]]
+name = "sample-is-monthly-total"
+journals = ["fixtures/sample.journal"]
+source = "is -M -T -b 2026-01-01 -e 2026-07-01 --depth 2"
+
+[[case]]
+name = "sample-cf-yearly"
+journals = ["fixtures/sample.journal"]
+source = "cf -Y"
+
+[[case]]
+name = "sample-bal-pivot-payee"
+journals = ["fixtures/sample.journal"]
+source = "bal --pivot payee expenses:food -b 2026-01-01 -e 2026-07-01"
+
+# --- budget and report fixtures -------------------------------------------------
+
+[[case]]
+name = "budget-parents"
+journals = ["fixtures/budget/parents.journal"]
+source = "bal --budget -M -b 2026-01-01 -e 2026-04-01"
+
+[[case]]
+name = "budget-weekly"
+journals = ["fixtures/budget/weekly.journal"]
+source = "bal --budget -W -b 2026-01-05 -e 2026-02-02"
+
+[[case]]
+name = "reports-is-sections"
+journals = ["fixtures/reports/is-sections.journal"]
+source = "is -Y"
+
+[[case]]
+name = "reports-bs-groups-tree"
+journals = ["fixtures/reports/bs-groups.journal"]
+source = "bs -t"
+
+[[case]]
+name = "reports-fx-valued"
+journals = ["fixtures/reports/fx-cross-rates.journal"]
+source = "bal -X EUR -e 2027-01-01"
