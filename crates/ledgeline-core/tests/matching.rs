@@ -436,6 +436,28 @@ fn the_goldens_carry_the_signals_they_were_authored_to_carry() {
     }
 }
 
+/// The native engine's reading of each golden's statement gives the same
+/// signals as hledger's JSON: candidate scoring reads the engine, and must
+/// rank as it did on hledger.
+#[test]
+fn the_native_engine_gives_the_goldens_signals() {
+    for (stem, commodity, expected) in GOLDEN_SIGNALS {
+        let rules = match stem.ends_with("checking") || stem.ends_with("creditcard") {
+            true => match_dir().join(format!("{stem}.csv.rules")),
+            false => match_dir().join(format!("{stem}.rules")),
+        };
+        let csv = match *stem {
+            "creditcard" => match_dir().join("creditcard.csv"),
+            _ => match_dir().join("checking.csv"),
+        };
+        let conversion = ledgeline_core::rules::exec::convert_file(&csv, &rules)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let signals =
+            ledgeline_core::rules::matching::signals_from_journal(&conversion.journal, *commodity);
+        assert_eq!(&signals, expected, "{stem}");
+    }
+}
+
 #[test]
 fn the_bare_commodity_trap_is_caught_even_with_no_expectation_declared() {
     // `acommodity: ""` is bare on its own terms. The caller not knowing what
