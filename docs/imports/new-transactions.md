@@ -161,7 +161,9 @@ To re-sort after every import, turn on **Settings → Journal → Keep in date o
 
 ### How amounts are written
 
-Each amount keeps the decimals the statement gave it, in your journal's decimal mark and digit groups: a journal that declares `commodity $1,000.00` gets `$4,200.5` for a statement's `4200.5`, as `hledger import` writes it. A commodity your journal doesn't declare is grouped the way its amounts are already written. A whole number with digit groups ends in its decimal mark, such as `$1,234.`, which is how hledger writes it so that nobody reads `1,234` as one point two three four.
+Each amount keeps the decimals the statement gave it, written in your journal's style for its commodity, as `hledger import` writes it: the symbol on the same side with the same spacing, the same decimal mark and the same digit groups. A journal that declares `commodity $1,000.00` gets `$4,200.5` for a statement's `4200.5`, and one that declares `commodity 1.000,00 EUR` gets `925,50 EUR` even when the rules file says `currency EUR`. A commodity your journal doesn't declare is written the way the journal first writes it, with digit groups taken from the first amount that has them. A commodity your journal doesn't use at all is written the way the statement writes it. A whole number with digit groups ends in its decimal mark, such as `$1,234.`, which is how hledger writes it so that nobody reads `1,234` as one point two three four.
+
+The one place Ledgeline differs from `hledger import` is the decimal mark under a `decimal-mark ,` directive, or under a `D` directive with a decimal comma such as `D EUR 1.000,00`. After either of these, hledger reads every undeclared commodity's amounts with a decimal comma, yet its import still writes a statement's `$-1000.00` with a point, which it then reads back as a hundred thousand. Ledgeline writes `$-1000,00`.
 
 ### Imported costs
 
