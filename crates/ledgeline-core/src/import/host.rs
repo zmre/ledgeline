@@ -84,6 +84,19 @@ pub trait ImportHost: Send + Sync {
     /// None is usable here; the sentence says why and what to do.
     fn hledger(&self) -> Result<Hledger, ImportError>;
 
+    /// Which engine imports prefer: the native one unless the user set the
+    /// hidden `engine = "hledger"` override
+    /// ([`super::engine::ENGINE_PREF`]).
+    fn engine_preference(&self) -> super::engine::EnginePreference {
+        super::engine::EnginePreference::Native
+    }
+
+    /// How an imported entry balanced by two commodities is written
+    /// ([`super::engine::EXPLICIT_COSTS_PREF`]).
+    fn implied_costs(&self) -> super::engine::ImpliedCosts {
+        super::engine::ImpliedCosts::Explicit
+    }
+
     /// Where the user-level `hledger.conf` may live, below the books' own.
     fn hledger_conf_dirs(&self) -> &UserConfDirs;
 
