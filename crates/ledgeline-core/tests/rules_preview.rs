@@ -1265,7 +1265,11 @@ fn a_source_command_in_an_included_file_is_refused() {
         "bank.csv.rules",
         "include common.rules\nskip 1\nfields date, description, amount\n",
     );
-    write(&dir, "bank.csv", "Date,Description,Amount\n2024-01-01,X,1\n");
+    write(
+        &dir,
+        "bank.csv",
+        "Date,Description,Amount\n2024-01-01,X,1\n",
+    );
 
     let preview = preview_of(&main, "bank.csv.rules");
     assert_eq!(refusal(&preview), PreviewUnavailable::SourceIsCommand);

@@ -1104,23 +1104,26 @@ pub fn signals_from_journal(
                     + usize::from(txn.description.trim().is_empty()),
                 ..signals
             };
-            txn.postings.iter().fold(signals, |signals, posting| Signals {
-                postings: signals.postings + 1,
-                amountless_postings: signals.amountless_postings
-                    + usize::from(posting.amounts.is_empty()),
-                bare_commodity_amounts: signals.bare_commodity_amounts
-                    + posting
-                        .amounts
-                        .iter()
-                        .filter(|amount| {
-                            let commodity = amount.commodity.0.as_str();
-                            expected.map_or(commodity.is_empty(), |expected| commodity != expected)
-                        })
-                        .count(),
-                unknown_accounts: signals.unknown_accounts
-                    + usize::from(is_unknown(&posting.account.0)),
-                ..signals
-            })
+            txn.postings
+                .iter()
+                .fold(signals, |signals, posting| Signals {
+                    postings: signals.postings + 1,
+                    amountless_postings: signals.amountless_postings
+                        + usize::from(posting.amounts.is_empty()),
+                    bare_commodity_amounts: signals.bare_commodity_amounts
+                        + posting
+                            .amounts
+                            .iter()
+                            .filter(|amount| {
+                                let commodity = amount.commodity.0.as_str();
+                                expected
+                                    .map_or(commodity.is_empty(), |expected| commodity != expected)
+                            })
+                            .count(),
+                    unknown_accounts: signals.unknown_accounts
+                        + usize::from(is_unknown(&posting.account.0)),
+                    ..signals
+                })
         })
 }
 

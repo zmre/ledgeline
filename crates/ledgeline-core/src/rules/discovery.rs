@@ -1112,9 +1112,7 @@ fn describe(vault: &Arc<dyn Vault>, id: String, entry: &Entry) -> DiscoveredRule
                 Ok(text) => {
                     let doc = RulesDoc::parse(&text);
                     summarize(&mut file, &doc);
-                    if file.hints.source.is_none()
-                        && crate::import::review::has_include(&doc)
-                    {
+                    if file.hints.source.is_none() && crate::import::review::has_include(&doc) {
                         file.hints.source = included_source(&**vault, &entry.path);
                     }
                     file.parsed = true;

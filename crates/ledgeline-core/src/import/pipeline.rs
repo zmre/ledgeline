@@ -1372,9 +1372,9 @@ pub fn plan_balance(
             verify_balance(hledger, &plan.root_journal, proposed, account)
         }
         PlanEngine::Native(_) => Ok(match native_tree(plan, proposed)? {
-            Ok(journal) if tree_problem(&journal).is_none() => Some(
-                engine::account_balance(&journal, account).unwrap_or_else(|| "0".to_string()),
-            ),
+            Ok(journal) if tree_problem(&journal).is_none() => {
+                Some(engine::account_balance(&journal, account).unwrap_or_else(|| "0".to_string()))
+            }
             _ => None,
         }),
     }
@@ -1408,7 +1408,10 @@ fn native_tree(
         let text = read_text(&**vault, &plan.target_path).map_err(journal_unreadable)?;
         overrides.insert(
             plan.target_path.clone(),
-            format!("{text}{}", in_journal_terminator(text.as_bytes(), &appended)),
+            format!(
+                "{text}{}",
+                in_journal_terminator(text.as_bytes(), &appended)
+            ),
         );
     }
     Ok(plan
@@ -1873,14 +1876,7 @@ impl Plan {
         // Both homes an account alias can live in — see `AliasArguments::merge`
         // for why the config's come first.
         let (conf, declared, aliases) = alias_sources(state, &location);
-        let engine = PlanEngine::choose(
-            state,
-            &staged,
-            &rules,
-            &csv_name,
-            skip,
-            &aliases.merged,
-        )?;
+        let engine = PlanEngine::choose(state, &staged, &rules, &csv_name, skip, &aliases.merged)?;
 
         let redactor = request
             .private_dir
@@ -2104,7 +2100,12 @@ pub fn propose(plan: &Plan, against: Run, aliases: &[String]) -> Result<Proposed
             let copy = match against {
                 Run::WithState => Some(
                     plan.staged
-                        .run(RUN_WITH_LATEST, &plan.csv_name, Some((vault, &dir)), plan.skip)
+                        .run(
+                            RUN_WITH_LATEST,
+                            &plan.csv_name,
+                            Some((vault, &dir)),
+                            plan.skip,
+                        )
                         .map_err(stage_failed)?,
                 ),
                 Run::Bare => Some(
@@ -2236,9 +2237,9 @@ pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
     let (vault, dir) = plan.latest_dir();
     let read = |state: stage::Latest, file: String| match state {
         stage::Latest::Absent => Ok(None),
-        stage::Latest::Present(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
-            unusable_state(&file, "is not text", &plan.csv_name)
-        }),
+        stage::Latest::Present(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| unusable_state(&file, "is not text", &plan.csv_name)),
         stage::Latest::Unusable(reason) => Err(unusable_state(&file, reason, &plan.csv_name)),
     };
     Ok(dedup::State {
@@ -2303,7 +2304,11 @@ pub fn catch_up(plan: &Plan) -> Result<Option<String>, ImportError> {
             let after = dedup::after(conversion, &before, &vec![true; conversion.origins.len()]);
             let (vault, dir) = plan.latest_dir();
             for (file, was, now) in [
-                (stage::latest_name(&plan.csv_name), &before.latest, &after.latest),
+                (
+                    stage::latest_name(&plan.csv_name),
+                    &before.latest,
+                    &after.latest,
+                ),
                 (stage::seen_name(&plan.csv_name), &before.seen, &after.seen),
             ] {
                 let Some(now) = now.as_ref().filter(|now| Some(*now) != was.as_ref()) else {

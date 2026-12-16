@@ -1068,7 +1068,7 @@ impl CandidateEngine<'_> {
 /// A candidate's transactions: the native engine's, or `hledger print -O
 /// json`'s.
 enum CandidatePrint {
-    Native(ledgeline_core::model::Journal),
+    Native(Box<ledgeline_core::model::Journal>),
     Json(Value),
 }
 
@@ -1272,9 +1272,7 @@ fn rank_candidates(
                 .expected_commodity
                 .clone()
                 .or_else(|| statement_currency.clone());
-            let signals = printed
-                .signals(expected.as_deref())?
-                .with_prefilter(&pass);
+            let signals = printed.signals(expected.as_deref())?.with_prefilter(&pass);
             Some((
                 Ranking {
                     candidate: Candidate {

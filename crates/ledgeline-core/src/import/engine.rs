@@ -140,7 +140,7 @@ pub fn print(
 #[derive(Debug)]
 pub enum Printed<H> {
     /// The native engine read it, aliases applied.
-    Native(Journal),
+    Native(Box<Journal>),
     /// Run it on this hledger instead: the user asked for hledger, or the
     /// engine refused a construct it doesn't run and hledger is here.
     Hledger(H),
@@ -167,7 +167,7 @@ pub fn choose_print<H>(
         return Printed::Hledger(found);
     }
     match print(input, read, aliases) {
-        Ok(journal) => Printed::Native(journal),
+        Ok(journal) => Printed::Native(Box::new(journal)),
         Err(error) if error.unsupported => match resolve() {
             Some(found) => Printed::Hledger(found),
             None => Printed::Failed(error),
@@ -290,9 +290,8 @@ fn parse_alias(argument: &str) -> Result<CliAlias, ExecError> {
             .strip_prefix('=')
             .ok_or_else(bad)?
             .trim();
-        let regex = HRegex::compile(pattern).map_err(|error| {
-            ExecError::plain(format!("account alias: {error}")).unsupported()
-        })?;
+        let regex = HRegex::compile(pattern)
+            .map_err(|error| ExecError::plain(format!("account alias: {error}")).unsupported())?;
         return Ok(CliAlias::Regex {
             regex,
             replacement: replacement.to_string(),
@@ -364,7 +363,9 @@ impl WriteStyle {
 pub fn render_entries(txns: &[Transaction], style: &WriteStyle, costs: ImpliedCosts) -> String {
     let mut out = String::new();
     for txn in txns {
-        out.push_str(&crate::edit::format_transaction(&written(txn, style, costs)));
+        out.push_str(&crate::edit::format_transaction(&written(
+            txn, style, costs,
+        )));
         out.push('\n');
     }
     out
@@ -448,8 +449,7 @@ pub fn account_balance(journal: &Journal, account: &str) -> Option<String> {
             amounts.sort_by(|a, b| a.commodity.0.cmp(&b.commodity.0));
             (name, amounts)
         })
-        .filter(|(_, amounts)| !amounts.is_empty())
-        .last()?;
+        .rfind(|(_, amounts)| !amounts.is_empty())?;
     Some(
         amounts
             .iter()
@@ -469,7 +469,11 @@ pub fn account_balance(journal: &Journal, account: &str) -> Option<String> {
 /// The places hledger shows `commodity` with: a `commodity` directive's, else
 /// the most any amount in the journal was written with.
 fn display_precision(journal: &Journal, commodity: &Commodity) -> u32 {
-    if let Some((_, style)) = journal.commodity_styles.iter().find(|(c, _)| c == commodity) {
+    if let Some((_, style)) = journal
+        .commodity_styles
+        .iter()
+        .find(|(c, _)| c == commodity)
+    {
         return style.precision;
     }
     journal
@@ -563,9 +567,11 @@ mod tests {
             b"2026-01-02,Coffee,\"-3,50\"\n",
             Path::new("data.csv.rules"),
             &mut |_: &Path| {
-                Ok("fields date, description, amount\ndecimal-mark ,\ncurrency $\n\
+                Ok(
+                    "fields date, description, amount\ndecimal-mark ,\ncurrency $\n\
                     account1 assets:bank\n"
-                    .to_string())
+                        .to_string(),
+                )
             },
         )
         .expect("converts");
@@ -592,8 +598,10 @@ mod tests {
             b"2026-01-02,Pay,4200.5\n2026-01-03,Coffee,-3\n",
             Path::new("data.csv.rules"),
             &mut |_: &Path| {
-                Ok("fields date, description, amount\ncurrency $\naccount1 assets:bank\n"
-                    .to_string())
+                Ok(
+                    "fields date, description, amount\ncurrency $\naccount1 assets:bank\n"
+                        .to_string(),
+                )
             },
         )
         .expect("converts");

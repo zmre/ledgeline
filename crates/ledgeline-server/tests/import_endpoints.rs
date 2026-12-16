@@ -2794,8 +2794,12 @@ async fn a_semicolon_separator_rules_file_reads_the_staged_statement() {
     let (_, staged) = upload(&tree, "bank.csv", statement.as_bytes().to_vec()).await;
     let id = staged["stageId"].as_str().expect("a stageId");
 
-    let (status, response) =
-        post(&tree, "/api/import/dry-run", dry_run_body(id, "import/bank.csv.rules")).await;
+    let (status, response) = post(
+        &tree,
+        "/api/import/dry-run",
+        dry_run_body(id, "import/bank.csv.rules"),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{response}");
     assert_eq!(response["count"], json!(2), "{response}");
     let entries = as_text(&response["entries"]);

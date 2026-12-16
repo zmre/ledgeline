@@ -550,7 +550,12 @@ pub fn printed_from_json(json: &Value) -> Option<Vec<Printed>> {
                     .get("tpostings")?
                     .as_array()?
                     .iter()
-                    .map(|posting| posting.get("paccount").and_then(Value::as_str).map(str::to_string))
+                    .map(|posting| {
+                        posting
+                            .get("paccount")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
                     .collect::<Option<Vec<_>>>()?,
                 line: txn
                     .get("tsourcepos")

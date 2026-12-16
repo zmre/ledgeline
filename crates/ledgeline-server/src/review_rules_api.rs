@@ -388,7 +388,9 @@ fn csv_preview(
     let aliases = import_api::csv_aliases(state, location);
     let outputs = match native_preview(state, location, &run, &aliases)? {
         NativePreview::Ran(outputs) => outputs,
-        NativePreview::Hledger(hledger) => hledger_preview(state, location, &run, &hledger, &aliases)?,
+        NativePreview::Hledger(hledger) => {
+            hledger_preview(state, location, &run, &hledger, &aliases)?
+        }
     };
     let redactor = csv_redactor(state, location, &run);
     let [before, after, probe] = match outputs {

@@ -26,12 +26,12 @@ use ledgeline_core::feeds::config::{
     self as feed_config, AccountLink, ConnectionLink, DEFAULT_KIND, SyncConfig,
 };
 use ledgeline_core::feeds::dupes;
-use ledgeline_core::import::engine::{self as import_engine, NativeInput, Printed};
 use ledgeline_core::feeds::normalize::{
     FeedColumns, NormalizeOptions, fetched_ids, normalize, to_csv,
 };
 use ledgeline_core::feeds::simplefin::{AccessUrl, decode_setup_token_with};
 use ledgeline_core::feeds::{FeedBatch, sanitize};
+use ledgeline_core::import::engine::{self as import_engine, NativeInput, Printed};
 use ledgeline_core::journals::JournalTarget;
 use ledgeline_core::model::{Amount, Journal};
 use ledgeline_core::reports::account_types::{AccountType, AccountTypes, account_decls};

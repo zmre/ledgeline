@@ -23,11 +23,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::hledger_conf::UserConfDirs;
+use ledgeline_core::import::engine::{self, EnginePreference, ImpliedCosts};
 use ledgeline_core::import::stage::{Scratch, StageArea};
 use ledgeline_core::import::{Books, EditorGuard, ImportError, ImportHost};
 use ledgeline_core::location::JournalLocation;
 use ledgeline_core::model::Journal;
-use ledgeline_core::import::engine::{self, EnginePreference, ImpliedCosts};
 use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, UiPrefsError};
 use ledgeline_core::vault::VaultPath;
 use ledgeline_core::{EditError, JournalEditor};
