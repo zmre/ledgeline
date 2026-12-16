@@ -1,0 +1,489 @@
+{
+  "prDates": [
+    [
+      {
+        "contents": "2026-02-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-03-01",
+        "tag": "Exact"
+      }
+    ],
+    [
+      {
+        "contents": "2026-03-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-04-01",
+        "tag": "Exact"
+      }
+    ],
+    [
+      {
+        "contents": "2026-04-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-05-01",
+        "tag": "Exact"
+      }
+    ],
+    [
+      {
+        "contents": "2026-05-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-06-01",
+        "tag": "Exact"
+      }
+    ],
+    [
+      {
+        "contents": "2026-06-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-07-01",
+        "tag": "Exact"
+      }
+    ],
+    [
+      {
+        "contents": "2026-07-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-08-01",
+        "tag": "Exact"
+      }
+    ],
+    [
+      {
+        "contents": "2026-08-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-09-01",
+        "tag": "Exact"
+      }
+    ],
+    [
+      {
+        "contents": "2026-09-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-10-01",
+        "tag": "Exact"
+      }
+    ]
+  ],
+  "prRows": [
+    {
+      "prrAmounts": [
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 100,
+              "decimalPlaces": 0,
+              "floatingPoint": 100
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "HardRounding"
+            }
+          }
+        ],
+        [],
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -10,
+              "decimalPlaces": 0,
+              "floatingPoint": -10
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "HardRounding"
+            }
+          }
+        ],
+        [],
+        [],
+        [],
+        [],
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -5,
+              "decimalPlaces": 0,
+              "floatingPoint": -5
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "HardRounding"
+            }
+          }
+        ]
+      ],
+      "prrAverage": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 10625,
+            "decimalPlaces": 3,
+            "floatingPoint": 10.625
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "prrName": "assets:bank",
+      "prrTotal": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 85,
+            "decimalPlaces": 0,
+            "floatingPoint": 85
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    },
+    {
+      "prrAmounts": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 10,
+              "decimalPlaces": 0,
+              "floatingPoint": 10
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "HardRounding"
+            }
+          }
+        ],
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 5,
+              "decimalPlaces": 0,
+              "floatingPoint": 5
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "HardRounding"
+            }
+          }
+        ]
+      ],
+      "prrAverage": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 1875,
+            "decimalPlaces": 3,
+            "floatingPoint": 1.875
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "prrName": "expenses:misc",
+      "prrTotal": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 15,
+            "decimalPlaces": 0,
+            "floatingPoint": 15
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    },
+    {
+      "prrAmounts": [
+        [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -100,
+              "decimalPlaces": 0,
+              "floatingPoint": -100
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 1,
+              "asrounding": "HardRounding"
+            }
+          }
+        ],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "prrAverage": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -125,
+            "decimalPlaces": 1,
+            "floatingPoint": -12.5
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "prrName": "income:pay",
+      "prrTotal": [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -100,
+            "decimalPlaces": 0,
+            "floatingPoint": -100
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    }
+  ],
+  "prTotals": {
+    "prrAmounts": [
+      [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 0,
+            "decimalPlaces": 0,
+            "floatingPoint": 0
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      [],
+      [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -10,
+            "decimalPlaces": 0,
+            "floatingPoint": -10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      [],
+      [],
+      [],
+      [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 10,
+            "decimalPlaces": 0,
+            "floatingPoint": 10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      [
+        {
+          "acommodity": "USD",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 0,
+            "decimalPlaces": 0,
+            "floatingPoint": 0
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ],
+    "prrAverage": [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 0,
+          "decimalPlaces": 0,
+          "floatingPoint": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 1,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    "prrName": [],
+    "prrTotal": [
+      {
+        "acommodity": "USD",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 0,
+          "decimalPlaces": 0,
+          "floatingPoint": 0
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 1,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  }
+}
+

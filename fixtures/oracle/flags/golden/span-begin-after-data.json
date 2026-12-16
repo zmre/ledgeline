@@ -1,0 +1,24 @@
+{
+  "prDates": [
+    [
+      {
+        "contents": "2026-07-01",
+        "tag": "Exact"
+      },
+      {
+        "contents": "2026-08-01",
+        "tag": "Exact"
+      }
+    ]
+  ],
+  "prRows": [],
+  "prTotals": {
+    "prrAmounts": [
+      []
+    ],
+    "prrAverage": [],
+    "prrName": [],
+    "prrTotal": []
+  }
+}
+

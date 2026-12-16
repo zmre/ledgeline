@@ -1,0 +1,20 @@
+; Transactions from 2026-02-10 to 2026-05-20, one posting dated 2026-08-03,
+; a secondary date of 2026-09-02 and a price dated after everything else.
+
+account assets:bank   ; type: C
+account income:pay    ; type: R
+account expenses:misc ; type: X
+
+2026-02-10 * a
+    assets:bank      100 USD
+    income:pay
+
+2026-04-05 b
+    expenses:misc     10 USD  ; date:2026-08-03
+    assets:bank
+
+2026-05-20=2026-09-02 c
+    expenses:misc     5 USD
+    assets:bank
+
+P 2026-09-15 EUR 1.1 USD

@@ -1,0 +1,2 @@
+; No transactions: a missing bound has nothing to come from.
+account assets:cash  ; type: C
