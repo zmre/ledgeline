@@ -2849,7 +2849,7 @@ async fn an_imported_conversion_writes_its_cost_unless_the_setting_is_off() {
 
     let response = dry_run(&tree, statement).await;
     let entries = as_text(&response["entries"]);
-    assert!(entries.contains("$-1,000.00 @@ EUR925,50\n"), "{response}");
+    assert!(entries.contains("$-1,000.00 @@ 925,50 EUR\n"), "{response}");
 
     std::fs::write(
         tree.path("ledgeline.toml"),

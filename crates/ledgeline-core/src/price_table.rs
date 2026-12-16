@@ -163,6 +163,16 @@ impl PriceTable {
         self.0.styles.iter().map(|entry| &entry.style)
     }
 
+    /// Every distinct price amount style with the commodity its amounts are
+    /// in, in first-seen order: what a `P` directive's amount tells hledger
+    /// about that commodity's style.
+    pub fn target_styles(&self) -> impl Iterator<Item = (&Commodity, &AmountStyle)> {
+        self.0
+            .styles
+            .iter()
+            .map(|entry| (&self.0.commodities[entry.target as usize], &entry.style))
+    }
+
     /// Restyle price amounts: `restyle(target, style)` returns the new style
     /// for amounts in `target` currently styled `style`, or `None` to keep it.
     /// Touches only the interned styles, never a row.

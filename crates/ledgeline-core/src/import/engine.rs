@@ -20,7 +20,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::decimal::Dec;
-use crate::model::{Amount, Commodity, DigitGroups, Journal, Transaction};
+use crate::model::{
+    Amount, AmountStyle, Commodity, CommoditySide, DigitGroups, Journal, Transaction,
+};
 use crate::rules::exec::{self, Conversion, ExecError, program::ReadFile, regex::HRegex};
 
 /// The global UI preference that picks the import engine. Hidden: nothing in
@@ -310,33 +312,118 @@ fn parse_alias(argument: &str) -> Result<CliAlias, ExecError> {
 // Writing the proposal
 // ---------------------------------------------------------------------------
 
-/// The number style a proposal is written in, so the target journal reads
-/// every amount back as the same number, grouped as the journal groups it,
-/// as `hledger import` writes it (verified on hledger 2.0.99):
+/// The style a proposal is written in: each amount's symbol side and
+/// spacing, decimal mark and digit groups, as `hledger import` writes them
+/// (verified on hledger 2.0.99), so the journal reads every amount back as
+/// the same number in the style it already uses:
 ///
-/// - A commodity a `commodity` directive declares: its decimal mark and
-///   digit groups.
-/// - Any other: the decimal mark and digit groups of the first amount in the
-///   journal written with digit groups (`$1.000,00`), as hledger infers the
-///   commodity's style; none such, no groups.
-/// - The decimal mark, failing both: the journal's own `decimal-mark`, else
-///   `.`.
+/// - A commodity a `commodity` (or `D`) directive declares: that style.
+/// - Any other the journal uses: the style hledger infers from its amounts,
+///   taken in hledger's order — `P` directive prices, then every posting
+///   amount, then every cost (`@`/`@@`) amount; balance assertions don't
+///   count. The symbol's side and spacing come from the first, the digit
+///   groups from the first written with groups; the decimal mark is the one
+///   those groups imply (`,` beside `.` groups, else `.`), or with no groups
+///   the first mark written.
+/// - A commodity only the statement uses: the style inferred the same way
+///   from the statement's own amounts.
+///
+/// The one departure from hledger: the decimal mark hledger will READ an
+/// appended number with beats the mark it would write, where they differ —
+/// hledger itself writes `$-3.50` under `decimal-mark ,` and reads it back
+/// as 350. A `decimal-mark` directive in force at the end of the journal is
+/// that mark for every commodity; failing one, a `D` directive's mark is for
+/// every commodity no `commodity` directive declares (hledger parses those
+/// amounts in the `D` style). Failing everything, `.`.
 ///
 /// Each amount keeps the places the statement gave it, as `hledger import`
 /// does. A whole number with a group mark ends in its decimal mark
 /// (`$1,234.`), as hledger writes it ([`crate::edit::format_transaction_grouped`]).
 #[derive(Debug, Clone, Default)]
 pub struct WriteStyle {
+    /// The `decimal-mark` directive in force at the end of the journal.
     journal_mark: Option<char>,
+    /// The decimal mark of the `D` directive in force there.
+    default_mark: Option<char>,
     styles: Vec<(Commodity, NumberStyle)>,
 }
 
-/// One commodity's decimal mark and digit groups, as [`WriteStyle`] writes
-/// them.
-#[derive(Debug, Clone, Default)]
+/// One commodity's style, as [`WriteStyle`] writes it.
+#[derive(Debug, Clone)]
 struct NumberStyle {
+    /// Declared by a `commodity` or `D` directive rather than inferred.
+    declared: bool,
+    side: CommoditySide,
+    spaced: bool,
     decimal_mark: Option<char>,
     digit_groups: Option<Arc<DigitGroups>>,
+}
+
+impl NumberStyle {
+    fn of(style: &AmountStyle, declared: bool) -> Self {
+        Self {
+            declared,
+            side: style.side,
+            spaced: style.spaced,
+            decimal_mark: style.decimal_mark,
+            digit_groups: style.digit_groups.clone(),
+        }
+    }
+}
+
+/// The style hledger infers for each commodity from `amounts`, in the order
+/// it reads them (its `canonicalStyleFrom`), in first-seen order.
+fn inferred_styles<'a>(
+    amounts: impl IntoIterator<Item = (&'a Commodity, &'a AmountStyle)>,
+) -> Vec<(Commodity, NumberStyle)> {
+    let mut styles: Vec<(Commodity, NumberStyle)> = Vec::new();
+    for (commodity, style) in amounts {
+        match styles.iter_mut().find(|(seen, _)| seen == commodity) {
+            Some((_, first)) => {
+                if first.digit_groups.is_none() {
+                    first.digit_groups.clone_from(&style.digit_groups);
+                }
+                if first.decimal_mark.is_none() {
+                    first.decimal_mark = style.decimal_mark;
+                }
+            }
+            None => styles.push((commodity.clone(), NumberStyle::of(style, false))),
+        }
+    }
+    for (_, style) in &mut styles {
+        if let Some(groups) = &style.digit_groups {
+            style.decimal_mark = Some(if groups.mark == '.' { ',' } else { '.' });
+        }
+    }
+    styles
+}
+
+/// The amounts of `txns` that tell hledger a commodity's style, in its
+/// order: every amount the entries write, then every cost they write. An
+/// amount the parser filled in, an automatic posting's and a balance
+/// assertion's don't count.
+fn style_amounts(txns: &[Transaction]) -> impl Iterator<Item = (&Commodity, &AmountStyle)> {
+    let written = || {
+        txns.iter()
+            .flat_map(|txn| &txn.postings)
+            .filter(|posting| !posting.elided && posting.generated.is_none())
+            .flat_map(|posting| &posting.amounts)
+    };
+    let amounts = written().map(|amount| (&amount.commodity, &amount.style));
+    let costs = written()
+        .filter_map(Amount::written_cost)
+        .map(|cost| (&cost.amount.commodity, &cost.amount.style));
+    amounts.chain(costs)
+}
+
+fn find<'a>(
+    styles: &'a [(Commodity, NumberStyle)],
+    commodity: &Commodity,
+) -> Option<&'a NumberStyle> {
+    styles
+        .iter()
+        .find(|(seen, _)| seen == commodity)
+        .map(|(_, style)| style)
 }
 
 impl WriteStyle {
@@ -347,65 +434,57 @@ impl WriteStyle {
         let mut styles: Vec<(Commodity, NumberStyle)> = journal
             .commodity_styles
             .iter()
-            .map(|(commodity, style)| {
-                (
-                    commodity.clone(),
-                    NumberStyle {
-                        decimal_mark: style.decimal_mark,
-                        digit_groups: style.digit_groups.clone(),
-                    },
-                )
-            })
+            .map(|(commodity, style)| (commodity.clone(), NumberStyle::of(style, true)))
             .collect();
-        let written = journal
-            .transactions
-            .iter()
-            .flat_map(|txn| &txn.postings)
-            .filter(|posting| !posting.elided && posting.generated.is_none())
-            .flat_map(|posting| &posting.amounts);
-        for amount in written {
-            let Some(groups) = &amount.style.digit_groups else {
-                continue;
-            };
-            if styles.iter().any(|(seen, _)| *seen == amount.commodity) {
-                continue;
+        let default_mark = journal
+            .default_commodity
+            .as_ref()
+            .and_then(|commodity| find(&styles, commodity))
+            .and_then(|style| style.decimal_mark);
+        let used = journal
+            .prices
+            .target_styles()
+            .chain(style_amounts(&journal.transactions));
+        for (commodity, style) in inferred_styles(used) {
+            if find(&styles, &commodity).is_none() {
+                styles.push((commodity, style));
             }
-            styles.push((
-                amount.commodity.clone(),
-                NumberStyle {
-                    decimal_mark: amount.style.decimal_mark,
-                    digit_groups: Some(Arc::clone(groups)),
-                },
-            ));
         }
         Self {
             journal_mark: journal.decimal_mark,
+            default_mark,
             styles,
         }
     }
 
-    fn restyle_one(&self, amount: &mut Amount) {
-        let style = self
-            .styles
-            .iter()
-            .find(|(commodity, _)| *commodity == amount.commodity)
-            .map(|(_, style)| style);
-        let mark = style
-            .and_then(|style| style.decimal_mark)
-            .or(self.journal_mark)
+    /// `amount` in the journal's style for its commodity, else in the style
+    /// of the `statement` it comes from.
+    fn restyle_one(&self, amount: &mut Amount, statement: &[(Commodity, NumberStyle)]) {
+        let known = find(&self.styles, &amount.commodity);
+        let style = known.or_else(|| find(statement, &amount.commodity));
+        let declared = known.filter(|style| style.declared);
+        let mark = self
+            .journal_mark
+            .or_else(|| declared.and_then(|style| style.decimal_mark))
+            .or(self.default_mark)
+            .or_else(|| style.and_then(|style| style.decimal_mark))
             .unwrap_or('.');
         amount.style.decimal_mark = Some(mark);
         // A group mark that is also the decimal mark could not be read back.
         amount.style.digit_groups = style
             .and_then(|style| style.digit_groups.clone())
             .filter(|groups| groups.mark != mark);
+        if let Some(style) = style {
+            amount.style.side = style.side;
+            amount.style.spaced = style.spaced;
+        }
         amount.commodity_as_written = None;
     }
 
-    fn restyle(&self, amount: &mut Amount) {
-        self.restyle_one(amount);
+    fn restyle(&self, amount: &mut Amount, statement: &[(Commodity, NumberStyle)]) {
+        self.restyle_one(amount, statement);
         if let Some(cost) = &mut amount.cost {
-            self.restyle_one(&mut cost.amount);
+            self.restyle_one(&mut cost.amount, statement);
         }
     }
 }
@@ -413,13 +492,14 @@ impl WriteStyle {
 /// The proposal for `txns` as journal text, the way a dry run shows it and a
 /// commit appends it: each entry followed by a blank line, written by core's
 /// journal writer in minimal syntax (a posting the rules left without an
-/// amount stays without one).
+/// amount stays without one), in `style` ([`WriteStyle`]).
 #[must_use]
 pub fn render_entries(txns: &[Transaction], style: &WriteStyle, costs: ImpliedCosts) -> String {
+    let statement = inferred_styles(style_amounts(txns));
     let mut out = String::new();
     for txn in txns {
         out.push_str(&crate::edit::format_transaction_grouped(&written(
-            txn, style, costs,
+            txn, style, &statement, costs,
         )));
         out.push('\n');
     }
@@ -427,7 +507,12 @@ pub fn render_entries(txns: &[Transaction], style: &WriteStyle, costs: ImpliedCo
 }
 
 /// `txn` as it is written into the journal.
-fn written(txn: &Transaction, style: &WriteStyle, costs: ImpliedCosts) -> Transaction {
+fn written(
+    txn: &Transaction,
+    style: &WriteStyle,
+    statement: &[(Commodity, NumberStyle)],
+    costs: ImpliedCosts,
+) -> Transaction {
     let mut txn = txn.clone();
     for posting in &mut txn.postings {
         // An amount the journal parser filled in to balance the entry stays
@@ -444,10 +529,10 @@ fn written(txn: &Transaction, style: &WriteStyle, costs: ImpliedCosts) -> Transa
     let mut txn = write_inferred_costs(txn, costs);
     for posting in &mut txn.postings {
         for amount in &mut posting.amounts {
-            style.restyle(amount);
+            style.restyle(amount, statement);
         }
         if let Some(assertion) = &mut posting.balance_assertion {
-            style.restyle(&mut assertion.amount);
+            style.restyle(&mut assertion.amount, statement);
         }
     }
     txn
@@ -637,15 +722,28 @@ mod tests {
             &WriteStyle::default(),
             ImpliedCosts::Explicit,
         );
-        assert!(plain.contains("$-3.50"), "{plain}");
+        // A journal that says nothing about `$`: the statement's own mark,
+        // as hledger writes it.
+        assert!(plain.contains("$-3,50"), "{plain}");
         assert!(plain.ends_with("\n\n"), "{plain:?}");
-        let euro = crate::parse_journal("decimal-mark ,\n", "j").expect("parses");
-        let comma = render_entries(
+        // A journal that uses `$` with a decimal point: its mark.
+        let point =
+            crate::parse_journal("2026-01-01 x\n    a  $1.25\n    b\n", "j").expect("parses");
+        let pointed = render_entries(
             &conversion.journal.transactions,
-            &WriteStyle::of(&euro),
+            &WriteStyle::of(&point),
             ImpliedCosts::Explicit,
         );
-        assert!(comma.contains("$-3,50"), "{comma}");
+        assert!(pointed.contains("$-3.50"), "{pointed}");
+    }
+
+    #[test]
+    fn the_journals_decimal_mark_directive_beats_the_statements_mark() {
+        // hledger itself writes `$-3.50` here, which it then reads back
+        // under `decimal-mark ,` as 350.
+        let text = proposal_for("decimal-mark ,\n", "2026-01-02,Coffee,-3.50\n");
+        assert_eq!(bank_amounts(&text), ["$-3,50"]);
+        reads_back("decimal-mark ,\n", &text, &[Dec::new(-350, 2)]);
     }
 
     /// The statement `rows` (`date,description,amount`, in `$`) written for
@@ -818,15 +916,15 @@ mod tests {
         let rows = "2026-02-01,Exchange,-1000.00,925.50\n2026-02-02,Again,-2500,2300\n";
         assert_eq!(
             two_commodities(rows, ImpliedCosts::Explicit),
-            "2026-02-01 Exchange\n    assets:usd  $-1,000.00 @@ EUR925,50\n    \
-             assets:eur  EUR925,50\n\n\
-             2026-02-02 Again\n    assets:usd  $-2,500. @@ EUR2.300,\n    \
-             assets:eur  EUR2.300,\n\n"
+            "2026-02-01 Exchange\n    assets:usd  $-1,000.00 @@ 925,50 EUR\n    \
+             assets:eur  925,50 EUR\n\n\
+             2026-02-02 Again\n    assets:usd  $-2,500. @@ 2.300, EUR\n    \
+             assets:eur  2.300, EUR\n\n"
         );
         assert_eq!(
             two_commodities(rows, ImpliedCosts::Implicit),
-            "2026-02-01 Exchange\n    assets:usd  $-1,000.00\n    assets:eur  EUR925,50\n\n\
-             2026-02-02 Again\n    assets:usd  $-2,500.\n    assets:eur  EUR2.300,\n\n"
+            "2026-02-01 Exchange\n    assets:usd  $-1,000.00\n    assets:eur  925,50 EUR\n\n\
+             2026-02-02 Again\n    assets:usd  $-2,500.\n    assets:eur  2.300, EUR\n\n"
         );
     }
 
@@ -853,6 +951,229 @@ mod tests {
             ImpliedCosts::Explicit,
         );
         assert!(!text.contains('@'), "{text}");
+    }
+
+    /// The amounts of an exchange statement in currencies `from` and `to`,
+    /// as written for a journal that reads `target`.
+    fn exchange_for(target: &str, from: &str, to: &str) -> String {
+        let rules = format!(
+            "fields date, description, from, to\n\
+             account1 assets:from\namount1 %from\ncurrency1 {from}\n\
+             account2 assets:to\namount2 %to\ncurrency2 {to}\n"
+        );
+        let conversion = exec::convert(
+            Path::new("fx.csv"),
+            b"2026-02-01,Exchange,-1000.00,925.50\n2026-02-03,Back,1234.56,-1100.00\n",
+            Path::new("fx.csv.rules"),
+            &mut |_: &Path| Ok(rules.clone()),
+        )
+        .expect("converts");
+        let journal = crate::parse_journal(target, "j").expect("parses");
+        render_entries(
+            &conversion.journal.transactions,
+            &WriteStyle::of(&journal),
+            ImpliedCosts::Explicit,
+        )
+    }
+
+    /// Each posting's amount, as written.
+    fn written_amounts(text: &str) -> Vec<&str> {
+        text.lines()
+            .filter(|line| line.starts_with("    "))
+            .filter_map(|line| line.trim().split_once("  "))
+            .map(|(_, amount)| amount.trim())
+            .collect()
+    }
+
+    /// `text` appended to `target` reads back as the exchange statement.
+    fn exchange_reads_back(target: &str, text: &str) {
+        let journal = crate::parse_journal(&format!("{target}\n{text}"), "j").expect("parses");
+        let read: Vec<Dec> = journal
+            .transactions
+            .iter()
+            .filter(|txn| txn.date.as_str() >= "2026-02-01")
+            .flat_map(|txn| &txn.postings)
+            .map(|posting| posting.amounts[0].quantity.normalized())
+            .collect();
+        let expected: Vec<Dec> = [-100_000, 92_550, 123_456, -110_000]
+            .map(|mantissa| Dec::new(mantissa, 2).normalized())
+            .to_vec();
+        assert_eq!(read, expected, "{text}");
+    }
+
+    /// Each case: the target journal, the statement's currencies, and the
+    /// amounts `hledger import` (2.0.99) wrote for it.
+    const SYMBOL_CASES: [(&str, &str, &str, [&str; 4]); 11] = [
+        // Declared: the directive's side and spacing, also in a cost and
+        // beside a minus sign.
+        (
+            "commodity $1,000.00\ncommodity 1.000,00 EUR\n",
+            "$",
+            "EUR",
+            [
+                "$-1,000.00 @@ 925,50 EUR",
+                "925,50 EUR",
+                "$1,234.56 @@ 1.100,00 EUR",
+                "-1.100,00 EUR",
+            ],
+        ),
+        (
+            "commodity $ 1,000.00\ncommodity EUR 1,000.00\n",
+            "$",
+            "EUR",
+            [
+                "$ -1,000.00 @@ EUR 925.50",
+                "EUR 925.50",
+                "$ 1,234.56 @@ EUR 1,100.00",
+                "EUR -1,100.00",
+            ],
+        ),
+        (
+            "commodity 1,000.00$\ncommodity EUR1.000,00\n",
+            "$",
+            "EUR",
+            [
+                "-1,000.00$ @@ EUR925,50",
+                "EUR925,50",
+                "1,234.56$ @@ EUR1.100,00",
+                "EUR-1.100,00",
+            ],
+        ),
+        (
+            "commodity \"XY 1\" 1,000.00\ncommodity 1.000,00 \"AB C\"\n",
+            "\"XY 1\"",
+            "\"AB C\"",
+            [
+                "\"XY 1\" -1,000.00 @@ 925,50 \"AB C\"",
+                "925,50 \"AB C\"",
+                "\"XY 1\" 1,234.56 @@ 1.100,00 \"AB C\"",
+                "-1.100,00 \"AB C\"",
+            ],
+        ),
+        // Undeclared: the first amount the journal writes, its mark when it
+        // has no groups.
+        (
+            "2026-01-01 a\n    assets:to  10,00 EUR\n    equity\n\n\
+             2026-01-02 b\n    assets:from  USD 5.00\n    equity\n",
+            "USD",
+            "EUR",
+            [
+                "USD -1000.00 @@ 925,50 EUR",
+                "925,50 EUR",
+                "USD 1234.56 @@ 1100,00 EUR",
+                "-1100,00 EUR",
+            ],
+        ),
+        // A first `EUR10.00`, then `1.000,00 EUR`: side from the first,
+        // groups (and so the mark) from the second.
+        (
+            "2026-01-01 a\n    assets:to  EUR10.00\n    equity\n\n\
+             2026-01-02 b\n    assets:to  1.000,00 EUR\n    equity\n",
+            "$",
+            "EUR",
+            [
+                "$-1000.00 @@ EUR925,50",
+                "EUR925,50",
+                "$1234.56 @@ EUR1.100,00",
+                "EUR-1.100,00",
+            ],
+        ),
+        // `P` prices count before any posting, wherever they are.
+        (
+            "2026-01-02 a\n    assets:to  EUR5,00\n    equity\n\nP 2026-01-03 $ 0,90 EUR\n",
+            "$",
+            "EUR",
+            [
+                "$-1000.00 @@ 925,50 EUR",
+                "925,50 EUR",
+                "$1234.56 @@ 1100,00 EUR",
+                "-1100,00 EUR",
+            ],
+        ),
+        // Costs count after every posting amount; assertions not at all.
+        (
+            "2026-01-01 a\n    assets:from  $5 @@ 4 EUR\n    equity\n\n\
+             2026-01-02 b\n    assets:to  0 = 0,00 EUR\n\n\
+             2026-01-03 c\n    assets:to  EUR 5,00\n    equity\n",
+            "$",
+            "EUR",
+            [
+                "$-1000.00 @@ EUR 925,50",
+                "EUR 925,50",
+                "$1234.56 @@ EUR 1100,00",
+                "EUR -1100,00",
+            ],
+        ),
+        // Space groups imply a decimal point, as hledger infers it.
+        (
+            "2026-01-01 a\n    assets:from  1 000,00 kr\n    equity\n",
+            "kr",
+            "EUR",
+            [
+                "-1 000.00 kr @@ EUR925.50",
+                "EUR925.50",
+                "1 234.56 kr @@ EUR1100.00",
+                "EUR-1100.00",
+            ],
+        ),
+        // Unknown to the journal: the statement's own (`currency` puts the
+        // symbol on the left, unspaced).
+        (
+            "",
+            "$",
+            "EUR",
+            [
+                "$-1000.00 @@ EUR925.50",
+                "EUR925.50",
+                "$1234.56 @@ EUR1100.00",
+                "EUR-1100.00",
+            ],
+        ),
+        // A `D` style is the one hledger reads undeclared amounts with, so
+        // its decimal comma beats the statement's point (hledger itself
+        // writes `$-1000.00` here and reads it back as 100000).
+        (
+            "D EUR 1.000,00\n\n2026-01-02 a\n    assets:to  5,00 EUR\n    equity\n",
+            "$",
+            "EUR",
+            [
+                "$-1000,00 @@ EUR 925,50",
+                "EUR 925,50",
+                "$1234,56 @@ EUR 1.100,00",
+                "EUR -1.100,00",
+            ],
+        ),
+    ];
+
+    #[test]
+    fn the_symbol_goes_where_hledger_import_puts_it() {
+        for (target, from, to, expected) in SYMBOL_CASES {
+            let text = exchange_for(target, from, to);
+            assert_eq!(written_amounts(&text), expected, "{target}");
+            exchange_reads_back(target, &text);
+        }
+    }
+
+    #[test]
+    fn an_assertion_is_written_in_its_commodity_style() {
+        let conversion = exec::convert(
+            Path::new("bank.csv"),
+            b"2026-02-01,Pay,-925.50,-925.50\n",
+            Path::new("bank.csv.rules"),
+            &mut |_: &Path| {
+                Ok("fields date, description, amount, balance\ncurrency EUR\n\
+                    account1 assets:bank\nbalance1 %balance\n"
+                    .to_string())
+            },
+        )
+        .expect("converts");
+        let journal = crate::parse_journal("commodity EUR 1.000,00\n", "j").expect("parses");
+        let text = render_entries(
+            &conversion.journal.transactions,
+            &WriteStyle::of(&journal),
+            ImpliedCosts::Explicit,
+        );
+        assert!(text.contains("EUR -925,50  = EUR -925,50"), "{text}");
     }
 
     #[test]
