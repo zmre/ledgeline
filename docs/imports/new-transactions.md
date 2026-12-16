@@ -56,10 +56,10 @@ Ledgeline checks the balance against your journal plus the new transactions. It 
 
 ## Preview before writing
 
-Press **Test Import** to run a dry run. It writes nothing: hledger works out what it would add, and Ledgeline shows the result under "Nothing has been written yet". The panel shows:
+Press **Test Import** to run a dry run. It writes nothing: Ledgeline works out what the import would add and shows the result under "Nothing has been written yet". The panel shows:
 
-- hledger's own status line, and the proposed transactions exactly as they will be appended;
-- a warning if hledger would silently drop rows dated on or before the last import from this CSV. Rows your journal already holds by [id](#re-downloading-a-statement) aren't counted, because they aren't missing;
+- a status line, and the proposed transactions exactly as they will be appended;
+- a warning if the import would silently drop rows dated on or before the last import from this CSV, as `hledger import` does. Rows your journal already holds by [id](#re-downloading-a-statement) aren't counted, because they aren't missing;
 - a note counting the rows a `skip` or `end` rule in your rules file dropped;
 - the balance check, if you gave a balance;
 - any accounts your [account aliases](../settings/account-aliases.md) would rename, measured by running the import with and without them;
@@ -67,7 +67,7 @@ Press **Test Import** to run a dry run. It writes nothing: hledger works out wha
 - rows matched by id, described in [re-downloading a statement](#re-downloading-a-statement);
 - a `ledgeline import …` command that repeats this import from a terminal.
 
-If hledger rejects the import, the panel shows hledger's error output unedited. It usually names the row it failed on.
+If the rules file can't read the statement, the panel shows the error unedited. It names the rules line or the row it stopped at.
 
 ### When you edit the rules file
 
@@ -141,7 +141,7 @@ if %description hardware.*store
 
 A **whole record** match has no field name: `if hardware.*store`. A ticked description adds a `description Hardware Store` line.
 
-After saving, the dry run runs again with the new rule. Ledgeline drops the review edits the rule now covers, because the import produces them by itself. If the import can't be regenerated with the new rule, the review shows hledger's message above the cards. The rule is saved either way, and you can fix it under [Edit Rules](rules-editor.md). If the rule can't be saved, the card keeps your edits and the reason shows under the rule.
+After saving, the dry run runs again with the new rule. Ledgeline drops the review edits the rule now covers, because the import produces them by itself. If the import can't be regenerated with the new rule, the review shows the error above the cards. The rule is saved either way, and you can fix it under [Edit Rules](rules-editor.md). If the rule can't be saved, the card keeps your edits and the reason shows under the rule.
 
 hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a CSV field reference. `%description` puts the row's description there, and an unknown name such as `%off` puts nothing there. hledger has no way to write a literal `%` before a letter, so a description such as "50%off" can't be set by a rule. The builder warns when a ticked line contains one. A `%` before a space, such as "50% off", is written as it is.
 

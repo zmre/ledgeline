@@ -70,7 +70,7 @@
                 </div>
             {/if}
             {#if preview.identical}
-                <p class="text-sm text-success" data-testid="sync-share-identical">✓ hledger reads your last statement exactly the same before and after.</p>
+                <p class="text-sm text-success" data-testid="sync-share-identical">✓ Your last statement reads exactly the same before and after.</p>
             {:else}
                 <div class="alert flex flex-col items-start alert-soft text-sm alert-error" role="alert" data-testid="sync-share-differs">
                     <p>Sharing would change how your last statement imports, so it's off.</p>
