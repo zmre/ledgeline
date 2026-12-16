@@ -87,7 +87,7 @@
 //!
 //! | Construct | Detected by | Body extent |
 //! | --- | --- | --- |
-//! | `if` table | `if` then a char that is neither alphanumeric nor whitespace (`if,`, `if\|`) | header, then every line up to the first *empty* line or EOF |
+//! | `if` table | `if` then a char that is neither alphanumeric nor whitespace (`if,`, `if\|`), or the word `ifs` (`ifs \| account2`) | header, then every line up to the first *empty* line or EOF |
 //! | `if` block | `if` alone, or `if` then whitespace | header, then the matcher run (column-1 non-space lines), then the assignment run (`^[ \t]` lines; empty and comment lines between them are read through, as hledger 2 does) |
 //! | anything else | — | exactly one line |
 //!
@@ -287,6 +287,7 @@
 /// starting from a [`DiscoveredRules`], so it is confined to the same root
 /// without a second containment argument.
 mod discovery;
+pub mod exec;
 pub mod families;
 pub mod generate;
 pub mod infer;
@@ -1988,6 +1989,15 @@ impl<'a> LineIndex<'a> {
         let Some(rest) = self.content(index).strip_prefix("if") else {
             return Construct::Line;
         };
+        // `ifs | account2 | comment`: the newer table header, where the word
+        // `ifs` may be followed by spaces before the delimiter. Its extent is
+        // a table's, and `ifs` alone (no delimiter at all) is still a table
+        // hledger rejects, so it is kept whole too.
+        if let Some(after) = rest.strip_prefix('s')
+            && after.chars().next().is_none_or(|c| !c.is_alphanumeric())
+        {
+            return Construct::IfTable;
+        }
         match rest.chars().next() {
             // `if` alone on the line, or `if MATCHER`.
             None => Construct::IfBlock,
@@ -2313,17 +2323,17 @@ impl Classified {
 ///
 /// Space-and-tab, not `char::is_whitespace`: this is hledger's
 /// `skipNonNewlineSpaces`, and a newline must never be eaten by it.
-fn leading_space(s: &str) -> usize {
+pub(crate) fn leading_space(s: &str) -> usize {
     s.len() - s.trim_start_matches([' ', '\t']).len()
 }
 
 /// `s` with surrounding spaces and tabs removed.
-fn token(s: &str) -> &str {
+pub(crate) fn token(s: &str) -> &str {
     s.trim_matches([' ', '\t'])
 }
 
 /// [`token`] plus the absolute offset of what survived the trim.
-fn trimmed(content: &str, base: usize) -> (&str, usize) {
+pub(crate) fn trimmed(content: &str, base: usize) -> (&str, usize) {
     (token(content), base + leading_space(content))
 }
 
@@ -2369,7 +2379,7 @@ fn directive_value_start(rest: &str) -> Option<usize> {
 /// `None` means "not a directive line"; `Some(Err(_))` means "a directive whose
 /// value this module will not guess at", which is a *different* answer and the
 /// reason the return type is nested.
-fn classify_directive(content: &str, base: usize) -> Option<Result<Directive, OpaqueReason>> {
+pub(crate) fn classify_directive(content: &str, base: usize) -> Option<Result<Directive, OpaqueReason>> {
     let &(keyword, name) = DIRECTIVES
         .iter()
         .find(|(keyword, _)| content.starts_with(keyword))?;
@@ -2459,7 +2469,7 @@ pub fn parse_directive(keyword: &str, value: &str) -> Option<(DirectiveName, Dir
 }
 
 /// A `separator` value: one character, or the word `tab`/`space` in any case.
-fn separator_value(token: &str) -> Option<Separator> {
+pub(crate) fn separator_value(token: &str) -> Option<Separator> {
     if token.eq_ignore_ascii_case("tab") {
         return Some(Separator::Tab {
             raw: token.to_string(),
@@ -2513,7 +2523,7 @@ fn field_list_name(s: &str) -> &str {
 ///
 /// `None` means "not a `fields` line". hledger's `fieldnamelistp` requires at
 /// least one space after the keyword and any `:`, so `fields:date` is not one.
-fn classify_fields(
+pub(crate) fn classify_fields(
     content: &str,
     base: usize,
 ) -> Option<Result<(Fields, Option<String>), OpaqueReason>> {
@@ -2653,7 +2663,7 @@ fn field_index(digits: &str) -> Option<u8> {
 /// spaces — but the whole thing may only be empty at end of line, which is what
 /// rejects `account100 x`. The value then runs verbatim to end of line, with no
 /// comment stripping: a `;` in it belongs to the value.
-fn assignment_at(content: &str, base: usize, offset: usize) -> Option<Assignment> {
+pub(crate) fn assignment_at(content: &str, base: usize, offset: usize) -> Option<Assignment> {
     let rest = &content[offset..];
     let name = field_name_run(rest);
     let field = hledger_field(name)?;
@@ -2751,7 +2761,7 @@ fn has_match_group(pattern: &str) -> bool {
 /// `None` when the text is not a well-formed field reference *followed by a
 /// pattern* — hledger's `try fieldmatcherp <|> recordmatcherp` then reads the
 /// whole thing as a whole-record regex, and so does the caller.
-fn field_scope(text: &str) -> Option<(&str, usize)> {
+pub(crate) fn field_scope(text: &str) -> Option<(&str, usize)> {
     let rest = text.strip_prefix('%')?;
     let name = &rest[..rest.find([' ', '\t']).unwrap_or(rest.len())];
     let gap = leading_space(&rest[name.len()..]);
@@ -2760,7 +2770,7 @@ fn field_scope(text: &str) -> Option<(&str, usize)> {
 }
 
 /// The matcher on an `if MATCHER` header line, if there is one.
-fn header_matcher(header: &str, base: usize) -> Option<(&str, usize)> {
+pub(crate) fn header_matcher(header: &str, base: usize) -> Option<(&str, usize)> {
     let rest = header.strip_prefix("if")?;
     let (text, at) = trimmed(rest, base + "if".len());
     (!text.is_empty()).then_some((text, at))
@@ -2793,7 +2803,7 @@ const AND_JOIN: &str = "&&";
 /// hledger, all verified against 1.52. Whitespace *before* the `&` is not
 /// allowed at all, and needs no check here: an indented line is not in the
 /// matcher run ([`LineIndex::is_matcher`]), which is also how hledger reads it.
-fn and_continuation(text: &str, base: usize) -> Option<(&str, usize)> {
+pub(crate) fn and_continuation(text: &str, base: usize) -> Option<(&str, usize)> {
     let rest = text
         .strip_prefix('&')
         .filter(|rest| !rest.starts_with('&'))?;
