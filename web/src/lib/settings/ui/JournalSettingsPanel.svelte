@@ -172,9 +172,9 @@
             <span>Write the cost of a two-commodity entry</span>
         </label>
         <p class="text-sm text-muted">
-            When a statement row moves one commodity against another (a purchase in a foreign currency, say), the entry balances only at a cost. With this
-            on, imports write the cost hledger works out for it (<code>@@</code>, or <code>@</code> per unit), so the file says what hledger reads. Off,
-            they write the two amounts alone, and hledger works the cost out each time it reads the journal.
+            When a statement row moves one commodity against another (a purchase in a foreign currency, say), the entry balances only at a cost. With this on,
+            imports write the cost hledger works out for it (<code>@@</code>, or <code>@</code> per unit), so the file says what hledger reads. Off, they write the
+            two amounts alone, and hledger works the cost out each time it reads the journal.
         </p>
     </section>
 
