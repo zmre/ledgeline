@@ -1,0 +1,22 @@
+; Lot tracking and implicit conversions in one journal: lot tracking infers the
+; costs of its own entries, the conversion pass the rest. Invented figures.
+
+commodity AAPL  ; lots: FIFO
+commodity $1,000.00
+
+2026-03-01 buy, cost left implicit
+    assets:broker  10 AAPL
+    assets:usd  $-500.00
+
+2026-03-02 exchange
+    assets:eur  -90 EUR
+    assets:usd  $100.00
+
+2026-03-03 sell, cost left implicit
+    assets:broker  -5 AAPL
+    assets:usd  $300.00
+
+2026-03-04 buy into two accounts
+    assets:broker  2 AAPL
+    assets:broker:ira  2 AAPL
+    assets:usd  $-200.00

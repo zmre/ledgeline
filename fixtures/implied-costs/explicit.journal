@@ -1,0 +1,63 @@
+; conversions.journal with the costs hledger infers written out, by crates/ledgeline-core/tests/implied_costs.rs.
+
+commodity $1,000.00
+commodity 1,000.00 EUR
+
+2026-01-01 one posting each: a total cost on the first
+    assets:eur  -90.00 EUR @@ $100.00
+    assets:usd  $100.00
+
+2026-01-02 the other way round
+    assets:usd  $100.00 @@ 90.00 EUR
+    assets:eur  -90.00 EUR
+
+2026-01-03 several postings in the first commodity: a unit cost
+    assets:broker:a  10 AAPL @ $100.00
+    assets:broker:b  20 AAPL @ $100.00
+    assets:broker:c  10 AAPL @ $100.00
+    assets:usd       $-4000.00
+
+2026-01-04 a unit cost that does not terminate
+    assets:broker:a  2 AAPL @ $33.3333333333
+    assets:broker:b  1 AAPL @ $33.3333333333
+    assets:usd       $-100.00
+
+2026-01-05 a total that does not divide evenly
+    assets:broker:a  3 AAPL @@ $100.00
+    assets:usd       $-100.00
+
+2026-01-06 a commodity that nets to zero still comes first
+    assets:usd        $1.00 @ 0.9000 EUR
+    assets:usd:float  $-1.00 @ 0.9000 EUR
+    assets:usd        $100.00 @ 0.9000 EUR
+    assets:eur        -90.00 EUR
+
+2026-01-07 a cancelling priced pair is repriced with the rest
+    assets:eur:a  5.00 EUR @ $1.1111111111
+    assets:eur:b  -5.00 EUR @ $1.1111111111
+    assets:eur    -90.00 EUR @ $1.1111111111
+    assets:usd    $100.00
+
+2026-01-08 each balancing group on its own
+    assets:usd     $10.00
+    assets:cash    $-10.00
+    [assets:eur]   -90.00 EUR @@ $100.00
+    [assets:usd]   $100.00
+    (memo:budget)  5 GBP
+
+2026-01-09 a balance assignment counts as an amount
+    assets:eur  -45.00 EUR @@ $50.00
+    assets:usd:card  = $50.00
+
+2026-01-10 written cost: nothing to infer
+    assets:eur  -90.00 EUR @@ $100.00
+    assets:usd  $100.00
+
+2026-01-11 a blank leg takes a mixed amount instead
+    assets:eur  -90.00 EUR
+    assets:usd  $100.00
+    equity:conversion
+
+2026-01-12 one commodity
+    expenses:food  $12.00
+    assets:usd
