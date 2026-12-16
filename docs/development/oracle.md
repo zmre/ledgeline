@@ -28,7 +28,7 @@ The oracle is that check. hledger's answers to a corpus of cases are captured on
 | `reporter_core::table::compare` (feature `oracle`) | The same rule for whole `DataTable`s |
 | `crates/ledgeline-core/tests/oracle_import.rs` | The import suite |
 | `reporter/crates/reporter-core/tests/oracle_reports.rs` | The report suite |
-| `reporter/crates/reporter-core/tests/oracle_flags.rs` | Every report and flags case resolved by core's report-options interpreter: its columns against hledger's `prDates`/`cbrDates`, and no row deeper than the resolved depth |
+| `reporter/crates/reporter-core/tests/oracle_flags.rs` | Every report and flags case resolved by core's report-options interpreter: its columns against hledger's `prDates`/`cbrDates`, and no row deeper than the resolved depth. A report case the interpreter refuses is pending and counted in the summary line |
 | `scripts/gen-import-corpus.sh`, `scripts/gen-report-corpus.sh [DIR]` | Regenerate the goldens (`just oracle-corpus`); the report script takes `fixtures/oracle/flags` for the flags corpus |
 | `scripts/extract-upstream-csv-tests.sh` | Re-seed the cases taken from hledger's CSV tests |
 | `scripts/extract-upstream-report-tests.sh` | Re-seed the report cases taken from hledger's functional tests |
