@@ -21,6 +21,7 @@ The oracle is that check. hledger's answers to a corpus of cases are captured on
 | `fixtures/oracle/import/upstream/csv-test/` | Cases taken from hledger's own `hledger/test/csv.test` |
 | `fixtures/oracle/reports/cases.toml` | The report cases: journals plus a Reporter block's source line |
 | `fixtures/oracle/reports/golden/NAME.json` | hledger's `-O json` for each |
+| `fixtures/oracle/reports/upstream/` | Journals taken from hledger's own functional tests (`hledger/test/`), one folder per test file |
 | `*/HLEDGER_VERSION` | The hledger that made the goldens |
 | `ledgeline_core::oracle` (feature `oracle`) | The canonical transaction and the comparator |
 | `reporter_core::table::compare` (feature `oracle`) | The same rule for whole `DataTable`s |
@@ -28,6 +29,7 @@ The oracle is that check. hledger's answers to a corpus of cases are captured on
 | `reporter/crates/reporter-core/tests/oracle_reports.rs` | The report suite |
 | `scripts/gen-import-corpus.sh`, `scripts/gen-report-corpus.sh` | Regenerate the goldens (`just oracle-corpus`) |
 | `scripts/extract-upstream-csv-tests.sh` | Re-seed the cases taken from hledger's CSV tests |
+| `scripts/extract-upstream-report-tests.sh` | Re-seed the report cases taken from hledger's functional tests |
 
 Both `oracle` features are off by default. Each crate turns its own on for its tests through a dev-dependency on itself, and any other crate's tests can enable them the same way.
 
@@ -84,7 +86,7 @@ The live check is part of `just hledger-checks`. It takes the binary from `LEDGE
 | `LEDGELINE_HLEDGER_ORACLE_CHECK=1` | Turns on the live check in both suites |
 | `LEDGELINE_HLEDGER` | The hledger the live check runs |
 | `HLEDGER` | The hledger the generator scripts run (default `hledger`) |
-| `HLEDGER_SRC` | Where `extract-upstream-csv-tests.sh` finds hledger's source (default: the flake's `hledger-src` input) |
+| `HLEDGER_SRC` | Where the `extract-upstream-*` scripts find hledger's source (default: the flake's `hledger-src` input) |
 
 ## Adding a case
 
@@ -113,7 +115,15 @@ source = "bal -M -b 2026-01-01 -e 2026-07-01 expenses"
 
 Use fixed dates. A relative period or a bare `--forecast` makes the golden depend on the day it was made. The source must pass Reporter's validator, and the live check runs the validator's canonical argv for it.
 
-The manifests are TOML kept to a flat subset (one `key = "value"` per line, double quotes, no escapes) because the generators read them with `scripts/oracle-manifest.awk`.
+The manifests are TOML kept to a flat subset (one `key = "value"` per line, double quotes, no escapes) because the generators read them with `scripts/oracle-manifest.awk`. Inside a source, put a word with spaces or shell characters in single quotes (`'--period=monthly in 2013'`, `'amt:>0'`). The generator splits it into words honouring the quotes and expands nothing.
+
+### Cases from hledger's tests
+
+Many cases come from hledger's own test suite: the CSV cases from `hledger/test/csv.test`, and most report cases from its functional tests for balance, register, the compound reports, budgets, forecasts, pivots, queries and valuation. Each one records its upstream file in the manifest (`upstream = "hledger/test/…"`), so if we ever needed to rebuild a part of the engines without those tests, we can find and replace exactly those cases.
+
+`scripts/extract-upstream-report-tests.sh` reads the pinned hledger's test files and keeps a test when it reads its journal with `-f` (the test's stdin block, or a journal file beside it), its command passes Reporter's validator once the `-f` files are taken out, hledger answers it, the answer is the same under two far-apart `--today` dates, and the answer decodes into a `DataTable` from a journal core can read. Flags that only change how a report is printed (`-O csv`, `--pretty`, `-w`) are dropped, and the case's `notes` say so. The script ends with the tests it left out, counted by reason, and lists by name any answer the suite could not use. The goldens come from running hledger, never from the tests' expected text. Then run `scripts/gen-report-corpus.sh`.
+
+An upstream case may be an empty report, since some of hledger's tests check exactly that. A case written here should show something, and the suite says so if it doesn't.
 
 After adding fixtures, check `git status --ignored --short fixtures`: the repository's `.gitignore` hides `*-journal` names and `fixtures/**/ledgeline.toml`, and a global gitignore may drop `*.pem`. `git add -f` anything that should be committed.
 
@@ -122,7 +132,7 @@ After adding fixtures, check `git status --ignored --short fixtures`: the reposi
 1. `just hledger-checks`. The oracle's live check fails on every case whose answer changed, and names the field.
 2. `just oracle-corpus`, which regenerates both corpora and `HLEDGER_VERSION`.
 3. Review the diff of `fixtures/oracle/` as a list of hledger's behaviour changes. A native engine that matched the old answer now fails the always-on suite, which is the point.
-4. When hledger's tests change, re-run `scripts/extract-upstream-csv-tests.sh` before `gen-import-corpus.sh`.
+4. When hledger's tests change, re-run `scripts/extract-upstream-csv-tests.sh` before `gen-import-corpus.sh`, and `scripts/extract-upstream-report-tests.sh` before `gen-report-corpus.sh`.
 
 ## Plugging in a native engine
 
