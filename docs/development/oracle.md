@@ -21,12 +21,14 @@ The oracle is that check. hledger's answers to a corpus of cases are captured on
 | `fixtures/oracle/import/upstream/csv-test/` | Cases taken from hledger's own `hledger/test/csv.test` |
 | `fixtures/oracle/reports/cases.toml` | The report cases: journals plus a Reporter block's source line |
 | `fixtures/oracle/reports/golden/NAME.json` | hledger's `-O json` for each |
+| `fixtures/oracle/flags/` | Hand-made report cases, one per flag precedence or span rule, in the same format (see [Report options](reporter.md#report-options)) |
 | `*/HLEDGER_VERSION` | The hledger that made the goldens |
 | `ledgeline_core::oracle` (feature `oracle`) | The canonical transaction and the comparator |
 | `reporter_core::table::compare` (feature `oracle`) | The same rule for whole `DataTable`s |
 | `crates/ledgeline-core/tests/oracle_import.rs` | The import suite |
 | `reporter/crates/reporter-core/tests/oracle_reports.rs` | The report suite |
-| `scripts/gen-import-corpus.sh`, `scripts/gen-report-corpus.sh` | Regenerate the goldens (`just oracle-corpus`) |
+| `reporter/crates/reporter-core/tests/oracle_flags.rs` | Every report and flags case resolved by core's report-options interpreter: its columns against hledger's `prDates`/`cbrDates`, and no row deeper than the resolved depth |
+| `scripts/gen-import-corpus.sh`, `scripts/gen-report-corpus.sh [DIR]` | Regenerate the goldens (`just oracle-corpus`); the report script takes `fixtures/oracle/flags` for the flags corpus |
 | `scripts/extract-upstream-csv-tests.sh` | Re-seed the cases taken from hledger's CSV tests |
 
 Both `oracle` features are off by default. Each crate turns its own on for its tests through a dev-dependency on itself, and any other crate's tests can enable them the same way.
@@ -64,12 +66,15 @@ Each line names the case, the transaction (position, date, description), the pos
 # Always on: goldens decode and equal themselves; each case goes to the native engine.
 cargo test -p ledgeline-core --test oracle_import
 cargo test -p ledgeline-reporter-core --test oracle_reports
+cargo test -p ledgeline-reporter-core --test oracle_flags
 
 # Live: re-run hledger on every case and compare with the committed goldens.
 LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
     cargo test -p ledgeline-core --test oracle_import
 LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
     cargo test -p ledgeline-reporter-core --test oracle_reports
+LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
+    cargo test -p ledgeline-reporter-core --test oracle_flags
 ```
 
 The always-on suites print a summary such as `import oracle: 153 pending, 0 passing, 0 failing`. A pending case has no native engine yet and doesn't fail the test. A failing case does, and the failure lists its differences.
