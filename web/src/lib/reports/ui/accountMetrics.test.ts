@@ -46,7 +46,7 @@ function counters(): AccountReport {
         totals: [mixed(["commit", 10], ["line", 500]), mixed(["commit", 4]), mixed(["star", 2])],
         summary: mixed(["commit", 14], ["line", 500], ["star", 2]),
     };
-    return {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [other]};
+    return {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [other], commodities: []};
 }
 
 describe("UNIT reports/ui/accountMetrics — the commodity list", () => {
@@ -158,7 +158,7 @@ describe("UNIT reports/ui/accountMetrics — the chart", () => {
             totals: [],
             summary: new Map(),
         };
-        const report: AccountReport = {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [section]};
+        const report: AccountReport = {kind: "accounts", buckets: BUCKETS, periods: periodsOf(BUCKETS), sections: [section], commodities: []};
         const [chart] = accountCharts(report, "km", new Set(), 3);
         expect(chart!.series.map((s) => s.name)).toEqual(["a1", "a3", "a4"]);
         expect(chart!.available).toBe(5);
@@ -172,7 +172,7 @@ describe("UNIT reports/ui/accountMetrics — the chart", () => {
             totals: [],
             summary: new Map(),
         };
-        const report: AccountReport = {kind: "accounts", buckets: ["2026"], periods: periodsOf(["2026"]), sections: [section]};
+        const report: AccountReport = {kind: "accounts", buckets: ["2026"], periods: periodsOf(["2026"]), sections: [section], commodities: []};
         expect(accountCharts(report, "$", new Set(), 1)[0]!.series.map((s) => s.name)).toEqual(["r"]);
     });
 });

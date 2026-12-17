@@ -132,6 +132,13 @@ export interface ReportParams {
      * every commodity), so it is not part of the report query.
      */
     commodity: string | null;
+    /**
+     * Accounts: show `commodity` as this one instead, valued at each period's
+     * end (hledger's `--value=end,COMMODITY`); null shows it as written. Only
+     * with a commodity chosen. Unlike `commodity`, this IS part of the report
+     * query: the engine holds the prices.
+     */
+    showAs: string | null;
     /** Insights: inclusive comparison-span start (split at its midpoint by the engine). */
     insStart: ISODate;
     /** Insights: inclusive comparison-span end. */
@@ -334,6 +341,7 @@ export function defaultReportParams(now: ISODate = today()): ReportParams {
         isBudget: false,
         empty: false,
         commodity: null,
+        showAs: null,
         insStart: ins.start,
         insEnd: ins.end,
     };
@@ -473,6 +481,7 @@ export function paramsToSearch(p: ReportParams): string {
     if (c.budget && p.isBudget) q.set("budget", "1");
     if (p.tab === "accounts") q.set("empty", p.empty ? "1" : "0");
     if (p.tab === "accounts" && p.commodity !== null) q.set("commodity", p.commodity);
+    if (p.tab === "accounts" && p.commodity !== null && p.showAs !== null) q.set("as", p.showAs);
     return q.toString();
 }
 
@@ -554,6 +563,7 @@ export function searchToParams(search: string, dflt: ReportParams): ReportParams
         isBudget: tab === "is" ? q.get("budget") === "1" : dflt.isBudget,
         empty: tab === "accounts" ? q.get("empty") === "1" : dflt.empty,
         commodity: tab === "accounts" ? q.get("commodity") : dflt.commodity,
+        showAs: tab === "accounts" && q.get("commodity") !== null ? q.get("as") : dflt.showAs,
         insStart: parseDate(q.get("istart"), dflt.insStart),
         insEnd: parseDate(q.get("iend"), dflt.insEnd),
     };

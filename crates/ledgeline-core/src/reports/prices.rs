@@ -379,6 +379,64 @@ impl PriceDb {
             .into_iter()
     }
 
+    /// For each of `commodities`, every OTHER commodity some chain of prices
+    /// connects it to, at any date, read either way along a price (a
+    /// `P EUR $1.10` lets EUR be valued in $ and $ in EUR, as hledger's
+    /// reversed edges do). Ordered as [`PriceDb::base_candidates`] (most
+    /// priced-in first), then lexically. A commodity nothing prices maps to
+    /// an empty list.
+    ///
+    /// "At any date" is a superset of what a valuation at one date can reach:
+    /// a date before the first price leaves the commodity unpriced there,
+    /// which [`value_at`] reports rather than guesses.
+    #[must_use]
+    pub fn value_targets<'a>(
+        &self,
+        commodities: impl IntoIterator<Item = &'a Commodity>,
+    ) -> BTreeMap<Commodity, Vec<Commodity>> {
+        let mut edges: BTreeMap<&Commodity, BTreeSet<&Commodity>> = BTreeMap::new();
+        for layer in self.layers.iter() {
+            for pair in layer.table.pairs() {
+                if layer.count(pair) == 0 {
+                    continue;
+                }
+                let (from, to) = (
+                    layer.table.commodity(pair.from),
+                    layer.table.commodity(pair.to),
+                );
+                edges.entry(from).or_default().insert(to);
+                edges.entry(to).or_default().insert(from);
+            }
+        }
+        let rank = |commodity: &Commodity| {
+            self.targets
+                .iter()
+                .position(|target| target == commodity)
+                .unwrap_or(usize::MAX)
+        };
+        commodities
+            .into_iter()
+            .map(|root| {
+                let mut seen: BTreeSet<&Commodity> = BTreeSet::from([root]);
+                let mut queue = vec![root];
+                while let Some(node) = queue.pop() {
+                    for next in edges.get(node).into_iter().flatten() {
+                        if seen.insert(next) {
+                            queue.push(next);
+                        }
+                    }
+                }
+                let mut reached: Vec<Commodity> = seen
+                    .into_iter()
+                    .filter(|commodity| *commodity != root)
+                    .cloned()
+                    .collect();
+                reached.sort_by_key(|commodity| rank(commodity));
+                (root.clone(), reached)
+            })
+            .collect()
+    }
+
     /// Every commodity some price in the database prices, ascending.
     #[must_use]
     pub fn priced(&self) -> BTreeSet<Commodity> {

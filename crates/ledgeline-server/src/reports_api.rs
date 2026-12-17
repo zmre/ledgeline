@@ -50,12 +50,12 @@ use ledgeline_core::reports::{
     IsSubtotal, IsSubtotalKind, LabelKind, MetricDelta, MixedAmount, MoverRow, NetWorthOpts,
     PayeeRow, PerfPoint, PeriodReport, PeriodRow, PriceDb, ReportError, ReportMeta, ReportRow,
     RowKind, Section, SectionedReport, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
-    Valuation, account_decls, account_sections, balance_sheet, balance_sheet_columns,
-    balance_sheet_grouped, budget_gaps, budget_report, budget_summary, cash_flow_statement,
-    compared_windows, declared_groups, declared_types, detect_subscriptions, gap_totals,
-    income_statement, income_statement_columns, income_statement_flows, income_statement_grouped,
-    insights, interval_windows, net_worth, pivot_balance_sheets, prices_any_on_sheet,
-    prices_any_on_sheets, prices_any_on_statement, range_buckets, range_goals,
+    Valuation, ValuationMeta, account_decls, account_sections, balance_sheet,
+    balance_sheet_columns, balance_sheet_grouped, budget_gaps, budget_report, budget_summary,
+    cash_flow_statement, compared_windows, declared_groups, declared_types, detect_subscriptions,
+    gap_totals, income_statement, income_statement_columns, income_statement_flows,
+    income_statement_grouped, insights, interval_windows, net_worth, pivot_balance_sheets,
+    prices_any_on_sheet, prices_any_on_sheets, prices_any_on_statement, range_buckets, range_goals,
 };
 use ledgeline_core::reports::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CustomerMove, CustomerRow,
@@ -1104,6 +1104,21 @@ pub(crate) struct WireAccountReport {
     /// One entry per `buckets` key: its label and bounds.
     periods: Vec<WirePeriodInfo>,
     sections: Vec<WireAccountSection>,
+    /// Reports › Accounts only: every commodity of the UNVALUED report, most
+    /// used first, each with the commodities its prices can show it in — the
+    /// "Show as" choices. Absent on the Projections tab.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    commodities: Vec<WireAccountCommodity>,
+    /// Commodities a `valueIn` valuation had to leave out of some figure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meta: Option<WireReportMeta>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireAccountCommodity {
+    commodity: String,
+    value_targets: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -1155,6 +1170,8 @@ impl From<&ledgeline_core::reports::AccountReport> for WireAccountReport {
                     summary: wire_mixed(&section.summary),
                 })
                 .collect(),
+            commodities: Vec::new(),
+            meta: None,
         }
     }
 }
@@ -4205,17 +4222,37 @@ pub(crate) struct AccountsQuery {
     /// all-zero one (hledger's `-E --declared`).
     #[serde(default)]
     empty: Option<String>,
+    /// With `valueIn`: narrow every figure to this commodity before valuing.
+    commodity: Option<String>,
+    /// Show every figure in this commodity, valued at each period's end
+    /// (hledger's `--value=end,COMMODITY`).
+    value_in: Option<String>,
 }
 
 /// `GET /api/reports/accounts` — every account per period, each section read
-/// its own way (see [`WireAccountReport`]), as written: no valuation, natural
-/// signs. Window parameters as `/api/reports/cashflow`.
+/// its own way (see [`WireAccountReport`]), natural signs. Window parameters
+/// as `/api/reports/cashflow`.
+///
+/// As written by default. `valueIn=C` shows every figure in `C`, valued at
+/// each period's end through the journal's `P` directives (hledger's
+/// `--value=end,C`, see [`value_account_report`]); `commodity=X` narrows to
+/// `X` first, so `commodity=AAPL&valueIn=$` is the AAPL holdings' market
+/// value. A `valueIn` no price connects `commodity` to is a `400`.
+///
+/// [`value_account_report`]: ledgeline_core::reports::value_account_report
 pub(crate) async fn accounts(
     State(state): State<AppState>,
     Query(query): Query<AccountsQuery>,
 ) -> Result<Json<WireAccountReport>, AppError> {
     let snapshot = state.snapshot();
     let empty = matches!(query.empty.as_deref(), Some("1" | "true"));
+    let trimmed = |raw: Option<String>| {
+        raw.map(|raw| raw.trim().to_string())
+            .filter(|raw| !raw.is_empty())
+            .map(Commodity)
+    };
+    let only = trimmed(query.commodity);
+    let value_in = trimmed(query.value_in);
     let window = CashFlowWindow::resolve(CashFlowQuery {
         from: query.from,
         to: query.to,
@@ -4262,18 +4299,67 @@ pub(crate) async fn accounts(
                     .into_iter()
                     .collect()
             });
-        let report = ledgeline_core::reports::account_report(
-            &journal.transactions,
-            &ledgeline_core::reports::AccountReportOpts {
-                from: &from,
-                to: &to,
-                interval,
-                depth,
-                known: known.as_deref(),
-                types: &types,
-            },
-        )?;
-        Ok(WireAccountReport::from(&report))
+        let opts = ledgeline_core::reports::AccountReportOpts {
+            from: &from,
+            to: &to,
+            interval,
+            depth,
+            known: known.as_deref(),
+            types: &types,
+        };
+        let report = ledgeline_core::reports::account_report(&journal.transactions, &opts)?;
+        let prices = PriceDb::from_source(&journal.prices);
+        let ranked = report.commodities();
+        let mut targets = prices.value_targets(ranked.iter().chain(only.as_ref()));
+        let (shown, meta) = match &value_in {
+            None => (report, None),
+            Some(target) => {
+                if let Some(source) = &only
+                    && source != target
+                    && !targets
+                        .get(source)
+                        .is_some_and(|reach| reach.contains(target))
+                {
+                    return Err(AppError::BadRequest(format!(
+                        "cannot show '{}' as '{}': no price directive connects them",
+                        source.0, target.0
+                    )));
+                }
+                let mut meta = ValuationMeta::default();
+                let valued = ledgeline_core::reports::value_account_report(
+                    &report,
+                    &opts,
+                    &ledgeline_core::reports::AccountValuation {
+                        only: only.as_ref(),
+                        target,
+                        prices: &prices,
+                    },
+                    &mut meta,
+                )?;
+                (
+                    valued,
+                    Some(ReportMeta {
+                        unpriced: meta.unpriced,
+                    }),
+                )
+            }
+        };
+        Ok(WireAccountReport {
+            commodities: ranked
+                .into_iter()
+                .map(|commodity| WireAccountCommodity {
+                    value_targets: targets
+                        .remove(&commodity)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|target| target.0)
+                        .collect(),
+                    commodity: commodity.0,
+                })
+                .collect(),
+            meta: meta.as_ref().map(WireReportMeta::from),
+            ..WireAccountReport::from(&shown)
+        })
     })
     .await
 }
