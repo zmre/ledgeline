@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/zmre/ledgeline/main/web/static/ledgeline-icon.svg" width="96" alt="Ledgeline">
+
 # ledgeline-sync
 
 Ledgeline's bank sync and imports engine, and the `ledgeline-fetcher`
@@ -838,3 +840,16 @@ files as you would the journal.
   headers.
 - `dedup uid %id` in the rules files: hledger 2.0 doesn't parse it yet.
   The line is in each shipped rules file, commented out.
+
+## Links
+
+- Project: https://github.com/zmre/ledgeline
+- Fetcher docs: https://zmre.github.io/ledgeline/imports/fetcher/
+- Releases: https://github.com/zmre/ledgeline/releases
+- Bank sync docs: https://zmre.github.io/ledgeline/imports/bank-sync/
+- Used by: [`ledgeline`](https://crates.io/crates/ledgeline), [`ledgeline-reporter`](https://crates.io/crates/ledgeline-reporter)
+- hledger: https://hledger.org
+
+## License
+
+AGPL-3.0-or-later.

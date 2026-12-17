@@ -6,6 +6,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["hledger", "accounting", "desktop", "webview"]
 categories = ["gui", "web-programming::http-server"]
 # Published alongside `ledgeline-core` and `ledgeline`, which depends on it;
