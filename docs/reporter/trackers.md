@@ -92,7 +92,7 @@ Metrics (<kbd>g</kbd> <kbd>m</kbd>) has a card per tracker: its value for the pe
 
 ### A tracker's detail
 
-The detail page shows the tracker by day, week, month or year (<kbd>D</kbd> <kbd>W</kbd> <kbd>M</kbd> <kbd>Y</kbd>): a summary, the trend, the goal, streaks with a calendar, and recent entries. It logs like the card does. <kbd>G</kbd> sets a [goal](goals.md), and <kbd>Escape</kbd> goes back.
+The detail page shows the tracker by day, week, month or year (<kbd>D</kbd> <kbd>W</kbd> <kbd>M</kbd> <kbd>Y</kbd>): a summary, the trend, the goal, streaks with a calendar, and recent entries. By week or month the summary is the last 7 or 30 days, today included, so a Monday or the 1st doesn't read as just today. It logs like the card does. <kbd>G</kbd> sets a [goal](goals.md), and <kbd>Escape</kbd> goes back.
 
 **Save as report** (<kbd>S</kbd>) writes the same blocks into a new report, named after the account, in a folder you pick.
 
