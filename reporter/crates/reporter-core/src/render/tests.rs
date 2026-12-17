@@ -725,7 +725,8 @@ fn svg_has_title_desc_and_accessible_marks() {
             || svg.contains(r#"aria-label="Jan 2026: $1.00""#),
         "{svg}"
     );
-    assert!(svg.contains(r#"data-label="$2.00""#));
+    // The tooltip says what the bar is, as the legend would, not just its value.
+    assert!(svg.contains(r#"data-label="Feb 2026, expenses:food: $2.00""#), "{svg}");
     assert!(svg.contains(r#"tabindex="0""#));
 }
 
