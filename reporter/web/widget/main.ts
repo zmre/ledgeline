@@ -7,7 +7,7 @@ import {hostMessage, keyMessage, type FrameMessage, type ScrollAction} from "../
 import {isRenderAll, type BlockResult, type RenderAll} from "../src/lib/types";
 import {applyResult, mountBlocks, showFailure, type BlockView} from "./blocks";
 import {isExporting, renderAllSync} from "./exportMode";
-import {watchSlides} from "./slides";
+import {slideHeights, watchSlides} from "./slides";
 import {watchSlideshow, type Slideshow} from "./slideshow";
 import {claimToken, forwards, isEditable} from "./keys";
 import {focusMark, markRef, marksOf, nextMarkIndex, tooltipText} from "./marks";
@@ -114,14 +114,23 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
     const memory = options.storage === undefined ? sessionMemory(win) : options.storage;
     trackNavigation(win);
     keepHeadingsOpen(doc);
-    const fitSlides = watchSlides(win);
+    // `fill=yes` blocks: the height each asks for, by
+    // ordinal, measured from the spare room in its dashboard cell. On
+    // slides, the present slide's charts too (`slideHeights`).
+    let fillHeights: number[] = [];
+    let inflight: AbortController | null = null;
+    /** Draw the present slide's charts again when they can grow into it; true when they will. */
+    const growSlide = (): boolean => {
+        const grown = slideHeights(doc, views, fillHeights);
+        if (grown === null) return false;
+        fillHeights = grown;
+        queueMicrotask(() => void render());
+        return true;
+    };
+    const fitSlides = watchSlides(win, growSlide);
     // Slides that advance on their own (`slide-advance:`, the `a` key).
     let slideshow: Slideshow | null = null;
     watchSlideshow(win, info.slideAdvance, (show) => (slideshow = show));
-    let inflight: AbortController | null = null;
-    // `fill=yes` blocks: the height each asks for, by
-    // ordinal, measured from the spare room in its dashboard cell.
-    let fillHeights: number[] = [];
     const render = async (): Promise<void> => {
         inflight?.abort();
         const abort = new AbortController();
@@ -150,7 +159,7 @@ export function start(win: Window, options: StartOptions = {}): ReporterGlobal {
             if (grown !== null) {
                 fillHeights = grown;
                 queueMicrotask(() => void render());
-            }
+            } else growSlide();
             post({lr: 1, type: "settled", errors});
         } catch (error) {
             if (abort.signal.aborted) return;
