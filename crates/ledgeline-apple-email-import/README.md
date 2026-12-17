@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/zmre/ledgeline/main/web/static/ledgeline-icon.svg" width="96" alt="Ledgeline">
+
 # ledgeline-apple-email-import
 
 Your card statement shows one opaque `APPLE.COM/BILL` charge. Apple's
@@ -216,7 +218,7 @@ aren't available, use the Mail.app route below.
 
 2. **Receipt side.** Fetch or parse the receipts, then import them with the
    example rules,
-   [`examples/apple-receipts.csv.rules`](examples/apple-receipts.csv.rules):
+   [`examples/apple-receipts.csv.rules`](https://github.com/zmre/ledgeline/blob/main/crates/ledgeline-apple-email-import/examples/apple-receipts.csv.rules):
 
    ```sh
    ledgeline-apple-email-import fetch --account proton -o apple.csv
@@ -318,3 +320,15 @@ Refunds and credits, Apple Store hardware orders, receipts paid partly with
 store credit or a gift card (these are rejected with a message), and
 non-USD storefronts (only USD is tested). A `$` or `¥` storefront other than
 the US or Japan needs `currency` or `--currency`, described above.
+
+## Links
+
+- Project: https://github.com/zmre/ledgeline
+- Watched files docs: https://zmre.github.io/ledgeline/imports/watched-files/
+- Releases: https://github.com/zmre/ledgeline/releases
+- Used by: [`ledgeline`](https://crates.io/crates/ledgeline)
+- hledger: https://hledger.org
+
+## License
+
+AGPL-3.0-or-later.
