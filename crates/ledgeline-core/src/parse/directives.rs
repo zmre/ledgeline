@@ -169,6 +169,16 @@ pub(super) fn account_block(lines: &[&str], start: usize) -> (usize, Vec<String>
     (comments, rest)
 }
 
+/// The amount spec of a `commodity` directive's `format AMOUNT`
+/// subdirective (`format 1,000.00 EUR`), without any trailing comment.
+pub(super) fn format_subdirective(line: &str) -> Option<&str> {
+    let (main, _comment) = super::split_comment(line);
+    let rest = main.trim_start().strip_prefix("format")?;
+    rest.starts_with([' ', '\t'])
+        .then(|| rest.trim())
+        .filter(|spec| !spec.is_empty())
+}
+
 /// The names an account's `alias NAME` subdirectives give it: hledger 2
 /// reads each as an `alias:` tag; it reads and ignores Ledger's other
 /// subdirectives (`note`, `default`, `check`, …) and comment lines.

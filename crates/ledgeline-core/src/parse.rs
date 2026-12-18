@@ -1166,8 +1166,49 @@ fn parse_journal_source(
                 continue;
             }
             "commodity" => {
-                let (commodity, style, tags) = parse_commodity_directive(trimmed)
+                let (commodity, mut style, mut tags) = parse_commodity_directive(trimmed)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                // As with `account`, hledger reads the `;` lines directly
+                // under the directive as the rest of its comment, tags and
+                // `alias:` tags included. The rest of the indented block is
+                // subdirectives: `format AMOUNT` sets the style, others are
+                // ignored.
+                let (comment_lines, subdirectives) = directives::account_block(&lines, i);
+                for comment in &lines[i + 1..=i + comment_lines] {
+                    if let Some(content) = directives::account_comment_line(comment) {
+                        tags.extend(parse_tags(content));
+                    }
+                }
+                // hledger refuses a `format` under a directive that already
+                // gave a style, or one for another commodity; Ledgeline reads
+                // on with the directive's own style and flags the line.
+                let styled_inline = style.is_some();
+                for (offset, sub) in subdirectives.iter().enumerate() {
+                    let Some(spec) = directives::format_subdirective(sub) else {
+                        continue;
+                    };
+                    let problem = match parse_commodity_style_spec(spec) {
+                        _ if styled_inline => Some(format!(
+                            "{} already has a format on its directive line; hledger \
+                             refuses a format subdirective as well",
+                            commodity.0
+                        )),
+                        Ok((declared, format)) if declared == commodity => {
+                            style = Some(format);
+                            None
+                        }
+                        Ok((declared, _)) => Some(format!(
+                            "this format is for {}, not {}; hledger refuses it",
+                            declared.0, commodity.0
+                        )),
+                        Err(_) => Some(format!("hledger can't read this format: {spec}")),
+                    };
+                    if let Some(problem) = problem {
+                        let sub_line = line_no + to_u32(1 + comment_lines + offset);
+                        ctx.find(FindingKind::Strict, &source_file, sub_line, problem);
+                    }
+                }
+                let next = i + 1 + comment_lines + subdirectives.len();
                 for alias in directives::commodity_aliases(&commodity, &tags) {
                     if let Some(problem) = semantics::alias_problem(&ctx.commodity_aliases, &alias)
                     {
@@ -1184,6 +1225,8 @@ fn parse_journal_source(
                 if !tags.is_empty() {
                     ctx.commodity_tags.push((commodity, tags));
                 }
+                i = next;
+                continue;
             }
             "decimal-mark" => {
                 ctx.default_decimal_mark = Some(

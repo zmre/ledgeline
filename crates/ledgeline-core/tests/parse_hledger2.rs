@@ -341,3 +341,30 @@ fn the_wire_carries_preal_and_the_lot_basis() {
     );
     assert_eq!(amount["acost"]["tag"], "UnitCost");
 }
+
+#[test]
+fn a_commodity_format_hledger_refuses_is_a_finding() {
+    let journal = parse(
+        "commodity 1.00 TOK\n  format 1,000.0 TOK\ncommodity MIN\n  format 1.0 EUR\n\
+         commodity hrs\n  ; alias: 60 min\n  format 1,000.0 hrs\n\n2026-01-01\n    (a)  90 min\n",
+    );
+    let strict: Vec<u32> = journal
+        .findings
+        .iter()
+        .filter(|f| f.kind == FindingKind::Strict)
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(strict, [2, 4]);
+    // The directive line's style stands, and the alias above `format` applies.
+    let style = |name: &str| {
+        journal
+            .commodity_styles
+            .iter()
+            .find(|(c, _)| c.0 == name)
+            .map(|(_, s)| s.precision)
+    };
+    assert_eq!(style("TOK"), Some(2));
+    assert_eq!(style("MIN"), None);
+    assert_eq!(style("hrs"), Some(1));
+    assert_eq!(quantity(&journal, 0, 0), (15, 1, 1));
+}
