@@ -31,6 +31,9 @@
 //!   comment line.
 //! - **Dates**: `date` and an assigned `date2` must both read as dates, so an
 //!   empty `date2` is an error.
+//! - **`each row`** postings (see [`super::each_row`]) come after the
+//!   numbered ones and read their amounts, accounts and balances the same
+//!   way, from the unnumbered names and without their special cases.
 
 use super::ExecError;
 use super::eval::{Formats, Values};
@@ -57,6 +60,10 @@ pub struct Entry {
     pub text: String,
     /// The transaction date, `YYYY-MM-DD`.
     pub date: String,
+    /// Whether the description had a `;`, written as `.,`.
+    pub replaced_semicolon: bool,
+    /// Whether the code had a `)`, written as `]`.
+    pub replaced_paren: bool,
 }
 
 /// Build the entry for one record.
@@ -88,13 +95,12 @@ pub fn entry(
             format!("`{status}` is not a status (use *, ! or nothing)"),
         ));
     }
-    let code = values
-        .get("code")?
-        .unwrap_or_default()
-        .trim()
-        .replace(')', "]")
-        .replace(['\n', '\r'], " ");
-    let description = description(&values.get("description")?.unwrap_or_default());
+    let code = values.get("code")?.unwrap_or_default();
+    let replaced_paren = code.contains(')');
+    let code = code.trim().replace(')', "]").replace(['\n', '\r'], " ");
+    let description = values.get("description")?.unwrap_or_default();
+    let replaced_semicolon = description.contains(';');
+    let description = self::description(&description);
     let comment = comment_text(&values.get("comment")?.unwrap_or_default());
 
     let mut text = date.clone();
@@ -125,7 +131,29 @@ pub fn entry(
             text.push_str(&line);
         }
     }
-    Ok(Entry { text, date })
+    if let Some(each) = &program.each_row {
+        let currency = values.get("currency")?.filter(|c| !c.trim().is_empty());
+        let group = values.group();
+        super::each_row::postings(
+            program,
+            formats,
+            each,
+            group,
+            currency,
+            &mut |fields, number, row| {
+                if let Some(line) = row_posting(program, mark, fields, number, row)? {
+                    text.push_str(&line);
+                }
+                Ok(())
+            },
+        )?;
+    }
+    Ok(Entry {
+        text,
+        date,
+        replaced_semicolon,
+        replaced_paren,
+    })
 }
 
 fn field_error(values: &Values<'_>, field: &str, message: String) -> ExecError {
@@ -207,6 +235,23 @@ fn amount_fields(n: u8, p1_virtual: bool) -> Vec<(String, bool)> {
     fields
 }
 
+/// What a posting's fields came to, before they are read as amounts.
+struct Fields {
+    /// Each assigned, non-empty amount value: its field, whether it is a
+    /// numbered field (which beats the unnumbered ones), and its text.
+    amounts: Vec<(String, bool, String)>,
+    /// The balance field and its value, when assigned and not empty.
+    balance: Option<(String, String)>,
+    /// The account field and its value, `None` when no rule assigns one.
+    account: (String, Option<String>),
+    comment: String,
+    /// The currency field and its value, when not empty.
+    currency: Option<(String, String)>,
+    /// An unnumbered amount here is the other side of posting 1: negated
+    /// and converted to its cost.
+    second: bool,
+}
+
 fn posting(
     program: &Program,
     mark: char,
@@ -215,26 +260,103 @@ fn posting(
     p1_virtual: bool,
 ) -> Result<Option<String>, ExecError> {
     let currency = match values.get(&format!("currency{n}"))? {
-        Some(c) if !c.trim().is_empty() => Some(c),
-        _ => values.get("currency")?.filter(|c| !c.trim().is_empty()),
+        Some(c) if !c.trim().is_empty() => Some((format!("currency{n}"), c)),
+        _ => values
+            .get("currency")?
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| (format!("currency{n}"), c)),
     };
-    let currency = currency
-        .map(|c| currency_spec(&c, program.settings.decimal_mark))
-        .transpose()
-        .map_err(|message| field_error(values, &format!("currency{n}"), message))?;
+    let mut amounts = Vec::new();
+    for (field, numbered) in amount_fields(n, p1_virtual) {
+        if let Some(raw) = values.get(&field)?
+            && !raw.trim().is_empty()
+        {
+            amounts.push((field, numbered, raw.trim().to_string()));
+        }
+    }
+    let balance = values
+        .get(&format!("balance{n}"))?
+        .filter(|raw| !raw.trim().is_empty())
+        .map(|raw| (format!("balance{n}"), raw.trim().to_string()));
+    let fields = Fields {
+        amounts,
+        balance,
+        account: (format!("account{n}"), values.get(&format!("account{n}"))?),
+        comment: values.get(&format!("comment{n}"))?.unwrap_or_default(),
+        currency,
+        second: n == 2,
+    };
+    finish(
+        program,
+        mark,
+        fields,
+        &format!("posting {n}"),
+        &|field, message| field_error(values, field, message),
+    )
+}
+
+/// Posting `number` of row `row`'s `each row` postings.
+fn row_posting(
+    program: &Program,
+    mark: char,
+    values: &mut super::each_row::PostingValues<'_, '_>,
+    number: usize,
+    row: usize,
+) -> Result<Option<String>, ExecError> {
+    let mut amounts = Vec::new();
+    for field in ["amount", "amount-in", "amount-out"] {
+        if let Some(raw) = values.get(field)?
+            && !raw.trim().is_empty()
+        {
+            amounts.push((field.to_string(), true, raw.trim().to_string()));
+        }
+    }
+    let balance = values
+        .get("balance")?
+        .filter(|raw| !raw.trim().is_empty())
+        .map(|raw| ("balance".to_string(), raw.trim().to_string()));
+    let fields = Fields {
+        amounts,
+        balance,
+        account: ("account".to_string(), values.get("account")?),
+        comment: values.get("comment")?.unwrap_or_default(),
+        currency: values.currency()?.map(|c| ("currency".to_string(), c)),
+        second: false,
+    };
+    let what = format!("each row posting {number}, row {row}");
+    finish(
+        program,
+        mark,
+        fields,
+        &what,
+        &|field, message| match values.assignment(field) {
+            Some(assignment) => ExecError::at_rule(&assignment.loc, message),
+            None => ExecError::plain(message),
+        },
+    )
+}
+
+/// A posting line from its fields, or `None` when it has no account (one
+/// assigned empty, or none and nothing else). `what` names the posting in
+/// messages, and `fail` makes an error about a field.
+fn finish(
+    program: &Program,
+    mark: char,
+    fields: Fields,
+    what: &str,
+    fail: &dyn Fn(&str, String) -> ExecError,
+) -> Result<Option<String>, ExecError> {
+    let decimal_mark = program.settings.decimal_mark;
+    let currency = fields
+        .currency
+        .map(|(field, c)| currency_spec(&c, decimal_mark).map_err(|message| fail(&field, message)))
+        .transpose()?;
 
     // The amount.
     let mut candidates: Vec<(String, bool, Value)> = Vec::new();
-    for (field, numbered) in amount_fields(n, p1_virtual) {
-        let Some(raw) = values.get(&field)? else {
-            continue;
-        };
-        let raw = raw.trim();
-        if raw.is_empty() {
-            continue;
-        }
-        let Some(value) = read_value(raw, program.settings.decimal_mark)
-            .map_err(|message| field_error(values, &field, message))?
+    for (field, numbered, raw) in fields.amounts {
+        let Some(value) =
+            read_value(&raw, decimal_mark).map_err(|message| fail(&field, message))?
         else {
             continue;
         };
@@ -254,57 +376,50 @@ fn posting(
         nonzero.into_iter().next()
     } else {
         let names: Vec<&str> = nonzero.iter().map(|(f, _, _)| f.as_str()).collect();
-        return Err(field_error(
-            values,
+        return Err(fail(
             names[0],
             format!(
-                "more than one non-zero amount was assigned for posting {n} ({}); assign just one, \
+                "more than one non-zero amount was assigned for {what} ({}); assign just one, \
                  perhaps with an if rule",
                 names.join(", ")
             ),
         ));
     };
-    let amount = match chosen {
-        None => None,
-        Some((field, numbered, value)) => {
-            let value = with_currency(value, currency.as_ref(), program.settings.decimal_mark);
-            let value = if field.ends_with("-out") {
-                negate(value)
-            } else {
-                value
-            };
-            let value = if !numbered && n == 2 {
-                to_cost(negate(value))
-            } else {
-                value
-            };
-            Some(value)
+    let amount = chosen.map(|(field, numbered, value)| {
+        let value = with_currency(value, currency.as_ref(), decimal_mark);
+        let value = if field.ends_with("-out") {
+            negate(value)
+        } else {
+            value
+        };
+        if !numbered && fields.second {
+            to_cost(negate(value))
+        } else {
+            value
         }
-    };
+    });
 
     // The balance.
-    let balance = match values.get(&format!("balance{n}"))? {
-        Some(raw) if !raw.trim().is_empty() => {
-            read_value(raw.trim(), program.settings.decimal_mark)
-                .map_err(|message| field_error(values, &format!("balance{n}"), message))?
-                .map(|value| with_currency(value, currency.as_ref(), program.settings.decimal_mark))
-        }
-        _ => None,
+    let balance = match fields.balance {
+        Some((field, raw)) => read_value(&raw, decimal_mark)
+            .map_err(|message| fail(&field, message))?
+            .map(|value| with_currency(value, currency.as_ref(), decimal_mark)),
+        None => None,
     };
 
     // The account.
-    let account = match values.get(&format!("account{n}"))? {
+    let (account_field, account) = fields.account;
+    let account = match account {
         Some(account) => {
             let account = account.trim().to_string();
             if account.is_empty() {
                 return Ok(None);
             }
             check_account(&account).map_err(|message| {
-                field_error(
-                    values,
-                    &format!("account{n}"),
+                fail(
+                    &account_field,
                     format!(
-                        "could not use \"{account}\" as the account name for posting {n}: {message}"
+                        "could not use \"{account}\" as the account name for {what}: {message}"
                     ),
                 )
             })?;
@@ -339,8 +454,7 @@ fn posting(
         });
         line.push_str(&render_value(value, mark));
     }
-    let comment = comment_text(&values.get(&format!("comment{n}"))?.unwrap_or_default());
-    push_comment(&mut line, &comment);
+    push_comment(&mut line, &comment_text(&fields.comment));
     Ok(Some(line))
 }
 

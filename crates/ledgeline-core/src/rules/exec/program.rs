@@ -22,6 +22,15 @@
 //! - A table's header names hledger fields (or `skip`, `end`, `merge`)
 //!   between delimiters; each row has exactly as many cells; a blank cell
 //!   assigns nothing; the delimiter does not split inside `%{...}`.
+//! - `merge` takes a count (`merge`, `merge 2`), `by REFS` (`%field`s and
+//!   `%{...}`s, each whole, separated by spaces) or `while MATCHER` (one
+//!   line, `&&` and `!` as in an `if` rule), at top level, in an `if` block
+//!   or in a table's `merge` column. A malformed one is an error at its line.
+//! - One `each row` block, at top level (see [`super::each_row`]).
+//!
+//! `merge by`, `merge while` and `each row` are on hledger's csv-merge-rules
+//! branch, not yet in a release; a file using them is read as that branch
+//! reads it (see [`Program::branch_rules`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -125,6 +134,19 @@ pub struct Matcher {
     pub loc: Loc,
 }
 
+/// Which records a `merge` rule joins to the one it applies to.
+#[derive(Debug, Clone)]
+pub enum Merge {
+    /// `merge [N]`: the next N records.
+    Count(usize),
+    /// `merge by REFS`: the following records whose values for REFS are the
+    /// same as this one's. A record whose values are all empty joins none.
+    By(Vec<Template>),
+    /// `merge while MATCHER`: the following records while each, on its own,
+    /// matches all of these.
+    While(Vec<Matcher>),
+}
+
 /// A conditional block, or one row of a table.
 #[derive(Debug, Clone)]
 pub struct Block {
@@ -133,7 +155,7 @@ pub struct Block {
     pub assignments: Vec<Assignment>,
     pub skip: Option<usize>,
     pub end: bool,
-    pub merge: Option<usize>,
+    pub merge: Option<Merge>,
     pub loc: Loc,
 }
 
@@ -155,11 +177,20 @@ pub struct Program {
     /// Top-level assignments, in order, including the ones a `fields` list
     /// makes.
     pub top: Vec<Assignment>,
-    /// A top-level `merge N`.
-    pub merge: Option<usize>,
+    /// The last top-level `merge` rule.
+    pub merge: Option<Merge>,
     /// A top-level `end`.
     pub end: bool,
     pub blocks: Vec<Block>,
+    /// The `each row` block.
+    pub each_row: Option<super::each_row::EachRow>,
+    /// Whether the rules use `merge by`, `merge while` or `each row`, which
+    /// only hledger's csv-merge-rules branch reads. That branch also reads
+    /// `%FIELD_1` as the first row's field, where hledger 2.0 reads it as no
+    /// field at all, so this decides that too.
+    pub branch_rules: bool,
+    /// What hledger warns about these rules, without the file name.
+    pub warnings: Vec<String>,
 }
 
 /// Reads a file's text. Called for the rules file and each `include`.
@@ -181,14 +212,27 @@ pub fn load(path: &Path, read: &mut ReadFile<'_>) -> Result<Program, ExecError> 
         merge: None,
         end: false,
         blocks: Vec::new(),
+        each_row: None,
+        branch_rules: false,
+        warnings: Vec::new(),
     };
     let mut loader = Loader {
         program: &mut program,
         stack: Vec::new(),
         read,
+        while_refs: Vec::new(),
     };
     loader.file(path, &text)?;
+    let while_refs = loader.while_refs;
+    program.branch_rules = program.each_row.is_some()
+        || program
+            .blocks
+            .iter()
+            .filter_map(|b| b.merge.as_ref())
+            .chain(program.merge.as_ref())
+            .any(|merge| !matches!(merge, Merge::Count(_)));
     check(&program)?;
+    program.warnings = warnings(&program, &while_refs);
     Ok(program)
 }
 
@@ -196,17 +240,20 @@ struct Loader<'p, 'r, 'f> {
     program: &'p mut Program,
     stack: Vec<PathBuf>,
     read: &'r mut ReadFile<'f>,
+    /// The later-row fields (`%id_2`) `merge while` matchers test, in the
+    /// order written: they can never match, and hledger warns.
+    while_refs: Vec<String>,
 }
 
 /// A rule's location within one file.
-fn loc(file: &Arc<Path>, line: u32) -> Loc {
+pub(super) fn loc(file: &Arc<Path>, line: u32) -> Loc {
     Loc {
         file: Arc::clone(file),
         line,
     }
 }
 
-fn err(at: &Loc, message: impl Into<String>) -> ExecError {
+pub(super) fn err(at: &Loc, message: impl Into<String>) -> ExecError {
     ExecError::at_rule(at, message)
 }
 
@@ -366,6 +413,12 @@ impl Loader<'_, '_, '_> {
         }
     }
 
+    fn note_merge(&mut self, merge: Option<&Merge>) {
+        if let Some(Merge::While(matchers)) = merge {
+            self.while_refs.extend(later_row_refs(matchers.iter()));
+        }
+    }
+
     /// A block, a table, or a line the editor could not classify.
     fn opaque(
         &mut self,
@@ -383,25 +436,41 @@ impl Loader<'_, '_, '_> {
             .collect();
         let at = loc(file, first_line);
         let header = lines.first().copied().unwrap_or("");
+        if matches!(kind, ItemKind::Opaque(o) if o.reason == rules::OpaqueReason::EachRow) {
+            if self.program.each_row.is_some() {
+                return Err(err(
+                    &at,
+                    "only one each row block is allowed; use posting blocks inside it",
+                ));
+            }
+            self.program.each_row = Some(super::each_row::parse(&lines, file, first_line)?);
+            return Ok(());
+        }
         let is_table =
             matches!(kind, ItemKind::Opaque(o) if o.reason == rules::OpaqueReason::IfTable);
         if is_table {
             let rows = table(&lines, file, first_line)?;
+            for row in &rows {
+                self.note_merge(row.merge.as_ref());
+            }
             self.program.blocks.extend(rows);
             return Ok(());
         }
         if header == "if" || header.starts_with("if ") || header.starts_with("if\t") {
             let block = block(&lines, file, first_line)?;
+            self.note_merge(block.merge.as_ref());
             self.program.blocks.push(block);
             return Ok(());
         }
-        // A line: `merge [N]` at top level is the only construct left that
-        // the editor does not type.
+        // A line: `merge` at top level is the only construct left that the
+        // editor does not type.
         let trimmed = header.trim_end();
         if let Some(rest) = trimmed.strip_prefix("merge")
             && (rest.is_empty() || rest.starts_with([' ', '\t', ':']))
         {
-            self.program.merge = Some(merge_count(rest, &at)?);
+            let merge = merge_rule(rest, &at)?;
+            self.note_merge(Some(&merge));
+            self.program.merge = Some(merge);
             return Ok(());
         }
         if rules::classify_directive(header, 0).is_some() {
@@ -439,7 +508,7 @@ fn canonical(field: HledgerField) -> String {
     }
 }
 
-fn template(value: &str, at: &Loc) -> Result<Template, ExecError> {
+pub(super) fn template(value: &str, at: &Loc) -> Result<Template, ExecError> {
     Template::parse(value).map_err(|TemplateError { column, message }| {
         let unsupported = super::regex::is_regex_message(&message);
         err(at, format!("{message} (column {})", column + 1)).unsupported_if(unsupported)
@@ -466,8 +535,18 @@ fn dedup_mode(text: &str, at: &Loc) -> Result<DedupMode, ExecError> {
     })
 }
 
-fn merge_count(rest: &str, at: &Loc) -> Result<usize, ExecError> {
+/// A `merge` rule's value: a count, `by REFS` or `while MATCHER`.
+fn merge_rule(rest: &str, at: &Loc) -> Result<Merge, ExecError> {
     let value = rest.trim_start_matches(':').trim();
+    let (word, tail) = value.split_once([' ', '\t']).unwrap_or((value, ""));
+    match word {
+        "by" => merge_by(tail.trim(), at),
+        "while" => merge_while(tail.trim(), at),
+        _ => merge_count(value, at).map(Merge::Count),
+    }
+}
+
+fn merge_count(value: &str, at: &Loc) -> Result<usize, ExecError> {
     if value.is_empty() {
         return Ok(1);
     }
@@ -478,6 +557,55 @@ fn merge_count(rest: &str, at: &Loc) -> Result<usize, ExecError> {
             format!("a merge value must be a positive number, not {value}"),
         )),
     }
+}
+
+fn merge_by(refs: &str, at: &Loc) -> Result<Merge, ExecError> {
+    if refs.is_empty() {
+        return Err(err(
+            at,
+            "merge by needs one or more CSV field references, eg: merge by %id",
+        ));
+    }
+    let malformed = || {
+        err(
+            at,
+            format!(
+                "merge by should be followed by CSV field references (%name or %{{...}}) \
+                 separated by spaces, not: {refs}"
+            ),
+        )
+    };
+    let references = template(refs, at)?
+        .as_references()
+        .filter(|refs| !refs.is_empty())
+        .ok_or_else(malformed)?;
+    // A `%{...}` reading an hledger field would need that field's value for
+    // the record on its own, before merging; not run here.
+    if references.iter().any(Template::reads_beyond_csv) {
+        return Err(err(
+            at,
+            "a merge by reference that reads an hledger field or a match group is not supported \
+             here; use CSV fields",
+        )
+        .unsupported());
+    }
+    Ok(Merge::By(references))
+}
+
+fn merge_while(matcher: &str, at: &Loc) -> Result<Merge, ExecError> {
+    if matcher.is_empty() {
+        return Err(err(
+            at,
+            "merge while needs a matcher, eg: merge while %id ^$",
+        ));
+    }
+    let matchers = matcher_line(matcher, at).map_err(|mut e| {
+        if !e.unsupported {
+            e.message = format!("could not parse merge while's matcher: {}", e.message);
+        }
+        e
+    })?;
+    Ok(Merge::While(matchers))
 }
 
 fn skip_count(rest: &str, at: &Loc) -> Result<usize, ExecError> {
@@ -494,14 +622,14 @@ fn skip_count(rest: &str, at: &Loc) -> Result<usize, ExecError> {
 // Blocks
 // ---------------------------------------------------------------------------
 
-fn is_comment(line: &str) -> bool {
+pub(super) fn is_comment(line: &str) -> bool {
     line.trim_start().starts_with([';', '#'])
 }
 
 fn block(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Block, ExecError> {
-    let line_loc = |i: usize| loc(file, first_line + u32::try_from(i).unwrap_or(0));
     let mut groups: Vec<Vec<Matcher>> = Vec::new();
     let mut matcher_lines: Vec<(usize, &str)> = Vec::new();
+    let line_loc = |i: usize| loc(file, first_line + u32::try_from(i).unwrap_or(0));
     if let Some((text, _)) = rules::header_matcher(lines[0], 0) {
         matcher_lines.push((0, text));
     }
@@ -517,17 +645,7 @@ fn block(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Block, Exe
         i += 1;
     }
     for (index, text) in matcher_lines {
-        let at = line_loc(index);
-        let (continues, text) = match text.strip_prefix("&&").or_else(|| text.strip_prefix('&')) {
-            Some(rest) if index > 0 || !groups.is_empty() => (true, rest.trim()),
-            Some(rest) => (false, rest.trim()),
-            None => (false, text),
-        };
-        let matchers = matcher_line(text, &at)?;
-        match groups.last_mut().filter(|_| continues) {
-            Some(group) => group.extend(matchers),
-            None => groups.push(matchers),
-        }
+        matcher_into(&mut groups, text, index > 0, &line_loc(index))?;
     }
     if groups.is_empty() {
         return Err(err(&line_loc(0), "an `if` rule needs at least one matcher"));
@@ -549,7 +667,13 @@ fn block(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Block, Exe
         match word {
             "skip" => skip = Some(skip_count(rest, &at)?),
             "end" => end = true,
-            "merge" => merge = Some(merge_count(rest, &at)?),
+            "merge" => merge = Some(merge_rule(rest, &at)?),
+            "each" if rules::is_each_row_header(content) => {
+                return Err(err(
+                    &at,
+                    "each row must be at top level, not inside an if rule",
+                ));
+            }
             _ => {
                 let indent = rules::leading_space(line);
                 let parsed = rules::assignment_at(line, 0, indent).ok_or_else(|| {
@@ -582,8 +706,29 @@ fn block(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Block, Exe
     })
 }
 
+/// Add one matcher line of an `if` rule to its OR-ed groups: a line beginning
+/// `&` or `&&` (after the first line) continues the group above.
+pub(super) fn matcher_into(
+    groups: &mut Vec<Vec<Matcher>>,
+    text: &str,
+    later_line: bool,
+    at: &Loc,
+) -> Result<(), ExecError> {
+    let (continues, text) = match text.strip_prefix("&&").or_else(|| text.strip_prefix('&')) {
+        Some(rest) if later_line || !groups.is_empty() => (true, rest.trim()),
+        Some(rest) => (false, rest.trim()),
+        None => (false, text),
+    };
+    let matchers = matcher_line(text, at)?;
+    match groups.last_mut().filter(|_| continues) {
+        Some(group) => group.extend(matchers),
+        None => groups.push(matchers),
+    }
+    Ok(())
+}
+
 /// The first word of `content` and what follows it.
-fn split_word(content: &str) -> (&str, &str) {
+pub(super) fn split_word(content: &str) -> (&str, &str) {
     let end = content
         .find(|c: char| c.is_whitespace() || c == ':')
         .unwrap_or(content.len());
@@ -739,7 +884,7 @@ fn day_or_month(text: &str, is_day: bool, at: &Loc) -> Result<Test, ExecError> {
 // ---------------------------------------------------------------------------
 
 /// A table column: an hledger field, or one of the record controls.
-enum Column {
+pub(super) enum Column {
     Field(String),
     Skip,
     End,
@@ -747,8 +892,33 @@ enum Column {
 }
 
 fn table(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Vec<Block>, ExecError> {
-    let line_loc = |i: usize| loc(file, first_line + u32::try_from(i).unwrap_or(0));
-    let header = lines[0];
+    let numbered: Vec<(u32, &str)> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| (first_line + u32::try_from(i).unwrap_or(0), *line))
+        .collect();
+    table_rows(&numbered, file, |name, at| match name {
+        "skip" => Ok(Column::Skip),
+        "end" => Ok(Column::End),
+        "merge" => Ok(Column::Merge),
+        _ => match rules::hledger_field(name) {
+            Some(HledgerField::Control(_)) | None => {
+                Err(err(at, format!("`{name}` is not an hledger field name")))
+            }
+            Some(field) => Ok(Column::Field(canonical(field))),
+        },
+    })
+}
+
+/// A table's rows as blocks: `lines` (each with its line number) are the
+/// header and the rows, and `column` reads each header name, lowercased.
+pub(super) fn table_rows(
+    lines: &[(u32, &str)],
+    file: &Arc<Path>,
+    column: impl Fn(&str, &Loc) -> Result<Column, ExecError>,
+) -> Result<Vec<Block>, ExecError> {
+    let line_loc = |i: usize| loc(file, lines[i].0);
+    let header = lines[0].1.trim_start_matches([' ', '\t']);
     let at = line_loc(0);
     let after = header
         .strip_prefix("ifs")
@@ -767,23 +937,10 @@ fn table(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Vec<Block>
         })?;
     let columns: Vec<Column> = split_cells(&after[delimiter.len_utf8()..], delimiter)
         .into_iter()
-        .map(|name| {
-            let name = name.trim().to_lowercase();
-            match name.as_str() {
-                "skip" => Ok(Column::Skip),
-                "end" => Ok(Column::End),
-                "merge" => Ok(Column::Merge),
-                _ => match rules::hledger_field(&name) {
-                    Some(HledgerField::Control(_)) | None => {
-                        Err(err(&at, format!("`{name}` is not an hledger field name")))
-                    }
-                    Some(field) => Ok(Column::Field(canonical(field))),
-                },
-            }
-        })
+        .map(|name| column(&name.trim().to_lowercase(), &at))
         .collect::<Result<_, _>>()?;
     let mut blocks = Vec::new();
-    for (index, line) in lines.iter().enumerate().skip(1) {
+    for (index, (_, line)) in lines.iter().enumerate().skip(1) {
         let at = line_loc(index);
         if line.trim().is_empty() || is_comment(line) {
             continue;
@@ -821,7 +978,7 @@ fn table(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Vec<Block>
                 }),
                 Column::Skip => block.skip = Some(skip_count(value, &at)?),
                 Column::End => block.end = true,
-                Column::Merge => block.merge = Some(merge_count(value, &at)?),
+                Column::Merge => block.merge = Some(merge_rule(value, &at)?),
             }
         }
         blocks.push(block);
@@ -862,6 +1019,43 @@ fn split_cells(line: &str, delimiter: char) -> Vec<&str> {
 // ---------------------------------------------------------------------------
 // Whole-program checks
 // ---------------------------------------------------------------------------
+
+/// `%NAME_N` (N at least 2) references among `matchers`, as written.
+fn later_row_refs<'m>(matchers: impl Iterator<Item = &'m Matcher>) -> Vec<String> {
+    matchers
+        .filter_map(|m| m.field.as_ref())
+        .filter(|field| field.later_row().is_some())
+        .map(|field| format!("%{}", field.written))
+        .collect()
+}
+
+/// hledger's warnings about the rules: matchers that test a later row's
+/// field where only one row is there to test.
+fn warnings(program: &Program, while_refs: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let in_merge_blocks = later_row_refs(
+        program
+            .blocks
+            .iter()
+            .filter(|b| b.merge.is_some())
+            .flat_map(|b| b.groups.iter().flatten()),
+    );
+    if !in_merge_blocks.is_empty() {
+        out.push(format!(
+            "an if block containing a merge rule matches on a later row's field ({}); this can \
+             not trigger a merge, since these fields are empty until after merging",
+            in_merge_blocks.join(", ")
+        ));
+    }
+    if !while_refs.is_empty() {
+        out.push(format!(
+            "a merge while rule matches on a later row's field ({}); this never matches, since \
+             merge while tests each record on its own",
+            while_refs.join(", ")
+        ));
+    }
+    out
+}
 
 fn check(program: &Program) -> Result<(), ExecError> {
     if !program.top.iter().any(|a| a.field == "date") {

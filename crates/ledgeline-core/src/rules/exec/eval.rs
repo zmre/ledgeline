@@ -7,9 +7,12 @@
 //! 2. For each record, the first matching block with a `skip` or `end` acts
 //!    on it: `skip N` passes over this record and the next N-1, `end` over
 //!    all the rest.
-//! 3. Otherwise a `merge N` (from the first matching block that has one,
-//!    else the top level) joins the next N records that are not themselves
-//!    skipped. Matchers see only the first row at this point.
+//! 3. Otherwise the `merge` rule in effect (the last matching block's, else
+//!    the last top-level one) joins records that are not themselves skipped:
+//!    the next N (`merge N`), the following ones with the same key (`merge by`;
+//!    none when this record's key is all empty), or the following ones while
+//!    each matches on its own (`merge while`). Matchers see only the first
+//!    row at this point.
 //! 4. Every block is matched against the record (or merged group), and each
 //!    hledger field takes its assignments in order: the top-level ones, then
 //!    those of each matching block. The last one gives the value; inside it,
@@ -18,13 +21,18 @@
 //!
 //! Match groups: every matcher of a matching block that matched (and is not
 //! negated) contributes its groups, in the order written, whichever OR branch
-//! it is in.
+//! it is in. A block's own assignments see its groups; an unconditional
+//! assignment sees those of every matching block, one after another.
+//!
+//! An `each row` block's rules are evaluated the same way for each row of
+//! the group in turn ([`Group::row`]): `%FIELD` is that row's, and a
+//! whole-record matcher sees only that row.
 
 use std::collections::HashMap;
 
 use super::ExecError;
 use super::dates::{self, DateFormat};
-use super::program::{Assignment, Block, Matcher, Op, Program, Test};
+use super::program::{Assignment, Block, Matcher, Merge, Op, Program, Test};
 use super::reader::Record;
 use super::template::{self, Arg, Expr, FieldRef, Part, Template};
 use crate::Dec;
@@ -35,17 +43,45 @@ pub struct Group<'r> {
     pub rows: Vec<&'r Record>,
     /// 1-based position of the first row among all records read.
     pub number: usize,
+    /// The row an `each row` block is being evaluated for (0-based): its
+    /// fields are what `%FIELD` and a whole-record matcher see. `None` for
+    /// the transaction's own rules, which see the first row's fields and
+    /// the whole group.
+    pub row: Option<usize>,
 }
 
-impl Group<'_> {
+impl<'r> Group<'r> {
+    /// One record on its own.
+    pub fn single(record: &'r Record, number: usize) -> Self {
+        Self {
+            rows: vec![record],
+            number,
+            row: None,
+        }
+    }
+
+    /// This group, as row `row`'s `each row` rules see it.
+    #[must_use]
+    pub fn at_row(&self, row: usize) -> Self {
+        Self {
+            rows: self.rows.clone(),
+            number: self.number,
+            row: Some(row),
+        }
+    }
+
     /// The record as a whole-record matcher sees it: values joined by
-    /// commas, rows one after another.
+    /// commas, rows one after another (or just the current row's).
     fn whole(&self) -> String {
-        self.rows
-            .iter()
-            .map(|row| row.fields.join(","))
-            .collect::<Vec<_>>()
-            .join(",")
+        match self.row.and_then(|row| self.rows.get(row)) {
+            Some(row) => row.fields.join(","),
+            None => self
+                .rows
+                .iter()
+                .map(|row| row.fields.join(","))
+                .collect::<Vec<_>>()
+                .join(","),
+        }
     }
 }
 
@@ -64,10 +100,7 @@ pub fn groups<'r>(
         return Ok(out);
     }
     let control = |record: &'r Record, number: usize| -> Result<Option<&Block>, ExecError> {
-        let single = Group {
-            rows: vec![record],
-            number,
-        };
+        let single = Group::single(record, number);
         for block in program.blocks.iter().filter(|b| b.controls()) {
             if block_matches(program, formats, block, &single, false)?.is_some() {
                 return Ok(Some(block));
@@ -84,21 +117,33 @@ pub fn groups<'r>(
             i += block.skip.unwrap_or(1).max(1);
             continue;
         }
-        let first = Group {
-            rows: vec![&records[i]],
-            number: i + 1,
-        };
-        let mut merge = program.merge;
+        let first = Group::single(&records[i], i + 1);
+        // A matching block's merge rule beats the top-level one, and of
+        // several, the last one written wins.
+        let mut merge = program.merge.as_ref();
         for block in program.blocks.iter().filter(|b| b.merge.is_some()) {
             if block_matches(program, formats, block, &first, false)?.is_some() {
-                merge = block.merge;
-                break;
+                merge = block.merge.as_ref();
             }
         }
+        let key = match merge {
+            Some(Merge::By(refs)) => merge_key(program, formats, refs, &first)?,
+            _ => None,
+        };
         let mut group = first;
         let mut ended = false;
         let mut j = i + 1;
-        while group.rows.len() < merge.unwrap_or(0) + 1 && j < records.len() {
+        while j < records.len() {
+            let more = match merge {
+                None => false,
+                Some(Merge::Count(n)) => group.rows.len() < n + 1,
+                // A first record whose key is all empty joins nothing.
+                Some(Merge::By(_)) => key.is_some(),
+                Some(Merge::While(_)) => true,
+            };
+            if !more {
+                break;
+            }
             if let Some(block) = control(&records[j], j + 1)? {
                 if block.end {
                     ended = true;
@@ -106,6 +151,23 @@ pub fn groups<'r>(
                 }
                 j += block.skip.unwrap_or(1).max(1);
                 continue;
+            }
+            let next = Group::single(&records[j], j + 1);
+            let joins = match merge {
+                Some(Merge::By(refs)) => merge_key(program, formats, refs, &next)? == key,
+                Some(Merge::While(matchers)) => {
+                    let mut all = true;
+                    for matcher in matchers {
+                        let (hit, _) =
+                            test(program, formats, matcher, &next, &next.whole(), false)?;
+                        all &= hit != matcher.negated;
+                    }
+                    all
+                }
+                _ => true,
+            };
+            if !joins {
+                break;
             }
             group.rows.push(&records[j]);
             j += 1;
@@ -117,6 +179,26 @@ pub fn groups<'r>(
         i = j;
     }
     Ok(out)
+}
+
+/// A record's `merge by` key: its values for `refs`, or `None` when they are
+/// all empty.
+fn merge_key(
+    program: &Program,
+    formats: &Formats,
+    refs: &[Template],
+    record: &Group<'_>,
+) -> Result<Option<Vec<String>>, ExecError> {
+    let mut values = Values::with_rules(program, formats, record, &[], &[])?;
+    let at = super::program::Loc {
+        file: std::sync::Arc::from(program.path.as_path()),
+        line: 0,
+    };
+    let key = refs
+        .iter()
+        .map(|template| values.render(template, &at))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(key.iter().any(|value| !value.is_empty()).then_some(key))
 }
 
 /// The compiled `date-format`, shared by the date fields and date matchers.
@@ -141,6 +223,7 @@ pub fn csv_value<'g>(program: &Program, group: &'g Group<'_>, field: &FieldRef) 
 }
 
 fn raw_value<'g>(program: &Program, group: &'g Group<'_>, field: &FieldRef) -> &'g str {
+    let current = group.row.unwrap_or(0);
     let cell = |row: usize, column: usize| -> &'g str {
         group
             .rows
@@ -155,11 +238,14 @@ fn raw_value<'g>(program: &Program, group: &'g Group<'_>, field: &FieldRef) -> &
         program.fields.iter().position(|declared| declared == name)
     };
     if let Some(column) = column_of(&field.name) {
-        return cell(0, column);
+        return cell(current, column);
     }
+    // `_1` is the first row on hledger's csv-merge-rules branch; hledger 2.0
+    // reads it as no field.
+    let first_row = if program.branch_rules { 1 } else { 2 };
     if let Some((base, row)) = field.name.rsplit_once('_')
         && let Ok(row) = row.parse::<usize>()
-        && row >= 2
+        && row >= first_row
         && let Some(column) = column_of(base)
     {
         return cell(row - 1, column);
@@ -321,20 +407,42 @@ impl<'a> Values<'a> {
         formats: &Formats,
         group: &'a Group<'a>,
     ) -> Result<Self, ExecError> {
+        Self::with_rules(program, formats, group, &program.top, &program.blocks)
+    }
+
+    /// The values of the fields `top` and `blocks` assign, for `group`: the
+    /// transaction's own rules, or one level of an `each row` block's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn with_rules(
+        program: &'a Program,
+        formats: &Formats,
+        group: &'a Group<'a>,
+        top: &'a [Assignment],
+        blocks: &'a [Block],
+    ) -> Result<Self, ExecError> {
         let mut assigned: HashMap<&'a str, Vec<(&'a Assignment, usize)>> = HashMap::new();
         let mut captures = vec![Vec::new()];
-        for assignment in &program.top {
+        for assignment in top {
             assigned
                 .entry(assignment.field.as_str())
                 .or_default()
                 .push((assignment, 0));
         }
-        for block in &program.blocks {
-            if block.assignments.is_empty() {
+        // An unconditional value's `\N` reads the groups of every matching
+        // block, in order (as hledger does).
+        let top_groups = top.iter().any(|a| a.template.uses_groups());
+        for block in blocks {
+            if block.assignments.is_empty() && !top_groups {
                 continue;
             }
-            let want = block.assignments.iter().any(|a| a.template.uses_groups());
+            let want = top_groups || block.assignments.iter().any(|a| a.template.uses_groups());
             if let Some(groups) = block_matches(program, formats, block, group, want)? {
+                if top_groups {
+                    captures[0].extend(groups.iter().cloned());
+                }
                 captures.push(groups);
                 let index = captures.len() - 1;
                 for assignment in &block.assignments {
@@ -352,6 +460,11 @@ impl<'a> Values<'a> {
             captures,
             finals: HashMap::new(),
         })
+    }
+
+    /// The record (or group) these are the values of.
+    pub fn group(&self) -> &'a Group<'a> {
+        self.group
     }
 
     /// Whether any rule assigns `field` for this record.

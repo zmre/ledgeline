@@ -37,6 +37,8 @@ pub(crate) enum Part {
 pub struct FieldRef {
     /// The name or number as written, lowercased.
     pub name: String,
+    /// The name as written, for messages.
+    pub written: String,
 }
 
 /// A `%{...}` expression.
@@ -163,7 +165,47 @@ impl FieldRef {
     pub(crate) fn new(name: &str) -> Self {
         Self {
             name: name.trim().to_lowercase(),
+            written: name.trim().to_string(),
         }
+    }
+
+    /// The merged row this names with a `_N` suffix, N being 2 or more
+    /// (`%amount_2`), whether or not a field by the whole name exists. This is
+    /// the test hledger's warnings use.
+    pub(crate) fn later_row(&self) -> Option<usize> {
+        let (_, row) = self.name.rsplit_once('_')?;
+        if row.is_empty() || !row.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        row.parse::<usize>().ok().filter(|row| *row >= 2)
+    }
+}
+
+impl Template {
+    /// The value's parts as `merge by` references: each a whole `%field` or
+    /// `%{...}`, separated by spaces. `None` for anything else.
+    pub(crate) fn as_references(&self) -> Option<Vec<Template>> {
+        let mut out = Vec::new();
+        let mut separated = true;
+        for part in &self.parts {
+            match part {
+                Part::Text(text) if text.chars().all(char::is_whitespace) => separated = true,
+                Part::Csv(_) | Part::Expr(_) if separated => {
+                    out.push(Template {
+                        parts: vec![part.clone()],
+                    });
+                    separated = false;
+                }
+                _ => return None,
+            }
+        }
+        Some(out)
+    }
+
+    /// Whether the value reads an hledger field (`%{description}`) or a match
+    /// group.
+    pub(crate) fn reads_beyond_csv(&self) -> bool {
+        !self.hledger_refs().is_empty() || self.uses_groups()
     }
 }
 
