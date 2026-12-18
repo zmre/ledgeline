@@ -33,7 +33,7 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": 490.50704695367943
+      "xirr": null
     }
   ],
   "output_e": [
@@ -60,7 +60,7 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": 490.50704695367943
+      "xirr": null
     }
   ]
 }

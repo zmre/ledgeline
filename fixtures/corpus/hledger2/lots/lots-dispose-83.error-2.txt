@@ -1,0 +1,13 @@
+fixtures/corpus/hledger2/lots/lots-dispose-83.journal:9:
+9 | 2026-01-03 sell
+  |     assets:cash                                 $450
+  |     equity:conversion                          $-450
+  |     equity:conversion                              4 AAPL
+  |     assets:stock                                  -4 AAPL
+
+This disposal's equity conversion postings don't match its cost basis.
+They should record the disposed units at their cost basis, $400,
+but they record $450.
+(Any difference from the sale price is the realised gain, which belongs in a gain posting.)
+
+Postings were read as: unclassified, unclassified, unclassified, dispose.

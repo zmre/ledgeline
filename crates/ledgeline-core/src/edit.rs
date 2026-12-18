@@ -4418,6 +4418,7 @@ fn locate_in_file<'a>(
 ///     generated: None,
 ///     elided: false,
 ///     lot: None,
+///     lot_marks: LotMarks::default(),
 /// };
 /// let txn = Transaction {
 ///     index: Tindex(1),
@@ -7454,6 +7455,7 @@ mod tests {
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: crate::model::LotMarks::default(),
         }
     }
 

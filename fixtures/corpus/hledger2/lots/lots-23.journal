@@ -1,0 +1,7 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots.test, input 23: 23. A decimal-mark directive also applies to a lot subaccount name's cost:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+decimal-mark ,
+
+2026-01-15
+    assets:broker:{2026-01-15, 1.500 EUR}    2 AAA
+    equity:opening-balances

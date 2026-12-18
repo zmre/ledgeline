@@ -1,0 +1,12 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots-transfer.test, input 53: 53. An unpriced transfer fee paid in kind is a disposal at cost basis:
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity FOO  ; lots:
+
+2018-01-01 buy
+    assets:cash       $-100
+    assets:ex1        FOO 0.1 @ $1000
+
+2018-01-29 transfer with unpriced fee
+    assets:ex1        FOO -0.050756
+    expenses:fees     FOO  0.000756
+    assets:ex2        FOO  0.05

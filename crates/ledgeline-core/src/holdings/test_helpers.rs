@@ -82,6 +82,7 @@ pub fn posting(account: &str, amounts: Vec<Amount>, tags: &[(&str, &str)]) -> Po
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     }
 }
 

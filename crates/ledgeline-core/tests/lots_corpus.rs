@@ -30,18 +30,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Pre-existing, not lots: equity conversion postings (hledger's
-/// `_cost-posting`/`_conversion-posting` pairing) are not modelled.
-const CONVERSIONS: &str = "pre-existing: equity conversion postings are not modelled";
+/// `_cost-posting`/`_conversion-posting` pairing) are matched only in entries
+/// lot tracking processes; an entry with no lotful amount keeps no marks.
+const CONVERSIONS: &str =
+    "pre-existing: conversion postings are only marked in lot entries; this one has no lots";
 
 /// Fixture stem → why Ledgeline differs from hledger 2. Each must still
 /// differ.
 const DIVERGENCES: &[(&str, &str)] = &[
-    (
-        "lots-19",
-        "hledger bug, not copied: `holdings` reads the cost back out of the lot name \
-         `{2026-01-01, $1,500}` without the commodity's style, as $1.50; Ledgeline \
-         reports the lot's $1,500",
-    ),
     (
         "lots-acquire-09",
         "hledger bug, not copied: a label with a colon (`\"12:05\"`) hides the lot \
@@ -59,9 +55,12 @@ const DIVERGENCES: &[(&str, &str)] = &[
          ($10 / 2.3 ABC) comes out a 21-place hair off hledger's exact $-15; the same entry \
          with the disposal written out (`-2.3 ABC = 0 ABC`) does too",
     ),
-    ("lots-dispose-63", CONVERSIONS),
-    ("lots-dispose-65", CONVERSIONS),
     ("lots-dispose-66", CONVERSIONS),
+    (
+        "lots-23",
+        "pre-existing, not the lot name: under `decimal-mark ,` an amount written without a \
+         decimal mark (`2 AAA`) keeps `,` as its mark in Ledgeline; hledger reports `.`",
+    ),
 ];
 
 /// Refused fixtures Ledgeline also flags, in other words than hledger's:

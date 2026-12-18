@@ -314,6 +314,86 @@
                 }
               }
             ]
+          },
+          {
+            "prrAmounts": [
+              [
+                {
+                  "acommodity": "$",
+                  "acost": null,
+                  "acostbasis": null,
+                  "aquantity": {
+                    "decimalMantissa": 45790,
+                    "decimalPlaces": 2,
+                    "floatingPoint": 457.9
+                  },
+                  "astyle": {
+                    "ascommodityside": "L",
+                    "ascommodityspaced": false,
+                    "asdecimalmark": ".",
+                    "asdigitgroups": [
+                      ",",
+                      [
+                        3
+                      ]
+                    ],
+                    "asprecision": 2,
+                    "asrounding": "HardRounding"
+                  }
+                }
+              ]
+            ],
+            "prrAverage": [
+              {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 4579,
+                  "decimalPlaces": 1,
+                  "floatingPoint": 457.9
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": [
+                    ",",
+                    [
+                      3
+                    ]
+                  ],
+                  "asprecision": 2,
+                  "asrounding": "HardRounding"
+                }
+              }
+            ],
+            "prrName": "equity:retained earnings",
+            "prrTotal": [
+              {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 45790,
+                  "decimalPlaces": 2,
+                  "floatingPoint": 457.9
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": [
+                    ",",
+                    [
+                      3
+                    ]
+                  ],
+                  "asprecision": 2,
+                  "asrounding": "HardRounding"
+                }
+              }
+            ]
           }
         ],
         "prTotals": {
@@ -324,9 +404,9 @@
                 "acost": null,
                 "acostbasis": null,
                 "aquantity": {
-                  "decimalMantissa": 100000,
+                  "decimalMantissa": 145790,
                   "decimalPlaces": 2,
-                  "floatingPoint": 1000
+                  "floatingPoint": 1457.9
                 },
                 "astyle": {
                   "ascommodityside": "L",
@@ -350,9 +430,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 1000,
-                "decimalPlaces": 0,
-                "floatingPoint": 1000
+                "decimalMantissa": 14579,
+                "decimalPlaces": 1,
+                "floatingPoint": 1457.9
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -376,9 +456,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 100000,
+                "decimalMantissa": 145790,
                 "decimalPlaces": 2,
-                "floatingPoint": 1000
+                "floatingPoint": 1457.9
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -409,9 +489,9 @@
           "acost": null,
           "acostbasis": null,
           "aquantity": {
-            "decimalMantissa": 45790,
+            "decimalMantissa": 0,
             "decimalPlaces": 2,
-            "floatingPoint": 457.9
+            "floatingPoint": 0
           },
           "astyle": {
             "ascommodityside": "L",
@@ -435,9 +515,9 @@
         "acost": null,
         "acostbasis": null,
         "aquantity": {
-          "decimalMantissa": 4579,
+          "decimalMantissa": 0,
           "decimalPlaces": 1,
-          "floatingPoint": 457.9
+          "floatingPoint": 0
         },
         "astyle": {
           "ascommodityside": "L",
@@ -461,9 +541,9 @@
         "acost": null,
         "acostbasis": null,
         "aquantity": {
-          "decimalMantissa": 45790,
+          "decimalMantissa": 0,
           "decimalPlaces": 2,
-          "floatingPoint": 457.9
+          "floatingPoint": 0
         },
         "astyle": {
           "ascommodityside": "L",

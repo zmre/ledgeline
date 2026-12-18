@@ -3005,6 +3005,7 @@ fn parse_time_source(
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: crate::model::LotMarks::default(),
         }
     };
     match format {
@@ -4509,7 +4510,17 @@ fn lot_subaccount(
     };
     let complete = lots::LotText::braces(inner)
         .and_then(|text| lots::build_lot(text, amount.quantity, amt).ok())
-        .filter(|lot| lot.date.is_some() && lot.cost.is_some());
+        .filter(|lot| lot.date.is_some() && lot.cost.is_some())
+        .map(|mut lot| {
+            // hledger reads the name as it now writes one, without digit
+            // group marks (hledger #2882), so the basis keeps none.
+            if let Some(cost) = lot.cost.as_mut() {
+                cost.amount.style.digit_groups = None;
+                cost.basis.style.digit_groups = None;
+                cost.basis_literal_style.digit_groups = None;
+            }
+            lot
+        });
     match complete {
         Some(mut lot) if amount.lot.is_none() => {
             lot.notation = LotNotation::Subaccount;
@@ -5432,6 +5443,7 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
         generated: None,
         elided,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     })
 }
 

@@ -1404,6 +1404,27 @@ upstream = "hledger/test/balancesheetequity.test"
 notes = "4. Without valuation, there is no unrealised gain row."
 
 [[case]]
+name = "upstream-balancesheetequity-05"
+journals = ["fixtures/oracle/reports/upstream/balancesheetequity/05.journal"]
+source = "balancesheetequity --no-total equity"
+upstream = "hledger/test/balancesheetequity.test"
+notes = "5. Revenues and expenses not yet retained are shown as retained earnings, so the report balances."
+
+[[case]]
+name = "upstream-balancesheetequity-06"
+journals = ["fixtures/oracle/reports/upstream/balancesheetequity/06.journal"]
+source = "balancesheetequity --no-total equity"
+upstream = "hledger/test/balancesheetequity.test"
+notes = "6. After a close --retain, only later earnings are added to the retained earnings row."
+
+[[case]]
+name = "upstream-balancesheetequity-07"
+journals = ["fixtures/oracle/reports/upstream/balancesheetequity/07.journal"]
+source = "balancesheetequity tag:entity=js"
+upstream = "hledger/test/balancesheetequity.test"
+notes = "7. The calculated rows carry their source postings' tags, so a tag query can scope a balanced report."
+
+[[case]]
 name = "upstream-cashflow-01"
 journals = ["fixtures/oracle/reports/upstream/cashflow/01.journal"]
 source = "cashflow"
@@ -1493,20 +1514,6 @@ journals = ["fixtures/oracle/reports/upstream/forecast/04.journal"]
 source = "register --begin=2015-12 --end=2017-02 --forecast assets:cash"
 upstream = "hledger/test/forecast.test"
 notes = "4. Check that --forecast generates transactions only after last transaction date in journal."
-
-[[case]]
-name = "upstream-forecast-06"
-journals = ["fixtures/oracle/reports/upstream/forecast/06.journal"]
-source = "print --forecast desc:forecast"
-upstream = "hledger/test/forecast.test"
-notes = "6. Y also sets the month to 1, affecting D dates:"
-
-[[case]]
-name = "upstream-forecast-07"
-journals = ["fixtures/oracle/reports/upstream/forecast/07.journal"]
-source = "print --forecast desc:forecast"
-upstream = "hledger/test/forecast.test"
-notes = "7. Y also sets the day to 1, affecting relative dates:"
 
 [[case]]
 name = "upstream-forecast-08"
@@ -2507,7 +2514,7 @@ name = "upstream-pivot-13"
 journals = ["fixtures/oracle/reports/upstream/pivot/12.journal"]
 source = "balance --yearly --pivot=cur assets"
 upstream = "hledger/test/pivot.test"
-notes = "13. cur is accepted as a synonym. Postings with multiple commodities currently are lumped in the  bucket, not pivoted fully."
+notes = "13. cur is accepted as a synonym. Postings with multiple commodities currently are lumped in the - bucket, not pivoted fully."
 
 [[case]]
 name = "upstream-pivot-14"
@@ -2550,6 +2557,13 @@ journals = ["fixtures/oracle/reports/upstream/pivot/14.journal"]
 source = "balance --pivot=category any:cash"
 upstream = "hledger/test/pivot.test"
 notes = "19. The pre-pivot account name still matches, as it does for a"
+
+[[case]]
+name = "upstream-pivot-20"
+journals = ["fixtures/oracle/reports/upstream/pivot/15.journal"]
+source = "balance --pivot=kind:project --no-total"
+upstream = "hledger/test/pivot.test"
+notes = "20. In a multi-part pivot, each missing or empty part is shown as -."
 
 [[case]]
 name = "upstream-print-explicit-01"

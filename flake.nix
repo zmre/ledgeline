@@ -41,7 +41,7 @@
     # move it. `flake = false`: hledger's repo has no flake.nix; only the
     # hledger-lib/ and hledger/ package directories are read.
     hledger-src = {
-      url = "github:simonmichael/hledger/5be086ed18e2c85069f0e544f4b42d931dcfc48f";
+      url = "github:simonmichael/hledger/3d2cce8e5320be697b3b64c198811eb53744a127";
       flake = false;
     };
   };

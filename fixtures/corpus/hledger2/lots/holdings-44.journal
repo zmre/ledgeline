@@ -1,0 +1,7 @@
+; hledger 3d2cce8e5 hledger/test/holdings.test, input 41: 98. The totals row shows units with their commodity's display style, like the rows.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAA 1.00
+
+2026-01-01
+    assets:a        AAA 13 {$10}
+    equity:opening-balances

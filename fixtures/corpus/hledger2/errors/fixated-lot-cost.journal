@@ -1,0 +1,5 @@
+; Ledger's fixated lot cost `{=…}`: hledger 1.52 and 2.0 read it as `{…}`,
+; dropping the fixation; hledger main refuses it (#2854).
+2026-01-20 Fixed price
+    assets:broker      10 AAPL {=$50}
+    assets:cash        $-500

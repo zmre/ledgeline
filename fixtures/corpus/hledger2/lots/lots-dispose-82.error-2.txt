@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-82.journal:9:
+  | 2026-01-02 buy
+  |     assets:cash                               $-1000
+  |     equity:conversion                          $1000
+  |     equity:conversion                            -10 AAPL
+9 |     assets:stock                                  10 AAPL
+
+AAPL is lotful but this acquire posting has no cost basis or price.
+No lot will be created.
+
+Postings were read as: unclassified, unclassified, unclassified, acquire.

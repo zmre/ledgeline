@@ -337,3 +337,141 @@ fn an_assertion_on_a_multi_lot_sale_is_still_checked_and_stays_off_the_wire() {
     let value = wire::journal_to_value(&good).expect("serializes");
     assert_eq!(value[3]["tpostings"].as_array().map(Vec::len), Some(3));
 }
+
+/// Selinger-style trading accounts: equity conversion postings record the
+/// units at cost, and an explicit gain posting the difference. Checked
+/// against hledger main (3d2cce8e5), which accepts both entries.
+const TRADING: &str = "commodity $1,000.00
+commodity FUND 1.000  ; lots:
+account Assets ; type:A
+account Equity:Trading ; type:V
+account Income:Capital ; type:G
+
+2024-01-01 buy
+    Assets:Broker:FUND          10 FUND @@ $1000.00
+    Equity:Trading:USD-FUND    -10 FUND
+    Equity:Trading:USD-FUND    $1000.00
+    Assets:Cash               $-1000.00
+
+2026-01-01 sell
+    Assets:Cash                $1400.00
+    Equity:Trading:USD-FUND   $SALE
+    Equity:Trading:USD-FUND     10 FUND
+    Assets:Broker:FUND         -10 FUND @@ $1400
+    Income:Capital             $-400.00
+";
+
+fn lot_findings(journal: &Journal) -> Vec<String> {
+    journal
+        .findings
+        .iter()
+        .filter(|f| f.kind == FindingKind::Lots)
+        .map(|f| f.message.clone())
+        .collect()
+}
+
+#[test]
+fn conversion_postings_at_cost_basis_balance_a_sale_with_no_basis_written() {
+    let journal = served(&TRADING.replace("$SALE", "$-1000.00"));
+    assert_eq!(lot_findings(&journal), Vec::<String>::new());
+    let sale = &journal.transactions[1];
+    let marks: Vec<(bool, bool)> = sale
+        .postings
+        .iter()
+        .map(|p| (p.lot_marks.cost_posting, p.lot_marks.conversion_posting))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            (false, false),
+            (false, true),
+            (false, true),
+            (true, false),
+            (false, false)
+        ]
+    );
+    let dispose = sale.postings[3].lot.as_deref().expect("classified");
+    assert_eq!(dispose.role, LotRole::Dispose);
+    // The written gain is the gain: nothing generated.
+    assert!(sale.postings.iter().all(|p| p.generated.is_none()));
+}
+
+#[test]
+fn conversion_postings_at_the_sale_price_are_an_error() {
+    let journal = served(
+        &TRADING
+            .replace("$SALE", "$-1400.00")
+            .replace("    Income:Capital             $-400.00\n", ""),
+    );
+    assert_eq!(
+        lot_findings(&journal),
+        [
+            "This disposal's equity conversion postings don't match its cost basis.\n\
+          They should record the disposed units at their cost basis, $1,000.00,\n\
+          but they record $1,400.00.\n\
+          (Any difference from the sale price is the realised gain, which belongs in a gain \
+          posting.)\n\nPostings were read as: unclassified, unclassified, unclassified, dispose."
+        ]
+    );
+}
+
+#[test]
+fn an_unpriced_gift_is_disposed_of_at_cost_basis() {
+    let journal = served(
+        "commodity FUND  ; lots:
+
+2024-01-01 buy
+    assets:broker    10 FUND @ $100
+    assets:cash
+
+2024-02-01 buy
+    assets:broker    10 FUND @ $120
+    assets:cash
+
+2026-01-01 gift
+    assets:broker   -15 FUND
+    expenses:gifts   15 FUND
+",
+    );
+    assert_eq!(lot_findings(&journal), Vec::<String>::new());
+    let gift = &journal.transactions[2];
+    let receipt = gift.postings[1].amounts[0]
+        .cost
+        .as_deref()
+        .expect("at cost");
+    // 10 × $100 + 5 × $120, inferred: the file and the editor keep the entry
+    // as written.
+    assert_eq!(receipt.amount.quantity, Dec::new(1600, 0));
+    assert!(receipt.inferred);
+    assert!(gift.postings.iter().all(|p| p.lot_marks.atcost_disposal));
+    // No gain: nothing generated.
+    assert!(gift.postings.iter().all(|p| p.generated.is_none()));
+}
+
+#[test]
+fn an_error_about_a_sale_from_several_lots_lists_its_posting_once() {
+    let journal = served(
+        "commodity VTI  ; lots:
+
+2026-02-10 buy
+    assets:brokerage    3 VTI @ $300
+    assets:cash
+
+2026-04-06 buy
+    assets:brokerage    2 VTI @ $320
+    assets:cash
+
+2026-06-12 sell
+    assets:cash         $1360
+    assets:brokerage    -4 VTI @ $340
+    revenues:gains      $0
+",
+    );
+    let findings = lot_findings(&journal);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(
+        findings[0].ends_with("Postings were read as: unclassified, dispose, gain."),
+        "{}",
+        findings[0]
+    );
+}

@@ -1,0 +1,16 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots-display-mode.test, input 6: 7. Collapsed, a sale from several lots keeps its sale price when valued,
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity AAPL  ; lots:
+
+2026-01-01 buy
+    assets:stocks    10 AAPL @ $50
+    assets:cash
+
+2026-01-02 buy
+    assets:stocks    5 AAPL @ $60
+    assets:cash
+
+2026-01-03 sell
+    assets:stocks    -12 AAPL @ $70
+    assets:cash      $840
+    income:gains

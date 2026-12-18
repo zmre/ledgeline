@@ -82,7 +82,13 @@ struct Imported {
 /// Cases where the native engine and hledger knowingly differ, each with
 /// its root cause. They are reported, and don't fail the run; one that
 /// starts passing is reported too, so the list can shrink.
-const KNOWN_DIFFERENCES: &[(&str, &str)] = &[];
+const KNOWN_DIFFERENCES: &[(&str, &str)] = &[(
+    "upstream-csv-120",
+    "a lot subaccount name in an account rule (hledger #2882, new in hledger main): read \
+     as the rules wrote it (`--ignore-lots`), hledger keeps `assets:b:{2026-01-15, 1500 EUR}` \
+     and balances the blank leg in units (-2 AAA); the parser moves the lot onto the amount \
+     and balances that leg at the basis (-3000 EUR)",
+)];
 
 /// Refusals where the native engine names a different rules line than
 /// hledger does, on purpose, each with why. See [`refused_at`].

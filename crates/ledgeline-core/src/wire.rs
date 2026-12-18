@@ -396,6 +396,13 @@ pub(crate) fn posting_tags(
 /// posting's classification), which its JSON shows in `ptags`.
 fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
     let mut tags = Vec::new();
+    // Tagged before balancing, so first.
+    if posting.lot_marks.cost_posting {
+        tags.push(("_cost-posting".to_string(), String::new()));
+    }
+    if posting.lot_marks.conversion_posting {
+        tags.push(("_conversion-posting".to_string(), String::new()));
+    }
     if matches!(posting.generated.as_deref(), Some(Generated::Lots)) {
         tags.push(("_generated-posting".to_string(), String::new()));
         if !is_generated_gain(posting) {
@@ -433,7 +440,6 @@ fn posting_tags_with(
     if !inherits {
         return result;
     }
-
     // A commodity's tags follow, each unless the posting already has that
     // exact tag (hledger 1.52 and 2.0 alike: `note: y` on the posting and
     // `note: x` on the commodity both show).
@@ -446,6 +452,11 @@ fn posting_tags_with(
                 result.push(pair.clone());
             }
         }
+    }
+    // Lot calculation prices an in-kind disposal at cost after hledger
+    // propagated the account and commodity tags, so its tag comes last.
+    if posting.lot_marks.atcost_disposal {
+        result.push(("_atcost-disposal".to_string(), String::new()));
     }
     result
 }

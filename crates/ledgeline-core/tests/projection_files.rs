@@ -40,6 +40,7 @@ use ledgeline_core::projections::{
     History, forecast_cutoff, forecast_transactions, known_accounts, latest_real_date,
     merged_prices, merged_transactions, upgrade_legacy_counters,
 };
+use ledgeline_core::reports::account_groups::GroupSource;
 use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::reports::balance_sheet::BalanceSheetReport;
 use ledgeline_core::reports::income_statement::{Columns, IncomeStatementReport};
@@ -1787,7 +1788,8 @@ impl Parity {
     /// equity): `balance_sheet_columns` at each span's end, market-valued into
     /// the forecast's target, exactly as `projected_statements` calls it.
     /// Computed groups (retained earnings, the valuation adjustment) have no
-    /// rows and hledger has no such accounts, so only rows are compared.
+    /// account; they are compared as hledger's synthesised
+    /// `equity:retained earnings` row.
     fn ledgeline_bs(&self) -> (Table, Table) {
         let ends: Vec<String> = self.spans().into_iter().map(|span| span.to).collect();
         let sheets = balance_sheet_columns(
@@ -1820,8 +1822,17 @@ impl Parity {
                 } else {
                     &mut sheet
                 };
-                for (account, own) in section.groups.iter().flat_map(|group| &group.members) {
-                    put(table, account, own, column, sheets.len());
+                for group in &section.groups {
+                    for (account, own) in &group.members {
+                        put(table, account, own, column, sheets.len());
+                    }
+                    // hledger's `bse` shows revenues and expenses not yet
+                    // closed as one `equity:retained earnings` row, valued
+                    // like the rest of the report — Ledgeline's retained
+                    // earnings plus its valuation adjustment.
+                    if group.source == GroupSource::Computed {
+                        put(table, HLEDGER_RETAINED, &group.total, column, sheets.len());
+                    }
                 }
             }
         }
@@ -2145,6 +2156,10 @@ fn csv_fields(line: &str) -> Vec<String> {
         .collect()
 }
 
+/// The row hledger's `bse` adds for revenues and expenses not yet closed
+/// (hledger 4c743a266).
+const HLEDGER_RETAINED: &str = "equity:retained earnings";
+
 /// Run the parity claim for each fixture × cadence, skipping without the
 /// opt-in.
 fn parity(files: &[&'static str], cadences: &[Cadence]) {
@@ -2395,7 +2410,8 @@ fn assert_growth_deviations(run: &Parity) {
     });
 
     // The house's appreciation sits in the gains account, which hledger never
-    // sees; every other equity account agrees.
+    // sees, and retained earnings carries the grown flows and the grown AAPL
+    // price (deviations 1 and 3); every other equity account agrees.
     let their_equity: Table = run
         .hledger_table("bse", true)
         .into_iter()
@@ -2411,7 +2427,7 @@ fn assert_growth_deviations(run: &Parity) {
         "bse equity (outside gains)",
         &their_equity,
         &our_equity,
-        &|a| a == gains,
+        &|a| a == gains || a == HLEDGER_RETAINED,
     );
 }
 

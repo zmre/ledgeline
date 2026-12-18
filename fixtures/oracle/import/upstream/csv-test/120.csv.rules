@@ -1,0 +1,5 @@
+fields date, cost
+decimal-mark ,
+account1 assets:b:{%date, %cost EUR}
+amount1 2 AAA
+account2 equity:x

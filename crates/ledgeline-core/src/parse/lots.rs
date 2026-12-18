@@ -249,6 +249,11 @@ pub(super) fn top_level_at(text: &str) -> Option<usize> {
     None
 }
 
+/// hledger's error for Ledger's fixated costs (`{=X}`, `{{=X}}`, `@ =X`).
+const FIXATED_COST: &str = "fixated costs ({=AMT}, @ =AMT) are not supported; use an \
+     ordinary cost (@ AMT) or cost basis ({AMT}), or for a fixed value, a separate commodity \
+     with a single P price\n(hledger 2 refuses this)";
+
 /// Turn the annotation groups into a [`Lot`] for an amount of `quantity`.
 ///
 /// The context's default year resolves a yearless Ledger `[DATE]`; hledger's
@@ -272,6 +277,11 @@ pub(super) fn build_lot(text: LotText, quantity: Dec, amt: AmountCtx) -> Result<
             Some(rest) => (true, rest.trim()),
             None => (false, inner.as_str()),
         };
+        // Ledger's fixated lot cost: read (the writers keep it), but hledger
+        // rejects it since #2854, as it rejects `@ =X`.
+        if fixed {
+            amt.note(FIXATED_COST.to_string());
+        }
         // hledger 2 reads a date and label in `{{DATE, "LABEL", TOTAL}}` too.
         let cost_text = if fixed {
             inner

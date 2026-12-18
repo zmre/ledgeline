@@ -494,6 +494,27 @@ pub struct Posting {
     /// journal lot tracking has not run over (the editor's model, a
     /// request body). Behind an [`Arc`] so a cloned posting costs a pointer.
     pub lot: Option<Arc<PostingLot>>,
+    /// hledger's hidden tags for a posting's part in a lot entry that
+    /// [`Self::lot`] does not carry: equity conversion postings and the
+    /// postings they stand for, and in-kind disposals priced at cost.
+    /// Empty everywhere lot tracking has not run.
+    pub lot_marks: LotMarks,
+}
+
+/// hledger's hidden posting tags `_cost-posting`, `_conversion-posting` and
+/// `_atcost-disposal` ([`Posting::lot_marks`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LotMarks {
+    /// `_cost-posting`: equity conversion postings represent this posting's
+    /// cost, so balancing ignores the cost (hledger's
+    /// `postingCostIsRedundant`).
+    pub cost_posting: bool,
+    /// `_conversion-posting`: one of a matched pair of equity conversion
+    /// postings.
+    pub conversion_posting: bool,
+    /// `_atcost-disposal`: units disposed of without a price, received by a
+    /// non-lot account, and so priced at their cost basis.
+    pub atcost_disposal: bool,
 }
 
 impl Posting {

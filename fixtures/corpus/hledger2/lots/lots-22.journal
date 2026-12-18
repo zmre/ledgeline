@@ -1,0 +1,7 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots.test, input 22: 22. print -O ledger also shows lot costs without digit group marks. (#2882)
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity $1,000.00
+
+2026-01-01 buy
+    assets:investment    10 AAPL {2026-01-01, $1,500.00}
+    assets:cash

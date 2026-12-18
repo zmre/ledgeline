@@ -1,0 +1,11 @@
+2019-01-01 opening
+    equity:opening           -1000 EUR
+    assets:cash
+
+2019-01-05
+    income:salary             -300 EUR
+    assets:cash
+
+2019-01-06
+    assets:cash               -100 EUR
+    expenses:food

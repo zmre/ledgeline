@@ -486,6 +486,7 @@ fn build_posting(
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     })
 }
 

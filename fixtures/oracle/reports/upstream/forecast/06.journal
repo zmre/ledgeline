@@ -1,6 +1,0 @@
-Y 2000
-
-~ 15  forecast
-
-; a real transaction to set the start of the forecast window
-2000/1/1 real

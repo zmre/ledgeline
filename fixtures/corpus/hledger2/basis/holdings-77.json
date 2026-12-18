@@ -34,7 +34,7 @@
         "decimalMantissa": 38,
         "decimalPlaces": 1
       },
-      "xirr": 462323.8202085916
+      "xirr": null
     },
     {
       "account": "assets:x:c",
@@ -80,7 +80,7 @@
         "decimalMantissa": 38,
         "decimalPlaces": 1
       },
-      "xirr": 462323.8202085916
+      "xirr": null
     },
     {
       "account": "assets:x:c",
