@@ -34,7 +34,7 @@
         "decimalMantissa": 481,
         "decimalPlaces": 1
       },
-      "xirr": -50.18736261399827
+      "xirr": null
     },
     {
       "account": "assets:broker",
@@ -59,7 +59,7 @@
         "decimalMantissa": 370,
         "decimalPlaces": 1
       },
-      "xirr": 196.45020054383116
+      "xirr": null
     },
     {
       "account": "assets:broker",
@@ -84,7 +84,7 @@
         "decimalMantissa": 148,
         "decimalPlaces": 1
       },
-      "xirr": -86.11853031663779
+      "xirr": null
     },
     {
       "account": "assets:unpriced",
@@ -149,7 +149,7 @@
         "decimalMantissa": 481,
         "decimalPlaces": 1
       },
-      "xirr": -50.18736261399827
+      "xirr": null
     },
     {
       "account": "assets:broker",
@@ -174,7 +174,7 @@
         "decimalMantissa": 370,
         "decimalPlaces": 1
       },
-      "xirr": 196.45020054383116
+      "xirr": null
     },
     {
       "account": "assets:broker",
@@ -199,7 +199,7 @@
         "decimalMantissa": 148,
         "decimalPlaces": 1
       },
-      "xirr": -86.11853031663779
+      "xirr": null
     },
     {
       "account": "assets:unpriced",

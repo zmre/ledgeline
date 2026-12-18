@@ -33,7 +33,7 @@
         "decimalMantissa": 740,
         "decimalPlaces": 1
       },
-      "xirr": 22.749651832464735
+      "xirr": null
     },
     {
       "account": "assets:apples",
@@ -58,7 +58,7 @@
         "decimalMantissa": 260,
         "decimalPlaces": 1
       },
-      "xirr": 490.50704695367943
+      "xirr": null
     }
   ],
   "output_e": [
@@ -85,7 +85,7 @@
         "decimalMantissa": 740,
         "decimalPlaces": 1
       },
-      "xirr": 22.749651832464735
+      "xirr": null
     },
     {
       "account": "assets:apples",
@@ -110,7 +110,7 @@
         "decimalMantissa": 260,
         "decimalPlaces": 1
       },
-      "xirr": 490.50704695367943
+      "xirr": null
     }
   ]
 }

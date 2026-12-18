@@ -1,0 +1,53 @@
+{
+  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "case": 99,
+  "title": "99. With a report interval, the XIRR column is shown when some period has an XIRR:",
+  "journal": "holdings-99.journal",
+  "args": [
+    "holdings",
+    "-Y",
+    "-e",
+    "2026-01-01"
+  ],
+  "output": [
+    {
+      "avgcost": "$10",
+      "date": "2024-12-31",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$110",
+      "ugain": "$10",
+      "ugainpct": {
+        "decimalMantissa": 100,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$11",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": null
+    },
+    {
+      "avgcost": "$10",
+      "date": "2025-12-31",
+      "rgain": null,
+      "totalcost": "$100",
+      "totalvalue": "$120",
+      "ugain": "$20",
+      "ugainpct": {
+        "decimalMantissa": 200,
+        "decimalPlaces": 1
+      },
+      "unitprice": "$12",
+      "units": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0
+      },
+      "unpriced": [],
+      "xirr": 12.211210099924363
+    }
+  ],
+  "output_e": null
+}

@@ -34,7 +34,7 @@
         "decimalMantissa": 198,
         "decimalPlaces": 1
       },
-      "xirr": 820.5166973599275
+      "xirr": null
     },
     {
       "account": "assets:{2026-01-02, $12}",
@@ -59,7 +59,7 @@
         "decimalMantissa": 802,
         "decimalPlaces": 1
       },
-      "xirr": 8.881784197001252E-14
+      "xirr": null
     }
   ],
   "output_e": [
@@ -86,7 +86,7 @@
         "decimalMantissa": 198,
         "decimalPlaces": 1
       },
-      "xirr": 820.5166973599275
+      "xirr": null
     },
     {
       "account": "assets:{2026-01-02, $12}",
@@ -111,7 +111,7 @@
         "decimalMantissa": 802,
         "decimalPlaces": 1
       },
-      "xirr": 8.881784197001252E-14
+      "xirr": null
     }
   ]
 }

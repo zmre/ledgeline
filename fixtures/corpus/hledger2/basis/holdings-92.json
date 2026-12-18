@@ -11,9 +11,9 @@
   "output": [
     {
       "account": "assets:wallet",
-      "age": 125,
+      "age": 490,
       "commodity": "BTC",
-      "date": "2026-06-29",
+      "date": "2025-06-29",
       "rgain": null,
       "totalcost": "$1000",
       "totalvalue": "$1148",
@@ -32,15 +32,15 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": 49.734161131273936
+      "xirr": 10.847168240443406
     }
   ],
   "output_e": [
     {
       "account": "assets:wallet",
-      "age": 125,
+      "age": 490,
       "commodity": "BTC",
-      "date": "2026-06-29",
+      "date": "2025-06-29",
       "rgain": null,
       "totalcost": "$1000",
       "totalvalue": "$1148",
@@ -59,7 +59,7 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": 49.734161131273936
+      "xirr": 10.847168240443406
     }
   ]
 }

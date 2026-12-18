@@ -34,7 +34,7 @@
         "decimalMantissa": 990,
         "decimalPlaces": 1
       },
-      "xirr": 221.65103640882126
+      "xirr": null
     },
     {
       "account": "assets:broker",
@@ -59,7 +59,7 @@
         "decimalMantissa": 10,
         "decimalPlaces": 1
       },
-      "xirr": 215.2368453371567
+      "xirr": null
     }
   ],
   "output_e": [
@@ -86,7 +86,7 @@
         "decimalMantissa": 990,
         "decimalPlaces": 1
       },
-      "xirr": 221.65103640882126
+      "xirr": null
     },
     {
       "account": "assets:broker",
@@ -111,7 +111,7 @@
         "decimalMantissa": 10,
         "decimalPlaces": 1
       },
-      "xirr": 215.2368453371567
+      "xirr": null
     }
   ]
 }

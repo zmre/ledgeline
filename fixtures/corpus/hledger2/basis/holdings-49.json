@@ -32,7 +32,7 @@
         "decimalMantissa": 500,
         "decimalPlaces": 1
       },
-      "xirr": 4196.541076615883
+      "xirr": null
     },
     {
       "account": "assets:broker:sub",
@@ -57,7 +57,7 @@
         "decimalMantissa": 500,
         "decimalPlaces": 1
       },
-      "xirr": 877.8513617362185
+      "xirr": null
     }
   ],
   "output_e": [
@@ -84,7 +84,7 @@
         "decimalMantissa": 500,
         "decimalPlaces": 1
       },
-      "xirr": 4196.541076615883
+      "xirr": null
     },
     {
       "account": "assets:broker:sub",
@@ -109,7 +109,7 @@
         "decimalMantissa": 500,
         "decimalPlaces": 1
       },
-      "xirr": 877.8513617362185
+      "xirr": null
     }
   ]
 }

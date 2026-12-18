@@ -32,12 +32,7 @@
       "poriginal": null,
       "preal": "VirtualPosting",
       "pstatus": "Unmarked",
-      "ptags": [
-        [
-          "_cost-posting",
-          ""
-        ]
-      ],
+      "ptags": [],
       "ptransaction_": "1"
     },
     [
@@ -94,12 +89,7 @@
       "poriginal": null,
       "preal": "VirtualPosting",
       "pstatus": "Unmarked",
-      "ptags": [
-        [
-          "_conversion-posting",
-          ""
-        ]
-      ],
+      "ptags": [],
       "ptransaction_": "1"
     },
     [
@@ -156,12 +146,7 @@
       "poriginal": null,
       "preal": "VirtualPosting",
       "pstatus": "Unmarked",
-      "ptags": [
-        [
-          "_conversion-posting",
-          ""
-        ]
-      ],
+      "ptags": [],
       "ptransaction_": "1"
     },
     [

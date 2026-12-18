@@ -3,7 +3,7 @@
 commodity BTC  ; lots:
 P 2026-11-01 BTC $70000
 
-2026-06-29 buy at an exchange
+2025-06-29 buy at an exchange
     assets:exchange      0.0164022 BTC @ $60967.43
     assets:cash
 

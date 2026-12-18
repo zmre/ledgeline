@@ -1,29 +1,29 @@
 {
   "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 67,
-  "title": "67. A holding bought on the report date with a partial loss has no XIRR (unlike a total loss; see test 65).",
+  "title": "67. From a year after it was bought, it has one.",
   "journal": "holdings-67.journal",
   "args": [
     "holdings",
     "-e",
-    "2025-06-02"
+    "2026-06-02"
   ],
   "output": [
     {
       "account": "assets:broker",
-      "age": 0,
+      "age": 365,
       "commodity": "F",
       "date": "2025-06-01",
       "rgain": null,
       "totalcost": "$100",
-      "totalvalue": "$50",
-      "ugain": "$-50",
+      "totalvalue": "$110",
+      "ugain": "$10",
       "ugainpct": {
-        "decimalMantissa": -500,
+        "decimalMantissa": 100,
         "decimalPlaces": 1
       },
       "unitcost": "$10",
-      "unitprice": "$5",
+      "unitprice": "$11",
       "units": {
         "decimalMantissa": 10,
         "decimalPlaces": 0
@@ -32,25 +32,25 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": null
+      "xirr": 10.007104860706661
     }
   ],
   "output_e": [
     {
       "account": "assets:broker",
-      "age": 0,
+      "age": 365,
       "commodity": "F",
       "date": "2025-06-01",
       "rgain": null,
       "totalcost": "$100",
-      "totalvalue": "$50",
-      "ugain": "$-50",
+      "totalvalue": "$110",
+      "ugain": "$10",
       "ugainpct": {
-        "decimalMantissa": -500,
+        "decimalMantissa": 100,
         "decimalPlaces": 1
       },
       "unitcost": "$10",
-      "unitprice": "$5",
+      "unitprice": "$11",
       "units": {
         "decimalMantissa": 10,
         "decimalPlaces": 0
@@ -59,7 +59,7 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": null
+      "xirr": 10.007104860706661
     }
   ]
 }
