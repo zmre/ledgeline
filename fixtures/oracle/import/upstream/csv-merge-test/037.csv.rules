@@ -1,0 +1,4 @@
+fields date, x
+if %date .
+ each row
+  account assets:a

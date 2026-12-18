@@ -1,0 +1,4 @@
+fields date, x
+each row
+ account assets:a
+ date %date

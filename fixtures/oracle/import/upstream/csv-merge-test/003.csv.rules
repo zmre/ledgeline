@@ -1,0 +1,6 @@
+fields id, date, desc, acct, amt
+merge by %id
+description %desc
+account1 %acct
+amount1  %amt
+account2 assets:cash

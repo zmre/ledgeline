@@ -1,0 +1,4 @@
+INV1,invoice,2026-01-01,sale,income:sales,-100
+INV1,line,2026-01-01,,assets:receivable,100
+INV2,payment,2026-01-02,paid,assets:bank,100
+INV2,line,2026-01-02,,assets:receivable,-100

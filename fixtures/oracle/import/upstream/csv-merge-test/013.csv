@@ -1,0 +1,6 @@
+1001,2026-01-05,invoice ACME,,,
+,,,assets:receivable,100,
+,,,income:sales,-100,
+,2026-01-07,adjustment,,,new
+,,,assets:receivable,5,
+,,,income:sales,-5,

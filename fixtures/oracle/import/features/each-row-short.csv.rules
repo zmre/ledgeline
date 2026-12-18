@@ -1,0 +1,11 @@
+# each row short form: a header row and an empty row make nothing, a
+# balance without an amount, a virtual account, a zero amount.
+fields id, date, desc, acct, amt, bal
+merge while %id ^$
+description %desc
+each row
+ account %acct
+ amount  %amt
+ balance %bal
+ if %acct ^\(
+  comment memo row %id_1

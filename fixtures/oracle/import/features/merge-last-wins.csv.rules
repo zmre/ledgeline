@@ -1,0 +1,17 @@
+# Of several merge rules for a record, the last matching one wins, and a
+# matching if block's beats the top-level one.
+fields id, k, date, desc, amt
+description %desc
+account1 a
+amount1  %amt
+account2 b
+amount2  %amt_2
+account3 c
+amount3  %amt_3
+merge 2
+if %k a
+ merge 2
+if %desc first|fourth
+ merge 1
+if %desc first
+ merge 2

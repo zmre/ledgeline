@@ -1,0 +1,9 @@
+skip 1
+fields txnidx, date, d2, status, code, description, comment, acct, amt, comm, debit, credit, pstatus, pcomment
+merge by %txnidx
+account1 %acct
+amount1  %amt %comm
+account2 %acct_2
+amount2  %amt_2 %comm_2
+account3 %acct_3
+amount3  %amt_3 %comm_3

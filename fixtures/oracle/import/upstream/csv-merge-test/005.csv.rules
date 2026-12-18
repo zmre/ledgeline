@@ -1,0 +1,6 @@
+fields id, date, desc, amt
+merge by %id
+description %desc
+account1 expenses:food
+amount1  %amt
+account2 assets:cash

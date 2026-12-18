@@ -1,0 +1,7 @@
+fields date, desc, amt
+description %desc
+account1 assets:cash
+amount1  -%amt
+each row
+ account expenses:food
+ amount  %amt

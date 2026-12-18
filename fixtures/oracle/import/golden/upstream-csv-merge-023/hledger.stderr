@@ -1,0 +1,26 @@
+hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/023.csv:1-3:
+1 | 2026-01-01
+  |     assets:bank                                  100
+  |     assets:cash
+  |     assets:savings
+
+This multi-commodity transaction is unbalanced.
+There can't be more than one real posting with no amount.
+(Remember to put two or more spaces between account and amount.)
+this entry was converted with rules file fixtures/oracle/import/upstream/csv-merge-test/023.csv.rules, from:
+record: 1,2026-01-01,assets:bank,100,1,2026-01-01,assets:cash,,1,2026-01-01,assets:savings,
+row 1:
+  %1 id    1
+  %2 date  2026-01-01
+  %3 acct  assets:bank
+  %4 amt   100
+row 2:
+  %1_2 id_2    1
+  %2_2 date_2  2026-01-01
+  %3_2 acct_2  assets:cash
+  %4_2 amt_2   
+row 3:
+  %1_3 id_3    1
+  %2_3 date_3  2026-01-01
+  %3_3 acct_3  assets:savings
+  %4_3 amt_3

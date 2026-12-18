@@ -1,0 +1,6 @@
+fields id, date, acct, in, out
+merge by %id
+each row
+ account    %acct
+ amount-in  %in
+ amount-out %out

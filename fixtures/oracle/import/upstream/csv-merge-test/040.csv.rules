@@ -1,0 +1,5 @@
+fields date, x
+each row
+ account assets:a
+each row
+ account assets:b

@@ -1,0 +1,6 @@
+hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/038.csv.rules:2:1:
+  |
+2 | each row
+  | ^
+start of each row block found, but no rules afterward
+(the rules in an each row block should be indented)

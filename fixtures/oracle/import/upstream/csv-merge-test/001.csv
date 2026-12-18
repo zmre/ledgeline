@@ -1,0 +1,4 @@
+1,2026-01-01,groceries,expenses:food,10
+1,2026-01-01,groceries,assets:cash,-10
+2,2026-01-02,salary,income:job,-100
+2,2026-01-02,salary,assets:bank,100

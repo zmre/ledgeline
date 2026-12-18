@@ -1,0 +1,6 @@
+fields id, date, desc, acct, amt
+merge while %id_2 ^$
+description %desc
+account1 assets:a
+amount1  1
+account2 assets:b
