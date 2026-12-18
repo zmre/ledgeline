@@ -56,8 +56,11 @@ export type ReportQuery =
     // From/To, not End + Periods: only the range and its grain.
     | {tab: "cf"; from: string; to: string; interval: ReportInterval; depth: number}
     | {tab: "nw"; end: string; interval: ReportInterval; count: number; depth: number}
-    // Cash flow's window, plus whether empty accounts are rows.
-    | {tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean};
+    // Cash flow's window, plus whether empty accounts are rows. `valueIn`
+    // (with the `commodity` it converts) only when "Show as" is chosen: picking
+    // a commodity alone narrows on the client, with no refetch.
+    | {tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean}
+    | {tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean; commodity: string; valueIn: string};
 
 /** Map ReportParams → the active tab's endpoint query (drives both the fetch and the refetch key). */
 export function buildReportQuery(params: ReportParams): ReportQuery {
@@ -76,8 +79,17 @@ export function buildReportQuery(params: ReportParams): ReportQuery {
             return {tab: "cf", from: params.cfFrom, to: params.cfTo, interval: params.interval, depth: params.depth};
         case "nw":
             return {tab: "nw", end: params.end, interval: params.interval, count: params.count, depth: params.depth};
-        case "accounts":
-            return {tab: "accounts", from: params.cfFrom, to: params.cfTo, interval: params.interval, depth: params.depth, empty: params.empty};
+        case "accounts": {
+            const window = {
+                tab: "accounts" as const,
+                from: params.cfFrom,
+                to: params.cfTo,
+                interval: params.interval,
+                depth: params.depth,
+                empty: params.empty,
+            };
+            return params.commodity !== null && params.showAs !== null ? {...window, commodity: params.commodity, valueIn: params.showAs} : window;
+        }
     }
 }
 
@@ -145,7 +157,16 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
         case "nw":
             return decodePeriodReport(await api.netWorth({end: query.end, interval: query.interval, count: query.count, depth: query.depth}));
         case "accounts":
-            return decodeAccountReport(await api.accounts({from: query.from, to: query.to, interval: query.interval, depth: query.depth, empty: query.empty}));
+            return decodeAccountReport(
+                await api.accounts({
+                    from: query.from,
+                    to: query.to,
+                    interval: query.interval,
+                    depth: query.depth,
+                    empty: query.empty,
+                    ...("valueIn" in query ? {commodity: query.commodity, valueIn: query.valueIn} : {}),
+                })
+            );
     }
 }
 

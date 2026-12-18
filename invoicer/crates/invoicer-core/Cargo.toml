@@ -9,6 +9,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["hledger", "invoicing", "accounting", "invoice", "finance"]
 categories = ["finance"]
 # Published (since 0.4.0) only because `ledgeline-invoicer` depends on it:

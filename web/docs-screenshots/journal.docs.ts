@@ -74,9 +74,10 @@ test("problems drawer", async ({page}) => {
 });
 
 test("export button", async ({page}) => {
-    const button = page.getByRole("button", {name: "Export journal as xlsx"});
+    // A menu now (.xlsx or .journal), in the totals footer.
+    const menu = page.getByTestId("journal-export-menu");
     const footer = page.locator("footer");
-    const drawn = await annotate(page, [{kind: "arrow", target: button, from: {dx: 230, dy: 0}, label: "Download as .xlsx"}]);
+    const drawn = await annotate(page, [{kind: "arrow", target: menu, from: {dx: 230, dy: 0}, label: "Export .xlsx or .journal"}]);
     await shot(page, SECTION, "export-button", {clip: [footer, drawn], padding: 6});
 });
 

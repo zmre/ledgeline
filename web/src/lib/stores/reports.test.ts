@@ -106,6 +106,18 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
         expect(sameReportQuery(IS, {tab: "is", from: "2026-01-01", to: "2026-12-31", interval: "monthly", depth: null, budget: false})).toBe(false);
     });
 
+    it("refetches Accounts for Show as, but not for a commodity alone", () => {
+        const params = {...defaultReportParams(), tab: "accounts" as const};
+        const plain = buildReportQuery(params);
+        // Picking a commodity narrows on the client: the same query.
+        expect(sameReportQuery(plain, buildReportQuery({...params, commodity: "AAPL"}))).toBe(true);
+        const shown = buildReportQuery({...params, commodity: "AAPL", showAs: "$"});
+        expect(shown).toMatchObject({commodity: "AAPL", valueIn: "$"});
+        expect(sameReportQuery(plain, shown)).toBe(false);
+        // Show as means nothing without a commodity.
+        expect(sameReportQuery(plain, buildReportQuery({...params, showAs: "$"}))).toBe(true);
+    });
+
     it("builds the bs query without a depth, whatever the shared field holds", () => {
         // The balance sheet asks the engine for an UNCLAMPED report — expanding
         // a group has to show all of it — and absent is how that endpoint spells

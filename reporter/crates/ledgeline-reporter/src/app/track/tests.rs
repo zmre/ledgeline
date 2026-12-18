@@ -397,6 +397,30 @@ async fn the_detail_lists_entries_and_the_report_text() {
     assert_eq!(body["name"], "fitness-run");
 }
 
+/// By week the Summary is the last 7 days, not the week so far (just today
+/// on a Monday). hledger reads the real clock, not `today=`, so this only
+/// checks that the block renders under its title. Pinned with hledger's
+/// `--today 2026-12-07`, the fixture's last 7 days read 6.5 mi where the
+/// `-W` week read 0.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_week_summary_is_the_last_seven_days() {
+    let h = harness();
+    let (status, body) = h
+        .call(
+            "GET",
+            &format!("/api/track/detail?tracker=fitness:run&interval=W&today={TODAY}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let summary = &body["blocks"][0];
+    assert_eq!(summary["title"], "Summary");
+    assert!(summary["error"].is_null(), "{summary}");
+    let svg = summary["svg"].as_str().expect("an svg");
+    assert!(svg.contains("<title id=\"lr-"), "{svg}");
+    assert!(svg.contains(">Last 7 days</title>"), "{svg}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_accounts_editor_lists_and_saves_a_tag() {
     let h = harness();

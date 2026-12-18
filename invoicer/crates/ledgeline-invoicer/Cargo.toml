@@ -6,6 +6,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["hledger", "invoicing", "accounting", "invoice", "finance"]
 categories = ["command-line-utilities", "finance"]
 
@@ -21,6 +22,7 @@ include = [
     "spa/**/*",
     "templates/**/*",
     "build.rs",
+    "README.md",
     "Cargo.toml",
 ]
 
