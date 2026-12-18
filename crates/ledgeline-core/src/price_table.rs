@@ -56,6 +56,19 @@ struct Inner {
     to_pairs: Vec<usize>,
     /// Row indices in declaration order, built on first use.
     declared: OnceLock<Vec<u32>>,
+    /// The journal's commodity aliases as fixed exchange rates.
+    alias_rates: Arc<[AliasRate]>,
+}
+
+/// A commodity alias as a fixed exchange rate: one `canonical` unit is
+/// `per_canonical` `alias` units (`60` for `commodity hrs ; alias: 60 min`,
+/// `1` for an alias with no quantity). hledger values with these only when
+/// market prices can't convert (see `reports::prices::PriceGraph::rate`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AliasRate {
+    pub canonical: Commodity,
+    pub alias: Commodity,
+    pub per_canonical: Dec,
 }
 
 /// One price. 24 bytes; the pair it belongs to gives its commodities.
@@ -106,6 +119,19 @@ impl PriceTable {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.rows.is_empty()
+    }
+
+    /// The table with `rates` as its commodity alias rates.
+    #[must_use]
+    pub fn with_alias_rates(mut self, rates: Vec<AliasRate>) -> PriceTable {
+        Arc::make_mut(&mut self.0).alias_rates = rates.into();
+        self
+    }
+
+    /// The commodity alias rates of the journal this table came from.
+    #[must_use]
+    pub fn alias_rates(&self) -> &[AliasRate] {
+        &self.0.alias_rates
     }
 
     /// Every price, in declaration order.
@@ -214,7 +240,9 @@ impl PriceTable {
             edit(&mut directive)?;
             builder.push_directive(&directive);
         }
-        Ok(builder.finish())
+        Ok(builder
+            .finish()
+            .with_alias_rates(self.alias_rates().to_vec()))
     }
 
     fn declared(&self) -> &[u32] {
@@ -774,6 +802,7 @@ impl PriceTableBuilder {
             by_to,
             to_pairs,
             declared: OnceLock::new(),
+            alias_rates: Arc::default(),
         }))
     }
 }

@@ -21,7 +21,7 @@
 use super::mixed_amount::MixedAmount;
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
 use crate::model::{Amount, AmountStyle, Commodity, CostKind, PriceDirective, Transaction};
-use crate::price_table::{Pair, PriceTable, Row};
+use crate::price_table::{AliasRate, Pair, PriceTable, Row};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -176,6 +176,8 @@ pub struct PriceDb {
     /// lexical ties — the candidate valuation targets. Empty when there are no
     /// directives.
     targets: Vec<Commodity>,
+    /// Every layer's commodity alias rates, the last resort of a search.
+    aliases: Arc<[AliasRate]>,
     /// The graphs [`PriceDb::graph_at`] has built, by date.
     graphs: GraphMemo,
 }
@@ -337,9 +339,18 @@ impl PriceDb {
         }
         let mut targets: Vec<Commodity> = counts.keys().map(|target| (*target).clone()).collect();
         targets.sort_by_key(|target| std::cmp::Reverse(counts[target]));
+        let mut aliases: Vec<AliasRate> = Vec::new();
+        for layer in layers.iter() {
+            for rate in layer.table.alias_rates() {
+                if !aliases.contains(rate) {
+                    aliases.push(rate.clone());
+                }
+            }
+        }
         PriceDb {
             targets,
             layers,
+            aliases: aliases.into(),
             graphs: GraphMemo::default(),
         }
     }
@@ -506,6 +517,7 @@ impl PriceDb {
         let graph = Arc::new(PriceGraph {
             bounds: self.layers.iter().map(|layer| layer.bound(as_of)).collect(),
             layers: Arc::clone(&self.layers),
+            aliases: Arc::clone(&self.aliases),
             state: Mutex::default(),
         });
         memo.insert(as_of.to_string(), Arc::clone(&graph));
@@ -552,6 +564,8 @@ pub struct PriceGraph {
     layers: Arc<[PriceLayer]>,
     /// Per layer, the date-id bound in effect at the graph's date.
     bounds: Vec<u32>,
+    /// Commodity alias rates, tried only when market prices can't convert.
+    aliases: Arc<[AliasRate]>,
     state: Mutex<GraphState>,
 }
 
@@ -607,9 +621,19 @@ impl PriceGraph {
         if let Some(rate) = state.rates.get(&(start, end)) {
             return Ok(*rate);
         }
+        // hledger's search order: a forward chain, then any chain; then, as
+        // a last resort, both again with commodity aliases as fixed rates.
         let rate = self
-            .shortest_path(&mut state, start, end, false)
-            .or_else(|| self.shortest_path(&mut state, start, end, true))
+            .shortest_path(&mut state, start, end, false, false)
+            .or_else(|| self.shortest_path(&mut state, start, end, true, false))
+            .or_else(|| {
+                (!self.aliases.is_empty())
+                    .then(|| {
+                        self.shortest_path(&mut state, start, end, false, true)
+                            .or_else(|| self.shortest_path(&mut state, start, end, true, true))
+                    })
+                    .flatten()
+            })
             .map(|chain| chain_rate(&chain))
             .transpose()?;
         state.rates.insert((start, end), rate);
@@ -695,12 +719,39 @@ impl PriceGraph {
         }
     }
 
+    /// `node`'s edges (as [`PriceGraph::edges`]) followed by its commodity
+    /// alias rates, each to a commodity it has no market price with, in
+    /// declaration order: one `canonical` unit is `per_canonical` `alias`
+    /// units, and the reverse.
+    fn alias_edges(&self, state: &mut GraphState, node: usize, reverse: bool) -> Edges {
+        let market = self.edges(state, node, true);
+        let mut edges: Vec<(usize, Dec)> = self.edges(state, node, reverse).to_vec();
+        let name = state.names[node].clone();
+        for alias in self.aliases.iter() {
+            let (other, rate) = if alias.canonical == name {
+                (&alias.alias, Some(alias.per_canonical))
+            } else if alias.alias == name {
+                (&alias.canonical, reverse_rate(alias.per_canonical))
+            } else {
+                continue;
+            };
+            let other = state.id(other);
+            if let Some(rate) = rate
+                && !market.iter().any(|&(next, _)| next == other)
+                && !edges.iter().any(|&(next, _)| next == other)
+            {
+                edges.push((other, rate));
+            }
+        }
+        edges.into()
+    }
+
     /// The forward-only chain from `from` to `to`, as its edge rates.
     #[cfg(test)]
     fn forward_chain(&self, from: &Commodity, to: &Commodity) -> Option<Vec<Dec>> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (start, end) = (state.id(from), state.id(to));
-        self.shortest_path(&mut state, start, end, false)
+        self.shortest_path(&mut state, start, end, false, false)
     }
 
     /// The rates along the shortest chain from `start` to `end`, or `None` when
@@ -719,12 +770,18 @@ impl PriceGraph {
         start: usize,
         end: usize,
         reverse: bool,
+        aliases: bool,
     ) -> Option<Vec<Dec>> {
         let mut reached_by: HashMap<usize, (usize, Dec)> = HashMap::new();
         let mut seen: HashSet<usize> = HashSet::from([start]);
         let mut queue = std::collections::VecDeque::from([start]);
         while let Some(node) = queue.pop_front() {
-            for &(next, rate) in self.edges(state, node, reverse).iter() {
+            let edges = if aliases {
+                self.alias_edges(state, node, reverse)
+            } else {
+                self.edges(state, node, reverse)
+            };
+            for &(next, rate) in edges.iter() {
                 if !seen.insert(next) {
                     continue;
                 }
@@ -1521,6 +1578,48 @@ mod tests {
         db.graph_at(as_of)
             .rate(&c(from), &c(to))
             .expect("rate math does not overflow")
+    }
+
+    /// Commodity aliases are fixed rates, the last resort of a search: amounts
+    /// can be shown in an alias, and a price written in one (here `J`, an
+    /// alias of `kJ`, so the price reads as 0.05 kJ) still reaches it.
+    #[test]
+    fn commodity_aliases_convert_when_prices_cannot() {
+        let journal = crate::parse_journal(
+            "commodity 1,000.0 kJ ; alias: 1e3 J\ncommodity 1. TOK ; alias: 1e-3 kTOK\n\
+             commodity 1.00 hrs ; alias: 60 min\nP 2026-01-01 TOK 50 J\n",
+            "x.journal",
+        )
+        .unwrap();
+        let db = PriceDb::from_table(&journal.prices);
+        let value = |commodity: &str, qty: Dec, target: &str| {
+            let ma = MixedAmount::single(c(commodity), qty);
+            value_at(&ma, &c(target), &db, "2026-02-01", None).unwrap()
+        };
+        // hledger: `bal -X J` on 10 TOK => 500.0 J; `-X kJ` => 0.5 kJ;
+        // `-X min` on 1.5 hrs => 90.00 min. `-X kTOK` shows 0.01 kTOK as `0`.
+        assert_eq!(value("TOK", Dec::new(10, 0), "J"), Dec::new(500, 0));
+        assert_eq!(value("TOK", Dec::new(10, 0), "kJ"), Dec::new(5, 1));
+        assert_eq!(value("hrs", Dec::new(15, 1), "min"), Dec::new(90, 0));
+        assert_eq!(value("TOK", Dec::new(10, 0), "kTOK"), Dec::new(1, 2));
+        // Never a default valuation commodity.
+        assert_eq!(db.base_candidates(), [c("kJ")]);
+    }
+
+    /// An alias never changes a conversion market prices can make: with a
+    /// price between a commodity and its alias, the price wins.
+    #[test]
+    fn a_market_price_wins_over_an_alias_rate() {
+        let table = PriceTable::from(&[price("2026-01-01", "hrs", amount("min", 50, 0))][..])
+            .with_alias_rates(vec![AliasRate {
+                canonical: c("hrs"),
+                alias: c("min"),
+                per_canonical: Dec::new(60, 0),
+            }]);
+        let db = PriceDb::from_table(&table);
+        assert_eq!(rate(&db, "hrs", "min", "2026-02-01"), Some(Dec::new(50, 0)));
+        // Before the price, the alias rate converts.
+        assert_eq!(rate(&db, "hrs", "min", "2025-12-01"), Some(Dec::new(60, 0)));
     }
 
     /// `P GBP 1.20 EUR` + `P EUR $1.10` prices GBP in `$` at 1.32 even though no

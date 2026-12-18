@@ -54,6 +54,7 @@ use crate::model::{
     Amount, AmountStyle, AutoAmount, Commodity, CommodityAlias, CostKind, Journal, Posting,
     WrittenCommodity,
 };
+use crate::price_table::AliasRate;
 use std::collections::{BTreeMap, HashMap};
 
 /// The places a non-terminating unit-alias conversion is kept at (hledger
@@ -252,6 +253,17 @@ fn canonicalise(journal: &mut Journal) -> Result<(), ParseError> {
         }
         Ok::<(), ParseError>(())
     })?;
+    // The accepted aliases are also fixed exchange rates for valuation.
+    let mut rates: Vec<AliasRate> = table
+        .iter()
+        .map(|(symbol, target)| AliasRate {
+            canonical: target.canonical.clone(),
+            alias: Commodity(symbol.clone()),
+            per_canonical: target.per_unit.unwrap_or(Dec::new(1, 0)),
+        })
+        .collect();
+    rates.sort_by(|a, b| (&a.canonical, &a.alias).cmp(&(&b.canonical, &b.alias)));
+    journal.prices = std::mem::take(&mut journal.prices).with_alias_rates(rates);
     Ok(())
 }
 
