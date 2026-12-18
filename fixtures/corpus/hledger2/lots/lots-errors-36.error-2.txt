@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-errors-36.journal:13:
+13 | 2018-02-01 gift
+   |     assets:ex1                                FOO -0.15
+   |     expenses:gifts                             FOO 0.15
+
+expenses:gifts receives FOO without a price,
+so it is recorded at the cost basis of the lots it receives;
+but their bases are in different commodities ($, €), and a posting can have only one cost.
+Please write the price of this disposal (with @ or @@).
+
+Postings were read as: dispose, unclassified.

@@ -491,6 +491,7 @@ fn generate(
                 generated: Some(Arc::clone(&origin)),
                 elided: false,
                 lot: None,
+                lot_marks: crate::model::LotMarks::default(),
             })
         })
         .collect::<Result<Vec<_>, DecError>>()?;

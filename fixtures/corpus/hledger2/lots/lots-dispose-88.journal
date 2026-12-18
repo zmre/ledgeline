@@ -1,0 +1,13 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots-dispose.test, input 88: 98. Units moved without a price into an asset account opted out of lot tracking (lots: NONE)
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity FOO  ; lots: FIFO
+account assets:broker  ; type: A
+account assets:wallet  ; type: A, lots: NONE
+
+2026-01-01
+    assets:cash    $-100
+    assets:broker   10 FOO @ $10
+
+2026-02-01 move to an untracked wallet
+    assets:broker   -2 FOO
+    assets:wallet    2 FOO

@@ -1,11 +1,8 @@
 ; Ledger's lot syntax, which hledger 2 reads too: a note and a date
-; in any order, the fixed-price `{=…}`, and the total `{{…}}`.
+; in any order, and the total `{{…}}`. (Its fixed price `{=…}` is refused
+; since hledger #2854: errors/fixated-lot-cost.journal.)
 2026-01-19 Ledger note and date
     assets:broker      10 AAPL {$50} [2026-01-10] (lot1)
-    assets:cash        $-500
-
-2026-01-20 Fixed price
-    assets:broker      10 AAPL {=$50}
     assets:cash        $-500
 
 2026-01-21 Total lot cost

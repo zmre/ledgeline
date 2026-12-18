@@ -1887,6 +1887,7 @@ fn posting(account: &str, amount: &MixedAmount, style: &AmountStyle) -> Option<P
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     })
 }
 

@@ -68,6 +68,7 @@ fn blank_leg(account: &str) -> Posting {
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: ledgeline_core::model::LotMarks::default(),
     }
 }
 

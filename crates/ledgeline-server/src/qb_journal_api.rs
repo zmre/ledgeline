@@ -1271,6 +1271,7 @@ fn build_posting(
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: ledgeline_core::model::LotMarks::default(),
     })
 }
 
@@ -1995,6 +1996,7 @@ mod tests {
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: ledgeline_core::model::LotMarks::default(),
         }
     }
 

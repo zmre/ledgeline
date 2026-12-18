@@ -58,6 +58,7 @@ fn leg(account: &str, amount: Option<Amount>) -> Posting {
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: ledgeline_core::model::LotMarks::default(),
     }
 }
 

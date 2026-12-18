@@ -671,8 +671,166 @@ pub(crate) fn process(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn) -> Result<V
             }
         }
     }
+    let out = price_in_kind(cfg, out)?;
     *state = st;
     Ok(out)
+}
+
+/// `inKindOutflow`: the postings' in-kind outflow of `commodity`, if any:
+/// their priceless dispose postings of it, and their uncosted receipts of it
+/// by non-lot accounts (not asset or liability, or opted out with
+/// `lots: NONE`; equity conversion postings don't count, they stand for a
+/// sale's cost), when the two quantities are equal. Each as its index.
+fn in_kind_outflow(
+    cfg: &Config,
+    commodity: &Commodity,
+    postings: &[Work],
+) -> Result<Option<(Vec<usize>, Vec<usize>)>> {
+    let amount_of = |w: &Work| match w.amounts() {
+        [a] if w.is_real() && &a.commodity == commodity && a.cost.is_none() => Some(a.quantity),
+        _ => None,
+    };
+    let holds_lots = |account: &str| cfg.direction(account).is_some() && !cfg.uses_no_lots(account);
+    let mut disposals = Vec::new();
+    let mut disposed = Dec::zero();
+    let mut receipts = Vec::new();
+    let mut received = Dec::zero();
+    for (at, w) in postings.iter().enumerate() {
+        let Some(quantity) = amount_of(w) else {
+            continue;
+        };
+        if w.is(LotRole::Dispose) && quantity.mantissa < 0 {
+            disposals.push(at);
+            disposed = disposed.sub(quantity)?;
+        } else if w.role.is_none()
+            && !holds_lots(w.account())
+            && !w.posting.lot_marks.conversion_posting
+            && quantity.mantissa > 0
+        {
+            receipts.push(at);
+            received = received.add(quantity)?;
+        }
+    }
+    Ok((received.mantissa > 0 && received == disposed).then_some((disposals, receipts)))
+}
+
+/// `transactionPriceInKindDisposals`: record a processed entry's in-kind
+/// outflows (units leaving without a price, received by non-lot accounts: a
+/// fee paid in kind, a gift, inventory used) as disposals at cost basis.
+/// Each dispose fragment gets its lot's unit basis as its `@`, so no gain;
+/// each receiving posting gets the total basis of the units it received as
+/// its `@@`, the fragments shared out over the receipts in posting order. So
+/// the entry balances at cost. Both costs are inferred: the file, the editor
+/// and the journal view keep the entry as written, as `hledger print` does.
+/// A receipt of lots whose bases are in different commodities is an error.
+fn price_in_kind(cfg: &Config, mut postings: Vec<Work>) -> Result<Vec<Work>> {
+    let commodities: BTreeSet<Commodity> = postings
+        .iter()
+        .filter(|w| w.is(LotRole::Dispose))
+        .flat_map(|w| w.amounts())
+        .map(|a| a.commodity.clone())
+        .collect();
+    for commodity in commodities {
+        let Some((disposals, receipts)) = in_kind_outflow(cfg, &commodity, &postings)? else {
+            continue;
+        };
+        // After lot selection each fragment is one lot's, with its unit basis.
+        let Some(fragments) = disposals
+            .iter()
+            .map(|&at| {
+                let amount = postings[at].amounts().first()?.clone();
+                let basis = Basis::of_amount(&amount)?.cost?;
+                Some((at, amount, basis))
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let mut queue: std::collections::VecDeque<(Dec, &Amount)> = fragments
+            .iter()
+            .map(|(_, amount, basis)| Ok((amount.quantity.neg()?, basis)))
+            .collect::<Result<_>>()?;
+        let mut costs = Vec::new();
+        for &at in &receipts {
+            let mut need = postings[at].amounts()[0].quantity;
+            let mut pieces: Vec<(Dec, &Amount)> = Vec::new();
+            while need.mantissa > 0
+                && let Some(front) = queue.front_mut()
+            {
+                if front.0 <= need {
+                    need = need.sub(front.0)?;
+                    pieces.extend(queue.pop_front());
+                } else {
+                    pieces.push((need, front.1));
+                    front.0 = front.0.sub(need)?;
+                    need = Dec::zero();
+                }
+            }
+            let Some((_, first)) = pieces.first() else {
+                continue;
+            };
+            if pieces.iter().any(|(_, b)| b.commodity != first.commodity) {
+                let bases: BTreeSet<&str> =
+                    pieces.iter().map(|(_, b)| b.commodity.0.as_str()).collect();
+                return fail(format!(
+                    "{} receives {} without a price,\nso it is recorded at the cost basis of the \
+                     lots it receives;\nbut their bases are in different commodities ({}), and a \
+                     posting can have only one cost.\nPlease write the price of this disposal \
+                     (with @ or @@).",
+                    postings[at].account(),
+                    commodity.0,
+                    bases.into_iter().collect::<Vec<_>>().join(", ")
+                ));
+            }
+            let mut total = Dec::zero();
+            for (quantity, basis) in &pieces {
+                total = total.add(mul(*quantity, basis.quantity)?)?;
+            }
+            // Exact, shown with all its digits (`amountSetFullPrecisionUpTo
+            // Nothing`), but at eight places when a basis is an infinite
+            // decimal (shown at fewer places than it holds).
+            let infinite = pieces
+                .iter()
+                .any(|(_, b)| b.quantity.normalized().places > b.style.precision);
+            let mut cost = plain_of(first);
+            cost.quantity = total;
+            cost.style.precision = if infinite {
+                super::work::MAX_DISPLAY_PRECISION
+            } else {
+                first.style.precision.max(total.normalized().places)
+            };
+            costs.push((at, cost));
+        }
+        for (at, _, basis) in &fragments {
+            let w = &mut postings[*at];
+            w.posting.amounts[0].cost = Some(Box::new(Cost {
+                kind: CostKind::Unit,
+                amount: plain_of(basis),
+                inferred: true,
+            }));
+            w.posting.lot_marks.atcost_disposal = true;
+        }
+        for (at, total) in costs {
+            let w = &mut postings[at];
+            w.posting.amounts[0].cost = Some(Box::new(Cost {
+                kind: CostKind::Total,
+                amount: total,
+                inferred: true,
+            }));
+            w.posting.lot_marks.atcost_disposal = true;
+        }
+    }
+    Ok(postings)
+}
+
+/// `amount` without a cost or lot.
+fn plain_of(amount: &Amount) -> Amount {
+    Amount {
+        cost: None,
+        lot: None,
+        commodity_as_written: None,
+        ..amount.clone()
+    }
 }
 
 /// `isUnclassifiedLotfulPosting`.
@@ -980,22 +1138,10 @@ fn dispose(ctx: &Ctx<'_>, state: &mut State, t: &WorkTxn, w: &Work) -> Result<Ve
     let (lot_amount, written, bare) = selector(w, |a| direction.is_outflow(a))
         .map_err(|_| LotError("dispose posting has no cost basis".to_string()))?;
     let commodity = lot_amount.commodity.clone();
-    let holds = |other: &str| cfg.direction(other).is_some();
-    let receipts = t
-        .postings
-        .iter()
-        .filter(|q| !holds(q.account()))
-        .flat_map(|q| q.amounts())
-        .filter(|a| a.commodity == commodity && a.quantity.mantissa > 0)
-        .try_fold(Dec::zero(), |sum, a| sum.add(a.quantity))?;
-    let priceless = t
-        .postings
-        .iter()
-        .filter(|q| q.is(LotRole::Dispose))
-        .flat_map(|q| q.amounts())
-        .filter(|a| a.commodity == commodity && a.quantity.mantissa < 0 && a.cost.is_none())
-        .try_fold(Dec::zero(), |sum, a| sum.sub(a.quantity))?;
-    let in_kind = receipts.mantissa > 0 && receipts == priceless;
+    // An unpriced disposal with a lot selector is an error, unless the
+    // entry is an in-kind outflow: then it is recorded at cost basis, like a
+    // bare one ([`price_in_kind`]).
+    let in_kind = in_kind_outflow(cfg, &commodity, &t.postings)?.is_some();
     if lot_amount.cost.is_none() && !bare && !in_kind {
         return fail(format!(
             "dispose posting has no transacted price ({}) for {}",

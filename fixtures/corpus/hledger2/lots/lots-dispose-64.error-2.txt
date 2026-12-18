@@ -7,5 +7,5 @@ fixtures/corpus/hledger2/lots/lots-dispose-64.journal:9-14:
   |     revenues:gain                              $-200
 
 This multi-commodity transaction is unbalanced.
-The real postings' sum should be 0 but is $-650, 4 AAPL
-  $-600  +  4 AAPL  +  $-450  +  $600  +  $-200  =  $-650, 4 AAPL
+The real postings' sum should be 0 but is $-450, 4 AAPL
+  $-600  +  4 AAPL  +  $-450  +  $600  =  $-450, 4 AAPL  (excluding gain postings)

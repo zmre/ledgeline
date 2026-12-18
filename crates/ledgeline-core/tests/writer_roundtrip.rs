@@ -425,6 +425,7 @@ mod created {
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: ledgeline_core::model::LotMarks::default(),
         }
     }
 

@@ -102,12 +102,15 @@ impl Basis {
         }
     }
 
-    /// hledger's `showLotName`: `{2026-01-15, "L", $50}`.
+    /// hledger's `showLotName`: `{2026-01-15, "L", $50}`. The cost is shown
+    /// without digit group marks (`$1500`, not `$1,500`), so a lone mark is
+    /// always the decimal mark and the name reads back the same anywhere
+    /// (hledger #2882).
     pub(crate) fn name(&self) -> String {
         let parts: Vec<String> = [
             self.date.clone(),
             self.label.as_ref().map(|label| format!("\"{label}\"")),
-            self.cost.as_ref().map(show_amount),
+            self.cost.as_ref().map(show_amount_ungrouped),
         ]
         .into_iter()
         .flatten()
@@ -221,6 +224,14 @@ pub(crate) struct WorkTxn {
 }
 
 impl WorkTxn {
+    /// `transactionHasCostPostings`: do equity conversion postings stand for
+    /// some posting's cost?
+    pub(crate) fn has_cost_postings(&self) -> bool {
+        self.postings
+            .iter()
+            .any(|w| w.posting.lot_marks.cost_posting)
+    }
+
     pub(crate) fn new(txn: &Transaction) -> Self {
         Self {
             postings: txn
@@ -470,7 +481,20 @@ impl Sum {
 /// with its digit groups and decimal mark, and a minus after a left symbol
 /// (`$-50`).
 pub(crate) fn show_amount(amount: &Amount) -> String {
-    let style = &amount.style;
+    show_amount_styled(amount, &amount.style)
+}
+
+/// [`show_amount`] without digit group marks, as hledger shows a lot's cost
+/// in its name and its `{}` annotation (hledger #2882).
+pub(crate) fn show_amount_ungrouped(amount: &Amount) -> String {
+    let style = AmountStyle {
+        digit_groups: None,
+        ..amount.style.clone()
+    };
+    show_amount_styled(amount, &style)
+}
+
+fn show_amount_styled(amount: &Amount, style: &AmountStyle) -> String {
     let number = show_quantity(amount.quantity, style);
     let symbol = quoted_symbol(&amount.commodity.0);
     if symbol.is_empty() {

@@ -233,6 +233,7 @@ fn adjustment_postings(
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: crate::model::LotMarks::default(),
         }
     };
     let mut out = Vec::new();

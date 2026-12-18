@@ -61,6 +61,7 @@ fn posting(account: &str, amounts: Vec<Amount>) -> Posting {
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     }
 }
 
