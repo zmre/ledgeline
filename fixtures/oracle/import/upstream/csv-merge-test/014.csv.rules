@@ -1,0 +1,9 @@
+fields id, date, desc, acct, amt
+merge while %id ^$
+description %desc
+account1 %acct_2
+amount1  %amt_2
+account2 %acct_3
+amount2  %amt_3
+if %desc ^Total for
+ skip

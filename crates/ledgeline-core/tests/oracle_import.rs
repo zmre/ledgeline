@@ -19,6 +19,13 @@
 //! says the goldens are stale. Regenerate them with
 //! `scripts/gen-import-corpus.sh` and review the diff.
 //!
+//! A case with `branch = "..."` uses rules only an unreleased hledger branch
+//! reads. The live check runs those on `$LEDGELINE_HLEDGER_BRANCH`, an
+//! hledger built from that branch, and skips them when it isn't set.
+//!
+//! Warnings hledger printed for a case it accepted (`hledger.warnings`) are
+//! compared too: the engine must give the same ones, as text, in any order.
+//!
 //! See docs/development/oracle.md.
 
 mod common;
@@ -50,24 +57,40 @@ const ORDER_ONLY_FAILS: bool = true;
 ///
 /// The engine is [`ledgeline_core::rules::exec`].
 #[allow(clippy::unnecessary_wraps)]
-fn native_import(csv: &Path, rules: &Path) -> Option<Result<Vec<CanonTransaction>, String>> {
+fn native_import(csv: &Path, rules: &Path) -> Option<Result<Imported, String>> {
     Some(
         exec::convert_file(csv, rules)
             // hledger's JSON shows the entries as it reads them, with the
             // conversion costs it infers.
-            .map(|conversion| {
-                oracle::from_journal(&ledgeline_core::implied_costs::apply_journal(
+            .map(|conversion| Imported {
+                transactions: oracle::from_journal(&ledgeline_core::implied_costs::apply_journal(
                     &conversion.journal,
-                ))
+                )),
+                warnings: conversion.warnings,
             })
             .map_err(|e| e.to_string()),
     )
+}
+
+/// What a native engine made of one case.
+struct Imported {
+    transactions: Vec<CanonTransaction>,
+    /// Its warnings, without hledger's `Warning: FILE:` prefix.
+    warnings: Vec<String>,
 }
 
 /// Cases where the native engine and hledger knowingly differ, each with
 /// its root cause. They are reported, and don't fail the run; one that
 /// starts passing is reported too, so the list can shrink.
 const KNOWN_DIFFERENCES: &[(&str, &str)] = &[];
+
+/// Refusals where the native engine names a different rules line than
+/// hledger does, on purpose, each with why. See [`refused_at`].
+const ERROR_LINE_DIFFERENCES: &[(&str, &str)] = &[(
+    "feature-inline-regex-flag",
+    "hledger reports a regular expression it can't use at the line after its matcher, where \
+     its parser noticed; ours names the matcher's own line",
+)];
 
 /// What a native engine's overlap detection did over two downloads of one
 /// account (`bank.csv`): the state after catching up on `old`, the
@@ -135,6 +158,8 @@ struct Case {
     csv: PathBuf,
     rules: PathBuf,
     error: bool,
+    /// The unreleased hledger branch whose rules the case uses.
+    branch: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -192,6 +217,7 @@ fn cases() -> Vec<Case> {
             csv: repo().join(required(t, "csv")),
             rules: repo().join(required(t, "rules")),
             error: text(t, "expect").is_some_and(|e| e == "error"),
+            branch: text(t, "branch"),
         })
         .collect()
 }
@@ -216,6 +242,55 @@ fn read(path: &Path) -> String {
 fn golden(name: &str) -> Vec<CanonTransaction> {
     let path = golden_dir(name).join("hledger.json");
     from_hledger_print(&read(&path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// For a case hledger refuses at a line of the rules file, whether the
+/// native engine's refusal names that line too: `Some` problem when not.
+fn refused_at(case: &Case, ours: &str) -> Option<String> {
+    if ERROR_LINE_DIFFERENCES
+        .iter()
+        .any(|(name, _)| *name == case.name)
+    {
+        return None;
+    }
+    let stderr = read(&golden_dir(&case.name).join("hledger.stderr"));
+    let rules = case.rules.file_name()?.to_str()?;
+    let line = |text: &str| -> Option<u32> {
+        let at = text.find(&format!("{rules}:"))? + rules.len() + 1;
+        let digits: String = text[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    };
+    let expected = line(stderr.lines().next()?)?;
+    match line(ours) {
+        Some(found) if found == expected => None,
+        _ => Some(format!(
+            "case {}: hledger refuses it at line {expected} of the rules; ours: {ours}",
+            case.name
+        )),
+    }
+}
+
+/// The warnings hledger printed for a case it accepted, without their
+/// `Warning: FILE: ` prefix, sorted.
+fn golden_warnings(name: &str) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(golden_dir(name).join("hledger.warnings")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("Warning: "))
+        .map(|line| {
+            // The file name is the first `: `-separated piece.
+            line.split_once(": ")
+                .map_or(line, |(_, message)| message)
+                .to_string()
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 fn golden_state(name: &str, step: &str) -> State {
@@ -400,7 +475,10 @@ fn the_native_import_engine_matches_hledger() {
         .map(|case| {
             let verdict = match (native_import(&case.csv, &case.rules), case.error) {
                 (None, _) => Verdict::Pending,
-                (Some(Err(_)), true) => Verdict::Pass,
+                (Some(Err(message)), true) => match refused_at(&case, &message) {
+                    None => Verdict::Pass,
+                    Some(problem) => Verdict::Fail(problem),
+                },
                 (Some(Ok(_)), true) => Verdict::Fail(format!(
                     "case {}: hledger refuses this pair and the native engine accepted it",
                     case.name
@@ -410,10 +488,21 @@ fn the_native_import_engine_matches_hledger() {
                     case.name
                 )),
                 (Some(Ok(ours)), false) => {
-                    let diffs =
-                        compare_with(&golden(&case.name), &ours, Tolerance::HalfDisplayUnit);
+                    let diffs = compare_with(
+                        &golden(&case.name),
+                        &ours.transactions,
+                        Tolerance::HalfDisplayUnit,
+                    );
+                    let mut warnings = ours.warnings;
+                    warnings.sort();
+                    let expected = golden_warnings(&case.name);
                     if failing(&diffs) {
                         Verdict::Fail(report(&case.name, &diffs))
+                    } else if warnings != expected {
+                        Verdict::Fail(format!(
+                            "case {}: warnings differ:\n    hledger {expected:?}\n    ours    {warnings:?}",
+                            case.name
+                        ))
                     } else {
                         Verdict::Pass
                     }
@@ -483,10 +572,23 @@ fn hledger_binary() -> PathBuf {
         .map_or_else(|| PathBuf::from("hledger"), PathBuf::from)
 }
 
+/// The hledger built from an unreleased branch, for the cases that need
+/// one, if it was given.
+fn branch_binary() -> Option<PathBuf> {
+    std::env::var_os("LEDGELINE_HLEDGER_BRANCH")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 /// hledger with a scrubbed environment (no `GIT_*`, no `LEDGER_FILE`), a
 /// UTF-8 locale and `--no-conf`, run from `dir`.
 fn hledger(dir: &Path) -> Command {
-    let mut command = Command::new(hledger_binary());
+    hledger_at(&hledger_binary(), dir)
+}
+
+/// [`hledger`], running `binary`.
+fn hledger_at(binary: &Path, dir: &Path) -> Command {
+    let mut command = Command::new(binary);
     command.env_clear().current_dir(dir).arg("--no-conf");
     for var in ["PATH", "HOME", "TMPDIR", "SYSTEMROOT"] {
         if let Some(value) = std::env::var_os(var) {
@@ -578,8 +680,18 @@ fn hledger_still_gives_the_committed_answers() {
         &["--ignore-lots"]
     };
     let mut problems = Vec::new();
+    let branch = branch_binary();
+    let mut skipped = Vec::new();
     for case in cases() {
-        let output = hledger(&repo())
+        let binary = match (&case.branch, &branch) {
+            (None, _) => hledger_binary(),
+            (Some(_), Some(binary)) => binary.clone(),
+            (Some(name), None) => {
+                skipped.push(format!("{} ({name})", case.name));
+                continue;
+            }
+        };
+        let output = hledger_at(&binary, &repo())
             .args(as_written)
             .arg("print")
             .arg("-f")
@@ -621,10 +733,35 @@ fn hledger_still_gives_the_committed_answers() {
             Err(message) => problems.push(message),
         }
     }
+    if !skipped.is_empty() {
+        eprintln!(
+            "skipped {} case(s) that need an unreleased hledger branch (set \
+             LEDGELINE_HLEDGER_BRANCH to check them): {}",
+            skipped.len(),
+            skipped.join(", ")
+        );
+    }
     assert!(
         problems.is_empty(),
         "the import goldens are stale (rerun scripts/gen-import-corpus.sh and review the diff; \"hledger\" is the golden, \"ours\" the live hledger):\n{}",
         problems.join("\n\n")
     );
-    eprintln!("import oracle goldens confirmed against {version}");
+    match &branch {
+        Some(binary) => {
+            let branch_version = String::from_utf8_lossy(
+                &hledger_at(binary, &repo())
+                    .arg("--version")
+                    .output()
+                    .expect("hledger runs")
+                    .stdout,
+            )
+            .trim()
+            .to_string();
+            eprintln!(
+                "import oracle goldens confirmed against {version}, and {branch_version} for the \
+                 branch cases"
+            );
+        }
+        None => eprintln!("import oracle goldens confirmed against {version}"),
+    }
 }

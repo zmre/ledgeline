@@ -1,0 +1,9 @@
+fields id, type, date, desc, acct, amt
+description %desc
+account1 %acct
+amount1  %amt
+account2 assets:suspense
+if %type invoice
+ merge by %id
+ account2 %acct_2
+ amount2  %amt_2

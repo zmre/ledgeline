@@ -1,0 +1,1 @@
+Warning: fixtures/oracle/import/upstream/csv-test/068.csv.rules: an if block containing a merge rule matches on a later row's field (%cur_2); this can not trigger a merge, since these fields are empty until after merging

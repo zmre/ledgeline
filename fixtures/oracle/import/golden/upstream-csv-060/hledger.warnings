@@ -1,0 +1,1 @@
+Warning: fixtures/oracle/import/upstream/csv-test/060.csv: replaced ';' with '.,' in 1 description(s), since journal format can't represent it

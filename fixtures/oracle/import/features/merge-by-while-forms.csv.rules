@@ -1,0 +1,18 @@
+# merge by and merge while in a table's merge column, skipped records inside
+# a group, %FIELD_1 as the first row, and end inside a group.
+skip 1
+fields id, k, date, desc, acct, amt
+description %desc (first id %id_1, k %k_1)
+account1 %acct
+amount1  %amt
+account2 %acct_2
+amount2  %amt_2
+account3 %acct_3
+amount3  %amt_3
+if ^SUBTOTAL
+ skip
+if ^END
+ end
+ifs | merge
+%k a       | by %id %{lower(%desc)}
+%k h       | while %id ^$ && %k d

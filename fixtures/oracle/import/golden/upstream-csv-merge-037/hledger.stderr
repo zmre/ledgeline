@@ -1,0 +1,5 @@
+hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/037.csv.rules:3:2:
+  |
+3 |  each row
+  |  ^
+each row must be at top level, not inside an if rule

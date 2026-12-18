@@ -655,6 +655,7 @@ const fn opaque_reason(reason: OpaqueReason) -> &'static str {
         OpaqueReason::ControlFlowInBlock => "controlFlowInBlock",
         OpaqueReason::UnparsedBlockBody => "unparsedBlockBody",
         OpaqueReason::UnparsedDirective => "unparsedDirective",
+        OpaqueReason::EachRow => "eachRow",
         OpaqueReason::Unclassified => "unclassified",
     }
 }

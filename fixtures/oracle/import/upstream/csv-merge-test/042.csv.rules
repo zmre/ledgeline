@@ -1,0 +1,4 @@
+fields date, x
+each row
+ ifs | amount1
+ %date . | 1

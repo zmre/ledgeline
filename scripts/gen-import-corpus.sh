@@ -13,7 +13,14 @@
 #   hledger --no-conf [--ignore-lots] print -f CSV --rules RULES -O json
 # (the argv the import pipeline's preview uses) writes golden/NAME/hledger.json.
 # A case with expect = "error" must fail; its stderr goes to
-# golden/NAME/hledger.stderr, for reference only.
+# golden/NAME/hledger.stderr, for reference only. Warnings hledger prints for
+# a case it accepts go to golden/NAME/hledger.warnings.
+#
+# A case with `branch = "B"` uses rules that are only on hledger's branch B,
+# not yet in a release. Its golden comes from $HLEDGER_BRANCH, an hledger
+# built from that branch, and that binary's version goes to
+# HLEDGER_VERSION.B. Without HLEDGER_BRANCH, those goldens are kept as they
+# are.
 #
 # For each [[dedup]], in a scratch folder (never the fixtures), with the data
 # file always staged as `bank.csv` (hledger keys its state on the file name):
@@ -49,12 +56,20 @@ case "$version" in
     *) as_written=(--ignore-lots) ;;
 esac
 
-rm -rf "$OUT"
-mkdir -p "$OUT"
-
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 scratch_real=$(cd "$scratch" && pwd -P)
+
+# The previous goldens, for the branch cases kept when there is no binary.
+if [ -d "$OUT" ]; then
+    mv "$OUT" "$scratch/previous"
+fi
+mkdir -p "$OUT"
+
+branch_version=
+if [ -n "${HLEDGER_BRANCH:-}" ]; then
+    branch_version=$("$HLEDGER_BRANCH" --version)
+fi
 
 # Strip the repository and scratch prefixes from stdin.
 portable() {
@@ -70,10 +85,32 @@ refuse_paths() {
 
 ok=0
 errors=0
-while IFS=$'\t' read -r _ name csv rules expect; do
+kept=0
+branches=()
+# Unit separators, not tabs: tabs are IFS whitespace, so an empty `expect`
+# between two values would vanish and shift `branch` into its place.
+while IFS=$'\037' read -r _ name csv rules expect branch; do
     dest=$OUT/$name
+    bin=$HLEDGER
+    if [ -n "$branch" ]; then
+        if [ -z "$branch_version" ]; then
+            if [ ! -d "$scratch/previous/$name" ]; then
+                echo "ERROR: $name: needs hledger's $branch branch; set HLEDGER_BRANCH" >&2
+                exit 1
+            fi
+            cp -R "$scratch/previous/$name" "$dest"
+            kept=$((kept + 1))
+            printf '%-40s kept (no HLEDGER_BRANCH for %s)\n' "$name" "$branch"
+            continue
+        fi
+        bin=$HLEDGER_BRANCH
+        case " ${branches[*]-} " in
+            *" $branch "*) ;;
+            *) branches+=("$branch") ;;
+        esac
+    fi
     mkdir -p "$dest"
-    if "$HLEDGER" --no-conf "${as_written[@]}" print -f "$csv" --rules "$rules" -O json \
+    if "$bin" --no-conf "${as_written[@]}" print -f "$csv" --rules "$rules" -O json \
         </dev/null >"$scratch/out" 2>"$scratch/err"; then
         if [ "$expect" = "error" ]; then
             echo "ERROR: $name: hledger accepted it, but the manifest expects an error" >&2
@@ -81,6 +118,10 @@ while IFS=$'\t' read -r _ name csv rules expect; do
         fi
         portable <"$scratch/out" >"$dest/hledger.json"
         refuse_paths "$dest/hledger.json"
+        if [ -s "$scratch/err" ]; then
+            portable <"$scratch/err" >"$dest/hledger.warnings"
+            refuse_paths "$dest/hledger.warnings"
+        fi
         ok=$((ok + 1))
         printf '%-40s ok\n' "$name"
     else
@@ -93,7 +134,8 @@ while IFS=$'\t' read -r _ name csv rules expect; do
         errors=$((errors + 1))
         printf '%-40s error (expected)\n' "$name"
     fi
-done < <(awk -v table=case -v keys=name,csv,rules,expect -f scripts/oracle-manifest.awk "$MANIFEST")
+done < <(awk -v table=case -v keys=name,csv,rules,expect,branch -f scripts/oracle-manifest.awk "$MANIFEST" |
+    tr '\t' '\037')
 
 # Copy the state file hledger left for bank.csv, if any, to $2.EXT.
 keep_state() {
@@ -131,4 +173,10 @@ while IFS=$'\t' read -r _ name old new rules; do
 done < <(awk -v table=dedup -v keys=name,old,new,rules -f scripts/oracle-manifest.awk "$MANIFEST")
 
 echo "$version" >"$DIR/HLEDGER_VERSION"
+for branch in "${branches[@]-}"; do
+    [ -n "$branch" ] && echo "$branch_version" >"$DIR/HLEDGER_VERSION.$branch"
+done
 echo "regenerated $ok import goldens, $errors error cases and $dedups dedup cases in $OUT ($version)"
+if [ "$kept" -gt 0 ]; then
+    echo "kept $kept goldens from hledger branches (set HLEDGER_BRANCH to regenerate them)"
+fi

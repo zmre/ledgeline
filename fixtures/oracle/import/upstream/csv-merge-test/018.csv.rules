@@ -1,0 +1,6 @@
+fields id, date, desc, acct, amt
+merge by %id
+description %desc
+each row
+ account %acct
+ amount  %amt

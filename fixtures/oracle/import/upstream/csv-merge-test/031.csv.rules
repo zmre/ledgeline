@@ -1,0 +1,15 @@
+fields id, date, cat, amt
+merge by %id
+each row
+ amount %amt
+ ifs | account
+ %cat food   | expenses:food
+ %cat travel | expenses:travel
+
+ posting
+  comment expense
+ posting
+  account assets:cash
+  amount  -%amt
+  ifs | comment
+  %cat travel | business

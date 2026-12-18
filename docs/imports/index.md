@@ -21,6 +21,8 @@ Account aliases used to be a third tab here. They now live under [Settings → A
 
 Imports don't need hledger. Ledgeline has its own reader for hledger's CSV rules, checked against hledger's own results, and it reads your rules files and statements itself.
 
+The reader also reads three rules proposed for hledger that aren't in a released hledger yet: `merge by` and `merge while`, which join a transaction's rows into one, and `each row`, which makes a posting from each row. They suit exports that spread a transaction over several rows, such as a QuickBooks Journal report. Until hledger has them, hledger can't read a file that uses them, so such a file can't also use one of the features below, which are left to hledger.
+
 A few rules-file features aren't in Ledgeline's reader yet: an unusual `encoding`, `timezone` and time zones in dates, and regular expressions written with features that mean something different outside hledger (`(?i)` flags, for example). A rules file that uses one is imported with hledger instead when hledger is installed (the macOS and Windows apps bundle hledger 2), and otherwise the import says which line it couldn't read. When hledger does the import, Ledgeline asks it to write new entries in the layout hledger 1 used and passes `--ignore-lots`, so an import never writes the gain postings and lot details that hledger infers for a commodity [tracked by lot](../holdings/lots.md). See [hledger 2](../hledger-2.md).
 
 Ledgeline also needs a journal file it can write to. If it was started without one, New Transactions explains that there is nowhere for an import to go, and Edit Rules still works read-only.

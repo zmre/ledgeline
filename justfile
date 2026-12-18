@@ -255,7 +255,10 @@ match-golden:
 # Core tests run `hledger` off PATH and server tests read LEDGELINE_HLEDGER, so
 # the chosen binary is shimmed in as `hledger` for both.
 # The opt-in hledger-backed checks. `hledger` is 2.0 in the dev shell;
-# `just hledger-checks hledger1` runs them against nixpkgs' 1.52
+# `just hledger-checks hledger1` runs them against nixpkgs' 1.52.
+# The import oracle's cases for an unreleased hledger branch run on
+# $LEDGELINE_HLEDGER_BRANCH when it's set, and are skipped otherwise
+# (docs/development/oracle.md).
 hledger-checks bin="hledger":
     #!/usr/bin/env bash
     set -euo pipefail

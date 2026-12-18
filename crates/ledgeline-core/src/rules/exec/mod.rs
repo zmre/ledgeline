@@ -29,6 +29,7 @@
 pub mod build;
 pub mod dates;
 pub mod dedup;
+pub mod each_row;
 pub mod eval;
 pub mod program;
 pub mod reader;
@@ -151,6 +152,9 @@ pub struct Conversion {
     pub origins: Vec<Origin>,
     /// How the rules detect records already imported.
     pub dedup: Dedup,
+    /// What hledger warns about while reading these rules and data, without
+    /// its `Warning: FILE:` prefix.
+    pub warnings: Vec<String>,
 }
 
 /// The rules' `dedup` choice, as far as state files go.
@@ -289,6 +293,21 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
     for (entry, origin) in &mut entries {
         origin.date.clone_from(&entry.date);
     }
+    let mut warnings = Vec::new();
+    let semicolons = entries.iter().filter(|(e, _)| e.replaced_semicolon).count();
+    if semicolons > 0 {
+        warnings.push(format!(
+            "replaced ';' with '.,' in {semicolons} description(s), since journal format can't \
+             represent it"
+        ));
+    }
+    let parens = entries.iter().filter(|(e, _)| e.replaced_paren).count();
+    if parens > 0 {
+        warnings.push(format!(
+            "replaced ')' with ']' in {parens} code(s), since journal format can't represent it"
+        ));
+    }
+    warnings.extend(program.warnings.iter().cloned());
     order(program, &mut entries);
 
     let header = program
@@ -329,6 +348,7 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         journal,
         origins: entries.into_iter().map(|(_, origin)| origin).collect(),
         dedup,
+        warnings,
     })
 }
 
@@ -731,6 +751,55 @@ mod tests {
             .map(|o| o.key.as_deref())
             .collect();
         assert_eq!(keys, vec![Some("x1"), Some("x2")]);
+    }
+
+    #[test]
+    fn merge_rules_that_read_hledger_fields_are_refused_as_unsupported() {
+        // The csv-merge-rules branch evaluates these, with special cases this
+        // engine doesn't reproduce; desktop hands such files to hledger.
+        for rules in [
+            "fields id, date, amt\nmerge by %{description}\naccount1 a\n",
+            "fields id, date, amt\neach row\n account a\n amount %amt\n comment %{amount}\n",
+            "fields id, date, amt\neach row\n posting\n  account a\n  if %id 1\n   comment %{comment} x\n",
+        ] {
+            let error = run("1,2026-01-01,5\n", rules, &[]).unwrap_err();
+            assert!(error.unsupported, "{rules}: {error}");
+            assert!(error.to_string().starts_with("data.csv.rules:"), "{error}");
+        }
+    }
+
+    #[test]
+    fn field_one_is_the_first_row_only_with_the_branch_rules() {
+        let csv = "7,2026-01-01,5\n7,2026-01-01,-5\n";
+        // hledger 2.0 reads `%id_1` as no field ...
+        let out = print_with(
+            csv,
+            "fields id, date, amt\nmerge 1\ndescription [%id_1]\naccount1 a\namount1 %amt\naccount2 b\namount2 %amt_2\n",
+            &[],
+        );
+        assert!(out.starts_with("2026-01-01 []\n"), "{out}");
+        // ... and the csv-merge-rules branch, which `merge by` needs, as row 1.
+        let out = print_with(
+            csv,
+            "fields id, date, amt\nmerge by %id\ndescription [%id_1]\naccount1 a\namount1 %amt\naccount2 b\namount2 %amt_2\n",
+            &[],
+        );
+        assert!(out.starts_with("2026-01-01 [7]\n"), "{out}");
+    }
+
+    #[test]
+    fn each_row_postings_follow_the_numbered_ones() {
+        let out = print_with(
+            "1,2026-01-01,a,3\n1,2026-01-01,b,4\n2,2026-01-02,c,5\n",
+            "fields id, date, cat, amt\nmerge by %id\ndescription %id\naccount1 assets:cash\n\
+             each row\n account expenses:%cat\n amount %amt\n",
+            &[],
+        );
+        assert_eq!(
+            out,
+            "2026-01-01 1\n  assets:cash -7\n  expenses:a 3\n  expenses:b 4\n\
+             2026-01-02 2\n  assets:cash -5\n  expenses:c 5\n"
+        );
     }
 
     #[test]

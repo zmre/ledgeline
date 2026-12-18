@@ -1,0 +1,5 @@
+hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/034.csv.rules:4:2:
+  |
+4 |  date %date
+  |  ^
+date can't be used in an each row block. The rules allowed there are account, amount, amount-in, amount-out, balance, comment, currency, if, ifs and posting

@@ -99,7 +99,15 @@ export interface RulesWarning {
 
 /** Why the engine declined to classify an item. A closed set, spelled out in `rules_api.rs`. */
 export type OpaqueReason =
-    "ifTable" | "combinedMatcher" | "matchGroup" | "commentLikeMatcher" | "controlFlowInBlock" | "unparsedBlockBody" | "unparsedDirective" | "unclassified";
+    | "ifTable"
+    | "combinedMatcher"
+    | "matchGroup"
+    | "commentLikeMatcher"
+    | "controlFlowInBlock"
+    | "unparsedBlockBody"
+    | "unparsedDirective"
+    | "eachRow"
+    | "unclassified";
 
 /** `if MATCHER` on the same line, or a bare `if` with its matchers stacked below. */
 export type IfLayout = "inline" | "stacked";

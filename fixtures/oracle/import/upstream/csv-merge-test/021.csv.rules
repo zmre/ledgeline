@@ -1,0 +1,10 @@
+fields id, date, desc, cat, amt
+merge by %id
+description %desc
+account1 assets:cash
+each row
+ posting
+  account expenses:misc
+  amount  %{negate(%amt)}
+  if %cat travel
+   account expenses:travel
