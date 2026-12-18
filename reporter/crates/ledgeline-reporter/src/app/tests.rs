@@ -293,7 +293,11 @@ async fn an_edit_to_a_journal_changes_only_the_blocks_that_read_it() {
     text.push_str("\n2026-12-01 Big purchase\n    expenses:food  $999.00\n    assets:checking\n");
     std::fs::write(&money, text).expect("append");
     super::watch::apply(&folder, std::slice::from_ref(&money)).await;
-    let event = events.try_recv().expect("a change event");
+    // The live watcher can still be reporting the harness's own copies (slow
+    // machines deliver them late), so skip to the event naming the edit.
+    let event = std::iter::from_fn(|| events.try_recv().ok())
+        .find(|e| e.paths.iter().any(|p| p == "money.journal"))
+        .expect("a change event for the edit");
     assert_eq!(event.paths, ["money.journal"]);
     let (_, after) = json_of(
         &h.router,

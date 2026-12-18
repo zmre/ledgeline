@@ -3418,16 +3418,7 @@ fn child_dir() -> PathBuf {
         .expect("a child test must be given its scratch directory")
 }
 
-/// Re-execute this test binary, running exactly the `#[ignore]`d test named
-/// `test_name` with `env` applied to the child alone.
-///
-/// The environment variables this suite drives — `$LEDGELINE_HLEDGER`,
-/// `$LEDGELINE_CONFIG_DIR` — are process-global, and libtest runs tests on
-/// threads of ONE process. `std::env::set_var` is `unsafe` in edition 2024
-/// precisely because it is not thread-safe, and this codebase does not use
-/// `unsafe`. A child gets a pristine, private environment and exercises the real
-/// `std::env::var_os` path rather than a test-only seam around it. The same
-/// mechanism, and the same reasoning, as `tests/prefs.rs`.
+#[cfg(unix)]
 /// Send imports to hledger (the hidden `engine` preference) in the global
 /// config folder `dir`, for a child test whose stub hledger does the work.
 fn prefer_hledger(dir: &Path) {
@@ -3438,6 +3429,16 @@ fn prefer_hledger(dir: &Path) {
     .expect("write ui-prefs.toml");
 }
 
+/// Re-execute this test binary, running exactly the `#[ignore]`d test named
+/// `test_name` with `env` applied to the child alone.
+///
+/// The environment variables this suite drives — `$LEDGELINE_HLEDGER`,
+/// `$LEDGELINE_CONFIG_DIR` — are process-global, and libtest runs tests on
+/// threads of ONE process. `std::env::set_var` is `unsafe` in edition 2024
+/// precisely because it is not thread-safe, and this codebase does not use
+/// `unsafe`. A child gets a pristine, private environment and exercises the real
+/// `std::env::var_os` path rather than a test-only seam around it. The same
+/// mechanism, and the same reasoning, as `tests/prefs.rs`.
 fn run_child(test_name: &str, env: &[(&str, &Path)]) {
     let exe = std::env::current_exe().expect("locate this test binary");
     let mut command = Command::new(exe);
