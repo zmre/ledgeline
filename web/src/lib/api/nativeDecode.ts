@@ -4144,6 +4144,7 @@ const OPAQUE_REASONS: readonly OpaqueReason[] = [
     "controlFlowInBlock",
     "unparsedBlockBody",
     "unparsedDirective",
+    "eachRow",
     "unclassified",
 ];
 

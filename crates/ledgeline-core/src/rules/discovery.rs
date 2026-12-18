@@ -1242,7 +1242,9 @@ fn is_conditional(reason: OpaqueReason) -> bool {
         | OpaqueReason::CommentLikeMatcher
         | OpaqueReason::ControlFlowInBlock
         | OpaqueReason::UnparsedBlockBody => true,
-        OpaqueReason::UnparsedDirective | OpaqueReason::Unclassified => false,
+        OpaqueReason::UnparsedDirective | OpaqueReason::EachRow | OpaqueReason::Unclassified => {
+            false
+        }
     }
 }
 

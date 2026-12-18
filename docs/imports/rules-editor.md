@@ -59,6 +59,7 @@ A card marked "advanced, edit in terminal" holds a construct the editor does not
 | A capture group in a pattern | Later values can refer back to it. |
 | A matcher line starting with `#` or `;` | hledger 1 reads it as a pattern, hledger 2 as a comment. |
 | `skip N`, `end N`, or more than one `skip`/`end` in a block | These change how many records are read, not just this row. |
+| A `merge` rule, or an `each row` block | These join several rows into one transaction and make its postings, so the block moves as one card. |
 | Something Ledgeline doesn't recognize | It stays as written rather than risk a wrong guess. |
 
 The rest of the file, such as comments and blank lines, is "kept as-is".

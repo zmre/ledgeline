@@ -89,6 +89,7 @@
 //! | --- | --- | --- |
 //! | `if` table | `if` then a char that is neither alphanumeric nor whitespace (`if,`, `if\|`), or the word `ifs` (`ifs \| account2`) | header, then every line up to the first *empty* line or EOF |
 //! | `if` block | `if` alone, or `if` then whitespace | header, then the matcher run (column-1 non-space lines), then the assignment run (`^[ \t]` lines; empty and comment lines between them are read through, as hledger 2 does) |
+//! | `each row` block | `each row` alone on the line | header, then the indented lines below it, read through empty and comment lines like an `if` block's assignment run |
 //! | anything else | — | exactly one line |
 //!
 //! When an extent is uncertain the rule is to **widen**: swallowing the ambiguity
@@ -904,6 +905,10 @@ pub enum OpaqueReason {
     /// A line names one of the eleven directives but carries a value this module
     /// will not guess at (`skip abc`, `decimal-mark ..`, `balance-type ?`).
     UnparsedDirective,
+    /// An `each row` block: postings generated from each row of a merged
+    /// record. Its body nests `if`, `ifs` and `posting` blocks by indentation,
+    /// which nothing here models, so the whole block travels as one unit.
+    EachRow,
     /// Everything else: a line that matches no rule shape at all, and the
     /// degenerate conditional blocks (no matcher, or no assignment) that hledger
     /// also rejects.
@@ -1879,6 +1884,7 @@ fn line_number(index: usize) -> u32 {
 enum Construct {
     IfTable,
     IfBlock,
+    EachRow,
     Line,
 }
 
@@ -1986,6 +1992,9 @@ impl<'a> LineIndex<'a> {
     }
 
     fn construct_at(&self, index: usize) -> Construct {
+        if is_each_row_header(self.content(index)) {
+            return Construct::EachRow;
+        }
         let Some(rest) = self.content(index).strip_prefix("if") else {
             return Construct::Line;
         };
@@ -2048,6 +2057,23 @@ impl<'a> LineIndex<'a> {
                         "conditional block has no indented assignment lines; hledger rejects it"
                             .into()
                     }),
+                }
+            }
+            Construct::EachRow => {
+                // Like an `if` block's assignment run: every indented line
+                // below, reading through empty and comment lines (an `ifs`
+                // table inside it ends at an empty line, and the block goes
+                // on after it). A column-1 line ends it.
+                let end = (start + 1..self.len())
+                    .take_while(|&i| self.is_indented(i) || self.is_trivia(i))
+                    .filter(|&i| self.is_indented(i) && !self.is_empty(i))
+                    .last()
+                    .map_or(start + 1, |i| i + 1);
+                Body {
+                    end,
+                    construct: Construct::EachRow,
+                    warning: (end == start + 1)
+                        .then(|| "each row block has no indented rules; hledger rejects it".into()),
                 }
             }
             Construct::Line => Body {
@@ -2155,6 +2181,7 @@ impl<'a> LineIndex<'a> {
                 },
                 Err(reason) => Classified::opaque(reason),
             },
+            Construct::EachRow => Classified::opaque(OpaqueReason::EachRow),
             Construct::Line => classify_line(self.content(start), self.offset(start)),
         }
     }
@@ -2317,6 +2344,16 @@ impl Classified {
     fn opaque(reason: OpaqueReason) -> Self {
         Self::of(Err(reason))
     }
+}
+
+/// Whether `line` starts an `each row` block: the two words alone on the line,
+/// at column 1 (hledger accepts any spaces between and after them, and nothing
+/// else).
+pub(crate) fn is_each_row_header(line: &str) -> bool {
+    line.strip_prefix("each")
+        .filter(|rest| rest.starts_with([' ', '\t']))
+        .and_then(|rest| rest.trim_start_matches([' ', '\t']).strip_prefix("row"))
+        .is_some_and(|rest| rest.bytes().all(|b| b == b' ' || b == b'\t'))
 }
 
 /// How many leading bytes of `s` are spaces or tabs.
@@ -4449,6 +4486,57 @@ mod tests {
     // -- apply / verify ----------------------------------------------------
 
     const SAMPLE: &str = "skip 1\n\n; note\nif FOO\n  account2  x\n\nfields date, amount\n";
+
+    #[test]
+    fn an_each_row_block_is_one_opaque_item() {
+        let text = "fields id, date, acct, amt\n\
+                    merge by %id\n\
+                    if %id ^$\n merge while %acct ^$ && ! %amt 0\n\
+                    each row\n account %acct\n\n ifs | comment\n %amt 0 | zero\n\n\
+                    ; a column-1 comment inside\n posting\n  amount %amt\n\n\
+                    account1 assets:bank\n";
+        let doc = parsed(text);
+        assert_eq!(
+            reasons(&doc),
+            vec![
+                None,
+                Some(OpaqueReason::Unclassified),
+                Some(OpaqueReason::UnparsedBlockBody),
+                Some(OpaqueReason::EachRow),
+                None,
+            ]
+        );
+        assert_eq!(
+            bodies(&doc)[3],
+            "each row\n account %acct\n\n ifs | comment\n %amt 0 | zero\n\n\
+             ; a column-1 comment inside\n posting\n  amount %amt\n"
+        );
+        assert!(doc.warnings().is_empty(), "{:?}", doc.warnings());
+        // The block's `account` and `amount` are not top-level settings.
+        assert_eq!(
+            doc.settings().account1.map(|s| s.value).as_deref(),
+            Some("assets:bank")
+        );
+        // It moves as a unit.
+        let plan = EditPlan {
+            order: vec![
+                Slot::Keep(ItemId(0)),
+                Slot::Keep(ItemId(3)),
+                Slot::Keep(ItemId(1)),
+                Slot::Keep(ItemId(2)),
+                Slot::Keep(ItemId(4)),
+            ],
+            delete: Vec::new(),
+        };
+        let out = doc.apply(&plan).expect("valid plan");
+        assert_eq!(doc.verify(&plan, &out), Ok(()));
+        assert!(out.contains("each row\n account %acct\n"));
+        // `each row` must be alone on its line, as hledger reads it.
+        assert!(is_each_row_header("each  row \t"));
+        assert!(!is_each_row_header("each row ; note"));
+        assert!(!is_each_row_header("EACH ROW"));
+        assert!(!is_each_row_header(" each row"));
+    }
 
     #[test]
     fn keep_all_round_trips_byte_for_byte() {
