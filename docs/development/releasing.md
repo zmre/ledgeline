@@ -500,6 +500,9 @@ flake input), read with cabal2nix. To move to a newer commit:
    commit. `scripts/release.sh check` fails until they agree.
 4. Run `just hledger-checks`, and regenerate any goldens a behaviour change
    moved (`scripts/gen-lots-corpus.sh` and friends), reviewing the diff.
+   `scripts/extract-upstream-lots-tests.sh` first adds the journals of
+   hledger's new or changed lot tests to the lot corpus, and
+   `scripts/extract-upstream-report-tests.sh` refreshes the report cases.
 
 To go back to a release, point `hledger-src` at that release's tag commit the
 same way.
