@@ -622,6 +622,11 @@ The editor has two separate obligations. Mixing them up is how a span editor cor
 > **(B) Classification may be as narrow as we like.** Anything unclassified is opaque: its bytes
 > are preserved, it is listed in order, and it can still be reordered. When in doubt, make it opaque.
 
+An `each row` block is one opaque item: its header, then every indented line below it, reading
+through empty and comment lines as an `if` block's assignment run does. A column-1 line ends it,
+even inside an `ifs` table in the block (verified on hledger's csv-merge-rules branch). Its
+`account`, `amount` and other lines are never read as top-level assignments.
+
 An `if` block is editable only if every matcher is plain, a **plain line-prefix `&`
 AND-continuation**, or one piece of a **same-line `&&` join** (no `!`, no leading `&`/`&&` on the
 *first* matcher line), has no match group, and does not begin with `;`/`#`/`*`; every body line is a
@@ -1022,19 +1027,24 @@ from hledger's manual, its own test suite (`hledger/test/csv.test`) and probes o
 the import oracle checks it against hledger itself (see [the oracle](oracle.md)). Imports run on it
 (see [Which engine runs an import](#which-engine-runs-an-import)).
 
+It also runs `merge by`, `merge while` and `each row`, which are on hledger's csv-merge-rules branch
+and not yet in a release. Those come from that branch's manual, its `hledger/test/csv-merge.test`
+and probes of a binary built from it (commit 2e460bb02).
+
 `convert_file(csv, rules)` is the entry point. `convert` takes the data as bytes and reads rules
 files through a closure, so includes work from any vault. The steps follow the manual's own
 description of how rules are evaluated:
 
 | Module | What it does |
 | --- | --- |
-| `program.rs` | Reads the rules into a `Program`: settings (last one wins, except `skip` and `source`), top-level assignments, `if` blocks and tables. Includes are inlined depth first, relative to the including file. It uses the `rules.rs` parser for the file's structure, so there is one parser for rules files, and parses the constructs the editor leaves opaque (tables, negation, `skip N`, match groups). Anything hledger refuses at load time is refused here, with the file and line. |
+| `program.rs` | Reads the rules into a `Program`: settings (last one wins, except `skip` and `source`), top-level assignments, `if` blocks and tables, and `merge` rules in their three forms (`merge N`, `merge by REFS`, `merge while MATCHER`). Includes are inlined depth first, relative to the including file. It uses the `rules.rs` parser for the file's structure, so there is one parser for rules files, and parses the constructs the editor leaves opaque (tables, negation, `skip N`, match groups, `each row`). Anything hledger refuses at load time is refused here, with the file and line. It also works out hledger's warnings about the rules. |
+| `each_row.rs` | The `each row` block: its nesting by indentation (`if`, `ifs`, `posting`), and the postings it makes for each row of a group. |
 | `reader.rs` | Decodes the data (`encoding`, else UTF-8; a byte-order mark is dropped) and splits it into records: the `separator`, else the extension's, strict RFC 4180, quoted values across lines. The top-level `skip N` drops lines of text before any CSV parsing, so a header that isn't valid CSV can still be skipped. |
 | `regex.rs` | hledger's regular expressions are POSIX extended ones (regex-tdfa): case-insensitive, leftmost-longest, with POSIX rules for which text a group captures. `(?i)`-style flags and other constructs whose meaning differs from Rust's are refused. Matching uses the `regex` crate, after the pattern is parsed and re-rendered. Capture positions are worked out POSIX's way. |
 | `dates.rs` | `date-format` (strptime-like, with hledger's padding rules) and the default `YYYY-MM-DD`/`/`/`.` form. A yearless format gives 1970, as hledger's does. |
 | `template.rs` | Field values: `%N`, `%name`, `%(name)`, `\N` match groups and `%{...}` expressions with hledger's functions (`upper`, `replace`, `substr` and the rest). |
-| `eval.rs` | Applies `skip`/`end`/`merge` and matches `if` rules (OR of AND groups, `!`, comparisons, `day`/`month`), then works out each hledger field's value. A field's own earlier value is visible to a later assignment; the last assignment wins. |
-| `build.rs` | Turns the values into journal text: amounts and their sign rules, currency, unknown accounts, balance assertions, comments, status, code. |
+| `eval.rs` | Applies `skip`/`end`/`merge` and matches `if` rules (OR of AND groups, `!`, comparisons, `day`/`month`), then works out each hledger field's value. A field's own earlier value is visible to a later assignment; the last assignment wins. The same evaluation runs an `each row` level for one row of a group. |
+| `build.rs` | Turns the values into journal text: amounts and their sign rules, currency, unknown accounts, balance assertions, comments, status, code; then the `each row` postings, after the numbered ones. |
 | `dedup.rs` | The import state files, `.latest.NAME` and `.seen.NAME`, as plain functions over text. |
 
 The generated text is read back by core's journal parser. That is where hledger reads it too: a
@@ -1049,7 +1059,9 @@ from the first date being after the last) is reversed, `intra-day-reversed` reve
 records, and then a stable sort by date.
 
 Errors are our own wording. They name the rules file and line, and the CSV record and its line
-once the data is being read.
+once the data is being read. `Conversion::warnings` holds what hledger would warn about, in its
+words: a `;` or `)` it had to replace, and matchers that test a later row's field (`%id_2`) where
+only one row is there to test.
 
 ### What it leaves to the caller
 
@@ -1065,6 +1077,11 @@ once the data is being read.
   file. A `dedup uid` whose value is empty falls back to the same hash.
 - **`timezone`, `%z`, `%Z`.** Refused: hledger converts such times to the computer's time zone,
   so the answer would depend on the machine.
+- **`%{...}` reading an hledger field in `merge by` or `each row`.** Refused as unsupported. In
+  `merge by` it needs that field's value for a record on its own, before merging. In `each row`
+  the branch reads `amount`, `balance`, `comment` and `currency` as the posting's own fields, but a
+  posting block's references don't see the block's defaults, `currency` doesn't see the top-level
+  rule, and the other fields are empty. Each of those is a special case with no test yet.
 
 ### Where it and hledger differ
 
@@ -1083,6 +1100,19 @@ The oracle lists these in `KNOWN_DIFFERENCES` in `tests/oracle_import.rs`, each 
   Outside quotes, a backslash starts a match-group reference.
 - An unnumbered `amount` applies to posting 2 only when posting 1 is not a `(virtual)` one; any
   numbered amount for a posting overrides the unnumbered ones.
+- Of several `merge` rules for a record, a matching `if` block's beats the top-level one, and the
+  last one written wins. hledger 2.0 does the same with `merge N`.
+- An unconditional value's `\N` reads the match groups of every matching `if` rule, one after
+  another (hledger 2.0 too); a block's own values read just its own.
+- `merge by` compares each following record's values with the first record's, each record read on
+  its own; a first record whose values are all empty joins nothing. `merge while` tests each
+  following record on its own. Skipped records don't end a group, and `end` does.
+- With `merge by`, `merge while` or `each row` in a file, `%FIELD_1` is the first row's field, as
+  the csv-merge-rules branch reads it. Without them it is no field, as hledger 2.0 reads it.
+- In `each row`, a level's `if` rules beat its unconditional values, and a posting block's own
+  value for a field beats the block's default, `amount`, `amount-in` and `amount-out` counting as
+  one field. Posting blocks don't see the match groups of the `if` rules around them. With any
+  `posting` block in the block, a row matching none makes no posting.
 - With two plain numbers, `*` and `/` keep the left one's places: `100.00 / 3` is 33.33, `1 / 3.00`
   is 0.
 
