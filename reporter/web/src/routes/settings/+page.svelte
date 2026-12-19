@@ -4,7 +4,6 @@
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
 <script lang="ts">
-    import RememberLastReport from "#lib/components/RememberLastReport.svelte";
     import KeepUpdated from "#lib/components/KeepUpdated.svelte";
     import EditorSettings from "#lib/components/EditorSettings.svelte";
     import {onMount, untrack} from "svelte";
@@ -84,13 +83,6 @@
                 <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here. -->
                 <KeepUpdated />
                 <EditorSettings />
-                {#if app.folder?.open === true}
-                    <section class="mt-6 flex flex-col gap-1" aria-label="This folder">
-                        <h3 class="font-semibold">This folder</h3>
-                        <RememberLastReport />
-                        <p class="text-xs text-base-content/60">Saved in the folder's <code>ledgeline.toml</code>.</p>
-                    </section>
-                {/if}
             {:else if section === "accounts"}
                 {#if accountsShown}
                     <AccountsSettings />

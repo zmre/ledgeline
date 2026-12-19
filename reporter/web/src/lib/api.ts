@@ -85,8 +85,16 @@ export async function fetchCapabilities(): Promise<Capabilities> {
 
 export const fetchFolder = (): Promise<Folder> => json<Folder>("GET", "/api/folder", isFolder);
 
-/** `PUT /api/folder/remember-last-report`: the box, saved to the folder's `ledgeline.toml`; the listing after. */
-export const setRememberLastReport = (on: boolean): Promise<Folder> => json<Folder>("PUT", "/api/folder/remember-last-report", isFolder, {on});
+/** `GET /api/folder/last-report`: the report viewed last in the open folder on this machine, or null. */
+export async function fetchLastReport(): Promise<string | null> {
+    const body = await json<{path: unknown}>("GET", "/api/folder/last-report", (b) => isObject(b) && (b.path === null || typeof b.path === "string"));
+    return typeof body.path === "string" ? body.path : null;
+}
+
+/** `PUT /api/folder/last-report`: `path` is the report to reopen next time (the app's own state, not the folder's). */
+export async function setLastReport(path: string): Promise<void> {
+    await call("PUT", "/api/folder/last-report", {path});
+}
 
 export const fetchReport = (path: string): Promise<ReportDetail> => json<ReportDetail>("GET", `/api/report?path=${encodeURIComponent(path)}`, isReportDetail);
 

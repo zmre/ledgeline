@@ -123,8 +123,8 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .route("/api/report", get(report))
         .route("/api/view", put(set_view))
         .route(
-            "/api/folder/remember-last-report",
-            put(set_remember_last_report),
+            "/api/folder/last-report",
+            get(last_report).put(set_last_report),
         )
         .route("/api/events", get(events))
         .route("/api/ui-prefs", get(ui_prefs).patch(patch_ui_prefs))
@@ -203,34 +203,50 @@ async fn folder(State(state): State<AppState>) -> ApiResult {
     Ok(no_store_json(listing))
 }
 
-#[derive(Deserialize)]
-struct RememberBody {
-    on: bool,
+/// Whether `path` is one of `folder`'s reports.
+fn is_report(folder: &OpenFolder, path: &str) -> bool {
+    blocks::report_path(path).is_ok_and(|path| folder.report_root().load(&path).is_ok())
 }
 
-/// The "Remember the last viewed report" box: writes the one key to the
-/// folder's `ledgeline.toml` (the user asked; see `ReportRoot`). Answers the
-/// listing again.
-async fn set_remember_last_report(
-    State(state): State<AppState>,
-    payload: Result<Json<RememberBody>, JsonRejection>,
-) -> ApiResult {
-    let RememberBody { on } = body(payload)?;
+/// `GET /api/folder/last-report`: `{"path": …}`, the report viewed last in
+/// the open folder on this machine, or `null` (none, or it is gone).
+async fn last_report(State(state): State<AppState>) -> ApiResult {
     let folder = open_folder(&state)?;
-    let listing = blocking(move || {
-        folder
-            .report_root()
-            .set_remember_last_report(on)
-            .map_err(|e| {
-                ApiError::status(
-                    StatusCode::CONFLICT,
-                    format!("The setting wasn't saved: {e}"),
-                )
-            })?;
-        Ok(blocks::listing(&folder))
+    let path = blocking(move || {
+        Ok(state
+            .last_reports()
+            .get(folder.root())
+            .filter(|path| is_report(&folder, path)))
     })
     .await?;
-    Ok(no_store_json(listing))
+    Ok(no_store_json(json!({ "path": path })))
+}
+
+#[derive(Deserialize)]
+struct LastReportBody {
+    path: String,
+}
+
+/// `PUT /api/folder/last-report`: the report being viewed, to reopen next
+/// time. Kept in the app's own state, never in the folder. A path that isn't
+/// one of the folder's reports is `400`.
+async fn set_last_report(
+    State(state): State<AppState>,
+    payload: Result<Json<LastReportBody>, JsonRejection>,
+) -> ApiResult {
+    let LastReportBody { path } = body(payload)?;
+    let folder = open_folder(&state)?;
+    blocking(move || {
+        if !is_report(&folder, &path) {
+            return Err(ApiError::bad_request(format!(
+                "{path} is not one of the folder's reports"
+            )));
+        }
+        state.last_reports().set(folder.root(), &path);
+        Ok(())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize)]

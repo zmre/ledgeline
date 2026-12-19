@@ -32,6 +32,8 @@ pub(crate) mod folder;
 // MERGE SEAM (layout): the dashboard layout editor's routes.
 #[cfg(feature = "gui")]
 mod gui;
+// The report viewed last in each folder: per-machine app state.
+pub(crate) mod last_report;
 pub(crate) mod layout;
 pub(crate) mod mbr;
 pub(crate) mod native;
@@ -149,6 +151,8 @@ struct Shared {
     folder: ArcSwapOption<OpenFolder>,
     app_dirs: AppDirs,
     prefs: UiPrefsSession,
+    /// Each folder's last viewed report (app state, not a preference).
+    last_reports: last_report::LastReports,
     native: Option<Arc<dyn Native>>,
     engines: Arc<Engines>,
     theme: ThemeName,
@@ -191,6 +195,7 @@ impl AppState {
                 )
             })
             .ok();
+        let last_reports = last_report::LastReports::new(&app_dirs, prefs.is_browser());
         #[cfg(feature = "sync")]
         let sync = sync::SyncState::new(app_dirs.temp_dir.clone(), prefs.is_browser());
         let state = Self {
@@ -198,6 +203,7 @@ impl AppState {
                 folder: ArcSwapOption::empty(),
                 app_dirs,
                 prefs,
+                last_reports,
                 native,
                 engines: Arc::new(Engines::default()),
                 theme: Arc::new(RwLock::new("default".to_string())),
@@ -274,6 +280,10 @@ impl AppState {
 
     pub(crate) fn app_dirs(&self) -> &AppDirs {
         &self.inner.app_dirs
+    }
+
+    pub(crate) fn last_reports(&self) -> &last_report::LastReports {
+        &self.inner.last_reports
     }
 
     pub(crate) fn ui_prefs(&self) -> &UiPrefsSession {

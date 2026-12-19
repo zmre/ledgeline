@@ -102,6 +102,8 @@ ledgeline-reporter-core = { workspace = true, features = ["hledger"] }
 ledgeline-core = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 serde_json = { workspace = true }
+# The last-report app state file (already in Cargo.lock).
+toml = "1"
 # `render`'s default `--today` (the local date). The features reporter-core's
 # engine already builds it with.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

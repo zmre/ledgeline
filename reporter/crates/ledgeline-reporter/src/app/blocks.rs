@@ -109,10 +109,6 @@ pub(crate) struct FolderListing {
     pub root: String,
     pub reports: Vec<ReportEntry>,
     pub problems: Vec<String>,
-    /// `ledgeline.toml [reporter] remember-last-report`: the app reopens the
-    /// report viewed last (kept per folder in the global UI preferences).
-    #[serde(rename = "rememberLastReport")]
-    pub remember_last_report: bool,
 }
 
 /// The folder's reports, sorted by path.
@@ -132,7 +128,6 @@ pub(crate) fn listing(folder: &OpenFolder) -> FolderListing {
         name: folder.name(),
         root: tilde(&folder.root().display().to_string()),
         reports,
-        remember_last_report: root.remember_last_report_setting(),
         problems: if truncated {
             vec![
                 "the folder has more files than Reporter scans; some reports may be missing"
