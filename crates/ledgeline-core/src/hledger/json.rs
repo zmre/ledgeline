@@ -383,7 +383,7 @@ enum RawCostTag {
 
 #[derive(Deserialize)]
 struct RawQuantity {
-    #[serde(rename = "decimalMantissa")]
+    #[serde(rename = "decimalMantissa", deserialize_with = "exact_mantissa")]
     mantissa: i128,
     #[serde(rename = "decimalPlaces")]
     places: u8,
@@ -576,6 +576,41 @@ where
     })
 }
 
+/// A `decimalMantissa`, exactly. hledger writes one past about `1e19` in
+/// scientific notation with every digit kept (`1.8415343874285714286e19`, from
+/// a `-A` average at 10 places), which an integer read stops at, so the number
+/// is read as its JSON text.
+fn exact_mantissa<'de, D>(deserializer: D) -> Result<i128, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
+    parse_mantissa(raw.get()).ok_or_else(|| {
+        serde::de::Error::custom(format!(
+            "decimalMantissa {} is not a whole number that fits",
+            raw.get()
+        ))
+    })
+}
+
+/// A JSON number's text (`-5`, `123…`, `1.84e19`, `2E+3`) as an `i128`;
+/// `None` when it isn't a whole number or doesn't fit.
+fn parse_mantissa(text: &str) -> Option<i128> {
+    let (number, exponent) = match text.split_once(['e', 'E']) {
+        Some((number, exponent)) => (number, exponent.parse::<i32>().ok()?),
+        None => (text, 0),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let digits: i128 = format!("{whole}{fraction}").parse().ok()?;
+    let shift = exponent.checked_sub(i32::try_from(fraction.len()).ok()?)?;
+    let scale = 10_i128.checked_pow(shift.unsigned_abs())?;
+    if shift >= 0 {
+        digits.checked_mul(scale)
+    } else {
+        (digits % scale == 0).then(|| digits / scale)
+    }
+}
+
 /// An `astyle`, or `None` when it is absent or has a shape we do not know —
 /// see the module docs on why a style never fails an amount.
 fn lenient_style<'de, D>(deserializer: D) -> Result<Option<RawStyle>, D::Error>
@@ -639,6 +674,30 @@ mod tests {
             Dec::new(123_456_789_012_345_678_901_234, 10)
         );
         assert_eq!(amount.style, None, "no astyle, no style");
+    }
+
+    /// hledger's scientific-notation mantissa (a `-A` average of large
+    /// numbers) decodes exactly, from text and from a `Value`.
+    #[test]
+    fn a_scientific_mantissa_is_exact() {
+        let text = r#"{"acommodity": "TOK", "aquantity": {"decimalMantissa": 1.8415343874285714286e19, "decimalPlaces": 10}}"#;
+        let amount: Amount = serde_json::from_str(text).expect("amount");
+        assert_eq!(amount.quantity, Dec::new(18_415_343_874_285_714_286, 10));
+        let value: serde_json::Value = serde_json::from_str(text).expect("value");
+        assert!(
+            Amount::deserialize(&value).is_ok(),
+            "a Value (f64 digits) still decodes"
+        );
+    }
+
+    #[test]
+    fn mantissa_text_forms() {
+        assert_eq!(parse_mantissa("-5"), Some(-5));
+        assert_eq!(parse_mantissa("2E+3"), Some(2000));
+        assert_eq!(parse_mantissa("-1.5e1"), Some(-15));
+        assert_eq!(parse_mantissa("1.20e1"), Some(12));
+        assert_eq!(parse_mantissa("1.5"), None, "not whole");
+        assert_eq!(parse_mantissa("1e40"), None, "past i128");
     }
 
     /// A style we cannot read is dropped; the number survives.
