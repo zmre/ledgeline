@@ -26,7 +26,7 @@ use super::assign::{explicit_areas, mbr_areas};
 use super::emit::{gap_text, to_template};
 use super::parse::{check_md1, parse, parse_gap, template_areas};
 use super::{GridLayout, Undrawable, mbr_area_name};
-use crate::edit::frontmatter::{remove_key, set_key, yaml_scalar};
+use crate::edit::frontmatter::{remove_key, set_key, yaml_lines, yaml_scalar};
 use crate::edit::{EditError, Edited, apply, eol_of};
 use crate::grammar::normalise;
 use crate::report::{Report, Section, body_events, line_span};
@@ -185,7 +185,7 @@ pub fn apply_layout(
         .and_then(|t| parse(t).ok())
         .is_some_and(|old| to_template(&old) == template);
     if !same_template {
-        out = set_key(&out, "grid-template", &yaml_scalar(&template))?;
+        out = set_key(&out, "grid-template", &template_yaml(&template))?;
     }
     let old_gap = frontmatter_text(&out, "grid-gap");
     match &gap {
@@ -245,7 +245,7 @@ pub fn apply_raw(text: &str, template: &str, gap: Option<&str>) -> Result<Edited
     let report = Report::parse(text);
     let mut out = text.to_string();
     if report.frontmatter.grid_template.as_deref().map(fold) != Some(template.clone()) {
-        out = set_key(&out, "grid-template", &yaml_scalar(&template))?;
+        out = set_key(&out, "grid-template", &template_yaml(&template))?;
     }
     let old_gap = frontmatter_text(&out, "grid-gap").map(|g| fold(&g));
     match (&gap, old_gap) {
@@ -264,6 +264,59 @@ pub fn apply_raw(text: &str, template: &str, gap: Option<&str>) -> Result<Edited
         text: out,
         id: None,
     })
+}
+
+/// A folded `grid-template` as frontmatter YAML: with two or more area rows,
+/// a block with each row on its own line and the column sizes (`/ …`) on the
+/// last, so the template reads as the grid; else one line.
+fn template_yaml(template: &str) -> String {
+    let lines = template_lines(template);
+    let rows = lines.iter().filter(|l| l.contains('"')).count();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    (rows > 1)
+        .then(|| yaml_lines(&lines))
+        .flatten()
+        .unwrap_or_else(|| yaml_scalar(template))
+}
+
+/// A folded template split into lines: a new one before each area string
+/// (after any `[line names]` leading it) and before the top-level `/`.
+pub(super) fn template_lines(template: &str) -> Vec<String> {
+    let mut lines: Vec<String> = vec![String::new()];
+    let (mut in_string, mut depth) = (false, 0_usize);
+    for c in template.chars() {
+        let line = lines
+            .last_mut()
+            .map(|l| l.trim_end().to_string())
+            .unwrap_or_default();
+        let only_names = line
+            .split_whitespace()
+            .all(|w| w.starts_with('[') || w.ends_with(']'));
+        let breaks =
+            !in_string && depth == 0 && !line.is_empty() && ((c == '"' && !only_names) || c == '/');
+        if breaks {
+            if let Some(last) = lines.last_mut() {
+                *last = line;
+            }
+            lines.push(String::new());
+        }
+        match c {
+            '"' => in_string = !in_string,
+            '(' if !in_string => depth += 1,
+            ')' if !in_string => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if let Some(last) = lines.last_mut()
+            && !(last.is_empty() && c == ' ')
+        {
+            last.push(c);
+        }
+    }
+    lines
+        .into_iter()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect()
 }
 
 /// Folds whitespace runs into one space, as MBR reads the values.

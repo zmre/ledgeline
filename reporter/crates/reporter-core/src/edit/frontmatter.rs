@@ -5,7 +5,8 @@ use super::{EditError, eol_of};
 use crate::report::Frontmatter;
 
 /// Set top-level `key` to `value` (a YAML value as text, written after
-/// `key: `; [`yaml_scalar`] quotes plain text). Replaces the key's lines, or
+/// `key: `; [`yaml_scalar`] quotes plain text, [`yaml_lines`] writes a block).
+/// A line break in `value` is written as the file's own. Replaces the key's lines, or
 /// adds it before the closing `---`; a report with no frontmatter gets one.
 ///
 /// # Errors
@@ -14,7 +15,7 @@ use crate::report::Frontmatter;
 pub fn set_key(text: &str, key: &str, value: &str) -> Result<String, EditError> {
     let eol = eol_of(text);
     let frontmatter = Frontmatter::parse(text, &mut Vec::new());
-    let line = format!("{key}: {value}{eol}");
+    let line = format!("{key}: {}{eol}", value.replace('\n', eol));
     let Some(located) = &frontmatter.located else {
         let bom = if text.starts_with('\u{feff}') {
             "\u{feff}"
@@ -74,6 +75,22 @@ pub fn yaml_scalar(value: &str) -> String {
         }
     }
     double_quoted(value)
+}
+
+/// `lines` as a YAML literal block (`|`, two-space indent), read back as
+/// the lines joined by line breaks; `None` when it wouldn't read back so
+/// (a blank or space-edged line), and the caller writes [`yaml_scalar`].
+#[must_use]
+pub fn yaml_lines(lines: &[&str]) -> Option<String> {
+    let block = lines
+        .iter()
+        .fold("|".to_string(), |block, line| format!("{block}\n  {line}"));
+    let mut value = lines.join("\n");
+    value.push('\n');
+    (!lines.is_empty()
+        && lines.iter().all(|l| !l.is_empty() && l.trim() == *l)
+        && reads_back(&block, &value))
+    .then_some(block)
 }
 
 /// The screen before the read-back: indicators, comment and mapping

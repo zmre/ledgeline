@@ -257,7 +257,7 @@
                                 />
                             {/each}
                         </div>
-                        <div class="grid gap-px" style:grid-template-rows="repeat({layout.rows.length}, 2rem)" role="group" aria-label="Row sizes">
+                        <div class="grid gap-px" style:grid-template-rows="repeat({layout.rows.length}, 4rem)" role="group" aria-label="Row sizes">
                             {#each layout.rows as size, r (`${r}:${size}`)}
                                 <input
                                     class="input h-full w-full px-1 text-center font-mono input-xs"
