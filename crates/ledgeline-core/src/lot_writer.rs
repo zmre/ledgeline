@@ -279,6 +279,7 @@ fn priced(units: &Amount, price: Option<&Amount>) -> Amount {
             Box::new(Cost {
                 kind: CostKind::Unit,
                 amount: price.clone(),
+                inferred: false,
             })
         }),
         ..units.clone()
@@ -796,6 +797,7 @@ mod tests {
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: crate::model::LotMarks::default(),
         }
     }
 

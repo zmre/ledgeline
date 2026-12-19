@@ -1,0 +1,212 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "note",
+    "tdate": "2026-01-01",
+    "tdate2": null,
+    "tdescription": "shop",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "expenses:food",
+        "pamount": [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 10,
+              "decimalPlaces": 0,
+              "floatingPoint": 10
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -10,
+              "decimalPlaces": 0,
+              "floatingPoint": -10
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/010.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 4,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/010.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-02",
+    "tdate2": null,
+    "tdescription": "pay",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "income:job",
+        "pamount": [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -100,
+              "decimalPlaces": 0,
+              "floatingPoint": -100
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "assets:bank",
+        "pamount": [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 60,
+              "decimalPlaces": 0,
+              "floatingPoint": 60
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "assets:cash",
+        "pamount": [
+          {
+            "acommodity": "USD",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 40,
+              "decimalPlaces": 0,
+              "floatingPoint": 40
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 4,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/010.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 7,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/010.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

@@ -1,0 +1,178 @@
+[
+  [
+    "2010-01-01",
+    null,
+    "",
+    {
+      "paccount": "a",
+      "pamount": [
+        {
+          "acommodity": "",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 1,
+            "decimalPlaces": 0,
+            "floatingPoint": 1
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "foo:bar\n",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [
+        [
+          "foo",
+          "bar"
+        ]
+      ],
+      "ptransaction_": "1"
+    },
+    [
+      {
+        "acommodity": "",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1,
+          "decimalPlaces": 0,
+          "floatingPoint": 1
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    "2010-01-03",
+    null,
+    "",
+    {
+      "paccount": "e",
+      "pamount": [
+        {
+          "acommodity": "",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 1,
+            "decimalPlaces": 0,
+            "floatingPoint": 1
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "3"
+    },
+    [
+      {
+        "acommodity": "",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 2,
+          "decimalPlaces": 0,
+          "floatingPoint": 2
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    null,
+    null,
+    null,
+    {
+      "paccount": "f",
+      "pamount": [
+        {
+          "acommodity": "",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -1,
+            "decimalPlaces": 0,
+            "floatingPoint": -1
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "3"
+    },
+    [
+      {
+        "acommodity": "",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1,
+          "decimalPlaces": 0,
+          "floatingPoint": 1
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

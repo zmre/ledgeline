@@ -1,0 +1,50 @@
+[
+  [
+    [
+      "a",
+      "a",
+      0,
+      [
+        {
+          "acommodity": "A",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 5,
+            "decimalPlaces": 0,
+            "floatingPoint": 5
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ]
+  ],
+  [
+    {
+      "acommodity": "A",
+      "acost": null,
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": 5,
+        "decimalPlaces": 0,
+        "floatingPoint": 5
+      },
+      "astyle": {
+        "ascommodityside": "L",
+        "ascommodityspaced": true,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 0,
+        "asrounding": "HardRounding"
+      }
+    }
+  ]
+]
+

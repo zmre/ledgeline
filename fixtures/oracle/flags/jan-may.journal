@@ -1,0 +1,37 @@
+; Transactions from 2026-01-10 to 2026-05-20, a price after the last
+; purchase, a secondary date, a virtual posting and nested accounts.
+
+account assets:bank        ; type: C
+account assets:broker      ; type: A
+account liabilities:card   ; type: L
+account equity:opening     ; type: E
+account income:salary      ; type: R
+account expenses:food:dining ; type: X
+account expenses:rent      ; type: X
+
+2026-01-10 * opening
+    assets:bank            1000 USD
+    equity:opening
+
+2026-01-15=2026-02-03 ! lunch  ; trip: rome
+    expenses:food:dining     20 USD
+    liabilities:card
+
+2026-02-01 salary
+    assets:bank            3000 USD
+    income:salary
+
+2026-03-05 * rent
+    expenses:rent          1200 USD
+    assets:bank
+
+2026-03-20 buy
+    assets:broker           10 ACME @ 50 USD
+    assets:bank
+
+P 2026-04-30 ACME 60 USD
+
+2026-05-20 dinner
+    expenses:food:dining     45 USD
+    (budget:food)           -45 USD
+    liabilities:card

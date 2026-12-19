@@ -1,0 +1,44 @@
+; A commodity directive's comment continues on the `;` lines directly under
+; it, with its tags, alias: tags included. Then come subdirectives: `format`
+; gives the style; others (note) are ignored, and comment lines after a
+; subdirective are not part of the comment.
+
+commodity 1,000. TOK            ; generic tokens
+  ; alias: 1e-3 kTOK
+  ; alias: 1e-6 MTOK, kind: tokens
+commodity 1,000.00 MIN
+  ; alias: minutes
+  ; alias: 0.01666 hours
+commodity 1,000.0 kWh                      ; kilowatt hours
+      ; alias: 1e3 Wh
+commodity 1,000.0 L                        ; litres
+                                           ; alias: 1e3 mL
+commodity kJ
+  ; alias: 1e3 J
+  format 1,000.0 kJ
+  note energy
+commodity CAL
+  format 1,000. CAL
+  ; alias: 1e3 cal
+
+2026-12-01 tokens and time
+    (ai:tokens)        12,345 TOK
+    (ai:tokens)        2.5 kTOK
+    (ai:tokens)        0.003 MTOK
+    (ai:time)          90 minutes
+    (ai:time)          1.5 hours
+
+2026-12-02 energy and water
+    (ai:energy)        350 Wh
+    (ai:energy)        1.2 kWh
+    (ai:energy)        5000 J
+    (ai:energy)        1234567 kJ
+    (ai:food)          2.5 cal
+    (ai:food)          12345 CAL
+    (ai:water)         750 mL
+    (ai:water)         2 L
+
+2026-12-03 assertion sums aliases
+    (ai:break)         10 minutes
+    (ai:break)         10 minutes
+    (ai:break)         10 minutes = 30.00 MIN

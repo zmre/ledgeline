@@ -87,8 +87,9 @@
 //!
 //! | Construct | Detected by | Body extent |
 //! | --- | --- | --- |
-//! | `if` table | `if` then a char that is neither alphanumeric nor whitespace (`if,`, `if\|`) | header, then every line up to the first *empty* line or EOF |
+//! | `if` table | `if` then a char that is neither alphanumeric nor whitespace (`if,`, `if\|`), or the word `ifs` (`ifs \| account2`) | header, then every line up to the first *empty* line or EOF |
 //! | `if` block | `if` alone, or `if` then whitespace | header, then the matcher run (column-1 non-space lines), then the assignment run (`^[ \t]` lines; empty and comment lines between them are read through, as hledger 2 does) |
+//! | `each row` block | `each row` alone on the line | header, then the indented lines below it, read through empty and comment lines like an `if` block's assignment run |
 //! | anything else | — | exactly one line |
 //!
 //! When an extent is uncertain the rule is to **widen**: swallowing the ambiguity
@@ -287,6 +288,7 @@
 /// starting from a [`DiscoveredRules`], so it is confined to the same root
 /// without a second containment argument.
 mod discovery;
+pub mod exec;
 pub mod families;
 pub mod generate;
 pub mod infer;
@@ -903,6 +905,10 @@ pub enum OpaqueReason {
     /// A line names one of the eleven directives but carries a value this module
     /// will not guess at (`skip abc`, `decimal-mark ..`, `balance-type ?`).
     UnparsedDirective,
+    /// An `each row` block: postings generated from each row of a merged
+    /// record. Its body nests `if`, `ifs` and `posting` blocks by indentation,
+    /// which nothing here models, so the whole block travels as one unit.
+    EachRow,
     /// Everything else: a line that matches no rule shape at all, and the
     /// degenerate conditional blocks (no matcher, or no assignment) that hledger
     /// also rejects.
@@ -1878,6 +1884,7 @@ fn line_number(index: usize) -> u32 {
 enum Construct {
     IfTable,
     IfBlock,
+    EachRow,
     Line,
 }
 
@@ -1985,9 +1992,21 @@ impl<'a> LineIndex<'a> {
     }
 
     fn construct_at(&self, index: usize) -> Construct {
+        if is_each_row_header(self.content(index)) {
+            return Construct::EachRow;
+        }
         let Some(rest) = self.content(index).strip_prefix("if") else {
             return Construct::Line;
         };
+        // `ifs | account2 | comment`: the newer table header, where the word
+        // `ifs` may be followed by spaces before the delimiter. Its extent is
+        // a table's, and `ifs` alone (no delimiter at all) is still a table
+        // hledger rejects, so it is kept whole too.
+        if let Some(after) = rest.strip_prefix('s')
+            && after.chars().next().is_none_or(|c| !c.is_alphanumeric())
+        {
+            return Construct::IfTable;
+        }
         match rest.chars().next() {
             // `if` alone on the line, or `if MATCHER`.
             None => Construct::IfBlock,
@@ -2038,6 +2057,23 @@ impl<'a> LineIndex<'a> {
                         "conditional block has no indented assignment lines; hledger rejects it"
                             .into()
                     }),
+                }
+            }
+            Construct::EachRow => {
+                // Like an `if` block's assignment run: every indented line
+                // below, reading through empty and comment lines (an `ifs`
+                // table inside it ends at an empty line, and the block goes
+                // on after it). A column-1 line ends it.
+                let end = (start + 1..self.len())
+                    .take_while(|&i| self.is_indented(i) || self.is_trivia(i))
+                    .filter(|&i| self.is_indented(i) && !self.is_empty(i))
+                    .last()
+                    .map_or(start + 1, |i| i + 1);
+                Body {
+                    end,
+                    construct: Construct::EachRow,
+                    warning: (end == start + 1)
+                        .then(|| "each row block has no indented rules; hledger rejects it".into()),
                 }
             }
             Construct::Line => Body {
@@ -2145,6 +2181,7 @@ impl<'a> LineIndex<'a> {
                 },
                 Err(reason) => Classified::opaque(reason),
             },
+            Construct::EachRow => Classified::opaque(OpaqueReason::EachRow),
             Construct::Line => classify_line(self.content(start), self.offset(start)),
         }
     }
@@ -2309,21 +2346,31 @@ impl Classified {
     }
 }
 
+/// Whether `line` starts an `each row` block: the two words alone on the line,
+/// at column 1 (hledger accepts any spaces between and after them, and nothing
+/// else).
+pub(crate) fn is_each_row_header(line: &str) -> bool {
+    line.strip_prefix("each")
+        .filter(|rest| rest.starts_with([' ', '\t']))
+        .and_then(|rest| rest.trim_start_matches([' ', '\t']).strip_prefix("row"))
+        .is_some_and(|rest| rest.bytes().all(|b| b == b' ' || b == b'\t'))
+}
+
 /// How many leading bytes of `s` are spaces or tabs.
 ///
 /// Space-and-tab, not `char::is_whitespace`: this is hledger's
 /// `skipNonNewlineSpaces`, and a newline must never be eaten by it.
-fn leading_space(s: &str) -> usize {
+pub(crate) fn leading_space(s: &str) -> usize {
     s.len() - s.trim_start_matches([' ', '\t']).len()
 }
 
 /// `s` with surrounding spaces and tabs removed.
-fn token(s: &str) -> &str {
+pub(crate) fn token(s: &str) -> &str {
     s.trim_matches([' ', '\t'])
 }
 
 /// [`token`] plus the absolute offset of what survived the trim.
-fn trimmed(content: &str, base: usize) -> (&str, usize) {
+pub(crate) fn trimmed(content: &str, base: usize) -> (&str, usize) {
     (token(content), base + leading_space(content))
 }
 
@@ -2369,7 +2416,10 @@ fn directive_value_start(rest: &str) -> Option<usize> {
 /// `None` means "not a directive line"; `Some(Err(_))` means "a directive whose
 /// value this module will not guess at", which is a *different* answer and the
 /// reason the return type is nested.
-fn classify_directive(content: &str, base: usize) -> Option<Result<Directive, OpaqueReason>> {
+pub(crate) fn classify_directive(
+    content: &str,
+    base: usize,
+) -> Option<Result<Directive, OpaqueReason>> {
     let &(keyword, name) = DIRECTIVES
         .iter()
         .find(|(keyword, _)| content.starts_with(keyword))?;
@@ -2459,7 +2509,7 @@ pub fn parse_directive(keyword: &str, value: &str) -> Option<(DirectiveName, Dir
 }
 
 /// A `separator` value: one character, or the word `tab`/`space` in any case.
-fn separator_value(token: &str) -> Option<Separator> {
+pub(crate) fn separator_value(token: &str) -> Option<Separator> {
     if token.eq_ignore_ascii_case("tab") {
         return Some(Separator::Tab {
             raw: token.to_string(),
@@ -2513,7 +2563,7 @@ fn field_list_name(s: &str) -> &str {
 ///
 /// `None` means "not a `fields` line". hledger's `fieldnamelistp` requires at
 /// least one space after the keyword and any `:`, so `fields:date` is not one.
-fn classify_fields(
+pub(crate) fn classify_fields(
     content: &str,
     base: usize,
 ) -> Option<Result<(Fields, Option<String>), OpaqueReason>> {
@@ -2653,7 +2703,7 @@ fn field_index(digits: &str) -> Option<u8> {
 /// spaces — but the whole thing may only be empty at end of line, which is what
 /// rejects `account100 x`. The value then runs verbatim to end of line, with no
 /// comment stripping: a `;` in it belongs to the value.
-fn assignment_at(content: &str, base: usize, offset: usize) -> Option<Assignment> {
+pub(crate) fn assignment_at(content: &str, base: usize, offset: usize) -> Option<Assignment> {
     let rest = &content[offset..];
     let name = field_name_run(rest);
     let field = hledger_field(name)?;
@@ -2751,7 +2801,7 @@ fn has_match_group(pattern: &str) -> bool {
 /// `None` when the text is not a well-formed field reference *followed by a
 /// pattern* — hledger's `try fieldmatcherp <|> recordmatcherp` then reads the
 /// whole thing as a whole-record regex, and so does the caller.
-fn field_scope(text: &str) -> Option<(&str, usize)> {
+pub(crate) fn field_scope(text: &str) -> Option<(&str, usize)> {
     let rest = text.strip_prefix('%')?;
     let name = &rest[..rest.find([' ', '\t']).unwrap_or(rest.len())];
     let gap = leading_space(&rest[name.len()..]);
@@ -2760,7 +2810,7 @@ fn field_scope(text: &str) -> Option<(&str, usize)> {
 }
 
 /// The matcher on an `if MATCHER` header line, if there is one.
-fn header_matcher(header: &str, base: usize) -> Option<(&str, usize)> {
+pub(crate) fn header_matcher(header: &str, base: usize) -> Option<(&str, usize)> {
     let rest = header.strip_prefix("if")?;
     let (text, at) = trimmed(rest, base + "if".len());
     (!text.is_empty()).then_some((text, at))
@@ -2793,7 +2843,7 @@ const AND_JOIN: &str = "&&";
 /// hledger, all verified against 1.52. Whitespace *before* the `&` is not
 /// allowed at all, and needs no check here: an indented line is not in the
 /// matcher run ([`LineIndex::is_matcher`]), which is also how hledger reads it.
-fn and_continuation(text: &str, base: usize) -> Option<(&str, usize)> {
+pub(crate) fn and_continuation(text: &str, base: usize) -> Option<(&str, usize)> {
     let rest = text
         .strip_prefix('&')
         .filter(|rest| !rest.starts_with('&'))?;
@@ -2888,7 +2938,8 @@ fn classify_matcher(text: &str, base: usize) -> Result<Matcher, OpaqueReason> {
 
 /// Classify a one-line construct.
 ///
-/// The order mirrors hledger's `rulesp`, and it is load-bearing exactly once:
+/// The order matches how hledger reads a rules file (directives first), and it
+/// is load-bearing exactly once:
 /// `skip` is a directive keyword *and* a field name, and trying directives first
 /// is what makes a top-level `skip 1` the directive it is.
 fn classify_line(content: &str, base: usize) -> Classified {
@@ -4204,7 +4255,7 @@ mod tests {
 
     #[test]
     fn indented_whitespace_only_line_keeps_the_block_open() {
-        // hledger's `skipNonNewlineSpaces1` consumes it as a no-op assignment.
+        // hledger reads it as a no-op assignment and keeps the block open.
         let doc = parsed("if FOO\n  account2  a\n   \n  account3  b\nskip 1\n");
         assert_eq!(
             bodies(&doc),
@@ -4435,6 +4486,57 @@ mod tests {
     // -- apply / verify ----------------------------------------------------
 
     const SAMPLE: &str = "skip 1\n\n; note\nif FOO\n  account2  x\n\nfields date, amount\n";
+
+    #[test]
+    fn an_each_row_block_is_one_opaque_item() {
+        let text = "fields id, date, acct, amt\n\
+                    merge by %id\n\
+                    if %id ^$\n merge while %acct ^$ && ! %amt 0\n\
+                    each row\n account %acct\n\n ifs | comment\n %amt 0 | zero\n\n\
+                    ; a column-1 comment inside\n posting\n  amount %amt\n\n\
+                    account1 assets:bank\n";
+        let doc = parsed(text);
+        assert_eq!(
+            reasons(&doc),
+            vec![
+                None,
+                Some(OpaqueReason::Unclassified),
+                Some(OpaqueReason::UnparsedBlockBody),
+                Some(OpaqueReason::EachRow),
+                None,
+            ]
+        );
+        assert_eq!(
+            bodies(&doc)[3],
+            "each row\n account %acct\n\n ifs | comment\n %amt 0 | zero\n\n\
+             ; a column-1 comment inside\n posting\n  amount %amt\n"
+        );
+        assert!(doc.warnings().is_empty(), "{:?}", doc.warnings());
+        // The block's `account` and `amount` are not top-level settings.
+        assert_eq!(
+            doc.settings().account1.map(|s| s.value).as_deref(),
+            Some("assets:bank")
+        );
+        // It moves as a unit.
+        let plan = EditPlan {
+            order: vec![
+                Slot::Keep(ItemId(0)),
+                Slot::Keep(ItemId(3)),
+                Slot::Keep(ItemId(1)),
+                Slot::Keep(ItemId(2)),
+                Slot::Keep(ItemId(4)),
+            ],
+            delete: Vec::new(),
+        };
+        let out = doc.apply(&plan).expect("valid plan");
+        assert_eq!(doc.verify(&plan, &out), Ok(()));
+        assert!(out.contains("each row\n account %acct\n"));
+        // `each row` must be alone on its line, as hledger reads it.
+        assert!(is_each_row_header("each  row \t"));
+        assert!(!is_each_row_header("each row ; note"));
+        assert!(!is_each_row_header("EACH ROW"));
+        assert!(!is_each_row_header(" each row"));
+    }
 
     #[test]
     fn keep_all_round_trips_byte_for_byte() {
@@ -4950,8 +5052,8 @@ mod tests {
             unreachable!()
         };
         assert_eq!(fields.names, ["date", "amount"]);
-        // hledger's `fieldnamelistp` needs `skipNonNewlineSpaces1` after the
-        // optional `:`, so this one is not a field list at all.
+        // hledger needs a space after `fields` and its optional `:`, so it
+        // does not read this one as a field list at all.
         assert_eq!(
             opaque_reason("fields:date, amount\n"),
             OpaqueReason::Unclassified

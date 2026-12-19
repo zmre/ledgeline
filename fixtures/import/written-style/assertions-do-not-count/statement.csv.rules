@@ -1,0 +1,7 @@
+fields date, description, from, to
+account1 assets:from
+amount1 %from
+currency1 $
+account2 assets:to
+amount2 %to
+currency2 EUR

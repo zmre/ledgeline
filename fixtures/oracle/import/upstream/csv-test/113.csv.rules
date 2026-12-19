@@ -1,0 +1,4 @@
+fields date, description, amount
+account1 assets
+if %amount > 1,000
+ account2 big

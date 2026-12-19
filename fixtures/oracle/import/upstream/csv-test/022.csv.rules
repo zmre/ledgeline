@@ -1,0 +1,6 @@
+fields date, description, amount, balance
+date-format %d/%Y/%m
+balance-type ==*
+currency $
+account1 assets:myacct
+

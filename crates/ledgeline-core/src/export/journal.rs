@@ -219,7 +219,7 @@ fn commodities(txns: &[Transaction]) -> BTreeSet<&Commodity> {
         .flat_map(|posting| &posting.amounts)
     {
         used.insert(&amount.commodity);
-        if let Some(cost) = amount.cost.as_deref() {
+        if let Some(cost) = amount.written_cost() {
             used.insert(&cost.amount.commodity);
         }
         if let Some(lot) = amount.lot.as_deref()

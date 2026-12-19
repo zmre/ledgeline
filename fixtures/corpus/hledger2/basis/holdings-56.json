@@ -34,7 +34,7 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": 118.41136713258757
+      "xirr": null
     },
     {
       "account": "assets:other:broker2",

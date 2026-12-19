@@ -1,0 +1,3 @@
+2026-01-01 shopping
+    expenses:food   10  ; category:groceries
+    assets:cash    -10  ; category:banking

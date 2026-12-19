@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::hledger_conf::UserConfDirs;
+use ledgeline_core::import::engine::{self, EnginePreference, ImpliedCosts};
 use ledgeline_core::import::stage::{Scratch, StageArea};
 use ledgeline_core::import::{Books, EditorGuard, ImportError, ImportHost};
 use ledgeline_core::location::JournalLocation;
@@ -135,7 +136,7 @@ impl BooksHost {
             match served.as_ref() {
                 Some(was) if Arc::ptr_eq(&was.raw, &raw) => was.clone(),
                 _ => Served {
-                    journal: Arc::new(ledgeline_core::auto::apply_journal(&raw)),
+                    journal: ledgeline_core::pipeline::processed(&raw, true),
                     raw,
                 },
             }
@@ -234,6 +235,22 @@ impl ImportHost for BooksHost {
         // binary, then `PATH`.
         Hledger::resolve(crate::app::blocks::candidates())
             .map_err(|error| ImportError::Unavailable(format!("hledger isn't available: {error}")))
+    }
+
+    fn engine_preference(&self) -> EnginePreference {
+        EnginePreference::from_pref(
+            self.prefs()
+                .get(engine::ENGINE_PREF)
+                .and_then(serde_json::Value::as_str),
+        )
+    }
+
+    fn implied_costs(&self) -> ImpliedCosts {
+        ImpliedCosts::from_pref(
+            self.prefs()
+                .get(engine::EXPLICIT_COSTS_PREF)
+                .and_then(serde_json::Value::as_bool),
+        )
     }
 
     fn hledger_conf_dirs(&self) -> &UserConfDirs {

@@ -1,0 +1,59 @@
+[
+  [
+    "2026-01-01",
+    null,
+    "buy",
+    {
+      "paccount": "assets:inv",
+      "pamount": [
+        {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 50,
+            "decimalPlaces": 0,
+            "floatingPoint": 50
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "1"
+    },
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 50,
+          "decimalPlaces": 0,
+          "floatingPoint": 50
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

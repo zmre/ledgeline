@@ -1,0 +1,7 @@
+fields date, description, amount
+date-format %m/%d/%Y
+account1 assets
+if %date day 29..2
+ account2 month-end
+if ! %date day 15
+ code not15

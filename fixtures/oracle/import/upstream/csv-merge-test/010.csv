@@ -1,0 +1,6 @@
+"txnidx","date","date2","status","code","description","comment","account","amount","commodity","debit","credit","posting-status","posting-comment"
+"1","2026-01-01","","","","shop","note","expenses:food","10","USD","10","","",""
+"1","2026-01-01","","","","shop","note","assets:cash","-10","USD","","10","",""
+"2","2026-01-02","","","","pay","","income:job","-100","USD","","100","",""
+"2","2026-01-02","","","","pay","","assets:bank","60","USD","60","","",""
+"2","2026-01-02","","","","pay","","assets:cash","40","USD","40","","",""

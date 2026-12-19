@@ -28,9 +28,11 @@
 //!
 //! # What is left out
 //!
-//! Costs (`acost`), lot bases (`acostbasis`), source positions (`tsourcepos`,
-//! which carry absolute file paths) and balance assertions are not decoded.
-//! Unknown fields are ignored, so a later hledger adding one breaks nothing.
+//! Lot bases (`acostbasis`) and source positions (`tsourcepos`, `baposition`,
+//! which carry absolute file paths) are not decoded. Unknown fields are
+//! ignored, so a later hledger adding one breaks nothing. Costs (`acost`) and
+//! balance assertions (`pbalanceassertion`) are decoded, because an imported
+//! entry carries both and the import oracle compares them.
 
 use std::sync::Arc;
 
@@ -38,7 +40,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 use crate::Dec;
-use crate::model::{AmountStyle, CommoditySide, DigitGroups};
+use crate::model::{AmountStyle, CommoditySide, CostKind, DigitGroups};
 
 /// One single-commodity amount.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -50,6 +52,31 @@ pub struct Amount {
     pub quantity: Dec,
     /// How the journal displays this commodity, when hledger said so.
     pub style: Option<AmountStyle>,
+    /// Its `@`/`@@` cost, when written or inferred.
+    pub cost: Option<Box<Cost>>,
+}
+
+/// An amount's cost: `@ UNIT` or `@@ TOTAL`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cost {
+    /// Unit (`@`) or total (`@@`).
+    pub kind: CostKind,
+    /// The cost amount (it never has a cost of its own).
+    pub amount: Amount,
+}
+
+/// A posting's balance assertion (`= AMT`, `== AMT`, `=* AMT`, `==* AMT`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BalanceAssertion {
+    /// The asserted amount.
+    #[serde(rename = "baamount")]
+    pub amount: Amount,
+    /// `*`: subaccounts included.
+    #[serde(rename = "bainclusive", default)]
+    pub inclusive: bool,
+    /// `==`: every other commodity must be zero.
+    #[serde(rename = "batotal", default)]
+    pub total: bool,
 }
 
 /// A mixed amount: one [`Amount`] per commodity, in hledger's order. Empty is
@@ -251,6 +278,9 @@ pub struct Posting {
     /// Its comment text.
     #[serde(rename = "pcomment", default)]
     pub comment: String,
+    /// Its balance assertion, if it has one.
+    #[serde(rename = "pbalanceassertion", default)]
+    pub balance_assertion: Option<BalanceAssertion>,
 }
 
 /// One transaction, as `print` writes it (and `aregister` embeds it).
@@ -287,9 +317,11 @@ pub struct Transaction {
 
 /// One `register` line: `[date, date2, description, posting, running total]`.
 /// The date and description are `null` on a transaction's second and later
-/// postings.
+/// postings. With a report interval (`register -M`) hledger puts the line's
+/// period (`{"tag": "MonthPeriod", …}`) where the secondary date goes; that
+/// reads as no secondary date, the date being the period's start.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(from = "(Option<String>, Option<String>, Option<String>, Posting, MixedAmount)")]
+#[serde(from = "(Option<String>, DateOrPeriod, Option<String>, Posting, MixedAmount)")]
 pub struct RegisterRow {
     /// The transaction's date, on its first line only.
     pub date: Option<String>,
@@ -332,6 +364,21 @@ struct RawAmount {
     aquantity: RawQuantity,
     #[serde(default, deserialize_with = "lenient_style")]
     astyle: Option<RawStyle>,
+    #[serde(default)]
+    acost: Option<RawCost>,
+}
+
+/// `{"tag": "UnitCost" | "TotalCost", "contents": amount}` (1.x and 2.x).
+#[derive(Deserialize)]
+struct RawCost {
+    tag: RawCostTag,
+    contents: Amount,
+}
+
+#[derive(Deserialize)]
+enum RawCostTag {
+    UnitCost,
+    TotalCost,
 }
 
 #[derive(Deserialize)]
@@ -381,10 +428,20 @@ impl From<RawAmount> for Amount {
                 .map(|(mark, sizes)| Arc::new(DigitGroups { mark, sizes })),
             precision: style.asprecision.unwrap_or(quantity.places),
         });
+        let cost = raw.acost.map(|cost| {
+            Box::new(Cost {
+                kind: match cost.tag {
+                    RawCostTag::UnitCost => CostKind::Unit,
+                    RawCostTag::TotalCost => CostKind::Total,
+                },
+                amount: cost.contents,
+            })
+        });
         Self {
             commodity: raw.acommodity,
             quantity,
             style,
+            cost,
         }
     }
 }
@@ -431,10 +488,19 @@ impl From<(String, PeriodicReport, bool)> for Subreport {
     }
 }
 
+/// A register line's second field: a secondary date, `null`, or (with a
+/// report interval) the line's period, which is not a date.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DateOrPeriod {
+    Date(Option<String>),
+    Period(IgnoredAny),
+}
+
 impl
     From<(
         Option<String>,
-        Option<String>,
+        DateOrPeriod,
         Option<String>,
         Posting,
         MixedAmount,
@@ -443,7 +509,7 @@ impl
     fn from(
         (date, date2, description, posting, running): (
             Option<String>,
-            Option<String>,
+            DateOrPeriod,
             Option<String>,
             Posting,
             MixedAmount,
@@ -451,7 +517,10 @@ impl
     ) -> Self {
         Self {
             date,
-            date2,
+            date2: match date2 {
+                DateOrPeriod::Date(date2) => date2,
+                DateOrPeriod::Period(_) => None,
+            },
             description,
             posting,
             running,
@@ -615,5 +684,49 @@ mod tests {
         let cell: BudgetCell = serde_json::from_value(json!([null, []])).expect("cell");
         assert_eq!(cell.actual, None);
         assert_eq!(cell.budget, Some(Vec::new()));
+    }
+
+    #[test]
+    fn costs_and_balance_assertions_decode() {
+        let posting: Posting = serde_json::from_value(json!({
+            "paccount": "assets:broker",
+            "pamount": [{
+                "acommodity": "AAPL",
+                "aquantity": {"decimalMantissa": 10, "decimalPlaces": 0},
+                "acost": {"tag": "TotalCost", "contents": usd(5000, 2)}
+            }],
+            "pbalanceassertion": {"baamount": usd(-15123, 2), "bainclusive": false,
+                                  "batotal": true, "baposition": {"sourceLine": 3}}
+        }))
+        .expect("posting");
+        let cost = posting.amount[0].cost.as_deref().expect("cost");
+        assert_eq!(cost.kind, CostKind::Total);
+        assert_eq!(cost.amount.quantity, Dec::new(5000, 2));
+        let assertion = posting.balance_assertion.expect("assertion");
+        assert!(assertion.total && !assertion.inclusive);
+        assert_eq!(assertion.amount.quantity, Dec::new(-15123, 2));
+        let unit: Amount = serde_json::from_value(json!({
+            "acommodity": "X",
+            "aquantity": {"decimalMantissa": 1, "decimalPlaces": 0},
+            "acost": {"tag": "UnitCost", "contents": usd(5, 0)}
+        }))
+        .expect("unit cost");
+        assert_eq!(unit.cost.expect("cost").kind, CostKind::Unit);
+    }
+
+    /// `register -M` writes the line's period where the secondary date goes.
+    #[test]
+    fn an_interval_register_line_has_a_period_not_a_date2() {
+        let posting = json!({"paccount": "expenses:food", "pamount": [usd(100, 2)]});
+        let row: RegisterRow = serde_json::from_value(json!([
+            "2025-01-01", {"tag": "MonthPeriod", "contents": [2025, 1]}, null, posting, [usd(100, 2)]
+        ]))
+        .expect("an interval line");
+        assert_eq!(row.date.as_deref(), Some("2025-01-01"));
+        assert_eq!(row.date2, None);
+        let row: RegisterRow =
+            serde_json::from_value(json!(["2025-01-01", "2025-01-03", "Shop", posting, []]))
+                .expect("a plain line");
+        assert_eq!(row.date2.as_deref(), Some("2025-01-03"));
     }
 }

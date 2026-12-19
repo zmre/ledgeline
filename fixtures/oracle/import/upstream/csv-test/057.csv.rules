@@ -1,0 +1,6 @@
+fields date,description,amount
+
+if
+%description STOP & SHOP
+    account1 expenses:food
+

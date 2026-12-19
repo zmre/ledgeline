@@ -1,0 +1,24 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/109.csv:1:
+1 | 2026-01-15,5,
+
+While converting this record with rules file fixtures/oracle/import/upstream/csv-test/109.csv.rules:
+could not use "expenses:" as the account name for posting 1
+record: 2026-01-15,5,
+  %1 date  2026-01-15
+  %2 a     5
+  %3 cat
+hledger field assignment rules:
+  account2:    y                             (fixtures/oracle/import/upstream/csv-test/109.csv.rules:4)
+  account1:    expenses:%cat                 (fixtures/oracle/import/upstream/csv-test/109.csv.rules:2)
+  amount1:     %a                            (fixtures/oracle/import/upstream/csv-test/109.csv.rules:3)
+  date:        %1                            (fixtures/oracle/import/upstream/csv-test/109.csv.rules:1)
+
+the parse error is:      1:1:
+  |
+1 | expenses:
+  | ^^^^^^^^^
+
+account name "expenses:" has an empty part.
+Account names can't begin or end with :, or contain ::.
+
+you may need to change your account1 rules, or add an if rule for empty fields

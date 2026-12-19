@@ -367,7 +367,7 @@ test("the transaction editor: edit with Mark reviewed, then add from a payee —
 
 const RULES_API = "http://127.0.0.1:5096";
 /**
- * The live check waits on an hledger subprocess (`print` over the statement).
+ * The live check reads the statement through the rules (`print`, natively).
  * Alone it answers in well under a second; under the full suite's parallel
  * engines it has overrun the default 5s, so these assertions wait longer.
  */

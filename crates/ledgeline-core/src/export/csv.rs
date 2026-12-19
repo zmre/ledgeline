@@ -34,7 +34,6 @@
 //! column and are not written — hledger drops them the same way.
 
 use super::print_order;
-use crate::auto::apply_journal;
 use crate::decimal::{Dec, MAX_PARSE_PLACES};
 use crate::edit::render_dec;
 use crate::model::{Amount, Journal, Posting, PostingType, Status, Transaction};
@@ -68,11 +67,12 @@ pub struct CsvExport {
     pub rows: usize,
 }
 
-/// `journal`, with hledger 2's lot tracking and its auto-posting rules
-/// applied, as hledger 2.0's `print --auto -O csv` would write it.
+/// `journal`, processed as hledger reads it with its auto-posting rules
+/// ([`crate::pipeline`]), as hledger 2.0's `print --auto -O csv` would write
+/// it.
 #[must_use]
 pub fn export_csv(journal: &Journal) -> CsvExport {
-    let applied = apply_journal(&crate::lots::apply_journal(journal));
+    let applied = crate::pipeline::processed_journal(journal, true);
     let ordered = print_order(&applied);
     let mut text = csv_line(HEADER.iter().copied());
     let mut rows = 0;

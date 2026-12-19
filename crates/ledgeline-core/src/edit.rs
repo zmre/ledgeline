@@ -4418,6 +4418,7 @@ fn locate_in_file<'a>(
 ///     generated: None,
 ///     elided: false,
 ///     lot: None,
+///     lot_marks: LotMarks::default(),
 /// };
 /// let txn = Transaction {
 ///     index: Tindex(1),
@@ -4445,12 +4446,35 @@ fn locate_in_file<'a>(
 /// ```
 #[must_use]
 pub fn format_transaction(txn: &Transaction) -> String {
-    format_transaction_keeping(txn, &[])
+    format_transaction_keeping(txn, &[], Digits::Plain)
+}
+
+/// [`format_transaction`], writing each amount's digit groups
+/// ([`AmountStyle::digit_groups`]) the way `hledger print` does: `$4,200.00`,
+/// `4 200,00 EUR`. A whole number that gains a group mark ends in its decimal
+/// mark (`$1,234.`), as hledger writes it, so it can't be read as a decimal.
+/// An import writes this way, in the style of the journal it appends to.
+#[must_use]
+pub fn format_transaction_grouped(txn: &Transaction) -> String {
+    format_transaction_keeping(txn, &[], Digits::Grouped)
+}
+
+/// Whether a writer puts digit groups in the numbers it writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Digits {
+    /// No group marks: the editor's form, always read back as the same number.
+    Plain,
+    /// The style's group marks, as hledger writes them.
+    Grouped,
 }
 
 /// [`format_transaction`], except that posting `i` is written as `kept[i]`'s
 /// lines, verbatim, where that is `Some` ([`render_replacement`]).
-fn format_transaction_keeping(txn: &Transaction, kept: &[Option<Vec<String>>]) -> String {
+fn format_transaction_keeping(
+    txn: &Transaction,
+    kept: &[Option<Vec<String>>],
+    digits: Digits,
+) -> String {
     let mut out = format_header(txn);
     out.push('\n');
     let amount_col = txn
@@ -4469,7 +4493,7 @@ fn format_transaction_keeping(txn: &Transaction, kept: &[Option<Vec<String>>]) -
             }
             continue;
         }
-        for line in format_posting_lines(posting, amount_col) {
+        for line in format_posting_lines(posting, amount_col, digits) {
             out.push_str(&line);
             out.push('\n');
         }
@@ -4532,7 +4556,7 @@ fn render_replacement(
             )
         })
         .collect();
-    Ok(format_transaction_keeping(&spelled, &kept))
+    Ok(format_transaction_keeping(&spelled, &kept, Digits::Plain))
 }
 
 /// How the lines of one transaction spell what the model names.
@@ -4846,7 +4870,7 @@ fn account_field(posting: &Posting) -> String {
     }
 }
 
-fn format_posting_lines(posting: &Posting, amount_col: usize) -> Vec<String> {
+fn format_posting_lines(posting: &Posting, amount_col: usize, digits: Digits) -> Vec<String> {
     let field = account_field(posting);
     let comment = same_line_comment(&posting.comment);
     if posting.amounts.is_empty() {
@@ -4856,7 +4880,7 @@ fn format_posting_lines(posting: &Posting, amount_col: usize) -> Vec<String> {
         // user's reconciliation anchor precisely when the leg is elided — the
         // one case where nothing else on the line records the balance.
         if let Some(assertion) = &posting.balance_assertion {
-            line.push_str(&render_assertion(assertion));
+            line.push_str(&render_assertion(assertion, digits));
         }
         push_comment(&mut line, comment);
         return vec![line];
@@ -4871,12 +4895,12 @@ fn format_posting_lines(posting: &Posting, amount_col: usize) -> Vec<String> {
             let mut line = format!(
                 "    {field}{}{}",
                 " ".repeat(pad),
-                render_posting_amount(amount, lot_in_account)
+                render_posting_amount(amount, lot_in_account, digits)
             );
             if idx == 0
                 && let Some(assertion) = &posting.balance_assertion
             {
-                line.push_str(&render_assertion(assertion));
+                line.push_str(&render_assertion(assertion, digits));
             }
             // A posting is a single source line in hledger, so its comment rides
             // the first amount line (after any balance assertion).
@@ -5555,7 +5579,7 @@ fn rewrite_postings(
         .unwrap_or(0);
     let mut rendered: Vec<String> = Vec::new();
     for posting in with {
-        rendered.extend(format_posting_lines(posting, amount_col));
+        rendered.extend(format_posting_lines(posting, amount_col, Digits::Plain));
         for line in comment_lines(&posting.comment).skip(1) {
             rendered.push(if line.is_empty() {
                 "    ;".to_string()
@@ -6482,20 +6506,21 @@ pub fn upsert_tag(comment: &str, name: &str, value: Option<&str>) -> String {
 /// model does not record which came first, and hledger reads both orders the
 /// same way.
 pub fn render_amount(amount: &Amount) -> String {
-    render_posting_amount(amount, false)
+    render_posting_amount(amount, false, Digits::Plain)
 }
 
 /// [`render_amount`], leaving out a lot the posting's account field already
 /// writes ([`lot_subaccount_suffix`]).
-fn render_posting_amount(amount: &Amount, lot_in_account: bool) -> String {
-    let mut rendered = render_priced(&amount.commodity, amount.quantity, &amount.style);
+fn render_posting_amount(amount: &Amount, lot_in_account: bool, digits: Digits) -> String {
+    let mut rendered = render_number(&amount.commodity, amount.quantity, &amount.style, digits);
     if let Some(lot) = amount.lot.as_deref()
         && !lot_in_account
     {
         rendered.push(' ');
         rendered.push_str(&render_lot(lot));
     }
-    if let Some(cost) = &amount.cost {
+    // A cost inferred from the entry's amounts is not the file's to write.
+    if let Some(cost) = amount.written_cost() {
         let op = match cost.kind {
             CostKind::Unit => " @ ",
             CostKind::Total => " @@ ",
@@ -6512,10 +6537,11 @@ fn render_posting_amount(amount: &Amount, lot_in_account: bool) -> String {
         } else {
             quantity
         };
-        rendered.push_str(&render_priced(
+        rendered.push_str(&render_number(
             &cost.amount.commodity,
             quantity,
             &cost.amount.style,
+            digits,
         ));
     }
     rendered
@@ -6639,7 +6665,7 @@ fn lot_subaccount_suffix(posting: &Posting) -> Option<String> {
     }
 }
 
-fn render_assertion(assertion: &BalanceAssertion) -> String {
+fn render_assertion(assertion: &BalanceAssertion, digits: Digits) -> String {
     let op = match (assertion.total, assertion.inclusive) {
         (true, true) => "==*",
         (true, false) => "==",
@@ -6648,7 +6674,10 @@ fn render_assertion(assertion: &BalanceAssertion) -> String {
     };
     // The whole amount: hledger keeps a cost (or lot) on an asserted amount
     // (`= 10 AAA @ $5.00`, reported on `baamount`), so a re-render keeps it.
-    format!("  {op} {}", render_amount(&assertion.amount))
+    format!(
+        "  {op} {}",
+        render_posting_amount(&assertion.amount, false, digits)
+    )
 }
 
 /// Render `commodity` + `quantity` per `style`'s side/spacing/decimal-mark.
@@ -6670,6 +6699,30 @@ pub fn render_commodity(symbol: &str) -> std::borrow::Cow<'_, str> {
 
 fn render_priced(commodity: &Commodity, quantity: Dec, style: &AmountStyle) -> String {
     let number = render_dec(quantity, style.decimal_mark.unwrap_or('.'));
+    with_symbol(commodity, number, style)
+}
+
+/// [`render_priced`], or with `style`'s digit groups for [`Digits::Grouped`].
+fn render_number(
+    commodity: &Commodity,
+    quantity: Dec,
+    style: &AmountStyle,
+    digits: Digits,
+) -> String {
+    let groups = match (digits, style.digit_groups.as_deref()) {
+        (Digits::Grouped, Some(groups)) => groups,
+        _ => return render_priced(commodity, quantity, style),
+    };
+    let mark = style.decimal_mark.unwrap_or('.');
+    if groups.mark == mark {
+        // A group mark that is also the decimal mark can't be read back.
+        return render_priced(commodity, quantity, style);
+    }
+    let plain = render_dec(quantity, mark);
+    let mut number = grouped(&plain, mark, groups);
+    if quantity.places == 0 && number.len() > plain.len() {
+        number.push(mark);
+    }
     with_symbol(commodity, number, style)
 }
 
@@ -7402,6 +7455,7 @@ mod tests {
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: crate::model::LotMarks::default(),
         }
     }
 
@@ -7556,6 +7610,7 @@ mod tests {
                         cost: Some(Box::new(Cost {
                             kind: CostKind::Unit,
                             amount: dollars(22000, 2),
+                            inferred: false,
                         })),
                         lot: None,
                     }],
@@ -7613,6 +7668,7 @@ mod tests {
                     cost: Some(Box::new(Cost {
                         kind: CostKind::Unit,
                         amount: dollars(22000, 2),
+                        inferred: false,
                     })),
                     lot: None,
                 }],

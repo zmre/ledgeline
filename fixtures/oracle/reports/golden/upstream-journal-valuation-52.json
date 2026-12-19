@@ -1,0 +1,116 @@
+[
+  [
+    "2020-03-01",
+    null,
+    "",
+    {
+      "paccount": "a",
+      "pamount": [
+        {
+          "acommodity": "B",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 3,
+            "decimalPlaces": 0,
+            "floatingPoint": 3
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "VirtualPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "3"
+    },
+    [
+      {
+        "acommodity": "B",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 6,
+          "decimalPlaces": 0,
+          "floatingPoint": 6
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    "2020-04-01",
+    null,
+    "",
+    {
+      "paccount": "a",
+      "pamount": [
+        {
+          "acommodity": "B",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 4,
+            "decimalPlaces": 0,
+            "floatingPoint": 4
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "VirtualPosting",
+      "pstatus": "Unmarked",
+      "ptags": [],
+      "ptransaction_": "4"
+    },
+    [
+      {
+        "acommodity": "B",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 10,
+          "decimalPlaces": 0,
+          "floatingPoint": 10
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

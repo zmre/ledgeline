@@ -1,0 +1,324 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-02-01",
+    "tdate2": null,
+    "tdescription": "exchange",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "assets:eur",
+        "pamount": [
+          {
+            "acommodity": "EUR",
+            "acost": {
+              "contents": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": -10000,
+                  "decimalPlaces": 2,
+                  "floatingPoint": -100
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 2,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "tag": "TotalCost"
+            },
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -9000,
+              "decimalPlaces": 2,
+              "floatingPoint": -90
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:eur:shadow",
+        "pamount": [
+          {
+            "acommodity": "EUR",
+            "acost": {
+              "contents": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": -100,
+                  "decimalPlaces": 0,
+                  "floatingPoint": -100
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 2,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "tag": "TotalCost"
+            },
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -90,
+              "decimalPlaces": 0,
+              "floatingPoint": -90
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_generated-posting",
+            "= assets:eur"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:eur:mirror",
+        "pamount": [
+          {
+            "acommodity": "EUR",
+            "acost": {
+              "contents": {
+                "acommodity": "$",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 100,
+                  "decimalPlaces": 0,
+                  "floatingPoint": 100
+                },
+                "astyle": {
+                  "ascommodityside": "L",
+                  "ascommodityspaced": false,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 2,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "tag": "TotalCost"
+            },
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 90,
+              "decimalPlaces": 0,
+              "floatingPoint": 90
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_generated-posting",
+            "= assets:eur"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "assets:usd",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 10000,
+              "decimalPlaces": 2,
+              "floatingPoint": 100
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "memo:usd",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": {
+              "contents": {
+                "acommodity": "EUR",
+                "acost": null,
+                "acostbasis": null,
+                "aquantity": {
+                  "decimalMantissa": 9000,
+                  "decimalPlaces": 2,
+                  "floatingPoint": 90
+                },
+                "astyle": {
+                  "ascommodityside": "R",
+                  "ascommodityspaced": true,
+                  "asdecimalmark": ".",
+                  "asdigitgroups": null,
+                  "asprecision": 2,
+                  "asrounding": "NoRounding"
+                }
+              },
+              "tag": "TotalCost"
+            },
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 100,
+              "decimalPlaces": 0,
+              "floatingPoint": 100
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "BalancedVirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_generated-posting",
+            "= assets:usd"
+          ]
+        ],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "memo:eur",
+        "pamount": [
+          {
+            "acommodity": "EUR",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -9000,
+              "decimalPlaces": 2,
+              "floatingPoint": -90
+            },
+            "astyle": {
+              "ascommodityside": "R",
+              "ascommodityspaced": true,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "BalancedVirtualPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "_generated-posting",
+            "= assets:usd"
+          ]
+        ],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 12,
+        "sourceName": "fixtures/implied-costs/auto.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 15,
+        "sourceName": "fixtures/implied-costs/auto.journal"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "_modified-transaction",
+        ""
+      ]
+    ]
+  }
+]

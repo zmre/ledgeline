@@ -1,0 +1,214 @@
+[
+  {
+    "tcode": "2102",
+    "tcomment": "qbid:10350",
+    "tdate": "2026-01-01",
+    "tdate2": null,
+    "tdescription": "Invoice Customer A",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "1200 Accounts Receivable",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 10000000,
+              "decimalPlaces": 2,
+              "floatingPoint": 100000
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3,
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "4000 Sales",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -10000000,
+              "decimalPlaces": 2,
+              "floatingPoint": -100000
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3,
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "Some Company",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/043.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 6,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/043.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "qbid",
+        "10350"
+      ]
+    ]
+  },
+  {
+    "tcode": "",
+    "tcomment": "qbid:10351",
+    "tdate": "2026-01-02",
+    "tdate2": null,
+    "tdescription": "Payment Customer A",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "1000 Checking",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 6000000,
+              "decimalPlaces": 2,
+              "floatingPoint": 60000
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3,
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "1200 Accounts Receivable",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -6000000,
+              "decimalPlaces": 2,
+              "floatingPoint": -60000
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": [
+                ",",
+                [
+                  3,
+                  3
+                ]
+              ],
+              "asprecision": 2,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 7,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/043.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 10,
+        "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/043.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": [
+      [
+        "qbid",
+        "10351"
+      ]
+    ]
+  }
+]

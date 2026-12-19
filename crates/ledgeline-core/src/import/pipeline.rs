@@ -42,11 +42,13 @@ use crate::model::Status;
 use crate::qb_journal::{self, ImportSource, QbJournal};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
+use crate::rules::exec::{Conversion, ExecError, dedup};
 use crate::rules::{self, RulesDoc, RulesPath};
 use crate::sort;
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 
 use super::ImportError;
+use super::engine::{self, CliAliases, ImpliedCosts, NativeInput, WriteStyle};
 use super::handles::{quoted, resolve_rules, unresolved, validate_relative_id};
 use super::headless::{
     DedupState, HeadlessCommit, HeadlessImport, HeadlessPreview, MAX_UPLOAD_BYTES,
@@ -1349,6 +1351,93 @@ pub fn verify_balance(
         .then(|| balance_from_csv(&output.stdout_lossy()).unwrap_or_else(|| "0".to_string())))
 }
 
+/// [`verify_balance`] on whichever engine the plan runs.
+///
+/// On the native engine the question is answered by core over the journal as
+/// it will stand: the whole tree, read from the root, with `proposed` appended
+/// to the target exactly as a commit appends it, lots processed as hledger
+/// processes them on every read. A tree that doesn't read, an entry that
+/// doesn't balance or an assertion that fails is "not known" (`None`), as
+/// hledger's non-zero exit is.
+///
+/// # Errors
+/// The target can't be read, or hledger couldn't be run.
+pub fn plan_balance(
+    plan: &Plan,
+    proposed: &str,
+    account: &str,
+) -> Result<Option<String>, ImportError> {
+    match &plan.engine {
+        PlanEngine::Hledger(hledger) => {
+            verify_balance(hledger, &plan.root_journal, proposed, account)
+        }
+        PlanEngine::Native(_) => Ok(match native_tree(plan, proposed)? {
+            Ok(journal) if tree_problem(&journal).is_none() => {
+                Some(engine::account_balance(&journal, account).unwrap_or_else(|| "0".to_string()))
+            }
+            _ => None,
+        }),
+    }
+}
+
+/// What `hledger check` would refuse in the tree with `extra` appended to the
+/// target, natively: a journal that doesn't read, an entry that doesn't
+/// balance, a balance assertion that fails. `None` when it holds.
+///
+/// # Errors
+/// The target can't be read.
+pub fn native_check(plan: &Plan, extra: &str) -> Result<Option<String>, ImportError> {
+    Ok(match native_tree(plan, extra)? {
+        Ok(journal) => tree_problem(&journal),
+        Err(problem) => Some(problem),
+    })
+}
+
+/// The journal tree as it will stand once `extra` is appended to the
+/// plan's target, read from the root through the vault (so `include`s, and
+/// each file's own directives, read as they will), with lots processed.
+/// The inner `Err` is the parser's complaint.
+fn native_tree(
+    plan: &Plan,
+    extra: &str,
+) -> Result<Result<Arc<crate::model::Journal>, String>, ImportError> {
+    let mut overrides = std::collections::HashMap::new();
+    let appended = appended_text(extra);
+    if !appended.is_empty() {
+        let vault = plan.location.vault();
+        let text = read_text(&**vault, &plan.target_path).map_err(journal_unreadable)?;
+        overrides.insert(
+            plan.target_path.clone(),
+            format!(
+                "{text}{}",
+                in_journal_terminator(text.as_bytes(), &appended)
+            ),
+        );
+    }
+    Ok(plan
+        .location
+        .reparse(&overrides)
+        .map(|journal| crate::lots::apply_shared(&Arc::new(journal)))
+        .map_err(|error| error.to_string()))
+}
+
+/// The first thing `hledger check` refuses in `journal`, if anything: an
+/// unbalanced entry, then a failed balance assertion.
+fn tree_problem(journal: &crate::model::Journal) -> Option<String> {
+    match crate::parse::check_transaction_balances(journal) {
+        Err(error) => return Some(error.to_string()),
+        Ok(unbalanced) => {
+            if let Some(problem) = unbalanced.first() {
+                return Some(problem.message());
+            }
+        }
+    }
+    match crate::assertions::check_balance_assertions(journal) {
+        Err(error) => Some(error.to_string()),
+        Ok(failures) => failures.first().map(ToString::to_string),
+    }
+}
+
 /// The single journal handed to hledger on stdin: the **root** journal by
 /// absolute `include`, then the proposed entries. See [`verify_balance`].
 ///
@@ -1669,7 +1758,9 @@ pub fn csv_aliases(state: &dyn ImportHost, location: &JournalLocation) -> Vec<St
 /// the subprocess needs them; a vault with no local path cannot import at all
 /// ([`native`]), and says so.
 pub struct Plan {
-    pub hledger: Hledger,
+    /// The engine this plan's runs go to: chosen once, so a dry run and its
+    /// commit, and every measurement beside them, use the same one.
+    pub engine: PlanEngine,
     pub staged: std::sync::Arc<Stage>,
     /// The open journal's storage, from the same snapshot every handle was
     /// resolved against.
@@ -1782,10 +1873,10 @@ impl Plan {
             &csv_name,
             &request.csv_path,
         )?;
-        let hledger = state.hledger()?;
         // Both homes an account alias can live in — see `AliasArguments::merge`
         // for why the config's come first.
         let (conf, declared, aliases) = alias_sources(state, &location);
+        let engine = PlanEngine::choose(state, &staged, &rules, &csv_name, skip, &aliases.merged)?;
 
         let redactor = request
             .private_dir
@@ -1793,9 +1884,6 @@ impl Plan {
             .fold(Redactor::default(), |redactor, dir| {
                 redactor.hide_prefix(dir)
             })
-            // hledger echoes its own argv[0] in a usage dump — which is what an
-            // unrecognised flag produces — and under Nix that is a store path.
-            .hide(hledger.path(), "hledger")
             .hide(&target, &request.journal_id)
             .hide(&rules, &request.rules_id)
             .hide(&destination, &request.csv_path)
@@ -1804,8 +1892,14 @@ impl Plan {
             // so hledger's own diagnostics quote it back.
             .hide_prefix(&root_dir)
             .hide_prefix(&state.temp_dir());
+        // hledger echoes its own argv[0] in a usage dump — which is what an
+        // unrecognised flag produces — and under Nix that is a store path.
+        let redactor = match &engine {
+            PlanEngine::Hledger(hledger) => redactor.hide(hledger.path(), "hledger"),
+            PlanEngine::Native(_) => redactor,
+        };
         Ok(Self {
-            hledger,
+            engine,
             staged,
             location,
             target_path,
@@ -1853,6 +1947,389 @@ impl Plan {
     }
 }
 
+/// Which engine a [`Plan`] runs on. See [`super::engine`].
+pub enum PlanEngine {
+    /// Ledgeline's rules engine, with the staged statement already read
+    /// through the rules (before aliases), or the engine's refusal of it.
+    Native(Box<NativePlan>),
+    /// hledger: the user asked for it, or the rules use something the native
+    /// engine doesn't run and this desktop has hledger.
+    Hledger(Hledger),
+}
+
+/// A plan on the native engine.
+pub struct NativePlan {
+    /// The staged statement read through the rules file: every transaction,
+    /// deduplicated by nothing, aliases not applied yet. Read once, since
+    /// every run of the plan reads the same bytes with the same rules. `Err`
+    /// is the engine's message, which a dry run shows as the import's
+    /// failure.
+    pub conversion: Result<Conversion, ExecError>,
+    /// How the proposal is written for the target journal.
+    pub style: WriteStyle,
+    /// How an entry balanced by two commodities is written.
+    pub costs: ImpliedCosts,
+}
+
+impl PlanEngine {
+    /// Choose the engine for a plan: hledger when the user asked for it;
+    /// otherwise the native engine, unless it doesn't run these rules (or
+    /// aliases) and this host has an hledger to hand them to.
+    ///
+    /// # Errors
+    /// hledger was asked for and isn't usable; the stage can't be read.
+    pub fn choose(
+        state: &dyn ImportHost,
+        staged: &Stage,
+        rules: &Path,
+        csv_name: &str,
+        skip: u32,
+        aliases: &[String],
+    ) -> Result<Self, ImportError> {
+        // A preference for hledger with none usable imports natively, as
+        // every other reader of the preference does (`engine::choose_print`).
+        if state.engine_preference() == engine::EnginePreference::Hledger
+            && let Ok(hledger) = state.hledger()
+        {
+            return Ok(Self::Hledger(hledger));
+        }
+        let bytes = staged.aligned_bytes(skip).map_err(stage_failed)?;
+        let conversion = engine::convert(
+            &NativeInput {
+                data: Path::new(csv_name),
+                bytes: &bytes,
+                rules,
+                converted: true,
+            },
+            &mut engine::read_from_disk,
+        )
+        .and_then(|conversion| CliAliases::parse(aliases).map(|_| conversion));
+        Ok(Self::native_or_fallback(state, conversion))
+    }
+
+    /// The native engine with `conversion`, or hledger when the engine
+    /// refused something it doesn't run and the host has one.
+    pub fn native_or_fallback(
+        state: &dyn ImportHost,
+        conversion: Result<Conversion, ExecError>,
+    ) -> Self {
+        if let Err(error) = &conversion
+            && error.unsupported
+            && let Ok(hledger) = state.hledger()
+        {
+            return Self::Hledger(hledger);
+        }
+        Self::Native(Box::new(NativePlan {
+            conversion,
+            style: WriteStyle::of(&state.books().raw),
+            costs: state.implied_costs(),
+        }))
+    }
+
+    /// The resolved hledger, when this plan runs on it.
+    pub fn hledger(&self) -> Option<&Hledger> {
+        match self {
+            Self::Hledger(hledger) => Some(hledger),
+            Self::Native(_) => None,
+        }
+    }
+
+    /// Who speaks in an error from this engine: `hledger said` or
+    /// `Ledgeline's rules engine said`.
+    pub fn said(&self) -> &'static str {
+        match self {
+            Self::Hledger(_) => "hledger said",
+            Self::Native(_) => "the rules engine said",
+        }
+    }
+}
+
+/// Which import state a proposal is made against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Run {
+    /// The destination's state, as a dry run sees it (hledger reads a copy
+    /// of the staged CSV with the state carried beside it).
+    WithState,
+    /// No state at all: every row the rules file reads.
+    Bare,
+    /// The destination itself, as a commit reads it once the CSV is written.
+    AtDestination,
+}
+
+/// One proposal: what `hledger import --dry-run` answers, from either engine.
+pub struct Proposed {
+    /// Whether the engine produced one. When it didn't, `status` is why.
+    pub ok: bool,
+    /// The proposed entries as journal text, each followed by a blank line.
+    pub entries: String,
+    /// The status line (`would import 3 new transactions from bank.csv:`), or
+    /// the engine's error.
+    pub status: String,
+}
+
+impl Proposed {
+    fn failed(error: &ExecError) -> Self {
+        Self {
+            ok: false,
+            entries: String::new(),
+            status: error.to_string(),
+        }
+    }
+
+    fn from_output(output: &Output) -> Self {
+        Self {
+            ok: output.success(),
+            entries: output.stdout_lossy(),
+            status: output.stderr_lossy(),
+        }
+    }
+}
+
+/// Propose the import of `plan`'s statement against `run`'s state, with
+/// `aliases`: the step the preview, the dedup and alias measurements, the
+/// preflights and the commit share, so they cannot disagree.
+///
+/// # Errors
+/// The staged copy can't be made, the state beside the destination can't be
+/// read, or hledger couldn't be run at all. An engine's refusal is a
+/// [`Proposed`] with `ok: false`, not an error.
+pub fn propose(plan: &Plan, against: Run, aliases: &[String]) -> Result<Proposed, ImportError> {
+    match &plan.engine {
+        PlanEngine::Hledger(hledger) => {
+            let (vault, dir) = plan.latest_dir();
+            let copy = match against {
+                Run::WithState => Some(
+                    plan.staged
+                        .run(
+                            RUN_WITH_LATEST,
+                            &plan.csv_name,
+                            Some((vault, &dir)),
+                            plan.skip,
+                        )
+                        .map_err(stage_failed)?,
+                ),
+                Run::Bare => Some(
+                    plan.staged
+                        .run(RUN_BARE, &plan.csv_name, None, plan.skip)
+                        .map_err(stage_failed)?,
+                ),
+                Run::AtDestination => None,
+            };
+            let csv = copy.as_deref().unwrap_or(&plan.destination);
+            let output = run(
+                import_invocation(
+                    hledger,
+                    &plan.target,
+                    &plan.rules,
+                    csv,
+                    aliases,
+                    ImportRun::Preview,
+                ),
+                "run the import preview",
+            )?;
+            Ok(Proposed::from_output(&output))
+        }
+        PlanEngine::Native(native) => {
+            let conversion = match &native.conversion {
+                Ok(conversion) => conversion,
+                Err(error) => return Ok(Proposed::failed(error)),
+            };
+            let before = match against {
+                Run::Bare => dedup::State::default(),
+                Run::WithState | Run::AtDestination => native_state(plan)?,
+            };
+            native_proposal(plan, native, conversion, &before, aliases)
+        }
+    }
+}
+
+/// `conversion` imported against the state `before` with `aliases`, written
+/// out as the native engine's proposal.
+fn native_proposal(
+    plan: &Plan,
+    native: &NativePlan,
+    conversion: &Conversion,
+    before: &dedup::State,
+    aliases: &[String],
+) -> Result<Proposed, ImportError> {
+    let fresh = dedup::fresh(conversion, before);
+    let aliases = match CliAliases::parse(aliases) {
+        Ok(aliases) => aliases,
+        Err(error) => return Ok(Proposed::failed(&error)),
+    };
+    let mut kept = Vec::new();
+    for (txn, fresh) in conversion.journal.transactions.iter().zip(&fresh) {
+        if !*fresh {
+            continue;
+        }
+        let mut txn = txn.clone();
+        for posting in &mut txn.postings {
+            match aliases.apply(&posting.account.0) {
+                Ok(account) => posting.account.0 = account,
+                Err(error) => return Ok(Proposed::failed(&error)),
+            }
+        }
+        kept.push(txn);
+    }
+    let count = kept.len();
+    let plural = if count == 1 { "" } else { "s" };
+    Ok(Proposed {
+        ok: true,
+        entries: engine::render_entries(&kept, &native.style, native.costs),
+        status: format!(
+            "would import {count} new transaction{plural} from {}:",
+            plan.csv_name
+        ),
+    })
+}
+
+/// [`propose`] against the destination's state, on the native engine, with
+/// the plan's rules file read as `rules_text` instead (a rule being tried
+/// out). Files it includes are still read from beside the real one, so an
+/// `include` resolves as it will once the rule is saved.
+///
+/// # Errors
+/// The plan runs on hledger, which reads rules files from disk; or as
+/// [`propose`].
+pub fn propose_with_rules(plan: &Plan, rules_text: &str) -> Result<Proposed, ImportError> {
+    let PlanEngine::Native(native) = &plan.engine else {
+        return Err(ImportError::Internal(
+            "a rules text can only be tried on the native engine".to_string(),
+        ));
+    };
+    let bytes = plan.staged.aligned_bytes(plan.skip).map_err(stage_failed)?;
+    let mut read = |path: &Path| {
+        if path == plan.rules {
+            Ok(rules_text.to_string())
+        } else {
+            engine::read_from_disk(path)
+        }
+    };
+    let conversion = engine::convert(
+        &NativeInput {
+            data: Path::new(&plan.csv_name),
+            bytes: &bytes,
+            rules: &plan.rules,
+            converted: true,
+        },
+        &mut read,
+    );
+    let conversion = match conversion {
+        Ok(conversion) => conversion,
+        Err(error) => return Ok(Proposed::failed(&error)),
+    };
+    native_proposal(
+        plan,
+        native,
+        &conversion,
+        &native_state(plan)?,
+        &plan.aliases.merged,
+    )
+}
+
+/// The import state beside the destination, as the native engine reads it.
+///
+/// # Errors
+/// A state file is there but can't be used: the same refusal
+/// [`refuse_unusable_dedup_state`] gives, since going ahead without it would
+/// treat every row as new.
+pub fn native_state(plan: &Plan) -> Result<dedup::State, ImportError> {
+    let (vault, dir) = plan.latest_dir();
+    let read = |state: stage::Latest, file: String| match state {
+        stage::Latest::Absent => Ok(None),
+        stage::Latest::Present(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| unusable_state(&file, "is not text", &plan.csv_name)),
+        stage::Latest::Unusable(reason) => Err(unusable_state(&file, reason, &plan.csv_name)),
+    };
+    Ok(dedup::State {
+        latest: read(
+            stage::latest_state(vault, &dir, &plan.csv_name),
+            stage::latest_name(&plan.csv_name),
+        )?,
+        seen: read(
+            stage::seen_state(vault, &dir, &plan.csv_name),
+            stage::seen_name(&plan.csv_name),
+        )?,
+    })
+}
+
+/// The `409` for an import state file that is there but can't be used.
+fn unusable_state(file: &str, reason: &str, csv: &str) -> ImportError {
+    ImportError::Conflict(format!(
+        "{} records which rows of {} have already been imported, and it {reason}. Going ahead \
+         without it would treat every row as new, so nothing was done. Inspect that file, or \
+         move it aside to start this statement's de-duplication over.",
+        quoted(file),
+        quoted(csv),
+    ))
+}
+
+/// Record that every row of the statement has been imported: hledger's
+/// `--catchup`, or the native engine writing `.latest`/`.seen` beside the
+/// destination itself, in the same format.
+///
+/// `Ok(None)` when it landed; `Ok(Some(why))` when it didn't, for the caller
+/// to roll back on.
+///
+/// # Errors
+/// hledger couldn't be run at all.
+pub fn catch_up(plan: &Plan) -> Result<Option<String>, ImportError> {
+    match &plan.engine {
+        PlanEngine::Hledger(hledger) => {
+            let output = run(
+                import_invocation(
+                    hledger,
+                    &plan.target,
+                    &plan.rules,
+                    &plan.destination,
+                    &plan.aliases.merged,
+                    ImportRun::Catchup,
+                ),
+                "record which rows have been imported",
+            )?;
+            Ok((!output.success()).then(|| {
+                crate::import::tool_output_tail(&plan.redactor.apply(&output.stderr_lossy()))
+            }))
+        }
+        PlanEngine::Native(native) => {
+            let conversion = match &native.conversion {
+                Ok(conversion) => conversion,
+                Err(error) => return Ok(Some(error.to_string())),
+            };
+            let before = match native_state(plan) {
+                Ok(before) => before,
+                Err(error) => return Ok(Some(error.to_string())),
+            };
+            let after = dedup::after(conversion, &before, &vec![true; conversion.origins.len()]);
+            let (vault, dir) = plan.latest_dir();
+            for (file, was, now) in [
+                (
+                    stage::latest_name(&plan.csv_name),
+                    &before.latest,
+                    &after.latest,
+                ),
+                (stage::seen_name(&plan.csv_name), &before.seen, &after.seen),
+            ] {
+                let Some(now) = now.as_ref().filter(|now| Some(*now) != was.as_ref()) else {
+                    continue;
+                };
+                let Ok(path) = dir.child(&file) else {
+                    return Ok(Some(format!("{} is not a usable file name", quoted(&file))));
+                };
+                if let Err(error) = vault.write_atomic(&path, now.as_bytes()) {
+                    return Ok(Some(format!(
+                        "{} could not be written: {}",
+                        quoted(&file),
+                        error.kind()
+                    )));
+                }
+            }
+            Ok(None)
+        }
+    }
+}
+
 /// The whole of `dry-run`, synchronously.
 pub fn run_dry_run(
     state: &dyn ImportHost,
@@ -1864,44 +2341,25 @@ pub fn run_dry_run(
     let rules_revision = plan.rules_file.in_play_token();
     plan.staged
         .remember_rules(&request.rules_id, &plan.rules_file);
-    let (latest_vault, latest_dir) = plan.latest_dir();
-    let staged = plan
-        .staged
-        .run(
-            RUN_WITH_LATEST,
-            &plan.csv_name,
-            Some((latest_vault, &latest_dir)),
-            plan.skip,
-        )
-        .map_err(stage_failed)?;
 
-    let output = run(
-        import_invocation(
-            &plan.hledger,
-            &plan.target,
-            &plan.rules,
-            &staged,
-            &plan.aliases.merged,
-            ImportRun::Preview,
-        ),
-        "run the import preview",
-    )?;
-    if !output.success() {
+    let proposed = propose(&plan, Run::WithState, &plan.aliases.merged)?;
+    if !proposed.ok {
         return Ok(WireDryRun::Failed(WireDryRunRefused {
             failed: WireDryRunFailed {
                 ok: false,
-                stderr: plan.redactor.apply(&output.stderr_lossy()),
+                stderr: plan.redactor.apply(&proposed.status),
             },
             rules_revision,
         }));
     }
 
-    // hledger's own proposal, verbatim — and therefore literally the bytes
-    // `commit` will append. Nothing re-renders it in between; see `run_commit`,
-    // and `docs/development/imports-internals.md` § "Commodity style" for why re-printing it under the
-    // tree's `commodity` directives is deliberately NOT done.
-    let proposal = output.stdout_lossy();
-    let status = output.stderr_lossy();
+    // The engine's proposal, verbatim — and therefore literally the bytes
+    // `commit` will append. Nothing re-renders it in between; see `run_commit`.
+    let Proposed {
+        entries: proposal,
+        status,
+        ..
+    } = proposed;
 
     // One extra `--dry-run`, and only when the destination carries a `.latest`.
     // Two things read it: what dedup would drop, and — when the rules file names
@@ -1947,7 +2405,7 @@ pub fn run_dry_run(
             // The ROOT, not the file being written: the balance the user is
             // reconciling against their statement is the tree's, and in a split
             // layout the target holds only part of it. See `verify_balance`.
-            let computed = verify_balance(&plan.hledger, &plan.root_journal, entries, &account)?;
+            let computed = plan_balance(&plan, entries, &account)?;
             Ok::<_, ImportError>(reconcile(&statement, computed))
         })
         .transpose()?;
@@ -1983,7 +2441,7 @@ pub fn run_dry_run(
         // proposals; handing it a filtered one would be a shape mismatch and the
         // renames would silently vanish. What an alias rewrites is a property of
         // the rules file, not of which rows are new.
-        aliases: alias_effect(&plan, &staged, &proposal)?,
+        aliases: alias_effect(&plan, &proposal)?,
         cli_command: cli_invocation(&cli),
         // `applied: false` throughout: a dry-run previews and writes nothing,
         // the same rule every other field on this screen follows.
@@ -2001,7 +2459,7 @@ pub fn run_dry_run(
             }
             _ => Vec::new(),
         },
-        records: records_for(&plan, &staged, reviewed.staged.as_ref()),
+        records: records_for(&plan, reviewed.staged.as_ref()),
         overrides: request.overrides.len(),
         cli_note: cli_note(cli.reviewed_edits),
         rules_revision,
@@ -2073,20 +2531,32 @@ pub fn reviewed(
     })
 }
 
-/// The raw CSV record behind each staged transaction — one more
-/// `hledger print -O json` over the same copy of the CSV the dry run read,
-/// with the same rules file and aliases. See [`review::align_records`].
-pub fn records_for(plan: &Plan, csv: &Path, staged: Option<&StagedText>) -> WireRecords {
+/// The raw CSV record behind each staged transaction. On the native engine
+/// each transaction of the plan's conversion knows its record's line; on
+/// hledger it is one more `hledger print -O json` over a copy of the CSV
+/// aligned as the dry run's was, with the same rules file and aliases. See
+/// [`review::align_records`].
+pub fn records_for(plan: &Plan, staged: Option<&StagedText>) -> WireRecords {
     let fields = plan
         .rules_doc
         .settings()
         .fields
         .map(|setting| setting.value);
     let canonical = std::fs::read_to_string(plan.staged.data()).unwrap_or_default();
-    let printed =
-        staged.and_then(|_| print_json(&plan.hledger, csv, &plan.rules, &plan.aliases.merged));
+    let printed = staged.and_then(|_| match &plan.engine {
+        PlanEngine::Native(native) => {
+            let conversion = native.conversion.as_ref().ok()?;
+            let aliases = CliAliases::parse(&plan.aliases.merged).ok()?;
+            review::printed_from_conversion(conversion, &aliases)
+        }
+        PlanEngine::Hledger(hledger) => {
+            let csv = plan.staged.aligned(plan.skip).ok()?;
+            let json = print_json(hledger, &csv, &plan.rules, &plan.aliases.merged)?;
+            review::printed_from_json(&json)
+        }
+    });
     review::align_records(
-        printed.as_ref(),
+        printed.as_deref(),
         &canonical,
         plan.skip,
         staged.map(StagedText::generated),
@@ -2126,28 +2596,14 @@ pub fn bare_proposal(plan: &Plan) -> Result<Option<BareProposal>, ImportError> {
     let Some(marker) = stage::latest_marker(vault, &dir, &plan.csv_name) else {
         return Ok(None);
     };
-    let bare = plan
-        .staged
-        .run(RUN_BARE, &plan.csv_name, None, plan.skip)
-        .map_err(stage_failed)?;
-    let output = run(
-        import_invocation(
-            &plan.hledger,
-            &plan.target,
-            &plan.rules,
-            &bare,
-            &plan.aliases.merged,
-            ImportRun::Preview,
-        ),
-        "measure what import de-duplication would skip",
-    )?;
-    if !output.success() {
+    let bare = propose(plan, Run::Bare, &plan.aliases.merged)?;
+    if !bare.ok {
         return Ok(None);
     }
     Ok(Some(BareProposal {
         marker,
-        entries: output.stdout_lossy(),
-        status: output.stderr_lossy(),
+        entries: bare.entries,
+        status: bare.status,
     }))
 }
 
@@ -2155,9 +2611,9 @@ pub fn bare_proposal(plan: &Plan) -> Result<Option<BareProposal>, ImportError> {
 pub struct BareProposal {
     /// The newest date `.latest` records — what rows are being hidden *from*.
     pub marker: String,
-    /// hledger's stdout: every row the rules file proposes, deduped by nothing.
+    /// The proposal: every row the rules file proposes, deduped by nothing.
     pub entries: String,
-    /// hledger's stderr, for the count fallback [`reported_count`] reads.
+    /// The status line, for the count fallback [`reported_count`] reads.
     pub status: String,
 }
 
@@ -2609,30 +3065,18 @@ pub fn skipped_by_dedup(
 /// costs nothing. With one they differ and it costs a third `--dry-run`, and only
 /// then. When the merged set is *equal* to the config's, the two command lines
 /// are identical and parity holds by construction with no run at all.
-pub fn alias_effect(
-    plan: &Plan,
-    staged: &Path,
-    entries: &str,
-) -> Result<Option<WireAliasEffect>, ImportError> {
+pub fn alias_effect(plan: &Plan, entries: &str) -> Result<Option<WireAliasEffect>, ImportError> {
     if plan.aliases.merged.is_empty() {
         return Ok(None);
     }
-    let propose = |aliases: &[String], what: &str| -> Result<Option<String>, ImportError> {
-        let output = run(
-            import_invocation(
-                &plan.hledger,
-                &plan.target,
-                &plan.rules,
-                staged,
-                aliases,
-                ImportRun::Preview,
-            ),
-            what,
-        )?;
-        Ok(output.success().then(|| output.stdout_lossy()))
+    // In process on the native engine (the plan's conversion with other
+    // aliases); one more `--dry-run` each on hledger.
+    let propose = |aliases: &[String]| -> Result<Option<String>, ImportError> {
+        let proposed = propose(plan, Run::WithState, aliases)?;
+        Ok(proposed.ok.then_some(proposed.entries))
     };
 
-    let bare = propose(&[], "measure what the journal's aliases rewrite")?;
+    let bare = propose(&[])?;
     let renames = bare
         .as_deref()
         .map(|bare| renames_between(bare, entries))
@@ -2644,10 +3088,7 @@ pub fn alias_effect(
     } else if plan.aliases.conf.is_empty() {
         bare
     } else {
-        propose(
-            &plan.aliases.conf,
-            "measure what a command-line import would produce",
-        )?
+        propose(&plan.aliases.conf)?
     };
     let differences = cli
         .as_deref()
@@ -2923,27 +3364,18 @@ pub fn run_commit(
     let (before, pin) = vault
         .read_pinned(&plan.target_path, None)
         .map_err(|error| journal_unreadable(error.into()))?;
-    let output = run(
-        import_invocation(
-            &plan.hledger,
-            &plan.target,
-            &plan.rules,
-            &plan.destination,
-            &plan.aliases.merged,
-            ImportRun::Preview,
-        ),
-        "run the import",
-    )?;
-    if !output.success() {
+    let proposed = propose(&plan, Run::AtDestination, &plan.aliases.merged)?;
+    if !proposed.ok {
         return Err(ImportError::BadRequest(format!(
-            "the import failed and nothing was added to {}. hledger said:\n{}",
+            "the import failed and nothing was added to {}. {}:\n{}",
             quoted(&request.plan.journal_id),
-            crate::import::tool_output_tail(&plan.redactor.apply(&output.stderr_lossy()))
+            plan.engine.said(),
+            crate::import::tool_output_tail(&plan.redactor.apply(&proposed.status))
         )));
     }
     // The same one step the dry-run route ran, from the same `Plan` — which is
     // what makes the preview the bytes.
-    let proposal = output.stdout_lossy();
+    let proposal = proposed.entries;
 
     // …and the same id reconciliation the dry-run ran, for the same reason: the
     // two must not be able to disagree about which rows are new. It is run here
@@ -2958,7 +3390,7 @@ pub fn run_commit(
         None => (
             proposal.as_str(),
             count_transactions(&proposal)
-                .or_else(|| reported_count(&output.stderr_lossy(), "would import"))
+                .or_else(|| reported_count(&proposed.status, "would import"))
                 .unwrap_or(0),
         ),
     };
@@ -3021,25 +3453,11 @@ pub fn run_commit(
         }
     };
 
-    // hledger's own dedup state, recorded by hledger. Verified byte-identical to
-    // what a writing import leaves behind, repeated same-date lines included.
-    let complaint = match run(
-        import_invocation(
-            &plan.hledger,
-            &plan.target,
-            &plan.rules,
-            &plan.destination,
-            &plan.aliases.merged,
-            ImportRun::Catchup,
-        ),
-        "record which rows have been imported",
-    ) {
-        Ok(output) if output.success() => None,
-        Ok(output) => Some(crate::import::tool_output_tail(
-            &plan.redactor.apply(&output.stderr_lossy()),
-        )),
-        Err(error) => Some(error.to_string()),
-    };
+    // The import state, in hledger's format: `--catchup` on hledger, written
+    // by the native engine itself otherwise. Either is byte-identical to what
+    // a writing `hledger import` leaves behind, repeated same-date lines
+    // included.
+    let complaint = catch_up(&plan).unwrap_or_else(|error| Some(error.to_string()));
     if let Some(complaint) = complaint {
         let error = catchup_failed(&plan, &request.plan, &before, &pin, &complaint);
         return Err(undone(state, &mut held, error));
@@ -3149,32 +3567,12 @@ pub fn preflight_overrides(
     plan: &Plan,
     request: &WireDryRunRequest,
 ) -> Result<(), ImportError> {
-    let (latest_vault, latest_dir) = plan.latest_dir();
-    let staged = plan
-        .staged
-        .run(
-            RUN_WITH_LATEST,
-            &plan.csv_name,
-            Some((latest_vault, &latest_dir)),
-            plan.skip,
-        )
-        .map_err(stage_failed)?;
-    let output = run(
-        import_invocation(
-            &plan.hledger,
-            &plan.target,
-            &plan.rules,
-            &staged,
-            &plan.aliases.merged,
-            ImportRun::Preview,
-        ),
-        "preview the import",
-    )?;
+    let proposed = propose(plan, Run::WithState, &plan.aliases.merged)?;
     // A refusal here is the real import's refusal too, and it says so better.
-    if !output.success() {
+    if !proposed.ok {
         return Ok(());
     }
-    let proposal = output.stdout_lossy();
+    let proposal = proposed.entries;
     let bare = bare_proposal(plan)?;
     let outcome = reconcile_ids(state, plan, &proposal, bare.as_ref());
     let entries = outcome
@@ -3523,7 +3921,7 @@ pub fn plan_assertion(
             quoted(&statement)
         ))
     })?;
-    let computed = verify_balance(&plan.hledger, &plan.root_journal, proposed, &account)?
+    let computed = plan_balance(plan, proposed, &account)?
         .as_deref()
         .and_then(split_amount);
     assertion_lines(&date, &account, &typed, computed.as_ref()).map(Some)
@@ -3551,8 +3949,15 @@ pub fn check_assertion(
     proposed: &str,
     assertion: &str,
 ) -> Result<Option<String>, ImportError> {
+    let hledger = match &plan.engine {
+        PlanEngine::Hledger(hledger) => hledger,
+        PlanEngine::Native(_) => {
+            return Ok(native_check(plan, &format!("{proposed}\n{assertion}"))?
+                .map(|problem| plan.redactor.apply(&problem)));
+        }
+    };
     let output = run(
-        plan.hledger
+        hledger
             .invoke(["-f", "-", "check"])
             .stdin(
                 concatenated(&plan.root_journal, &format!("{proposed}\n{assertion}")).into_bytes(),
@@ -3578,34 +3983,14 @@ pub fn preflight_assertion(plan: &Plan, request: &WireDryRunRequest) -> Result<(
     if assertion_fields(request)?.is_none() {
         return Ok(());
     }
-    let (latest_vault, latest_dir) = plan.latest_dir();
-    let staged = plan
-        .staged
-        .run(
-            RUN_WITH_LATEST,
-            &plan.csv_name,
-            Some((latest_vault, &latest_dir)),
-            plan.skip,
-        )
-        .map_err(stage_failed)?;
-    let output = run(
-        import_invocation(
-            &plan.hledger,
-            &plan.target,
-            &plan.rules,
-            &staged,
-            &plan.aliases.merged,
-            ImportRun::Preview,
-        ),
-        "preview the import",
-    )?;
-    // A dry-run hledger refuses means the real import is about to refuse for the
-    // same reason, and its message is the one that names the offending row.
+    let proposed = propose(plan, Run::WithState, &plan.aliases.merged)?;
+    // A refused dry run means the real import is about to refuse for the same
+    // reason, and its message is the one that names the offending row.
     // Nothing has been written either way, so let it speak.
-    if !output.success() {
+    if !proposed.ok {
         return Ok(());
     }
-    let entries = output.stdout_lossy();
+    let entries = proposed.entries;
     let Some(assertion) = plan_assertion(plan, request, &entries)? else {
         return Ok(());
     };
@@ -3613,7 +3998,8 @@ pub fn preflight_assertion(plan: &Plan, request: &WireDryRunRequest) -> Result<(
         None => Ok(()),
         Some(stderr) => Err(ImportError::BadRequest(format!(
             "the statement balance does not match what this import would produce, so NOTHING was \
-             written — not the CSV, not the journal. hledger said:\n{}",
+             written — not the CSV, not the journal. {}:\n{}",
+            plan.engine.said(),
             crate::import::tool_output_tail(&stderr)
         ))),
     }
@@ -3642,7 +4028,8 @@ pub fn write_assertion(
     if let Some(stderr) = check_assertion(plan, "", &assertion)? {
         return Err(ImportError::BadRequest(format!(
             "the statement balance does not match the journal, so no assertion was written. The \
-             import itself was applied. hledger said:\n{}",
+             import itself was applied. {}:\n{}",
+            plan.engine.said(),
             crate::import::tool_output_tail(&stderr)
         )));
     }

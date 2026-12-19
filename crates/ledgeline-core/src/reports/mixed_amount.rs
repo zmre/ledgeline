@@ -127,7 +127,7 @@ impl MixedAmount {
     /// **This is not [`MixedAmount::ma_neg`] with a factor.** `ma_neg` does not
     /// prune and does not renormalize, because its callers feed it balances whose
     /// wire representation must not move. [`Dec::mul`] normalizes (it strips
-    /// trailing zeros, matching `Data.Decimal`), so a scaled amount's `places`
+    /// trailing zeros, as hledger's products show), so a scaled amount's `places`
     /// is the product's own natural scale and NOT the input's — `$4200.00 × 1.02`
     /// is `4284`, scale 0, not `4284.00`. A caller that needs the input's
     /// precision back asks for it explicitly with [`Dec::rounded`]; the

@@ -1,0 +1,5 @@
+fixtures/corpus/hledger2/lots/lots-errors-34.journal:4:26:
+  |
+4 |     assets:a    10 AAPL {=$50}
+  |                          ^
+fixated costs ({=AMT}, @ =AMT) are not supported; use an ordinary cost (@ AMT) or cost basis ({AMT}), or for a fixed value, a separate commodity with a single P price

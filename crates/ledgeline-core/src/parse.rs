@@ -1097,9 +1097,12 @@ fn parse_journal_source(
         // `=QUERY` with no space is an auto-posting rule too: hledger reads
         // `=revenue:other` exactly as `= revenue:other` (verified, 1.52), so
         // it must not fall through to "unsupported directive" and refuse the
-        // whole file.
+        // whole file. Likewise `~monthly` with no space is a periodic rule,
+        // as hledger reads it.
         let keyword = if trimmed.starts_with('=') {
             "="
+        } else if trimmed.starts_with('~') {
+            "~"
         } else {
             trimmed.split_whitespace().next().unwrap_or("")
         };
@@ -1163,8 +1166,49 @@ fn parse_journal_source(
                 continue;
             }
             "commodity" => {
-                let (commodity, style, tags) = parse_commodity_directive(trimmed)
+                let (commodity, mut style, mut tags) = parse_commodity_directive(trimmed)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                // As with `account`, hledger reads the `;` lines directly
+                // under the directive as the rest of its comment, tags and
+                // `alias:` tags included. The rest of the indented block is
+                // subdirectives: `format AMOUNT` sets the style, others are
+                // ignored.
+                let (comment_lines, subdirectives) = directives::account_block(&lines, i);
+                for comment in &lines[i + 1..=i + comment_lines] {
+                    if let Some(content) = directives::account_comment_line(comment) {
+                        tags.extend(parse_tags(content));
+                    }
+                }
+                // hledger refuses a `format` under a directive that already
+                // gave a style, or one for another commodity; Ledgeline reads
+                // on with the directive's own style and flags the line.
+                let styled_inline = style.is_some();
+                for (offset, sub) in subdirectives.iter().enumerate() {
+                    let Some(spec) = directives::format_subdirective(sub) else {
+                        continue;
+                    };
+                    let problem = match parse_commodity_style_spec(spec) {
+                        _ if styled_inline => Some(format!(
+                            "{} already has a format on its directive line; hledger \
+                             refuses a format subdirective as well",
+                            commodity.0
+                        )),
+                        Ok((declared, format)) if declared == commodity => {
+                            style = Some(format);
+                            None
+                        }
+                        Ok((declared, _)) => Some(format!(
+                            "this format is for {}, not {}; hledger refuses it",
+                            declared.0, commodity.0
+                        )),
+                        Err(_) => Some(format!("hledger can't read this format: {spec}")),
+                    };
+                    if let Some(problem) = problem {
+                        let sub_line = line_no + to_u32(1 + comment_lines + offset);
+                        ctx.find(FindingKind::Strict, &source_file, sub_line, problem);
+                    }
+                }
+                let next = i + 1 + comment_lines + subdirectives.len();
                 for alias in directives::commodity_aliases(&commodity, &tags) {
                     if let Some(problem) = semantics::alias_problem(&ctx.commodity_aliases, &alias)
                     {
@@ -1181,6 +1225,8 @@ fn parse_journal_source(
                 if !tags.is_empty() {
                     ctx.commodity_tags.push((commodity, tags));
                 }
+                i = next;
+                continue;
             }
             "decimal-mark" => {
                 ctx.default_decimal_mark = Some(
@@ -2959,6 +3005,7 @@ fn parse_time_source(
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: crate::model::LotMarks::default(),
         }
     };
     match format {
@@ -3139,7 +3186,9 @@ fn parse_price_directive(
     // which split a quoted symbol (`"green apples"` became `"green`) and left
     // the rest of the name in front of the price.
     let (commodity, rest) = split_price_commodity(rest).ok_or_else(malformed)?;
-    let price_str = rest.fast_trim();
+    // A `;` comment may follow the price, as on any directive.
+    let (price_str, _comment) = split_comment(rest);
+    let price_str = price_str.fast_trim();
     if price_str.is_empty() {
         return Err(malformed());
     }
@@ -3653,6 +3702,22 @@ pub fn date_query_bounds(text: &str) -> Option<(Option<String>, Option<String>)>
     (bounds.start.is_some() || bounds.end.is_some()).then_some((bounds.start, bounds.end))
 }
 
+/// The span `[start, end)` of one absolute smart date written as a single
+/// token (`2026`, `2026-03`, `2026-03-05`, `20260305`, `2026q2`; `-`, `/` and
+/// `.` separate), or `None`. The date grammar period bounds use, shared with
+/// the report-options interpreter so the two cannot read a date differently.
+pub(crate) fn absolute_date_span(token: &str) -> Option<(String, String)> {
+    smart_date(token).map(|date| (iso_ymd(date.start), iso_ymd(date.end)))
+}
+
+/// The interval words of a period expression (`monthly`, `every 2 weeks`,
+/// `biweekly`, `every 15th day of month`, …), read as a periodic rule reads
+/// them; `None` when they aren't interval words. Shared with the
+/// report-options interpreter.
+pub(crate) fn interval_words(tokens: &[&str]) -> Option<PeriodKind> {
+    parse_interval_words(tokens)
+}
+
 /// A period expression's bounds, ISO `YYYY-MM-DD`. `end` is EXCLUSIVE.
 #[derive(Debug, Default)]
 struct Bounds {
@@ -4154,15 +4219,16 @@ fn parse_transaction(
         parse_header(lines[start]).map_err(|e| locate(source_name, header_no, lines[start], e))?;
     let date = normalize_date(&header.date, default_year)
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
+    // A yearless secondary date (`2014/1/1=1/2`), like a posting's yearless
+    // `date:`/`date2:` tag (`3/4`), takes the primary date's year, ahead of
+    // any `Y` directive: hledger reads `2014/12/31=1/2` as 2014-01-02.
+    let txn_year = iso_year(&date);
     let date2 = header
         .date2
         .as_deref()
-        .map(|d| normalize_date(d, default_year))
+        .map(|d| normalize_date(d, txn_year))
         .transpose()
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
-    // A posting's `date:`/`date2:` tag may be yearless (`3/4`); hledger infers
-    // the year from the transaction's primary date.
-    let txn_year = iso_year(&date);
 
     let mut header = header;
     let mut raw_postings: Vec<RawPosting> = Vec::new();
@@ -4444,7 +4510,17 @@ fn lot_subaccount(
     };
     let complete = lots::LotText::braces(inner)
         .and_then(|text| lots::build_lot(text, amount.quantity, amt).ok())
-        .filter(|lot| lot.date.is_some() && lot.cost.is_some());
+        .filter(|lot| lot.date.is_some() && lot.cost.is_some())
+        .map(|mut lot| {
+            // hledger reads the name as it now writes one, without digit
+            // group marks (hledger #2882), so the basis keeps none.
+            if let Some(cost) = lot.cost.as_mut() {
+                cost.amount.style.digit_groups = None;
+                cost.basis.style.digit_groups = None;
+                cost.basis_literal_style.digit_groups = None;
+            }
+            lot
+        });
     match complete {
         Some(mut lot) if amount.lot.is_none() => {
             lot.notation = LotNotation::Subaccount;
@@ -4818,6 +4894,7 @@ fn read_amount(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
         amount.cost = Some(Box::new(Cost {
             kind,
             amount: cost_amount,
+            inferred: false,
         }));
     }
     if !lot_text.is_empty() {
@@ -4827,6 +4904,30 @@ fn read_amount(text: &str, amt: AmountCtx) -> Result<ReadAmount, ParseError> {
         amount,
         expr: primary.expr,
     })
+}
+
+/// One amount written on its own, as a journal posting would read it, with
+/// `decimal_mark` in force when given: the CSV rules engine reads each amount
+/// value this way (as hledger reads CSV amounts with its journal amount
+/// parser). The `bool` is whether it was an amount expression, which the
+/// caller writes into the generated entry as text so the entry rounds it.
+pub(crate) fn read_standalone_amount(
+    text: &str,
+    decimal_mark: Option<char>,
+) -> Result<(Amount, bool), ParseError> {
+    let styles = Styles::new();
+    let inherited = Styles::new();
+    let notes = RefCell::new(Vec::new());
+    let amt = AmountCtx {
+        styles: &styles,
+        default_mark: decimal_mark,
+        default_commodity: None,
+        inherited: &inherited,
+        default_year: None,
+        notes: &notes,
+    };
+    let read = read_amount(text, amt)?;
+    Ok((read.amount, read.expr.is_some()))
 }
 
 /// One amount, or an amount expression when it is not one: a plain amount is
@@ -5342,6 +5443,7 @@ fn finalize_posting(raw: RawPosting, sums: &[CommoditySum]) -> Result<Posting, P
         generated: None,
         elided,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     })
 }
 
@@ -5455,10 +5557,11 @@ const BALANCED_GROUPS: [PostingType; 2] = [PostingType::Regular, PostingType::Ba
 /// # hledger's rule, reproduced exactly
 ///
 /// A group balances when the number of commodities with a NON-ZERO residual is
-/// 0 or **2**. Two is not a typo: hledger treats a two-commodity residual as an
-/// implicit conversion and infers the cost that balances it, so
-/// `a 10 AAA` / `b $-50.00` loads cleanly (verified against
-/// `hledger -f … check autobalanced`). One, or three or more, is unbalanced.
+/// 0, or **2** when hledger reads them as a conversion and infers the cost that
+/// balances it ([`crate::implied_costs`]), so `a 10 AAA` / `b $-50.00` loads
+/// cleanly (verified against `hledger -f … check autobalanced`). Two sums of
+/// the same sign, or two beside a priced amount that does not cancel, are
+/// unbalanced, as are one, or three or more.
 ///
 /// "Non-zero" is [`looks_zero`], hledger's own test — see there for why an
 /// exact-zero test is wrong, and for the guarantee that the tolerance can never
@@ -5532,8 +5635,9 @@ fn unbalanced_where(
                     lot: None,
                 })
                 .collect();
-            // 0 balances; 2 is hledger's inferred conversion; 1 or 3+ is not.
-            if balances(residual.len()) {
+            // 0 balances; 2 does when hledger infers a conversion cost for it
+            // ([`crate::implied_costs`]); 1 or 3+ never does.
+            if residual.is_empty() || (residual.len() == 2 && converts(transaction, group, keep)) {
                 continue;
             }
             // hledger 2 also accepts a sale with an explicit basis whose gain
@@ -5562,6 +5666,27 @@ fn unbalanced_where(
         }
     }
     Ok(failures)
+}
+
+/// Whether hledger infers a conversion cost for the `group` postings `keep`
+/// accepts: two commodities left over balance only then. Not when the two
+/// sums share a sign, or a priced amount is left over beside them (hledger
+/// reports both unbalanced).
+fn converts(
+    transaction: &Transaction,
+    group: PostingType,
+    keep: &dyn Fn(&Posting) -> bool,
+) -> bool {
+    let kept = Transaction {
+        postings: transaction
+            .postings
+            .iter()
+            .filter(|posting| keep(posting))
+            .cloned()
+            .collect(),
+        ..transaction.clone()
+    };
+    crate::implied_costs::infers_cost(&kept, group)
 }
 
 /// Whether a group with this many non-zero commodity residuals balances: 0
@@ -5671,7 +5796,7 @@ fn group_residual<'a>(
         })
 }
 
-/// hledger's `amountLooksZero`, reproduced exactly: a residual counts as zero
+/// hledger's balanced-entry zero test, as its output shows it: a residual counts as zero
 /// when it rounds away at `precision` decimal places (`|mantissa| <= 5·10^(e-d-1)`
 /// once `e > d`), and must be exactly zero otherwise.
 ///
@@ -7642,6 +7767,52 @@ mod tests {
             .map(|t| t.date.as_str())
             .collect();
         assert_eq!(dates, vec!["2026-01-15", "2026-02-05", "2024-07-01"]);
+    }
+
+    #[test]
+    fn a_periodic_rule_may_have_no_space_after_the_tilde() {
+        let text = concat!(
+            "~weekly\n",
+            "    (expenses:food)   $10\n",
+            "\n",
+            "2026-01-05 x\n",
+            "    a   $1\n",
+            "    b\n",
+        );
+        let journal = parse_journal(text, "j.journal").unwrap();
+        assert_eq!(journal.periodic_transactions.len(), 1);
+        assert_eq!(journal.transactions.len(), 1);
+    }
+
+    #[test]
+    fn a_price_directive_may_end_with_a_comment() {
+        let text = concat!(
+            "D 1000.00 H\n",
+            "P 2015/08/15 EEEE  41.66   ; priced in the default commodity\n",
+            "P 2015/08/16 EEEE  $42 ; in dollars\n",
+        );
+        let journal = parse_journal(text, "j.journal").unwrap();
+        let targets: Vec<&str> = journal
+            .prices
+            .iter()
+            .map(|p| p.target().0.as_str())
+            .collect();
+        assert_eq!(targets, vec!["H", "$"]);
+    }
+
+    #[test]
+    fn a_yearless_secondary_date_takes_the_primary_year() {
+        let text = concat!(
+            "Y 2010\n",
+            "\n",
+            "2014/12/31=1/2 x\n",
+            "    a   $1\n",
+            "    b\n",
+        );
+        let journal = parse_journal(text, "j.journal").unwrap();
+        assert_eq!(journal.transactions[0].date2.as_deref(), Some("2014-01-02"));
+        let journal = parse_journal("2014/1/1=1/2 x\n    a   $1\n    b\n", "j.journal").unwrap();
+        assert_eq!(journal.transactions[0].date2.as_deref(), Some("2014-01-02"));
     }
 
     #[test]

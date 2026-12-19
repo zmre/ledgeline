@@ -43,6 +43,16 @@ pub const HOLDINGS_LOOKUPS: Spec = Spec {
 /// only, as [`HOLDINGS_LOOKUPS`].
 pub const INTRADAY_QUOTES: Spec = flag("intradayQuotes", false);
 
+/// Which engine imports run on: `native` (Ledgeline's own CSV rules engine,
+/// with hledger for what it doesn't run) or `hledger`. Hidden, global only.
+pub const ENGINE: Spec = Spec {
+    key: "engine",
+    kind: Kind::Choice {
+        allowed: &["native", "hledger"],
+        default: "native",
+    },
+};
+
 /// The keys [`super::pin`] may write into [`super::LEDGER_FILE`]: what a
 /// person would want to tell one ledger from another by. The automatic price
 /// update keys are here because "fetch prices for my real books, but
@@ -59,6 +69,8 @@ pub const INTRADAY_QUOTES: Spec = flag("intradayQuotes", false);
 ///
 /// `autoSortJournal` is here because date order is a house rule of one set of
 /// books (a pre-commit `hledger check ordereddates`), not of every ledger.
+/// `importExplicitCosts` too: how conversions are written is a bookkeeping
+/// practice of one set of books.
 ///
 /// `journalRows` and `journalAmounts` are here because business
 /// books want posting lines and debit/credit columns where a household ledger
@@ -85,6 +97,7 @@ pub const PINNABLE: &[&str] = &[
     "receivableMatching",
     "returnIncomeAccounts",
     "autoSortJournal",
+    "importExplicitCosts",
     "journalRows",
     "journalAmounts",
     "journalAutoRunning",
@@ -216,6 +229,15 @@ const SPECS: &[Spec] = &[
     // date edit wrote, with the same format-preserving sort as Re-sort by date. Off
     // until asked for — it moves transactions in the user's files.
     flag("autoSortJournal", false),
+    // How an import writes an entry balanced by two commodities: with the
+    // conversion cost hledger infers written out (`@@`), or implicit as the
+    // rules made it.
+    flag("importExplicitCosts", true),
+    // Which engine reads statements through rules files: Ledgeline's own,
+    // falling back to hledger for what it doesn't run, or hledger for
+    // everything. Hidden (no setting shows it), for comparing the two by
+    // hand. Global only.
+    ENGINE,
     // The opt-in update check, shared with Ledgeline Invoicer. Global
     // only — never read from ledgeline.toml.
     CHECK_FOR_UPDATES,

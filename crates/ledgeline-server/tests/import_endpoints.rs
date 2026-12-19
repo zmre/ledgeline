@@ -2777,20 +2777,107 @@ async fn a_second_import_of_the_same_statement_finds_nothing_new() {
     );
 }
 
-/// **The bytes Ledgeline appends are the bytes hledger appends.**
-///
-/// The primary guarantee of the whole propose-append-catchup shape, and the one
-/// that makes taking over hledger's write defensible at all: the same statement
-/// is imported into a copy of the same journal by `hledger import` itself, and
-/// the two files are compared **byte for byte**.
-///
-/// This was once an edge case — the journal that declares no `commodity` style,
-/// the one the re-styling skipped. Now that nothing is re-styled it describes
-/// every journal there is, which is why it is named for the property rather than
-/// for the exception. Note the amounts it pins: `$-405` and `$165.2`, hledger's
-/// own spelling, unpadded.
+/// **A `separator ;` rules file reads its statement.** Ledgeline stages
+/// every statement as a comma-separated CSV, so the rules file's separator
+/// describes the bank's file, not the staged one. hledger applied it to the
+/// staged copy and read each row as one field; the engine sets it aside.
 #[tokio::test]
-async fn the_appended_bytes_are_hledgers_own_append() {
+async fn a_semicolon_separator_rules_file_reads_the_staged_statement() {
+    let tree = Tree::bare();
+    std::fs::write(
+        tree.path("import/bank.csv.rules"),
+        "separator ;\nskip 1\nfields date, description, amount\ncurrency $\n\
+         account1 assets:bank:checking\naccount2 expenses:unknown\n",
+    )
+    .expect("write rules");
+    let statement = "Date;Description;Amount\n2026-01-15;ACME, INC;-12.50\n2026-01-16;SHOP;-3.25\n";
+    let (_, staged) = upload(&tree, "bank.csv", statement.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+
+    let (status, response) = post(
+        &tree,
+        "/api/import/dry-run",
+        dry_run_body(id, "import/bank.csv.rules"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["count"], json!(2), "{response}");
+    let entries = as_text(&response["entries"]);
+    assert!(entries.contains("2026-01-15 ACME, INC"), "{entries}");
+    assert!(entries.contains("$-12.50"), "{entries}");
+    assert!(entries.contains("$-3.25"), "{entries}");
+}
+
+/// **A conversion is written with the cost hledger infers, unless the
+/// `importExplicitCosts` setting is off.** A statement moving dollars into
+/// euros makes entries balanced by two commodities. By default the dry run
+/// (and so the commit) writes the cost (`@@`), grouped and marked as the
+/// journal's `commodity` directives write each commodity; with the setting
+/// off, the amounts alone.
+#[tokio::test]
+async fn an_imported_conversion_writes_its_cost_unless_the_setting_is_off() {
+    let tree = Tree::bare();
+    std::fs::write(
+        tree.path("main.journal"),
+        format!("commodity $1,000.00\ncommodity 1.000,00 EUR\n\n{OPENING}"),
+    )
+    .expect("rewrite the journal");
+    std::fs::write(
+        tree.path("import/bank.csv.rules"),
+        "skip 1\nfields date, description, usd, eur\n\
+         account1 assets:bank:checking\namount1 %usd\ncurrency1 $\n\
+         account2 assets:bank:euro\namount2 %eur\ncurrency2 EUR\n",
+    )
+    .expect("write rules");
+    let tree = Tree {
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    };
+    let statement = "Date,Description,USD,EUR\n2026-01-15,Exchange,-1000.00,925.50\n";
+    async fn dry_run(tree: &Tree, statement: &str) -> Value {
+        let (_, staged) = upload(tree, "bank.csv", statement.as_bytes().to_vec()).await;
+        let id = staged["stageId"].as_str().expect("a stageId");
+        let (status, response) = post(
+            tree,
+            "/api/import/dry-run",
+            dry_run_body(id, "import/bank.csv.rules"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        response
+    }
+
+    let response = dry_run(&tree, statement).await;
+    let entries = as_text(&response["entries"]);
+    assert!(entries.contains("$-1,000.00 @@ 925,50 EUR\n"), "{response}");
+
+    std::fs::write(
+        tree.path("ledgeline.toml"),
+        "[ui]\nimportExplicitCosts = false\n",
+    )
+    .expect("turn the setting off");
+    let tree = Tree {
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    };
+    let response = dry_run(&tree, statement).await;
+    let entries = as_text(&response["entries"]);
+    assert!(entries.contains("$-1,000.00\n"), "{response}");
+    assert!(!entries.contains('@'), "{response}");
+}
+
+/// **The entries Ledgeline appends are the entries `hledger import` appends.**
+///
+/// The same statement is imported into a copy of the same journal by
+/// `hledger import` itself, and the two journals are compared by value under
+/// the oracle's equivalence rule (same dates, accounts, amounts and signs;
+/// spacing and spelling may differ). The native engine writes with core's
+/// writer, so the text is not hledger's; what it means must be.
+///
+/// Note the amounts it pins: `$-405` and `$165.2`, the CSV's own spelling,
+/// unpadded, which the writer keeps as hledger does.
+#[tokio::test]
+async fn the_appended_entries_are_hledgers_own_import() {
     require_hledger!();
     let tree = Tree::with_rules();
     let (_, staged) = upload(&tree, "bank.csv", RAGGED_STATEMENT.as_bytes().to_vec()).await;
@@ -2834,10 +2921,21 @@ async fn the_appended_bytes_are_hledgers_own_append() {
     assert!(output.success(), "{}", output.stderr_lossy());
     let theirs = std::fs::read_to_string(oracle.path().join("main.journal")).expect("journal");
 
-    assert_eq!(
-        ours, theirs,
-        "our append must be hledger's append, byte for byte"
+    let canon = |text: &str| {
+        ledgeline_core::oracle::from_journal(
+            &ledgeline_core::parse_journal(text, "main.journal").expect("the journal parses"),
+        )
+    };
+    let differences = ledgeline_core::oracle::compare(&canon(&theirs), &canon(&ours));
+    assert!(
+        differences.is_empty(),
+        "our import must mean what hledger's does: {differences:?}\n--- ours ---\n{ours}\n--- hledger's ---\n{theirs}"
     );
+    // The framing is hledger's: the old bytes untouched, a newline, the
+    // entries, no trailing blank line.
+    assert!(ours.starts_with(&before), "{ours}");
+    assert!(ours[before.len()..].starts_with('\n'), "{ours}");
+    assert!(!ours.ends_with("\n\n"), "{ours}");
     // And specifically: the CSV's own spelling survives, unpadded.
     assert!(ours.contains("$-405\n"), "{ours}");
     assert!(ours.contains("$165.2\n"), "{ours}");
@@ -2877,6 +2975,7 @@ async fn a_failed_catch_up_rolls_the_import_back() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
+    prefer_hledger(dir.path());
     run_child(
         "catch_up_rollback_child",
         &[
@@ -2975,6 +3074,7 @@ async fn an_edit_saved_during_the_import_is_not_overwritten() {
         dir.path(),
         "printf '; saved by the user mid-import\\n' >> \"$journal\"",
     );
+    prefer_hledger(dir.path());
     run_child(
         "edit_during_import_child",
         &[
@@ -3020,6 +3120,7 @@ async fn a_symlink_swapped_in_during_the_import_is_not_written_through() {
         "d=$(dirname \"$journal\"); cp \"$journal\" \"$d/victim.rc\"; \
          mv \"$journal\" \"$d/moved-aside.journal\"; ln -s \"$d/victim.rc\" \"$journal\"",
     );
+    prefer_hledger(dir.path());
     run_child(
         "symlink_swap_during_import_child",
         &[
@@ -3315,6 +3416,17 @@ fn child_dir() -> PathBuf {
         .or_else(|| std::env::var_os("LEDGELINE_CONFIG_DIR"))
         .map(PathBuf::from)
         .expect("a child test must be given its scratch directory")
+}
+
+#[cfg(unix)]
+/// Send imports to hledger (the hidden `engine` preference) in the global
+/// config folder `dir`, for a child test whose stub hledger does the work.
+fn prefer_hledger(dir: &Path) {
+    std::fs::write(
+        dir.join(ledgeline_core::ui_prefs::GLOBAL_FILE),
+        "engine = \"hledger\"\n",
+    )
+    .expect("write ui-prefs.toml");
 }
 
 /// Re-execute this test binary, running exactly the `#[ignore]`d test named

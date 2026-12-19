@@ -1,0 +1,398 @@
+[
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-01",
+    "tdate2": null,
+    "tdescription": "a",
+    "tindex": 1,
+    "tpostings": [
+      {
+        "paccount": "assets",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 505,
+              "decimalPlaces": 1,
+              "floatingPoint": 50.5
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      },
+      {
+        "paccount": "fifty",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -505,
+              "decimalPlaces": 1,
+              "floatingPoint": -50.5
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "1"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 1,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-02",
+    "tdate2": null,
+    "tdescription": "b",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "assets",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -11500,
+              "decimalPlaces": 1,
+              "floatingPoint": -1150
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "below-100",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 11500,
+              "decimalPlaces": 1,
+              "floatingPoint": 1150
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 2,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 3,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-03",
+    "tdate2": null,
+    "tdescription": "c",
+    "tindex": 3,
+    "tpostings": [
+      {
+        "paccount": "assets",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 1500,
+              "decimalPlaces": 1,
+              "floatingPoint": 150
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "3"
+      },
+      {
+        "paccount": "big",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -1500,
+              "decimalPlaces": 1,
+              "floatingPoint": -150
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "3"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 3,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 4,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  },
+  {
+    "tcode": "",
+    "tcomment": "",
+    "tdate": "2026-01-04",
+    "tdate2": null,
+    "tdescription": "d",
+    "tindex": 4,
+    "tpostings": [
+      {
+        "paccount": "assets",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -505,
+              "decimalPlaces": 1,
+              "floatingPoint": -50.5
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "4"
+      },
+      {
+        "paccount": "fifty",
+        "pamount": [
+          {
+            "acommodity": "",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 505,
+              "decimalPlaces": 1,
+              "floatingPoint": 50.5
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ",",
+              "asdigitgroups": [
+                ".",
+                [
+                  3
+                ]
+              ],
+              "asprecision": 1,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [],
+        "ptransaction_": "4"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 4,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 5,
+        "sourceName": "fixtures/oracle/import/upstream/csv-test/112.csv"
+      }
+    ],
+    "tstatus": "Unmarked",
+    "ttags": []
+  }
+]

@@ -1,0 +1,11 @@
+fixtures/corpus/hledger2/lots/lots-dispose-entries-22.journal:13:
+13 | 2026-06-12 sell
+   |     assets:cash                                $1360
+   |     assets:brokerage                              -4 VTI @ $340
+   |     revenues:gains                                $0
+
+This disposal's realised gain amount is wrong.
+  written:    $0
+  calculated: $-140
+
+Postings were read as: unclassified, dispose, gain.

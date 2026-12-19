@@ -1,0 +1,1 @@
+Warning: fixtures/oracle/import/upstream/csv-merge-test/015.csv.rules: a merge while rule matches on a later row's field (%id_2); this never matches, since merge while tests each record on its own

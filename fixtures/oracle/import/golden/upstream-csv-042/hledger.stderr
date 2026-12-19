@@ -1,0 +1,6 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/042.csv.rules:5:1:
+  |
+5 | if account2 comment
+  | ^
+start of if rule found, but no assignment rules afterward
+(assignment rules in an if rule should be indented)

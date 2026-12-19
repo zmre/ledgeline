@@ -56,10 +56,10 @@ Ledgeline checks the balance against your journal plus the new transactions. It 
 
 ## Preview before writing
 
-Press **Test Import** to run a dry run. It writes nothing: hledger works out what it would add, and Ledgeline shows the result under "Nothing has been written yet". The panel shows:
+Press **Test Import** to run a dry run. It writes nothing: Ledgeline works out what the import would add and shows the result under "Nothing has been written yet". The panel shows:
 
-- hledger's own status line, and the proposed transactions exactly as they will be appended;
-- a warning if hledger would silently drop rows dated on or before the last import from this CSV. Rows your journal already holds by [id](#re-downloading-a-statement) aren't counted, because they aren't missing;
+- a status line, and the proposed transactions exactly as they will be appended;
+- a warning if the import would silently drop rows dated on or before the last import from this CSV, as `hledger import` does. Rows your journal already holds by [id](#re-downloading-a-statement) aren't counted, because they aren't missing;
 - a note counting the rows a `skip` or `end` rule in your rules file dropped;
 - the balance check, if you gave a balance;
 - any accounts your [account aliases](../settings/account-aliases.md) would rename, measured by running the import with and without them;
@@ -67,7 +67,7 @@ Press **Test Import** to run a dry run. It writes nothing: hledger works out wha
 - rows matched by id, described in [re-downloading a statement](#re-downloading-a-statement);
 - a `ledgeline import …` command that repeats this import from a terminal.
 
-If hledger rejects the import, the panel shows hledger's error output unedited. It usually names the row it failed on.
+If the rules file can't read the statement, the panel shows the error unedited. It names the rules line or the row it stopped at.
 
 ### When you edit the rules file
 
@@ -141,7 +141,7 @@ if %description hardware.*store
 
 A **whole record** match has no field name: `if hardware.*store`. A ticked description adds a `description Hardware Store` line.
 
-After saving, the dry run runs again with the new rule. Ledgeline drops the review edits the rule now covers, because the import produces them by itself. If the import can't be regenerated with the new rule, the review shows hledger's message above the cards. The rule is saved either way, and you can fix it under [Edit Rules](rules-editor.md). If the rule can't be saved, the card keeps your edits and the reason shows under the rule.
+After saving, the dry run runs again with the new rule. Ledgeline drops the review edits the rule now covers, because the import produces them by itself. If the import can't be regenerated with the new rule, the review shows the error above the cards. The rule is saved either way, and you can fix it under [Edit Rules](rules-editor.md). If the rule can't be saved, the card keeps your edits and the reason shows under the rule.
 
 hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a CSV field reference. `%description` puts the row's description there, and an unknown name such as `%off` puts nothing there. hledger has no way to write a literal `%` before a letter, so a description such as "50%off" can't be set by a rule. The builder warns when a ticked line contains one. A `%` before a space, such as "50% off", is written as it is.
 
@@ -158,6 +158,24 @@ hledger appends at the end of the file. If that leaves the journal out of date o
 To re-sort after every import, turn on **Settings → Journal → Keep in date order** (`autoSortJournal`). Ledgeline then re-sorts the file as part of the import, and the result panel says how many transactions moved instead of offering the re-sort. This is useful when a pre-commit hook runs `hledger check ordereddates`. The setting also covers [bank sync](bank-sync.md), [assistant](../assistant.md) changes, and changing a transaction's date in the editor or in Review. Ledgeline leaves a file alone if any of its transactions has a date with no year, because sorting that depends on a `Y` directive.
 
 ![Settings → Journal with Keep in date order switched off](../settings/images/journal.png)
+
+### How amounts are written
+
+Each amount keeps the decimals the statement gave it, written in your journal's style for its commodity, as `hledger import` writes it: the symbol on the same side with the same spacing, the same decimal mark and the same digit groups. A journal that declares `commodity $1,000.00` gets `$4,200.5` for a statement's `4200.5`, and one that declares `commodity 1.000,00 EUR` gets `925,50 EUR` even when the rules file says `currency EUR`. A commodity your journal doesn't declare is written the way the journal first writes it, with digit groups taken from the first amount that has them. A commodity your journal doesn't use at all is written the way the statement writes it. A whole number with digit groups ends in its decimal mark, such as `$1,234.`, which is how hledger writes it so that nobody reads `1,234` as one point two three four.
+
+The one place Ledgeline differs from `hledger import` is the decimal mark under a `decimal-mark ,` directive, or under a `D` directive with a decimal comma such as `D EUR 1.000,00`. After either of these, hledger reads every undeclared commodity's amounts with a decimal comma, yet its import still writes a statement's `$-1000.00` with a point, which it then reads back as a hundred thousand. Ledgeline writes `$-1000,00`.
+
+### Imported costs
+
+Some statements move one commodity against another: a currency exchange takes dollars out and puts euros in. hledger reads an entry like that as a conversion and works out its cost. Ledgeline writes that cost into the entry, so the file says what hledger reads:
+
+```journal
+2026-02-01 Exchange
+    assets:usd  $-1,000.00 @@ 925,50 EUR
+    assets:eur  925,50 EUR
+```
+
+`@@` is the total cost. When the first commodity is on more than one posting, each gets a unit cost (`@`) instead. To write the two amounts alone, turn off **Settings → Journal → Imported costs** (`importExplicitCosts`). hledger and Ledgeline read both forms as the same conversion. An entry with a posting left blank for hledger to fill gets no cost either way.
 
 ## Re-downloading a statement
 

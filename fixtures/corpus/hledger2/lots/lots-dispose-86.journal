@@ -1,0 +1,19 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots-dispose.test, input 72: 75. With several disposals sharing gain postings, the sale prices can't be inferred, and must be written.
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity SA  ; lots:
+commodity SB  ; lots:
+
+2026-01-02 buy
+    assets:cash         $-200
+    assets:funds:sa       1 SA @@ $100
+    assets:funds:sb       1 SB @@ $100
+
+2026-01-03 sell
+    assets:cash           $260
+    equity:conversion    $-100
+    equity:conversion     1 SA
+    assets:funds:sa      -1 SA
+    equity:conversion    $-100
+    equity:conversion     1 SB
+    assets:funds:sb      -1 SB
+    revenues:gain         $-60

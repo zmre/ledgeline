@@ -51,7 +51,7 @@ impl AcctType {
 
     /// hledger's `parseAccountType`, plus the plurals Ledgeline accepts
     /// elsewhere (`reports::account_types`).
-    fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         Some(match value.trim().to_lowercase().as_str() {
             "a" | "asset" | "assets" => Self::Asset,
             "c" | "cash" => Self::Cash,
@@ -270,6 +270,12 @@ impl Config {
 
     pub(crate) fn is_asset(&self, account: &str) -> bool {
         self.account_type(account).is_some_and(AcctType::is_asset)
+    }
+
+    /// Is this one of hledger's conversion accounts (`journalConversionAccounts`:
+    /// an account whose type is `V`, declared, inherited or inferred)?
+    pub(crate) fn is_conversion(&self, account: &str) -> bool {
+        self.types.get(account) == Some(&AcctType::Conversion)
     }
 
     pub(crate) fn is_equity(&self, account: &str) -> bool {

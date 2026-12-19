@@ -261,6 +261,120 @@ struct CsvRun<'a> {
     probe: &'a str,
 }
 
+/// How [`csv_preview`]'s three runs went on the native engine, or that they
+/// are hledger's to run.
+enum NativePreview {
+    Ran(Result<[String; 3], WireDryRunFailed>),
+    Hledger(crate::hledger::Hledger),
+}
+
+/// The statement through the rules file as it is, with the candidate rule,
+/// and with the probe, on the native rules engine. The two edited texts are
+/// read in place of the rules file itself, so its includes resolve where
+/// they always do. hledger's turn when the user prefers it or the engine
+/// refuses the rules file and hledger is here.
+fn native_preview(
+    state: &AppState,
+    location: &crate::location::JournalLocation,
+    run: &CsvRun<'_>,
+    aliases: &[String],
+) -> Result<NativePreview, AppError> {
+    use ledgeline_core::import::engine::{self, NativeInput, Printed};
+    let bytes = std::fs::read(run.data).map_err(|error| {
+        AppError::Internal(format!("a rule could not be tried: {}", error.kind()))
+    })?;
+    let input = NativeInput {
+        data: run.data,
+        bytes: &bytes,
+        rules: run.rules,
+        converted: false,
+    };
+    let print = |text: Option<&str>, hledger: &dyn Fn() -> Option<crate::hledger::Hledger>| {
+        let mut read = |path: &std::path::Path| match text {
+            Some(text) if path == run.rules => Ok(text.to_string()),
+            _ => engine::read_from_disk(path),
+        };
+        engine::choose_print(
+            crate::ui_prefs::import_engine(state),
+            &input,
+            &mut read,
+            aliases,
+            hledger,
+        )
+    };
+    let resolve = || import_api::resolve_hledger(state.app_dirs()).ok();
+    let redactor = csv_redactor(state, location, run);
+    let failed = |error: &ledgeline_core::rules::exec::ExecError| WireDryRunFailed {
+        ok: false,
+        stderr: redactor.apply(&error.to_string()),
+    };
+    let mut texts = Vec::with_capacity(3);
+    for (at, text) in [None, Some(run.candidate), Some(run.probe)]
+        .into_iter()
+        .enumerate()
+    {
+        // Once the rules file as it is reads natively, the edited copies
+        // must too: three runs on two engines would compare their writers,
+        // not the rule.
+        let hledger: &dyn Fn() -> Option<crate::hledger::Hledger> =
+            if at == 0 { &resolve } else { &|| None };
+        match print(text, hledger) {
+            Printed::Native(journal) => texts.push(engine::print_text(&journal)),
+            Printed::Hledger(hledger) => return Ok(NativePreview::Hledger(hledger)),
+            Printed::Failed(error) => return Ok(NativePreview::Ran(Err(failed(&error)))),
+        }
+    }
+    Ok(NativePreview::Ran(Ok(texts
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("three runs")))))
+}
+
+/// The redactor for a CSV preview's messages: the rules file and statement
+/// by their names, the temp and books folders hidden.
+fn csv_redactor(
+    state: &AppState,
+    location: &crate::location::JournalLocation,
+    run: &CsvRun<'_>,
+) -> Redactor {
+    let redactor = Redactor::default()
+        .hide(run.rules, run.rules_id)
+        .hide(run.data, &run.file)
+        .hide_prefix(&state.app_dirs().temp_dir);
+    match location.local_path(&location.root_dir(), "trying a rule") {
+        Ok(root) => redactor.hide_prefix(&root),
+        Err(_) => redactor,
+    }
+}
+
+/// [`csv_preview`]'s three runs on hledger, from copies of the rules file in
+/// a scratch folder.
+fn hledger_preview(
+    state: &AppState,
+    location: &crate::location::JournalLocation,
+    run: &CsvRun<'_>,
+    hledger: &crate::hledger::Hledger,
+    aliases: &[String],
+) -> Result<Result<[String; 3], WireDryRunFailed>, AppError> {
+    let failed = |error: std::io::Error| {
+        AppError::Internal(format!("a rule could not be tried: {}", error.kind()))
+    };
+    let scratch = state.stages().scratch().map_err(failed)?;
+    let candidate_path = scratch.path().join("candidate.rules");
+    let probe_path = scratch.path().join("probe.rules");
+    for (path, text) in [(&candidate_path, run.candidate), (&probe_path, run.probe)] {
+        std::fs::write(path, text).map_err(failed)?;
+    }
+    let redactor = csv_redactor(state, location, run)
+        .hide(hledger.path(), "hledger")
+        .hide(&candidate_path, run.rules_id)
+        .hide(&probe_path, run.rules_id);
+    import_api::run_previews(
+        [run.rules, &candidate_path, &probe_path],
+        |rules| import_api::print_invocation(hledger, run.data, rules, aliases),
+        &redactor,
+    )
+}
+
 /// The CSV basis: the import preview's three runs, as `hledger print` over the
 /// statement on disk (no `.latest`: these rows were imported already, and
 /// every one of them is what the rule would meet next time), compared the way
@@ -271,32 +385,14 @@ fn csv_preview(
     location: &crate::location::JournalLocation,
     run: CsvRun<'_>,
 ) -> Result<WireJournalRulePreview, AppError> {
-    let hledger = import_api::resolve_hledger(state.app_dirs())?;
     let aliases = import_api::csv_aliases(state, location);
-    let failed = |error: std::io::Error| {
-        AppError::Internal(format!("a rule could not be tried: {}", error.kind()))
+    let outputs = match native_preview(state, location, &run, &aliases)? {
+        NativePreview::Ran(outputs) => outputs,
+        NativePreview::Hledger(hledger) => {
+            hledger_preview(state, location, &run, &hledger, &aliases)?
+        }
     };
-    let scratch = state.stages().scratch().map_err(failed)?;
-    let candidate_path = scratch.path().join("candidate.rules");
-    let probe_path = scratch.path().join("probe.rules");
-    for (path, text) in [(&candidate_path, run.candidate), (&probe_path, run.probe)] {
-        std::fs::write(path, text).map_err(failed)?;
-    }
-    let mut redactor = Redactor::default()
-        .hide(hledger.path(), "hledger")
-        .hide(run.rules, run.rules_id)
-        .hide(&candidate_path, run.rules_id)
-        .hide(&probe_path, run.rules_id)
-        .hide(run.data, &run.file)
-        .hide_prefix(&state.app_dirs().temp_dir);
-    if let Ok(root) = location.local_path(&location.root_dir(), "trying a rule") {
-        redactor = redactor.hide_prefix(&root);
-    }
-    let outputs = import_api::run_previews(
-        [run.rules, &candidate_path, &probe_path],
-        |rules| import_api::print_invocation(&hledger, run.data, rules, &aliases),
-        &redactor,
-    )?;
+    let redactor = csv_redactor(state, location, &run);
     let [before, after, probe] = match outputs {
         Ok(outputs) => outputs,
         Err(failed) => return Ok(WireJournalRulePreview::Failed(failed)),

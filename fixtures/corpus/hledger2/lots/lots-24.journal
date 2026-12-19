@@ -1,0 +1,7 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots.test, input 24: 24. With a decimal-mark directive, print --lots output from hledger 2.0
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+decimal-mark .
+
+2022-02-21
+    assets:equity:{2022-02-21, INR 3,268}  ASIANPAINT 13 {INR 3268}
+    equity:opening-balances

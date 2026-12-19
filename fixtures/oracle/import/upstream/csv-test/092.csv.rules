@@ -1,0 +1,6 @@
+fields date, description, amount
+account1 a
+
+if|                 account2          | comment
+%amount [0-9]{4,}   |                   | TODO: large amount, check it
+cafe                | expenses:dining   |

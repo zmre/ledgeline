@@ -1,0 +1,2 @@
+fields date, card
+comment %{substr(%card, 0)}

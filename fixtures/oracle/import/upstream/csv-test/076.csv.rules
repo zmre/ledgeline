@@ -1,0 +1,6 @@
+fields date, desc, cat, amt, cur, payee
+description %{default(%payee, upper(%desc))}
+account1 assets:bank:%{upper(%cur)}
+account2 expenses:%{lower(default(%cat, "misc"))}
+amount1 %{negate(%amt)} %{upper(%cur)}
+comment month:%{substr(%date, 1, 7)}, rest:%{concat(substr(%desc, 8), " ", trim("  x  "))}, name:%{capitalize(%desc)}, cat:%{capitalise(%cat)}, abs:%{abs(%amt)}

@@ -1110,7 +1110,11 @@ fn describe(vault: &Arc<dyn Vault>, id: String, entry: &Entry) -> DiscoveredRule
             file.revision = Fingerprint::of_bytes(&bytes).token();
             match String::from_utf8(bytes) {
                 Ok(text) => {
-                    summarize(&mut file, &RulesDoc::parse(&text));
+                    let doc = RulesDoc::parse(&text);
+                    summarize(&mut file, &doc);
+                    if file.hints.source.is_none() && crate::import::review::has_include(&doc) {
+                        file.hints.source = included_source(&**vault, &entry.path);
+                    }
                     file.parsed = true;
                 }
                 Err(_) => warnings.push(file_warning(format!(
@@ -1163,6 +1167,34 @@ fn read_capped(vault: &dyn Vault, path: &VaultPath) -> Result<Vec<u8>, ReadStop>
     }
 }
 
+/// The `source` a rules file's includes give it, read as the rules engine
+/// reads them ([`crate::rules::exec::source_pattern`]): hledger allows one
+/// `source` across a file and everything it includes. `None` when there is
+/// none or the includes can't be read. A `source | COMMAND` comes back with
+/// [`SourceSetting::has_command`] set, so it is refused like one in the file
+/// itself.
+fn included_source(vault: &dyn Vault, path: &VaultPath) -> Option<SourceSetting> {
+    use crate::rules::exec;
+    let mut read = |path: &Path| {
+        let inside = path
+            .to_str()
+            .and_then(|path| VaultPath::new(path).ok())
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        read_text(vault, &inside).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+    };
+    let program = exec::program::load(Path::new(path.as_str()), &mut read).ok()?;
+    match exec::source_pattern(&program) {
+        Ok(source) => source.map(|raw| SourceSetting {
+            raw,
+            has_command: false,
+        }),
+        Err(_) => program.settings.source.map(|(raw, _)| SourceSetting {
+            raw,
+            has_command: true,
+        }),
+    }
+}
+
 /// Fill in the summary a list view renders without opening the file.
 fn summarize(file: &mut DiscoveredRules, doc: &RulesDoc) {
     let settings = doc.settings();
@@ -1210,7 +1242,9 @@ fn is_conditional(reason: OpaqueReason) -> bool {
         | OpaqueReason::CommentLikeMatcher
         | OpaqueReason::ControlFlowInBlock
         | OpaqueReason::UnparsedBlockBody => true,
-        OpaqueReason::UnparsedDirective | OpaqueReason::Unclassified => false,
+        OpaqueReason::UnparsedDirective | OpaqueReason::EachRow | OpaqueReason::Unclassified => {
+            false
+        }
     }
 }
 

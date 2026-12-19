@@ -206,6 +206,7 @@ fn a_lot_the_client_dropped_is_restored_not_turned_into_a_price() {
                 .amount
                 .clone()
         },
+        inferred: false,
     }));
     editor
         .replace_transaction(Tindex(6), &sale)
@@ -228,6 +229,7 @@ fn an_edit_that_would_drop_a_lot_is_refused() {
         cost: Some(Box::new(Cost {
             kind: CostKind::Unit,
             amount: buy.postings[1].amounts[0].clone(),
+            inferred: false,
         })),
         ..buy.postings[0].amounts[0].clone()
     };
@@ -241,6 +243,7 @@ fn an_edit_that_would_drop_a_lot_is_refused() {
                 quantity: ledgeline_core::Dec::new(5000, 2),
                 ..plain.cost.as_ref().unwrap().amount.clone()
             },
+            inferred: false,
         })),
         ..plain
     }];

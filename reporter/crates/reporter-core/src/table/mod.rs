@@ -54,6 +54,9 @@
 //!   [`Row::detail`] (the opening balance).
 
 mod build;
+// The oracle's equivalence rule for whole tables (test support).
+#[cfg(feature = "oracle")]
+pub mod compare;
 mod format;
 mod group;
 #[cfg(test)]

@@ -1081,6 +1081,52 @@ pub fn signals_from_hledger_json(
         })
 }
 
+/// [`signals_from_hledger_json`] for transactions the native rules engine
+/// read: the same evidence, taken from core's model rather than from JSON.
+///
+/// A posting the rules wrote with no amount and that nothing could balance
+/// (a lone posting from an empty amount cell) has no amounts here, where
+/// hledger's JSON has an empty `pamount`; a zero amount is a zero amount in
+/// both.
+#[must_use]
+pub fn signals_from_journal(
+    journal: &crate::model::Journal,
+    expected_commodity: Option<&str>,
+) -> Signals {
+    let expected = expected_commodity.map(str::trim).filter(|c| !c.is_empty());
+    journal
+        .transactions
+        .iter()
+        .fold(Signals::default(), |signals, txn| {
+            let signals = Signals {
+                txns: signals.txns + 1,
+                empty_descriptions: signals.empty_descriptions
+                    + usize::from(txn.description.trim().is_empty()),
+                ..signals
+            };
+            txn.postings
+                .iter()
+                .fold(signals, |signals, posting| Signals {
+                    postings: signals.postings + 1,
+                    amountless_postings: signals.amountless_postings
+                        + usize::from(posting.amounts.is_empty()),
+                    bare_commodity_amounts: signals.bare_commodity_amounts
+                        + posting
+                            .amounts
+                            .iter()
+                            .filter(|amount| {
+                                let commodity = amount.commodity.0.as_str();
+                                expected
+                                    .map_or(commodity.is_empty(), |expected| commodity != expected)
+                            })
+                            .count(),
+                    unknown_accounts: signals.unknown_accounts
+                        + usize::from(is_unknown(&posting.account.0)),
+                    ..signals
+                })
+        })
+}
+
 /// Fold one posting's evidence into `signals`.
 fn add_posting(
     signals: Signals,

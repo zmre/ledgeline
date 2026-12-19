@@ -1,0 +1,13 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/050.csv:1:
+1 | 2021-12-23 caffe_siciliaexpenses:cibo:dolce
+  |     assets:bank:checking
+  |     -10.5
+
+This transaction is unbalanced.
+There can't be more than one real posting with no amount.
+(Remember to put two or more spaces between account and amount.)
+this entry was converted with rules file fixtures/oracle/import/upstream/csv-test/050.csv.rules, from:
+record: 2021-12-23,caffe_siciliaexpenses:cibo:dolce,-10.5
+  %1 date         2021-12-23
+  %2 description  caffe_siciliaexpenses:cibo:dolce
+  %3 account2     -10.5

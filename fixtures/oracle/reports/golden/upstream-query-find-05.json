@@ -1,0 +1,106 @@
+[
+  {
+    "tcode": "101",
+    "tcomment": "ttag: tvalue\n",
+    "tdate": "2024-01-15",
+    "tdate2": null,
+    "tdescription": "Amazon | books",
+    "tindex": 2,
+    "tpostings": [
+      {
+        "paccount": "expenses:books",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": 20,
+              "decimalPlaces": 0,
+              "floatingPoint": 20
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "ptag: pvalue\n",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "ptag",
+            "pvalue"
+          ]
+        ],
+        "ptransaction_": "2"
+      },
+      {
+        "paccount": "assets:checking",
+        "pamount": [
+          {
+            "acommodity": "$",
+            "acost": null,
+            "acostbasis": null,
+            "aquantity": {
+              "decimalMantissa": -20,
+              "decimalPlaces": 0,
+              "floatingPoint": -20
+            },
+            "astyle": {
+              "ascommodityside": "L",
+              "ascommodityspaced": false,
+              "asdecimalmark": ".",
+              "asdigitgroups": null,
+              "asprecision": 0,
+              "asrounding": "NoRounding"
+            }
+          }
+        ],
+        "pbalanceassertion": null,
+        "pcomment": "",
+        "pdate": null,
+        "pdate2": null,
+        "poriginal": null,
+        "preal": "RealPosting",
+        "pstatus": "Unmarked",
+        "ptags": [
+          [
+            "bankname",
+            "chase"
+          ]
+        ],
+        "ptransaction_": "2"
+      }
+    ],
+    "tprecedingcomment": "",
+    "tsourcepos": [
+      {
+        "sourceColumn": 1,
+        "sourceLine": 7,
+        "sourceName": "fixtures/oracle/reports/upstream/query-find/01.journal"
+      },
+      {
+        "sourceColumn": 1,
+        "sourceLine": 10,
+        "sourceName": "fixtures/oracle/reports/upstream/query-find/01.journal"
+      }
+    ],
+    "tstatus": "Cleared",
+    "ttags": [
+      [
+        "ttag",
+        "tvalue"
+      ]
+    ]
+  }
+]

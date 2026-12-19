@@ -1285,16 +1285,6 @@ fn import_all<H: SyncHost>(
     if inputs.is_empty() {
         return (0, None, warnings, None);
     }
-    if let Err(error) = state.hledger() {
-        return (
-            0,
-            Some(SourceProblem::error(format!(
-                "hledger isn't available: {error}"
-            ))),
-            warnings,
-            None,
-        );
-    }
     let csv_name = format!("{}.csv", source.id);
     // The seed goes with the first import only: after it, the folder holds
     // what the last commit left, which the next file builds on.

@@ -1,0 +1,72 @@
+[
+  [
+    "2026-02-01",
+    null,
+    "sell from both lots",
+    {
+      "paccount": "assets:broker:{2026-01-02, $20}",
+      "pamount": [
+        {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -100,
+            "decimalPlaces": 0,
+            "floatingPoint": -100
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [
+        [
+          "_ptype",
+          "dispose"
+        ],
+        [
+          "lots",
+          ""
+        ],
+        [
+          "_lotsplit-posting",
+          ""
+        ]
+      ],
+      "ptransaction_": "4"
+    },
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -100,
+          "decimalPlaces": 0,
+          "floatingPoint": -100
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

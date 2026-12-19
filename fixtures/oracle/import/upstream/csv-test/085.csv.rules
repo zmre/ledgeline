@@ -1,0 +1,7 @@
+comment desc:%{description}, acct:%{account2}, code:%{code}.
+fields date, description, amt
+amount %amt USD
+account1 assets:bank
+if cafe
+ account2 expenses:%{lower(description)}
+ description %{upper(description)}

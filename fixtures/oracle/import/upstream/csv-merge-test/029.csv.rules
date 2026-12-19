@@ -1,0 +1,16 @@
+fields id, date, desc, net, tax, cur
+description %desc
+currency $
+each row
+ currency %cur
+ comment  order:%id
+ posting
+  account income:sales
+  amount  -%net
+ posting
+  account liabilities:tax
+  amount  -%tax
+  currency USD
+ posting
+  account assets:receivable
+  comment total

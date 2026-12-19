@@ -58,6 +58,7 @@ fn leg(account: &str, amount: Option<Amount>) -> Posting {
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: ledgeline_core::model::LotMarks::default(),
     }
 }
 
@@ -478,6 +479,7 @@ fn add_then_reparse_round_trips_a_cost_transaction() {
                     cost: Some(Box::new(Cost {
                         kind: CostKind::Unit,
                         amount: dollars(27000, 2),
+                        inferred: false,
                     })),
                     lot: None,
                 }],

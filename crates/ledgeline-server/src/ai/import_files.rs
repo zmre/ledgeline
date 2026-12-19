@@ -21,7 +21,8 @@
 //! a recipe must load with `ledgeline_sync::Recipe::from_text` (its
 //! `@includes` and `--body=@` files copied into a scratch folder first, and
 //! only from inside the books folder), and a rules file must be read by
-//! hledger, on the model's sample CSV when it gives one.
+//! Ledgeline's rules engine (hledger, for a file the engine refuses), on the
+//! model's sample CSV when it gives one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -35,7 +36,7 @@ use ledgeline_assistant::config::Tier;
 use ledgeline_assistant::files::{self, FileCheck, FileStager, FileStaging, StagedFile};
 use ledgeline_assistant::tools::{Tool, ToolContext, ToolError, ToolOutput, args};
 use ledgeline_core::hledger::Hledger;
-use ledgeline_core::rules::matching::signals_from_hledger_json;
+use ledgeline_core::rules::matching::{signals_from_hledger_json, signals_from_journal};
 use ledgeline_core::rules::{DirectiveName, ItemKind, RulesDoc};
 use ledgeline_core::vault::{EntryKind, Vault, VaultPath};
 use serde::Deserialize;
@@ -347,50 +348,66 @@ fn check_recipe(
         .map_err(|error| format!("{path} doesn't load: {}", scratch.scrub(&error.to_string())))
 }
 
-/// What hledger made of a rules file, as checks; `Err` when it can't read it.
+/// What a rules file makes of the sample, as checks; `Err` when it can't be
+/// read. Read by Ledgeline's rules engine, or by hledger when the user
+/// prefers it or the engine refuses the file and hledger is here.
 fn check_rules(
-    hledger: &Hledger,
+    hledger: Option<&Hledger>,
+    prefer: ledgeline_core::import::engine::EnginePreference,
     scratch: &Scratch,
     path: &VaultPath,
     text: &str,
     sample: Option<&str>,
 ) -> Result<Vec<FileCheck>, String> {
+    use ledgeline_core::import::engine::{self, NativeInput, Printed};
     let rules = scratch.put(path, text)?;
     let data_path = VaultPath::new("sample-for-the-check.csv").map_err(|e| e.to_string())?;
     let data = scratch.put(&data_path, sample.unwrap_or(""))?;
-    let run = |extra: &[&str]| {
-        hledger
-            .invoke(["-f".as_ref(), data.as_os_str()])
-            .arg("--rules")
-            .arg(&rules)
-            .arg("print")
-            .args(extra)
-            .timeout(HLEDGER_TIMEOUT)
-            .run()
-            .map_err(|error| scratch.scrub(&error.to_string()))
+    let scrub = |message: &str| {
+        scratch
+            .scrub(message.trim())
+            .replace("sample-for-the-check.csv", "the sample")
     };
-    let failed = |output: &ledgeline_core::hledger::Output| {
-        let stderr = scratch.scrub(output.stderr_lossy().trim());
-        let stderr = stderr.replace("sample-for-the-check.csv", "the sample");
-        format!("hledger can't read {path}:\n{stderr}")
+    let printed = engine::choose_print(
+        prefer,
+        &NativeInput {
+            data: &data,
+            bytes: sample.unwrap_or("").as_bytes(),
+            rules: &rules,
+            converted: false,
+        },
+        &mut engine::read_from_disk,
+        &[],
+        || hledger.cloned(),
+    );
+    let reading = match printed {
+        Printed::Native(journal) => Reading {
+            reader: "Ledgeline",
+            signals: signals_from_journal(&journal, None),
+            printed: Some(engine::print_text(&journal)),
+        },
+        Printed::Failed(error) => {
+            return Err(format!(
+                "Ledgeline can't read {path}:\n{}",
+                scrub(&error.to_string())
+            ));
+        }
+        Printed::Hledger(hledger) => hledger_reading(&hledger, &data, &rules, path, &scrub)?,
     };
-    let output = run(&["-O", "json"]).map_err(|error| format!("hledger didn't run: {error}"))?;
-    if !output.success() {
-        return Err(failed(&output));
-    }
+    let Reading {
+        reader,
+        signals,
+        printed,
+    } = reading;
     if sample.is_none() {
         return Ok(vec![
-            FileCheck::passed(format!("hledger reads {path}")),
+            FileCheck::passed(format!("{reader} reads {path}")),
             FileCheck::note(
                 format!("{path} wasn't run on any data"),
                 "No sample CSV was given, so only the rules' syntax was checked.",
             ),
         ]);
     }
-    let json: Json = serde_json::from_str(&output.stdout_lossy())
-        .map_err(|error| format!("hledger's output for {path} didn't read: {error}"))?;
-    let signals = signals_from_hledger_json(&json, None)
-        .map_err(|error| format!("hledger's output for {path} didn't read: {error}"))?;
     if signals.amountless_postings > 0 {
         return Err(format!(
             "on the sample, {path} writes {} posting(s) with no amount. Give every posting an \
@@ -407,7 +424,7 @@ fn check_rules(
         ));
     }
     let mut checks = vec![FileCheck::passed(format!(
-        "hledger reads {path} and makes {} entr{} from the sample",
+        "{reader} reads {path} and makes {} entr{} from the sample",
         signals.txns,
         if signals.txns == 1 { "y" } else { "ies" }
     ))];
@@ -416,21 +433,15 @@ fn check_rules(
             format!("{path} made no entries from the sample"),
             "Check `skip`, `fields` and the `if` rules against the CSV's header and rows.",
         ));
-    } else {
-        let printed = run(&[])
-            .ok()
-            .filter(|o| o.success())
-            .map(|o| o.stdout_lossy());
-        if let Some(printed) = printed {
-            let mut shown: String = printed.chars().take(MAX_PREVIEW).collect();
-            if shown.len() < printed.len() {
-                shown.push('…');
-            }
-            checks.push(FileCheck::note(
-                format!("What {path} makes from the sample"),
-                shown.trim_end().to_string(),
-            ));
+    } else if let Some(printed) = printed {
+        let mut shown: String = printed.chars().take(MAX_PREVIEW).collect();
+        if shown.len() < printed.len() {
+            shown.push('…');
         }
+        checks.push(FileCheck::note(
+            format!("What {path} makes from the sample"),
+            shown.trim_end().to_string(),
+        ));
     }
     if signals.unknown_accounts > 0 {
         checks.push(FileCheck::note(
@@ -442,6 +453,57 @@ fn check_rules(
         ));
     }
     Ok(checks)
+}
+
+/// What [`check_rules`] reads off a rules file run on the sample.
+struct Reading {
+    /// Who read it, for the check's wording.
+    reader: &'static str,
+    signals: ledgeline_core::rules::matching::Signals,
+    /// `print`'s journal text, when there is one to show.
+    printed: Option<String>,
+}
+
+/// [`Reading`] by hledger: `print -O json` for the signals, plain `print`
+/// for the text shown.
+fn hledger_reading(
+    hledger: &Hledger,
+    data: &std::path::Path,
+    rules: &std::path::Path,
+    path: &VaultPath,
+    scrub: &dyn Fn(&str) -> String,
+) -> Result<Reading, String> {
+    let run = |extra: &[&str]| {
+        hledger
+            .invoke(["-f".as_ref(), data.as_os_str()])
+            .arg("--rules")
+            .arg(rules)
+            .arg("print")
+            .args(extra)
+            .timeout(HLEDGER_TIMEOUT)
+            .run()
+            .map_err(|error| scrub(&error.to_string()))
+    };
+    let output = run(&["-O", "json"]).map_err(|error| format!("hledger didn't run: {error}"))?;
+    if !output.success() {
+        return Err(format!(
+            "hledger can't read {path}:\n{}",
+            scrub(&output.stderr_lossy())
+        ));
+    }
+    let json: Json = serde_json::from_str(&output.stdout_lossy())
+        .map_err(|error| format!("hledger's output for {path} didn't read: {error}"))?;
+    let signals = signals_from_hledger_json(&json, None)
+        .map_err(|error| format!("hledger's output for {path} didn't read: {error}"))?;
+    let printed = run(&[])
+        .ok()
+        .filter(|o| o.success())
+        .map(|o| o.stdout_lossy());
+    Ok(Reading {
+        reader: "hledger",
+        signals,
+        printed,
+    })
 }
 
 /// Postings a rules file names an account for but never an amount: hledger
@@ -471,36 +533,6 @@ fn postings_without_amounts(text: &str) -> Vec<u32> {
         }
     }
     accounts.difference(&amounts).copied().collect()
-}
-
-/// Without hledger, Ledgeline's own rules reader: what it couldn't
-/// classify is advice, never a block.
-fn rules_reader_notes(path: &VaultPath, text: &str) -> Vec<FileCheck> {
-    let doc = RulesDoc::parse(text);
-    let mut notes: Vec<String> = doc
-        .warnings()
-        .iter()
-        .map(|w| format!("line {}: {}", w.line, w.message))
-        .collect();
-    notes.extend(
-        doc.items()
-            .iter()
-            .filter(|item| item.opaque().is_some())
-            .map(|item| format!("line {}: not a rule Ledgeline recognises", item.line)),
-    );
-    let mut checks = vec![FileCheck {
-        name: format!("hledger reads {path}"),
-        ok: None,
-        detail: "not run: hledger isn't available here".to_string(),
-        note: false,
-    }];
-    if !notes.is_empty() {
-        checks.push(FileCheck::note(
-            format!("Ledgeline's rules reader on {path}"),
-            notes.join("\n"),
-        ));
-    }
-    checks
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -679,12 +711,14 @@ impl FileStager for ImportFilesStager {
                             ),
                         ));
                     }
-                    match &hledger {
-                        Some(hledger) => {
-                            checks.extend(check_rules(hledger, &scratch, path, text, sample)?);
-                        }
-                        None => checks.extend(rules_reader_notes(path, text)),
-                    }
+                    checks.extend(check_rules(
+                        hledger.as_ref(),
+                        host.import_engine(),
+                        &scratch,
+                        path,
+                        text,
+                        sample,
+                    )?);
                 }
             }
             staged.push(StagedFile {
@@ -754,7 +788,7 @@ impl Tool for ProposeImportFiles {
          have `source … |`, `archive` or `include`: Ledgeline runs the recipe itself and hands \
          hledger the CSV. Every posting needs an explicit amount and commodity. The CSV holds \
          only API data; the rules make every bookkeeping choice. The recipe is loaded (no \
-         network) and the rules read by hledger, on sample_csv when given (the recipe's \
+         network) and the rules read by the rules engine, on sample_csv when given (the recipe's \
          columns as a header row, then a few made-up rows). The user reviews and approves."
     }
 

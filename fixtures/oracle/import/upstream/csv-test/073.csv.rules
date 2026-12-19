@@ -1,0 +1,6 @@
+fields date, desc, amt
+description %desc
+amount %amt USD
+account1 assets:bank
+if #special
+ account2 expenses:hash

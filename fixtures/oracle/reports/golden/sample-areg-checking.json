@@ -1,0 +1,2908 @@
+[
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-01",
+      "tdate2": null,
+      "tdescription": "Oakview Properties | rent",
+      "tindex": 209,
+      "tpostings": [
+        {
+          "paccount": "expenses:housing:rent",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 187500,
+                "decimalPlaces": 2,
+                "floatingPoint": 1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "209"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -187500,
+                "decimalPlaces": 2,
+                "floatingPoint": -1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "209"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1050,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1053,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-01",
+      "tdate2": null,
+      "tdescription": "Oakview Properties | rent",
+      "tindex": 209,
+      "tpostings": [
+        {
+          "paccount": "expenses:housing:rent",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 187500,
+                "decimalPlaces": 2,
+                "floatingPoint": 1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "209"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -187500,
+                "decimalPlaces": 2,
+                "floatingPoint": -1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "209"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1050,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1053,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "expenses:housing:rent"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -187500,
+          "decimalPlaces": 2,
+          "floatingPoint": -1875
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1787610,
+          "decimalPlaces": 2,
+          "floatingPoint": 17876.1
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-05",
+      "tdate2": null,
+      "tdescription": "transfer to savings",
+      "tindex": 211,
+      "tpostings": [
+        {
+          "paccount": "assets:bank:savings",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 50000,
+                "decimalPlaces": 2,
+                "floatingPoint": 500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "211"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -50000,
+                "decimalPlaces": 2,
+                "floatingPoint": -500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "211"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1058,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1061,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-05",
+      "tdate2": null,
+      "tdescription": "transfer to savings",
+      "tindex": 211,
+      "tpostings": [
+        {
+          "paccount": "assets:bank:savings",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 50000,
+                "decimalPlaces": 2,
+                "floatingPoint": 500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "211"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -50000,
+                "decimalPlaces": 2,
+                "floatingPoint": -500
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "211"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1058,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1061,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "assets:bank:savings"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -50000,
+          "decimalPlaces": 2,
+          "floatingPoint": -500
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1737610,
+          "decimalPlaces": 2,
+          "floatingPoint": 17376.1
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-12",
+      "tdate2": null,
+      "tdescription": "City Power & Light | electricity",
+      "tindex": 213,
+      "tpostings": [
+        {
+          "paccount": "expenses:utilities:electric",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 13928,
+                "decimalPlaces": 2,
+                "floatingPoint": 139.28
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "213"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -13928,
+                "decimalPlaces": 2,
+                "floatingPoint": -139.28
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "213"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1066,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1069,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-12",
+      "tdate2": null,
+      "tdescription": "City Power & Light | electricity",
+      "tindex": 213,
+      "tpostings": [
+        {
+          "paccount": "expenses:utilities:electric",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 13928,
+                "decimalPlaces": 2,
+                "floatingPoint": 139.28
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "213"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -13928,
+                "decimalPlaces": 2,
+                "floatingPoint": -139.28
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "213"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1066,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1069,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "expenses:utilities:electric"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -13928,
+          "decimalPlaces": 2,
+          "floatingPoint": -139.28
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1723682,
+          "decimalPlaces": 2,
+          "floatingPoint": 17236.82
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-15",
+      "tdate2": null,
+      "tdescription": "Chase | visa autopay",
+      "tindex": 215,
+      "tpostings": [
+        {
+          "paccount": "liabilities:cc:visa",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 30000,
+                "decimalPlaces": 2,
+                "floatingPoint": 300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "L"
+            ]
+          ],
+          "ptransaction_": "215"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -30000,
+                "decimalPlaces": 2,
+                "floatingPoint": -300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "215"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1074,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1077,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-01-15",
+      "tdate2": null,
+      "tdescription": "Chase | visa autopay",
+      "tindex": 215,
+      "tpostings": [
+        {
+          "paccount": "liabilities:cc:visa",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 30000,
+                "decimalPlaces": 2,
+                "floatingPoint": 300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "L"
+            ]
+          ],
+          "ptransaction_": "215"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -30000,
+                "decimalPlaces": 2,
+                "floatingPoint": -300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "215"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1074,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1077,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "liabilities:cc:visa"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -30000,
+          "decimalPlaces": 2,
+          "floatingPoint": -300
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1693682,
+          "decimalPlaces": 2,
+          "floatingPoint": 16936.82
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "payroll: acme\n",
+      "tdate": "2026-01-27",
+      "tdate2": null,
+      "tdescription": "Acme Corp | January salary",
+      "tindex": 219,
+      "tpostings": [
+        {
+          "paccount": "income:salary",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -566000,
+                "decimalPlaces": 2,
+                "floatingPoint": -5660
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "R"
+            ]
+          ],
+          "ptransaction_": "219"
+        },
+        {
+          "paccount": "expenses:taxes:federal",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 115000,
+                "decimalPlaces": 2,
+                "floatingPoint": 1150
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "219"
+        },
+        {
+          "paccount": "expenses:taxes:state",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 31000,
+                "decimalPlaces": 2,
+                "floatingPoint": 310
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "219"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 420000,
+                "decimalPlaces": 2,
+                "floatingPoint": 4200
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "219"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1090,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1095,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": [
+        [
+          "payroll",
+          "acme"
+        ]
+      ]
+    },
+    {
+      "tcode": "",
+      "tcomment": "payroll: acme\n",
+      "tdate": "2026-01-27",
+      "tdate2": null,
+      "tdescription": "Acme Corp | January salary",
+      "tindex": 219,
+      "tpostings": [
+        {
+          "paccount": "income:salary",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -566000,
+                "decimalPlaces": 2,
+                "floatingPoint": -5660
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "R"
+            ]
+          ],
+          "ptransaction_": "219"
+        },
+        {
+          "paccount": "expenses:taxes:federal",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 115000,
+                "decimalPlaces": 2,
+                "floatingPoint": 1150
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "219"
+        },
+        {
+          "paccount": "expenses:taxes:state",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 31000,
+                "decimalPlaces": 2,
+                "floatingPoint": 310
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "219"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 420000,
+                "decimalPlaces": 2,
+                "floatingPoint": 4200
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "219"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1090,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1095,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": [
+        [
+          "payroll",
+          "acme"
+        ]
+      ]
+    },
+    true,
+    [
+      "income:salary",
+      "expenses:taxes:federal",
+      "expenses:taxes:state"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 420000,
+          "decimalPlaces": 2,
+          "floatingPoint": 4200
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 2113682,
+          "decimalPlaces": 2,
+          "floatingPoint": 21136.82
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-01",
+      "tdate2": null,
+      "tdescription": "Oakview Properties | rent",
+      "tindex": 220,
+      "tpostings": [
+        {
+          "paccount": "expenses:housing:rent",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 187500,
+                "decimalPlaces": 2,
+                "floatingPoint": 1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "220"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -187500,
+                "decimalPlaces": 2,
+                "floatingPoint": -1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "220"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1096,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1099,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-01",
+      "tdate2": null,
+      "tdescription": "Oakview Properties | rent",
+      "tindex": 220,
+      "tpostings": [
+        {
+          "paccount": "expenses:housing:rent",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 187500,
+                "decimalPlaces": 2,
+                "floatingPoint": 1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "220"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -187500,
+                "decimalPlaces": 2,
+                "floatingPoint": -1875
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "220"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1096,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1099,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "expenses:housing:rent"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -187500,
+          "decimalPlaces": 2,
+          "floatingPoint": -1875
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1926182,
+          "decimalPlaces": 2,
+          "floatingPoint": 19261.82
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-12",
+      "tdate2": null,
+      "tdescription": "City Power & Light | electricity",
+      "tindex": 223,
+      "tpostings": [
+        {
+          "paccount": "expenses:utilities:electric",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 12684,
+                "decimalPlaces": 2,
+                "floatingPoint": 126.84
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "223"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -12684,
+                "decimalPlaces": 2,
+                "floatingPoint": -126.84
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "223"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1108,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1111,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-12",
+      "tdate2": null,
+      "tdescription": "City Power & Light | electricity",
+      "tindex": 223,
+      "tpostings": [
+        {
+          "paccount": "expenses:utilities:electric",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 12684,
+                "decimalPlaces": 2,
+                "floatingPoint": 126.84
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "223"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -12684,
+                "decimalPlaces": 2,
+                "floatingPoint": -126.84
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "223"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1108,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1111,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "expenses:utilities:electric"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -12684,
+          "decimalPlaces": 2,
+          "floatingPoint": -126.84
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1913498,
+          "decimalPlaces": 2,
+          "floatingPoint": 19134.98
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-15",
+      "tdate2": null,
+      "tdescription": "Chase | visa autopay",
+      "tindex": 226,
+      "tpostings": [
+        {
+          "paccount": "liabilities:cc:visa",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 30000,
+                "decimalPlaces": 2,
+                "floatingPoint": 300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "L"
+            ]
+          ],
+          "ptransaction_": "226"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -30000,
+                "decimalPlaces": 2,
+                "floatingPoint": -300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "226"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1120,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1123,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    {
+      "tcode": "",
+      "tcomment": "",
+      "tdate": "2026-02-15",
+      "tdate2": null,
+      "tdescription": "Chase | visa autopay",
+      "tindex": 226,
+      "tpostings": [
+        {
+          "paccount": "liabilities:cc:visa",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 30000,
+                "decimalPlaces": 2,
+                "floatingPoint": 300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "L"
+            ]
+          ],
+          "ptransaction_": "226"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -30000,
+                "decimalPlaces": 2,
+                "floatingPoint": -300
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "226"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1120,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1123,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": []
+    },
+    false,
+    [
+      "liabilities:cc:visa"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -30000,
+          "decimalPlaces": 2,
+          "floatingPoint": -300
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 1883498,
+          "decimalPlaces": 2,
+          "floatingPoint": 18834.98
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ],
+  [
+    {
+      "tcode": "",
+      "tcomment": "payroll: acme\n",
+      "tdate": "2026-02-27",
+      "tdate2": null,
+      "tdescription": "Acme Corp | February salary",
+      "tindex": 229,
+      "tpostings": [
+        {
+          "paccount": "income:salary",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -566000,
+                "decimalPlaces": 2,
+                "floatingPoint": -5660
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "R"
+            ]
+          ],
+          "ptransaction_": "229"
+        },
+        {
+          "paccount": "expenses:taxes:federal",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 115000,
+                "decimalPlaces": 2,
+                "floatingPoint": 1150
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "229"
+        },
+        {
+          "paccount": "expenses:taxes:state",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 31000,
+                "decimalPlaces": 2,
+                "floatingPoint": 310
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "229"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 420000,
+                "decimalPlaces": 2,
+                "floatingPoint": 4200
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "229"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1132,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1137,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": [
+        [
+          "payroll",
+          "acme"
+        ]
+      ]
+    },
+    {
+      "tcode": "",
+      "tcomment": "payroll: acme\n",
+      "tdate": "2026-02-27",
+      "tdate2": null,
+      "tdescription": "Acme Corp | February salary",
+      "tindex": 229,
+      "tpostings": [
+        {
+          "paccount": "income:salary",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": -566000,
+                "decimalPlaces": 2,
+                "floatingPoint": -5660
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "R"
+            ]
+          ],
+          "ptransaction_": "229"
+        },
+        {
+          "paccount": "expenses:taxes:federal",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 115000,
+                "decimalPlaces": 2,
+                "floatingPoint": 1150
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "229"
+        },
+        {
+          "paccount": "expenses:taxes:state",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 31000,
+                "decimalPlaces": 2,
+                "floatingPoint": 310
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "X"
+            ]
+          ],
+          "ptransaction_": "229"
+        },
+        {
+          "paccount": "assets:bank:checking",
+          "pamount": [
+            {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 420000,
+                "decimalPlaces": 2,
+                "floatingPoint": 4200
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": [
+                  ",",
+                  [
+                    3
+                  ]
+                ],
+                "asprecision": 2,
+                "asrounding": "HardRounding"
+              }
+            }
+          ],
+          "pbalanceassertion": null,
+          "pcomment": "",
+          "pdate": null,
+          "pdate2": null,
+          "poriginal": null,
+          "preal": "RealPosting",
+          "pstatus": "Unmarked",
+          "ptags": [
+            [
+              "type",
+              "C"
+            ],
+            [
+              "type",
+              "A"
+            ]
+          ],
+          "ptransaction_": "229"
+        }
+      ],
+      "tprecedingcomment": "",
+      "tsourcepos": [
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1132,
+          "sourceName": "fixtures/sample.journal"
+        },
+        {
+          "sourceColumn": 1,
+          "sourceLine": 1137,
+          "sourceName": "fixtures/sample.journal"
+        }
+      ],
+      "tstatus": "Cleared",
+      "ttags": [
+        [
+          "payroll",
+          "acme"
+        ]
+      ]
+    },
+    true,
+    [
+      "income:salary",
+      "expenses:taxes:federal",
+      "expenses:taxes:state"
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 420000,
+          "decimalPlaces": 2,
+          "floatingPoint": 4200
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ],
+    [
+      {
+        "acommodity": "$",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": 2303498,
+          "decimalPlaces": 2,
+          "floatingPoint": 23034.98
+        },
+        "astyle": {
+          "ascommodityside": "L",
+          "ascommodityspaced": false,
+          "asdecimalmark": ".",
+          "asdigitgroups": [
+            ",",
+            [
+              3
+            ]
+          ],
+          "asprecision": 2,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

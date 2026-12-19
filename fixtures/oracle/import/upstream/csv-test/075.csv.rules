@@ -1,0 +1,5 @@
+skip 1  
+fields date, amount, balance
+decimal-mark ,  
+balance-type ==  
+account1 assets:bank

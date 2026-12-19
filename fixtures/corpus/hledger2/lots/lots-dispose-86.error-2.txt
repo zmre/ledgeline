@@ -1,0 +1,16 @@
+fixtures/corpus/hledger2/lots/lots-dispose-86.journal:11:
+11 | 2026-01-03 sell
+   |     assets:cash                                 $260
+   |     equity:conversion                          $-100
+   |     equity:conversion                              1 SA
+   |     assets:funds:sa                               -1 SA
+   |     equity:conversion                          $-100
+   |     equity:conversion                              1 SB
+   |     assets:funds:sb                               -1 SB
+   |     revenues:gain                               $-60
+
+This disposal's realised gain amount is wrong.
+  written:    $-60
+  calculated: 0
+
+Postings were read as: unclassified, unclassified, unclassified, dispose, unclassified, unclassified, dispose, gain.

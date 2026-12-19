@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/086.csv.rules:2:15:
+  |
+2 | description %{desc}
+  |               ^
+unknown hledger field "desc". To refer to a CSV field, write %desc. The hledger fields are: date, date2, status, code, description, comment, amount, balance, currency, and commentN, accountN, amountN, balanceN, currencyN (N = 1-99)

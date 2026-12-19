@@ -281,6 +281,7 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
             "-X" => opts.value_in = Some(value()?),
             "-M" => opts.interval = Some('M'),
             "-Q" => opts.interval = Some('Q'),
+            "-Y" => opts.interval = Some('Y'),
             "--change" => opts.change = true,
             "--cumulative" => opts.cumulative = true,
             "-H" | "--historical" => opts.historical = true,
@@ -968,10 +969,10 @@ fn single_date(case: &Case, opts: &Opts, check: &mut Check) -> Result<(), String
 /// The first day of the period of `interval` holding `date`.
 fn period_start(date: &str, interval: char) -> String {
     let (year, month) = (&date[..4], date[5..7].parse::<u32>().unwrap_or(1));
-    let month = if interval == 'Q' {
-        (month - 1) / 3 * 3 + 1
-    } else {
-        month
+    let month = match interval {
+        'Q' => (month - 1) / 3 * 3 + 1,
+        'Y' => 1,
+        _ => month,
     };
     format!("{year}-{month:02}-01")
 }

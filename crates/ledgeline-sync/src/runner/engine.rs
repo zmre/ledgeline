@@ -1454,9 +1454,6 @@ pub fn import_rows<H: SyncHost>(
             problem: None,
         });
     }
-    if let Err(error) = state.hledger() {
-        return Err(Failure::failed(WireProblem::hledger(&error.to_string())));
-    }
     if state.books().storage().is_none() {
         return Err(Failure::failed(WireProblem::setup(
             "No journal file is open, so there is nowhere to sync into.",

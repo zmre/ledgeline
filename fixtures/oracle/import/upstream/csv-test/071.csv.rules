@@ -1,0 +1,6 @@
+fields date, desc, amt
+account1 assets:a
+account2 expenses:misc
+amount %amt USD
+if shop
+ account2 expenses:shopping

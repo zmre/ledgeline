@@ -33,6 +33,7 @@ pub mod flags;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use ledgeline_core::report_options::{self, OptionsError, ReportOptions};
 use thiserror::Error;
 
 pub use flags::{Arity, Commands, FlagDef, ValueCheck};
@@ -114,6 +115,16 @@ impl DataSpec {
         match self {
             Self::Hledger(spec) => spec.to_source_string(),
             Self::Native(spec) => spec.to_source_string(),
+        }
+    }
+
+    /// What an hledger block means, as a native engine runs it (see
+    /// [`HledgerSpec::report_options`]); `None` for Reporter's own commands.
+    #[must_use]
+    pub fn report_options(&self, today: &str) -> Option<Result<ReportOptions, OptionsError>> {
+        match self {
+            Self::Hledger(spec) => Some(spec.report_options(today)),
+            Self::Native(_) => None,
         }
     }
 
@@ -217,119 +228,18 @@ impl DataSpec {
     }
 }
 
-/// The hledger commands reports may run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HledgerCommand {
-    /// `balance`, `bal`.
-    Balance,
-    /// `register`, `reg`.
-    Register,
-    /// `aregister`, `areg`.
-    Aregister,
-    /// `print`.
-    Print,
-    /// `balancesheet`, `bs`.
-    BalanceSheet,
-    /// `balancesheetequity`, `bse`.
-    BalanceSheetEquity,
-    /// `incomestatement`, `is`.
-    IncomeStatement,
-    /// `cashflow`, `cf`.
-    Cashflow,
-}
+/// The hledger commands reports may run (core's [`Command`], under the name
+/// this crate has always used).
+pub use ledgeline_core::report_options::Command as HledgerCommand;
 
-impl HledgerCommand {
-    /// Every allowed command.
-    pub const ALL: [Self; 8] = [
-        Self::Balance,
-        Self::Register,
-        Self::Aregister,
-        Self::Print,
-        Self::BalanceSheet,
-        Self::BalanceSheetEquity,
-        Self::IncomeStatement,
-        Self::Cashflow,
-    ];
+/// One flag as used (core's, shared with the interpreter).
+pub use ledgeline_core::report_options::FlagUse;
 
-    /// Its full name, which the canonical forms use.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Balance => "balance",
-            Self::Register => "register",
-            Self::Aregister => "aregister",
-            Self::Print => "print",
-            Self::BalanceSheet => "balancesheet",
-            Self::BalanceSheetEquity => "balancesheetequity",
-            Self::IncomeStatement => "incomestatement",
-            Self::Cashflow => "cashflow",
-        }
-    }
-
-    /// Its short alias, if it has one.
-    #[must_use]
-    pub const fn alias(self) -> Option<&'static str> {
-        match self {
-            Self::Balance => Some("bal"),
-            Self::Register => Some("reg"),
-            Self::Aregister => Some("areg"),
-            Self::Print => None,
-            Self::BalanceSheet => Some("bs"),
-            Self::BalanceSheetEquity => Some("bse"),
-            Self::IncomeStatement => Some("is"),
-            Self::Cashflow => Some("cf"),
-        }
-    }
-
-    /// The command a word names. Case matters, as it does to hledger.
-    #[must_use]
-    pub fn from_word(word: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|c| c.name() == word || c.alias() == Some(word))
-    }
-
-    /// The flag group it belongs to.
-    #[must_use]
-    pub const fn applies(self) -> Commands {
-        match self {
-            Self::Balance => Commands::BALANCE,
-            Self::Register | Self::Aregister => Commands::REGISTER,
-            Self::Print => Commands::PRINT,
-            Self::BalanceSheet
-            | Self::BalanceSheetEquity
-            | Self::IncomeStatement
-            | Self::Cashflow => Commands::COMPOUND,
-        }
-    }
-}
-
-/// One flag as used: which flag, and its value if it takes one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FlagUse {
-    /// The flag.
-    pub flag: &'static FlagDef,
-    /// Its value: always `Some` for a value-taking flag, `None` for a
-    /// no-value one, either for `--budget[=DESC]`/`--forecast[=P]`.
-    pub value: Option<String>,
-}
-
-impl FlagUse {
-    /// The one argv word: `--long` or `--long=value`.
-    #[must_use]
-    pub fn canonical(&self) -> String {
-        match &self.value {
-            Some(value) => format!("--{}={value}", self.flag.long),
-            None => format!("--{}", self.flag.long),
-        }
-    }
-
-    /// As written in a canonical source line (the value shell-quoted).
-    fn source(&self) -> String {
-        match &self.value {
-            Some(value) => format!("--{}={}", self.flag.long, shell_quote(value, false)),
-            None => format!("--{}", self.flag.long),
-        }
+/// As written in a canonical source line (the value shell-quoted).
+fn flag_source(used: &FlagUse) -> String {
+    match &used.value {
+        Some(value) => format!("--{}={}", used.flag.long, shell_quote(value, false)),
+        None => format!("--{}", used.flag.long),
     }
 }
 
@@ -365,6 +275,18 @@ impl HledgerSpec {
                 HledgerCommand::BalanceSheet | HledgerCommand::BalanceSheetEquity
             ),
         }
+    }
+
+    /// What the block means, as a native engine runs it: core's
+    /// [`ReportOptions`], `today` being the engine's clock (`--today`
+    /// overrides it). An error is no reason to refuse the block, which
+    /// hledger can still run; it says what the native engine can't read yet.
+    ///
+    /// # Errors
+    /// [`OptionsError`] naming the first flag, date or query term the
+    /// interpreter can't read exactly.
+    pub fn report_options(&self, today: &str) -> Result<ReportOptions, OptionsError> {
+        report_options::interpret(self.command, &self.flags, &self.query, today)
     }
 
     /// The argv to run hledger with: the command, the flags, the query
@@ -408,7 +330,7 @@ fn journal_arg(journal: &Path) -> OsString {
 fn source_line(command: &str, own: &[String], flags: &[FlagUse], query: &[String]) -> String {
     std::iter::once(command.to_string())
         .chain(own.iter().cloned())
-        .chain(flags.iter().map(FlagUse::source))
+        .chain(flags.iter().map(flag_source))
         .chain(query.iter().map(|t| shell_quote(t, true).into_owned()))
         .collect::<Vec<_>>()
         .join(" ")

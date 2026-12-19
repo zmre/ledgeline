@@ -1,0 +1,15 @@
+skip-me,,,,,
+7,a,2026-01-01,shop,food,10
+7,b,2026-01-01,shop,cash,-10
+SUBTOTAL,,,,,
+7,c,2026-01-01,shop,cash,0
+8,a,2026-01-02,cafe,food,3
+8,a,2026-01-02,cafe,cash,-3
+9,h,2026-01-03,header,,
+,d,,,food,4
+,d,,,cash,-4
+10,h,2026-01-04,cut short,,
+,d,,,food,0
+END,,,,,
+,d,,,cash,5
+11,a,2026-01-05,after end,food,1

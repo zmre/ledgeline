@@ -782,7 +782,9 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
         "Safeway matches the journal's own purchase"
     );
 
-    // The journal: exactly what was appended, nothing else moved.
+    // The journal: exactly what was appended (core's writer: the journal's
+    // `commodity $1,000.00` digit groups, the statement's places, amounts two
+    // spaces after the widest account), nothing else moved.
     let after = tree.read("sample.journal");
     assert!(after.starts_with(&before));
     let appended = &after[before.len()..];
@@ -790,12 +792,12 @@ async fn linking_writes_rules_config_and_the_first_sync_exactly() {
         ledgeline_core::feeds::normalize::account_short(&id, "ACT-lakeside-checking");
     let key_visa = ledgeline_core::feeds::normalize::account_short(&id, "ACT-harbor-visa");
     let expected = format!(
-        "\n2026-07-06 Acme Corp  ; id:{c}-LCU-7001\n    assets:bank:checking       $4,200.00\n    expenses:unknown          $-4,200.00\n\n\
-         2026-07-08 PG&E Utilities  ; id:{c}-LCU-7002\n    assets:bank:checking         $-96.40\n    expenses:unknown              $96.40\n\n\
-         2026-07-10=2026-07-09 Trader Joe's  ; id:{c}-LCU-7003, category:Grocery Stores and Supermarkets\n    assets:bank:checking         $-64.18\n    expenses:unknown              $64.18\n\n\
-         2026-07-14 Venmo  ; id:{c}-LCU-7004\n    assets:bank:checking         $-40.00\n    expenses:unknown              $40.00\n\n\
-         2026-07-09 Shell  ; id:{v}-HCS-502\n    liabilities:cc:visa         $-48.10\n    expenses:unknown             $48.10\n\n\
-         2026-07-12 Amazon  ; id:{v}-HCS-503\n    liabilities:cc:visa         $-23.99\n    expenses:unknown             $23.99\n",
+        "\n2026-07-06 Acme Corp  ; id:{c}-LCU-7001\n    assets:bank:checking  $4,200.00\n    expenses:unknown      $-4,200.00\n\n\
+         2026-07-08 PG&E Utilities  ; id:{c}-LCU-7002\n    assets:bank:checking  $-96.40\n    expenses:unknown      $96.40\n\n\
+         2026-07-10=2026-07-09 Trader Joe's  ; id:{c}-LCU-7003, category:Grocery Stores and Supermarkets\n    assets:bank:checking  $-64.18\n    expenses:unknown      $64.18\n\n\
+         2026-07-14 Venmo  ; id:{c}-LCU-7004\n    assets:bank:checking  $-40.00\n    expenses:unknown      $40.00\n\n\
+         2026-07-09 Shell  ; id:{v}-HCS-502\n    liabilities:cc:visa  $-48.10\n    expenses:unknown     $48.10\n\n\
+         2026-07-12 Amazon  ; id:{v}-HCS-503\n    liabilities:cc:visa  $-23.99\n    expenses:unknown     $23.99\n",
         c = key_checking,
         v = key_visa
     );

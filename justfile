@@ -255,7 +255,10 @@ match-golden:
 # Core tests run `hledger` off PATH and server tests read LEDGELINE_HLEDGER, so
 # the chosen binary is shimmed in as `hledger` for both.
 # The opt-in hledger-backed checks. `hledger` is 2.0 in the dev shell;
-# `just hledger-checks hledger1` runs them against nixpkgs' 1.52
+# `just hledger-checks hledger1` runs them against nixpkgs' 1.52.
+# The import oracle's cases for an unreleased hledger branch run on
+# $LEDGELINE_HLEDGER_BRANCH when it's set, and are skipped otherwise
+# (docs/development/oracle.md).
 hledger-checks bin="hledger":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -297,6 +300,20 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_LOTS_CHECK=1 cargo test -p ledgeline-core --test lots_corpus
     LEDGELINE_HLEDGER_BARE_CHECK=1 cargo test -p ledgeline-core --test bare_number_parsing
     LEDGELINE_HLEDGER_ACCOUNT_TAGS_CHECK=1 cargo test -p ledgeline-core --test account_directive_tags
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test oracle_import
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test implied_costs
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test import_written_costs
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-reporter-core --test oracle_reports
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-reporter-core --test oracle_flags
+
+# Regenerate the oracle goldens (fixtures/oracle/) from hledger: the import
+# corpus, then the report and flags corpora. Rerun after an hledger bump and review the
+# diff. `just oracle-corpus hledger1` captures with 1.52 instead.
+# See docs/development/oracle.md.
+oracle-corpus bin="hledger":
+    HLEDGER={{bin}} ./scripts/gen-import-corpus.sh
+    HLEDGER={{bin}} ./scripts/gen-report-corpus.sh
+    HLEDGER={{bin}} ./scripts/gen-report-corpus.sh fixtures/oracle/flags
 
 # Snapshot raw hledger-web JSON API responses into fixtures/api/vVERSION/
 snapshot-api:

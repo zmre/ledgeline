@@ -1,0 +1,4 @@
+fields date, amount
+date-format %Y-%m-%d
+account1 assets:myacct
+

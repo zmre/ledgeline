@@ -1,0 +1,7 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots.test, input 20: 20. A lot subaccount name written with digit group marks (as shown by
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity INR 1,000.0000
+
+2022-02-21
+    assets:equity:{2022-02-21, INR 3,268}    ASIANPAINT 13
+    equity:opening-balances

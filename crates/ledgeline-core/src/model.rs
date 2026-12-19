@@ -51,7 +51,7 @@ pub enum Status {
 }
 
 /// Whether a posting is real, an unbalanced virtual (`(a)`), or a balanced
-/// virtual (`[a]`) posting. Mirrors hledger's `ptype`.
+/// virtual (`[a]`) posting. Matches the `ptype` field of hledger's JSON output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PostingType {
     /// A normal, balanced posting.
@@ -126,6 +126,12 @@ pub struct Cost {
     pub kind: CostKind,
     /// The price amount itself.
     pub amount: Amount,
+    /// The file writes no `@`/`@@` here: hledger inferred this cost from an
+    /// entry balanced by two commodities ([`crate::implied_costs`]). Reports
+    /// value through it like any other cost, while the editor and every
+    /// writer leave it out and the journal view shows the amount as written.
+    /// `false` for a cost read from a file or sent in a request.
+    pub inferred: bool,
 }
 
 /// How a lot annotation was written, so a writer puts it back the same way
@@ -237,7 +243,7 @@ impl Amount {
     /// about whether a journal balances.
     ///
     /// A `@@` TOTAL cost is a magnitude and takes the sign of the amount it
-    /// annotates (hledger's `amountCost`), so `-3 AAPL @@ $600.00` costs
+    /// annotates (as hledger reads it), so `-3 AAPL @@ $600.00` costs
     /// `$-600.00`.
     ///
     /// With no `@`/`@@`, a lot annotation's cost stands in for it, as hledger 2
@@ -337,12 +343,36 @@ impl Amount {
             return Some(CostView {
                 kind: cost.kind,
                 amount: &cost.amount,
+                inferred: cost.inferred,
             });
         }
         self.lot_cost().map(|lot| CostView {
             kind: CostKind::Unit,
             amount: &lot.basis,
+            inferred: false,
         })
+    }
+
+    /// The cost the journal view shows: [`Self::effective_cost`], without a
+    /// cost inferred from the entry's amounts ([`Cost::inferred`]), which the
+    /// file does not write and `hledger print` does not show.
+    #[must_use]
+    pub fn shown_cost(&self) -> Option<CostView<'_>> {
+        match self.cost.as_deref() {
+            Some(cost) if cost.inferred => self.lot_cost().map(|lot| CostView {
+                kind: CostKind::Unit,
+                amount: &lot.basis,
+                inferred: false,
+            }),
+            _ => self.effective_cost(),
+        }
+    }
+
+    /// The written `@`/`@@`: [`Self::cost`] unless it was inferred
+    /// ([`Cost::inferred`]). What a writer puts in a file.
+    #[must_use]
+    pub fn written_cost(&self) -> Option<&Cost> {
+        self.cost.as_deref().filter(|cost| !cost.inferred)
     }
 }
 
@@ -354,6 +384,8 @@ pub struct CostView<'a> {
     pub kind: CostKind,
     /// The price amount.
     pub amount: &'a Amount,
+    /// Inferred from the entry's amounts ([`Cost::inferred`]).
+    pub inferred: bool,
 }
 
 impl CostView<'_> {
@@ -363,6 +395,7 @@ impl CostView<'_> {
         Cost {
             kind: self.kind,
             amount: self.amount.clone(),
+            inferred: self.inferred,
         }
     }
 }
@@ -461,6 +494,27 @@ pub struct Posting {
     /// journal lot tracking has not run over (the editor's model, a
     /// request body). Behind an [`Arc`] so a cloned posting costs a pointer.
     pub lot: Option<Arc<PostingLot>>,
+    /// hledger's hidden tags for a posting's part in a lot entry that
+    /// [`Self::lot`] does not carry: equity conversion postings and the
+    /// postings they stand for, and in-kind disposals priced at cost.
+    /// Empty everywhere lot tracking has not run.
+    pub lot_marks: LotMarks,
+}
+
+/// hledger's hidden posting tags `_cost-posting`, `_conversion-posting` and
+/// `_atcost-disposal` ([`Posting::lot_marks`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LotMarks {
+    /// `_cost-posting`: equity conversion postings represent this posting's
+    /// cost, so balancing ignores the cost (hledger's
+    /// `postingCostIsRedundant`).
+    pub cost_posting: bool,
+    /// `_conversion-posting`: one of a matched pair of equity conversion
+    /// postings.
+    pub conversion_posting: bool,
+    /// `_atcost-disposal`: units disposed of without a price, received by a
+    /// non-lot account, and so priced at their cost basis.
+    pub atcost_disposal: bool,
 }
 
 impl Posting {
@@ -676,7 +730,7 @@ pub struct AccountDeclaration {
     /// comment, or a `;` line after any of them is read and ignored.
     pub subdirectives: Vec<String>,
     /// Position of the `account` keyword (column is always 1 for a top-level
-    /// directive). Mirrors hledger's `adisourcepos`.
+    /// directive). Matches the `adisourcepos` field of hledger's JSON output.
     pub position: SourcePos,
     /// The resolved file this was declared in, like [`Transaction::source_file`].
     pub source_file: PathBuf,

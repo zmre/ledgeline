@@ -1,0 +1,10 @@
+fields date, type, desc, amt, cur
+description %desc
+account1 assets:bank:%cur
+amount1  %amt %cur
+
+ifs                 | account2           | amount2       | skip | merge | end
+%type PAYMENT       | expenses:food      |               |      |       |
+transfer to savings |                    |               | 1    |       |
+%type CONVERT       | assets:bank:%cur_2 | %amt_2 %cur_2 |      | 1     |
+%type STOP          |                    |               |      |       | 1

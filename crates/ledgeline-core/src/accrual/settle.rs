@@ -613,6 +613,7 @@ pub fn fee_ops(
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     });
     Ok(vec![EditOp::Replace(Box::new(Transaction {
         postings,

@@ -168,8 +168,8 @@ function expand(specifier: string, at: ReferenceInstant): string | null {
  * Render `pattern` against a fixed instant, so a user can see what their
  * `date-format` will do before an import does it to a year of transactions.
  *
- * Supports `%-` and `%0` padding flags (`%-m` → `1`, not `01`) because hledger
- * passes the pattern to Haskell's `parseTimeM`, which accepts them.
+ * Supports `%-` and `%0` padding flags (`%-m` → `1`, not `01`) because hledger's
+ * `date-format` accepts them.
  *
  * A specifier this module does not know is emitted VERBATIM — `%q` renders as
  * `%q`. That is the honest answer and it is visible: an example with a raw `%q`

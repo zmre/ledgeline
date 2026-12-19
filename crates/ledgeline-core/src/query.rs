@@ -20,8 +20,22 @@
 //!   MAGNITUDES. A posting holding more than one commodity matches when any
 //!   one of its amounts does (not "always", as hledger's manual says); an
 //!   amountless posting compares as zero.
+//! - `amt:>$50`, `amt:<200 EUR`, `amt:-$10`, `amt:>="A B" 7` — the same, over
+//!   only the amounts in that commodity (case-sensitive); an amountless
+//!   posting has none, so never matches. Reports then show only that
+//!   commodity's amounts, as for `cur:` ([`Query::admits_commodity`]); a
+//!   negated one narrows nothing. Checked with hledger 2.0.99 `reg`/`bal`.
 //! - `cur:` — a regex that must match the WHOLE commodity symbol.
 //! - `status:` / `status:!` / `status:*`, `depth:N`, `date:PERIOD`.
+//! - `date2:PERIOD` — the secondary date (the posting's, else the
+//!   transaction's), falling back to the primary date where there is none.
+//! - `type:CODES` — one or more of hledger's account type letters
+//!   `ALERXCVGUM`, case-insensitive (`type:RX`, `type:ALE`, `type:C`). An
+//!   account's type is the `type:` tag declared on it or its nearest
+//!   ancestor (passed in the inherited tags), else the one its name implies.
+//!   `A`, `E` and `R` also match their subtypes: `C` (cash) under `A`, `V`
+//!   (conversion), `U` (unrealised gain) and `M` (imbalance) under `E`, `G`
+//!   (gain) under `R`. Checked with hledger 2.0.99 `bal type:…`.
 //! - `real:` and `real:1` select real postings; any other value (`real:0`,
 //!   but also `real:yes`, `real:true`) selects virtual ones.
 //! - `not:` negates any term.
@@ -31,8 +45,9 @@
 //!
 //! # What is refused, and how
 //!
-//! `expr:`/`any:`/`all:` boolean queries, `date2:`, `type:`, open-ended dates
-//! and a regex the `regex` crate cannot compile are not guessed at. The query
+//! `expr:`/`any:`/`all:` boolean queries, `change:`/`balance:`/`find:`,
+//! relative dates (they need a "today") and a regex the `regex` crate cannot
+//! compile are not guessed at. The query
 //! is [`Query::unsupported`] and says why; a rule holding one is kept, shown
 //! and never fires — the same "still parsed, still carried, locked" contract
 //! period expressions have. A query this module misread would
@@ -86,13 +101,82 @@ enum Term {
     Note(Regex),
     Code(Regex),
     Tag(Regex, Option<Regex>),
-    Amt(Ordering, bool, Dec),
-    AmtOr(Ordering, Ordering, bool, Dec),
+    Amt(AmountTest),
     Cur(Regex),
     Status(Status),
     Real(bool),
     Depth(usize),
     Date(Option<String>, Option<String>),
+    Date2(Option<String>, Option<String>),
+    Type(TypeMask),
+}
+
+/// An `amt:` comparison.
+#[derive(Debug, Clone)]
+struct AmountTest {
+    /// The orderings of `quantity.cmp(n)` that pass (`<=` is two).
+    accept: (Ordering, Option<Ordering>),
+    /// Signed, or by magnitude.
+    signed: bool,
+    n: Dec,
+    /// Only amounts in this commodity are compared (`amt:>$50`).
+    commodity: Option<String>,
+}
+
+impl AmountTest {
+    fn accepts(&self, quantity: Dec) -> bool {
+        let compared = if self.signed {
+            Ok(quantity)
+        } else {
+            quantity.abs()
+        };
+        compared.is_ok_and(|q| {
+            let ordering = q.cmp(&self.n);
+            ordering == self.accept.0 || Some(ordering) == self.accept.1
+        })
+    }
+}
+
+/// A set of hledger account type letters, as `type:` reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TypeMask(u16);
+
+impl TypeMask {
+    const LETTERS: &'static str = "alerxcvgum";
+
+    fn parse(value: &str) -> Option<Self> {
+        if value.is_empty() {
+            return None;
+        }
+        value.chars().try_fold(Self(0), |mask, c| {
+            let at = Self::LETTERS.find(c.to_ascii_lowercase())?;
+            Some(Self(mask.0 | 1 << at))
+        })
+    }
+
+    fn has(self, letter: char) -> bool {
+        Self::LETTERS
+            .find(letter)
+            .is_some_and(|at| self.0 & (1 << at) != 0)
+    }
+
+    /// Whether an account of type `ty` matches, subtypes folded into their
+    /// parents.
+    fn admits(self, ty: crate::lots::config::AcctType) -> bool {
+        use crate::lots::config::AcctType;
+        match ty {
+            AcctType::Asset => self.has('a'),
+            AcctType::Cash => self.has('a') || self.has('c'),
+            AcctType::Liability => self.has('l'),
+            AcctType::Equity => self.has('e'),
+            AcctType::Conversion => self.has('e') || self.has('v'),
+            AcctType::UnrealisedGain => self.has('e') || self.has('u'),
+            AcctType::Imbalance => self.has('e') || self.has('m'),
+            AcctType::Revenue => self.has('r'),
+            AcctType::Gain => self.has('r') || self.has('g'),
+            AcctType::Expense => self.has('x'),
+        }
+    }
 }
 
 impl Query {
@@ -101,7 +185,28 @@ impl Query {
     #[must_use]
     pub fn parse(raw: &str) -> Self {
         let raw = raw.trim().to_string();
-        let compiled = compile(&raw);
+        let compiled = tokens(&raw).and_then(|tokens| compile(&tokens));
+        Self { raw, compiled }
+    }
+
+    /// A query from terms already split, as a command line's arguments are:
+    /// each term is one word however many spaces it holds, and quotes in it
+    /// are literal. Infallible, as [`Query::parse`].
+    #[must_use]
+    pub fn from_terms<S: AsRef<str>>(terms: &[S]) -> Self {
+        let terms: Vec<String> = terms.iter().map(|t| t.as_ref().to_string()).collect();
+        let raw = terms
+            .iter()
+            .map(|t| {
+                if t.is_empty() || t.contains(char::is_whitespace) {
+                    format!("'{t}'")
+                } else {
+                    t.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let compiled = compile(&terms);
         Self { raw, compiled }
     }
 
@@ -118,9 +223,12 @@ impl Query {
     }
 
     /// Whether `commodity` passes this query's `cur:` terms (each ANDed,
-    /// `not:cur:` negated), ignoring every other term. A query with no
-    /// `cur:` term, or one that can't be evaluated, passes everything: it is
-    /// for reports that filter amounts by commodity after they are computed.
+    /// `not:cur:` negated) and its `amt:` terms that name a commodity
+    /// (`amt:>$50` admits only `$`; negated, it narrows nothing), ignoring
+    /// every other term. A query with neither, or one that can't be
+    /// evaluated, passes everything: it is for reports that filter amounts by
+    /// commodity after they are computed, as hledger shows only the matching
+    /// commodity's amounts for both.
     #[must_use]
     pub fn admits_commodity(&self, commodity: &str) -> bool {
         let Ok(compiled) = &self.compiled else {
@@ -128,6 +236,10 @@ impl Query {
         };
         compiled.others.iter().all(|(negated, term)| match term {
             Term::Cur(pattern) => pattern.is_match(commodity) != *negated,
+            Term::Amt(AmountTest {
+                commodity: Some(symbol),
+                ..
+            }) => *negated || symbol == commodity,
             _ => true,
         })
     }
@@ -174,7 +286,9 @@ impl Query {
 
     /// Whether this query matches `posting` of `txn`. `inherited` is the tags
     /// the posting inherits beyond its own and its transaction's (its
-    /// account's and commodity's). An unsupported query matches nothing.
+    /// account's and commodity's); a `type:` term finds the account's
+    /// declared type there, so leaving them out reads every account's type
+    /// from its name alone. An unsupported query matches nothing.
     #[must_use]
     pub fn matches(
         &self,
@@ -230,10 +344,7 @@ fn term_matches(
                     name.is_match(tag) && value.as_ref().is_none_or(|v| v.is_match(tag_value))
                 })
         }
-        Term::Amt(ordering, signed, n) => amount_matches(posting, *signed, *n, |o| o == *ordering),
-        Term::AmtOr(a, b, signed, n) => {
-            amount_matches(posting, *signed, *n, |o| o == *a || o == *b)
-        }
+        Term::Amt(test) => amount_matches(posting, test),
         Term::Cur(pattern) => posting
             .amounts
             .iter()
@@ -243,31 +354,59 @@ fn term_matches(
         Term::Depth(depth) => posting.account.0.split(':').count() <= *depth,
         Term::Date(start, end) => {
             let date = posting.date.as_deref().unwrap_or(&txn.date);
-            start.as_deref().is_none_or(|s| date >= s) && end.as_deref().is_none_or(|e| date < e)
+            in_bounds(date, start.as_deref(), end.as_deref())
+        }
+        Term::Date2(start, end) => {
+            let date = posting
+                .date2
+                .as_deref()
+                .or(txn.date2.as_deref())
+                .or(posting.date.as_deref())
+                .unwrap_or(&txn.date);
+            in_bounds(date, start.as_deref(), end.as_deref())
+        }
+        Term::Type(mask) => {
+            account_type(&posting.account.0, inherited).is_some_and(|ty| mask.admits(ty))
         }
     }
+}
+
+fn in_bounds(date: &str, start: Option<&str>, end: Option<&str>) -> bool {
+    start.is_none_or(|s| date >= s) && end.is_none_or(|e| date < e)
+}
+
+/// An account's type: the `type:` tag among the tags it inherits (its own
+/// declaration's first, then its ancestors'), else the one its name implies.
+fn account_type(
+    account: &str,
+    inherited: &[(String, String)],
+) -> Option<crate::lots::config::AcctType> {
+    inherited
+        .iter()
+        .find(|(name, _)| name == "type")
+        .and_then(|(_, value)| crate::lots::config::AcctType::parse(value))
+        .or_else(|| crate::lots::config::infer_type(account))
 }
 
 /// `amt:` — each of the posting's amounts compared against `n`, signed or by
 /// magnitude; the term matches when ANY of them is accepted. An amountless
 /// posting compares as zero. (hledger's manual says a multi-commodity
-/// posting always matches; hledger 1.52 does this instead.)
-fn amount_matches(
-    posting: &Posting,
-    signed: bool,
-    n: Dec,
-    accept: impl Fn(Ordering) -> bool,
-) -> bool {
-    let amountless = posting.amounts.is_empty().then(Dec::zero);
+/// posting always matches; hledger 1.52 does this instead.) With a
+/// commodity, only that commodity's amounts are compared, and an amountless
+/// posting has none.
+fn amount_matches(posting: &Posting, test: &AmountTest) -> bool {
+    let amountless = (posting.amounts.is_empty() && test.commodity.is_none()).then(Dec::zero);
     let mut quantities = posting
         .amounts
         .iter()
+        .filter(|amount| {
+            test.commodity
+                .as_ref()
+                .is_none_or(|symbol| *symbol == amount.commodity.0)
+        })
         .map(|amount| amount.quantity)
         .chain(amountless);
-    quantities.any(|quantity| {
-        let compared = if signed { Ok(quantity) } else { quantity.abs() };
-        compared.is_ok_and(|q| accept(q.cmp(&n)))
-    })
+    quantities.any(|quantity| test.accepts(quantity))
 }
 
 /// The description before `|`, trimmed; the whole description when there is
@@ -286,14 +425,13 @@ fn note(description: &str) -> &str {
         .map_or(description, |(_, note)| note.trim())
 }
 
-fn compile(raw: &str) -> Result<Compiled, String> {
+fn compile(tokens: &[String]) -> Result<Compiled, String> {
     let mut compiled = Compiled {
         descriptions: Vec::new(),
         accounts: Vec::new(),
         statuses: Vec::new(),
         others: Vec::new(),
     };
-    let tokens = tokens(raw)?;
     for (at, token) in tokens.iter().enumerate() {
         let (negated, term) = term(token).map_err(|why| with_quote_hint(why, &tokens[at..]))?;
         match (negated, term) {
@@ -392,6 +530,10 @@ fn term(token: &str) -> Result<(bool, Term), String> {
         negated = !negated;
         rest = after;
     }
+    if rest.starts_with("::") {
+        // hledger 2's short form of `find:`, not an account name.
+        return Err("`::` (find:) queries are not supported yet".to_string());
+    }
     let (prefix, value) = rest.split_once(':').unwrap_or(("", rest));
     let term = match prefix {
         "acct" => Term::Acct(pattern(value)?),
@@ -424,7 +566,15 @@ fn term(token: &str) -> Result<(bool, Term), String> {
                 .ok_or_else(|| format!("`date:{value}` is not a period this engine reads"))?;
             Term::Date(start, end)
         }
-        "date2" | "type" | "expr" | "any" | "all" => {
+        "date2" => {
+            let (start, end) = crate::parse::date_query_bounds(value)
+                .ok_or_else(|| format!("`date2:{value}` is not a period this engine reads"))?;
+            Term::Date2(start, end)
+        }
+        "type" => Term::Type(TypeMask::parse(value).ok_or_else(|| {
+            format!("`type:{value}` is not a set of account type letters (ALERXCVGUM)")
+        })?),
+        "expr" | "any" | "all" | "change" | "balance" | "find" => {
             return Err(format!("`{prefix}:` queries are not supported yet"));
         }
         // Not a query prefix: an account name with colons in it, which is the
@@ -434,24 +584,86 @@ fn term(token: &str) -> Result<(bool, Term), String> {
     Ok((negated, term))
 }
 
-/// `amt:` — `[<|<=|>|>=|=]N`, signed when `N` is written with a sign or is
-/// zero.
+/// `amt:` — `[<|<=|>|>=|=]AMOUNT`, signed when the number is written with a
+/// sign or is zero. AMOUNT is a number with an optional commodity symbol
+/// before or after it, spaced or not, the sign on either side of a leading
+/// symbol (`$50`, `-$50`, `$-50`, `50 EUR`, `EUR-4`, `"A B" 7`). The number
+/// has a `.` decimal mark and no digit groups, as hledger requires.
 fn amount_term(value: &str) -> Result<Term, String> {
-    let (operator, number) = ["<=", ">=", "<", ">", "="]
+    let (operator, amount) = ["<=", ">=", "<", ">", "="]
         .iter()
         .find_map(|op| value.strip_prefix(op).map(|rest| (*op, rest)))
         .unwrap_or(("=", value));
-    let number = number.trim();
-    let n = Dec::parse(number, '.')
-        .map_err(|_| format!("`amt:{value}` is not a number this engine reads"))?;
+    let unreadable = || format!("`amt:{value}` is not an amount this engine reads");
+    let (number, commodity) = split_amount(amount.trim()).ok_or_else(unreadable)?;
+    let n = Dec::parse(&number, '.').map_err(|_| unreadable())?;
     let signed = number.starts_with(['+', '-']) || n == Dec::new(0, 0);
-    Ok(match operator {
-        "<" => Term::Amt(Ordering::Less, signed, n),
-        ">" => Term::Amt(Ordering::Greater, signed, n),
-        "<=" => Term::AmtOr(Ordering::Less, Ordering::Equal, signed, n),
-        ">=" => Term::AmtOr(Ordering::Greater, Ordering::Equal, signed, n),
-        _ => Term::Amt(Ordering::Equal, signed, n),
-    })
+    let accept = match operator {
+        "<" => (Ordering::Less, None),
+        ">" => (Ordering::Greater, None),
+        "<=" => (Ordering::Less, Some(Ordering::Equal)),
+        ">=" => (Ordering::Greater, Some(Ordering::Equal)),
+        _ => (Ordering::Equal, None),
+    };
+    Ok(Term::Amt(AmountTest {
+        accept,
+        signed,
+        n,
+        commodity,
+    }))
+}
+
+/// Split an `amt:` amount into its signed number and its commodity symbol,
+/// or `None` when it isn't one number with at most one symbol and one sign.
+fn split_amount(text: &str) -> Option<(String, Option<String>)> {
+    fn sign(text: &str) -> (Option<char>, &str) {
+        match text.chars().next() {
+            Some(c @ ('+' | '-')) => (Some(c), text[1..].trim_start()),
+            _ => (None, text),
+        }
+    }
+    fn symbol(text: &str) -> Option<(String, &str)> {
+        if let Some(quoted) = text.strip_prefix('"') {
+            let (inside, rest) = quoted.split_once('"')?;
+            return (!inside.is_empty()).then(|| (inside.to_string(), rest.trim_start()));
+        }
+        let end = text
+            .find(|c: char| {
+                c.is_ascii_digit() || c.is_whitespace() || "-+.,;@*\"{}=()[]<>".contains(c)
+            })
+            .unwrap_or(text.len());
+        (end > 0).then(|| (text[..end].to_string(), text[end..].trim_start()))
+    }
+    let (sign_before, rest) = sign(text);
+    let (prefix, rest) = match symbol(rest) {
+        Some((symbol, rest)) => (Some(symbol), rest),
+        None => (None, rest),
+    };
+    let (sign_after, rest) = sign(rest);
+    let sign = match (sign_before, sign_after) {
+        (Some(_), Some(_)) => return None,
+        (a, b) => a.or(b),
+    };
+    let digits = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(rest.len());
+    if digits == 0 {
+        return None;
+    }
+    let (number, rest) = (&rest[..digits], rest[digits..].trim_start());
+    let suffix = match (rest.is_empty(), &prefix) {
+        (true, _) => None,
+        (false, Some(_)) => return None,
+        (false, None) => {
+            let (symbol, rest) = symbol(rest)?;
+            if !rest.is_empty() {
+                return None;
+            }
+            Some(symbol)
+        }
+    };
+    let number = sign.map_or_else(|| number.to_string(), |s| format!("{s}{number}"));
+    Some((number, prefix.or(suffix)))
 }
 
 /// A case-insensitive infix regex, as every hledger query pattern is.
@@ -716,6 +928,122 @@ mod tests {
         }
     }
 
+    const COMMODITY_JOURNAL: &str = "\
+2026-01-01 multi
+    expenses:a   $10
+    expenses:b   5 EUR
+    assets:checking
+
+2026-01-02 empty
+    (virtual:x)
+
+2026-01-03 cost
+    expenses:c   100 EUR @ $1.10
+    assets:checking
+
+2026-01-04 neg
+    expenses:d   $-30
+    assets:checking   $30
+
+2026-01-05 spaced
+    expenses:e   \"A B\" 7
+    expenses:f   EUR 60
+    assets:checking
+";
+
+    /// `amt:` with a commodity compares only that commodity's amounts, and an
+    /// amountless leg has none. Every expectation is `hledger reg -E`'s over
+    /// [`COMMODITY_JOURNAL`] (hledger 2.0.99, 2026-12-15).
+    #[test]
+    fn amt_with_a_commodity_compares_only_that_commoditys_amounts() {
+        let dollars_over_5: &[&str] = &[
+            "01 expenses:a",
+            "01 assets:checking",
+            "03 assets:checking",
+            "04 expenses:d",
+            "04 assets:checking",
+        ];
+        let eur_over_5: &[&str] = &["03 expenses:c", "05 expenses:f", "05 assets:checking"];
+        let ten: &[&str] = &["01 expenses:a", "01 assets:checking"];
+        let cases: &[(&str, &[&str])] = &[
+            ("amt:>$5", dollars_over_5),
+            ("'amt:> $5'", dollars_over_5),
+            ("amt:>$5.5", dollars_over_5),
+            ("'amt:>5 EUR'", eur_over_5),
+            ("amt:>5EUR", eur_over_5),
+            ("amt:>EUR5", eur_over_5),
+            ("'amt:>EUR 5'", eur_over_5),
+            ("'amt:>50 eur'", &[]),
+            ("'amt:>5 USD'", &[]),
+            ("amt:$10", ten),
+            ("amt:=$10", ten),
+            ("amt:<$20", ten),
+            ("amt:$-10", &["01 assets:checking"]),
+            ("amt:-$10", &["01 assets:checking"]),
+            (
+                "amt:>-$40",
+                &[
+                    "01 expenses:a",
+                    "01 assets:checking",
+                    "04 expenses:d",
+                    "04 assets:checking",
+                ],
+            ),
+            ("amt:<$-20", &["03 assets:checking", "04 expenses:d"]),
+            ("amt:<-$20", &["03 assets:checking", "04 expenses:d"]),
+            ("amt:>$+5", &["01 expenses:a", "04 assets:checking"]),
+            ("amt:>+$5", &["01 expenses:a", "04 assets:checking"]),
+            ("amt:>$100", &["03 assets:checking"]),
+            ("'amt:\"A B\"7'", &["05 expenses:e", "05 assets:checking"]),
+            (
+                "'amt:>=\"A B\" 7'",
+                &["05 expenses:e", "05 assets:checking"],
+            ),
+            ("amt:$0", &[]),
+            ("amt:<$1", &[]),
+            (
+                "not:amt:>$5",
+                &[
+                    "01 expenses:b",
+                    "02 virtual:x",
+                    "03 expenses:c",
+                    "05 expenses:e",
+                    "05 expenses:f",
+                    "05 assets:checking",
+                ],
+            ),
+        ];
+        for (query, want) in cases {
+            assert_eq!(matched_in(COMMODITY_JOURNAL, query), *want, "`{query}`");
+        }
+        // hledger refuses these too.
+        for query in [
+            "amt:>$1,000",
+            "amt:$",
+            "amt:>4,5EUR",
+            "amt:-$-5",
+            "'amt:$5 EUR'",
+        ] {
+            assert!(Query::parse(query).unsupported().is_some(), "`{query}`");
+        }
+    }
+
+    /// A report shows only the commodity a positive `amt:` names (`bal
+    /// amt:<$5` shows `$-3`, not `$-3, -10 EUR`); two such terms naming
+    /// different commodities show nothing; a negated one narrows nothing.
+    #[test]
+    fn amt_with_a_commodity_narrows_the_amounts_a_report_shows() {
+        let dollars = Query::parse("amt:<$5");
+        assert!(dollars.admits_commodity("$"));
+        assert!(!dollars.admits_commodity("EUR"));
+        assert!(!dollars.only_commodities());
+        let both = Query::parse("amt:$3 'amt:>9 EUR'");
+        assert!(!both.admits_commodity("$") && !both.admits_commodity("EUR"));
+        let negated = Query::parse("not:amt:>$5");
+        assert!(negated.admits_commodity("$") && negated.admits_commodity("EUR"));
+        assert!(Query::parse("amt:>5").admits_commodity("EUR"));
+    }
+
     /// The two forms this commit does not evaluate are refused by name rather
     /// than guessed at, and an unreadable regex is refused too. None of them
     /// ever matches.
@@ -723,8 +1051,12 @@ mod tests {
     fn a_query_this_engine_cannot_evaluate_says_why_and_matches_nothing() {
         for query in [
             "expr:'food and not lunch'",
-            "type:X",
-            "date2:2026",
+            "any:cash",
+            "change:>100",
+            "find:lunch",
+            "::lunch",
+            "type:Z",
+            "date2:last month",
             "(unclosed",
             "'open quote",
         ] {
@@ -734,6 +1066,90 @@ mod tests {
             let txn = &journal.transactions[0];
             assert!(!parsed.matches(txn, &txn.postings[0], &[]));
         }
+    }
+
+    /// `type:` reads the declared `type:` tag (the account's or its nearest
+    /// ancestor's, as inherited tags carry it), else the name's type, with
+    /// `A`, `E`, `R` taking their subtypes. Every expectation is `hledger bal
+    /// -N type:…`'s over this journal (hledger 2.0.99, 2026-12-15).
+    #[test]
+    fn type_matches_declared_then_inferred_account_types_as_hledger_does() {
+        let journal = parse_journal(
+            "account money       ; type: C\n\
+             account stuff:owed  ; type: L\n\
+             2026-01-01 x\n\
+             \x20   money:wallet       10 USD\n\
+             \x20   asset:thing         1 USD\n\
+             \x20   assets:thing        1 USD\n\
+             \x20   revenue:x          -2 USD\n\
+             \x20   income:y           -2 USD\n\
+             \x20   stuff:owed:card    -3 USD\n\
+             \x20   liability:z        -1 USD\n\
+             \x20   expense:food        1 USD\n\
+             \x20   equity:conversion  -1 USD\n\
+             \x20   expenses:misc      -4 USD\n",
+            "t.journal",
+        )
+        .expect("parses");
+        let accounts = |query: &str| -> Vec<String> {
+            let mut found: Vec<String> = Query::parse(query)
+                .matching_postings(&journal)
+                .into_iter()
+                .map(|(_, posting)| posting.account.0.clone())
+                .collect();
+            found.sort();
+            found
+        };
+        assert_eq!(
+            accounts("type:A"),
+            ["asset:thing", "assets:thing", "money:wallet"]
+        );
+        assert_eq!(accounts("type:C"), ["money:wallet"]);
+        assert_eq!(accounts("type:L"), ["liability:z", "stuff:owed:card"]);
+        assert_eq!(accounts("type:R"), ["income:y", "revenue:x"]);
+        assert_eq!(accounts("type:X"), ["expense:food", "expenses:misc"]);
+        assert_eq!(accounts("type:E"), ["equity:conversion"]);
+        assert_eq!(
+            accounts("type:rx"),
+            ["expense:food", "expenses:misc", "income:y", "revenue:x"]
+        );
+        assert_eq!(accounts("not:type:ALERX"), Vec::<String>::new());
+    }
+
+    /// `date2:` matches the secondary date, else the primary one (`hledger
+    /// reg date2:2026-02` lists both, hledger 2.0.99, 2026-12-15).
+    #[test]
+    fn date2_matches_secondary_dates_falling_back_to_primary() {
+        let text = "2026-01-15=2026-02-03 lunch\n    expenses:food  20 USD\n    liabilities:card\n\n\
+                    2026-02-01 salary\n    assets:bank  3000 USD\n    income:salary\n\n\
+                    2026-02-20=2026-03-01 late\n    expenses:food  5 USD\n    liabilities:card\n";
+        let q = Query::from_terms(&["date2:2026-02", "expenses"]);
+        assert_eq!(q.unsupported(), None);
+        let journal = parse_journal(text, "d.journal").expect("parses");
+        let hits: Vec<&str> = q
+            .matching_postings(&journal)
+            .into_iter()
+            .map(|(txn, _)| txn.description.as_str())
+            .collect();
+        assert_eq!(hits, ["lunch"]);
+        assert_eq!(
+            matched_in(text, "date2:2026-02"),
+            [
+                "15 expenses:food",
+                "15 liabilities:card",
+                "01 assets:bank",
+                "01 income:salary"
+            ]
+        );
+    }
+
+    /// Terms already split keep their spaces and quotes as written.
+    #[test]
+    fn from_terms_takes_each_term_whole() {
+        let q = Query::from_terms(&["desc:team lunch"]);
+        assert_eq!(q.unsupported(), None);
+        assert_eq!(q.raw(), "'desc:team lunch'");
+        assert_eq!(Query::from_terms::<&str>(&[]).raw(), "");
     }
 
     /// A pattern split by its own spaces is refused as hledger refuses it,

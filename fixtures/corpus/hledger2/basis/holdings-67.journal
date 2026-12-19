@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 67: 67. A holding bought on the report date with a partial loss has no XIRR (unlike a total loss; see test 65).
+; hledger 2.0 hledger/test/holdings.test, input of case 67: 67. From a year after it was bought, it has one.
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity F  ; lots:
 
@@ -6,4 +6,4 @@ commodity F  ; lots:
     assets:broker    10 F @ $10
     assets:cash
 
-P 2025-06-01 F $5
+P 2026-06-01 F $11

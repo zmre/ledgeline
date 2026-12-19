@@ -1,0 +1,68 @@
+[
+  [
+    "2026-02-01",
+    null,
+    "sell",
+    {
+      "paccount": "assets:broker",
+      "pamount": [
+        {
+          "acommodity": "AAPL",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -5,
+            "decimalPlaces": 0,
+            "floatingPoint": -5
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ],
+      "pbalanceassertion": null,
+      "pcomment": "",
+      "pdate": null,
+      "pdate2": null,
+      "poriginal": null,
+      "preal": "RealPosting",
+      "pstatus": "Unmarked",
+      "ptags": [
+        [
+          "_ptype",
+          "dispose"
+        ],
+        [
+          "lots",
+          ""
+        ]
+      ],
+      "ptransaction_": "2"
+    },
+    [
+      {
+        "acommodity": "AAPL",
+        "acost": null,
+        "acostbasis": null,
+        "aquantity": {
+          "decimalMantissa": -5,
+          "decimalPlaces": 0,
+          "floatingPoint": -5
+        },
+        "astyle": {
+          "ascommodityside": "R",
+          "ascommodityspaced": true,
+          "asdecimalmark": ".",
+          "asdigitgroups": null,
+          "asprecision": 0,
+          "asrounding": "HardRounding"
+        }
+      }
+    ]
+  ]
+]

@@ -1988,6 +1988,7 @@ pub fn virtual_posting(account: AccountName, amount: Amount) -> Posting {
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     }
 }
 

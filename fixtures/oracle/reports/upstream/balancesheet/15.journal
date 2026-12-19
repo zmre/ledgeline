@@ -1,0 +1,7 @@
+2025-01-01
+  assets:bank   10
+  liabilities:card
+
+2025-01-02
+  liabilities:card  2
+  assets:bank

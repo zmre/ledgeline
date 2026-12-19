@@ -1,0 +1,5 @@
+fields id, date, acct, in, out
+each row
+ account    %acct
+ amount-in  %in
+ amount-out %out

@@ -1,0 +1,24 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/071.csv:1:
+1 | 2026-01-01,shop,badamt
+
+While converting this record with rules file fixtures/oracle/import/upstream/csv-test/071.csv.rules:
+could not parse "badamt USD" as an amount
+record: 2026-01-01,shop,badamt
+  %1 date  2026-01-01
+  %2 desc  shop
+  %3 amt   badamt
+hledger field assignment rules:
+  account2:    expenses:shopping             (fixtures/oracle/import/upstream/csv-test/071.csv.rules:6)
+    (overrides: expenses:misc                (fixtures/oracle/import/upstream/csv-test/071.csv.rules:3))
+  account1:    assets:a                      (fixtures/oracle/import/upstream/csv-test/071.csv.rules:2)
+  amount:      %amt USD                      (fixtures/oracle/import/upstream/csv-test/071.csv.rules:4)
+  date:        %1                            (fixtures/oracle/import/upstream/csv-test/071.csv.rules:1)
+
+the parse error is:      1:8:
+  |
+1 | badamt USD
+  |        ^
+unexpected 'U'
+expecting number
+
+you may need to change your amount*, balance*, or currency* rules, or add or change your skip rule

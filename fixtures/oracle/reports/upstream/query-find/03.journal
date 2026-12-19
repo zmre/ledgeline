@@ -1,0 +1,10 @@
+commodity AAPL  ; lots:
+
+2026-01-01 buy
+    assets:broker   10 AAPL @ $100
+    assets:cash
+
+2026-02-01 sell
+    assets:broker   -5 AAPL @ $120
+    assets:cash      $600
+    revenue:gains

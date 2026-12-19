@@ -147,6 +147,21 @@ fn a_plain_number_expression_takes_the_d_commodity() {
 }
 
 #[test]
+fn a_bare_number_expression_rounds_to_its_left_operands_places() {
+    // Checked on hledger 2: 33.33, 3.3, 0, and 0.333 beside a 0.000.
+    let journal = parse(
+        "2026-01-15\n    x  100.00 / 3\n    y\n\n\
+         2026-01-15\n    x  1.0 * 3.333\n    y\n\n\
+         2026-01-15\n    x  1 / 3.00\n    y\n\n\
+         2026-01-15\n    x  1 / 3\n    z  0.000\n    y\n",
+    );
+    assert_eq!(quantity(&journal, 0, 0), (3333, 2, 2));
+    assert_eq!(quantity(&journal, 1, 0), (33, 1, 1));
+    assert_eq!(quantity(&journal, 2, 0), (0, 0, 0));
+    assert_eq!(quantity(&journal, 3, 0), (333, 3, 3));
+}
+
+#[test]
 fn a_cost_expression_stays_exact() {
     let journal = parse("2026-03-11 fx\n    a  10 GBP @ ($1 / 3)\n    b\n");
     let cost = txn(&journal, 0).postings[0].amounts[0]
@@ -325,4 +340,31 @@ fn the_wire_carries_preal_and_the_lot_basis() {
         5000
     );
     assert_eq!(amount["acost"]["tag"], "UnitCost");
+}
+
+#[test]
+fn a_commodity_format_hledger_refuses_is_a_finding() {
+    let journal = parse(
+        "commodity 1.00 TOK\n  format 1,000.0 TOK\ncommodity MIN\n  format 1.0 EUR\n\
+         commodity hrs\n  ; alias: 60 min\n  format 1,000.0 hrs\n\n2026-01-01\n    (a)  90 min\n",
+    );
+    let strict: Vec<u32> = journal
+        .findings
+        .iter()
+        .filter(|f| f.kind == FindingKind::Strict)
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(strict, [2, 4]);
+    // The directive line's style stands, and the alias above `format` applies.
+    let style = |name: &str| {
+        journal
+            .commodity_styles
+            .iter()
+            .find(|(c, _)| c.0 == name)
+            .map(|(_, s)| s.precision)
+    };
+    assert_eq!(style("TOK"), Some(2));
+    assert_eq!(style("MIN"), None);
+    assert_eq!(style("hrs"), Some(1));
+    assert_eq!(quantity(&journal, 0, 0), (15, 1, 1));
 }

@@ -29,7 +29,7 @@
         "decimalPlaces": 0
       },
       "weight": null,
-      "xirr": 512.0556667235968
+      "xirr": null
     },
     {
       "account": "assets:us:stocks",
@@ -51,7 +51,7 @@
         "decimalPlaces": 0
       },
       "weight": null,
-      "xirr": 490.50704695367943
+      "xirr": null
     }
   ],
   "output_e": [
@@ -75,7 +75,7 @@
         "decimalPlaces": 0
       },
       "weight": null,
-      "xirr": 512.0556667235968
+      "xirr": null
     },
     {
       "account": "assets:us:stocks",
@@ -97,7 +97,7 @@
         "decimalPlaces": 0
       },
       "weight": null,
-      "xirr": 490.50704695367943
+      "xirr": null
     }
   ]
 }

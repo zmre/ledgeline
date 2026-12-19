@@ -1219,3 +1219,59 @@ fn a_cell_that_is_itself_a_path_is_shown_but_never_a_field_of_ours() {
         "our own field is still a bare name"
     );
 }
+
+/// A `source` in an included file names the data file, as it does for
+/// hledger, which allows one `source` across a file and its includes.
+#[test]
+fn a_source_in_an_included_file_names_the_data_file() {
+    let dir = scratch("included_source");
+    let main = main_journal(&dir);
+    write(&dir, "common.rules", "source ./export.csv\n");
+    write(
+        &dir,
+        "bank.csv.rules",
+        "include common.rules\nskip 1\nfields date, description, amount\n",
+    );
+    write(
+        &dir,
+        "export.csv",
+        "Date,Description,Amount\n2026-01-01,FROM-SOURCE,-1\n",
+    );
+    write(
+        &dir,
+        "bank.csv",
+        "Date,Description,Amount\n2026-01-01,SIBLING,-1\n",
+    );
+
+    let preview = preview_of(&main, "bank.csv.rules");
+    assert!(preview.available, "{:?}", preview.reason);
+    assert_eq!(preview.data_label.as_deref(), Some("export.csv"));
+}
+
+/// A `source | COMMAND` in an included file is refused like one in the file
+/// itself, and never run.
+#[test]
+fn a_source_command_in_an_included_file_is_refused() {
+    let dir = scratch("included_source_command");
+    let main = main_journal(&dir);
+    let sentinel = dir.join("PWNED");
+    write(
+        &dir,
+        "common.rules",
+        &format!("source /bin/sh -c 'touch {}' |\n", sentinel.display()),
+    );
+    write(
+        &dir,
+        "bank.csv.rules",
+        "include common.rules\nskip 1\nfields date, description, amount\n",
+    );
+    write(
+        &dir,
+        "bank.csv",
+        "Date,Description,Amount\n2024-01-01,X,1\n",
+    );
+
+    let preview = preview_of(&main, "bank.csv.rules");
+    assert_eq!(refusal(&preview), PreviewUnavailable::SourceIsCommand);
+    assert!(!sentinel.exists(), "the `source` command must never run");
+}

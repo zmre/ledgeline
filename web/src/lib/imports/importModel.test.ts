@@ -563,7 +563,7 @@ describe("UNIT import wire decoders", () => {
 
 const flow = (over: Partial<ImportFlowState> = {}): ImportFlowState => ({
     capabilitiesLoaded: true,
-    hledgerAvailable: true,
+    importsRunnable: true,
     editable: true,
     staged: false,
     dryRunRequested: false,
@@ -579,11 +579,11 @@ describe("UNIT visibleSections", () => {
     it("shows ONLY the hledger banner when hledger cannot be run", () => {
         // It gates everything: with no hledger, every affordance below is an
         // invitation to press a button that cannot work.
-        expect(visibleSections(flow({hledgerAvailable: false}))).toEqual(["hledgerBanner"]);
+        expect(visibleSections(flow({importsRunnable: false}))).toEqual(["hledgerBanner"]);
     });
 
     it("keeps the hledger banner exclusive even once a file has been staged", () => {
-        expect(visibleSections(flow({hledgerAvailable: false, staged: true, dryRunRequested: true, committed: true}))).toEqual(["hledgerBanner"]);
+        expect(visibleSections(flow({importsRunnable: false, staged: true, dryRunRequested: true, committed: true}))).toEqual(["hledgerBanner"]);
     });
 
     it("shows only the read-only banner when no journal is bound", () => {

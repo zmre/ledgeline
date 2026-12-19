@@ -114,6 +114,7 @@ pub(crate) fn add_or_check(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
     let gain_typed =
         |w: &Work| w.is_real() && cfg.account_type(w.account()) == Some(AcctType::Gain);
     let is_gain = |w: &Work| w.is_real() && (w.is(LotRole::Gain) || gain_typed(w));
+    check_conversion_postings(cfg, t, &is_gain)?;
     if t.postings.iter().any(|w| w.is(LotRole::Gain)) {
         let amountless: Vec<usize> = (0..t.postings.len())
             .filter(|&at| is_gain(&t.postings[at]) && !t.postings[at].has_amount())
@@ -171,6 +172,7 @@ pub(crate) fn add_or_check(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: crate::model::LotMarks::default(),
         },
         t.postings.len(),
     );
@@ -258,4 +260,126 @@ fn check(t: &mut WorkTxn, is_gain: &dyn Fn(&Work) -> bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `checkConversionPostings`: with equity conversion postings a disposal's
+/// gain is not set aside, so the conversion postings must record the
+/// disposed units at their cost basis; balancing could not check that while
+/// the basis or the gain was unknown. When the cost postings are all
+/// disposals, their conversion postings must add up to the disposals' basis
+/// (a disposal with no price too); otherwise the other postings must sum to
+/// the calculated gain.
+fn check_conversion_postings(
+    cfg: &Config,
+    t: &WorkTxn,
+    is_gain: &dyn Fn(&Work) -> bool,
+) -> Result<()> {
+    if !t.has_cost_postings() {
+        return Ok(());
+    }
+    let precisions = local_precisions(t);
+    let looks_zero = |sum: &BTreeMap<Commodity, Amount>| {
+        sum.values().all(|amount| {
+            let styled = local_style(&precisions, amount);
+            super::balance::looks_zero(amount.quantity, styled.style.precision)
+        })
+    };
+    let real: Vec<&Work> = t.postings.iter().filter(|w| w.is_real()).collect();
+    let cost_postings: Vec<&Work> = real
+        .iter()
+        .copied()
+        .filter(|w| w.posting.lot_marks.cost_posting)
+        .collect();
+    let disposes: Vec<&Work> = cost_postings
+        .iter()
+        .copied()
+        .filter(|w| w.is(LotRole::Dispose))
+        .collect();
+    // What the conversion postings say the disposed units cost, and what
+    // they did cost.
+    let mut recorded: BTreeMap<Commodity, Amount> = BTreeMap::new();
+    for w in real
+        .iter()
+        .filter(|w| w.posting.lot_marks.conversion_posting)
+    {
+        for amount in w.amounts() {
+            add(&mut recorded, amount, amount.quantity)?;
+        }
+    }
+    let mut basis: BTreeMap<Commodity, Amount> = BTreeMap::new();
+    for w in &disposes {
+        for amount in w.amounts() {
+            add(&mut recorded, amount, amount.quantity)?;
+            if let Some(unit) = super::work::Basis::of_amount(amount).and_then(|b| b.cost) {
+                add(&mut basis, &unit, amount.quantity.mul(unit.quantity)?)?;
+            }
+        }
+    }
+    let mut wrong = recorded.clone();
+    for amount in basis.values() {
+        add(&mut wrong, amount, amount.quantity.neg()?)?;
+    }
+    if !disposes.is_empty() && disposes.len() == cost_postings.len() && !looks_zero(&wrong) {
+        return fail(conversion_basis_error(cfg, &basis, Some(&recorded))?);
+    }
+    let gain = disposal_gain(t)?;
+    if gain.values().all(|amount| amount.quantity.is_zero()) {
+        return Ok(());
+    }
+    let mut residual = gain.clone();
+    for amount in residual.values_mut() {
+        amount.quantity = amount.quantity.neg()?;
+    }
+    for w in real.iter().filter(|w| !is_gain(w)) {
+        for amount in w.amounts() {
+            let value = super::balance::balancing_value(w, amount)?;
+            add(&mut residual, &value, value.quantity)?;
+        }
+    }
+    if looks_zero(&residual) {
+        return Ok(());
+    }
+    fail(conversion_basis_error(cfg, &basis, None)?)
+}
+
+/// `conversionBasisErr`: the basis the conversion postings should record,
+/// and what they record, when known.
+fn conversion_basis_error(
+    cfg: &Config,
+    basis: &BTreeMap<Commodity, Amount>,
+    recorded: Option<&BTreeMap<Commodity, Amount>>,
+) -> Result<String> {
+    // Negated, non-zero amounts in the journal's styles, one line.
+    let show = |sum: &BTreeMap<Commodity, Amount>| -> Result<String> {
+        let shown: Vec<String> = sum
+            .values()
+            .filter(|amount| !amount.quantity.is_zero())
+            .map(|amount| {
+                let style = cfg
+                    .style(&amount.commodity)
+                    .unwrap_or(&amount.style)
+                    .clone();
+                Ok(show_amount(&Amount {
+                    quantity: amount.quantity.neg()?,
+                    style,
+                    ..amount.clone()
+                }))
+            })
+            .collect::<Result<_>>()?;
+        Ok(if shown.is_empty() {
+            "0".to_string()
+        } else {
+            shown.join(", ")
+        })
+    };
+    let recorded = match recorded {
+        Some(recorded) => format!(",\nbut they record {}.", show(recorded)?),
+        None => ".".to_string(),
+    };
+    Ok(format!(
+        "This disposal's equity conversion postings don't match its cost basis.\nThey should \
+         record the disposed units at their cost basis, {}{recorded}\n(Any difference from the \
+         sale price is the realised gain, which belongs in a gain posting.)",
+        show(basis)?
+    ))
 }

@@ -1,0 +1,7 @@
+2026-01-01 swap
+    assets:from  $5 @@ 4 EUR
+    equity
+
+2026-01-02 opening
+    assets:to  EUR 5,00
+    equity

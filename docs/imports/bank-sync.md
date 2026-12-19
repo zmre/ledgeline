@@ -132,7 +132,7 @@ When the wizard finds a manual rules file whose `account1` is the account you ch
 - **Share them** moves the `if` rules out of `chase.csv.rules` into a new `chase.categories.rules` beside it. The manual file and the new sync rules file both end with `include chase.categories.rules`. The categories file is named after the manual rules file, and the sync rules file is created in the same folder.
 - **Keep separate** leaves the manual file alone. The sync rules file starts with no `if` rules of its own.
 
-Before you decide, **Share them** opens a preview. It says how many rules move, lists any that stay, and shows both files' changes. Then Ledgeline runs the manual rules file over the last statement you imported with it, before and after the change. When hledger's output is byte for byte the same, it says "✓ hledger reads your last statement exactly the same before and after." When it isn't, Ledgeline turns sharing off and shows the difference. Nothing is written until you press **Finish**.
+Before you decide, **Share them** opens a preview. It says how many rules move, lists any that stay, and shows both files' changes. Then Ledgeline runs the manual rules file over the last statement you imported with it, before and after the change. When the two readings are the same, it says "✓ Your last statement reads exactly the same before and after." When they aren't, Ledgeline turns sharing off and shows the difference. Nothing is written until you press **Finish**.
 
 ![The Share categorization with sync dialog: 3 rules move from checking.csv.rules into checking.categories.rules, a green check that hledger reads the last statement exactly the same, and the two file diffs folded](images/bank-sync-share-dialog.png)
 
@@ -509,7 +509,7 @@ or
 
 This is the same message the New transactions tab shows when it can't run hledger.
 
-**Why.** Sync imports through hledger, like every import. Ledgeline couldn't find hledger 1.40 or newer.
+**Why.** Ledgeline was set to import through hledger, and it couldn't find hledger 1.40 or newer. Imports normally don't need hledger.
 
 **What to do.** Press **Set hledger path**. It opens New transactions, where you can type the path to hledger. See [What you need first](index.md#what-you-need-first).
 
@@ -519,7 +519,7 @@ This is the same message the New transactions tab shows when it can't run hledge
 
 "The rules for this account stopped working."
 
-**Why.** hledger rejected the account's rules file, or a file it includes. **Details** shows hledger's own error. A typo from a hand edit is the usual cause.
+**Why.** The account's rules file, or a file it includes, couldn't be read. **Details** shows the error. A typo from a hand edit is the usual cause.
 
 **What to do.** Press **Edit rules**, open the file named in the error, and fix it. Then sync again. Nothing was written while the rules were broken.
 

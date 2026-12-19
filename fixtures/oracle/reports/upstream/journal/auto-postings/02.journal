@@ -1,0 +1,6 @@
+= trigger
+  (target)   10
+
+2018/1/1
+  (trigger)   1
+  (target)    1    = 11  ; this assertion would not fail, auto posting will be taken into account

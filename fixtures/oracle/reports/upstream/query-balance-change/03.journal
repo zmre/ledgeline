@@ -1,0 +1,7 @@
+2026-01-01 buy
+    assets:a     10 X @ $1
+    assets:cash
+
+2026-01-02 sell
+    assets:a     -9 X @ $2
+    assets:cash

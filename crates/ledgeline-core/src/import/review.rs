@@ -515,30 +515,95 @@ impl<'a> TxnKey<'a> {
         }
     }
 
-    /// The same three things out of one `hledger print -O json` transaction.
-    fn of_json(txn: &'a Value) -> Option<Self> {
-        Some(Self {
-            date: txn.get("tdate")?.as_str()?,
-            description: txn.get("tdescription")?.as_str()?,
-            accounts: txn
-                .get("tpostings")?
-                .as_array()?
-                .iter()
-                .map(|posting| posting.get("paccount").and_then(Value::as_str))
-                .collect::<Option<Vec<_>>>()?,
-        })
+    fn of_printed(txn: &'a Printed) -> Self {
+        Self {
+            date: &txn.date,
+            description: &txn.description,
+            accounts: txn.accounts.iter().map(String::as_str).collect(),
+        }
     }
+}
+
+/// One transaction an engine read from the whole statement (deduplicated by
+/// nothing): what lines it up with its CSV record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Printed {
+    pub date: String,
+    pub description: String,
+    /// Its posting accounts, aliases applied.
+    pub accounts: Vec<String>,
+    /// The line its record starts on in the copy the engine read, when known.
+    pub line: Option<u64>,
+}
+
+/// The transactions of `hledger print -O json` output, with each one's
+/// `tsourcepos` line. `None` when the JSON isn't print's shape.
+#[must_use]
+pub fn printed_from_json(json: &Value) -> Option<Vec<Printed>> {
+    json.as_array()?
+        .iter()
+        .map(|txn| {
+            Some(Printed {
+                date: txn.get("tdate")?.as_str()?.to_string(),
+                description: txn.get("tdescription")?.as_str()?.to_string(),
+                accounts: txn
+                    .get("tpostings")?
+                    .as_array()?
+                    .iter()
+                    .map(|posting| {
+                        posting
+                            .get("paccount")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .collect::<Option<Vec<_>>>()?,
+                line: txn
+                    .get("tsourcepos")
+                    .and_then(|pos| pos.get(0)?.get("sourceLine")?.as_u64()),
+            })
+        })
+        .collect()
+}
+
+/// The native engine's transactions of the whole statement, with `aliases`
+/// applied, each with the line its record starts on (the record's physical
+/// line, as hledger 2 reports it). `None` when an alias can't be applied.
+#[must_use]
+pub fn printed_from_conversion(
+    conversion: &crate::rules::exec::Conversion,
+    aliases: &super::engine::CliAliases,
+) -> Option<Vec<Printed>> {
+    conversion
+        .journal
+        .transactions
+        .iter()
+        .zip(&conversion.origins)
+        .map(|(txn, origin)| {
+            Some(Printed {
+                date: txn.date.clone(),
+                description: txn.description.clone(),
+                accounts: txn
+                    .postings
+                    .iter()
+                    .map(|posting| aliases.apply(&posting.account.0).ok())
+                    .collect::<Option<Vec<_>>>()?,
+                line: u64::try_from(origin.line).ok(),
+            })
+        })
+        .collect()
 }
 
 /// The CSV record behind each transaction of `proposal`.
 ///
-/// `printed` is `hledger print -O json` over the same CSV with the same rules
-/// file and aliases — the WHOLE file, deduped by nothing. Each printed
-/// transaction's `tsourcepos` line rises with its record's position in FILE
-/// order (a newest-first file included). hledger 1.52 reports the 1-based
-/// position among the transactions the file produced, hledger 2 the record's
-/// physical line in the CSV (so the header is line 1, and a quoted multi-line
-/// field shifts later records).
+/// `printed` is the engine's reading of the same CSV with the same rules file
+/// and aliases — the WHOLE file, deduped by nothing: the native engine's
+/// conversion ([`printed_from_conversion`]) or `hledger print -O json`
+/// ([`printed_from_json`]). Each printed transaction's line rises with its
+/// record's position in FILE order (a newest-first file included). The
+/// native engine and hledger 2 give the record's physical line in the CSV (so
+/// the header is line 1, and a quoted multi-line field shifts later
+/// records); hledger 1.52 gives the 1-based position among the transactions
+/// the file produced.
 ///
 /// Two ways to name a record from that line:
 ///
@@ -568,7 +633,7 @@ impl<'a> TxnKey<'a> {
 /// rules file's own, which the copy hledger read was padded to — so it
 /// consumes exactly the header when it is 1 or more, and nothing at 0.
 pub fn align_records(
-    printed: Option<&Value>,
+    printed: Option<&[Printed]>,
     canonical: &str,
     skip: u32,
     proposal: Option<&Journal>,
@@ -580,7 +645,6 @@ pub fn align_records(
     if skip > 0 && !records.is_empty() {
         records.remove(0);
     }
-    let printed = printed.and_then(Value::as_array);
     let skipped_by_rules = printed
         .map(|printed| records.len().saturating_sub(printed.len()))
         .filter(|dropped| *dropped > 0);
@@ -599,10 +663,7 @@ pub fn align_records(
     }
     let Some(lined) = printed
         .iter()
-        .map(|txn| {
-            let line = txn.get("tsourcepos")?.get(0)?.get("sourceLine")?.as_u64()?;
-            Some((TxnKey::of_json(txn)?, line))
-        })
+        .map(|txn| Some((TxnKey::of_printed(txn), txn.line?)))
         .collect::<Option<Vec<_>>>()
     else {
         return unaligned(header);
@@ -935,8 +996,8 @@ mod tests {
         assert_eq!(lines, [1, 2, 4]);
     }
 
-    fn printed(rows: &[(u64, &str, &str)]) -> Value {
-        Value::Array(
+    fn printed(rows: &[(u64, &str, &str)]) -> Vec<Printed> {
+        let json = Value::Array(
             rows.iter()
                 .map(|(line, date, description)| {
                     serde_json::json!({
@@ -947,7 +1008,8 @@ mod tests {
                     })
                 })
                 .collect(),
-        )
+        );
+        printed_from_json(&json).expect("print's shape")
     }
 
     fn proposal(rows: &[(&str, &str)]) -> Journal {
@@ -976,7 +1038,7 @@ mod tests {
         ]);
         // `.latest` kept only the last two.
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             canonical,
             1,
             Some(&proposal(&[("2026-01-02", "B"), ("2026-01-03", "C")])),
@@ -1003,7 +1065,7 @@ mod tests {
             (2, "2026-01-03", "C"),
         ]);
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             canonical,
             1,
             Some(&proposal(&[("2026-01-01", "A"), ("2026-01-03", "C")])),
@@ -1019,7 +1081,7 @@ mod tests {
         let canonical = "Date,Desc\n2026-01-01,A\n2026-01-02,B\n";
         let json = printed(&[(2, "2026-01-01", "A"), (2, "2026-01-02", "B")]);
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             canonical,
             1,
             Some(&proposal(&[("2026-01-01", "A")])),
@@ -1035,7 +1097,7 @@ mod tests {
         // A `skip` rule ate one record: two printed for three records.
         let json = printed(&[(1, "2026-01-01", "A"), (2, "2026-01-03", "C")]);
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             canonical,
             1,
             Some(&proposal(&[("2026-01-01", "A")])),
@@ -1055,7 +1117,7 @@ mod tests {
             (3, "2026-01-03", "C"),
         ]);
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             canonical,
             1,
             Some(&proposal(&[("2026-01-09", "Z")])),
@@ -1066,7 +1128,7 @@ mod tests {
 
         // `skip 0` reads the header as a record too.
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             canonical,
             0,
             Some(&proposal(&[("2026-01-01", "A")])),
@@ -1089,7 +1151,7 @@ mod tests {
             (8, "2026-01-04", "D"),
         ]);
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             canonical,
             3,
             Some(&proposal(&[("2026-01-01", "A"), ("2026-01-04", "D")])),
@@ -1103,7 +1165,7 @@ mod tests {
         // Nothing dropped: nothing to report.
         let json = printed(&[(2, "2026-01-01", "A"), (3, "2026-01-02", "B")]);
         let records = align_records(
-            Some(&json),
+            Some(json.as_slice()),
             "Date,Desc\n2026-01-01,A\n2026-01-02,B\n",
             1,
             Some(&proposal(&[("2026-01-01", "A")])),

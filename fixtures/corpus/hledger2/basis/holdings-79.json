@@ -35,7 +35,7 @@
         "decimalMantissa": 1000,
         "decimalPlaces": 1
       },
-      "xirr": 13185.529885253223
+      "xirr": null
     },
     {
       "account": "assets:inv",
@@ -57,7 +57,7 @@
         "decimalMantissa": 0,
         "decimalPlaces": 1
       },
-      "xirr": 211.67735789064307
+      "xirr": null
     }
   ],
   "output_e": null

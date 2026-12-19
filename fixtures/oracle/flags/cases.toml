@@ -1,0 +1,489 @@
+# The flags oracle: hand-made cases for the precedence and span rules the
+# report-options interpreter (ledgeline_core::report_options) follows, each
+# captured from hledger. Same format as ../reports/cases.toml;
+# `scripts/gen-report-corpus.sh fixtures/oracle/flags` regenerates the goldens.
+#
+# reporter/crates/reporter-core/tests/oracle_flags.rs resolves every case
+# here and in ../reports/cases.toml and checks the columns (hledger's
+# prDates/cbrDates) and that no row is deeper than the resolved depth.
+#
+# The journals:
+#   jan-may.journal          transactions 2026-01-10 .. 2026-05-20
+#   feb-aug.journal          2026-02-10 .. 2026-05-20, a posting dated
+#                            2026-08-03, a secondary date 2026-09-02
+#   no-transactions.journal  declarations only
+#   prices-after.journal     transactions 2026-01-10 .. 2026-03-05, P
+#                            directives 2025-11-01 .. 2026-07-15
+#   costs-only.journal       the same dates, prices only implied by @ costs
+#   prices-only.journal      one P directive, 2026-04-30
+#
+# Relative dates always come with --today, so no golden depends on the day it
+# was made.
+
+[[case]]
+name = "bound-p-then-b"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -p 2026 -b 2026-03"
+notes = "a later -b replaces -p's start and keeps its end"
+
+[[case]]
+name = "bound-b-then-p"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -b 2026-03 -p 2026"
+notes = "a later -p replaces both bounds"
+
+[[case]]
+name = "bound-b-then-p-interval-only"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -b 2026-03 -p monthly"
+notes = "a -p with no dates keeps -b"
+
+[[case]]
+name = "bound-e-then-p-from"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -e 2026-04 -p 'from 2026-02'"
+notes = "a -p naming only a start keeps -e"
+
+[[case]]
+name = "bound-b-then-p-to"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -b 2026-03 -p 'to 2026-05'"
+notes = "a -p naming only an end keeps -b"
+
+[[case]]
+name = "bound-p-then-e"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -p 2026-02..2026-04 -e 2026-05"
+notes = "a later -e replaces -p's end"
+
+[[case]]
+name = "bound-p-then-b-earlier"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -p 2026-02..2026-04 -b 2026-01"
+notes = "a later -b replaces -p's start"
+
+[[case]]
+name = "interval-p-then-flag"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -p 'monthly in 2026' -Q"
+notes = "the last interval wins"
+
+[[case]]
+name = "interval-flag-then-p"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -Q -p 'monthly in 2026'"
+notes = "the last interval wins"
+
+[[case]]
+name = "interval-p-without-one"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -Q -p 2026"
+notes = "a -p with no interval keeps the earlier one"
+
+[[case]]
+name = "interval-date-query-beats-flag"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -Q date:monthly"
+notes = "a date: interval beats a flag written before it"
+
+[[case]]
+name = "interval-date-query-beats-later-flag"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal date:monthly -Q"
+notes = "and one written after it"
+
+[[case]]
+name = "interval-last-date-query"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -Y date:monthly date:quarterly"
+notes = "the last date: interval wins"
+
+[[case]]
+name = "date-query-intersects"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -p 2026-03..2026-06 date:2026-02..2026-05"
+notes = "flags and date: intersect"
+
+[[case]]
+name = "date-query-sets-start"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -b 2026-02-10 date:2026-03.."
+notes = "the intersection's start, unaligned"
+
+[[case]]
+name = "date-query-and-period"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M date:2026q2 -p 2026"
+notes = "flags and date: intersect"
+
+[[case]]
+name = "date-query-interval-and-dates"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal 'date:monthly in 2026q2'"
+notes = "an interval and dates in one date: term"
+
+[[case]]
+name = "span-inferred"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M"
+notes = "the journal's own span, widened to whole months"
+
+[[case]]
+name = "span-query-does-not-trim"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -Q rent"
+notes = "the span is the journal's, not the query's"
+
+[[case]]
+name = "span-explicit-begin"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M -b 2026-02-10"
+notes = "an explicit start is not aligned"
+
+[[case]]
+name = "span-explicit-end"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M -e 2026-03-10"
+notes = "the last column runs past -e to a whole month"
+
+[[case]]
+name = "span-explicit-both"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M -b 2026-02-10 -e 2026-03-10"
+notes = "one whole interval"
+
+[[case]]
+name = "span-weekly"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -W -e 2026-01-20"
+notes = "weeks start on Monday"
+
+[[case]]
+name = "span-every-2-weeks"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -p 'every 2 weeks' -e 2026-02-01"
+notes = "multi-week columns from a Monday"
+
+[[case]]
+name = "span-bimonthly"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -p bimonthly"
+notes = "two-month columns from the first month"
+
+[[case]]
+name = "span-every-2-quarters"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -p 'every 2 quarters'"
+notes = "aligned to the quarter, not the half year"
+
+[[case]]
+name = "span-every-3-days"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -p 'every 3 days' -e 2026-02-20"
+notes = "days need no aligning"
+
+[[case]]
+name = "span-every-2-months-from"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -p 'every 2 months from 2026-02'"
+notes = "an explicit start inside -p"
+
+[[case]]
+name = "span-yearly-explicit-begin"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -Y -b 2026-02-10"
+notes = "a year from the given day"
+
+[[case]]
+name = "span-daily"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -D -p 2026-01-09..2026-01-12"
+notes = "one column a day"
+
+[[case]]
+name = "span-month-end"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M -b 2026-01-31 -e 2026-05-01"
+notes = "month ends keep their day where they can"
+
+[[case]]
+name = "span-leap-day"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -Y -b 2024-02-29 -e 2027-01-01"
+notes = "February 29 in later years"
+
+[[case]]
+name = "span-end-before-data"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M -e 2026-01-01"
+notes = "outside the journal: one column"
+
+[[case]]
+name = "span-begin-after-data"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M -b 2026-07-01"
+notes = "outside the journal: one column"
+
+[[case]]
+name = "span-quarter-end-before-data"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bs -Q -e 2026-01-01"
+notes = "outside the journal: one column"
+
+[[case]]
+name = "span-empty-request"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -b 2026-03-10 -e 2026-03-01"
+notes = "no day between the bounds: empty"
+
+[[case]]
+name = "span-empty-intersection"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bs -M date:2026-03 -b 2026-04"
+notes = "an empty intersection: empty"
+
+[[case]]
+name = "span-posting-date"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -Q"
+notes = "a posting date extends the span"
+
+[[case]]
+name = "span-date2"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M --date2"
+notes = "secondary dates count instead"
+
+[[case]]
+name = "span-whole-no-interval"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bs"
+notes = "one column over the journal"
+
+[[case]]
+name = "span-end-no-interval"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bs -e 2026-03-15"
+notes = "one column to -e"
+
+[[case]]
+name = "span-begin-no-interval"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bs -b 2026-03-15"
+notes = "one column from -b"
+
+[[case]]
+name = "span-after-data-no-interval"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bs -b 2026-10-01"
+notes = "empty with no interval"
+
+[[case]]
+name = "span-date-query-no-interval"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "is date:2026-03"
+notes = "the date: span"
+
+[[case]]
+name = "span-no-transactions"
+journals = ["fixtures/oracle/flags/no-transactions.journal"]
+source = "bs"
+notes = "no journal dates: empty"
+
+[[case]]
+name = "span-no-transactions-monthly"
+journals = ["fixtures/oracle/flags/no-transactions.journal"]
+source = "bs -M -e 2026-03"
+notes = "no journal dates, an end: one column"
+
+[[case]]
+name = "span-no-transactions-period"
+journals = ["fixtures/oracle/flags/no-transactions.journal"]
+source = "bs -M -p 2026q1"
+notes = "no journal dates, both bounds"
+
+[[case]]
+name = "relative-last-quarter"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M --today 2026-12-07 -p 'last quarter'"
+notes = "relative to --today"
+
+[[case]]
+name = "relative-this-year-to"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -p 'this year to 4/1' --today 2026-12-07"
+notes = "--today after the period"
+
+[[case]]
+name = "relative-months-ago"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -b '6 months ago' --today 2026-12-07"
+notes = "N units ago is the whole unit"
+
+[[case]]
+name = "relative-in-months"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -Q -e 'in 2 months' --today 2026-12-07"
+notes = "in N units"
+
+[[case]]
+name = "relative-month-name"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "bal -M -p mar..may --today 2026-12-07"
+notes = "month names in today's year"
+
+[[case]]
+name = "depth-flag-and-query"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M --depth 2 depth:1"
+notes = "the smaller of flag and query"
+
+[[case]]
+name = "depth-query-and-flag"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M depth:3 --depth 2"
+notes = "the smaller, whichever comes first"
+
+[[case]]
+name = "depth-last-flag"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M -1 --depth 3"
+notes = "the last flag"
+
+[[case]]
+name = "depth-regex-specific"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M --depth food=2 --depth expenses=3"
+notes = "the deepest first match wins"
+
+[[case]]
+name = "depth-regex-tie"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M --depth exp=1 --depth expenses=3"
+notes = "equal matches: the later"
+
+[[case]]
+name = "depth-regex-and-flat"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bal -M --depth assets=1 --depth 2"
+notes = "a rule beats the flat depth"
+
+[[case]]
+name = "depth-compound"
+journals = ["fixtures/oracle/flags/jan-may.journal"]
+source = "bs -M --depth 1"
+notes = "depth in a compound report"
+
+[[case]]
+name = "value-end-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V"
+notes = "valued at period end: the day after the latest P directive is the inferred end"
+
+[[case]]
+name = "value-exchange-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -X USD"
+notes = "-X values at period end too"
+
+[[case]]
+name = "value-end-explicit-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=end"
+notes = "--value=end"
+
+[[case]]
+name = "value-cost-then-end-extends-end"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -B -V"
+notes = "cost and end valuation together still extend"
+
+[[case]]
+name = "value-end-quarterly"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -Q --value=end,USD"
+notes = "whole quarters to past the latest price"
+
+[[case]]
+name = "value-end-no-interval"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "is -V"
+notes = "no interval: one column to the day after the latest price"
+
+[[case]]
+name = "value-end-start-not-moved"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V -E"
+notes = "a price before the first transaction doesn't move the start"
+
+[[case]]
+name = "value-end-explicit-end-wins"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V -e 2026-03"
+notes = "an explicit end wins over the price"
+
+[[case]]
+name = "value-end-compound"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "is -M -V"
+notes = "compound reports extend too"
+
+[[case]]
+name = "value-then-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=then"
+notes = "then valuation: prices don't count"
+
+[[case]]
+name = "value-now-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=now"
+notes = "now valuation: prices don't count"
+
+[[case]]
+name = "value-date-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M --value=2026-06-01"
+notes = "valuation on a date: prices don't count"
+
+[[case]]
+name = "value-cost-no-extension"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -B"
+notes = "cost alone: prices don't count"
+
+[[case]]
+name = "value-last-wins-then"
+journals = ["fixtures/oracle/flags/prices-after.journal"]
+source = "bal -M -V --value=then"
+notes = "the last valuation flag decides"
+
+[[case]]
+name = "value-end-implied-prices"
+journals = ["fixtures/oracle/flags/costs-only.journal"]
+source = "bal -M -V"
+notes = "prices implied by @ costs never count"
+
+[[case]]
+name = "value-end-prices-only"
+journals = ["fixtures/oracle/flags/prices-only.journal"]
+source = "bal -M -V"
+notes = "prices only: the end stands in for the first day"
+
+[[case]]
+name = "value-end-prices-only-quarterly"
+journals = ["fixtures/oracle/flags/prices-only.journal"]
+source = "bal -Q -V"
+notes = "prices only, quarterly"
+
+[[case]]
+name = "areg-depth-query-ignored"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "areg assets:bank depth:1"
+notes = "aregister ignores depth: other accounts in full"
+
+[[case]]
+name = "areg-depth-flag-ignored"
+journals = ["fixtures/oracle/flags/feb-aug.journal"]
+source = "areg assets:bank --depth 1 -1"
+notes = "aregister ignores --depth and -NUM"

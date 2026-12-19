@@ -1,0 +1,3705 @@
+# The report oracle corpus: what hledger's report commands answer, as a
+# Reporter block would ask them.
+#
+# `scripts/gen-report-corpus.sh` runs hledger over every case and writes
+# `golden/<name>.json`; `reporter/crates/reporter-core/tests/oracle_reports.rs`
+# turns each golden into a DataTable and compares it with a native engine's.
+# See docs/development/oracle.md.
+#
+# Kept to a flat subset of TOML the generator reads with awk: one
+# `key = "value"` or `key = ["a", "b"]` per line, double-quoted, no escapes.
+#
+#   journals  the books, as -f files in order (repository-relative; no
+#             spaces). Every journal sits under the first one's folder.
+#   source    the block's source line, exactly as a Reporter block carries
+#             it: words split shell-style, an hledger command first. A word
+#             with spaces or shell characters goes in single quotes. Use
+#             fixed dates, never relative periods or a bare --forecast: a
+#             golden must not depend on the day it was made.
+#
+# Optional keys: `notes`, and `upstream` for a case taken from one of
+# hledger's own test files (e.g. "hledger/test/balance/budget.test"). The
+# generated section at the end is written by
+# scripts/extract-upstream-report-tests.sh; rerun it rather than editing.
+
+# --- spike S3 books (Reporter's own fixture) ---------------------------------
+
+[[case]]
+name = "s3-bal"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal"
+
+[[case]]
+name = "s3-bal-tree-depth"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -t --depth 1"
+
+[[case]]
+name = "s3-bal-pct"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -% expenses"
+
+[[case]]
+name = "s3-bal-monthly-pivot"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M --pivot color expenses"
+
+[[case]]
+name = "s3-bal-historical"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M -H body"
+
+[[case]]
+name = "s3-bal-total-average"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M -T -A fitness"
+
+[[case]]
+name = "s3-bal-budget"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -M --budget -b 2026-10 -e 2027-01"
+
+[[case]]
+name = "s3-bal-count-daily"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bal -D --count habits -b 2026-12-01 -e 2026-12-04"
+
+[[case]]
+name = "s3-reg"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "reg fitness"
+
+[[case]]
+name = "s3-areg"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "areg assets:checking"
+
+[[case]]
+name = "s3-print"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "print"
+
+[[case]]
+name = "s3-bs-monthly"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bs -M"
+
+[[case]]
+name = "s3-bse"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "bse"
+
+[[case]]
+name = "s3-is-monthly"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "is -M"
+
+[[case]]
+name = "s3-cf"
+journals = ["reporter/crates/reporter-core/tests/fixtures/s3/all.journal"]
+source = "cf"
+
+# --- the sample books ---------------------------------------------------------
+
+[[case]]
+name = "sample-bal-quarterly-depth"
+journals = ["fixtures/sample.journal"]
+source = "bal -Q --depth 2 -b 2025-01-01 -e 2026-01-01 expenses"
+
+[[case]]
+name = "sample-bal-yearly-tree"
+journals = ["fixtures/sample.journal"]
+source = "bal -Y -t --depth 2 income expenses"
+
+[[case]]
+name = "sample-bal-valued"
+journals = ["fixtures/sample.journal"]
+source = "bal -V -e 2026-01-01 assets"
+
+[[case]]
+name = "sample-bal-cost"
+journals = ["fixtures/sample.journal"]
+source = "bal -B assets:broker"
+
+[[case]]
+name = "sample-reg-monthly-food"
+journals = ["fixtures/sample.journal"]
+source = "reg -M expenses:food -b 2025-01-01 -e 2025-07-01"
+
+[[case]]
+name = "sample-areg-checking"
+journals = ["fixtures/sample.journal"]
+source = "areg assets:bank:checking -b 2026-01-01 -e 2026-03-01"
+
+[[case]]
+name = "sample-print-period"
+journals = ["fixtures/sample.journal"]
+source = "print -b 2026-06-01 -e 2026-07-01"
+
+[[case]]
+name = "sample-bs-quarterly"
+journals = ["fixtures/sample.journal"]
+source = "bs -Q -b 2025-01-01 -e 2026-01-01 --depth 3"
+
+[[case]]
+name = "sample-is-monthly-total"
+journals = ["fixtures/sample.journal"]
+source = "is -M -T -b 2026-01-01 -e 2026-07-01 --depth 2"
+
+[[case]]
+name = "sample-cf-yearly"
+journals = ["fixtures/sample.journal"]
+source = "cf -Y"
+
+[[case]]
+name = "sample-bal-pivot-payee"
+journals = ["fixtures/sample.journal"]
+source = "bal --pivot payee expenses:food -b 2026-01-01 -e 2026-07-01"
+
+# --- budget and report fixtures -------------------------------------------------
+
+[[case]]
+name = "budget-parents"
+journals = ["fixtures/budget/parents.journal"]
+source = "bal --budget -M -b 2026-01-01 -e 2026-04-01"
+
+[[case]]
+name = "budget-weekly"
+journals = ["fixtures/budget/weekly.journal"]
+source = "bal --budget -W -b 2026-01-05 -e 2026-02-02"
+
+[[case]]
+name = "reports-is-sections"
+journals = ["fixtures/reports/is-sections.journal"]
+source = "is -Y"
+
+[[case]]
+name = "reports-bs-groups-tree"
+journals = ["fixtures/reports/bs-groups.journal"]
+source = "bs -t"
+
+[[case]]
+name = "reports-fx-valued"
+journals = ["fixtures/reports/fx-cross-rates.journal"]
+source = "bal -X EUR -e 2027-01-01"
+
+# --- upstream: hledger/test (generated by scripts/extract-upstream-report-tests.sh; do not edit) ---
+
+[[case]]
+name = "upstream-aregister-01"
+journals = ["fixtures/oracle/reports/upstream/aregister/01.journal"]
+source = "aregister a"
+upstream = "hledger/test/aregister.test"
+notes = "1. aregister only shows transactions matching the account query, and displays other accounts involved"
+
+[[case]]
+name = "upstream-aregister-02"
+journals = ["fixtures/oracle/reports/upstream/aregister/02.journal"]
+source = "aregister checking depth:1"
+upstream = "hledger/test/aregister.test"
+notes = "2. aregister ignores a depth limit, always showing transactions in subaccounts. #1448"
+
+[[case]]
+name = "upstream-aregister-03"
+journals = ["fixtures/oracle/reports/upstream/aregister/02.journal"]
+source = "aregister --begin=2023-01-02 checking"
+upstream = "hledger/test/aregister.test"
+notes = "3. aregister is always in historical mode, showing balance from prior transactions."
+
+[[case]]
+name = "upstream-aregister-04"
+journals = ["fixtures/oracle/reports/upstream/aregister/02.journal"]
+source = "aregister checking expenses"
+upstream = "hledger/test/aregister.test"
+notes = "4. Any additional arguments are a query filtering the transactions. #2007"
+
+[[case]]
+name = "upstream-aregister-05"
+journals = ["fixtures/oracle/reports/upstream/aregister/03.journal"]
+source = "aregister --forecast=2021-01..2021-02 a"
+upstream = "hledger/test/aregister.test"
+notes = "5. Sorts transactions first by transaction date (earliest date of the"
+
+[[case]]
+name = "upstream-aregister-06"
+journals = ["fixtures/oracle/reports/upstream/aregister/04.journal"]
+source = "aregister a"
+upstream = "hledger/test/aregister.test"
+notes = "6. aregister correctly aligns amounts when there are multiple commodities (#1656)."
+
+[[case]]
+name = "upstream-aregister-07"
+journals = ["fixtures/oracle/reports/upstream/aregister/05.journal"]
+source = "aregister --date2 a"
+upstream = "hledger/test/aregister.test"
+notes = "7. With --date2, it should show the secondary transaction date."
+
+[[case]]
+name = "upstream-aregister-08"
+journals = ["fixtures/oracle/reports/upstream/aregister/06.journal"]
+source = "aregister a"
+upstream = "hledger/test/aregister.test"
+notes = "8. aregister rounds amounts to display precision (#2407)"
+
+[[case]]
+name = "upstream-aregister-09"
+journals = ["fixtures/oracle/reports/upstream/aregister/07.journal"]
+source = "aregister --drop=1 d"
+upstream = "hledger/test/aregister.test"
+notes = "9. aregister should respect the drop flag including when combining a list of accounts"
+
+[[case]]
+name = "upstream-aregister-16"
+journals = ["fixtures/oracle/reports/upstream/aregister/11.journal"]
+source = "aregister --average expenses"
+upstream = "hledger/test/aregister.test"
+notes = "16. -A/--average shows the running average change per transaction, including"
+
+[[case]]
+name = "upstream-aregister-17"
+journals = ["fixtures/oracle/reports/upstream/aregister/11.journal"]
+source = "aregister --average expenses date:2026-02-"
+upstream = "hledger/test/aregister.test"
+notes = "17. By default, -A averages over the report period only (it implies --cumulative)."
+
+[[case]]
+name = "upstream-aregister-18"
+journals = ["fixtures/oracle/reports/upstream/aregister/11.journal"]
+source = "aregister --average --historical expenses date:2026-02-"
+upstream = "hledger/test/aregister.test"
+notes = "18. With -H, -A also includes the transactions before the report start date."
+
+[[case]]
+name = "upstream-balance-1148-01"
+journals = ["fixtures/oracle/reports/upstream/balance/1148/01.journal"]
+source = "balance --flat --no-total assets"
+upstream = "hledger/test/balance/1148.test"
+notes = "balance: long commodity names widen the default amount column (#1148)"
+
+[[case]]
+name = "upstream-balance-2196-01"
+journals = ["fixtures/oracle/reports/upstream/balance/2196/01.journal"]
+source = "balance --yearly --no-total"
+upstream = "hledger/test/balance/2196.test"
+notes = " (display flags dropped: -O html)"
+
+[[case]]
+name = "upstream-balance-373-layout-01"
+journals = ["fixtures/oracle/reports/upstream/balance/373-layout/01.journal"]
+source = "balance --tree --no-total"
+upstream = "hledger/test/balance/373-layout.test"
+notes = "1. simple balance report in tree mode with zero/boring parents"
+
+[[case]]
+name = "upstream-balance-373-layout-02"
+journals = ["fixtures/oracle/reports/upstream/balance/373-layout/01.journal"]
+source = "balance --flat --no-total"
+upstream = "hledger/test/balance/373-layout.test"
+notes = "2. simple balance report in flat mode"
+
+[[case]]
+name = "upstream-balance-373-layout-03"
+journals = ["fixtures/oracle/reports/upstream/balance/373-layout/01.journal"]
+source = "balance --yearly"
+upstream = "hledger/test/balance/373-layout.test"
+notes = "3. tabular balance report in flat mode"
+
+[[case]]
+name = "upstream-balance-373-layout-05"
+journals = ["fixtures/oracle/reports/upstream/balance/373-layout/01.journal"]
+source = "balance --yearly --tree"
+upstream = "hledger/test/balance/373-layout.test"
+notes = "5. tabular balance report in tree mode, hiding zero accounts"
+
+[[case]]
+name = "upstream-balance-balance-amt-01"
+journals = ["fixtures/oracle/reports/upstream/balance/balance-amt/01.journal"]
+source = "balance --no-total 'amt:>0'"
+upstream = "hledger/test/balance/balance-amt.test"
+notes = "1. amt: filters postings correctly"
+
+[[case]]
+name = "upstream-balance-balance-cur-01"
+journals = ["fixtures/oracle/reports/upstream/balance/balance-cur/01.journal"]
+source = "balance --no-total cur:A"
+upstream = "hledger/test/balance/balance-cur.test"
+notes = "1. cur: filters postings correctly"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-01"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "register"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "1. Here are the postings used in most tests below:"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-02"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly in 2013' --no-total"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "2. A period balance (flow) report. --no-total also works but isn't pretty."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-03"
+journals = ["fixtures/oracle/reports/upstream/balance/balance-multiperiod/01.journal"]
+source = "balance '--period=quarterly in 2013' --empty"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "3. With --empty, includes leading/trailing empty periods"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-04"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --cumulative"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "4. A cumulative ending balance report. Column totals are the sum of"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-05"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --cumulative not:cash"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "5. With the assets:cash account excluded.  As with a single-column"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-06"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --historical"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "6. A historical ending balance report."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-07"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' 'not:assets$'"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "7. With top-level accounts excluded. As always, column totals are the sum of"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-08"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --cumulative 'not:assets$'"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "8. cumulative:"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-10"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --depth=1"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "10. A flow report with depth limiting. The depth limit aggregates the three accounts as assets."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-11"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --depth=1 assets:"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "11. As above, but postings in the top-level assets account have been excluded."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-12"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --depth=1 --cumulative"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "12. A cumulative balance report with depth limiting."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-13"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --depth=1 --historical"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "13. A historical balance report with depth limiting."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-14"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --tree"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "14. The three multicol balance report types again, this time with --tree"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-15"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --cumulative --tree"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "15."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-16"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance '--period=monthly from 2013' --historical --tree"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "16."
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-17"
+journals = ["fixtures/oracle/reports/upstream/balance/balance-multiperiod/02.journal"]
+source = "balance --monthly --date2"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "17. --date2 should work"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-18"
+journals = ["fixtures/oracle/reports/upstream/balance/balance-multiperiod/03.journal"]
+source = "balance '--period=monthly 2014/1/10-2014/2/20'"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "18. Here, the report interval is monthly (interval size is one month)"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-19"
+journals = ["fixtures/oracle/reports/upstream/balance/balance-multiperiod/04.journal"]
+source = "balance --no-total --historical --yearly --begin=2025"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "19. The historical balances are shown here even though the report period contains no postings. (#2403)"
+
+[[case]]
+name = "upstream-balance-balance-multiperiod-20"
+journals = ["fixtures/oracle/reports/upstream/balance/balance-multiperiod/04.journal"]
+source = "balance --no-total --yearly --begin=2025"
+upstream = "hledger/test/balance/balance-multiperiod.test"
+notes = "20. Without -H, no balance changes are shown here, even with -E."
+
+[[case]]
+name = "upstream-balance-balance-01"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --tree"
+upstream = "hledger/test/balance/balance.test"
+notes = "1."
+
+[[case]]
+name = "upstream-balance-balance-02"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --tree o"
+upstream = "hledger/test/balance/balance.test"
+notes = "2."
+
+[[case]]
+name = "upstream-balance-balance-03"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/01.journal"]
+source = "balance --begin=2016 --end=2017 --no-total"
+upstream = "hledger/test/balance/balance.test"
+notes = "3. Period reporting works for a specific year"
+
+[[case]]
+name = "upstream-balance-balance-04"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/02.journal"]
+source = "balance --tree --begin=2015 --end=2017 --no-total"
+upstream = "hledger/test/balance/balance.test"
+notes = "4. Period reporting works for two years"
+
+[[case]]
+name = "upstream-balance-balance-05"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/03.journal"]
+source = "balance --tree --begin=2015/11 --end=2015/12 --no-total"
+upstream = "hledger/test/balance/balance.test"
+notes = "5. Period reporting works for one month"
+
+[[case]]
+name = "upstream-balance-balance-06"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/04.journal"]
+source = "balance --begin=2016/10 --end=2016/11"
+upstream = "hledger/test/balance/balance.test"
+notes = "6. Period reporting works for one month in another year"
+
+[[case]]
+name = "upstream-balance-balance-07"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/05.journal"]
+source = "balance --no-total"
+upstream = "hledger/test/balance/balance.test"
+notes = "7. Default CSV output.  (display flags dropped: --output-format=csv)"
+
+[[case]]
+name = "upstream-balance-balance-08"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/06.journal"]
+source = "balance --no-total --tree"
+upstream = "hledger/test/balance/balance.test"
+notes = "8. CSV output in tree mode. (display flags dropped: --output-format=csv)"
+
+[[case]]
+name = "upstream-balance-balance-09"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/07.journal"]
+source = "balance --no-total"
+upstream = "hledger/test/balance/balance.test"
+notes = "9. CSV output always does not show thousands separators (display flags dropped: --output-format=csv)"
+
+[[case]]
+name = "upstream-balance-balance-10"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/08.journal"]
+source = "balance --no-total --empty --declared --tree --depth=2 a"
+upstream = "hledger/test/balance/balance.test"
+notes = "10. --declared includes all declared leaf accounts, even if they have no postings."
+
+[[case]]
+name = "upstream-balance-balance-11"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/08.journal"]
+source = "balance --no-total --empty --declared --flat"
+upstream = "hledger/test/balance/balance.test"
+notes = "11. In list mode we can see that declared accounts are included, even if they have no postings."
+
+[[case]]
+name = "upstream-balance-balance-12"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/08.journal"]
+source = "balance --no-total --empty --declared not:a"
+upstream = "hledger/test/balance/balance.test"
+notes = "12. not:ACCT queries work with declared accounts."
+
+[[case]]
+name = "upstream-balance-balance-13"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/09.journal"]
+source = "balance --monthly"
+upstream = "hledger/test/balance/balance.test"
+notes = "13. An empty periodic report in HTML output does not break. (display flags dropped: -O html)"
+
+[[case]]
+name = "upstream-balance-balance-14"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/10.journal"]
+source = "balance --monthly --row-total"
+upstream = "hledger/test/balance/balance.test"
+notes = "14. An empty totals column in HTML output does not break (#1933). (display flags dropped: -O html)"
+
+[[case]]
+name = "upstream-balance-balance-15"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/11.journal"]
+source = "balance --count"
+upstream = "hledger/test/balance/balance.test"
+notes = "15. --count counts postings."
+
+[[case]]
+name = "upstream-balance-balance-16"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/11.journal"]
+source = "balance --count --depth=1"
+upstream = "hledger/test/balance/balance.test"
+notes = "16. --count counts clipped postings."
+
+[[case]]
+name = "upstream-balance-balance-17"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/11.journal"]
+source = "balance --count --tree"
+upstream = "hledger/test/balance/balance.test"
+notes = "17. --count counts inclusive postings with --tree."
+
+[[case]]
+name = "upstream-balance-balance-18"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --flat --empty"
+upstream = "hledger/test/balance/balance.test"
+notes = "18. Make sure that balance --flat --empty does not display implied"
+
+[[case]]
+name = "upstream-balance-balance-19"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --begin=3000-01-01"
+upstream = "hledger/test/balance/balance.test"
+notes = "19. Shows zero if period starts after all transactions"
+
+[[case]]
+name = "upstream-balance-balance-20"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --end=1000-01-01"
+upstream = "hledger/test/balance/balance.test"
+notes = "20. Shows zero if period ends before all transactions"
+
+[[case]]
+name = "upstream-balance-balance-21"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --begin=1000-01-01 --end=1000-01-02"
+upstream = "hledger/test/balance/balance.test"
+notes = "20. Shows zero if period starts and ends before all transactions"
+
+[[case]]
+name = "upstream-balance-balance-22"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/12.journal"]
+source = "balance"
+upstream = "hledger/test/balance/balance.test"
+notes = "19. Shows zero on empty journal"
+
+[[case]]
+name = "upstream-balance-balance-23"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/13.journal"]
+source = "balance --empty --declared"
+upstream = "hledger/test/balance/balance.test"
+notes = "21. Ordering of accounts with no postings is preserved when --declared and --empty are used"
+
+[[case]]
+name = "upstream-balance-balance-25"
+journals = ["fixtures/oracle/reports/upstream/balance/balance/15.journal"]
+source = "balance --count --weekly --row-total --average"
+upstream = "hledger/test/balance/balance.test"
+notes = "23. Counts are whole numbers, whatever the journal's display style for amounts with no commodity,"
+
+[[case]]
+name = "upstream-balance-base-url-06"
+journals = ["fixtures/oracle/reports/upstream/balance/base-url/06.journal"]
+source = "balance --weekly"
+upstream = "hledger/test/balance/base-url.test"
+notes = "6. Without --base-url, no links. (display flags dropped: -O html)"
+
+[[case]]
+name = "upstream-balance-bcexample-01"
+journals = ["fixtures/oracle/reports/upstream/files/bcexample.journal"]
+source = "balance --tree --depth=1"
+upstream = "hledger/test/balance/bcexample.test"
+notes = " (display flags dropped: --color=always)"
+
+[[case]]
+name = "upstream-balance-budget-sorting-01"
+journals = ["fixtures/oracle/reports/upstream/balance/budget-sorting/01.journal"]
+source = "balance --budget --daily --row-total --no-total"
+upstream = "hledger/test/balance/budget-sorting.test"
+
+[[case]]
+name = "upstream-balance-budget-sorting-02"
+journals = ["fixtures/oracle/reports/upstream/balance/budget-sorting/02.journal"]
+source = "balance --budget --daily --row-total --no-total"
+upstream = "hledger/test/balance/budget-sorting.test"
+
+[[case]]
+name = "upstream-balance-budget-sorting-03"
+journals = ["fixtures/oracle/reports/upstream/balance/budget-sorting/02.journal"]
+source = "balance --budget --daily --row-total --no-total --sort-amount"
+upstream = "hledger/test/balance/budget-sorting.test"
+
+[[case]]
+name = "upstream-balance-budget-sorting-04"
+journals = ["fixtures/oracle/reports/upstream/balance/budget-sorting/02.journal"]
+source = "balance --budget --daily --row-total --no-total --sort-amount --tree"
+upstream = "hledger/test/balance/budget-sorting.test"
+
+[[case]]
+name = "upstream-balance-budget-01"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/01.journal"]
+source = "balance --daily --begin=2016-12-01 --end=2016-12-04 --budget"
+upstream = "hledger/test/balance/budget.test"
+notes = "1. Test --budget switch"
+
+[[case]]
+name = "upstream-balance-budget-02"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/01.journal"]
+source = "balance --daily --begin=2016-12-01 --end=2016-12-04 --budget --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "2. -E"
+
+[[case]]
+name = "upstream-balance-budget-03"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/02.journal"]
+source = "balance --daily --begin=2016-12-01 --end=2016-12-04 --budget"
+upstream = "hledger/test/balance/budget.test"
+notes = "3. Test that budget works with mix of commodities"
+
+[[case]]
+name = "upstream-balance-budget-04"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/03.journal"]
+source = "balance --budget"
+upstream = "hledger/test/balance/budget.test"
+notes = "4. --budget with no interval shows total budget for the journal period"
+
+[[case]]
+name = "upstream-balance-budget-05"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/03.journal"]
+source = "balance --budget --daily"
+upstream = "hledger/test/balance/budget.test"
+notes = "5. Multiple periodic transactions with different intervals are combined. "
+
+[[case]]
+name = "upstream-balance-budget-06"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/03.journal"]
+source = "balance --budget --weekly"
+upstream = "hledger/test/balance/budget.test"
+notes = "6. Budget goals with higher frequency than the report get added up appropriately."
+
+[[case]]
+name = "upstream-balance-budget-07"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/04.journal"]
+source = "balance --budget --daily"
+upstream = "hledger/test/balance/budget.test"
+notes = "7. A bounded two day budget. The end date is exclusive as usual."
+
+[[case]]
+name = "upstream-balance-budget-08"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/05.journal"]
+source = "balance --budget --daily"
+upstream = "hledger/test/balance/budget.test"
+notes = "8. Multiple bounded budgets."
+
+[[case]]
+name = "upstream-balance-budget-09"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/05.journal"]
+source = "balance --budget --daily --begin=2018/1/3"
+upstream = "hledger/test/balance/budget.test"
+notes = "9. A from A to B budget should not be included in a report beginning on B."
+
+[[case]]
+name = "upstream-balance-budget-10"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/06.journal"]
+source = "balance --budget --daily date:2018/1/1-2018/1/3"
+upstream = "hledger/test/balance/budget.test"
+notes = "10. accounts with non-zero budget should be shown by default "
+
+[[case]]
+name = "upstream-balance-budget-11"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/06.journal"]
+source = "balance --budget --daily --empty date:2018/1/1-2018/1/3"
+upstream = "hledger/test/balance/budget.test"
+notes = "11. With -E, zeroes are shown"
+
+[[case]]
+name = "upstream-balance-budget-12"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/07.journal"]
+source = "balance --budget --no-total"
+upstream = "hledger/test/balance/budget.test"
+notes = "12. subaccounts of budgeted accounts count towards budget"
+
+[[case]]
+name = "upstream-balance-budget-13"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/08.journal"]
+source = "balance --budget"
+upstream = "hledger/test/balance/budget.test"
+notes = "13. budget goals on both parent and subaccounts are counted"
+
+[[case]]
+name = "upstream-balance-budget-14"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/08.journal"]
+source = "balance --budget --tree"
+upstream = "hledger/test/balance/budget.test"
+notes = "14. tree mode"
+
+[[case]]
+name = "upstream-balance-budget-16"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/10.journal"]
+source = "balance --budget"
+upstream = "hledger/test/balance/budget.test"
+notes = "16. With subaccounts, child accounts are properly included in the parent balance when budget is checked"
+
+[[case]]
+name = "upstream-balance-budget-17"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/10.journal"]
+source = "balance --budget --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "17."
+
+[[case]]
+name = "upstream-balance-budget-18"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/10.journal"]
+source = "balance --budget --tree"
+upstream = "hledger/test/balance/budget.test"
+notes = "18."
+
+[[case]]
+name = "upstream-balance-budget-19"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/10.journal"]
+source = "balance --budget --tree --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "19."
+
+[[case]]
+name = "upstream-balance-budget-20"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/10.journal"]
+source = "balance --end=2019-01-02 --budget --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "20. Also should work when there are no postings directly in budgeted parents (#1800)"
+
+[[case]]
+name = "upstream-balance-budget-21"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/10.journal"]
+source = "balance --end=2019-01-02 --budget --tree --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "21. Also should work when there are no postings directly in budgeted parents with --tree (#1800)"
+
+[[case]]
+name = "upstream-balance-budget-22"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/11.journal"]
+source = "balance --budget"
+upstream = "hledger/test/balance/budget.test"
+notes = "22. Subaccounts + nested budgets"
+
+[[case]]
+name = "upstream-balance-budget-23"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/11.journal"]
+source = "balance --budget --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "23."
+
+[[case]]
+name = "upstream-balance-budget-24"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/11.journal"]
+source = "balance --budget --tree"
+upstream = "hledger/test/balance/budget.test"
+notes = "24."
+
+[[case]]
+name = "upstream-balance-budget-25"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/11.journal"]
+source = "balance --budget --tree --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "25."
+
+[[case]]
+name = "upstream-balance-budget-26"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/12.journal"]
+source = "balance --budget"
+upstream = "hledger/test/balance/budget.test"
+notes = "26. Zero budget == no budget"
+
+[[case]]
+name = "upstream-balance-budget-27"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/12.journal"]
+source = "balance --budget --empty"
+upstream = "hledger/test/balance/budget.test"
+notes = "27. -E shows d and e"
+
+[[case]]
+name = "upstream-balance-budget-28"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/12.journal"]
+source = "balance --budget --row-total --average not:income"
+upstream = "hledger/test/balance/budget.test"
+notes = "28. The totals row shows correct totals."
+
+[[case]]
+name = "upstream-balance-budget-31"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/13.journal"]
+source = "balance --budget --monthly"
+upstream = "hledger/test/balance/budget.test"
+notes = "31. You would expect this to show a budget goal in jan, feb, mar."
+
+[[case]]
+name = "upstream-balance-budget-32"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/13.journal"]
+source = "balance --budget --monthly date:2020q1"
+upstream = "hledger/test/balance/budget.test"
+notes = "32. Specifying the report period works around it."
+
+[[case]]
+name = "upstream-balance-budget-33"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/14.journal"]
+source = "balance --budget=weekly --period=2021-01"
+upstream = "hledger/test/balance/budget.test"
+notes = "33, 34. Select from multiple named budgets."
+
+[[case]]
+name = "upstream-balance-budget-34"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/14.journal"]
+source = "balance --budget=monthly --period=2021-01"
+upstream = "hledger/test/balance/budget.test"
+notes = "33, 34. Select from multiple named budgets."
+
+[[case]]
+name = "upstream-balance-budget-35"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/15.journal"]
+source = "balance --budget --monthly --cumulative"
+upstream = "hledger/test/balance/budget.test"
+notes = "35. Cumulative budget report."
+
+[[case]]
+name = "upstream-balance-budget-36"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/15.journal"]
+source = "balance --budget --monthly --historical --begin=2022-02-01"
+upstream = "hledger/test/balance/budget.test"
+notes = "36. Historical budget report."
+
+[[case]]
+name = "upstream-balance-budget-37"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/16.journal"]
+source = "balance --budget --monthly --historical --period=2020q1"
+upstream = "hledger/test/balance/budget.test"
+notes = "37. Historical budget report where the periodic transaction has date bounds."
+
+[[case]]
+name = "upstream-balance-budget-40"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/19.journal"]
+source = "balance --budget --period=202308 --tree"
+upstream = "hledger/test/balance/budget.test"
+notes = "40. In tree-mode budget reports, parent accounts with no actual or goal amounts"
+
+[[case]]
+name = "upstream-balance-budget-42"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/19.journal"]
+source = "balance --budget --monthly --end=2023-10 --row-total --average --no-total"
+upstream = "hledger/test/balance/budget.test"
+notes = "42. Multicolumn budget report with --row-total and --average"
+
+[[case]]
+name = "upstream-balance-budget-43"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/19.journal"]
+source = "balance --budget --monthly --end=2023-10 --row-total --average --no-total --summary-only"
+upstream = "hledger/test/balance/budget.test"
+notes = "43. Multicolumn budget report with --row-total, --average, and --summary-only"
+
+[[case]]
+name = "upstream-balance-budget-45"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/20.journal"]
+source = "balance --budget --monthly --begin=2024-01 --end=2024-02 --cleared"
+upstream = "hledger/test/balance/budget.test"
+notes = "45. A status query filters the actual amounts but not the budget goals. (#2545)"
+
+[[case]]
+name = "upstream-balance-budget-46"
+journals = ["fixtures/oracle/reports/upstream/balance/budget/20.journal"]
+source = "balance --budget --monthly --begin=2024-01 --end=2024-02 desc:grocery"
+upstream = "hledger/test/balance/budget.test"
+notes = "46. Likewise a description query. (#2545)"
+
+[[case]]
+name = "upstream-balance-date2-01"
+journals = ["fixtures/oracle/reports/upstream/balance/date2/01.journal"]
+source = "balance '--period=in 2009' --date2 --no-total"
+upstream = "hledger/test/balance/date2.test"
+notes = "1. --date2 ignores postings with secondary dates outside the range"
+
+[[case]]
+name = "upstream-balance-date2-02"
+journals = ["fixtures/oracle/reports/upstream/balance/date2/01.journal"]
+source = "balance --date2 --no-total date:2009"
+upstream = "hledger/test/balance/date2.test"
+notes = "2. Above but with date: queries"
+
+[[case]]
+name = "upstream-balance-date2-03"
+journals = ["fixtures/oracle/reports/upstream/balance/date2/01.journal"]
+source = "balance '--period=in 2010' --date2 --no-total"
+upstream = "hledger/test/balance/date2.test"
+notes = "3. --date2 sees postings with secondary dates inside the range"
+
+[[case]]
+name = "upstream-balance-date2-04"
+journals = ["fixtures/oracle/reports/upstream/balance/date2/01.journal"]
+source = "balance --date2 --no-total date:2010"
+upstream = "hledger/test/balance/date2.test"
+notes = "4. Above but with date: queries"
+
+[[case]]
+name = "upstream-balance-depth-01"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=1"
+upstream = "hledger/test/balance/depth.test"
+notes = "1."
+
+[[case]]
+name = "upstream-balance-depth-02"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=2 --depth=1"
+upstream = "hledger/test/balance/depth.test"
+notes = "2. If more than one flat depth, take the later one, when the later is smaller"
+
+[[case]]
+name = "upstream-balance-depth-03"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=1 --depth=2"
+upstream = "hledger/test/balance/depth.test"
+notes = "3. If more than one flat depth, take the later one, when the later is bigger"
+
+[[case]]
+name = "upstream-balance-depth-04"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total depth:1 depth:2"
+upstream = "hledger/test/balance/depth.test"
+notes = "4. If more than one flat depth when supplied with query terms, take the smaller one, even if it's not last"
+
+[[case]]
+name = "upstream-balance-depth-05"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=0 assets"
+upstream = "hledger/test/balance/depth.test"
+notes = "5. Depth 0 aggregates everything into one line"
+
+[[case]]
+name = "upstream-balance-depth-06"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --monthly --end=2008/2 --depth=0 assets"
+upstream = "hledger/test/balance/depth.test"
+notes = "6. Ditto in a multi-column balance report."
+
+[[case]]
+name = "upstream-balance-depth-07"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=assets=1 --depth=2"
+upstream = "hledger/test/balance/depth.test"
+notes = "7. Aggregate at different levels for regular expressions"
+
+[[case]]
+name = "upstream-balance-depth-08"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=assets:bank=2 --depth=assets=1 assets"
+upstream = "hledger/test/balance/depth.test"
+notes = "8. If two regexps match, use the more specific one"
+
+[[case]]
+name = "upstream-balance-depth-09"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=assets=2 --depth=1"
+upstream = "hledger/test/balance/depth.test"
+notes = "9. If a regexp matches, don't use the flat depth"
+
+[[case]]
+name = "upstream-balance-depth-10"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=assets=1 --depth=2 --tree"
+upstream = "hledger/test/balance/depth.test"
+notes = "10. Aggregate at different levels for regular expressions for tree mode"
+
+[[case]]
+name = "upstream-balance-depth-11"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=assets=2 --depth=1 --tree"
+upstream = "hledger/test/balance/depth.test"
+notes = "11. If a regexp matches, don't use the flat depth in tree mode"
+
+[[case]]
+name = "upstream-balance-depth-12"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --no-total --depth=assets:bank=2 --depth=assets=1 --tree assets"
+upstream = "hledger/test/balance/depth.test"
+notes = "12. If two regexps match, use the more specific one in tree mode"
+
+[[case]]
+name = "upstream-balance-drop-01"
+journals = ["fixtures/oracle/reports/upstream/balance/drop/01.journal"]
+source = "balance --flat --no-total --drop=1"
+upstream = "hledger/test/balance/drop.test"
+notes = "1. Drop works in flat mode"
+
+[[case]]
+name = "upstream-balance-drop-03"
+journals = ["fixtures/oracle/reports/upstream/balance/drop/01.journal"]
+source = "balance --tree --no-total --drop=1"
+upstream = "hledger/test/balance/drop.test"
+notes = "1. Drop works in flat mode"
+
+[[case]]
+name = "upstream-balance-drop-05"
+journals = ["fixtures/oracle/reports/upstream/balance/drop/01.journal"]
+source = "balance --flat --drop=1"
+upstream = "hledger/test/balance/drop.test"
+notes = "5. Drop does not affect the total row's heading. (#2688) (display flags dropped: --output-format=csv)"
+
+[[case]]
+name = "upstream-balance-layout-01"
+journals = ["fixtures/oracle/reports/upstream/files/bcexample.journal"]
+source = "balance --depth=3 'assets.*etrade'"
+upstream = "hledger/test/balance/layout.test"
+notes = "1. Balance report csv output with no commodity columns. (display flags dropped: -O csv)"
+
+[[case]]
+name = "upstream-balance-layout-07"
+journals = ["fixtures/oracle/reports/upstream/files/bcexample.journal"]
+source = "balance --row-total --yearly --depth=3 'assets.*etrade'"
+upstream = "hledger/test/balance/layout.test"
+notes = "7. Multicolumn balance report csv output with no commodity columns. (display flags dropped: -O csv)"
+
+[[case]]
+name = "upstream-balance-multicommodity-01"
+journals = ["fixtures/oracle/reports/upstream/balance/multicommodity/01.journal"]
+source = "balance --yearly"
+upstream = "hledger/test/balance/multicommodity.test"
+notes = "1. In tabular balance reports, display on a single line by default"
+
+[[case]]
+name = "upstream-balance-no-total-no-elide-01"
+journals = ["fixtures/oracle/reports/upstream/balance/no-total-no-elide/01.journal"]
+source = "balance"
+upstream = "hledger/test/balance/no-total-no-elide.test"
+notes = "1. One commodity. Zero accounts should be elided but the final total should not."
+
+[[case]]
+name = "upstream-balance-no-total-no-elide-05"
+journals = ["fixtures/oracle/reports/upstream/balance/no-total-no-elide/04.journal"]
+source = "balance --tree --no-total"
+upstream = "hledger/test/balance/no-total-no-elide.test"
+notes = "5. Zero-balance leaves should also be hidden by default."
+
+[[case]]
+name = "upstream-balance-no-total-no-elide-06"
+journals = ["fixtures/oracle/reports/upstream/balance/no-total-no-elide/04.journal"]
+source = "balance --tree --no-total --empty"
+upstream = "hledger/test/balance/no-total-no-elide.test"
+notes = "6. Zero-balance leaves should be displayed in tree mode when --empty"
+
+[[case]]
+name = "upstream-balance-no-total-no-elide-09"
+journals = ["fixtures/oracle/reports/upstream/balance/no-total-no-elide/04.journal"]
+source = "balance --tree --no-total --yearly"
+upstream = "hledger/test/balance/no-total-no-elide.test"
+notes = "9. Same as 5 for multiperiod"
+
+[[case]]
+name = "upstream-balance-no-total-no-elide-10"
+journals = ["fixtures/oracle/reports/upstream/balance/no-total-no-elide/04.journal"]
+source = "balance --tree --no-total --yearly --empty"
+upstream = "hledger/test/balance/no-total-no-elide.test"
+notes = "10. Same as 6 for mulitperiod"
+
+[[case]]
+name = "upstream-balance-no-total-no-elide-12"
+journals = ["fixtures/oracle/reports/upstream/balance/no-total-no-elide/04.journal"]
+source = "balance --flat --no-total --empty"
+upstream = "hledger/test/balance/no-total-no-elide.test"
+notes = "12. In flat mode, display all zero-balance accounts, including non-leaves"
+
+[[case]]
+name = "upstream-balance-no-total-no-elide-13"
+journals = ["fixtures/oracle/reports/upstream/balance/no-total-no-elide/04.journal"]
+source = "balance --flat --no-total --yearly --empty"
+upstream = "hledger/test/balance/no-total-no-elide.test"
+notes = "13. Same as 11 for multiperiod"
+
+[[case]]
+name = "upstream-balance-percent-01"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --percent --tree expenses"
+upstream = "hledger/test/balance/percent.test"
+notes = "1. Single column percent"
+
+[[case]]
+name = "upstream-balance-percent-02"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balance --percent --period=quarterly expenses"
+upstream = "hledger/test/balance/percent.test"
+notes = "2. Multi column percent"
+
+[[case]]
+name = "upstream-balance-period-titles-01"
+journals = ["fixtures/oracle/reports/upstream/balance/period-titles/01.journal"]
+source = "balance --monthly"
+upstream = "hledger/test/balance/period-titles.test"
+notes = "1. compact headings are the default, describing subperiods in compact form when feasible"
+
+[[case]]
+name = "upstream-balance-pretty-01"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance --monthly"
+upstream = "hledger/test/balance/pretty.test"
+notes = "1. With --pretty=yes, tables use box drawing characters and more borders. (display flags dropped: --pretty=yes)"
+
+[[case]]
+name = "upstream-balance-sorting-01"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/01.journal"]
+source = "balance --no-total --tree"
+upstream = "hledger/test/balance/sorting.test"
+notes = "1. In tree mode, rows are sorted alphabetically by account name, at each tree level. "
+
+[[case]]
+name = "upstream-balance-sorting-02"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/01.journal"]
+source = "balance --no-total --flat"
+upstream = "hledger/test/balance/sorting.test"
+notes = "2. In flat mode, unused parent accounts are not added (b)."
+
+[[case]]
+name = "upstream-balance-sorting-03"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/02.journal"]
+source = "balance --no-total --tree"
+upstream = "hledger/test/balance/sorting.test"
+notes = "3. With account directives, in tree mode, at each tree level"
+
+[[case]]
+name = "upstream-balance-sorting-04"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/02.journal"]
+source = "balance --no-total --flat"
+upstream = "hledger/test/balance/sorting.test"
+notes = "4. In flat mode, unused parent accounts are not added (b)."
+
+[[case]]
+name = "upstream-balance-sorting-05"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/03.journal"]
+source = "balance --no-total --sort-amount --flat"
+upstream = "hledger/test/balance/sorting.test"
+notes = "5. In flat mode with -S, largest (most-positive) amounts are shown first:"
+
+[[case]]
+name = "upstream-balance-sorting-06"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/03.journal"]
+source = "balance --no-total --sort-amount --tree"
+upstream = "hledger/test/balance/sorting.test"
+notes = "6. In tree mode with -S, rows are sorted by largest amount, and then by account name, at each tree level."
+
+[[case]]
+name = "upstream-balance-sorting-07"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/04.journal"]
+source = "balance --no-total --sort-amount --tree"
+upstream = "hledger/test/balance/sorting.test"
+notes = "7. In hledger 1.4-1.10, when the larger amount was composed of differently-priced amounts,"
+
+[[case]]
+name = "upstream-balance-sorting-08"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/04.journal"]
+source = "balance --no-total --sort-amount --flat"
+upstream = "hledger/test/balance/sorting.test"
+notes = "8. Same in flat mode."
+
+[[case]]
+name = "upstream-balance-sorting-09"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/05.journal"]
+source = "balance --no-total --sort-amount --tree"
+upstream = "hledger/test/balance/sorting.test"
+notes = "9. #1279 in hledger 1.11-1.18, bal -S did not respect the hierarchy. Should work now:"
+
+[[case]]
+name = "upstream-balance-sorting-10"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/05.journal"]
+source = "balance --no-total --sort-amount --historical --flat"
+upstream = "hledger/test/balance/sorting.test"
+notes = "10. #1287 bal -S -H did not sort by amount, should work now:"
+
+[[case]]
+name = "upstream-balance-sorting-11"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/05.journal"]
+source = "balance --no-total --sort-amount --cumulative --flat"
+upstream = "hledger/test/balance/sorting.test"
+notes = "11. #1287 and bal -S --cumulative:"
+
+[[case]]
+name = "upstream-balance-sorting-12"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/06.journal"]
+source = "balance --no-total --sort-amount"
+upstream = "hledger/test/balance/sorting.test"
+notes = "12. #1283 most-negative amounts are sorted last, so eg largest revenues/liabilities are last:"
+
+[[case]]
+name = "upstream-balance-sorting-13"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/06.journal"]
+source = "balance --no-total --sort-amount --invert"
+upstream = "hledger/test/balance/sorting.test"
+notes = "13. This can be worked around by using --invert (sorting happens after sign-flipping):"
+
+[[case]]
+name = "upstream-balance-sorting-14"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/06.journal"]
+source = "incomestatement --no-total --sort-amount"
+upstream = "hledger/test/balance/sorting.test"
+notes = "14. Or a sign-flipping command like incomestatement:"
+
+[[case]]
+name = "upstream-balance-sorting-15"
+journals = ["fixtures/oracle/reports/upstream/balance/sorting/07.journal"]
+source = "balance --no-total --sort-amount"
+upstream = "hledger/test/balance/sorting.test"
+notes = "15. When sorting by amount with different commodities, missing commodities are"
+
+[[case]]
+name = "upstream-balance-transpose-01"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance --monthly --average --transpose"
+upstream = "hledger/test/balance/transpose.test"
+
+[[case]]
+name = "upstream-balance-transpose-03"
+journals = ["fixtures/oracle/reports/upstream/files/balance-multicol.journal"]
+source = "balance --monthly --average --transpose --transpose"
+upstream = "hledger/test/balance/transpose.test"
+
+[[case]]
+name = "upstream-balance-transpose-04"
+journals = ["fixtures/oracle/reports/upstream/balance/transpose/01.journal"]
+source = "balance --daily --begin=2016-12-01 --end=2016-12-04 --budget"
+upstream = "hledger/test/balance/transpose.test"
+
+[[case]]
+name = "upstream-balancesheet-01"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/01.journal"]
+source = "balancesheet"
+upstream = "hledger/test/balancesheet.test"
+notes = "1. A trivial balance sheet. With no accounts of type Asset declared,"
+
+[[case]]
+name = "upstream-balancesheet-02"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/02.journal"]
+source = "balancesheet"
+upstream = "hledger/test/balancesheet.test"
+notes = "2. Account type autodetection is case insensitive."
+
+[[case]]
+name = "upstream-balancesheet-03"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balancesheet '--period=monthly in 2008'"
+upstream = "hledger/test/balancesheet.test"
+notes = "3. monthly balance sheet, normal positive sign"
+
+[[case]]
+name = "upstream-balancesheet-04"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balancesheet '--period=monthly in 2008' --tree"
+upstream = "hledger/test/balancesheet.test"
+notes = "4. monthly balance sheet in tree mode"
+
+[[case]]
+name = "upstream-balancesheet-05"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "balancesheet '--period=monthly in 2008' --no-total --average --row-total"
+upstream = "hledger/test/balancesheet.test"
+notes = "5. monthly balancesheet with average column and without overall totals row."
+
+[[case]]
+name = "upstream-balancesheet-06"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/03.journal"]
+source = "balancesheet"
+upstream = "hledger/test/balancesheet.test"
+notes = "6. Tree output still works, #565"
+
+[[case]]
+name = "upstream-balancesheet-07"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/04.journal"]
+source = "balancesheet --flat"
+upstream = "hledger/test/balancesheet.test"
+notes = "7. Flat output still works, #552"
+
+[[case]]
+name = "upstream-balancesheet-08"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/05.journal"]
+source = "balancesheet --yearly --average"
+upstream = "hledger/test/balancesheet.test"
+notes = "8. An empty section does not disrupt the overall totals, #588"
+
+[[case]]
+name = "upstream-balancesheet-09"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/06.journal"]
+source = "balancesheet --monthly"
+upstream = "hledger/test/balancesheet.test"
+notes = "9. With --pretty, tables use box-drawing characters and more borders. (display flags dropped: --pretty)"
+
+[[case]]
+name = "upstream-balancesheet-10"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/07.journal"]
+source = "balancesheet --tree"
+upstream = "hledger/test/balancesheet.test"
+notes = "10. Check that accounts brought to zero by subaccount balances"
+
+[[case]]
+name = "upstream-balancesheet-11"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/08.journal"]
+source = "balancesheet --begin=2020-03-02"
+upstream = "hledger/test/balancesheet.test"
+notes = "11. Check that starting balances are also filtered by subreport query. (See issue #1335)"
+
+[[case]]
+name = "upstream-balancesheet-12"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/08.journal"]
+source = "balancesheet --tree"
+upstream = "hledger/test/balancesheet.test"
+notes = "12. CSV output. It always shows full account names, even in tree mode (#1566). (display flags dropped: --output-format=csv)"
+
+[[case]]
+name = "upstream-balancesheet-13"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/08.journal"]
+source = "balancesheet --tree --drop=1"
+upstream = "hledger/test/balancesheet.test"
+notes = "13. CSV output supports --drop. (display flags dropped: --output-format=csv)"
+
+[[case]]
+name = "upstream-balancesheet-14"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/09.journal"]
+source = "balancesheet"
+upstream = "hledger/test/balancesheet.test"
+notes = "14. CSV output drops thousands separators (display flags dropped: --output-format=csv)"
+
+[[case]]
+name = "upstream-balancesheet-20"
+journals = ["fixtures/oracle/reports/upstream/balancesheet/15.journal"]
+source = "balancesheet --count"
+upstream = "hledger/test/balancesheet.test"
+notes = "20. --count shows positive counts in every section, and their sum as the net."
+
+[[case]]
+name = "upstream-balancesheetequity-04"
+journals = ["fixtures/oracle/reports/upstream/balancesheetequity/04.journal"]
+source = "balancesheetequity equity"
+upstream = "hledger/test/balancesheetequity.test"
+notes = "4. Without valuation, there is no unrealised gain row."
+
+[[case]]
+name = "upstream-balancesheetequity-05"
+journals = ["fixtures/oracle/reports/upstream/balancesheetequity/05.journal"]
+source = "balancesheetequity --no-total equity"
+upstream = "hledger/test/balancesheetequity.test"
+notes = "5. Revenues and expenses not yet retained are shown as retained earnings, so the report balances."
+
+[[case]]
+name = "upstream-balancesheetequity-06"
+journals = ["fixtures/oracle/reports/upstream/balancesheetequity/06.journal"]
+source = "balancesheetequity --no-total equity"
+upstream = "hledger/test/balancesheetequity.test"
+notes = "6. After a close --retain, only later earnings are added to the retained earnings row."
+
+[[case]]
+name = "upstream-balancesheetequity-07"
+journals = ["fixtures/oracle/reports/upstream/balancesheetequity/07.journal"]
+source = "balancesheetequity tag:entity=js"
+upstream = "hledger/test/balancesheetequity.test"
+notes = "7. The calculated rows carry their source postings' tags, so a tag query can scope a balanced report."
+
+[[case]]
+name = "upstream-cashflow-01"
+journals = ["fixtures/oracle/reports/upstream/cashflow/01.journal"]
+source = "cashflow"
+upstream = "hledger/test/cashflow.test"
+notes = "1."
+
+[[case]]
+name = "upstream-cashflow-02"
+journals = ["fixtures/oracle/reports/upstream/cashflow/02.journal"]
+source = "cashflow --begin=2016 --end=2017"
+upstream = "hledger/test/cashflow.test"
+notes = "2. Period reporting works for a specific year"
+
+[[case]]
+name = "upstream-cashflow-03"
+journals = ["fixtures/oracle/reports/upstream/cashflow/02.journal"]
+source = "cashflow --begin=2015 --end=2017"
+upstream = "hledger/test/cashflow.test"
+notes = "3. Period reporting works for two years"
+
+[[case]]
+name = "upstream-cashflow-04"
+journals = ["fixtures/oracle/reports/upstream/cashflow/02.journal"]
+source = "cashflow --begin=2015/11 --end=2015/12"
+upstream = "hledger/test/cashflow.test"
+notes = "4. Period reporting works for one month"
+
+[[case]]
+name = "upstream-cashflow-05"
+journals = ["fixtures/oracle/reports/upstream/cashflow/02.journal"]
+source = "cashflow --begin=2016/10 --end=2016/11"
+upstream = "hledger/test/cashflow.test"
+notes = "5. Period reporting works for one month in another year"
+
+[[case]]
+name = "upstream-cashflow-06"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "cashflow '--period=monthly in 2008'"
+upstream = "hledger/test/cashflow.test"
+notes = "6. Multicolumn test"
+
+[[case]]
+name = "upstream-cashflow-07"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "cashflow '--period=monthly in 2008' --average --historical"
+upstream = "hledger/test/cashflow.test"
+notes = "7. Multicolumn test (historical)"
+
+[[case]]
+name = "upstream-cashflow-09"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "cashflow --no-total"
+upstream = "hledger/test/cashflow.test"
+notes = "9. with -N"
+
+[[case]]
+name = "upstream-cashflow-10"
+journals = ["fixtures/oracle/reports/upstream/cashflow/03.journal"]
+source = "cashflow"
+upstream = "hledger/test/cashflow.test"
+notes = "10. exclude fixed assets from cashflow"
+
+[[case]]
+name = "upstream-forecast-01"
+journals = ["fixtures/oracle/reports/upstream/forecast/01.journal"]
+source = "balance --monthly --begin=2016-11 --end=2017-02 --forecast"
+upstream = "hledger/test/forecast.test"
+notes = "1. A balance report with forecasted transactions."
+
+[[case]]
+name = "upstream-forecast-02"
+journals = ["fixtures/oracle/reports/upstream/forecast/02.journal"]
+source = "print --begin=2016-11 --end=2017-02 --forecast"
+upstream = "hledger/test/forecast.test"
+notes = "2. print forecasted transactions, with status and description."
+
+[[case]]
+name = "upstream-forecast-03"
+journals = ["fixtures/oracle/reports/upstream/forecast/03.journal"]
+source = "register --begin=2016-11 --end=2017-02 --forecast tag:a"
+upstream = "hledger/test/forecast.test"
+notes = "3. A register with forecasted transactions, with a comment and tag."
+
+[[case]]
+name = "upstream-forecast-04"
+journals = ["fixtures/oracle/reports/upstream/forecast/04.journal"]
+source = "register --begin=2015-12 --end=2017-02 --forecast assets:cash"
+upstream = "hledger/test/forecast.test"
+notes = "4. Check that --forecast generates transactions only after last transaction date in journal."
+
+[[case]]
+name = "upstream-forecast-08"
+journals = ["fixtures/oracle/reports/upstream/forecast/08.journal"]
+source = "balance --monthly --begin=2016-10 --end=2017-02 --forecast=20160801-"
+upstream = "hledger/test/forecast.test"
+notes = "8. A balance report with forecast-begin enabling transaction before report end"
+
+[[case]]
+name = "upstream-forecast-10"
+journals = ["fixtures/oracle/reports/upstream/forecast/09.journal"]
+source = "register --forecast date:202001"
+upstream = "hledger/test/forecast.test"
+notes = "10. Amount display style is applied to forecasted transactions."
+
+[[case]]
+name = "upstream-forecast-12"
+journals = ["fixtures/oracle/reports/upstream/forecast/11.journal"]
+source = "register --forecast --begin=2021-09-01 --end=2021-09-15 --forecast"
+upstream = "hledger/test/forecast.test"
+notes = "12. Generated forecast for weekday transactions (display flags dropped: -w 100)"
+
+[[case]]
+name = "upstream-forecast-13"
+journals = ["fixtures/oracle/reports/upstream/forecast/12.journal"]
+source = "register --forecast --begin=2021-09-01 --end=2021-09-15 --forecast"
+upstream = "hledger/test/forecast.test"
+notes = "13. Generated forecast for weekend transactions (display flags dropped: -w 100)"
+
+[[case]]
+name = "upstream-forecast-14"
+journals = ["fixtures/oracle/reports/upstream/forecast/13.journal"]
+source = "register --forecast=2020-01-01..2020-01-05 --begin=2019-12-01 --end=2020-02-01 --historical"
+upstream = "hledger/test/forecast.test"
+notes = "14. Arguments to --forecast take precedence over anything. Only generate up to the day before the end date."
+
+[[case]]
+name = "upstream-forecast-15"
+journals = ["fixtures/oracle/reports/upstream/forecast/13.journal"]
+source = "register --forecast --begin=2021-02-01 --end=2021-02-05 --historical"
+upstream = "hledger/test/forecast.test"
+notes = "15. With no arguments to --forecast, we use the report start date if it's after the journal end date."
+
+[[case]]
+name = "upstream-forecast-16"
+journals = ["fixtures/oracle/reports/upstream/forecast/13.journal"]
+source = "register --forecast --begin=2020-12-01 --end=2021-01-05 --historical"
+upstream = "hledger/test/forecast.test"
+notes = "16. With no arguments to --forecast, we use journal end date if it's after the report start date."
+
+[[case]]
+name = "upstream-forecast-18"
+journals = ["fixtures/oracle/reports/upstream/forecast/14.journal"]
+source = "register --forecast=2020-01-01..2020-01-05 --begin=2019-12-01 --end=2020-01-05 --historical"
+upstream = "hledger/test/forecast.test"
+notes = "18. No real transactions."
+
+[[case]]
+name = "upstream-forecast-19"
+journals = ["fixtures/oracle/reports/upstream/forecast/14.journal"]
+source = "register --forecast --begin=2021-02-01 --end=2021-02-05 --historical"
+upstream = "hledger/test/forecast.test"
+notes = "19. No real transactions."
+
+[[case]]
+name = "upstream-forecast-22"
+journals = ["fixtures/oracle/reports/upstream/forecast/16.journal"]
+source = "print --forecast=2023"
+upstream = "hledger/test/forecast.test"
+notes = "22. Printed JSON with forecast transactions reference periodic transactions source position (display flags dropped: -O json)"
+
+[[case]]
+name = "upstream-forecast-23"
+journals = ["fixtures/oracle/reports/upstream/forecast/17.journal"]
+source = "register --forecast=2023-03-30..2023-10"
+upstream = "hledger/test/forecast.test"
+notes = "23. Every nth day of month dates near end of month are calculated correctly"
+
+[[case]]
+name = "upstream-incomestatement-01"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/01.journal"]
+source = "incomestatement"
+upstream = "hledger/test/incomestatement.test"
+notes = "1. Simple statement works"
+
+[[case]]
+name = "upstream-incomestatement-02"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/02.journal"]
+source = "incomestatement --begin=2016 --end=2017"
+upstream = "hledger/test/incomestatement.test"
+notes = "2. Period reporting works for a specific year"
+
+[[case]]
+name = "upstream-incomestatement-03"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/03.journal"]
+source = "incomestatement --begin=2015 --end=2017"
+upstream = "hledger/test/incomestatement.test"
+notes = "3. Period reporting works for two years"
+
+[[case]]
+name = "upstream-incomestatement-04"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/04.journal"]
+source = "incomestatement --begin=2015/10 --end=2015/11"
+upstream = "hledger/test/incomestatement.test"
+notes = "4. Period reporting works for one month"
+
+[[case]]
+name = "upstream-incomestatement-05"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/05.journal"]
+source = "incomestatement --begin=2016/10 --end=2016/11"
+upstream = "hledger/test/incomestatement.test"
+notes = "5. Period reporting works for one month in another year"
+
+[[case]]
+name = "upstream-incomestatement-06"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "incomestatement '--period=monthly in 2008' --average --row-total"
+upstream = "hledger/test/incomestatement.test"
+notes = "6. Multicolumn test"
+
+[[case]]
+name = "upstream-incomestatement-07"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "incomestatement '--period=monthly in 2008' --historical"
+upstream = "hledger/test/incomestatement.test"
+notes = "7. Multicolumn test (historical)"
+
+[[case]]
+name = "upstream-incomestatement-08"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "incomestatement '--period=quarterly 2008' --row-total --average --percent --no-total"
+upstream = "hledger/test/incomestatement.test"
+notes = "8. Percentage test"
+
+[[case]]
+name = "upstream-incomestatement-09"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/06.journal"]
+source = "incomestatement --no-total --empty --declared"
+upstream = "hledger/test/incomestatement.test"
+notes = "9. With --declared, declared accounts are included, and in the right place."
+
+[[case]]
+name = "upstream-incomestatement-10"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/07.journal"]
+source = "incomestatement --depth=1 --no-total"
+upstream = "hledger/test/incomestatement.test"
+notes = "10. Clipping too far doesn't erase account types (#2434)"
+
+[[case]]
+name = "upstream-incomestatement-11"
+journals = ["fixtures/oracle/reports/upstream/incomestatement/08.journal"]
+source = "incomestatement --no-total --empty --declared"
+upstream = "hledger/test/incomestatement.test"
+notes = "11. With --declared and --empty, account declaration order is preserved"
+
+[[case]]
+name = "upstream-journal-account-types-01"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/01.journal"]
+source = "balancesheetequity"
+upstream = "hledger/test/journal/account-types.test"
+notes = "1. bse reports the balance sheet accounts in the proper section. "
+
+[[case]]
+name = "upstream-journal-account-types-02"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/01.journal"]
+source = "cashflow"
+upstream = "hledger/test/journal/account-types.test"
+notes = "2. cashflow reports the Cash account."
+
+[[case]]
+name = "upstream-journal-account-types-03"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/01.journal"]
+source = "incomestatement"
+upstream = "hledger/test/journal/account-types.test"
+notes = "3. is reports the income statement accounts in the proper section. "
+
+[[case]]
+name = "upstream-journal-account-types-04"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/02.journal"]
+source = "balancesheet --no-total"
+upstream = "hledger/test/journal/account-types.test"
+notes = "4. Just declaring a Cash account should not disable the fallback"
+
+[[case]]
+name = "upstream-journal-account-types-05"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/03.journal"]
+source = "balance --no-total type:A"
+upstream = "hledger/test/journal/account-types.test"
+notes = "5. bal detects both"
+
+[[case]]
+name = "upstream-journal-account-types-06"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/04.journal"]
+source = "balancesheet --no-total"
+upstream = "hledger/test/journal/account-types.test"
+notes = "6. bs will detect proper accounts even with an intervening parent account (#1921)"
+
+[[case]]
+name = "upstream-journal-account-types-07"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/05.journal"]
+source = "incomestatement"
+upstream = "hledger/test/journal/account-types.test"
+notes = "7. Gains accounts appear in income statement as revenue subtype"
+
+[[case]]
+name = "upstream-journal-account-types-08"
+journals = ["fixtures/oracle/reports/upstream/journal/account-types/06.journal"]
+source = "incomestatement"
+upstream = "hledger/test/journal/account-types.test"
+notes = "8. Gain accounts are auto-detected from common naming patterns"
+
+[[case]]
+name = "upstream-journal-auto-postings-02"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/01.journal"]
+source = "register --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "2. register"
+
+[[case]]
+name = "upstream-journal-auto-postings-03"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/01.journal"]
+source = "balance --auto --tree"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "3. balance"
+
+[[case]]
+name = "upstream-journal-auto-postings-04"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/02.journal"]
+source = "register --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "4."
+
+[[case]]
+name = "upstream-journal-auto-postings-05"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/03.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "5."
+
+[[case]]
+name = "upstream-journal-auto-postings-11"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/09.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "11."
+
+[[case]]
+name = "upstream-journal-auto-postings-12"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/10.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "12."
+
+[[case]]
+name = "upstream-journal-auto-postings-13"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/11.journal"]
+source = "print --auto --forecast --begin=2016-01 --end=2016-03"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "13."
+
+[[case]]
+name = "upstream-journal-auto-postings-14"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/11.journal"]
+source = "print --forecast --begin=2016-01 --end=2016-03"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "14. and they don't force --auto on"
+
+[[case]]
+name = "upstream-journal-auto-postings-15"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/12.journal"]
+source = "register --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "15."
+
+[[case]]
+name = "upstream-journal-auto-postings-17"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/14.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "17. Commodity display styles are applied to auto posting amounts."
+
+[[case]]
+name = "upstream-journal-auto-postings-18"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/15.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "18. Auto-generated postings with currency matching only matches amounts with that currency in an auto posting (#1582)"
+
+[[case]]
+name = "upstream-journal-auto-postings-19"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/16.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "19. Auto-generated postings match only the amounts which match amount query."
+
+[[case]]
+name = "upstream-journal-auto-postings-22"
+journals = ["fixtures/oracle/reports/upstream/journal/auto-postings/19.journal"]
+source = "print --auto"
+upstream = "hledger/test/journal/auto-postings.test"
+notes = "21. Redundant costs are still detected properly with --auto. (#2110)"
+
+[[case]]
+name = "upstream-journal-status-01"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print"
+upstream = "hledger/test/journal/status.test"
+notes = "1. transactions and postings have status marks which are nothing, ! or *"
+
+[[case]]
+name = "upstream-journal-status-02"
+journals = ["fixtures/oracle/reports/upstream/journal/status/01.journal"]
+source = "print desc:%"
+upstream = "hledger/test/journal/status.test"
+notes = "2. other characters will be considered part of the description"
+
+[[case]]
+name = "upstream-journal-status-03"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print --cleared"
+upstream = "hledger/test/journal/status.test"
+notes = "3. --cleared matches * only"
+
+[[case]]
+name = "upstream-journal-status-04"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print --pending"
+upstream = "hledger/test/journal/status.test"
+notes = "4. --pending matches ! only"
+
+[[case]]
+name = "upstream-journal-status-05"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print --unmarked"
+upstream = "hledger/test/journal/status.test"
+notes = "5. --unmarked matches no status mark only"
+
+[[case]]
+name = "upstream-journal-status-06"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "register --unmarked --pending"
+upstream = "hledger/test/journal/status.test"
+notes = "6. these flags can be combined"
+
+[[case]]
+name = "upstream-journal-status-07"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "balance --no-total --unmarked"
+upstream = "hledger/test/journal/status.test"
+notes = "7. these flags work with other commands"
+
+[[case]]
+name = "upstream-journal-status-08"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print 'status:*'"
+upstream = "hledger/test/journal/status.test"
+notes = "8. status:* matches * only"
+
+[[case]]
+name = "upstream-journal-status-09"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print 'status:!'"
+upstream = "hledger/test/journal/status.test"
+notes = "9. status:! matches ! only"
+
+[[case]]
+name = "upstream-journal-status-10"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print status:"
+upstream = "hledger/test/journal/status.test"
+notes = "10. status: matches unmarked only"
+
+[[case]]
+name = "upstream-journal-status-11"
+journals = ["fixtures/oracle/reports/upstream/files/status.journal"]
+source = "print status: 'status:!'"
+upstream = "hledger/test/journal/status.test"
+notes = "11. multiple status: queries are OR'd"
+
+[[case]]
+name = "upstream-journal-valuation-01"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/01.journal"]
+source = "balance --no-total --cost"
+upstream = "hledger/test/journal/valuation.test"
+notes = "1. Market prices are ignored by -B."
+
+[[case]]
+name = "upstream-journal-valuation-02"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/02.journal"]
+source = "balance --no-total --market"
+upstream = "hledger/test/journal/valuation.test"
+notes = "2. Market prices are used by bal -V."
+
+[[case]]
+name = "upstream-journal-valuation-03"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/03.journal"]
+source = "balance --no-total --market a"
+upstream = "hledger/test/journal/valuation.test"
+notes = "3. The location of price directives does not matter."
+
+[[case]]
+name = "upstream-journal-valuation-04"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/04.journal"]
+source = "balance --no-total --value=now"
+upstream = "hledger/test/journal/valuation.test"
+notes = "4. Market prices in the future are ignored when the valuation date"
+
+[[case]]
+name = "upstream-journal-valuation-05"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/05.journal"]
+source = "balance --no-total --market --end=3000/2"
+upstream = "hledger/test/journal/valuation.test"
+notes = "5. Market prices in the future are not ignored when they are before"
+
+[[case]]
+name = "upstream-journal-valuation-06"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/06.journal"]
+source = "balance --market"
+upstream = "hledger/test/journal/valuation.test"
+notes = "6. Market prices interact with D directives and with amount style canonicalisation. #131"
+
+[[case]]
+name = "upstream-journal-valuation-07"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/07.journal"]
+source = "register --market"
+upstream = "hledger/test/journal/valuation.test"
+notes = "7. register -V affects posting amounts and total."
+
+[[case]]
+name = "upstream-journal-valuation-08"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/08.journal"]
+source = "print --market"
+upstream = "hledger/test/journal/valuation.test"
+notes = "8. print -V affects posting amounts, but not balance assertions,"
+
+[[case]]
+name = "upstream-journal-valuation-09"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "print --value=cost"
+upstream = "hledger/test/journal/valuation.test"
+notes = "9. print costs using transaction prices"
+
+[[case]]
+name = "upstream-journal-valuation-10"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "print --value=then"
+upstream = "hledger/test/journal/valuation.test"
+notes = "10. print value using market prices on each transaction's (posting's) date"
+
+[[case]]
+name = "upstream-journal-valuation-11"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "print --value=end date:2000/01-2000/03"
+upstream = "hledger/test/journal/valuation.test"
+notes = "11. print value using prices on last day of report period (2000-02-29)"
+
+[[case]]
+name = "upstream-journal-valuation-13"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "print --value=2000-01-15"
+upstream = "hledger/test/journal/valuation.test"
+notes = "13. print value using prices on a specified date"
+
+[[case]]
+name = "upstream-journal-valuation-14"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "print --value=now"
+upstream = "hledger/test/journal/valuation.test"
+notes = "14. print value using prices today"
+
+[[case]]
+name = "upstream-journal-valuation-15"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "print --market --today=2025-09-01"
+upstream = "hledger/test/journal/valuation.test"
+notes = "15. print value using prices on default end date, which is the later of"
+
+[[case]]
+name = "upstream-journal-valuation-16"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=cost"
+upstream = "hledger/test/journal/valuation.test"
+notes = "16. register report valued at cost."
+
+[[case]]
+name = "upstream-journal-valuation-17"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=then"
+upstream = "hledger/test/journal/valuation.test"
+notes = "17. register report valued at posting dates"
+
+[[case]]
+name = "upstream-journal-valuation-18"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=end"
+upstream = "hledger/test/journal/valuation.test"
+notes = "18. register report valued at period end (including price directives)"
+
+[[case]]
+name = "upstream-journal-valuation-19"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=2000-01-15"
+upstream = "hledger/test/journal/valuation.test"
+notes = "19. register report valued at specified date"
+
+[[case]]
+name = "upstream-journal-valuation-20"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=now"
+upstream = "hledger/test/journal/valuation.test"
+notes = "20. register report valued today"
+
+[[case]]
+name = "upstream-journal-valuation-21"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --market"
+upstream = "hledger/test/journal/valuation.test"
+notes = "21. single-period register report valued at default date (same as --value=now)"
+
+[[case]]
+name = "upstream-journal-valuation-22"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --begin=200002 --historical"
+upstream = "hledger/test/journal/valuation.test"
+notes = "22. register with starting balance, unvalued (See issue #1522)."
+
+[[case]]
+name = "upstream-journal-valuation-23"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=cost --begin=200002 --historical"
+upstream = "hledger/test/journal/valuation.test"
+notes = "23. register with starting balance, valued at cost."
+
+[[case]]
+name = "upstream-journal-valuation-24"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=end --begin=200002 --historical"
+upstream = "hledger/test/journal/valuation.test"
+notes = "24. register with starting balance, valued at period end."
+
+[[case]]
+name = "upstream-journal-valuation-25"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/09.journal"]
+source = "register --value=2000-01-15 --begin=200002 --historical"
+upstream = "hledger/test/journal/valuation.test"
+notes = "25. register with starting balance, valued at specified date (when the price is 5 B)."
+
+[[case]]
+name = "upstream-journal-valuation-26"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/10.journal"]
+source = "register --value=cost --monthly"
+upstream = "hledger/test/journal/valuation.test"
+notes = "26. periodic register report valued at cost."
+
+[[case]]
+name = "upstream-journal-valuation-27"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "register --value=end --monthly --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "27. periodic register report valued at period end"
+
+[[case]]
+name = "upstream-journal-valuation-28"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "register --value=2000-01-15 --monthly --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "28. periodic register report valued at specified date"
+
+[[case]]
+name = "upstream-journal-valuation-29"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "register --value=now --monthly --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "29. periodic register report valued today"
+
+[[case]]
+name = "upstream-journal-valuation-30"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "register --market --monthly --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "30. periodic register report valued at default date (same as --value=end)"
+
+[[case]]
+name = "upstream-journal-valuation-31"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --no-total --value=cost --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "31. single column balance report valued at cost"
+
+[[case]]
+name = "upstream-journal-valuation-32"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --no-total --value=end --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "32. single column balance report valued at period end (which includes market price declarations, see #1405)"
+
+[[case]]
+name = "upstream-journal-valuation-33"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --no-total --value=2000-01-15 --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "33. single column balance report valued at specified date"
+
+[[case]]
+name = "upstream-journal-valuation-34"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --no-total --value=now --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "34. single column balance report valued today"
+
+[[case]]
+name = "upstream-journal-valuation-35"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --no-total --cost --value=end --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "35. single column balance report converted to cost and then valued at end"
+
+[[case]]
+name = "upstream-journal-valuation-36"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --row-total --average --value=cost --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "36. multicolumn balance report valued at cost"
+
+[[case]]
+name = "upstream-journal-valuation-37"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --value=then --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "37. multicolumn balance report valued at posting date"
+
+[[case]]
+name = "upstream-journal-valuation-38"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --row-total --average --value=end --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "38. multicolumn balance report showing changes in period-end values with -T or -A"
+
+[[case]]
+name = "upstream-journal-valuation-39"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --row-total --average --value=2000-01-15 --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "39. multicolumn balance report valued at other date"
+
+[[case]]
+name = "upstream-journal-valuation-40"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --value=now --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "40. multicolumn balance report valued today (with today >= 2000-04-01)"
+
+[[case]]
+name = "upstream-journal-valuation-41"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --market --begin=2000"
+upstream = "hledger/test/journal/valuation.test"
+notes = "41. multicolumn balance report showing changes in period-end values (same as --value=end)"
+
+[[case]]
+name = "upstream-journal-valuation-42"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --historical --begin=200002 --cost"
+upstream = "hledger/test/journal/valuation.test"
+notes = "42. multicolumn balance report with -H, valued at cost."
+
+[[case]]
+name = "upstream-journal-valuation-43"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --average --historical --begin=200002 --value=end"
+upstream = "hledger/test/journal/valuation.test"
+notes = "43. multicolumn balance report with -H valued at period end."
+
+[[case]]
+name = "upstream-journal-valuation-44"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/11.journal"]
+source = "balance --monthly --historical --begin=200002 --value=2000-01-15"
+upstream = "hledger/test/journal/valuation.test"
+notes = "44. multicolumn balance report with -H valued at other date."
+
+[[case]]
+name = "upstream-journal-valuation-45"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/12.journal"]
+source = "balance --monthly --empty --historical --period=200001-200004 --value=c"
+upstream = "hledger/test/journal/valuation.test"
+notes = "45. multicolumn balance report with -H, valuing each period's carried-over balances at cost."
+
+[[case]]
+name = "upstream-journal-valuation-46"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/12.journal"]
+source = "balance --monthly --empty --row-total --average --historical --period=2000-01..2000-04 --value=e"
+upstream = "hledger/test/journal/valuation.test"
+notes = "46. multicolumn balance report with -H, valuing each period's carried-over balances at period end."
+
+[[case]]
+name = "upstream-journal-valuation-47"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/12.journal"]
+source = "balance --monthly --empty --historical --period=200001-200004 --value=2000-01-15"
+upstream = "hledger/test/journal/valuation.test"
+notes = "47. multicolumn balance report with -H, valuing each period's carried-over balances at other date."
+
+[[case]]
+name = "upstream-journal-valuation-48"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/13.journal"]
+source = "balance --monthly --budget"
+upstream = "hledger/test/journal/valuation.test"
+notes = "48. budget report, unvalued (for reference)."
+
+[[case]]
+name = "upstream-journal-valuation-49"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/13.journal"]
+source = "balance --monthly --row-total --average --budget --value=c"
+upstream = "hledger/test/journal/valuation.test"
+notes = "49. budget report, valued at cost."
+
+[[case]]
+name = "upstream-journal-valuation-50"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/13.journal"]
+source = "balance --monthly --row-total --average --budget --value=e"
+upstream = "hledger/test/journal/valuation.test"
+notes = "50. budget report, showing changes in period-end values."
+
+[[case]]
+name = "upstream-journal-valuation-51"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/13.journal"]
+source = "balance --monthly --row-total --average --budget --value=2000-01-15"
+upstream = "hledger/test/journal/valuation.test"
+notes = "51. budget report, valued at other date."
+
+[[case]]
+name = "upstream-journal-valuation-52"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/14.journal"]
+source = "register --value=then --begin=2020-03 --historical"
+upstream = "hledger/test/journal/valuation.test"
+notes = "52. --value=then with --historical. The starting total is valued individually for each posting at its posting time."
+
+[[case]]
+name = "upstream-journal-valuation-53"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/15.journal"]
+source = "register --value=then --quarterly"
+upstream = "hledger/test/journal/valuation.test"
+notes = "53. --value=then with a report interval. Summary amounts are the sums of the"
+
+[[case]]
+name = "upstream-journal-valuation-54"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation/16.journal"]
+source = "print --market"
+upstream = "hledger/test/journal/valuation.test"
+notes = "54. print --value should affect all postings, including when there's an implicit transaction price"
+
+[[case]]
+name = "upstream-journal-valuation2-09"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/02.journal"]
+source = "print"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "9. Normal print output."
+
+[[case]]
+name = "upstream-journal-valuation2-10"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/02.journal"]
+source = "print --exchange=Z"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "10. Valuing in a commodity with no market price has no effect,"
+
+[[case]]
+name = "upstream-journal-valuation2-11"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/02.journal"]
+source = "print --cost"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "11. -B converts to the transaction price's commodity."
+
+[[case]]
+name = "upstream-journal-valuation2-12"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/02.journal"]
+source = "print --cost --exchange=Z"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "12. Note the -XZ does not nullify the -B here."
+
+[[case]]
+name = "upstream-journal-valuation2-13"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/03.journal"]
+source = "print"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "13. "
+
+[[case]]
+name = "upstream-journal-valuation2-14"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/03.journal"]
+source = "print --exchange=Z"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "14."
+
+[[case]]
+name = "upstream-journal-valuation2-15"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/03.journal"]
+source = "print --cost"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "15. "
+
+[[case]]
+name = "upstream-journal-valuation2-16"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/03.journal"]
+source = "print --cost --exchange=A"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "16. "
+
+[[case]]
+name = "upstream-journal-valuation2-18"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/04.journal"]
+source = "register --market --end=2001"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "18. -V uses the report end date, if specified, as valuation date."
+
+[[case]]
+name = "upstream-journal-valuation2-20"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/04.journal"]
+source = "balance --no-total --market --end=2001"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "20."
+
+[[case]]
+name = "upstream-journal-valuation2-21"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/05.journal"]
+source = "balance --no-total --market --end=2002-01-01"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "21. The valuation date is the last day of the report period. In"
+
+[[case]]
+name = "upstream-journal-valuation2-22"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/06.journal"]
+source = "balance --no-total --market"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "22. Market price is not inferred from transactions by default."
+
+[[case]]
+name = "upstream-journal-valuation2-26"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/09.journal"]
+source = "balance --no-total --market"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "26. A later-dated P directive sets the valuation commodity even if parsed out of order."
+
+[[case]]
+name = "upstream-journal-valuation2-28"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/11.journal"]
+source = "balance --no-total --end=2020-11-20 --exchange=A"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "28. #1402 It should pick the direct (forward) A 3.00 price for B here,"
+
+[[case]]
+name = "upstream-journal-valuation2-29"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/12.journal"]
+source = "balance --no-total --end=2020-11-20 --exchange=A"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "29. #1402 It should pick the direct B->A price here, not the indirect B->C->A price."
+
+[[case]]
+name = "upstream-journal-valuation2-30"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/13.journal"]
+source = "balance --no-total --exchange=Z"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "30. #1439 Lots of price edges like the below should not cause any slowdown."
+
+[[case]]
+name = "upstream-journal-valuation2-31"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/14.journal"]
+source = "balance --no-total --exchange=Z"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "31. #1443 It should always pick the shortest price path, A>P>Z here."
+
+[[case]]
+name = "upstream-journal-valuation2-32"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/15.journal"]
+source = "balance --yearly --date2 --market --no-total"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "32. #1851 It should use posting date 2 if requested."
+
+[[case]]
+name = "upstream-journal-valuation2-33"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/16.journal"]
+source = "print --exchange=C"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "33. #2254 Conversion rates should not be display-rounded during value calculation."
+
+[[case]]
+name = "upstream-journal-valuation2-35"
+journals = ["fixtures/oracle/reports/upstream/journal/valuation2/18.journal"]
+source = "balance --no-total --exchange=XYZ"
+upstream = "hledger/test/journal/valuation2.test"
+notes = "35. A valuation commodity that is known but has no conversion prices"
+
+[[case]]
+name = "upstream-journal-virtual-postings-01"
+journals = ["fixtures/oracle/reports/upstream/journal/virtual-postings/01.journal"]
+source = "print"
+upstream = "hledger/test/journal/virtual-postings.test"
+notes = "1. virtual posting shouldn't affect balance"
+
+[[case]]
+name = "upstream-journal-virtual-postings-03"
+journals = ["fixtures/oracle/reports/upstream/journal/virtual-postings/03.journal"]
+source = "print"
+upstream = "hledger/test/journal/virtual-postings.test"
+notes = "3. balanced virtual postings should be required to balance (themselves)"
+
+[[case]]
+name = "upstream-journal-virtual-postings-05"
+journals = ["fixtures/oracle/reports/upstream/journal/virtual-postings/05.journal"]
+source = "balance --tree"
+upstream = "hledger/test/journal/virtual-postings.test"
+notes = "5. real and balanced virtual postings are balanced separately, and multiple amountless virtuals are ok"
+
+[[case]]
+name = "upstream-pivot-01"
+journals = ["fixtures/oracle/reports/upstream/pivot/01.journal"]
+source = "print --pivot=TAG"
+upstream = "hledger/test/pivot.test"
+notes = "1. check pivot with print"
+
+[[case]]
+name = "upstream-pivot-02"
+journals = ["fixtures/oracle/reports/upstream/pivot/02.journal"]
+source = "balance --pivot=member --no-total"
+upstream = "hledger/test/pivot.test"
+notes = "2. check pivot with bal"
+
+[[case]]
+name = "upstream-pivot-03"
+journals = ["fixtures/oracle/reports/upstream/pivot/03.journal"]
+source = "balance --pivot=budget --no-total"
+upstream = "hledger/test/pivot.test"
+notes = "3. check with another example"
+
+[[case]]
+name = "upstream-pivot-04"
+journals = ["fixtures/oracle/reports/upstream/pivot/04.journal"]
+source = "register --pivot=TAG '^Account2$' '^fun$' not:hidden"
+upstream = "hledger/test/pivot.test"
+notes = "4. query on account will find either effective name or original one"
+
+[[case]]
+name = "upstream-pivot-05"
+journals = ["fixtures/oracle/reports/upstream/pivot/05.journal"]
+source = "register --pivot=expenses not:liabilities"
+upstream = "hledger/test/pivot.test"
+notes = "5. We should be able to query on original account names"
+
+[[case]]
+name = "upstream-pivot-06"
+journals = ["fixtures/oracle/reports/upstream/pivot/06.journal"]
+source = "register --pivot=desc --monthly"
+upstream = "hledger/test/pivot.test"
+notes = "6. pivot for implicit tag desc (technical sample)"
+
+[[case]]
+name = "upstream-pivot-07"
+journals = ["fixtures/oracle/reports/upstream/pivot/07.journal"]
+source = "register --pivot=code --monthly"
+upstream = "hledger/test/pivot.test"
+notes = "7. pivot for implicit tag code (technical sample)"
+
+[[case]]
+name = "upstream-pivot-08"
+journals = ["fixtures/oracle/reports/upstream/pivot/08.journal"]
+source = "register --pivot=code ^income"
+upstream = "hledger/test/pivot.test"
+notes = "8. use of pivot with code-based budgeting"
+
+[[case]]
+name = "upstream-pivot-09"
+journals = ["fixtures/oracle/reports/upstream/pivot/09.journal"]
+source = "balance --pivot=payee --no-total --flat ^expense"
+upstream = "hledger/test/pivot.test"
+notes = "9. get expenses balance by payee"
+
+[[case]]
+name = "upstream-pivot-10"
+journals = ["fixtures/oracle/reports/upstream/pivot/10.journal"]
+source = "register --pivot=payee --daily ^expense"
+upstream = "hledger/test/pivot.test"
+notes = "10. get daily expenses by payee"
+
+[[case]]
+name = "upstream-pivot-11"
+journals = ["fixtures/oracle/reports/upstream/pivot/11.journal"]
+source = "balance --pivot=acct:kind:project --no-total ^expense"
+upstream = "hledger/test/pivot.test"
+notes = "11. pivot on multiple tags"
+
+[[case]]
+name = "upstream-pivot-12"
+journals = ["fixtures/oracle/reports/upstream/pivot/12.journal"]
+source = "balance --yearly --pivot=comm expenses"
+upstream = "hledger/test/pivot.test"
+notes = "12. Pivot on the commodity symbol with comm."
+
+[[case]]
+name = "upstream-pivot-13"
+journals = ["fixtures/oracle/reports/upstream/pivot/12.journal"]
+source = "balance --yearly --pivot=cur assets"
+upstream = "hledger/test/pivot.test"
+notes = "13. cur is accepted as a synonym. Postings with multiple commodities currently are lumped in the - bucket, not pivoted fully."
+
+[[case]]
+name = "upstream-pivot-14"
+journals = ["fixtures/oracle/reports/upstream/pivot/13.journal"]
+source = "balance --yearly --pivot=comm --cost expenses"
+upstream = "hledger/test/pivot.test"
+notes = "14. When commodities are being converted, the original commodity is shown."
+
+[[case]]
+name = "upstream-pivot-15"
+journals = ["fixtures/oracle/reports/upstream/pivot/13.journal"]
+source = "balance --yearly --pivot=comm --cost assets"
+upstream = "hledger/test/pivot.test"
+notes = "15. The  bucket looks a bit strange in this case.."
+
+[[case]]
+name = "upstream-pivot-16"
+journals = ["fixtures/oracle/reports/upstream/pivot/13.journal"]
+source = "balance --yearly --pivot=amt"
+upstream = "hledger/test/pivot.test"
+notes = "16. Pivot on amount."
+
+[[case]]
+name = "upstream-pivot-17"
+journals = ["fixtures/oracle/reports/upstream/pivot/13.journal"]
+source = "balance --yearly --pivot=cost"
+upstream = "hledger/test/pivot.test"
+notes = "17. Pivot on cost."
+
+[[case]]
+name = "upstream-pivot-18"
+journals = ["fixtures/oracle/reports/upstream/pivot/14.journal"]
+source = "balance --pivot=category any:banking"
+upstream = "hledger/test/pivot.test"
+notes = "18. Pivoting relinks postings to their transaction, so sibling-aware"
+
+[[case]]
+name = "upstream-pivot-19"
+journals = ["fixtures/oracle/reports/upstream/pivot/14.journal"]
+source = "balance --pivot=category any:cash"
+upstream = "hledger/test/pivot.test"
+notes = "19. The pre-pivot account name still matches, as it does for a"
+
+[[case]]
+name = "upstream-pivot-20"
+journals = ["fixtures/oracle/reports/upstream/pivot/15.journal"]
+source = "balance --pivot=kind:project --no-total"
+upstream = "hledger/test/pivot.test"
+notes = "20. In a multi-part pivot, each missing or empty part is shown as -."
+
+[[case]]
+name = "upstream-print-explicit-01"
+journals = ["fixtures/oracle/reports/upstream/print/explicit/01.journal"]
+source = "print"
+upstream = "hledger/test/print/explicit.test"
+notes = "1. implicit transaction balance w/o --explict"
+
+[[case]]
+name = "upstream-print-explicit-03"
+journals = ["fixtures/oracle/reports/upstream/print/explicit/03.journal"]
+source = "print"
+upstream = "hledger/test/print/explicit.test"
+notes = "3. implicit commodity price w/o --explict"
+
+[[case]]
+name = "upstream-print-explicit-05"
+journals = ["fixtures/oracle/reports/upstream/print/explicit/05.journal"]
+source = "print"
+upstream = "hledger/test/print/explicit.test"
+notes = "5. implicit account balance w/o --explict"
+
+[[case]]
+name = "upstream-print-explicit-07"
+journals = ["fixtures/oracle/reports/upstream/print/explicit/07.journal"]
+source = "print"
+upstream = "hledger/test/print/explicit.test"
+notes = "7. default commodity always applied because print do not issue appropriate directive"
+
+[[case]]
+name = "upstream-print-explicit-09"
+journals = ["fixtures/oracle/reports/upstream/print/explicit/09.journal"]
+source = "print --auto"
+upstream = "hledger/test/print/explicit.test"
+notes = "9. Auto postings are always given explicit amounts."
+
+[[case]]
+name = "upstream-print-print-01"
+journals = ["fixtures/oracle/reports/upstream/print/print/01.journal"]
+source = "print"
+upstream = "hledger/test/print/print.test"
+notes = "1. print preserves the commodity symbol of zero amounts."
+
+[[case]]
+name = "upstream-print-print-03"
+journals = ["fixtures/oracle/reports/upstream/print/print/03.journal"]
+source = "print --depth=1"
+upstream = "hledger/test/print/print.test"
+notes = "3. --depth does not affect print."
+
+[[case]]
+name = "upstream-print-print-05"
+journals = ["fixtures/oracle/reports/upstream/print/print/05.journal"]
+source = "print"
+upstream = "hledger/test/print/print.test"
+notes = "5. By default, posting amounts are aligned on their decimal marks at column 53."
+
+[[case]]
+name = "upstream-print-print-08"
+journals = ["fixtures/oracle/reports/upstream/print/print/08.journal"]
+source = "print"
+upstream = "hledger/test/print/print.test"
+notes = "8. Balance-assertion `=` glyphs align one space right of the rightmost main amount,"
+
+[[case]]
+name = "upstream-print-print-10"
+journals = ["fixtures/oracle/reports/upstream/print/print/09.journal"]
+source = "print"
+upstream = "hledger/test/print/print.test"
+notes = "10. The default output format is called journal. (display flags dropped: -O journal)"
+
+[[case]]
+name = "upstream-query-amt-01"
+journals = ["fixtures/oracle/reports/upstream/query-amt/01.journal"]
+source = "register expenses 'amt:>50'"
+upstream = "hledger/test/query-amt.test"
+notes = "1. Without a commodity symbol, postings in any commodity are compared."
+
+[[case]]
+name = "upstream-query-amt-02"
+journals = ["fixtures/oracle/reports/upstream/query-amt/01.journal"]
+source = "register expenses 'amt:>$50'"
+upstream = "hledger/test/query-amt.test"
+notes = "2. With a commodity symbol, just the amounts in that commodity are compared."
+
+[[case]]
+name = "upstream-query-amt-03"
+journals = ["fixtures/oracle/reports/upstream/query-amt/01.journal"]
+source = "register expenses 'amt:<200 EUR'"
+upstream = "hledger/test/query-amt.test"
+notes = "3. The symbol can also be written after the number."
+
+[[case]]
+name = "upstream-query-amt-04"
+journals = ["fixtures/oracle/reports/upstream/query-amt/01.journal"]
+source = "print 'amt:>$100' desc:trip"
+upstream = "hledger/test/query-amt.test"
+notes = "4. A transaction matches if any of its postings do (here the inferred $-110)."
+
+[[case]]
+name = "upstream-query-amt-06"
+journals = ["fixtures/oracle/reports/upstream/query-amt/02.journal"]
+source = "register --cost assets:inv cur:AAA amt:10"
+upstream = "hledger/test/query-amt.test"
+notes = "6. With -B, cur: and amt: still match the original commodity and quantity, as with -V/-X."
+
+[[case]]
+name = "upstream-query-amt-07"
+journals = ["fixtures/oracle/reports/upstream/query-amt/02.journal"]
+source = "register --cost assets:broker cur:BBB amt:10"
+upstream = "hledger/test/query-amt.test"
+notes = "7. Likewise for lot postings, converted to their cost basis."
+
+[[case]]
+name = "upstream-query-amt-09"
+journals = ["fixtures/oracle/reports/upstream/query-amt/02.journal"]
+source = "register --cost --lots assets:broker cur:BBB amt:-5"
+upstream = "hledger/test/query-amt.test"
+notes = "9. With --lots it is matched as written."
+
+[[case]]
+name = "upstream-query-balance-change-01"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance expenses 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "1. A balance report shows the accounts whose change is greater than N (in magnitude),"
+
+[[case]]
+name = "upstream-query-balance-change-02"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance expenses 'not:change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "2. change: can be negated."
+
+[[case]]
+name = "upstream-query-balance-change-03"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance 'change:<-100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "3. A signed N gives a signed comparison."
+
+[[case]]
+name = "upstream-query-balance-change-04"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance 'change:>+100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "4. Likewise with a + sign."
+
+[[case]]
+name = "upstream-query-balance-change-05"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --tree expenses 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "5. In tree mode, parent accounts are shown for their matching subaccounts,"
+
+[[case]]
+name = "upstream-query-balance-change-06"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --tree --depth=1 expenses 'change:>500'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "6. With a depth limit, the clipped accounts' whole balances are tested."
+
+[[case]]
+name = "upstream-query-balance-change-07"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --monthly expenses 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "7. In a multi-period report, the row totals are tested; the columns and totals are of the matching rows."
+
+[[case]]
+name = "upstream-query-balance-change-08"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --monthly --historical expenses 'balance:>200'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "8. With -H, the end balances are tested."
+
+[[case]]
+name = "upstream-query-balance-change-09"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --percent expenses 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "9. Percentages are of the matching rows' total."
+
+[[case]]
+name = "upstream-query-balance-change-10"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance expenses 'change:>100' 'change:<200'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "10. Multiple change: terms must all match."
+
+[[case]]
+name = "upstream-query-balance-change-11"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance expenses 'expr:not change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "11. change: can be negated in a boolean query."
+
+[[case]]
+name = "upstream-query-balance-change-12"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --invert income 'change:<-500'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "12. Amounts are tested with their real sign, as with amt:, not the sign they are displayed with,"
+
+[[case]]
+name = "upstream-query-balance-change-13"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "incomestatement 'change:<-500'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "13. or the sign normalisation of incomestatement and similar reports."
+
+[[case]]
+name = "upstream-query-balance-change-14"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "register --monthly expenses 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "14. A register report with a report interval tests each period's amount."
+
+[[case]]
+name = "upstream-query-balance-change-15"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "register --monthly gifts 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "15. Eg, the months with more than 100 in gifts."
+
+[[case]]
+name = "upstream-query-balance-change-16"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "register expenses 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "16. Without a report interval, it tests each posting's amount."
+
+[[case]]
+name = "upstream-query-balance-change-17"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "aregister checking 'change:>100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "17. An account register tests each transaction's change to the account;"
+
+[[case]]
+name = "upstream-query-balance-change-18"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --begin=2026-02 expenses 'balance:>200'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "18. balance: tests each account's balance at the end of the report period, including postings before it"
+
+[[case]]
+name = "upstream-query-balance-change-19"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --begin=2026-02 --historical expenses 'balance:>200'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "19. With -H, the balances tested are the ones shown."
+
+[[case]]
+name = "upstream-query-balance-change-20"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --begin=2026-03 expenses 'balance:>200'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "20. Accounts matched by balance: are shown even if they had no postings in the report period."
+
+[[case]]
+name = "upstream-query-balance-change-21"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance --monthly expenses 'balance:>200'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "21. In a multi-period report, balance: tests the end balance."
+
+[[case]]
+name = "upstream-query-balance-change-22"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "balance expenses 'change:>100' 'balance:<250'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "22. change: and balance: can be combined."
+
+[[case]]
+name = "upstream-query-balance-change-23"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "register checking 'balance:<-300'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "23. In a register, balance: tests the running total after each posting."
+
+[[case]]
+name = "upstream-query-balance-change-24"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "register --begin=2026-02 checking 'balance:<-300'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "24. It is the actual balance, whether or not -H is used; without -H the running total shown starts from zero."
+
+[[case]]
+name = "upstream-query-balance-change-25"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/01.journal"]
+source = "aregister checking 'balance:<-300'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "25. In an account register, balance: tests the account's balance after each transaction."
+
+[[case]]
+name = "upstream-query-balance-change-28"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance expenses 'change:>90'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "28. Without a commodity symbol, a multi-commodity amount matches if any of its parts does."
+
+[[case]]
+name = "upstream-query-balance-change-29"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance expenses 'change:>50 EUR'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "29. With a commodity symbol, just that commodity's quantity is compared."
+
+[[case]]
+name = "upstream-query-balance-change-30"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance expenses 'change:<200 EUR'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "30. A sum with none of the commodity doesn't match."
+
+[[case]]
+name = "upstream-query-balance-change-31"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance expenses 'change:<$100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "31. A parent account's own amount is tested, as in list mode."
+
+[[case]]
+name = "upstream-query-balance-change-32"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance --empty expenses change:0"
+upstream = "hledger/test/query-balance-change.test"
+notes = "32. Zero rows are hidden as usual, but -E shows the ones which match."
+
+[[case]]
+name = "upstream-query-balance-change-33"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance --tree expenses 'change:>$100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "33. In tree mode, a parent account whose own amount doesn't match is shown just for its matching subaccounts."
+
+[[case]]
+name = "upstream-query-balance-change-34"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "print 'change:>$100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "34. print tests each entry's sum of postings, at cost, including unbalanced virtual postings."
+
+[[case]]
+name = "upstream-query-balance-change-35"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "print 'balance:>$100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "35. An entry has no balance, so balance: tests the same thing there."
+
+[[case]]
+name = "upstream-query-balance-change-36"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "print not:change:0"
+upstream = "hledger/test/query-balance-change.test"
+notes = "36. So not:change:0 finds entries with a tolerated imbalance, or with unbalanced virtual postings."
+
+[[case]]
+name = "upstream-query-balance-change-37"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "print --market not:change:0"
+upstream = "hledger/test/query-balance-change.test"
+notes = "37. Valuation doesn't affect which entries print's change: matches."
+
+[[case]]
+name = "upstream-query-balance-change-39"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance --budget --monthly expenses 'change:>$100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "39. A budget report hides the rows whose actual amount doesn't match,"
+
+[[case]]
+name = "upstream-query-balance-change-40"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/02.journal"]
+source = "balance --budget --monthly expenses 'change:<$100'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "40. leaving the totals unchanged."
+
+[[case]]
+name = "upstream-query-balance-change-41"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/03.journal"]
+source = "balance --no-total assets:a 'balance:<0'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "41. Amounts at different costs are combined before comparing:"
+
+[[case]]
+name = "upstream-query-balance-change-42"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/03.journal"]
+source = "balance --no-total assets:a 'balance:>5'"
+upstream = "hledger/test/query-balance-change.test"
+notes = "42."
+
+[[case]]
+name = "upstream-query-balance-change-43"
+journals = ["fixtures/oracle/reports/upstream/query-balance-change/03.journal"]
+source = "balance --no-total assets:a balance:1"
+upstream = "hledger/test/query-balance-change.test"
+notes = "43."
+
+[[case]]
+name = "upstream-query-desc-01"
+journals = ["fixtures/oracle/reports/upstream/query-desc/01.journal"]
+source = "print desc:x"
+upstream = "hledger/test/query-desc.test"
+
+[[case]]
+name = "upstream-query-desc-02"
+journals = ["fixtures/oracle/reports/upstream/query-desc/01.journal"]
+source = "print desc: acct:"
+upstream = "hledger/test/query-desc.test"
+
+[[case]]
+name = "upstream-query-expr-01"
+journals = ["fixtures/oracle/reports/upstream/query-expr/01.journal"]
+source = "print expr:tag:transactiontag=B"
+upstream = "hledger/test/query-expr.test"
+notes = "1. Simple queries can be directly embedded in expression queries"
+
+[[case]]
+name = "upstream-query-expr-02"
+journals = ["fixtures/oracle/reports/upstream/query-expr/01.journal"]
+source = "print 'expr:(((tag:transactiontag=B)))'"
+upstream = "hledger/test/query-expr.test"
+notes = "2. Simple queries can be encased in an arbitrary number of parentheses"
+
+[[case]]
+name = "upstream-query-expr-08"
+journals = ["fixtures/oracle/reports/upstream/query-expr/01.journal"]
+source = "print 'expr:not tag:transactiontag=B'"
+upstream = "hledger/test/query-expr.test"
+notes = "8. Lower case not is not confused with existing not: queries"
+
+[[case]]
+name = "upstream-query-expr-10"
+journals = ["fixtures/oracle/reports/upstream/query-expr/01.journal"]
+source = "print 'expr:not (tag:transactiontag=B)'"
+upstream = "hledger/test/query-expr.test"
+notes = "10. ... whereas parentheses with a space between 'not' and '(' is fine."
+
+[[case]]
+name = "upstream-query-expr-12"
+journals = ["fixtures/oracle/reports/upstream/query-expr/02.journal"]
+source = "register 'expr:(a and amt:>0) or b'"
+upstream = "hledger/test/query-expr.test"
+notes = "12. #2371 boolean query with amt: or cur: which hledger <=1.42.1 gets wrong: register"
+
+[[case]]
+name = "upstream-query-expr-13"
+journals = ["fixtures/oracle/reports/upstream/files/sample2.journal"]
+source = "aregister assets 'any:(checking and amt:>0) or credit'"
+upstream = "hledger/test/query-expr.test"
+notes = "13. #2371 aregister."
+
+[[case]]
+name = "upstream-query-expr-15"
+journals = ["fixtures/oracle/reports/upstream/query-expr/03.journal"]
+source = "print 'any:a and amt:0.5'"
+upstream = "hledger/test/query-expr.test"
+notes = "15. any: matches transactions where the whole query matches at least one of the postings."
+
+[[case]]
+name = "upstream-query-expr-16"
+journals = ["fixtures/oracle/reports/upstream/query-expr/03.journal"]
+source = "print 'all:a and amt:1'"
+upstream = "hledger/test/query-expr.test"
+notes = "16. all: matches transactions where the query matches all of one or more postings."
+
+[[case]]
+name = "upstream-query-expr-17"
+journals = ["fixtures/oracle/reports/upstream/query-expr/04.journal"]
+source = "balance expenses any:cash"
+upstream = "hledger/test/query-expr.test"
+notes = "17. any: in a posting-oriented report selects a posting when one of its"
+
+[[case]]
+name = "upstream-query-expr-18"
+journals = ["fixtures/oracle/reports/upstream/query-expr/04.journal"]
+source = "balance expenses not:any:cash"
+upstream = "hledger/test/query-expr.test"
+notes = "18. And negating it selects the expenses paid some other way."
+
+[[case]]
+name = "upstream-query-expr-19"
+journals = ["fixtures/oracle/reports/upstream/query-expr/04.journal"]
+source = "balance any:cash"
+upstream = "hledger/test/query-expr.test"
+notes = "19. A bare any: query keeps whole transactions, so the report stays balanced."
+
+[[case]]
+name = "upstream-query-expr-20"
+journals = ["fixtures/oracle/reports/upstream/query-expr/04.journal"]
+source = "balance 'all:expenses or cash'"
+upstream = "hledger/test/query-expr.test"
+notes = "20. all: in a posting-oriented report requires every sibling posting to match."
+
+[[case]]
+name = "upstream-query-expr-21"
+journals = ["fixtures/oracle/reports/upstream/query-expr/04.journal"]
+source = "register any:card"
+upstream = "hledger/test/query-expr.test"
+notes = "21. any: is sibling-aware in register too, so both postings of the"
+
+[[case]]
+name = "upstream-query-expr-22"
+journals = ["fixtures/oracle/reports/upstream/query-expr/04.journal"]
+source = "register --related any:cash"
+upstream = "hledger/test/query-expr.test"
+notes = "22. Since any: matches every posting of a selected transaction, there are no"
+
+[[case]]
+name = "upstream-query-find-01"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print find:amazon"
+upstream = "hledger/test/query-find.test"
+notes = "1. find: matches the description"
+
+[[case]]
+name = "upstream-query-find-02"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::books"
+upstream = "hledger/test/query-find.test"
+notes = "2. :: is a short form of find:. Here it matches account names."
+
+[[case]]
+name = "upstream-query-find-03"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::pvalue"
+upstream = "hledger/test/query-find.test"
+notes = "3. It matches the posting comment, including any tags there."
+
+[[case]]
+name = "upstream-query-find-04"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::ttag"
+upstream = "hledger/test/query-find.test"
+notes = "4. It matches the transaction comment, including any tags there."
+
+[[case]]
+name = "upstream-query-find-05"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::101"
+upstream = "hledger/test/query-find.test"
+notes = "5. It matches the transaction code."
+
+[[case]]
+name = "upstream-query-find-06"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::30"
+upstream = "hledger/test/query-find.test"
+notes = "6. It matches the amount, as displayed."
+
+[[case]]
+name = "upstream-query-find-07"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::2023"
+upstream = "hledger/test/query-find.test"
+notes = "7. A pattern which is also a period expression matches dates in that period."
+
+[[case]]
+name = "upstream-query-find-08"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::2024-02"
+upstream = "hledger/test/query-find.test"
+notes = "8. Any period expression syntax can be used."
+
+[[case]]
+name = "upstream-query-find-09"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::books ::2024"
+upstream = "hledger/test/query-find.test"
+notes = "9. Multiple find: terms must all match."
+
+[[case]]
+name = "upstream-query-find-10"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print not:::books"
+upstream = "hledger/test/query-find.test"
+notes = "10. It can be negated."
+
+[[case]]
+name = "upstream-query-find-11"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print '::whole foods'"
+upstream = "hledger/test/query-find.test"
+notes = "11. A quoted pattern is a single pattern, which can contain spaces."
+
+[[case]]
+name = "upstream-query-find-12"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print '::amazon|whole'"
+upstream = "hledger/test/query-find.test"
+notes = "12. Regular expression syntax works, eg for alternatives."
+
+[[case]]
+name = "upstream-query-find-13"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print 'expr:::books and not ::2024'"
+upstream = "hledger/test/query-find.test"
+notes = "13. It can be used in boolean queries."
+
+[[case]]
+name = "upstream-query-find-14"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "register ::cash"
+upstream = "hledger/test/query-find.test"
+notes = "14. In posting-oriented commands, a term is matched against each posting,"
+
+[[case]]
+name = "upstream-query-find-15"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "register ::amazon"
+upstream = "hledger/test/query-find.test"
+notes = "15. So a term matching a transaction field matches all of that transaction's postings."
+
+[[case]]
+name = "upstream-query-find-16"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "register ::books ::cash"
+upstream = "hledger/test/query-find.test"
+notes = "16. And multiple terms must all match the same posting (or its transaction)."
+
+[[case]]
+name = "upstream-query-find-17"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "balance --monthly ::2024"
+upstream = "hledger/test/query-find.test"
+notes = "17. Unlike date:, a date-like find: term filters but does not set the report period. (display flags dropped: -O csv)"
+
+[[case]]
+name = "upstream-query-find-18"
+journals = ["fixtures/oracle/reports/upstream/query-find/01.journal"]
+source = "print ::chase"
+upstream = "hledger/test/query-find.test"
+notes = "18. It matches tags inherited from account declarations, though print doesn't show them."
+
+[[case]]
+name = "upstream-query-find-19"
+journals = ["fixtures/oracle/reports/upstream/query-find/02.journal"]
+source = "register ::"
+upstream = "hledger/test/query-find.test"
+notes = "19. An empty find: or :: argument matches anything."
+
+[[case]]
+name = "upstream-query-find-20"
+journals = ["fixtures/oracle/reports/upstream/query-find/03.journal"]
+source = "register ::dispose"
+upstream = "hledger/test/query-find.test"
+notes = "20. It matches hidden tags, such as the ptype tag on lot postings."
+
+[[case]]
+name = "upstream-query-tag-01"
+journals = ["fixtures/oracle/reports/upstream/query-tag/01.journal"]
+source = "print"
+upstream = "hledger/test/query-tag.test"
+notes = "1. we parse metadata tags in transaction and posting comments. Currently,"
+
+[[case]]
+name = "upstream-query-tag-02"
+journals = ["fixtures/oracle/reports/upstream/query-tag/02.journal"]
+source = "print tag:foo"
+upstream = "hledger/test/query-tag.test"
+notes = "2. reports can filter by tag existence"
+
+[[case]]
+name = "upstream-query-tag-03"
+journals = ["fixtures/oracle/reports/upstream/query-tag/03.journal"]
+source = "print tag:foo=bar"
+upstream = "hledger/test/query-tag.test"
+notes = "3. or tag value"
+
+[[case]]
+name = "upstream-query-tag-04"
+journals = ["fixtures/oracle/reports/upstream/query-tag/04.journal"]
+source = "register tag:foo=bar"
+upstream = "hledger/test/query-tag.test"
+notes = "4. postings inherit their transaction's tags"
+
+[[case]]
+name = "upstream-query-tag-05"
+journals = ["fixtures/oracle/reports/upstream/query-tag/05.journal"]
+source = "print not:tag:."
+upstream = "hledger/test/query-tag.test"
+notes = "5. look for transactions without tags"
+
+[[case]]
+name = "upstream-query-tag-06"
+journals = ["fixtures/oracle/reports/upstream/files/sample.journal"]
+source = "register tag:d"
+upstream = "hledger/test/query-tag.test"
+notes = "6. query is not affected by implicit tags (XXX ?)"
+
+[[case]]
+name = "upstream-query-tag-14"
+journals = ["fixtures/oracle/reports/upstream/query-tag/06.journal"]
+source = "register tag:type=^a"
+upstream = "hledger/test/query-tag.test"
+notes = "14. We can match postings by their account's tags. (display flags dropped: -w80)"
+
+[[case]]
+name = "upstream-query-tag-15"
+journals = ["fixtures/oracle/reports/upstream/query-tag/06.journal"]
+source = "print tag:type=^a"
+upstream = "hledger/test/query-tag.test"
+notes = "15. We can match transactions by their accounts' tags."
+
+[[case]]
+name = "upstream-query-tag-16"
+journals = ["fixtures/oracle/reports/upstream/query-tag/06.journal"]
+source = "print tag:type=^a not:tag:type=^l"
+upstream = "hledger/test/query-tag.test"
+notes = "16. And negatively match them by tag."
+
+[[case]]
+name = "upstream-query-tag-17"
+journals = ["fixtures/oracle/reports/upstream/query-tag/06.journal"]
+source = "balance tag:type=^a"
+upstream = "hledger/test/query-tag.test"
+notes = "17. We can filter balance reports by account tags."
+
+[[case]]
+name = "upstream-query-tag-18"
+journals = ["fixtures/oracle/reports/upstream/query-tag/06.journal"]
+source = "balance --no-total --declared --empty o u tag:othertag"
+upstream = "hledger/test/query-tag.test"
+notes = "18. Postingless declared accounts in balance reports are also filtered."
+
+[[case]]
+name = "upstream-query-tag-20"
+journals = ["fixtures/oracle/reports/upstream/query-tag/08.journal"]
+source = "balance --no-total tag:type=a"
+upstream = "hledger/test/query-tag.test"
+notes = "20."
+
+[[case]]
+name = "upstream-query-tag-21"
+journals = ["fixtures/oracle/reports/upstream/query-tag/08.journal"]
+source = "register tag:type=a"
+upstream = "hledger/test/query-tag.test"
+notes = "21. (display flags dropped: -w80)"
+
+[[case]]
+name = "upstream-query-tag-22"
+journals = ["fixtures/oracle/reports/upstream/query-tag/09.journal"]
+source = "print tag:"
+upstream = "hledger/test/query-tag.test"
+notes = "22. An empty tag: argument matches anything which has a tag."
+
+[[case]]
+name = "upstream-query-tag-23"
+journals = ["fixtures/oracle/reports/upstream/query-tag/09.journal"]
+source = "print not:tag:"
+upstream = "hledger/test/query-tag.test"
+notes = "23. So not:tag: matches anything which has no tags."
+
+[[case]]
+name = "upstream-query-tag-24"
+journals = ["fixtures/oracle/reports/upstream/query-tag/09.journal"]
+source = "register tag:t="
+upstream = "hledger/test/query-tag.test"
+notes = "24. An empty tag value matches any value."
+
+[[case]]
+name = "upstream-query-type-04"
+journals = ["fixtures/oracle/reports/upstream/query-type/01.journal"]
+source = "register type:A"
+upstream = "hledger/test/query-type.test"
+notes = "4. We can match postings by their account's type. (display flags dropped: -w80)"
+
+[[case]]
+name = "upstream-query-type-05"
+journals = ["fixtures/oracle/reports/upstream/query-type/01.journal"]
+source = "print type:A"
+upstream = "hledger/test/query-type.test"
+notes = "5. We can match transactions by their accounts' types."
+
+[[case]]
+name = "upstream-query-type-06"
+journals = ["fixtures/oracle/reports/upstream/query-type/01.journal"]
+source = "print type:a not:type:l"
+upstream = "hledger/test/query-type.test"
+notes = "6. And negatively match them."
+
+[[case]]
+name = "upstream-query-type-07"
+journals = ["fixtures/oracle/reports/upstream/query-type/01.journal"]
+source = "balance type:a"
+upstream = "hledger/test/query-type.test"
+notes = "7. We can filter balance reports by account type."
+
+[[case]]
+name = "upstream-query-type-08"
+journals = ["fixtures/oracle/reports/upstream/query-type/02.journal"]
+source = "balance --no-total --declared --empty type:A"
+upstream = "hledger/test/query-type.test"
+notes = "8. Postingless declared accounts in balance reports are also filtered."
+
+[[case]]
+name = "upstream-query-type-13"
+journals = ["fixtures/oracle/reports/upstream/query-type/07.journal"]
+source = "register --auto type:a"
+upstream = "hledger/test/query-type.test"
+notes = "13. type: can be used in and can match auto postings"
+
+[[case]]
+name = "upstream-query-type-14"
+journals = ["fixtures/oracle/reports/upstream/query-type/08.journal"]
+source = "register --auto type:x"
+upstream = "hledger/test/query-type.test"
+notes = "14. type: can be used in and can match auto postings with no known parents"
+
+[[case]]
+name = "upstream-query-type-15"
+journals = ["fixtures/oracle/reports/upstream/query-type/09.journal"]
+source = "register type:ae"
+upstream = "hledger/test/query-type.test"
+notes = "15. type:a matches cash accounts and type:e matches conversion accounts"
+
+[[case]]
+name = "upstream-register-average-01"
+journals = ["fixtures/oracle/reports/upstream/register/average/01.journal"]
+source = "register --average"
+upstream = "hledger/test/register/average.test"
+
+[[case]]
+name = "upstream-register-colour-01"
+journals = ["fixtures/oracle/reports/upstream/register/colour/01.journal"]
+source = "register always"
+upstream = "hledger/test/register/colour.test"
+notes = " (display flags dropped: --color)"
+
+[[case]]
+name = "upstream-register-csv-01"
+journals = ["fixtures/oracle/reports/upstream/register/csv/01.journal"]
+source = "register"
+upstream = "hledger/test/register/csv.test"
+notes = "1. Csv output will not display thousands separators (display flags dropped: -O csv)"
+
+[[case]]
+name = "upstream-register-date2-01"
+journals = ["fixtures/oracle/reports/upstream/register/date2/01.journal"]
+source = "register --date2"
+upstream = "hledger/test/register/date2.test"
+notes = "1. --date2 causes the secondary date to be displayed"
+
+[[case]]
+name = "upstream-register-date2-02"
+journals = ["fixtures/oracle/reports/upstream/register/date2/02.journal"]
+source = "register --period=2014/1/2 --date2"
+upstream = "hledger/test/register/date2.test"
+notes = "2. --date2 causes -b/-e/-p to match the secondary date"
+
+[[case]]
+name = "upstream-register-date2-03"
+journals = ["fixtures/oracle/reports/upstream/register/date2/03.journal"]
+source = "register --date2 date:2014/1/2"
+upstream = "hledger/test/register/date2.test"
+notes = "3. --date2 causes date: to match the secondary date (or the primary date, if there is no secondary)"
+
+[[case]]
+name = "upstream-register-date2-04"
+journals = ["fixtures/oracle/reports/upstream/register/date2/04.journal"]
+source = "register date2:2014/1/2"
+upstream = "hledger/test/register/date2.test"
+notes = "4. date2: matches the secondary date (but does not necessarily display it)"
+
+[[case]]
+name = "upstream-register-date2-05"
+journals = ["fixtures/oracle/reports/upstream/register/date2/05.journal"]
+source = "register --date2 date2:2014/1/2"
+upstream = "hledger/test/register/date2.test"
+notes = "5. date2: plus --date2 both matches and displays the secondary date"
+
+[[case]]
+name = "upstream-register-date2-06"
+journals = ["fixtures/oracle/reports/upstream/register/date2/06.journal"]
+source = "register --date2 date2:2014/1/1"
+upstream = "hledger/test/register/date2.test"
+notes = "6. date2: matching is not affected by --date2"
+
+[[case]]
+name = "upstream-register-date2-07"
+journals = ["fixtures/oracle/reports/upstream/register/date2/07.journal"]
+source = "register --date2"
+upstream = "hledger/test/register/date2.test"
+notes = "7. with --date2, the secondary date is used for sorting"
+
+[[case]]
+name = "upstream-register-depth-01"
+journals = ["fixtures/oracle/reports/upstream/register/depth/01.journal"]
+source = "register --depth=1 aa"
+upstream = "hledger/test/register/depth.test"
+notes = "1. register --depth N matches postings as usual but clips account names to N"
+
+[[case]]
+name = "upstream-register-depth-02"
+journals = ["fixtures/oracle/reports/upstream/register/depth/02.journal"]
+source = "register --depth=2 aa"
+upstream = "hledger/test/register/depth.test"
+notes = "2. separate postings remain separate"
+
+[[case]]
+name = "upstream-register-depth-03"
+journals = ["fixtures/oracle/reports/upstream/register/depth/03.journal"]
+source = "register --depth=1 --daily aa"
+upstream = "hledger/test/register/depth.test"
+notes = "3. with a reporting interval, all postings are aggregated under each (clipped) account"
+
+[[case]]
+name = "upstream-register-depth-04"
+journals = ["fixtures/oracle/reports/upstream/register/depth/04.journal"]
+source = "register --depth=1 --cleared a"
+upstream = "hledger/test/register/depth.test"
+notes = "4. with --cleared"
+
+[[case]]
+name = "upstream-register-depth-05"
+journals = ["fixtures/oracle/reports/upstream/register/depth/05.journal"]
+source = "register --depth=0 --daily a b"
+upstream = "hledger/test/register/depth.test"
+notes = "5. depth 0 aggregates everything into a single line"
+
+[[case]]
+name = "upstream-register-depth-06"
+journals = ["fixtures/oracle/reports/upstream/register/depth/06.journal"]
+source = "register --drop=1"
+upstream = "hledger/test/register/depth.test"
+notes = "6. --drop removes leading account name segments"
+
+[[case]]
+name = "upstream-register-depth-07"
+journals = ["fixtures/oracle/reports/upstream/register/depth/07.journal"]
+source = "register --drop=1 --depth=2"
+upstream = "hledger/test/register/depth.test"
+notes = "7. --drop and --depth together: depth clips first, then drop removes leading segments"
+
+[[case]]
+name = "upstream-register-depth-08"
+journals = ["fixtures/oracle/reports/upstream/register/depth/08.journal"]
+source = "register --depth=1 --depth=food=2 --monthly expenses"
+upstream = "hledger/test/register/depth.test"
+notes = "8. Account-specific depth limits also work with a report interval. (#2423)"
+
+[[case]]
+name = "upstream-register-depth-09"
+journals = ["fixtures/oracle/reports/upstream/register/depth/08.journal"]
+source = "register --depth=1 --depth=groceries=2 expenses"
+upstream = "hledger/test/register/depth.test"
+notes = "9. An account-specific depth rule can match a part of the name that gets clipped away."
+
+[[case]]
+name = "upstream-register-depth-10"
+journals = ["fixtures/oracle/reports/upstream/register/depth/08.journal"]
+source = "register --depth=1 --depth=groceries=2 --monthly expenses"
+upstream = "hledger/test/register/depth.test"
+notes = "10. The same with a report interval."
+
+[[case]]
+name = "upstream-register-depth-11"
+journals = ["fixtures/oracle/reports/upstream/register/depth/08.journal"]
+source = "register --depth=1 --monthly expenses depth:food=2"
+upstream = "hledger/test/register/depth.test"
+notes = "11. The depth: query works the same way. Here with CSV output. (display flags dropped: -O csv)"
+
+[[case]]
+name = "upstream-register-depth-12"
+journals = ["fixtures/oracle/reports/upstream/register/depth/08.journal"]
+source = "register --depth=0 --monthly --empty --period=2025-01..2025-03 expenses"
+upstream = "hledger/test/register/depth.test"
+notes = "12. Depth 0 with a report interval shows ... in empty periods too."
+
+[[case]]
+name = "upstream-register-depth-13"
+journals = ["fixtures/oracle/reports/upstream/register/depth/09.journal"]
+source = "register --depth=1 --monthly expenses"
+upstream = "hledger/test/register/depth.test"
+notes = "13. With a report interval, clipped accounts are sorted by their clipped names."
+
+[[case]]
+name = "upstream-register-empty-01"
+journals = ["fixtures/oracle/reports/upstream/register/empty/01.journal"]
+source = "register"
+upstream = "hledger/test/register/empty.test"
+notes = "1. Zero-amount postings are hidden by default,"
+
+[[case]]
+name = "upstream-register-empty-02"
+journals = ["fixtures/oracle/reports/upstream/register/empty/01.journal"]
+source = "register --empty"
+upstream = "hledger/test/register/empty.test"
+notes = "2. -E shows them."
+
+[[case]]
+name = "upstream-register-intervals-01"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/01.journal"]
+source = "register --period=monthly"
+upstream = "hledger/test/register/intervals.test"
+notes = "1. monthly reporting interval, no end dates, shows just the intervals with data:"
+
+[[case]]
+name = "upstream-register-intervals-02"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/02.journal"]
+source = "register --period=monthly b"
+upstream = "hledger/test/register/intervals.test"
+notes = "2. or with a query pattern, just the intervals with matched data:"
+
+[[case]]
+name = "upstream-register-intervals-03"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/03.journal"]
+source = "register --period=monthly --empty b"
+upstream = "hledger/test/register/intervals.test"
+notes = "3. with --empty, show all intervals spanned by the journal"
+
+[[case]]
+name = "upstream-register-intervals-04"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/03.journal"]
+source = "register '--period=monthly to 2011/3/1' --empty b"
+upstream = "hledger/test/register/intervals.test"
+notes = "4. any specified begin/end dates limit the intervals reported"
+
+[[case]]
+name = "upstream-register-intervals-05"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/04.journal"]
+source = "register --monthly --date2"
+upstream = "hledger/test/register/intervals.test"
+notes = "5. --date2 should work with intervals"
+
+[[case]]
+name = "upstream-register-intervals-06"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/05.journal"]
+source = "register '--period=monthly 2014/1/10-2014/2/20'"
+upstream = "hledger/test/register/intervals.test"
+notes = "6. Here, the report interval is monthly (interval size is one month)"
+
+[[case]]
+name = "upstream-register-intervals-07"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/05.journal"]
+source = "register '--period=every tue' --empty"
+upstream = "hledger/test/register/intervals.test"
+notes = "7. Here no definite start date has been specifed so it is inferred from the journal"
+
+[[case]]
+name = "upstream-register-intervals-08"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/05.journal"]
+source = "register '--period=weekly in 2014-02' --empty"
+upstream = "hledger/test/register/intervals.test"
+notes = "8. in 2014-02 is considered to explicitly specify a start date of 2014/2/1"
+
+[[case]]
+name = "upstream-register-intervals-09"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/05.journal"]
+source = "register '--period=weekly from 2014-01-27 to 2014-03' --empty"
+upstream = "hledger/test/register/intervals.test"
+notes = "9. So to see simple monday-based week periods here, you must specify a start date"
+
+[[case]]
+name = "upstream-register-intervals-10"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/06.journal"]
+source = "register '--period=weekly from 2019/2/1 to 2019/6/1' --monthly --yearly"
+upstream = "hledger/test/register/intervals.test"
+notes = "10. The last report interval option takes precedence."
+
+[[case]]
+name = "upstream-register-intervals-11"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/06.journal"]
+source = "register --monthly"
+upstream = "hledger/test/register/intervals.test"
+notes = "11. --monthly"
+
+[[case]]
+name = "upstream-register-intervals-12"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/06.journal"]
+source = "register --period=monthly"
+upstream = "hledger/test/register/intervals.test"
+notes = "12. -p 'monthly'"
+
+[[case]]
+name = "upstream-register-intervals-13"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/07.journal"]
+source = "register '--period=every 5th day of month from 2024/1/5 to 2024/2/14' monthly"
+upstream = "hledger/test/register/intervals.test"
+notes = "13. every Nth day of month from DATE."
+
+[[case]]
+name = "upstream-register-intervals-14"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/08.journal"]
+source = "register --forecast=2024"
+upstream = "hledger/test/register/intervals.test"
+notes = "14. every Nth day of month from DATE, periodic transactions. #2218, fixed in 1.40."
+
+[[case]]
+name = "upstream-register-intervals-15"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/09.journal"]
+source = "register '--period=every 1/20 from 2024 to 2026' yearly"
+upstream = "hledger/test/register/intervals.test"
+notes = "15. every M/D from DATE. Fixed in 1.40."
+
+[[case]]
+name = "upstream-register-intervals-16"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/10.journal"]
+source = "register --forecast=2022-2027 yearly"
+upstream = "hledger/test/register/intervals.test"
+notes = "16. every M/D from DATE, periodic transactions. Fixed in 1.40."
+
+[[case]]
+name = "upstream-register-intervals-17"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/11.journal"]
+source = "register '--period=every 2nd monday' mondays"
+upstream = "hledger/test/register/intervals.test"
+notes = "17. every Nth WEEKDAY, inferred start date."
+
+[[case]]
+name = "upstream-register-intervals-18"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/11.journal"]
+source = "register '--period=every 2nd monday from 2024/1/5 to 2024/2' mondays"
+upstream = "hledger/test/register/intervals.test"
+notes = "18. every Nth WEEKDAY from DATE. Fixed in 1.40."
+
+[[case]]
+name = "upstream-register-intervals-19"
+journals = ["fixtures/oracle/reports/upstream/register/intervals/12.journal"]
+source = "register --forecast=2024 mondays"
+upstream = "hledger/test/register/intervals.test"
+notes = "19. every Nth WEEKDAY from DATE, periodic transactions."
+
+[[case]]
+name = "upstream-register-period-titles-01"
+journals = ["fixtures/oracle/reports/upstream/register/period-titles/01.journal"]
+source = "register --monthly"
+upstream = "hledger/test/register/period-titles.test"
+notes = "1. compact headings are the default, describing subperiods in compact form when feasible"
+
+[[case]]
+name = "upstream-register-unordered-dates-01"
+journals = ["fixtures/oracle/reports/upstream/register/unordered-dates/01.journal"]
+source = "register date:2014/4"
+upstream = "hledger/test/register/unordered-dates.test"
+
+# --- end of upstream: hledger/test ---

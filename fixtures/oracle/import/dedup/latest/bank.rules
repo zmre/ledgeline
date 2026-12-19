@@ -1,0 +1,6 @@
+# Overlap by date: .latest remembers the last date and how many records on it.
+skip 1
+fields date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:misc

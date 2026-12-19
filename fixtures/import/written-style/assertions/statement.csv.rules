@@ -1,0 +1,7 @@
+fields date, description, from, to, balance
+currency EUR
+account1 assets:from
+amount1 %from
+balance1 %balance
+account2 expenses:to
+amount2 %to

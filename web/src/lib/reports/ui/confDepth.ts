@@ -5,7 +5,7 @@
 // deliberately have none; there the depth decides which groups
 // START expanded, per account when `REGEX=N` says so.
 //
-// The per-account rule mirrors hledger 1.52, verified with scratch journals:
+// The per-account rule matches hledger 1.52's, verified with scratch journals:
 // a REGEX is matched case-insensitively anywhere in the full account name; the
 // plain depth limits every account no REGEX matches; and when several match,
 // the one whose match sits furthest right in the name wins (`broker=3` beats

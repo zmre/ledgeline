@@ -1,0 +1,16 @@
+~ monthly from 2019/01
+    expenses:personal             $1000.00
+    expenses:personal:electronics  $100.00
+    liabilities
+
+2019/01/01 Google home hub and home mini x2
+    expenses:personal:electronics          $10.00
+    liabilities                           $-10.00
+
+2019/01/02 Google Home Hub Permium Subscription
+    expenses:personal:electronics:upgrades          $10.00
+    liabilities                           $-10.00
+
+2019/01/03 Something else
+    expenses:personal          $30.00
+    liabilities                           $-30.00

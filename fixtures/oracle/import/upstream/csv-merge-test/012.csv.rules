@@ -1,0 +1,6 @@
+fields date, desc, acct, amt
+merge while %desc ^$
+description %desc
+account1 %acct
+amount1  %amt
+account2 assets:cash

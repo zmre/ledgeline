@@ -3,16 +3,17 @@
     //
     // Seven things in one panel, in the order they matter:
     //
-    //  1. A FAILURE renders hledger's stderr VERBATIM in a `<pre>` and is never
-    //     paraphrased. hledger's import errors echo the offending CSV record
-    //     back, which is the single most useful thing that can be on this screen
-    //     — it names the row that broke and usually the field. Summarising it
+    //  1. A FAILURE renders the rules engine's message VERBATIM in a `<pre>`
+    //     and is never paraphrased. Its errors name the rules line and echo the
+    //     offending CSV record back (hledger's do too, for a rules file it
+    //     reads instead), which is the single most useful thing that can be on
+    //     this screen — it names the row that broke and usually the field. Summarising it
     //     ("the import failed") throws that away and leaves the user with no
     //     path forward at all.
-    //  2. The `.latest` warning. hledger drops back-dated rows SILENTLY: state
+    //  2. The `.latest` warning. Imports drop back-dated rows SILENTLY: state
     //     lives beside the data file, keyed to its name, holding the newest date
     //     already imported, and a row older than that simply is not in the
-    //     output. Nothing in hledger's own text mentions it.
+    //     output. Nothing in the engine's own text mentions it.
     //  3. What the journal's aliases do to these account names, and where that
     //     rewrite does not reach. ONE panel for both — `AliasEffectPanel` owns
     //     the whole of it, including the decision to stay quiet, which is what it
@@ -117,8 +118,8 @@
     {#snippet children(run)}
         <section class="flex flex-col gap-3 rounded-box border border-base-content/10 p-3" aria-label="Dry run" data-testid="imports-dry-run">
             {#if !run.ok}
-                <h2 class="text-sm font-semibold tracking-tight text-error-text">hledger refused this import.</h2>
-                <p class="text-xs text-muted">This is hledger's own output, unedited — it usually names the row it choked on.</p>
+                <h2 class="text-sm font-semibold tracking-tight text-error-text">The rules file couldn't read this statement.</h2>
+                <p class="text-xs text-muted">This is the engine's own message, unedited — it names the rules line or the CSV row it stopped at.</p>
                 <!-- VERBATIM. See (1) at the head of this file. -->
                 <pre
                     class="max-h-96 overflow-auto rounded-box bg-base-300 p-3 text-xs whitespace-pre-wrap"

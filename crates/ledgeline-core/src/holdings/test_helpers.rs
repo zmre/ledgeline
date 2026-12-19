@@ -47,6 +47,7 @@ pub fn with_cost(mut amount: Amount, cost_cents: i128, per: bool, commodity: &st
     amount.cost = Some(Box::new(Cost {
         kind: if per { CostKind::Unit } else { CostKind::Total },
         amount: amt(commodity, cost_cents, 2),
+        inferred: false,
     }));
     amount
 }
@@ -81,6 +82,7 @@ pub fn posting(account: &str, amounts: Vec<Amount>, tags: &[(&str, &str)]) -> Po
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     }
 }
 

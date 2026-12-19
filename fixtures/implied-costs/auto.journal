@@ -1,0 +1,20 @@
+; --auto over inferred costs: a *N amount copies the matched posting's cost,
+; and a balanced-virtual pair a rule generates gets its own. Invented figures.
+
+= assets:eur
+    assets:eur:shadow  *1
+    assets:eur:mirror  *-1
+
+= assets:usd
+    [memo:usd]  *1
+    [memo:eur]  -90.00 EUR
+
+2026-02-01 exchange
+    assets:eur  -90.00 EUR
+    assets:usd  $100.00
+
+; Declared, so the diagnostics sweep reads no typo in the rules.
+account assets:eur:shadow
+account assets:eur:mirror
+account memo:usd
+account memo:eur

@@ -1,0 +1,10 @@
+fields date, type, desc, amt, cur
+description %desc
+account1 assets:bank:%cur
+amount1  %amt %cur
+if %type CONVERT
+ merge 1
+ account2 assets:bank:%cur_2
+ amount2  %amt_2 %cur_2
+if %type PAYMENT
+ account2 expenses:unknown

@@ -1,0 +1,16 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots-dispose-entries.test, input 22: Disposal balancing validation
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity VTI  ; lots:
+
+2026-02-10 buy
+    assets:brokerage    3 VTI @ $300
+    assets:cash
+
+2026-04-06 buy
+    assets:brokerage    2 VTI @ $320
+    assets:cash
+
+2026-06-12 sell
+    assets:cash         $1360
+    assets:brokerage    -4 VTI @ $340
+    revenues:gains      $0

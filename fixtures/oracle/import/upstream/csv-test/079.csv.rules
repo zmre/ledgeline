@@ -1,0 +1,2 @@
+fields date, desc, amt
+description %{uper(%desc)}

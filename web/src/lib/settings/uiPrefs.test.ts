@@ -32,7 +32,7 @@ describe("UNIT uiPrefs", () => {
 
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(46);
+        expect(UI_PREF_KEYS).toHaveLength(47);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });
@@ -82,6 +82,7 @@ describe("UNIT uiPrefs", () => {
             "receivableMatching",
             "returnIncomeAccounts",
             "autoSortJournal",
+            "importExplicitCosts",
             "journalRows",
             "journalAmounts",
             "journalAutoRunning",

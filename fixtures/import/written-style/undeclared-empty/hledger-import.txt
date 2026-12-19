@@ -1,0 +1,12 @@
+2026-02-01 Exchange
+    assets:from                               $-1000.00 @@ EUR925.50
+    assets:to                                 EUR925.50
+
+2026-02-02 Again
+    assets:from                               $-2500 @@ EUR2300
+    assets:to                                EUR2300
+
+2026-02-03 Back
+    assets:from                                $1234.56 @@ EUR1100.00
+    assets:to                               EUR-1100.00
+

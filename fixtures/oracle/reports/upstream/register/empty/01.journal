@@ -1,0 +1,9 @@
+2021-01-01 x
+  assets:assigned  = 0
+  assets:other     1 USD
+  equity
+
+2021-01-02 y
+  assets:explicit  0
+  assets:other     1 USD
+  equity

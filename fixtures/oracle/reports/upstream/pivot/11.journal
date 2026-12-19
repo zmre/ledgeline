@@ -1,0 +1,5 @@
+2023-01-01 compound purchase
+        expenses  10 ; project: job1, kind: equipment
+        expenses  20 ; project: job2, kind: equipment
+        expenses  25 ; project: job2, kind: fee
+        assets

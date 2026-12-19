@@ -1,0 +1,7 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/118.csv.rules:2:10:
+  |
+2 | if %date day 29-2
+  |          ^
+in a field matcher, a pattern beginning with "day" and a number is a day of month test, and this one is not valid.
+It should be a day of month (1 to 31), eg: day 15
+or a range of days, eg: day 10..14, or day 29..2 (wrapping past the month end)

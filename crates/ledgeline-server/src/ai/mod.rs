@@ -175,6 +175,10 @@ impl AssistantHost for LedgelineHost {
         crate::import_api::resolve_hledger(self.0.app_dirs()).map_err(to_ai)
     }
 
+    fn import_engine(&self) -> ledgeline_core::import::engine::EnginePreference {
+        crate::ui_prefs::import_engine(&self.0)
+    }
+
     fn lock_editor(&self) -> Result<MutexGuard<'_, Option<JournalEditor>>, AiError> {
         crate::edit_api::lock_editor(&self.0).map_err(to_ai)
     }

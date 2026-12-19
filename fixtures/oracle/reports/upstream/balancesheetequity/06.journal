@@ -1,0 +1,15 @@
+2019-01-01 opening
+    equity:opening           -1000 EUR
+    assets:cash
+
+2019-01-05
+    income:salary             -300 EUR
+    assets:cash
+
+2019-01-31 retain earnings
+    income:salary              300 EUR
+    equity:retained earnings
+
+2019-02-05
+    income:salary             -50 EUR
+    assets:cash

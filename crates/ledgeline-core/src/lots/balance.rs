@@ -9,13 +9,15 @@
 use super::classify::autosplit_fees;
 use super::config::{Config, Direction};
 use super::work::{
-    Basis, LotError, Result, Sum, WorkTxn, div, fail, show_amount, transacted_value, unit_cost,
+    Basis, LotError, Result, Sum, Work, WorkTxn, div, fail, show_amount, transacted_value,
+    unit_cost,
 };
 use crate::decimal::Dec;
 use crate::model::{Amount, AmountStyle, Commodity, Cost, CostKind, LotRole, PostingType};
 
 /// Every pre-balancing stage, then balancing.
 pub(crate) fn prebalance(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
+    super::conversion::tag_costs_and_equity(cfg, t)?;
     infer_transacted_cost(cfg, t);
     check_acquire_basis(cfg, t)?;
     tag_gain_postings(cfg, t);
@@ -53,6 +55,7 @@ fn infer_transacted_cost(cfg: &Config, t: &mut WorkTxn) {
                 amount.cost = Some(Box::new(Cost {
                     kind: CostKind::Unit,
                     amount: super::calc::restyle(cfg, &cost),
+                    inferred: false,
                 }));
             }
         }
@@ -190,30 +193,43 @@ pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
         }
         return;
     }
+    // With equity conversion postings the whole entry nets to zero, gain
+    // included, so an expense (a fee) can't be told from a loss: expense
+    // postings are not candidates there.
+    let has_cost_postings = t.has_cost_postings();
     let candidate = |at: usize| {
         let work = &t.postings[at];
+        let ty = cfg.account_type(work.account());
         work.has_amount()
-            && cfg
-                .account_type(work.account())
-                .is_none_or(|ty| !(ty.is_asset() || ty.is_liability() || ty.is_equity()))
+            && ty.is_none_or(|ty| !(ty.is_asset() || ty.is_liability() || ty.is_equity()))
             && !work
                 .amounts()
                 .iter()
                 .any(|amount| amount.lot.is_some() || cfg.is_lotful(&amount.commodity))
+            && !(has_cost_postings && ty == Some(super::config::AcctType::Expense))
     };
     let candidates: Vec<usize> = real.iter().copied().filter(|&at| candidate(at)).collect();
     if candidates.is_empty() || !real.iter().all(|&at| t.postings[at].has_amount()) {
         return;
     }
-    let mut residual = Sum::default();
-    for &at in real.iter().filter(|at| !candidates.contains(at)) {
-        for amount in t.postings[at].amounts() {
-            if let Ok(value) = transacted_value(amount) {
-                let _ = residual.add(&value);
+    let sum_of = |postings: &mut dyn Iterator<Item = usize>| {
+        let mut sum = Sum::default();
+        for at in postings {
+            let work = &t.postings[at];
+            for amount in work.amounts() {
+                if let Ok(value) = balancing_value(work, amount) {
+                    let _ = sum.add(&value);
+                }
             }
         }
-    }
-    let ok = residual.is_zero() || priceless_close(cfg, t, &real, &residual);
+        sum
+    };
+    let residual = sum_of(&mut real.iter().copied().filter(|at| !candidates.contains(at)));
+    let ok = if has_cost_postings {
+        sum_of(&mut real.iter().copied()).is_zero()
+    } else {
+        residual.is_zero() || priceless_close(cfg, t, &real, &residual)
+    };
     if ok {
         for at in candidates {
             t.postings[at].role = Some(LotRole::Gain);
@@ -277,9 +293,25 @@ fn rebalance(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
     balance_helper(cfg, t)
 }
 
-/// Is this a gain posting balancing leaves out?
-fn set_aside(role: Option<LotRole>) -> bool {
-    role == Some(LotRole::Gain)
+/// `isSetAsideGainPosting`: is this a gain posting balancing leaves out? Not
+/// when equity conversion postings stand for a cost: the entry then balances
+/// in each commodity with its gain included.
+fn set_aside(t: &WorkTxn, w: &Work) -> bool {
+    w.is(LotRole::Gain) && !t.has_cost_postings()
+}
+
+/// hledger's `postingBalancingAmount`, for one of `w`'s amounts: at
+/// transacted cost, unless equity conversion postings represent that cost.
+pub(crate) fn balancing_value(w: &Work, amount: &Amount) -> Result<Amount> {
+    if w.posting.lot_marks.cost_posting {
+        Ok(Amount {
+            cost: None,
+            commodity_as_written: None,
+            ..amount.clone()
+        })
+    } else {
+        transacted_value(amount)
+    }
 }
 
 /// Infer costs and amounts, then check the entry balances.
@@ -299,7 +331,7 @@ fn balance_helper(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
 /// The indices of `group`'s postings that balancing counts.
 fn counted(t: &WorkTxn, group: PostingType) -> Vec<usize> {
     (0..t.postings.len())
-        .filter(|&at| t.postings[at].posting.ptype == group && !set_aside(t.postings[at].role))
+        .filter(|&at| t.postings[at].posting.ptype == group && !set_aside(t, &t.postings[at]))
         .collect()
 }
 
@@ -446,6 +478,7 @@ fn infer_costs(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()> 
         Cost {
             kind: CostKind::Total,
             amount: negated_to,
+            inferred: false,
         }
     } else {
         let (unit, exact) = div(to.quantity, from.quantity)?;
@@ -472,6 +505,7 @@ fn infer_costs(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()> 
                 lot: None,
                 ..to.clone()
             },
+            inferred: false,
         }
     };
     for &at in &postings {
@@ -501,7 +535,7 @@ fn infer_amounts(cfg: &Config, t: &mut WorkTxn, group: PostingType) -> Result<()
             let mut sum = Sum::default();
             for &other in postings.iter().filter(|&&other| other != *at) {
                 for amount in t.postings[other].amounts() {
-                    sum.add(&transacted_value(amount)?)?;
+                    sum.add(&balancing_value(&t.postings[other], amount)?)?;
                 }
             }
             let all = sum.all();
@@ -540,7 +574,7 @@ fn check_balanced(cfg: &Config, t: &WorkTxn, group: PostingType) -> Result<()> {
     let mut sum = Sum::default();
     for &at in &postings {
         for amount in t.postings[at].amounts() {
-            let value = transacted_value(amount)?;
+            let value = balancing_value(&t.postings[at], amount)?;
             sum.add(&Amount { lot: None, ..value })?;
         }
     }
@@ -574,7 +608,7 @@ fn check_balanced(cfg: &Config, t: &WorkTxn, group: PostingType) -> Result<()> {
             })
         })
         .collect();
-    let gain_note = if t.postings.iter().any(|w| set_aside(w.role)) {
+    let gain_note = if t.postings.iter().any(|w| set_aside(t, w)) {
         "  (excluding gain postings)"
     } else {
         ""

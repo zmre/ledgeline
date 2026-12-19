@@ -1,0 +1,5 @@
+hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/009.csv.rules:3:2:
+  |
+3 |  merge by %id date
+  |  ^
+merge by should be followed by CSV field references (%name or %{...}) separated by spaces, not: %id date

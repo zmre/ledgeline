@@ -1271,6 +1271,7 @@ fn build_posting(
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: ledgeline_core::model::LotMarks::default(),
     })
 }
 
@@ -1299,6 +1300,7 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
                 quantity: price,
                 ..money
             },
+            inferred: false,
         },
         None => Cost {
             kind: CostKind::Total,
@@ -1306,6 +1308,7 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
                 quantity: money.quantity.abs().unwrap_or(money.quantity),
                 ..money
             },
+            inferred: false,
         },
     };
     Amount {
@@ -1993,6 +1996,7 @@ mod tests {
             generated: None,
             elided: false,
             lot: None,
+            lot_marks: ledgeline_core::model::LotMarks::default(),
         }
     }
 

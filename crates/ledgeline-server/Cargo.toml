@@ -205,6 +205,9 @@ base64 = "0.23"
 # link, and this is how they get `with_sync_loopback_http` and the fake feed.
 # Dev-dependencies only apply to test builds, so `cargo build` stays without.
 ledgeline = { path = ".", features = ["test-fakes"] }
+# Core's oracle comparator: the import equivalence test compares our append
+# with `hledger import`'s by value.
+ledgeline-core = { workspace = true, features = ["oracle"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 # Builds the allocation-bomb workbooks the spreadsheet tests feed the reader.

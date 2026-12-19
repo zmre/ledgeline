@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/089.csv.rules:2:11:
+  |
+2 | comment %{substr(%card, 0)}
+  |           ^
+substr's position should be a number other than 0 (1 is the first character, -1 the last), and its length a number, at least 0

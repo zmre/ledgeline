@@ -1,0 +1,6 @@
+fields date, description, amount
+account1 a
+
+ifs                | account2         | comment
+atm withdrawal fee | expenses:banking |
+cafe               | expenses:dining  | coffee

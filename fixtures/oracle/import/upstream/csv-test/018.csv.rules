@@ -1,0 +1,15 @@
+fields date, description, amount
+date-format %d/%Y/%m
+currency $
+account1 assets:myacct
+
+if HEADER
+  skip
+
+if
+END OF FILE
+  end
+
+if MIDDLE
+  skip 3
+

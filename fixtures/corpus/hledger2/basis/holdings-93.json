@@ -29,7 +29,7 @@
         "decimalPlaces": 0
       },
       "unpriced": [],
-      "xirr": 820.5166973599275
+      "xirr": null
     },
     {
       "avgcost": null,
@@ -47,7 +47,7 @@
       "unpriced": [
         "BBB"
       ],
-      "xirr": 1566.3582775379793
+      "xirr": null
     },
     {
       "avgcost": null,
@@ -63,7 +63,7 @@
       "unitprice": null,
       "units": null,
       "unpriced": [],
-      "xirr": 134.3464638291829
+      "xirr": null
     }
   ],
   "output_e": null

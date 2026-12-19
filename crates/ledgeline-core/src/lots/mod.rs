@@ -41,6 +41,7 @@ mod balance;
 mod calc;
 mod classify;
 pub(crate) mod config;
+mod conversion;
 mod gain;
 pub mod holdings;
 pub mod track;
@@ -54,6 +55,19 @@ use config::{Config, Method, TagSite};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use work::{LotError, WorkTxn};
+
+/// The display precision hledger gives a non-terminating quotient.
+pub(crate) use work::MAX_DISPLAY_PRECISION;
+
+/// `numerator / denominator` as lot tracking divides (exact when it
+/// terminates within twenty places, else rounded there), and whether it was
+/// exact; `None` on overflow.
+pub(crate) fn divide(
+    numerator: crate::decimal::Dec,
+    denominator: crate::decimal::Dec,
+) -> Option<(crate::decimal::Dec, bool)> {
+    work::div(numerator, denominator).ok()
+}
 
 /// An amount as hledger shows it in a lot name or message (`$50`).
 #[must_use]
@@ -367,11 +381,19 @@ fn with_read_as(t: &WorkTxn, message: String) -> String {
         None if w.parent_assertion => "balance-assertion".to_string(),
         None => "unclassified".to_string(),
     };
+    // A posting split across lots is listed once, as written (hledger's
+    // `writtenPostings`): its later fragments follow the first.
+    let later_fragment = |at: usize| {
+        at > 0
+            && t.postings[at].split_of.is_some()
+            && t.postings[at].split_of == t.postings[at - 1].split_of
+    };
     let written: Vec<String> = t
         .postings
         .iter()
-        .filter(|w| !w.generated)
-        .map(read)
+        .enumerate()
+        .filter(|&(at, w)| !w.generated && !later_fragment(at))
+        .map(|(_, w)| read(w))
         .collect();
     let generated: Vec<String> = t
         .postings
@@ -573,10 +595,29 @@ fn strip_copied_basis(written: &[Amount], role: Option<LotRole>, amounts: &mut [
 /// Several fragments summed back into one amount, with the basis fields all
 /// their lots agree on (`mergeLotSplits`).
 fn merge_amounts(run: &[work::Work]) -> Vec<Amount> {
+    // Fragments with different costs (an in-kind disposal priced at each
+    // lot's basis) are summed at their exact total costs, into one amount.
+    let cost_key = |amount: &Amount| {
+        amount.cost.as_deref().map(|cost| {
+            (
+                cost.kind,
+                cost.amount.commodity.clone(),
+                cost.amount.quantity.normalized(),
+            )
+        })
+    };
+    let keys: Vec<_> = run.iter().flat_map(|w| w.amounts()).map(cost_key).collect();
+    let mixed_costs = keys
+        .first()
+        .is_some_and(|first| keys.iter().any(|key| key != first));
     let mut sum = work::Sum::default();
     for w in run {
         for amount in w.amounts() {
-            let _ = sum.add(amount);
+            if mixed_costs {
+                let _ = sum.add(&unit_cost_to_total(amount));
+            } else {
+                let _ = sum.add(amount);
+            }
         }
     }
     let bases: Vec<work::Basis> = run
@@ -626,4 +667,38 @@ fn merge_amounts(run: &[work::Work]) -> Vec<Amount> {
             amount
         })
         .collect()
+}
+
+/// An amount's unit cost as the equivalent total cost (exact, every digit
+/// shown, or eight places for an infinite decimal), as hledger's
+/// `journalCollapseLotDetail` sums fragments of different costs.
+fn unit_cost_to_total(amount: &Amount) -> Amount {
+    let Some(cost) = amount
+        .cost
+        .as_deref()
+        .filter(|cost| cost.kind == crate::model::CostKind::Unit)
+    else {
+        return amount.clone();
+    };
+    let Ok(total) = amount
+        .quantity
+        .mul(cost.amount.quantity)
+        .and_then(|total| total.abs())
+    else {
+        return amount.clone();
+    };
+    let infinite = cost.amount.quantity.normalized().places > cost.amount.style.precision;
+    let precision = if infinite {
+        work::MAX_DISPLAY_PRECISION
+    } else {
+        cost.amount.style.precision.max(total.normalized().places)
+    };
+    let mut total_cost = cost.clone();
+    total_cost.kind = crate::model::CostKind::Total;
+    total_cost.amount.quantity = total;
+    total_cost.amount.style.precision = precision;
+    Amount {
+        cost: Some(Box::new(total_cost)),
+        ..amount.clone()
+    }
 }

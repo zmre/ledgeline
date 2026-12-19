@@ -1,0 +1,15 @@
+# Semicolon separator, comma decimal mark, secondary dates, a unit cost,
+# and three postings per record (amountN/accountN) with comments and tags.
+separator ;
+skip 1
+decimal-mark ,
+fields date, date2, symbol, shares, price, fee, total, memo
+description %memo
+comment  source:broker, symbol:%symbol
+account1 assets:broker:%symbol
+amount1 %shares %symbol @ $%price
+comment1 lot:%date
+account2 expenses:fees
+amount2 $%fee
+account3 assets:broker:cash
+amount3 $%total

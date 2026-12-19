@@ -126,6 +126,9 @@ impl NativeEngine {
     pub fn run_native(&self, spec: &NativeSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
         let journal = merged(inputs.parsed())
             .ok_or_else(|| EngineError::Command("these books have no journal".into()))?;
+        // hledger infers the cost of an entry balanced by two commodities on
+        // every read, and values at cost through it.
+        let journal = ledgeline_core::implied_costs::apply_cow(journal);
         let ctx = Ctx::new(spec, &journal, inputs.parsed(), &self.today())
             .map_err(EngineError::Command)?;
         let table = match &spec.command {

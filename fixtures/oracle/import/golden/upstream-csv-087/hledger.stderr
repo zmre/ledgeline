@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/087.csv.rules:4:2:
+  |
+4 |  description %desc %{comment}
+  |  ^
+these hledger fields' values depend on each other in a loop: comment, description

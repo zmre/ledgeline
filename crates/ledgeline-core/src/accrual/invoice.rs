@@ -277,6 +277,7 @@ pub(crate) fn posting(account: &str, amount: Amount, tags: &[(&str, String)]) ->
         generated: None,
         elided: false,
         lot: None,
+        lot_marks: crate::model::LotMarks::default(),
     }
 }
 

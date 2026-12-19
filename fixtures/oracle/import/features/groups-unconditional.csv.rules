@@ -1,0 +1,10 @@
+# An unconditional value's \N reads the groups of every matching if rule,
+# one after another; a block's own values read just its own.
+fields date, kind, amt
+account1 p\1\2\3
+amount1  %amt
+account2 q\1
+if %kind (a)b
+ comment first
+if %kind a(b)(c)
+ account2 r:\1-\2

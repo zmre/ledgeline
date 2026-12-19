@@ -1,0 +1,5 @@
+separator |
+fields date, amt
+account1 a
+amount 0
+comment %amt, negate:%{negate(%amt)}, abs:%{abs(%amt)}

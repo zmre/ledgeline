@@ -1,0 +1,4 @@
+fields date, rate
+account1 x
+amount1  1 GBP @ 1 / %rate EUR
+account2 y

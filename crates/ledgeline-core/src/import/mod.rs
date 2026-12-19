@@ -11,6 +11,7 @@
 //! Running hledger needs this crate's `process` feature; without it (the iOS
 //! build) every step that would run it answers that this build cannot.
 
+pub mod engine;
 pub mod error;
 pub mod handles;
 pub mod headless;

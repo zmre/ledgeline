@@ -1,0 +1,4 @@
+fields date, date_2, desc, amt
+description %desc on %date_2
+account1 assets:a
+amount %amt USD

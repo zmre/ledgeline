@@ -1,0 +1,24 @@
+; hledger 3d2cce8e5 hledger/test/journal/lots-dispose.test, input 87: 94. A disposal without a price whose units go to non-lot accounts (a gift, a fee, ..)
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity FOO  ; lots:
+
+2018-01-01 buy
+    assets:cash       $-100
+    assets:ex1        FOO 0.1 @ $1000
+
+2018-01-02 buy
+    assets:cash       $-110
+    assets:ex1        FOO 0.1 @ $1100
+
+2018-02-01 a gift
+    assets:ex1        FOO -0.01
+    expenses:gifts
+
+2018-02-02 a fee and a gift, from two lots
+    assets:ex1        FOO -0.11
+    expenses:fees     FOO  0.08
+    expenses:gifts    FOO  0.03
+
+2018-02-03 a sale
+    assets:ex1        FOO -0.01 @ $1200
+    assets:cash

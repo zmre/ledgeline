@@ -1,0 +1,14 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-test/070.csv:1:
+1 | 2026-09-02 buy
+  |     assets:a                                     100.00 USD
+  |     assets:b                                     -90 USD
+
+This transaction is unbalanced.
+The real postings' sum should be 0 but is 10.00 USD
+  100.00 USD  +  -90 USD  =  10.00 USD
+this entry was converted with rules file fixtures/oracle/import/upstream/csv-test/070.csv.rules, from:
+record: 2026-09-02,buy,100.00,USD
+  %1 date  2026-09-02
+  %2 desc  buy
+  %3 amt   100.00
+  %4 cur   USD

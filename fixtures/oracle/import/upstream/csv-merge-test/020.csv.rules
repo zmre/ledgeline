@@ -1,0 +1,13 @@
+fields id, date, kind, acct, amt
+merge by %id
+description %kind
+each row
+ if %kind item|tax
+  posting
+   account %acct
+   amount  %amt
+ if %kind total
+  posting
+   account %acct
+   amount  %amt
+   comment total

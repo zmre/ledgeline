@@ -1,0 +1,5 @@
+fields date, description, amount
+account1 a
+
+if|      account2          | comment  
+cafe   | expenses:dining   |note

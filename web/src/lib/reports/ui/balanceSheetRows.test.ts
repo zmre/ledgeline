@@ -450,7 +450,7 @@ describe("UNIT reports/ui/balanceSheetRows — amountCell", () => {
 
     it("rounds half away from zero, matching every other money surface", () => {
         // $59,612.615 — the engine's exact assets total. hledger's CLI prints
-        // .61 here because Haskell's `round` is half-to-EVEN; `formatDec` is
+        // .61 here because hledger rounds half to EVEN; `formatDec` is
         // half-away-from-zero everywhere in this app, so .62 is the number the
         // screen and the workbook both show.
         expect(amountCell(usd(59612615, 3), "$", STYLES).text).toBe("$59,612.62");

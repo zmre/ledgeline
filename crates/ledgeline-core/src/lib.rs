@@ -84,6 +84,7 @@ pub mod grouped_csv;
 pub mod hledger;
 pub mod hledger_conf;
 pub mod holdings;
+pub mod implied_costs;
 pub mod import;
 pub mod journal_meta;
 pub mod journals;
@@ -94,9 +95,14 @@ pub mod lots;
 pub mod matching;
 pub mod model;
 pub mod new_ledger;
+// hledger as the reference: canonical transactions and the equivalence
+// comparator the oracle suites use. Test support, off by default.
+#[cfg(feature = "oracle")]
+pub mod oracle;
 pub mod parse;
 pub mod periodic;
 pub mod pinned;
+pub mod pipeline;
 pub mod price_table;
 pub mod projections;
 pub mod qb_accounts;
@@ -107,6 +113,7 @@ pub mod qif_import;
 pub mod query;
 pub mod redact;
 pub mod reimport;
+pub mod report_options;
 pub mod reports;
 pub mod review;
 pub mod rules;

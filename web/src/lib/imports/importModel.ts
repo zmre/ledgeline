@@ -53,7 +53,8 @@ export type ImportSection =
 export interface ImportFlowState {
     /** The capabilities probe has answered. Before that the screen is a spinner, not a form. */
     readonly capabilitiesLoaded: boolean;
-    readonly hledgerAvailable: boolean;
+    /** Something can run an import: the native engine, or a usable hledger. See {@link importsRunnable}. */
+    readonly importsRunnable: boolean;
     /** `capabilities.editable` — false means no journal is bound, so nothing can be written. */
     readonly editable: boolean;
     /**
@@ -75,10 +76,12 @@ export interface ImportFlowState {
  * Two gates are EXCLUSIVE and come first, because both are states where every
  * later section is a lie:
  *
- *   - No usable hledger. Offering a drop target invites the user to convert a
- *     file, choose a rules file and press an Import button that cannot run. The
- *     plan calls this "the state a new user hits", and it is fixed in one place
- *     — the banner's path control — so the banner IS the screen until it is.
+ *   - Nothing can run an import: an engine that only imports through hledger,
+ *     with no usable hledger. Offering a drop target invites the user to
+ *     convert a file, choose a rules file and press an Import button that
+ *     cannot run. It is fixed in one place — the banner's path control — so
+ *     the banner IS the screen until it is. Ledgeline's own rules engine
+ *     needs no hledger, so with it this gate never closes.
  *   - `editable: false`. There is no journal bound to an editor, so there is no
  *     include root, so `csvPath` has nothing to be relative to.
  *
@@ -88,13 +91,19 @@ export interface ImportFlowState {
  */
 export function visibleSections(state: ImportFlowState): ImportSection[] {
     if (!state.capabilitiesLoaded) return [];
-    if (!state.hledgerAvailable) return ["hledgerBanner"];
+    if (!state.importsRunnable) return ["hledgerBanner"];
     if (!state.editable) return ["readOnlyBanner"];
     const sections: ImportSection[] = ["drop"];
     if (state.staged) sections.push("preview", "candidates", "destinations", "balance", "actions");
     if (state.dryRunRequested) sections.push("dryRun");
     if (state.committed) sections.push("result");
     return sections;
+}
+
+/** Whether `capabilities` can run an import at all: the native engine always can; hledger only when it was found. */
+export function importsRunnable(capabilities: ImportCapabilities | null): boolean {
+    if (capabilities === null) return false;
+    return capabilities.engine === "native" || capabilities.hledger.available;
 }
 
 /** Convenience for a template: `{#if shows(sections, "preview")}`. */

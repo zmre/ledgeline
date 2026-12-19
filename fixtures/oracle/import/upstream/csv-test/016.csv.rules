@@ -1,0 +1,4 @@
+skip 0
+fields date, accttype, amount
+account1 assets:%(accttype)checking
+account2 income

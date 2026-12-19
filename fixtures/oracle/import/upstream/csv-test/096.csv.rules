@@ -1,0 +1,5 @@
+fields date, cost, duty
+account1 assets:broker
+amount1  ₹%cost + ₹%duty
+account2 assets:cash
+amount2  -(₹%cost + ₹%duty)

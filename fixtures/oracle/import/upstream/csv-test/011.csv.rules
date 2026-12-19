@@ -1,0 +1,7 @@
+fields date, description, amount, balance1, balance2, amount3,comment3
+date-format %d/%Y/%m
+currency $
+account1 assets:myacct
+account3 expenses:tax
+account4 the:remainder
+

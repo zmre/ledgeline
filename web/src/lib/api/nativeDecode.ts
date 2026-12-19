@@ -1240,6 +1240,7 @@ interface RawJournalTarget {
 }
 
 interface RawImportCapabilities {
+    engine?: unknown;
     hledger?: RawHledgerStatus;
     formats?: unknown[];
     journals?: RawJournalTarget[];
@@ -4169,6 +4170,7 @@ const OPAQUE_REASONS: readonly OpaqueReason[] = [
     "controlFlowInBlock",
     "unparsedBlockBody",
     "unparsedDirective",
+    "eachRow",
     "unclassified",
 ];
 
@@ -4484,6 +4486,8 @@ export function decodeImportCapabilities(raw: unknown): ImportCapabilities {
         throw new ApiShapeError("import capabilities: expected a journals array");
     }
     return Object.freeze({
+        // An engine from before the native one only ran hledger.
+        engine: caps.engine === "native" ? "native" : "hledger",
         hledger: decodeHledgerStatus(caps.hledger, "import capabilities hledger"),
         formats: frozen(decodeStrings(caps.formats, "import capabilities formats")),
         journals: frozen(caps.journals.map((target, i) => decodeJournalTarget(target, `import capabilities journals[${i}]`))),
@@ -5461,6 +5465,8 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                   })(),
         // Defaulted when absent, like the keys above.
         autoSortJournal: prefs.autoSortJournal === undefined ? false : bool("autoSortJournal"),
+        // Defaulted when absent, like the keys above.
+        importExplicitCosts: prefs.importExplicitCosts === undefined ? true : bool("importExplicitCosts"),
         // Defaulted when absent like the keys above. No skipped
         // version may come as null or "" (the engine's empty string).
         checkForUpdates:

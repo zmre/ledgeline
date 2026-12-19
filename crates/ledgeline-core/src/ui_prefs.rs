@@ -176,6 +176,9 @@ const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     ledgeline::SYNC_APPROVED,
     ledgeline::HOLDINGS_LOOKUPS.key,
     ledgeline::INTRADAY_QUOTES.key,
+    // Which engine imports run on: a cloned repository's file must not
+    // choose to run hledger.
+    ledgeline::ENGINE.key,
 ];
 
 /// Theme ids. A family id (`github`) follows the OS light/dark
@@ -2648,6 +2651,8 @@ mod tests {
         expected["receivableMatching"] = json!("invoice-tag");
         expected["holdingsLookups"] = json!("ask");
         expected["intradayQuotes"] = json!(false);
+        expected["engine"] = json!("native");
+        expected["importExplicitCosts"] = json!(true);
         assert_eq!(prefs, expected);
     }
 

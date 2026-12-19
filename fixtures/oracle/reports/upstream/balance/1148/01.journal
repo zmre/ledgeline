@@ -1,0 +1,7 @@
+2024-01-01
+  assets:short     1 "short"
+  equity:opening
+
+2024-01-02
+  assets:long      1 "a very very long commodity"
+  equity:opening

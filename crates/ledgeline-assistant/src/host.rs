@@ -104,6 +104,12 @@ pub trait AssistantHost: Send + Sync + 'static {
     /// The hledger this app would run, or why there is none.
     fn resolve_hledger(&self) -> Result<Hledger, AppError>;
 
+    /// Which engine reads a rules file the assistant proposes: the native
+    /// one unless the user set the hidden `engine = "hledger"` preference.
+    fn import_engine(&self) -> ledgeline_core::import::engine::EnginePreference {
+        ledgeline_core::import::engine::EnginePreference::Native
+    }
+
     /// Lock the books' editor. `None` inside means editing is off.
     fn lock_editor(&self) -> Result<MutexGuard<'_, Option<JournalEditor>>, AppError>;
 

@@ -1,0 +1,13 @@
+fields date, description, amt
+amount %amt
+if %amt ^n/a$
+ amount 0
+account1 assets
+if %amt > 0
+ account2 positive
+if %amt < 0
+ account2 negative
+if %amt = 0
+ code zero
+if %amt >= 1000.5 && %description d
+ comment big d

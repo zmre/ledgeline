@@ -354,9 +354,10 @@ impl Summary {
 /// What a posting amount counts for in the debit and credit columns: its
 /// cost when it has one (a written `@`/`@@`, or a lot's basis), so a share
 /// purchase debits the brokerage what it credits the bank; otherwise the
-/// amount itself. Signed like the amount. The SPA's `rowValue`.
+/// amount itself. Signed like the amount. The SPA's `rowValue`, which sees
+/// the costs the rows show ([`Amount::shown_cost`]), so not an inferred one.
 fn at_cost(amount: &Amount) -> (&Commodity, Dec) {
-    let Some(cost) = amount.effective_cost() else {
+    let Some(cost) = amount.shown_cost() else {
         return (&amount.commodity, amount.quantity);
     };
     let negative = amount.quantity.mantissa < 0;
