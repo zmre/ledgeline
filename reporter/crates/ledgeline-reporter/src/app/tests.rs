@@ -159,6 +159,60 @@ async fn the_folder_lists_its_reports() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_last_report_is_app_state_not_the_folders() {
+    let h = harness("books");
+    let last = |h: &Harness| {
+        let router = h.router.clone();
+        async move {
+            json_of(
+                &router,
+                request("GET", "/api/folder/last-report", None, true),
+            )
+            .await
+        }
+    };
+    assert_eq!(last(&h).await, (StatusCode::OK, json!({"path": null})));
+    let put = |path: &str| {
+        request(
+            "PUT",
+            "/api/folder/last-report",
+            Some(json!({"path": path})),
+            true,
+        )
+    };
+    let (status, _, _) = send(&h.router, put("reports/money.md")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = send(&h.router, put("reports/gone.md")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "only the folder's reports");
+    assert_eq!(last(&h).await.1, json!({"path": "reports/money.md"}));
+    let data_dir = h.state.app_dirs().data_dir.clone().expect("data dir");
+    assert!(data_dir.join(super::last_report::FILE).is_file());
+    assert_eq!(
+        std::fs::read(h.root.join("ledgeline.toml")).ok(),
+        std::fs::read(fixtures().join("books/ledgeline.toml")).ok(),
+        "nothing written into the folder"
+    );
+}
+
+/// MBR lays a dashboard out with `grid-template-narrow` below 62.5rem: the
+/// page carries the narrow template and the class its CSS keys on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrow_grid_template_reaches_the_page() {
+    let h = harness("books");
+    std::fs::write(
+        h.root.join("reports/narrow.md"),
+        "---\ntype: report\ntitle: Narrow\ngrid-template: |\n  \"a b\"\n  / 1fr 1fr\n\
+         grid-template-narrow: '\"a\" \"b\" / 1fr'\n---\n\nOne\n\n---\n\nTwo\n",
+    )
+    .expect("write");
+    let (status, _, body) = send(&h.router, request("GET", "/reports/narrow/", None, true)).await;
+    let html = String::from_utf8(body).expect("utf-8");
+    assert_eq!(status, StatusCode::OK, "{html}");
+    assert!(html.contains("mbr-grid-has-narrow"), "{html}");
+    assert!(html.contains("--mbr-grid-template-narrow:"), "{html}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_report_names_its_blocks_and_commands() {
     let h = harness("books");
     let (status, info) = json_of(

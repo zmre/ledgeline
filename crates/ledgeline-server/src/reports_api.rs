@@ -4308,7 +4308,8 @@ pub(crate) async fn accounts(
             types: &types,
         };
         let report = ledgeline_core::reports::account_report(&journal.transactions, &opts)?;
-        let prices = PriceDb::from_source(&journal.prices);
+        // Unit aliases (`alias: 1e-3 kTOK`) are conversions too, as in hledger.
+        let prices = PriceDb::with_unit_aliases(&journal.commodity_aliases, &journal.prices);
         let ranked = report.commodities();
         let mut targets = prices.value_targets(ranked.iter().chain(only.as_ref()));
         let (shown, meta) = match &value_in {
@@ -4731,6 +4732,12 @@ pub(crate) async fn insights_report(
     let snapshot = state.snapshot();
     let end = parse_date("end", query.end, today_utc)?;
     let start = parse_date("start", query.start, || default_insights_start(&end))?;
+    // Both are normalised `YYYY-MM-DD`, so text order is date order.
+    if start > end {
+        return Err(AppError::BadRequest(format!(
+            "start ({start}) is after end ({end})"
+        )));
+    }
     let cost_exclude = parse_csv(query.exclude.as_deref(), DEFAULT_COST_EXCLUDE);
     let change_min = parse_change_min(query.change_min.as_deref())?;
     compute(move || {

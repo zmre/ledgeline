@@ -321,6 +321,39 @@ impl PriceDb {
         )
     }
 
+    /// `explicit`'s prices over one fixed price per unit alias
+    /// (`commodity TOK ; alias: 1e-3 kTOK` prices `TOK` at `0.001 kTOK` from
+    /// the earliest date), as hledger 2's `-X kTOK` converts through the
+    /// alias. The alias prices are the lowest layer. Kept to valuations that
+    /// offer "show as": nothing here is a directive of the journal's.
+    #[must_use]
+    pub fn with_unit_aliases(
+        aliases: &[crate::model::CommodityAlias],
+        explicit: &(impl PriceSet + ?Sized),
+    ) -> PriceDb {
+        let style = crate::view::wire::default_style();
+        let directives: Vec<PriceDirective> = crate::parse::unit_alias_rates(aliases)
+            .into_iter()
+            .map(|(canonical, symbol, rate)| PriceDirective {
+                date: "0000-01-01".to_string(),
+                commodity: canonical,
+                price: Amount {
+                    commodity: Commodity(symbol),
+                    quantity: rate,
+                    style: style.clone(),
+                    cost: None,
+                    lot: None,
+                    commodity_as_written: None,
+                },
+                source_file: std::path::PathBuf::new(),
+            })
+            .collect();
+        PriceDb::layered(
+            std::iter::once(PriceLayer::all(PriceTable::from(directives.as_slice())))
+                .chain(explicit.price_layers()),
+        )
+    }
+
     /// A [`PriceDb`] over `layers`, later layers winning same-date ties.
     #[must_use]
     pub fn layered(layers: impl IntoIterator<Item = PriceLayer>) -> PriceDb {
@@ -1581,6 +1614,35 @@ mod tests {
         ];
         assert_eq!(PriceDb::build(&tie).base_commodity(), Some(&c("$")));
         assert_eq!(PriceDb::build(&[]).base_commodity(), None);
+    }
+
+    /// A unit alias is a conversion: TOK shows as kTOK (and on through a
+    /// chain to $), and the plain alias (`minutes`) is no target.
+    #[test]
+    fn unit_aliases_are_conversion_targets() {
+        let journal = crate::parse::parse_journal(
+            "commodity 1,000. TOK\n  ; alias: 1e-3 kTOK\ncommodity 1.00 MIN\n  ; alias: minutes\n\
+             P 2026-01-01 kTOK $0.01\n\n2026-01-02 x\n  (a)  2000 TOK\n",
+            "t.journal",
+        )
+        .expect("parses");
+        let db = PriceDb::with_unit_aliases(&journal.commodity_aliases, &journal.prices);
+        let targets = db.value_targets([&c("TOK"), &c("MIN")]);
+        assert!(targets[&c("TOK")].contains(&c("kTOK")) && targets[&c("TOK")].contains(&c("$")));
+        assert!(
+            targets[&c("MIN")].is_empty(),
+            "a plain alias is no conversion"
+        );
+        let mut ma = MixedAmount::new();
+        ma.accumulate(&c("TOK"), Dec::new(2000, 0)).unwrap();
+        assert_eq!(
+            value_at(&ma, &c("kTOK"), &db, "2026-01-15", None).unwrap(),
+            Dec::new(2, 0)
+        );
+        assert_eq!(
+            value_at(&ma, &c("$"), &db, "2026-01-15", None).unwrap(),
+            Dec::new(2, 2)
+        );
     }
 
     #[test]

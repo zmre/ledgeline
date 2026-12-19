@@ -207,27 +207,14 @@ test("the Blocks menu: Layout, Add block, and Edit for each block by its name", 
     await expect(page.getByTestId("block-editor")).toBeVisible();
 });
 
-test("Remember the last viewed report: off by default, saved in ledgeline.toml, reopens the report", async ({page}) => {
-    await openApp(page, EDITOR_SERVER_URL);
-    const box = page.getByTestId("remember-last-report");
-    await expect(page.getByTestId("no-report")).toBeVisible();
-    await expect(box).not.toBeChecked();
-    await box.check();
-    await expect.poll(() => (existsSync(join(EDITOR_COPY, "ledgeline.toml")) ? file("ledgeline.toml") : "")).toContain("remember-last-report = true");
-
+test("the last viewed report reopens with its folder, and nothing is written into the folder", async ({page}) => {
     await openApp(page, EDITOR_SERVER_URL, "reports/args.md");
     await expect(page.getByTestId("report-title")).toBeVisible();
     // Starting again with no report named: the last one opens.
     await openApp(page, EDITOR_SERVER_URL);
     await expect(page).toHaveURL(/report=reports%2Fargs\.md/);
-
-    // Off again, from Settings → General.
-    await page.keyboard.press("ControlOrMeta+,");
-    await expect(page.getByTestId("settings")).toBeVisible();
-    await page.getByTestId("remember-last-report").uncheck();
-    await expect.poll(() => file("ledgeline.toml")).toContain("remember-last-report = false");
-    await openApp(page, EDITOR_SERVER_URL);
-    await expect(page.getByTestId("no-report")).toBeVisible();
+    await expect(page.getByTestId("report-title")).toBeVisible();
+    expect(existsSync(join(EDITOR_COPY, "ledgeline.toml"))).toBe(false);
 });
 
 test("one ring: j/k selects a block without a second ring on its chart, and the editor's tabs draw none", async ({page}) => {

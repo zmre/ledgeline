@@ -144,6 +144,19 @@ fn alias_table(aliases: &[CommodityAlias]) -> HashMap<String, Target> {
     table
 }
 
+/// The unit aliases hledger 2 accepts (the ones the parser applies), each as
+/// its canonical commodity, the alias symbol, and alias units per canonical
+/// unit (`TOK`, `kTOK`, `0.001` for `commodity TOK ; alias: 1e-3 kTOK`),
+/// sorted. A plain alias (no quantity) is only another spelling and is left out.
+pub(crate) fn unit_alias_rates(aliases: &[CommodityAlias]) -> Vec<(Commodity, String, Dec)> {
+    let mut rates: Vec<(Commodity, String, Dec)> = alias_table(aliases)
+        .into_iter()
+        .filter_map(|(symbol, target)| target.per_unit.map(|rate| (target.canonical, symbol, rate)))
+        .collect();
+    rates.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    rates
+}
+
 /// Why hledger 2 refuses `alias`, declared on `commodity`, given the aliases
 /// declared before it; `None` when it is fine. Checked while parsing, where
 /// the line is known.

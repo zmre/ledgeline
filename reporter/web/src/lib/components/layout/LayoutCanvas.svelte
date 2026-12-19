@@ -206,7 +206,7 @@
     bind:this={grid}
     class="lr-canvas relative grid touch-none rounded-box border border-base-300 bg-base-200/40 outline-none select-none focus-visible:ring-2 focus-visible:ring-primary/60"
     style:grid-template-columns="repeat({layout.columns.length}, minmax(0, 1fr))"
-    style:grid-template-rows="repeat({layout.rows.length}, 2rem)"
+    style:grid-template-rows="repeat({layout.rows.length}, 4rem)"
     role="grid"
     tabindex="0"
     aria-label="Layout canvas, {layout.rows.length} rows by {layout.columns.length} columns"
@@ -252,7 +252,7 @@
             class="lr-area lr-slot-{colourSlot(
                 layout,
                 area.name
-            )} pointer-events-none relative z-10 m-0.5 flex min-w-0 flex-col justify-center overflow-hidden rounded-md border-2 px-2 text-xs"
+            )} pointer-events-none relative z-10 m-1 flex min-w-0 flex-col justify-center overflow-hidden rounded-md border-2 px-3 py-1.5 text-xs"
             class:lr-area-current={current?.name === area.name}
             class:opacity-40={drag !== null && drag.kind !== "draw" && drag.area.name === area.name && ghost !== null}
             style:grid-area={place(area)}
@@ -274,7 +274,7 @@
 
     {#if marking}
         <div
-            class="pointer-events-none z-20 m-0.5 rounded-md border-2 border-dashed {clash === undefined
+            class="pointer-events-none z-20 m-1 rounded-md border-2 border-dashed {clash === undefined
                 ? 'border-primary bg-primary/15'
                 : 'border-error bg-error/15'}"
             style:grid-area={place(selection)}
@@ -284,7 +284,7 @@
     {/if}
     {#if ghost !== null}
         <div
-            class="pointer-events-none z-20 m-0.5 rounded-md border-2 border-dashed {ghostClash === undefined
+            class="pointer-events-none z-20 m-1 rounded-md border-2 border-dashed {ghostClash === undefined
                 ? 'border-primary bg-primary/15'
                 : 'border-error bg-error/15'}"
             style:grid-area={place(ghost)}

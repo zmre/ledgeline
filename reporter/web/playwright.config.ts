@@ -77,6 +77,9 @@ const SERVER_ENV: Record<string, string> = {
     LEDGELINE_REPORTER_TOKEN: API_TOKEN,
     LEDGELINE_UI_PREFS_IN_BROWSER: "1",
     LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1",
+    // A shared server must not reopen one test's report in the next; the
+    // editor server keeps it on to test it (in memory, like the UI prefs).
+    LEDGELINE_REPORTER_NO_REOPEN: "1",
     ...(process.env.LEDGELINE_HLEDGER ? {LEDGELINE_HLEDGER: process.env.LEDGELINE_HLEDGER} : {}),
 };
 
@@ -87,7 +90,12 @@ export default defineConfig({
     webServer: [
         {command: stage(COPY, 5181), env: SERVER_ENV, url: `${SERVER_URL}/app/`, reuseExistingServer: false},
         {command: stage(LIVE_COPY, 5182), env: SERVER_ENV, url: `${LIVE_SERVER_URL}/app/`, reuseExistingServer: false},
-        {command: stage(EDITOR_COPY, 5183, EDITOR_FIXTURE), env: SERVER_ENV, url: `${EDITOR_SERVER_URL}/app/`, reuseExistingServer: false},
+        {
+            command: stage(EDITOR_COPY, 5183, EDITOR_FIXTURE),
+            env: {...SERVER_ENV, LEDGELINE_REPORTER_NO_REOPEN: ""},
+            url: `${EDITOR_SERVER_URL}/app/`,
+            reuseExistingServer: false,
+        },
         {command: stage(TRACK_COPY, 5184, TRACK_FIXTURE), env: SERVER_ENV, url: `${TRACK_SERVER_URL}/app/`, reuseExistingServer: false},
         // MERGE SEAM (assistant)
         {command: stage(AI_COPY, 5185), env: {...SERVER_ENV, LEDGELINE_AI_FAKE: AI_SCRIPT}, url: `${AI_SERVER_URL}/app/`, reuseExistingServer: false},

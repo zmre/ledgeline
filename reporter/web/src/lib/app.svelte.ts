@@ -8,18 +8,18 @@ import {
     NO_CAPABILITIES,
     type Capabilities,
     fetchFolder,
+    fetchLastReport,
     fetchReport,
     openFolder,
     openSample,
     renderAll,
     renderBlock,
     saveWorkbook,
-    setRememberLastReport,
+    setLastReport,
     setView,
     UnavailableError,
 } from "./api.js";
 import {addRecent} from "./chooser.js";
-import {httpUiPrefsApi, type UiPrefsApi} from "./uiPrefs.svelte.js";
 import {localTimestamp} from "./dates.js";
 import {blockSheets, coverSheet, workbookName} from "./excel.js";
 import {claimedKeys, keyEventFrom, postToFrame} from "./frame.js";
@@ -62,8 +62,6 @@ export class ReporterApp {
     /** The Reports bar's Blocks menu (Layout, Add block, Edit each block). */
     blocksMenuOpen = $state(false);
     recents = $state<string[]>([]);
-    /** The folder's own UI preferences (the last report viewed). */
-    #prefs: UiPrefsApi = httpUiPrefsApi;
     /** What the server can do; PDF and the folder dialog hide without it. */
     capabilities = $state<Capabilities>(NO_CAPABILITIES);
     notice = $state<Notice | null>(null);
@@ -119,7 +117,7 @@ export class ReporterApp {
         try {
             this.folder = await fetchFolder();
             this.folderError = null;
-            // A report opened before the folder's settings were known.
+            // A report opened before the folder was known.
             if (this.path !== null) this.#rememberReport(this.path);
         } catch (error) {
             this.folderError = message(error);
@@ -140,49 +138,32 @@ export class ReporterApp {
         await this.loadDetail();
     }
 
-    // ---- "Remember the last viewed report" ----------------------------------------------
+    // ---- The last viewed report, reopened with its folder ------------------------------
 
-    /** Whether the open folder reopens the report viewed last (its `ledgeline.toml`). */
-    get rememberLastReport(): boolean {
-        return this.folder?.open === true && this.folder.rememberLastReport === true;
-    }
-
-    /** The box: saved to the folder's `ledgeline.toml`; the report shown now becomes the one to reopen. */
-    async setRememberLastReport(on: boolean): Promise<void> {
-        try {
-            this.folder = await setRememberLastReport(on);
-            this.#remembered = null;
-            if (on && this.path !== null) this.#rememberReport(this.path);
-        } catch (error) {
-            this.say(message(error), "error");
-        }
-    }
-
-    /** The last report saved as the one to reopen (so it is saved once). */
+    /** The folder and report saved last (so each is saved once). */
     #remembered: string | null = null;
 
+    /** `path` is the report to reopen with the open folder: the app's own state on this machine, never the folder's. */
     #rememberReport(path: string): void {
-        if (!this.rememberLastReport || this.#remembered === path) return;
-        this.#remembered = path;
-        void this.#prefs.patch({reporter: {lastReport: path}}).catch((error: unknown) => console.warn("ui prefs:", error));
+        const folder = this.folder;
+        if (folder?.open !== true) return;
+        const key = `${folder.root}\n${path}`;
+        if (this.#remembered === key) return;
+        this.#remembered = key;
+        void setLastReport(path).catch((error: unknown) => console.warn("last report:", error));
     }
 
     /** The folder (by root) whose last report was already looked for. */
     #restoredFor: string | null = null;
 
-    /**
-     * Once per folder opened: the report to reopen, when the folder says to
-     * remember it and it is still one of its reports; else null.
-     */
+    /** Once per folder opened: the report viewed last in it, when it is still one of its reports; else null. */
     async lastReportToRestore(): Promise<string | null> {
         const folder = this.folder;
         if (folder?.open !== true || this.#restoredFor === folder.root) return null;
         this.#restoredFor = folder.root;
-        if (folder.rememberLastReport !== true) return null;
         try {
-            const reporter = (await this.#prefs.load()).prefs.reporter;
-            const last = typeof reporter === "object" && reporter !== null ? (reporter as {lastReport?: unknown}).lastReport : undefined;
-            return typeof last === "string" && folder.reports.some((r) => r.path === last) ? last : null;
+            const last = await fetchLastReport();
+            return last !== null && folder.reports.some((r) => r.path === last) ? last : null;
         } catch {
             return null;
         }

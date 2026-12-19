@@ -17,7 +17,7 @@ The same report can show three ways. The view buttons in the Reports bar switch 
 
 Switching views changes nothing in the file. The pick lasts until you switch again, and [PDF export](export.md) always prints the document view.
 
-In a narrow window, under about 40rem, every view stacks its sections in the order they're written.
+In a narrow window, under about 40rem, every view stacks its sections in the order they're written, unless a dashboard gives a [narrow layout](#narrow-windows).
 
 ## Dashboards
 
@@ -63,6 +63,26 @@ Each section goes into the next area name in order of first appearance: here the
 ```
 
 A dashboard without a `grid-template` lays its sections out in two columns. The template may not contain `;`, `url(` or braces.
+
+A template of more than one row is easier to read with a row on each line. The layout editor saves it that way:
+
+```yaml
+grid-template: |
+  "kpi kpi kpi"
+  "runs runs weight"
+  / 1fr 1fr 1fr
+```
+
+### Narrow windows
+
+`grid-template-narrow` is a second template for windows under about 62.5rem (1000 pixels), such as a phone or a window beside another. It uses the same area names, usually in fewer columns:
+
+```yaml
+grid-template: '"kpi kpi kpi" "runs runs weight" / 1fr 1fr 1fr'
+grid-template-narrow: '"kpi kpi" "runs runs" "weight weight" / 1fr 1fr'
+```
+
+With it, the narrow layout holds at every narrower width. Without it, the dashboard keeps its `grid-template` down to 40rem and stacks below that. Use the same area names as `grid-template`: a section whose area the narrow template leaves out has no place in it.
 
 ### Filling a cell
 

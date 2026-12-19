@@ -1,6 +1,6 @@
 ---
 title: Reporter settings
-description: "Ledgeline Reporter's settings: the [reporter] keys in a folder's ledgeline.toml (journal, journals, aging-match, snapshot-images, remember-last-report), and its keys in the shared ui-prefs.toml."
+description: "Ledgeline Reporter's settings: the [reporter] keys in a folder's ledgeline.toml (journal, journals, aging-match, snapshot-images), and its keys in the shared ui-prefs.toml."
 order: 130
 tags: [reporter]
 ---
@@ -20,7 +20,6 @@ journal = "all.journal"            # or a list: ["all.journal", "habits.timedot"
 journals = ["habits.timedot"]      # Track and Metrics read only these
 aging-match = "invoice-tag"        # or "fifo", "links"
 snapshot-images = "files"          # or "inline"
-remember-last-report = true
 ```
 
 | Key | Values | Does |
@@ -29,9 +28,8 @@ remember-last-report = true
 | `journals` | a path, or a list | Narrows the journals Track and Metrics read (and Settings → Accounts offers) to these. Paths are relative to the folder and must be inside it. An entry that is missing, isn't a journal, or is outside the folder is left out, and the Problems drawer says so. If none is usable, Track reads its usual journals. Reports don't read this key. |
 | `aging-match` | `invoice-tag`, `fifo`, `links` | How [aging and balances](commands.md#how-open-items-are-matched) match payments to invoices. Without it, Reporter uses the shared Match payments by setting (`receivableMatching`, under `[ui]` here or in `ui-prefs.toml`), which Ledgeline and the Invoicer use too; its default is `invoice-tag`. Any other value is an error on those blocks, never a silent default. |
 | `snapshot-images` | `inline` (default), `files` | Where [snapshot](snapshots.md) images go, for reports that don't say. It wins over the same key in `ui-prefs.toml`. |
-| `remember-last-report` | `true`, `false` (default) | Reopen the last report you viewed when the folder opens. |
 
-You write this file by hand, with one exception: `remember-last-report` is the checkbox "Reopen the last viewed report when this folder opens", in Settings → General and on the empty Reports page. Ticking it writes the key, and creates `ledgeline.toml` if the folder has none. Clearing it writes `false`, and never creates the file. Reporter changes only that key and keeps the rest of the file as it was.
+You write this file by hand. Reporter never writes it.
 
 The file may also hold Ledgeline's and the invoicer's tables. Each app reads only its own, plus the shared `[ui]` table.
 
@@ -55,6 +53,10 @@ snapshot-images = "files"
 | `autoSortJournal` | `true`, `false` | Ledgeline's **Keep in date order**. Reporter reads it and sorts a file after writing an entry. |
 | `autoSync` | `true`, `false` (default) | Ledgeline's automatic sync, which Reporter calls **Keep dashboards updated** in Settings → General. One setting for both apps. A ledger's `ledgeline.toml` can pin it under `[ui]`, and then the toggle says so and doesn't change it. See [Keeping dashboards up to date](index.md#keeping-dashboards-up-to-date). |
 
-Reporter also keeps two keys per folder, under `[ledgers."<folder path>"]`, which it writes as you use the app: the quick logger's pinned favourites (`reporter.favourites`) and the last report viewed (`reporter.lastReport`). It never writes them into the folder.
+Reporter also keeps the quick logger's pinned favourites (`reporter.favourites`) per folder, under `[ledgers."<folder path>"]`, and writes them as you use the app. It never writes them into the folder.
+
+## The last report you viewed
+
+When you open a folder you've used before, or start the app on it, Reporter reopens the report or dashboard you last viewed there, if it still exists. A link that names a report opens that one instead. This is kept per computer, in `reporter-last-reports.toml` in the app's local data folder (`~/Library/Application Support/ledgeline` on macOS, `~/.local/share/ledgeline` on Linux, `%LOCALAPPDATA%\ledgeline` on Windows). It isn't a setting and isn't written into the folder or either settings file.
 
 The assistant's profiles are under `[ai]`, shared with Ledgeline. See the [assistant](../assistant.md).

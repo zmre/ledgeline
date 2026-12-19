@@ -1822,7 +1822,7 @@ fn goal_lock(content: &str, amount: &str) -> Option<GoalLock> {
     }
     // hledger joins the parts of a mixed amount with `+`. A leading sign is not
     // one, so only an interior `+` counts.
-    if amount[1..].contains('+') {
+    if amount.chars().skip(1).any(|c| c == '+') {
         return Some(GoalLock::Multiple);
     }
     None

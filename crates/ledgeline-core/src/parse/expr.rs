@@ -66,6 +66,7 @@ pub(super) fn evaluate(text: &str, amt: AmountCtx) -> Result<Evaluated, ParseErr
         rounds: false,
         inexact: false,
         operators: 0,
+        depth: 0,
     };
     let value = parser.expr()?;
     parser.skip_ws();
@@ -169,7 +170,15 @@ struct Parser<'t, 'a> {
     inexact: bool,
     /// How many operators were read; zero means this was no expression.
     operators: usize,
+    /// How deep [`Parser::factor`] is nested (parentheses, signs before them).
+    depth: usize,
 }
+
+/// The deepest an expression may nest: far past any real amount, and far
+/// short of a stack overflow (which would abort the app, not fail the line).
+/// A level takes about 10 KB of stack in a debug build, so 32 fits a 512 KB
+/// mobile secondary thread with room to spare.
+const MAX_DEPTH: usize = 32;
 
 impl Parser<'_, '_> {
     fn peek(&self) -> Option<char> {
@@ -217,6 +226,17 @@ impl Parser<'_, '_> {
     }
 
     fn factor(&mut self) -> Result<Value, ParseError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(malformed(self.text));
+        }
+        self.depth += 1;
+        let value = self.nested();
+        self.depth -= 1;
+        value
+    }
+
+    /// [`Parser::factor`] below its depth check.
+    fn nested(&mut self) -> Result<Value, ParseError> {
         self.skip_ws();
         match self.peek() {
             Some('(') => {

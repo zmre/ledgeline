@@ -244,6 +244,17 @@ async fn bad_change_min_is_a_400_not_a_silent_default() {
     );
 }
 
+/// A span that ends before it starts is refused, not computed backwards.
+#[tokio::test]
+async fn insights_start_after_end_is_a_400() {
+    let response = read_only("GET", "/api/insights?start=2026-07-01&end=2026-06-30", None).await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        response.body,
+        "start (2026-07-01) is after end (2026-06-30)"
+    );
+}
+
 /// `/api/saas`'s two own params are refused in plain text naming the value,
 /// exactly as `/api/insights`'s are.
 #[tokio::test]

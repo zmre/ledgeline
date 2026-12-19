@@ -8,7 +8,6 @@
     import ActionButton from "#lib/components/ActionButton.svelte";
     import ReportView from "#lib/components/ReportView.svelte";
     import ReportsBar from "#lib/components/ReportsBar.svelte";
-    import RememberLastReport from "#lib/components/RememberLastReport.svelte";
     import {goto} from "$app/navigation";
     import {tabHref} from "#lib/nav.js";
     import {tabOf} from "#lib/shell.js";
@@ -25,8 +24,8 @@
         const report = tab === "reports" ? page.url.searchParams.get("report") : null;
         untrack(() => void app.select(report));
     });
-    // A folder that remembers its last report reopens it, once, when the app
-    // starts on it with no report (or tab) named in the URL.
+    // A folder reopens the report viewed last in it on this machine, once,
+    // when the app starts on it with no report (or tab) named in the URL.
     $effect(() => {
         const open = app.folder?.open === true;
         const bare = !page.url.searchParams.has("report") && !page.url.searchParams.has("tab");
@@ -78,7 +77,6 @@
                 <!-- MERGE SEAM (authoring): New report beside Find. -->
                 <ActionButton action="new-report" class="btn btn-primary" showKeys>New report</ActionButton>
             </div>
-            <RememberLastReport class="mt-4 text-base-content/70" />
         </div>
     {:else}
         <ReportView />

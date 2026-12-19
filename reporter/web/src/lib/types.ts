@@ -27,8 +27,6 @@ export type Folder =
           root: string;
           reports: ReportSummary[];
           problems: string[];
-          /** `ledgeline.toml [reporter] remember-last-report`: reopen the report viewed last. */
-          rememberLastReport?: boolean;
       };
 
 /** One block of a report (`GET /api/report`). */

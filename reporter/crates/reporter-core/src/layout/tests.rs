@@ -573,7 +573,7 @@ fn writes_the_compact_template_and_only_the_attributes_needed() {
         edited.text,
         DASH.replace(
             r#"'"a b" / 1fr 1fr'"#,
-            r#"'"top top" "left right" / 1fr 2fr'"#
+            "|\n  \"top top\"\n  \"left right\"\n  / 1fr 2fr"
         )
     );
     // Out of order: the first section goes in `right`; only it is named.
@@ -600,9 +600,54 @@ fn writes_the_compact_template_and_only_the_attributes_needed() {
         back.text,
         DASH.replace(
             r#"'"a b" / 1fr 1fr'"#,
-            r#"'"top top" "left right" / 1fr 2fr'"#
+            "|\n  \"top top\"\n  \"left right\"\n  / 1fr 2fr"
         )
     );
+}
+
+#[test]
+fn a_template_of_several_rows_is_written_a_row_per_line() {
+    let text =
+        "---\ntype: report\ngrid-template: '\"a\"'\n---\n\nOne\n\n---\n\nTwo\n\n---\n\nThree\n";
+    let layout = parse(r#""aa bb cc" "d d d" / 1fr 1fr 1fr"#).unwrap();
+    let edited = apply_layout(text, &layout, &some(&["aa", "bb", "cc"])).unwrap();
+    assert!(
+        edited
+            .text
+            .contains("grid-template: |\n  \"aa bb cc\"\n  \"d d d\"\n  / 1fr 1fr 1fr\n---\n"),
+        "{}",
+        edited.text
+    );
+    // Written again unchanged, and the raw editor writes the same block.
+    let again = apply_layout(&edited.text, &layout, &some(&["aa", "bb", "cc"])).unwrap();
+    assert_eq!(again.text, edited.text);
+    let raw = apply_raw(text, "\"aa bb cc\" \"d d d\" / 1fr 1fr 1fr", None).unwrap();
+    assert!(
+        raw.text.contains("grid-template: |\n  \"aa bb cc\"\n"),
+        "{}",
+        raw.text
+    );
+    // CRLF files keep CRLF inside the block.
+    let crlf = apply_layout(
+        &text.replace('\n', "\r\n"),
+        &layout,
+        &some(&["aa", "bb", "cc"]),
+    )
+    .unwrap();
+    assert!(
+        crlf.text.contains("grid-template: |\r\n  \"aa bb cc\"\r\n"),
+        "{}",
+        crlf.text
+    );
+}
+
+#[test]
+fn template_lines_keep_line_names_with_their_row() {
+    assert_eq!(
+        apply::template_lines(r#"[top] "a b" 1fr [mid] "c d" / repeat(2, 1fr)"#),
+        [r#"[top] "a b" 1fr [mid]"#, r#""c d""#, "/ repeat(2, 1fr)"]
+    );
+    assert_eq!(apply::template_lines(r#""a b""#), [r#""a b""#]);
 }
 
 #[test]
