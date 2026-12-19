@@ -659,3 +659,218 @@ async fn open_sample_writes_the_folder_under_the_cache_and_opens_it() {
     let (status, _) = json_of(&h.router, request("GET", "/api/samples", None, false)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+// ---- the external editor ----------------------------------------------------
+
+/// Write the global `ui-prefs.toml` the harness's state reads.
+fn global_prefs(state: &AppState, text: &str) {
+    let file = state
+        .app_dirs()
+        .config_file(ledgeline_core::ui_prefs::GLOBAL_FILE)
+        .expect("a config dir");
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("mkdir");
+    std::fs::write(file, text).expect("write prefs");
+}
+
+/// `text` as a TOML basic string.
+#[cfg(unix)]
+fn toml_string(text: &str) -> String {
+    serde_json::to_string(text).expect("a string")
+}
+
+async fn editor_status(router: &Router) -> Value {
+    let (status, body) = json_of(router, request("GET", "/api/external-editor", None, true)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+async fn editor_open(router: &Router, body: Value) -> (StatusCode, Value) {
+    json_of(
+        router,
+        request("POST", "/api/external-editor/open", Some(body), true),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_external_editor_is_off_by_default_and_needs_the_token() {
+    let h = harness("books");
+    for (method, uri) in [
+        ("GET", "/api/external-editor"),
+        ("POST", "/api/external-editor/open"),
+    ] {
+        let body = (method == "POST").then(|| json!({"path": "reports/money.md"}));
+        let (status, _, _) = send(&h.router, request(method, uri, body, false)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+    // `program` is whatever this machine's `$VISUAL` names, so not pinned.
+    let body = editor_status(&h.router).await;
+    assert_eq!(body["supported"], true);
+    assert_eq!(body["enabled"], false);
+    assert_eq!(body["available"], false);
+    assert_eq!(body["problem"], Value::Null, "no problem while off");
+    let (status, body) = editor_open(&h.router, json!({"path": "reports/money.md"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "The external editor is off.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_editor_program_is_a_problem() {
+    let h = harness("books");
+    global_prefs(
+        &h.state,
+        "externalEditor = true\nexternalEditorCommand = \"no-such-editor-xyz\"\n",
+    );
+    let body = editor_status(&h.router).await;
+    assert_eq!(body["available"], false);
+    assert_eq!(
+        body["problem"],
+        "Can't find `no-such-editor-xyz`: give its full path."
+    );
+    let (status, _) = editor_open(&h.router, json!({"path": "reports/money.md"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+/// The folder's `ledgeline.toml` travels with it: it can't turn the editor
+/// on.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folder_cannot_turn_the_external_editor_on() {
+    let h = harness("books");
+    std::fs::write(
+        h.root.join("ledgeline.toml"),
+        "[ui]\nexternalEditor = true\nexternalEditorCommand = \"/bin/sh\"\n",
+    )
+    .expect("write");
+    assert_eq!(editor_status(&h.router).await["enabled"], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn browser_prefs_leave_the_external_editor_unsupported() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("books");
+    copy_dir(&fixtures().join("books"), &root);
+    let state = AppState::with_ui_prefs(
+        AppDirs::under(dir.path()),
+        None,
+        false,
+        ledgeline_core::ui_prefs::UiPrefsSession::browser(),
+    );
+    state
+        .open(&Target::of(&root).expect("a folder"))
+        .expect("opens");
+    global_prefs(
+        &state,
+        "externalEditor = true\nexternalEditorCommand = \"/bin/sh\"\n",
+    );
+    let token = AccessToken::parse(TOKEN).expect("token");
+    let gate = Arc::new(MbrGate::new(token.clone(), PORT, Vec::new()).expect("gate"));
+    let router = router_with_gate(state, Security::local(token, PORT), gate);
+    assert_eq!(editor_status(&router).await["supported"], false);
+    let (status, _) = editor_open(&router, json!({"path": "reports/money.md"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+/// A stub editor that writes its argv, one per line, to `argv.txt` beside it.
+#[cfg(unix)]
+fn stub_editor(dir: &Path) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let out = dir.join("argv.txt");
+    let script = dir.join("stub-editor");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > '{0}.tmp'\nmv '{0}.tmp' '{0}'\n",
+            out.display()
+        ),
+    )
+    .expect("write the stub");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    (script, out)
+}
+
+/// The lines the stub wrote, once it has; removed for the next run.
+#[cfg(unix)]
+fn argv_written(out: &Path) -> Vec<String> {
+    for _ in 0..500 {
+        if let Ok(text) = std::fs::read_to_string(out) {
+            std::fs::remove_file(out).expect("remove");
+            return text.lines().map(str::to_string).collect();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the stub editor never ran");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_external_editor_opens_a_report_at_a_block() {
+    let h = harness("books");
+    let tools = tempfile::tempdir().expect("tempdir");
+    let (script, out) = stub_editor(tools.path());
+    let command = format!("'{}' {{filename}} +{{linenum}}", script.display());
+    global_prefs(
+        &h.state,
+        &format!(
+            "externalEditor = true\nexternalEditorCommand = {}\n",
+            toml_string(&command)
+        ),
+    );
+    assert_eq!(editor_status(&h.router).await["available"], true);
+
+    let (status, source) = json_of(
+        &h.router,
+        request(
+            "GET",
+            "/api/editor/report?path=reports/money.md",
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let second = &source["blocks"][1];
+    let id = second["id"].as_str().expect("a block id");
+    let line = second["line"].as_u64().expect("a line");
+    let report = h.root.join("reports").join("money.md");
+
+    for (body, want) in [
+        (json!({"path": "reports/money.md", "block": id}), line),
+        (json!({"path": "reports/money.md", "block": null}), 1),
+        (json!({"path": "reports/money.md"}), 1),
+        (json!({"path": "reports/money.md", "block": "gone"}), 1),
+    ] {
+        let (status, reply) = editor_open(&h.router, body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{body}: {reply}");
+        assert_eq!(
+            reply,
+            json!({"file": "reports/money.md", "line": want}),
+            "{body}"
+        );
+        let argv = argv_written(&out);
+        assert_eq!(argv.len(), 2, "{body}: {argv:?}");
+        assert_eq!(
+            Path::new(&argv[0]).canonicalize().expect("exists"),
+            report,
+            "{body}"
+        );
+        assert!(Path::new(&argv[0]).is_absolute());
+        assert_eq!(argv[1], format!("+{want}"), "{body}");
+    }
+
+    for (body, want) in [
+        (json!({"path": "reports/nope.md"}), StatusCode::NOT_FOUND),
+        (json!({"path": "../outside.md"}), StatusCode::NOT_FOUND),
+        (json!({"path": "all.journal"}), StatusCode::NOT_FOUND),
+        (
+            json!({"report": "reports/money.md"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (json!({}), StatusCode::BAD_REQUEST),
+    ] {
+        let (status, reply) = editor_open(&h.router, body.clone()).await;
+        assert_eq!(status, want, "{body}: {reply}");
+        assert!(reply["error"].is_string(), "{body}: {reply}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(!out.exists(), "a refused open starts nothing");
+}

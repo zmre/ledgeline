@@ -14,7 +14,8 @@
      on arrival and drops the parameter.
 
      Keyboard: Cmd/Ctrl+S saves; in the list, `j`/`k` move a
-     cursor and Enter or `o` opens the snippet. -->
+     cursor and Enter or `o` opens the snippet; Shift+E opens the cursored
+     snippet (else the open one) in your editor (Settings → Editor). -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
@@ -24,8 +25,10 @@
     import {unsavedGuard} from "#lib/unsavedGuard.svelte.js";
     import {routeParam} from "#lib/customers.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {PAGE_NEW_ORDER} from "#lib/native/menu.js";
+    import type {ListCursor} from "#ui/ui/listCursor.svelte.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
     import {EditorApiError} from "#lib/editorApi.js";
     import {errorText, snippetFieldList} from "#lib/labels.js";
@@ -227,11 +230,12 @@
                     if (dirty && !saving) void save();
                 },
             },
+            editorBinding("Snippets", () => (entry === null ? null : {path: entry.path})),
         ],
     });
 
     let listEl = $state<HTMLUListElement | null>(null);
-    const cursor = rowKeys<SnippetEntry>({
+    const cursor: ListCursor<SnippetEntry> = rowKeys<SnippetEntry>({
         id: "snippet-list",
         group: "Snippets",
         noun: "snippet",
@@ -239,6 +243,7 @@
         keyOf: (snippet) => snippet.path,
         root: () => listEl,
         open: () => (snippet) => choose(snippet.path),
+        extra: [editorBinding("Snippets", () => (cursor.item === null ? null : {path: cursor.item.path}))],
     });
 
     onMount(() => void load());

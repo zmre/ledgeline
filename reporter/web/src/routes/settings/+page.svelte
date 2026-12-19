@@ -1,11 +1,12 @@
 <!-- Settings (`mod+,`): a page, as Ledgeline's is, with its
      sections as tabs in the URL (`?section=`): General (theme and text size,
-     "Keep dashboards updated"),
+     "Keep dashboards updated", the external editor),
      Accounts (the accounts editor and its journal; `g a`) and Assistant. Done
      or Escape goes back to the tab you came from. -->
 <script lang="ts">
     import RememberLastReport from "#lib/components/RememberLastReport.svelte";
     import KeepUpdated from "#lib/components/KeepUpdated.svelte";
+    import EditorSettings from "#lib/components/EditorSettings.svelte";
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
@@ -82,6 +83,7 @@
                 />
                 <!-- MERGE SEAM (sync): Ledgeline's automatic sync, the one sync setting here. -->
                 <KeepUpdated />
+                <EditorSettings />
                 {#if app.folder?.open === true}
                     <section class="mt-6 flex flex-col gap-1" aria-label="This folder">
                         <h3 class="font-semibold">This folder</h3>

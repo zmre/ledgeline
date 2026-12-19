@@ -18,13 +18,16 @@
      file (Delete is refused while invoices or customers use it).
 
      Keyboard: Cmd/Ctrl+S saves; in the code, Tab indents and Esc then Tab
-     moves on. -->
+     moves on; outside a field, Shift+E opens the template file in your
+     editor (Settings → Editor), except a starter not copied in, which has
+     no file in the books. -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {ensureSession, fetchInvoices} from "#lib/api.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {EditorApiError} from "#lib/editorApi.js";
@@ -292,6 +295,7 @@
                     if (dirty && !saving) void save();
                 },
             },
+            editorBinding("Template", () => (detail === null || detail.read_only || detail.hash === null ? null : {path: detail.path})),
         ],
     });
 

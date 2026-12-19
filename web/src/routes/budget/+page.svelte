@@ -54,6 +54,10 @@
     import {loadJournalWhenReady, onServerReady} from "#lib/stores/serverWatch.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {searchMirror} from "#lib/url/searchSync.js";
+    import {editorBinding} from "#lib/externalEditor/binding.js";
+    import {goalTargetOf, type GoalTarget} from "#lib/budget/goalTarget.js";
+    import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {PRIORITY} from "#ui/keys/types.js";
 
     let params = $state<BudgetParams>(defaultBudgetParams());
     let restored = $state(false);
@@ -303,6 +307,45 @@
         writeError = outcome.ok ? null : outcome.failure.message;
     }
 
+    // --- `E`: the goal you are on, in your own editor ------------------------
+    //
+    // No row cursor here, so "the goal you are on" is the goal row holding
+    // focus (Tab to its Budgeted figure or Edit), else the one under the
+    // pointer. Listened for on the page's root rather than per row.
+    let page = $state<HTMLElement | null>(null);
+    let focusedGoal = $state<GoalTarget | null>(null);
+    let hoveredGoal = $state<GoalTarget | null>(null);
+    $effect(() => {
+        const root = page;
+        if (root === null) return;
+        const onFocus = (event: FocusEvent) => (focusedGoal = goalTargetOf(event.target));
+        const onBlur = (event: FocusEvent) => {
+            if (!root.contains(event.relatedTarget as Node | null)) focusedGoal = null;
+        };
+        const onOver = (event: PointerEvent) => (hoveredGoal = goalTargetOf(event.target));
+        const onLeave = () => (hoveredGoal = null);
+        root.addEventListener("focusin", onFocus);
+        root.addEventListener("focusout", onBlur);
+        root.addEventListener("pointerover", onOver);
+        root.addEventListener("pointerleave", onLeave);
+        return () => {
+            root.removeEventListener("focusin", onFocus);
+            root.removeEventListener("focusout", onBlur);
+            root.removeEventListener("pointerover", onOver);
+            root.removeEventListener("pointerleave", onLeave);
+        };
+    });
+    registerKeys({
+        id: "budget-editor",
+        priority: PRIORITY.page,
+        bindings: [
+            editorBinding("Budget", () => {
+                const goal = focusedGoal ?? hoveredGoal;
+                return goal === null ? null : {journalId: goal.journalId, line: goal.line};
+            }),
+        ],
+    });
+
     function retryListing(): void {
         const url = settings.serverUrl;
         if (url !== null) void budgetStore.reloadListing(url);
@@ -311,7 +354,7 @@
 
 <svelte:head><title>Ledgeline — Budget</title></svelte:head>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-6" bind:this={page}>
     <div class="flex flex-wrap items-center justify-between gap-2">
         <h1 class="text-lg font-semibold">Budget</h1>
         {#if exportable !== null}

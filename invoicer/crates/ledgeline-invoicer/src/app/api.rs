@@ -9,6 +9,7 @@
 //! |-----------------------------|------------------------------------------------|
 //! | `GET /api/version`          | The app, its version, and whether it can check for updates (`updateCheck`). |
 //! | `GET /api/update`, `POST /api/update/check` | The opt-in update check: the last result; one check now. |
+//! | `GET /api/external-editor`, `POST /api/external-editor/open` | The external editor: its status, for Settings; open a file of the books in it ([`super::external_editor`]). |
 //! | `GET /api/books`            | The open books: journal, basis, counts.        |
 //! | `GET /api/dashboard`, `POST /api/ledgeline/open` | The receivables dashboard; the books in Ledgeline ([`super::dashboard`]). |
 //! | `GET /api/invoices`         | `list --json` (`status`, `customer`, `type`, `open`, `overdue`, `from`, `to`, `aged`, `q`, `sort`, `dir`, `today`). |
@@ -112,6 +113,9 @@ pub(crate) fn routes() -> Router<AppState> {
         // install checks and `checkForUpdates` is `on` or it's Check now.
         .route("/api/update", get(update_status))
         .route("/api/update/check", post(update_check))
+        // The external editor shared with Ledgeline and Reporter: its
+        // status, for Settings, and `Shift+E`'s open.
+        .merge(super::external_editor::routes())
         .merge(super::settings::routes())
         .route("/api/session", post(session))
         // The invoice editor: its own table, merged.

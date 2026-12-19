@@ -14,6 +14,9 @@
 //   `skippedUpdateVersion`), app-wide and shared with Ledgeline, so one answer
 //   covers both apps. They save at once, and their setters resolve once the
 //   engine has them.
+// - The external editor's two keys (`externalEditor`, `externalEditorCommand`),
+//   this computer's only (a books folder's file can't set them). They save at
+//   once, as the update check's do.
 // - `pin` keeps a key for these books alone (`POST /api/ui-prefs/pin`), or
 //   stops; the answer is the effective prefs, adopted as they come back.
 //
@@ -25,6 +28,7 @@ import {DEFAULT_SCALE} from "#ui/theme/scale.js";
 import type {AppearancePrefs} from "#ui/theme/appearance.svelte.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 import type {UpdatePrefs} from "#ui/update/checker.svelte.js";
+import {EXTERNAL_EDITOR_COMMAND_KEY, EXTERNAL_EDITOR_KEY} from "#ui/externalEditor/externalEditor.js";
 import {send} from "./editorApi.js";
 import {cleanMatching, defaultMatching, MATCHING_KEYS, type Matching, type MatchingKey} from "./matching.js";
 
@@ -75,6 +79,8 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
     #theme = $state<string>(DEFAULT_THEME_PREF);
     #checkForUpdates = $state<CheckPref>(CHECK_PREF_DEFAULT);
     #skippedUpdateVersion = $state<string | null>(null);
+    #externalEditor = $state(false);
+    #externalEditorCommand = $state<string | null>(null);
     #uiScale = $state(DEFAULT_SCALE);
     #libraryOpen = $state(false);
     #ready = $state(false);
@@ -143,6 +149,26 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
     async setSkippedUpdateVersion(version: string): Promise<void> {
         this.#skippedUpdateVersion = version;
         this.#queue({skippedUpdateVersion: version}, 0);
+        await this.#saving;
+    }
+
+    /** Open files in the user's own editor (off by default). */
+    get externalEditor(): boolean {
+        return this.#externalEditor;
+    }
+    async setExternalEditor(on: boolean): Promise<void> {
+        this.#externalEditor = on;
+        this.#queue({[EXTERNAL_EDITOR_KEY]: on}, 0);
+        await this.#saving;
+    }
+
+    /** The editor's command (`neovide {filename} +{linenum}`); null means `$VISUAL`. */
+    get externalEditorCommand(): string | null {
+        return this.#externalEditorCommand;
+    }
+    async setExternalEditorCommand(command: string | null): Promise<void> {
+        this.#externalEditorCommand = command;
+        this.#queue({[EXTERNAL_EDITOR_COMMAND_KEY]: command}, 0);
         await this.#saving;
     }
 
@@ -229,6 +255,11 @@ export class UiPrefs implements AppearancePrefs, UpdatePrefs {
         if ("skippedUpdateVersion" in prefs && !("skippedUpdateVersion" in this.#pending)) {
             const skipped = prefs.skippedUpdateVersion;
             this.#skippedUpdateVersion = typeof skipped === "string" && skipped !== "" ? skipped : null;
+        }
+        if (typeof prefs[EXTERNAL_EDITOR_KEY] === "boolean" && !(EXTERNAL_EDITOR_KEY in this.#pending)) this.#externalEditor = prefs[EXTERNAL_EDITOR_KEY];
+        if (EXTERNAL_EDITOR_COMMAND_KEY in prefs && !(EXTERNAL_EDITOR_COMMAND_KEY in this.#pending)) {
+            const command = prefs[EXTERNAL_EDITOR_COMMAND_KEY];
+            this.#externalEditorCommand = typeof command === "string" && command !== "" ? command : null;
         }
         this.matching = Object.fromEntries(MATCHING_KEYS.map((k) => [k, k in prefs ? cleanMatching(k, prefs[k]) : this.matching[k]])) as Matching;
         if (answer.storage !== undefined) this.#storage = answer.storage;

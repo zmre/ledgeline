@@ -24,6 +24,8 @@
     import {updates} from "#lib/update.svelte.js";
     import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import DownloadingNotice from "#lib/components/DownloadingNotice.svelte";
+    import EditorNotice from "#lib/components/EditorNotice.svelte";
+    import {externalEditor} from "#lib/externalEditor.svelte.js";
     import type {NewChoice} from "#lib/components/NewMenu.svelte";
     import Sidebar from "#lib/components/Sidebar.svelte";
     import {libraryGroup, sectionLinks, type NavHrefs, type NavInput, type SidebarLink} from "#lib/nav.js";
@@ -226,6 +228,15 @@
             .then((info) => (books = info))
             .catch((error: unknown) => console.warn("books:", error));
     });
+
+    // The external editor's status (`E` on every page), asked once books
+    // are open and again when other books open; Settings asks after a save.
+    // The iOS app never asks (the instance has no engine there).
+    const openJournal = $derived(books === null ? null : (books.journal ?? ""));
+    $effect(() => {
+        if (openJournal === null) return;
+        untrack(() => void externalEditor.refresh());
+    });
 </script>
 
 <svelte:head>
@@ -275,3 +286,4 @@
     note="Shortcuts are off while you're typing in a field, except Save (⌘/Ctrl+S), Settings (⌘/Ctrl+,), zoom and the bill table's Alt keys; Esc leaves the field."
 />
 <ChordIndicator />
+<EditorNotice />

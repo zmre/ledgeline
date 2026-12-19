@@ -42,6 +42,9 @@
     import FoldedControls from "#ui/components/FoldedControls.svelte";
     import DepthSlider from "#lib/insights/DepthSlider.svelte";
     import {fileStore} from "#lib/projections/fileStore.svelte.js";
+    import {editorBinding} from "#lib/externalEditor/binding.js";
+    import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {PRIORITY} from "#ui/keys/types.js";
     import {defaultBlocker, defaultConflict, effectiveDefault, openingSteps, type OpeningSource} from "#lib/projections/opening.js";
     import {defaultProjectionParams, projectionParamsToSearch, searchToProjectionParams, type ProjectionParams} from "#lib/projections/params.js";
     // MERGE SEAM: Compare vs actuals.
@@ -247,6 +250,20 @@
     const starBlocker = $derived(
         defaultBlocker(fileStore.currentId, fileIndex?.files.find((file) => file.id === fileStore.currentId) ?? null, fileIndex?.editable ?? false)
     );
+
+    // `E`: the open scenario file in the user's own editor. Only a file the
+    // index lists, so a seed or an unsaved new scenario has nothing to open.
+    // Unsaved edits on screen stay here; the editor shows the file as saved.
+    registerKeys({
+        id: "projection-editor",
+        priority: PRIORITY.page,
+        bindings: [
+            editorBinding("Projections", () => {
+                const id = fileStore.currentId;
+                return id !== null && fileIndex?.files.some((file) => file.id === id) === true ? {projection: id} : null;
+            }),
+        ],
+    });
 
     /**
      * Star the open file, or un-star it. Allowed with unsaved

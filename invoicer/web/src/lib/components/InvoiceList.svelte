@@ -26,8 +26,10 @@
 <script lang="ts">
     import SwipeCard from "#ui/components/swipe/SwipeCard.svelte";
     import {kindLabel, type InvoiceEntry} from "#lib/invoices.js";
+    import type {ListCursor} from "#ui/ui/listCursor.svelte.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
     import {sortKeys} from "#lib/keys/sortKeys.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import type {SortDir} from "#lib/listQuery.js";
     import {rowClick} from "#lib/rows.js";
     import {invoiceSwipe, swipeActions, type InvoiceStep} from "#lib/rowSwipes.js";
@@ -75,7 +77,7 @@
 
     let tableEl = $state<HTMLTableElement | null>(null);
     let cardsEl = $state<HTMLUListElement | null>(null);
-    const cursor = rowKeys<InvoiceEntry>({
+    const cursor: ListCursor<InvoiceEntry> = rowKeys<InvoiceEntry>({
         id: "invoice-list",
         group: "Invoices",
         noun: "invoice",
@@ -83,12 +85,15 @@
         keyOf: (doc) => doc.path,
         root: () => (cards ? cardsEl : tableEl),
         open: () => onOpen,
-        extra: sortKeys({
-            group: "Invoices",
-            columns: COLUMNS.map((c) => c.column),
-            shown: () => shown,
-            onSort: () => onSort,
-        }),
+        extra: [
+            ...sortKeys({
+                group: "Invoices",
+                columns: COLUMNS.map((c) => c.column),
+                shown: () => shown,
+                onSort: () => onSort,
+            }),
+            editorBinding("Invoices", () => (cursor.item === null ? null : {path: cursor.item.path})),
+        ],
     });
 </script>
 

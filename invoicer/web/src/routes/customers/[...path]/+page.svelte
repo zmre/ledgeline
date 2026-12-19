@@ -40,6 +40,7 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {ensureSession, fetchTemplates} from "#lib/api.js";
@@ -322,6 +323,7 @@
             copyKey("y p", "default phone", () => (hasPhone() ? defaultValue("phones") : null)),
             copyKey("y a", "default address", () => defaultValue("addresses")),
             copyKey("y s", "supplier ID", supplierId),
+            editorBinding("Customer", () => (detail !== null && viewing() ? {path: detail.path} : null)),
             {
                 keys: "Escape",
                 label: "Cancel editing",

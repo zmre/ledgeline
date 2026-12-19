@@ -3220,6 +3220,25 @@ pub(crate) async fn index(State(state): State<AppState>) -> Result<Response, App
     Ok(no_store(body))
 }
 
+/// The vault path of the scenario file `id` names, resolved exactly as
+/// [`document`] resolves it (shape first, then the scan, without the
+/// recognition file). Blocking: it walks the journal's folder. For the
+/// external editor, which opens the file rather than reading it.
+pub(crate) fn scenario_path(
+    state: &AppState,
+    snapshot: &Snapshot,
+    location: &JournalLocation,
+    id: &str,
+) -> Result<ledgeline_core::vault::VaultPath, AppError> {
+    validate_id(id)?;
+    let excluded = crate::accrual_api::excluded_from_projections(state, snapshot);
+    Discovery::without_headers_in(Arc::clone(location.vault()), location.main())
+        .excluding(&excluded)
+        .resolve(id)
+        .map(|found| found.path().vault_path().clone())
+        .ok_or_else(|| unresolved(id))
+}
+
 /// `GET /api/projections/{*id}` — one journal file, read as a scenario.
 pub(crate) async fn document(
     State(state): State<AppState>,

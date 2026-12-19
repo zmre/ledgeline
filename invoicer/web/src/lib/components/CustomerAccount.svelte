@@ -8,12 +8,15 @@
      Every link stays in the app: an invoice opens the invoice page, a
      customer its customer page, any other note the in-app note view
      (`noteHref`). A row click opens the invoice; `j`/`k` move a row cursor
-     over both lists and `o` or Enter opens the row (`rowKeys`). Below `sm`
+     over both lists and `o` or Enter opens the row (`rowKeys`), Shift+E its
+     markdown in your editor. Below `sm`
      the Date column hides, so the table never scrolls sideways. -->
 <script lang="ts">
     import {kindLabel, shortDate, type Backlink, type CustomerDetail} from "#lib/customers.js";
     import type {InvoiceEntry} from "#lib/invoices.js";
+    import type {ListCursor} from "#ui/ui/listCursor.svelte.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import StatusBadge from "./StatusBadge.svelte";
 
     let {
@@ -44,7 +47,7 @@
     const otherShown = $derived(allOther ? other : other.slice(0, OTHER_SHOWN));
 
     let root = $state<HTMLElement | null>(null);
-    const cursor = rowKeys<InvoiceEntry>({
+    const cursor: ListCursor<InvoiceEntry> = rowKeys<InvoiceEntry>({
         id: "customer-invoices",
         group: "Customer",
         noun: "invoice",
@@ -52,6 +55,7 @@
         keyOf: (doc) => doc.path,
         root: () => root,
         open: () => onOpen,
+        extra: [editorBinding("Customer", () => (cursor.item === null ? null : {path: cursor.item.path}))],
     });
     const cursorPath = $derived(cursor.item?.path ?? null);
 

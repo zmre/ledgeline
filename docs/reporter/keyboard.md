@@ -51,7 +51,7 @@ On Windows and Linux, <kbd>⌘</kbd> is <kbd>Ctrl</kbd> and <kbd>⌥</kbd> is <k
 | <kbd>p</kbd> | Present as slides |
 | <kbd>Escape</kbd> | Leave the slides |
 | <kbd>a</kbd> | Play or pause the slides |
-| <kbd>E</kbd> | Edit the report's markdown |
+| <kbd>E</kbd> | Edit the report's markdown, in [your own editor](../settings/external-editor.md) when one is set |
 | <kbd>R</kbd> | Refresh snapshots |
 
 Showing the report as a document, dashboard or slides, Duplicate, Rename or move, Choose journals and Layout are in the palette.

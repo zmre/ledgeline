@@ -54,6 +54,14 @@ vi.mock("#lib/uiPrefs.svelte.js", async (original) => {
     return {...real, uiPrefs};
 });
 
+// The external editor's status, as the engine would answer it.
+const editorStatus = vi.hoisted(() => ({supported: false}));
+vi.mock("#lib/externalEditor.svelte.js", async () => {
+    const {ExternalEditor} = await import("#ui/externalEditor/store.svelte.js");
+    const status = () => Promise.resolve({supported: editorStatus.supported, enabled: false, available: false, program: null, problem: null});
+    return {externalEditor: new ExternalEditor({base: () => "", api: () => ({status, open: vi.fn()})})};
+});
+
 import {currentActions, resetNativeBridge} from "#ui/native/bridge.svelte.js";
 import {NATIVE_CLASS} from "#ui/native/detect.js";
 import {noteChange} from "#lib/changes.svelte.js";
@@ -84,6 +92,7 @@ describe("COMPONENT the Settings page", () => {
         api.check.mockReset().mockResolvedValue(CLEAN);
         api.save.mockReset().mockResolvedValue({revision: "rev-2", values: settingsPage().values, set: [], created: false});
         prefsApi.storage = "files";
+        editorStatus.supported = false;
         prefsApi.patch.mockReset();
         prefsApi.pin.mockReset();
         await uiPrefs.load();
@@ -303,6 +312,29 @@ describe("COMPONENT the Settings page", () => {
         nav.url = new URL("http://localhost/app/settings?tab=appearance");
         render(SettingsPage);
         expect(screen.queryByTestId("appearance-pin-theme")).toBeNull();
+    });
+
+    it("shows the external editor's settings only where the engine can launch programs", async () => {
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        // The status has come back (unsupported), and still no section.
+        for (let i = 0; i < 5; i++) await tick();
+        expect(screen.getByTestId("appearance-shared")).toBeTruthy();
+        expect(screen.queryByTestId("settings-editor")).toBeNull();
+    });
+
+    it("saves the external editor's settings to the shared prefs", async () => {
+        editorStatus.supported = true;
+        nav.url = new URL("http://localhost/app/settings?tab=appearance");
+        render(SettingsPage);
+        const section = await screen.findByTestId("settings-editor");
+        expect(within(section).getByRole("heading", {level: 2}).textContent).toBe("Editor");
+        await fireEvent.click(within(section).getByTestId("external-editor-toggle"));
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({externalEditor: true}));
+        const command = within(section).getByTestId("external-editor-command");
+        await fireEvent.input(command, {target: {value: "  neovide {filename} +{linenum} "}});
+        await fireEvent.blur(command);
+        await waitFor(() => expect(prefsApi.patch).toHaveBeenCalledWith({externalEditorCommand: "neovide {filename} +{linenum}"}));
     });
 
     it("a save over a newer file shows the conflict notice", async () => {

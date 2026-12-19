@@ -10,7 +10,9 @@
      Keyboard: `j`/`k` move a row cursor, Enter or `o` opens the
      template, `g g`/`G` jump to the ends, Escape drops it. -->
 <script lang="ts">
+    import type {ListCursor} from "#ui/ui/listCursor.svelte.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {rowClick} from "#lib/rows.js";
     import {baseText, kindsText, usageText, type TemplateListEntry} from "#lib/templates.js";
 
@@ -24,7 +26,7 @@
             : entry.used_by.map((u) => (u.how === "invoice" ? `Invoice ${u.number ?? u.title}` : `${u.title} (new invoices)`)).join(", ");
 
     let tableEl = $state<HTMLTableElement | null>(null);
-    const cursor = rowKeys<TemplateListEntry>({
+    const cursor: ListCursor<TemplateListEntry> = rowKeys<TemplateListEntry>({
         id: "template-list",
         group: "Templates",
         noun: "template",
@@ -32,6 +34,8 @@
         keyOf: (entry) => entry.path,
         root: () => tableEl,
         open: () => onOpen,
+        // A shipped starter not copied in has no file in the books yet.
+        extra: [editorBinding("Templates", () => (cursor.item === null || cursor.item.hash === null ? null : {path: cursor.item.path}))],
     });
 </script>
 

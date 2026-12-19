@@ -14,13 +14,15 @@
      then drops the parameter so a reload doesn't add another.
 
      Keyboard: Cmd/Ctrl+S saves; in the grid, Alt+↑/↓ moves the
-     focused item. -->
+     focused item; outside a field, Shift+E opens the catalog note in your
+     editor (Settings → Editor). -->
 <script lang="ts">
     import {onMount, tick, untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {page} from "$app/state";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {PAGE_NEW_ORDER} from "#lib/native/menu.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
@@ -225,6 +227,8 @@
                     if (dirty && !saving && ownProblems.length === 0) void save();
                 },
             },
+            // The items are rows of the note's table, so the note itself.
+            editorBinding("Catalog", () => (note === null ? null : {path: note.path})),
         ],
     });
 

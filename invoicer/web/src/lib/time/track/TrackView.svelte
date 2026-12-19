@@ -7,13 +7,16 @@
      Under the slots: −step / +step (the selected slot's total; on the
      running one its start), Note, Stop. The header has today's total, the
      week strip below it; `c` shows today's card. `e` changes a pin in
-     place. The keys are `trackLayer`'s; the help sheet lists them.
+     place; Shift+E opens today's time file in your editor. The keys are
+     `trackLayer`'s; the help sheet lists them.
 
      Wide: one row per slot. Narrow (below `md`, a container query): a
      two-column grid of large buttons, the digit kept on each. -->
 <script lang="ts">
     import {untrack} from "svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {PRIORITY} from "#ui/keys/types.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {trackLayer} from "#lib/time/keys.js";
     import type {Slot} from "#lib/time/types.js";
     import AccountPicker from "./AccountPicker.svelte";
@@ -186,6 +189,17 @@
             running: () => tracker.state?.running != null,
         })
     );
+    // `E`: the file the tracker writes today (yours), else the running timer's.
+    registerKeys({
+        id: "invoicer-track-editor",
+        priority: PRIORITY.page,
+        bindings: [
+            editorBinding("Track", () => {
+                const path = tracker.state?.track_file ?? tracker.state?.running?.file ?? null;
+                return path === null ? null : {path};
+            }),
+        ],
+    });
 
     function lastUsed(slot: Slot): string | null {
         if (slot.last_used === null || shown === null || slot.last_used === shown.today) return null;

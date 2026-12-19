@@ -62,6 +62,8 @@ The Blocks menu on the Reports bar has the same actions, plus **Layout** for das
 
 **Edit markdown** (<kbd>E</kbd>) opens the whole report in a code editor. Use it for prose, headings and anything the block editor doesn't cover. <kbd>⌘S</kbd> saves.
 
+If you've set up [your own editor](../settings/external-editor.md), **Edit markdown** and <kbd>E</kbd> open the report there instead, at the focused block's opening fence. Reporter picks up your save.
+
 ## Journals, renaming and moving
 
 - **Choose the report's journals…** (Reports bar, or the Problems drawer) shows the same checklist as New report and writes `journal:`.

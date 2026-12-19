@@ -230,7 +230,11 @@
                 <ul class="flex flex-col">
                     {#each group.rows as row (`${row.file.journalId}#${row.goal.index}`)}
                         {@const locked = row.rule.locked ?? row.goal.locked}
-                        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-content/5 px-1 py-2 last:border-b-0">
+                        <li
+                            class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-content/5 px-1 py-2 last:border-b-0"
+                            data-goal-file={row.file.journalId}
+                            data-goal-line={row.goal.line}
+                        >
                             <span class="min-w-0 grow truncate font-medium" title={whereabouts(row)}>{row.goal.account}</span>
                             <span class="font-mono text-sm tabular-nums">{shown(row.goal)}</span>
                             {#if editable(row)}
@@ -292,7 +296,11 @@
                 <h3 class="text-sm font-semibold">Other periods</h3>
                 <ul class="flex flex-col">
                     {#each otherRows as row (`${row.file.journalId}#${row.goal.index}`)}
-                        <li class="flex flex-wrap items-center gap-x-3 border-b border-base-content/5 px-1 py-2 last:border-b-0">
+                        <li
+                            class="flex flex-wrap items-center gap-x-3 border-b border-base-content/5 px-1 py-2 last:border-b-0"
+                            data-goal-file={row.file.journalId}
+                            data-goal-line={row.goal.line}
+                        >
                             <span class="min-w-0 grow truncate font-medium" title={whereabouts(row)}>{row.goal.account}</span>
                             <span class="badge badge-ghost badge-sm">{row.rule.period.raw}</span>
                             <span class="font-mono text-sm tabular-nums">{shown(row.goal)}</span>

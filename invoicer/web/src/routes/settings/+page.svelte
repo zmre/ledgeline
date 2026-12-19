@@ -12,7 +12,9 @@
      Appearance: the theme and text size, shared with Ledgeline and applied at
      once (no Save), with "Use for these books only" where the books can keep
      them; and Updates, the opt-in check for a newer release, also
-     shared with Ledgeline, hidden where the engine can't check.
+     shared with Ledgeline, hidden where the engine can't check; and Editor,
+     the external editor shared with Ledgeline and Reporter, hidden where the
+     engine can't launch programs.
 
      Getting here: the sidebar's foot, `g ,` and ⌘/Ctrl+,. The tabs move with
      ←/→ (Home, End) once one has focus. -->
@@ -37,6 +39,8 @@
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {updates} from "#lib/update.svelte.js";
     import UpdateSettings from "#ui/update/UpdateSettings.svelte";
+    import ExternalEditorSettings from "#ui/externalEditor/ExternalEditorSettings.svelte";
+    import {externalEditor} from "#lib/externalEditor.svelte.js";
 
     type Tab = "books" | "appearance";
     const TABS: readonly {id: Tab; label: string}[] = [
@@ -117,6 +121,7 @@
 
     onMount(() => {
         void editor.load();
+        void externalEditor.refresh();
     });
 
     // Live reload: the settings file, and the shared prefs (a pin, another app's save).
@@ -215,6 +220,21 @@
                         <h2 id="settings-updates-title" class="text-base font-semibold">Updates</h2>
                         <p class="text-sm text-base-content/70">Shared with Ledgeline: one answer covers both apps.</p>
                         <UpdateSettings checker={updates} />
+                    </section>
+                {/if}
+                {#if externalEditor.supported}
+                    <section class="flex max-w-3xl flex-col gap-3" aria-labelledby="settings-editor-title" data-testid="settings-editor">
+                        <h2 id="settings-editor-title" class="text-base font-semibold">Editor</h2>
+                        <p class="text-sm text-base-content/70">
+                            Shared with Ledgeline and Reporter. Here, Shift+E opens the file behind the page or row you're on.
+                        </p>
+                        <ExternalEditorSettings
+                            editor={externalEditor}
+                            enabled={uiPrefs.externalEditor}
+                            command={uiPrefs.externalEditorCommand}
+                            setEnabled={(on) => uiPrefs.setExternalEditor(on)}
+                            setCommand={(command) => uiPrefs.setExternalEditorCommand(command)}
+                        />
                     </section>
                 {/if}
             {:else}

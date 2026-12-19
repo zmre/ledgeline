@@ -336,7 +336,9 @@ async function sendPending(): Promise<boolean> {
  * "local" mode there is no engine to tell, so nothing changes: the controls
  * are hidden there (`engineKeepsPrefs`).
  */
-async function saveBeforeShowing(patch: Pick<UiPrefs, "holdingsLookups"> | Pick<UiPrefs, "intradayQuotes">): Promise<void> {
+async function saveBeforeShowing(
+    patch: Pick<UiPrefs, "holdingsLookups"> | Pick<UiPrefs, "intradayQuotes"> | Pick<UiPrefs, "externalEditor"> | Pick<UiPrefs, "externalEditorCommand">
+): Promise<void> {
     if (uiMode === "local") return;
     save(patch);
     if (await flushUiPrefs()) Object.assign(state, patch);
@@ -810,6 +812,21 @@ export const settings = {
         state.skippedUpdateVersion = version;
         save({skippedUpdateVersion: version}, true);
         await flushUiPrefs();
+    },
+    /** `E` opens the selection in the user's own editor — see the field. */
+    get externalEditor(): boolean {
+        return state.externalEditor;
+    },
+    /** Resolves once the engine has it: it reads the pref itself when asked for its status or to launch. */
+    async setExternalEditor(on: boolean): Promise<void> {
+        await saveBeforeShowing({externalEditor: on});
+    },
+    /** The editor command, or null for `$VISUAL`. */
+    get externalEditorCommand(): string | null {
+        return state.externalEditorCommand;
+    },
+    async setExternalEditorCommand(command: string | null): Promise<void> {
+        await saveBeforeShowing({externalEditorCommand: command === "" ? null : command});
     },
     /**
      * How the journal lays out a transaction when detail is off:

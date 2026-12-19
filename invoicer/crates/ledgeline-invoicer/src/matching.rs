@@ -17,10 +17,10 @@ use invoicer_core::session::Session;
 use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::accrual::settle::SettleSettings;
 use ledgeline_core::ui_prefs::{
-    self as core, CHECK_FOR_UPDATES, LedgerSlot, RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS,
-    SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, THEME,
-    TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON, TIME_PINNED, TIME_STEP, TIME_WEEKLY_TARGET,
-    UI_SCALE, UiPrefsSession, flag,
+    self as core, CHECK_FOR_UPDATES, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, LedgerSlot,
+    RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS,
+    SKIPPED_UPDATE_VERSION, Schema, THEME, TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON, TIME_PINNED,
+    TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
 };
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_shell::AppDirs;
@@ -33,7 +33,8 @@ use std::sync::Arc;
 /// slot 0 are kept per ledger (account names belong to one ledger). And the
 /// SPA's own view state: whether the sidebar's Library section is open
 /// (`sidebarLibraryOpen`, closed by default). And the update check's two keys,
-/// shared with Ledgeline, so one answer covers both apps.
+/// shared with Ledgeline, so one answer covers both apps, and the external
+/// editor's two, shared with Ledgeline and Reporter.
 pub(crate) static SCHEMA: Schema = Schema {
     specs: &[
         THEME,
@@ -51,6 +52,8 @@ pub(crate) static SCHEMA: Schema = Schema {
         flag("sidebarLibraryOpen", false),
         CHECK_FOR_UPDATES,
         SKIPPED_UPDATE_VERSION,
+        EXTERNAL_EDITOR,
+        EXTERNAL_EDITOR_COMMAND,
     ],
     pinnable: &[
         "theme",

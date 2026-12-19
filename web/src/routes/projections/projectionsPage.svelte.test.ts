@@ -90,6 +90,8 @@ let disk: Disk;
 let requests: string[] = [];
 /** Every PUT body, by path. */
 let puts: {path: string; body: unknown}[] = [];
+/** Every external-editor open's body. */
+let opens: unknown[] = [];
 
 const json = (body: unknown) => Response.json(body);
 
@@ -136,6 +138,10 @@ function engine(url: string, init?: RequestInit): Response {
     // an error, so jsdom never has to draw a chart (it has no layout engine).
     const id = path.replace("/api/projections/", "");
     if (id === A || id === B) return disk.broken[id] ?? json(fileBody(id, disk.revisions[id], disk.marked === id));
+    if (path === "/api/external-editor/open" && method === "POST") {
+        opens.push(JSON.parse(String(init?.body)));
+        return json({file: "projection-a.journal", line: 1});
+    }
     if (path === "/version") return json("1.52");
     if (path === "/api/journal") return json(FAKE_JOURNAL_INFO);
     if (path === "/api/diagnostics") return json({count: 0, maxSeverity: null, diagnostics: []});
@@ -164,7 +170,10 @@ async function pageLoad(lastProjectionId: string | null) {
     // Its own cleanup, too: the setup file's auto-cleanup belongs to the
     // original instance and never sees these mounts.
     unmountAll = cleanup;
-    return {settings, fileStore, scenarioStore, mount: () => render(Page)};
+    // The same graph's keymap and editor, for `E`.
+    const {keymap} = await import("#ui/keys/keymap.svelte.js");
+    const {editor} = await import("#lib/externalEditor/store.svelte.js");
+    return {settings, fileStore, scenarioStore, keymap, editor, mount: () => render(Page)};
 }
 
 const gets = (path: string) => requests.filter((request) => request === `GET ${path}`).length;
@@ -185,6 +194,7 @@ beforeEach(() => {
     disk = {marked: null, revisions: {[A]: "ra-1", [B]: "rb-1"}, broken: {}};
     requests = [];
     puts = [];
+    opens = [];
 });
 
 afterEach(() => {
@@ -292,5 +302,54 @@ describe("COMPONENT Projections page — what opens, and what a revisit keeps", 
         expect(puts[1]).toEqual({path: `/api/projections/${B}`, body: expect.objectContaining({revision: "rb-1+star"})});
         await vi.waitFor(() => expect(page.scenarioStore.dirty).toBe(false));
         expect(view.queryByTestId("projection-file-error")).toBeNull();
+    });
+});
+
+describe("COMPONENT Projections page — E opens the scenario file in your editor", () => {
+    const embedded = window as {__LEDGELINE_EMBEDDED__?: boolean};
+    beforeEach(() => (embedded.__LEDGELINE_EMBEDDED__ = true));
+    afterEach(() => Reflect.deleteProperty(embedded, "__LEDGELINE_EMBEDDED__"));
+
+    const AVAILABLE = {supported: true, enabled: true, available: true, program: "/usr/bin/nvim", problem: null};
+    const listed = (page: Awaited<ReturnType<typeof pageLoad>>) =>
+        page.keymap.help.some((section) => section.rows.some((row) => row.keys === "E" && row.label === "Open in your editor"));
+    const pressE = (page: Awaited<ReturnType<typeof pageLoad>>) =>
+        page.keymap.handle(new KeyboardEvent("keydown", {key: "E", shiftKey: true, cancelable: true}));
+
+    it("opens the open file by its id", async () => {
+        const page = await pageLoad(A);
+        page.mount();
+        await vi.waitFor(() => expect(page.fileStore.currentId).toBe(A));
+        await vi.waitFor(() => expect(page.fileStore.index.value).not.toBeNull());
+        page.editor.status = AVAILABLE;
+        await vi.waitFor(() => expect(listed(page)).toBe(true));
+        pressE(page);
+        await vi.waitFor(() => expect(opens).toEqual([{projection: A}]));
+        page.keymap.reset();
+    });
+
+    it("has nothing to open on a seed, which is no file on disk", async () => {
+        const page = await pageLoad(null);
+        page.mount();
+        await vi.waitFor(() => expect(page.scenarioStore.adopted).toBe(true));
+        expect(page.fileStore.currentId).toBeNull();
+        page.editor.status = AVAILABLE;
+        expect(listed(page)).toBe(false);
+        pressE(page);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(opens).toEqual([]);
+        page.keymap.reset();
+    });
+
+    it("neither fires nor shows while the editor isn't available", async () => {
+        const page = await pageLoad(A);
+        page.mount();
+        await vi.waitFor(() => expect(page.fileStore.currentId).toBe(A));
+        page.editor.status = {...AVAILABLE, enabled: false, available: false};
+        expect(listed(page)).toBe(false);
+        pressE(page);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(opens).toEqual([]);
+        page.keymap.reset();
     });
 });

@@ -105,6 +105,37 @@ describe("COMPONENT UiPrefs", () => {
         expect([prefs.checkForUpdates, prefs.skippedUpdateVersion]).toEqual(["on", "0.5.0"]);
     });
 
+    it("loads the external editor's two keys and saves each at once", async () => {
+        const api = fakeApi();
+        api.load.mockResolvedValueOnce({
+            prefs: {externalEditor: true, externalEditorCommand: "neovide {filename}"},
+            storage: "files",
+            localKeys: [],
+            issues: [],
+        });
+        const prefs = new UiPrefs(api, 400);
+        expect([prefs.externalEditor, prefs.externalEditorCommand]).toEqual([false, null]);
+        await prefs.load();
+        expect([prefs.externalEditor, prefs.externalEditorCommand]).toEqual([true, "neovide {filename}"]);
+
+        await prefs.setExternalEditor(false);
+        expect(api.patch).toHaveBeenLastCalledWith({externalEditor: false});
+        await prefs.setExternalEditorCommand(null);
+        expect(api.patch).toHaveBeenLastCalledWith({externalEditorCommand: null});
+        expect([prefs.externalEditor, prefs.externalEditorCommand]).toEqual([false, null]);
+    });
+
+    it("reads an empty or odd editor command as none, and an odd flag as unchanged", async () => {
+        const api = fakeApi();
+        api.load.mockResolvedValueOnce({prefs: {externalEditor: "yes", externalEditorCommand: ""}, storage: "files", localKeys: [], issues: []});
+        const prefs = new UiPrefs(api, 400);
+        await prefs.load();
+        expect([prefs.externalEditor, prefs.externalEditorCommand]).toEqual([false, null]);
+        api.load.mockResolvedValueOnce({prefs: {externalEditorCommand: 7}, storage: "files", localKeys: [], issues: []});
+        await prefs.load();
+        expect(prefs.externalEditorCommand).toBeNull();
+    });
+
     it("ignores an update-check answer it doesn't know", async () => {
         const api = fakeApi();
         api.load.mockResolvedValueOnce({prefs: {checkForUpdates: "maybe"}, storage: "files", localKeys: [], issues: []});
