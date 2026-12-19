@@ -92,6 +92,7 @@ mod expr;
 mod fast_trim;
 mod lots;
 mod semantics;
+pub(crate) use semantics::unit_alias_rates;
 
 use account_aliases::AliasRule;
 use fast_trim::FastTrim;
@@ -7703,6 +7704,23 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("acct.journal:2"), "{msg}");
         assert!(msg.contains("subdirective here"), "{msg}");
+    }
+
+    /// hledger reads the `;` lines under a `commodity` directive as its
+    /// comment: an `alias:` tag there applies (verified on hledger 2.0.99).
+    #[test]
+    fn commodity_alias_tags_on_the_lines_below_apply() {
+        let journal = parse_journal(
+            "commodity 1,000. TOK  ; tokens\n                      ; alias: 1e-3 kTOK\n\n\
+             2026-01-01 x\n  (a)  2000 kTOK\n",
+            "t.journal",
+        )
+        .expect("parses");
+        assert_eq!(journal.commodity_aliases.len(), 1);
+        assert_eq!(journal.commodity_aliases[0].symbol, "kTOK");
+        let amount = &journal.transactions[0].postings[0].amounts[0];
+        assert_eq!(amount.commodity, Commodity("TOK".to_string()));
+        assert_eq!(amount.quantity, Dec::new(2_000_000, 0));
     }
 
     #[test]

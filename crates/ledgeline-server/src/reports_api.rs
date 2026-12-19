@@ -4308,7 +4308,8 @@ pub(crate) async fn accounts(
             types: &types,
         };
         let report = ledgeline_core::reports::account_report(&journal.transactions, &opts)?;
-        let prices = PriceDb::from_source(&journal.prices);
+        // Unit aliases (`alias: 1e-3 kTOK`) are conversions too, as in hledger.
+        let prices = PriceDb::with_unit_aliases(&journal.commodity_aliases, &journal.prices);
         let ranked = report.commodities();
         let mut targets = prices.value_targets(ranked.iter().chain(only.as_ref()));
         let (shown, meta) = match &value_in {
