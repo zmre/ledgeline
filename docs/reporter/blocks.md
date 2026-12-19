@@ -47,6 +47,7 @@ The file is still a normal note. [mbr](https://github.com/zmre/mbr-markdown-brow
 | `title` | The report's title, shown in the breadcrumb, Browse and exports. |
 | `journal` | One journal path, or a list. Paths are relative to the report. A path starting with `/` is relative to the folder you opened; `~/` is your home folder. See [Opening a folder](index.md#opening-a-folder) for what happens without it. |
 | `grid-template` | A CSS grid template. It makes the dashboard the report's default view. See [Views and layout](views.md). |
+| `grid-template-narrow` | A second grid template, for windows under about 62.5rem. See [Narrow windows](views.md#narrow-windows). |
 | `grid-gap` | The gap between dashboard cells, such as `1rem`. |
 | `style` | `slides` makes slides the default view. |
 | `slide-advance` | Seconds between slides (1 to 3600). The slides then play on their own; `off` or no key, they start paused. See [Slides](views.md#slides). |
