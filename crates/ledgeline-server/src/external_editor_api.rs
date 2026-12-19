@@ -210,11 +210,14 @@ fn resolve(state: &AppState, target: Target) -> Result<(PathBuf, Option<PathBuf>
 
 /// `file` relative to `root` for a message, else its file name.
 fn relative_to(file: &Path, root: Option<&Path>) -> String {
+    // Forward slashes on every platform, like every other id on the wire.
     root.and_then(|root| file.strip_prefix(root).ok())
         .or_else(|| file.file_name().map(Path::new))
         .unwrap_or(file)
-        .display()
-        .to_string()
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[cfg(test)]
@@ -263,8 +266,9 @@ mod tests {
     fn the_file_is_named_relative_to_the_journal() {
         let root = Path::new("/books");
         assert_eq!(
-            relative_to(Path::new("/books/2026/a.journal"), Some(root)),
-            Path::new("2026").join("a.journal").display().to_string()
+            relative_to(&root.join("2026").join("a.journal"), Some(root)),
+            "2026/a.journal",
+            "forward slashes on every platform"
         );
         assert_eq!(
             relative_to(Path::new("/elsewhere/b.journal"), Some(root)),
