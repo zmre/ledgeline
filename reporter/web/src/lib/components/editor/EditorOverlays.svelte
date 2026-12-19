@@ -3,11 +3,13 @@
      (`mod+Backspace`), the source view (`E`), Refresh snapshots (`R`),
      Duplicate, New report (`mod+n`), Rename/move and the journal chooser,
      and the report's problems for the drawer. The widget's Edit
-     button arrives as `app.editHook`. -->
+     button arrives as `app.editHook`. The source view, and the widget's Edit
+     with no block, open the external editor instead when it is on. -->
 <script lang="ts">
     import {untrack} from "svelte";
     import {app} from "#lib/app.svelte.js";
     import {editor} from "#lib/editor/editor.svelte.js";
+    import {editMarkdown} from "#lib/externalEditor.svelte.js";
     import {reportProblems} from "#lib/editor/reportProblems.js";
     import {provideActions} from "#lib/keys/registry.svelte.js";
     import {problems} from "#lib/problems.svelte.js";
@@ -21,7 +23,8 @@
     import UnusedArgs from "./UnusedArgs.svelte";
 
     $effect(() => {
-        app.editHook = (id) => void (id === null ? editor.openSource() : editor.openBlock(id));
+        // No block: the same "edit the markdown" as `E`.
+        app.editHook = (id) => void (id === null ? editMarkdown(null, () => editor.openSource()) : editor.openBlock(id));
         app.moveHook = (direction) => editor.move(direction);
         return () => {
             app.editHook = null;
@@ -59,7 +62,7 @@
         "move-block-up": {run: () => editor.move("up"), enabled: focused},
         "move-block-down": {run: () => editor.move("down"), enabled: focused},
         "delete-block": {run: () => editor.askDelete(), enabled: focused},
-        "edit-source": {run: () => void editor.openSource(), enabled: shown},
+        "edit-source": {run: () => void editMarkdown(app.focusedBlock, () => editor.openSource()), enabled: shown},
         "refresh-snapshots": {run: () => void editor.refreshSnapshots(), enabled: shown},
         "duplicate-report": {run: () => void editor.duplicate(), enabled: shown},
         // The shell's Reports bar and its "no journal" line run these by id.

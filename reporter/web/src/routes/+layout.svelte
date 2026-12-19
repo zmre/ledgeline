@@ -18,6 +18,7 @@
     import {MENU_EVENT, REPORTER_KEY_GROUPS, menuAction, scopeLayer} from "#lib/keys/actions.js";
     import {handlerFor, provideActions, runAction} from "#lib/keys/registry.svelte.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
+    import {externalEditor} from "#lib/externalEditor.svelte.js";
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
     import Palette from "#lib/components/Palette.svelte";
@@ -141,6 +142,7 @@
 
     onMount(() => {
         void uiPrefs.load();
+        void externalEditor.refresh();
         void app.loadCapabilities();
         void app.loadFolder();
         ensureSession().catch((error: unknown) => console.warn("session:", error));

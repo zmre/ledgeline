@@ -52,6 +52,7 @@ These need a cursor row. <kbd>j</kbd> or <kbd>k</kbd> puts one on the table, and
 | <kbd>Enter</kbd>                                     | Edit the whole transaction                   |
 | <kbd>e</kbd>                                         | Edit the description, or open the editor on a transaction showing its postings |
 | <kbd>c</kbd>                                         | Edit the category (account), on a one-line row |
+| <kbd>Shift</kbd>+<kbd>E</kbd>                        | Open the transaction's file in [your own editor](../settings/external-editor.md), at its line, when one is set |
 | <kbd>s</kbd>                                         | Cycle status: unmarked, pending, cleared     |
 | <kbd>x</kbd>                                         | Delete. Press <kbd>x</kbd> again to confirm. |
 | <kbd>n</kbd>                                         | Add a transaction                            |
@@ -208,6 +209,14 @@ A new transaction opens with the description focused, so you can start typing at
 | <kbd>Shift</kbd>+<kbd>L</kbd> | Show the lots held, or the holdings again       |
 | <kbd>Shift</kbd>+<kbd>T</kbd> | Track this holding's lots, or change the method |
 
+## Budget
+
+| Keys                          | Action                                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| <kbd>Shift</kbd>+<kbd>E</kbd> | Open the goal's file in [your own editor](../settings/external-editor.md), at the goal's line, when one is set |
+
+The goal is the row holding focus (<kbd>Tab</kbd> to its figure or its Edit button), or else the row under the pointer. A row with several goals opens at the first.
+
 ## Projections
 
 | Keys                         | Action                                                                    |
@@ -224,6 +233,7 @@ A new transaction opens with the description focused, so you can start typing at
 | <kbd>t</kbd>                 | Turn the entry off or on                                                  |
 | <kbd>x</kbd> <kbd>x</kbd>    | Delete the entry (press twice)                                            |
 | <kbd>n</kbd>                 | Open the **+ Add** menu                                                   |
+| <kbd>Shift</kbd>+<kbd>E</kbd> | Open the scenario's file in [your own editor](../settings/external-editor.md), once it is saved |
 | <kbd>Esc</kbd>               | Cancel a delete, or clear the cursor                                      |
 
 In the entry editor, <kbd>⌘</kbd> <kbd>Enter</kbd> is Done and <kbd>Esc</kbd> is Cancel. Like every shortcut, the list's keys are ignored while you're typing in a field. Click outside the field first.

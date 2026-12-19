@@ -14,8 +14,8 @@
 use std::sync::Arc;
 
 use ledgeline_core::ui_prefs::{
-    self as core, Kind, LedgerSlot, Patch, RECEIVABLE_MATCHING, Schema, Spec, THEME, UI_SCALE,
-    UiPrefsError, UiPrefsSession, WireUiPrefs,
+    self as core, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, Kind, LedgerSlot, Patch,
+    RECEIVABLE_MATCHING, Schema, Spec, THEME, UI_SCALE, UiPrefsError, UiPrefsSession, WireUiPrefs,
 };
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 
@@ -94,6 +94,10 @@ pub(crate) static SCHEMA: Schema = Schema {
         // unlinked payments when the folder's `[reporter] aging-match`
         // doesn't say.
         RECEIVABLE_MATCHING,
+        // Ledgeline's and the invoicer's: the external editor "Edit
+        // markdown" opens instead of the source view. Global only.
+        EXTERNAL_EDITOR,
+        EXTERNAL_EDITOR_COMMAND,
     ],
     pinnable: &[],
     per_ledger: &[FAVOURITES.key, LAST_REPORT.key],

@@ -11,13 +11,15 @@
 
      Keyboard: `j`/`k` move the row cursor, Enter edits the cursored line, `x`
      picks it for a bulk action (Shift+click on the boxes picks a range),
-     Escape drops the cursor. -->
+     Shift+E opens its file at its line in your editor, Escape drops the
+     cursor. -->
 <script lang="ts">
     import type {Snippet} from "svelte";
     import {resolve} from "$app/paths";
     import type {SvelteSet} from "svelte/reactivity";
     import type {ListCursor} from "#ui/ui/listCursor.svelte.js";
     import {CURSOR_ROW, rowKeys} from "#lib/keys/rowKeys.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import type {EntryView} from "../api/entries.js";
     import {billingText, flatten, type EntryGroup} from "./group.js";
     import {dayHeading} from "../dates.js";
@@ -66,6 +68,8 @@
         root: () => tableEl,
         open: () => onEdit,
         extra: [
+            // The entry's own line in its time file.
+            editorBinding("Time entries", () => (cursor.item === null ? null : {path: cursor.item.file, line: cursor.item.line})),
             {
                 keys: "x",
                 label: "Pick the entry for a bulk action",

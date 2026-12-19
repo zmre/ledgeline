@@ -51,6 +51,7 @@ snapshot-images = "files"
 | `theme`, `uiScale` | | Shared with Ledgeline and the invoicer, and set in Settings → General. |
 | `[reporter] snapshots` | `off` (default), `on-save`, `auto` | When the app writes [snapshots](snapshots.md), for reports with no `snapshots:` in their frontmatter. `on-save`: when you save a block. `auto`: that, and on its own when the data changes, at most every 10 minutes per report. |
 | `[reporter] snapshot-images` | `inline` (default), `files` | Where snapshot images go, for reports whose frontmatter and folder `ledgeline.toml` don't say. |
+| `externalEditor`, `externalEditorCommand` | | Shared with Ledgeline and the invoicer, and set in Settings → General: **Edit markdown** opens your own editor. `ui-prefs.toml` only. See [Editing in your own editor](../settings/external-editor.md). |
 | `autoSortJournal` | `true`, `false` | Ledgeline's **Keep in date order**. Reporter reads it and sorts a file after writing an entry. |
 | `autoSync` | `true`, `false` (default) | Ledgeline's automatic sync, which Reporter calls **Keep dashboards updated** in Settings → General. One setting for both apps. A ledger's `ledgeline.toml` can pin it under `[ui]`, and then the toggle says so and doesn't change it. See [Keeping dashboards up to date](index.md#keeping-dashboards-up-to-date). |
 

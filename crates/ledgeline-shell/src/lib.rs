@@ -16,6 +16,9 @@
 //!   client builder, with a bundled-roots fallback.
 //! - [`events`] (the `events` feature) — live change events, `GET /api/events`
 //!   as server-sent events.
+//! - [`external_editor`] — opening a book's file at a line in the user's own
+//!   editor; unsupported on iOS.
+//! - [`child`] — starting a helper program without waiting for it.
 //! - [`update_check`] — the opt-in check for a newer release; it
 //!   only ever makes a request with the `update-check` feature.
 //! - [`gui`] (the `gui` feature) — the desktop boot pieces: the in-process
@@ -29,9 +32,11 @@
 //! with an [`AppIdentity`] and hands it to the pieces that need a name.
 
 pub mod app_dirs;
+pub mod child;
 pub mod client_log;
 #[cfg(feature = "events")]
 pub mod events;
+pub mod external_editor;
 #[cfg(feature = "gui")]
 pub mod gui;
 #[cfg(feature = "http-client")]

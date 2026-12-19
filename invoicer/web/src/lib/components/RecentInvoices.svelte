@@ -12,9 +12,11 @@
      prefers-reduced-motion).
 
      Keyboard: `j` and `k` step focus through the cards (from the
-     first, or the last for `k`); Enter opens the focused one, as a link. -->
+     first, or the last for `k`); Enter opens the focused one, as a link;
+     Shift+E opens its markdown in your editor (Settings → Editor). -->
 <script lang="ts">
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {recentEventText, recentStatus, type RecentView} from "#lib/dashboard.js";
 
     let {
@@ -36,11 +38,21 @@
         links[next].focus();
         links[next].scrollIntoView?.({block: "nearest", inline: "nearest"});
     }
+    /** The focused card's invoice file, for `E`; null when focus is elsewhere. */
+    function focusedPath(): string | null {
+        const focused = document.activeElement;
+        if (!(focused instanceof HTMLElement) || listEl === null || !listEl.contains(focused)) return null;
+        return focused.closest<HTMLElement>("[data-path]")?.dataset.path ?? null;
+    }
     registerKeys({
         id: "dashboard-recent",
         bindings: [
             {keys: "j", label: "Next recent invoice", group: "Home", enabled: () => recent.some((r) => r.number !== null), run: () => step(1)},
             {keys: "k", label: "Previous recent invoice", group: "Home", enabled: () => recent.some((r) => r.number !== null), run: () => step(-1)},
+            editorBinding("Home", () => {
+                const path = focusedPath();
+                return path === null ? null : {path};
+            }),
         ],
     });
 
@@ -80,7 +92,7 @@
         data-testid="recent-cards"
     >
         {#each recent as item (item.path)}
-            <li class="w-44 shrink-0 snap-start @3xl:w-auto" data-testid="recent-card" data-number={item.number}>
+            <li class="w-44 shrink-0 snap-start @3xl:w-auto" data-testid="recent-card" data-number={item.number} data-path={item.path}>
                 {#if item.number !== null}
                     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- invoiceHref is resolved by the page -->
                     <a class="{card} {lift}" href={invoiceHref(item.number)}>{@render body(item)}</a>

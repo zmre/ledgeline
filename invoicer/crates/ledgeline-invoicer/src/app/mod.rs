@@ -27,6 +27,7 @@ pub(crate) mod dashboard;
 pub(crate) mod desktop;
 pub(crate) mod editor;
 pub(crate) mod edits;
+pub(crate) mod external_editor;
 pub(crate) mod files;
 #[cfg(feature = "gui")]
 mod gui;

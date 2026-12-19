@@ -5,8 +5,8 @@
 // `+layout.svelte`). A group not listed here still shows, after these.
 //
 // The middle groups mirror the nav bar's own order (Journal, Holdings,
-// Projections, Reports, Imports, Settings), so a reader scanning `?` finds the
-// section where they expect the page to be. "Holdings" has its own group:
+// Budget, Projections, Reports, Imports, Settings), so a reader scanning `?`
+// finds the section where they expect the page to be. "Holdings" has its own group:
 // the holdings table's row cursor had been borrowing "Journal" while it was the
 // page's only keyboard surface, and once the tab strip added a second one, that
 // would have filed one feature under two headings. "Review" and
@@ -21,6 +21,7 @@ export const LEDGELINE_KEY_GROUPS = [
     "Review",
     "Matches",
     "Holdings",
+    "Budget",
     "Projections",
     "Reports",
     "Imports",

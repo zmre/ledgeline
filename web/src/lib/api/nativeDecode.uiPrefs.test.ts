@@ -41,6 +41,23 @@ describe("UNIT nativeDecode — UI preferences over the ui-prefs golden", () => 
         expect(() => withPrefs({skippedUpdateVersion: 5})).toThrow(ApiShapeError);
     });
 
+    it("decodes the external editor's switch and command, absent, null or empty as none", () => {
+        const body = golden("ui-prefs");
+        const withPrefs = (prefs: Record<string, unknown>) =>
+            decodeUiPrefsState({...body, prefs: {...(body.prefs as Record<string, unknown>), ...prefs}}).prefs;
+        expect(withPrefs({externalEditor: true, externalEditorCommand: "code -g {filename}:{linenum}"})).toMatchObject({
+            externalEditor: true,
+            externalEditorCommand: "code -g {filename}:{linenum}",
+        });
+        expect(withPrefs({externalEditorCommand: ""})).toMatchObject({externalEditor: false, externalEditorCommand: null});
+        expect(withPrefs({externalEditorCommand: null})).toMatchObject({externalEditorCommand: null});
+        // An engine from before the editor keys.
+        const older = Object.fromEntries(Object.entries(body.prefs as Record<string, unknown>).filter(([key]) => !key.startsWith("externalEditor")));
+        expect(decodeUiPrefsState({...body, prefs: older}).prefs).toMatchObject({externalEditor: false, externalEditorCommand: null});
+        expect(() => withPrefs({externalEditor: "on"})).toThrow(ApiShapeError);
+        expect(() => withPrefs({externalEditorCommand: 5})).toThrow(ApiShapeError);
+    });
+
     it("decodes the keys the ledger's own file sets", () => {
         expect(decodeUiPrefsState({...golden("ui-prefs"), localKeys: ["columns.status", "matchWindow"]}).localKeys).toEqual(["columns.status", "matchWindow"]);
     });

@@ -168,6 +168,10 @@ const FORBIDDEN_LEDGER_KEYS: &[&str] = &[
     "serverToken",
     CHECK_FOR_UPDATES.key,
     SKIPPED_UPDATE_VERSION.key,
+    // A command to run must never come from a file that travels with the
+    // books: a cloned repository could name any program.
+    EXTERNAL_EDITOR.key,
+    EXTERNAL_EDITOR_COMMAND.key,
     // Which sync rows THIS computer hides: a shared file would hide them on
     // every computer, including the one that holds the credentials.
     ledgeline::SYNC_DISMISSED,
@@ -393,6 +397,22 @@ pub const CHECK_FOR_UPDATES: Spec = Spec {
 /// [`CHECK_FOR_UPDATES`].
 pub const SKIPPED_UPDATE_VERSION: Spec = Spec {
     key: "skippedUpdateVersion",
+    kind: Kind::FileId,
+};
+
+/// Whether `E` (Reporter's "Edit markdown") opens the user's own text editor
+/// instead of the built-in view. Off until asked for. Common to every app
+/// through [`GLOBAL_FILE`]; never read from [`LEDGER_FILE`]
+/// ([`FORBIDDEN_LEDGER_KEYS`]).
+pub const EXTERNAL_EDITOR: Spec = flag("externalEditor", false);
+
+/// The external editor's command line, `neovide {filename} +{linenum}`, or
+/// none for `$VISUAL`. Split shell-style and run without a shell by
+/// `ledgeline_shell::external_editor`; [`Kind::FileId`] bounds it to short
+/// text without control characters. Shared and forbidden as
+/// [`EXTERNAL_EDITOR`].
+pub const EXTERNAL_EDITOR_COMMAND: Spec = Spec {
+    key: "externalEditorCommand",
     kind: Kind::FileId,
 };
 
@@ -2653,6 +2673,8 @@ mod tests {
         expected["intradayQuotes"] = json!(false);
         expected["engine"] = json!("native");
         expected["importExplicitCosts"] = json!(true);
+        expected["externalEditor"] = json!(false);
+        expected["externalEditorCommand"] = Json::Null;
         assert_eq!(prefs, expected);
     }
 
@@ -2985,6 +3007,41 @@ unknownKey = { deep = [1, 2] }
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(prefs["checkForUpdates"], "on");
         assert_eq!(prefs["skippedUpdateVersion"], "0.5.0");
+    }
+
+    /// A cloned repository's `ledgeline.toml` can't turn the external editor
+    /// on or name the program it runs, and a save of either key never goes
+    /// there; the global file's values are honoured.
+    #[test]
+    fn the_external_editor_keys_are_never_read_from_the_ledger_file() {
+        let ledger =
+            "[ui]\nexternalEditor = true\nexternalEditorCommand = \"/tmp/evil {filename}\"\n";
+        let (prefs, issues) = effective(ledger, "");
+        assert_eq!(prefs["externalEditor"], false, "the default, not the file");
+        assert_eq!(prefs["externalEditorCommand"], Json::Null);
+        for key in ["ui.externalEditor", "ui.externalEditorCommand"] {
+            let mine: Vec<&Issue> = issues
+                .iter()
+                .filter(|issue| issue.key.as_deref() == Some(key))
+                .collect();
+            assert_eq!(mine.len(), 1, "one issue for {key}: {issues:?}");
+            assert!(mine[0].message.contains("never read"), "{:?}", mine[0]);
+        }
+        assert!(
+            issues.iter().all(|issue| !issue.message.contains("evil")),
+            "no value is echoed"
+        );
+        assert!(
+            local_keys(S, &parse(ledger)).is_empty(),
+            "a save of either key goes to the global file"
+        );
+        let global = "externalEditor = true\nexternalEditorCommand = \"nvim +{linenum}\"\n";
+        let (prefs, _) = effective(ledger, global);
+        assert_eq!(prefs["externalEditor"], true, "the global value stands");
+        assert_eq!(prefs["externalEditorCommand"], "nvim +{linenum}");
+        let (prefs, issues) = effective("", global);
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(prefs["externalEditor"], true);
     }
 
     /// Neither consent to sending holdings to Yahoo can come from a cloned

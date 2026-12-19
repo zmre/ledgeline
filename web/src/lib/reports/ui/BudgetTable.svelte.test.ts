@@ -20,6 +20,7 @@ import type {AmountStyle} from "#lib/domain/types.js";
 import type {BudgetBar, BudgetReport, BudgetSummarySection} from "#lib/reports/types.js";
 import {periodsOf} from "#lib/reports/test-helpers.js";
 import BudgetTable from "./BudgetTable.svelte";
+import {goalTargetOf} from "#lib/budget/goalTarget.js";
 
 const STYLE: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const STYLES = new Map([["$", STYLE]]);
@@ -282,5 +283,24 @@ describe("COMPONENT BudgetTable — the account name", () => {
     it("is a button titled as a journal link", () => {
         mount();
         expect(screen.getByRole("button", {name: "expenses:food"}).getAttribute("title")).toBe("View expenses:food in the journal");
+    });
+});
+
+// `E` on the Budget tab opens the goal you are on: each row names its first
+// goal's file and line (goalTarget.ts), locked goals included.
+describe("COMPONENT BudgetTable — which goal E opens", () => {
+    it("marks each row with its first goal's file and line", () => {
+        mount();
+        expect(goalTargetOf(row("expenses:food"))).toEqual({journalId: "main", line: 2});
+        // Monthly then yearly: the first in file order.
+        expect(goalTargetOf(row("expenses:gifts"))).toEqual({journalId: "main", line: 3});
+        // Read-only here, but still a line in a file.
+        expect(goalTargetOf(row("expenses:utilities"))).toEqual({journalId: "main", line: 5});
+        expect(goalTargetOf(within(row("income:salary")).getByRole("button", {name: "income:salary"}))).toEqual({journalId: "main", line: 7});
+    });
+
+    it("marks nothing while the goals are still loading", () => {
+        mount({listing: null});
+        expect(goalTargetOf(row("expenses:food"))).toBeNull();
     });
 });

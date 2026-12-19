@@ -32,7 +32,7 @@ describe("UNIT uiPrefs", () => {
 
     it("names every view setting, and never the connection", () => {
         expect([...UI_PREF_KEYS].sort()).toEqual(Object.keys(defaultUiPrefs()).sort());
-        expect(UI_PREF_KEYS).toHaveLength(47);
+        expect(UI_PREF_KEYS).toHaveLength(49);
         expect(UI_PREF_KEYS).not.toContain("serverUrl");
         expect(UI_PREF_KEYS).not.toContain("serverToken");
     });
@@ -97,6 +97,21 @@ describe("UNIT uiPrefs", () => {
         expect(cleanUiPrefs({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"})).toMatchObject({checkForUpdates: "on", skippedUpdateVersion: "0.5.0"});
         expect(cleanUiPrefs({checkForUpdates: true, skippedUpdateVersion: ""})).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
         expect(cleanUiPrefs({checkForUpdates: "yes", skippedUpdateVersion: 5})).toMatchObject({checkForUpdates: "ask", skippedUpdateVersion: null});
+    });
+
+    it("defaults the external editor off with no command, and cleans hand edits", () => {
+        expect(defaultUiPrefs()).toMatchObject({externalEditor: false, externalEditorCommand: null});
+        expect(cleanUiPrefs({externalEditor: true, externalEditorCommand: "neovide {filename} +{linenum}"})).toMatchObject({
+            externalEditor: true,
+            externalEditorCommand: "neovide {filename} +{linenum}",
+        });
+        expect(cleanUiPrefs({externalEditor: "yes", externalEditorCommand: ""})).toMatchObject({externalEditor: false, externalEditorCommand: null});
+        expect(cleanUiPrefs({externalEditorCommand: 5})).toMatchObject({externalEditorCommand: null});
+    });
+
+    it("never lets a ledger pin the external editor", () => {
+        expect(PINNABLE_UI_PREF_KEYS).not.toContain("externalEditor");
+        expect(PINNABLE_UI_PREF_KEYS).not.toContain("externalEditorCommand");
     });
 
     it("never lets a ledger pin the update check", () => {

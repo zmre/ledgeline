@@ -256,7 +256,15 @@
 
                 <div role="rowgroup" class="flex flex-col divide-y divide-base-content/5">
                     {#each section.bars as b (b.account)}
-                        <div role="row" class="{GRID} group/row py-2.5" data-testid="budget-row">
+                        <!-- The row's first goal, for `E` (goalTarget.ts): a row of several opens at the first. -->
+                        {@const first = goalsByAccount.get(b.account)?.[0]}
+                        <div
+                            role="row"
+                            class="{GRID} group/row py-2.5"
+                            data-testid="budget-row"
+                            data-goal-file={first?.file.journalId}
+                            data-goal-line={first?.goal.line}
+                        >
                             <span role="rowheader" class="min-w-0">
                                 <button
                                     type="button"

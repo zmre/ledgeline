@@ -11,6 +11,7 @@ import {describe, expect, it, vi} from "vitest";
 import type {BudgetGoal, BudgetListing} from "#lib/budget/types.js";
 import {dec} from "#lib/domain/money.js";
 import BudgetEditor from "./BudgetEditor.svelte";
+import {goalTargetOf} from "#lib/budget/goalTarget.js";
 
 const STYLES = new Map([["$", {side: "L" as const, spaced: false, precision: 2, decimalPoint: ".", digitGroups: null}]]);
 
@@ -94,5 +95,13 @@ describe("COMPONENT BudgetEditor — goals the table already shows", () => {
         expect(screen.queryByTestId("no-goals")).toBeNull();
         expect(screen.queryByTestId("create-budget-file")).toBeNull();
         expect(screen.getByTestId("add-goal")).toBeTruthy();
+    });
+});
+
+describe("COMPONENT BudgetEditor — which goal E opens", () => {
+    it("marks each goal's row with its file and line", () => {
+        mount();
+        expect(goalTargetOf(screen.getByText("expenses:food"))).toEqual({journalId: "main", line: 2});
+        expect(goalTargetOf(screen.getByText("expenses"))).toEqual({journalId: "main", line: 3});
     });
 });

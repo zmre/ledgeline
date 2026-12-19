@@ -67,6 +67,7 @@ Time tracking also has keys that work on every screen: <kbd>T</kbd> opens the [t
 | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Open Drafts, Outstanding or Paid                                    |
 | <kbd>w</kbd> / <kbd>W</kbd>            | A longer / shorter paid period                                      |
 | <kbd>j</kbd> / <kbd>k</kbd>            | Next / previous recently updated invoice; <kbd>Enter</kbd> opens it |
+| <kbd>Shift</kbd>+<kbd>E</kbd>          | Open the focused recently updated invoice in your editor            |
 
 ## Lists
 
@@ -80,15 +81,19 @@ These work on the Invoices, Customers, Snippets and Templates lists.
 | <kbd>Enter</kbd>                         | Open the row (with focus in the list)                               |
 | <kbd>Esc</kbd>                           | Clear the row cursor                                                |
 | <kbd>s</kbd> / <kbd>S</kbd>              | Sort by the next column / reverse the sort (Invoices and Customers) |
+| <kbd>Shift</kbd>+<kbd>E</kbd>            | Open the row's file in your editor                                  |
+
+<kbd>Shift</kbd>+<kbd>E</kbd> needs [Edit files in my own editor](../settings/external-editor.md) turned on. A template that ships with the invoicer and isn't in your books yet has no file to open.
 
 In the search box, <kbd>Esc</kbd> clears what you typed, and a second <kbd>Esc</kbd> leaves the box. <kbd>Enter</kbd> in the invoice search opens the invoice whose number you typed, or the only one left.
 
 ## An invoice
 
-| Keys         | Does             |
-|--------------|------------------|
-| <kbd>e</kbd> | Edit the invoice |
-| <kbd>P</kbd> | Export the PDF   |
+| Keys                          | Does                             |
+|-------------------------------|----------------------------------|
+| <kbd>e</kbd>                  | Edit the invoice                 |
+| <kbd>P</kbd>                  | Export the PDF                   |
+| <kbd>Shift</kbd>+<kbd>E</kbd> | Open its markdown in your editor |
 
 ## The invoice editor
 
@@ -125,11 +130,12 @@ Inside the table, <kbd>Option</kbd>+<kbd>↑</kbd> and <kbd>Option</kbd>+<kbd>�
 
 ## A customer
 
-| Keys                        | Does                                               |
-|-----------------------------|----------------------------------------------------|
-| <kbd>e</kbd>                | Edit the customer                                  |
-| <kbd>Cmd</kbd>+<kbd>S</kbd> | Save, while editing                                |
-| <kbd>Esc</kbd>              | Cancel editing; asks first if something is unsaved |
+| Keys                          | Does                                                                         |
+|-------------------------------|------------------------------------------------------------------------------|
+| <kbd>e</kbd>                  | Edit the customer                                                            |
+| <kbd>Cmd</kbd>+<kbd>S</kbd>   | Save, while editing                                                          |
+| <kbd>Esc</kbd>                | Cancel editing; asks first if something is unsaved                           |
+| <kbd>Shift</kbd>+<kbd>E</kbd> | Open the customer's note in your editor, or the invoice under the row cursor |
 
 ## To bill
 
@@ -143,10 +149,13 @@ See [Billing time](../time/billing.md).
 
 ## Catalog, snippets and templates
 
-| Keys                                                            | Does                            |
-|-----------------------------------------------------------------|---------------------------------|
-| <kbd>Cmd</kbd>+<kbd>S</kbd>                                     | Save                            |
-| <kbd>Option</kbd>+<kbd>↑</kbd> / <kbd>Option</kbd>+<kbd>↓</kbd> | Move the catalog row you are in |
+| Keys                                                            | Does                                                                                                                |
+|-----------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------|
+| <kbd>Cmd</kbd>+<kbd>S</kbd>                                     | Save                                                                                                                |
+| <kbd>Option</kbd>+<kbd>↑</kbd> / <kbd>Option</kbd>+<kbd>↓</kbd> | Move the catalog row you are in                                                                                     |
+| <kbd>Shift</kbd>+<kbd>E</kbd>                                   | Open the catalog note, the snippet (the one under the row cursor, else the open one) or the template in your editor |
+
+The same key opens a note shown in the app, an entry's time file at its line on Time entries, today's time file on Track, and the accounts file on Time accounts. See [Editing in your own editor](../settings/external-editor.md).
 
 In a template's code, <kbd>Tab</kbd> indents. To move on to the next control, press <kbd>Esc</kbd> and then <kbd>Tab</kbd>.
 

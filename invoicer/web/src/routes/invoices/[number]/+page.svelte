@@ -14,7 +14,8 @@
 
      Keyboard: `e` edits it; Shift+P exports its PDF (SendPanel); `a`
      applies a payment (cash books, a sent invoice not paid in full); `u`
-     updates a sent invoice from your company when its details have changed.
+     updates a sent invoice from your company when its details have changed;
+     Shift+E opens its markdown in your editor (Settings → Editor).
 
      `?do=share` (the invoice list card's Share…) shares its
      PDF from the Send panel once that is in, then leaves the URL. -->
@@ -25,6 +26,7 @@
     import {page} from "$app/state";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import type {DataView} from "#ui/ui/dataView.js";
     import {ensureSession, fetchInvoice, fetchInvoiceBooks, fetchTemplates, chooseTemplate, recalculate, updateFromCompany} from "#lib/api.js";
@@ -75,6 +77,7 @@
                 enabled: () => detail?.status === "sent" && detail.company_changed && editing === null,
                 run: () => (confirmingCompany = true),
             },
+            editorBinding("Invoice", () => (detail === null ? null : {path: detail.path})),
         ],
     });
 

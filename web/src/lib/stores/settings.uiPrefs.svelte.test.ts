@@ -298,6 +298,24 @@ describe("COMPONENT settings — saves that must not be lost", () => {
         }
     });
 
+    it("resolves the external editor's settings once the engine has them, which reads them itself to launch", async () => {
+        const fake = engine();
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        const saving = settings.setExternalEditor(true);
+        expect(settings.externalEditor).toBe(false);
+        await saving;
+        expect(settings.externalEditor).toBe(true);
+        expect(fake.current().externalEditor).toBe(true);
+        await settings.setExternalEditorCommand("neovide {filename} +{linenum}");
+        expect(fake.current().externalEditorCommand).toBe("neovide {filename} +{linenum}");
+        expect(settings.externalEditorCommand).toBe("neovide {filename} +{linenum}");
+        // Empty is none: `$VISUAL`.
+        await settings.setExternalEditorCommand("");
+        expect(fake.current().externalEditorCommand).toBeNull();
+        expect(settings.externalEditorCommand).toBeNull();
+    });
+
     it("leaves a holdings consent as it was when the engine refuses the save", async () => {
         engine({patchStatus: 500});
         const settings = await loadWith({serverUrl: ENGINE});

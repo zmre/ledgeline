@@ -83,6 +83,9 @@ dirs = "7"
 # `update_check`: "is the latest release newer than this build".
 # Already in Cargo.lock; std only, so it costs nothing without `update-check`.
 semver = "1"
+# `external_editor`: the editor command is split shell-style, and no shell
+# runs it. Already in Cargo.lock (Reporter splits its block sources with it).
+shlex = "2"
 
 # `http-client` (and so `update-check`). The versions and features
 # `ledgeline-server` has always used, so cargo unifies them: rustls, not

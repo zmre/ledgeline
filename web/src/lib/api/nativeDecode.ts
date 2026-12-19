@@ -5477,6 +5477,13 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
             prefs.skippedUpdateVersion === undefined || prefs.skippedUpdateVersion === null || prefs.skippedUpdateVersion === ""
                 ? null
                 : str(prefs.skippedUpdateVersion, "ui-prefs skippedUpdateVersion"),
+        // Defaulted when absent like the keys above; no command may come as
+        // null or "" (`$VISUAL`).
+        externalEditor: prefs.externalEditor === undefined ? false : bool("externalEditor"),
+        externalEditorCommand:
+            prefs.externalEditorCommand === undefined || prefs.externalEditorCommand === null || prefs.externalEditorCommand === ""
+                ? null
+                : str(prefs.externalEditorCommand, "ui-prefs externalEditorCommand"),
         // Defaulted when absent like the keys above.
         journalRows:
             prefs.journalRows === undefined ? JOURNAL_ROWS_DEFAULT : decodeEnum(JOURNAL_ROWS, prefs.journalRows as string | undefined, "ui-prefs journalRows"),

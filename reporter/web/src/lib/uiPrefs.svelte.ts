@@ -3,7 +3,10 @@
 // saves at once, the scale after a short pause (zoom keys come in bursts).
 // Also Ledgeline's `autoSync` ("Keep dashboards updated"), which a folder's
 // `ledgeline.toml` may pin (`localKeys`), and then can't be changed here.
+// And the external editor's two keys, this computer's only (a folder's file
+// can't set them), saved at once.
 import {authHeaders} from "#ui/api/client.js";
+import {EXTERNAL_EDITOR_COMMAND_KEY, EXTERNAL_EDITOR_KEY} from "#ui/externalEditor/externalEditor.js";
 import type {AppearancePrefs} from "#ui/theme/appearance.svelte.js";
 import {DEFAULT_THEME_PREF} from "#ui/theme/catalog.js";
 import {DEFAULT_SCALE} from "#ui/theme/scale.js";
@@ -57,6 +60,8 @@ export class UiPrefs implements AppearancePrefs {
     #ready = $state(false);
     #autoSync = $state(false);
     #autoSyncPinned = $state(false);
+    #externalEditor = $state(false);
+    #externalEditorCommand = $state<string | null>(null);
     readonly #api: UiPrefsApi;
     #timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -116,9 +121,45 @@ export class UiPrefs implements AppearancePrefs {
         }
     }
 
+    /** Open the report's markdown in the user's own editor (off by default). */
+    get externalEditor(): boolean {
+        return this.#externalEditor;
+    }
+
+    /** The editor's command (`neovide {filename} +{linenum}`); null means `$VISUAL`. */
+    get externalEditorCommand(): string | null {
+        return this.#externalEditorCommand;
+    }
+
+    /** Resolves once the engine has it; on a failure the old value comes back and it throws. */
+    async setExternalEditor(on: boolean): Promise<void> {
+        const was = this.#externalEditor;
+        this.#externalEditor = on;
+        try {
+            this.#adopt(await this.#api.patch({[EXTERNAL_EDITOR_KEY]: on}));
+        } catch (error) {
+            this.#externalEditor = was;
+            throw error;
+        }
+    }
+
+    async setExternalEditorCommand(command: string | null): Promise<void> {
+        const was = this.#externalEditorCommand;
+        this.#externalEditorCommand = command;
+        try {
+            this.#adopt(await this.#api.patch({[EXTERNAL_EDITOR_COMMAND_KEY]: command}));
+        } catch (error) {
+            this.#externalEditorCommand = was;
+            throw error;
+        }
+    }
+
     #adopt(wire: UiPrefsWire): void {
         this.#autoSync = wire.prefs[AUTO_SYNC] === true;
         this.#autoSyncPinned = wire.localKeys.includes(AUTO_SYNC);
+        this.#externalEditor = wire.prefs[EXTERNAL_EDITOR_KEY] === true;
+        const command = wire.prefs[EXTERNAL_EDITOR_COMMAND_KEY];
+        this.#externalEditorCommand = typeof command === "string" && command !== "" ? command : null;
     }
 
     get uiPrefsReady(): boolean {

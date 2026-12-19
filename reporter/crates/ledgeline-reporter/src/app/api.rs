@@ -19,6 +19,7 @@
 //! | `/api/editor/*` | token | the block editor and new reports ([`super::editor`]) |
 //! | `/api/track/*`, `/api/accounts*` | token | Track and the accounts editor ([`super::track`]) |
 //! | `/api/sync/status`, `POST /api/sync/now` | token | Sync now and its status ([`super::sync`]) |
+//! | `GET /api/external-editor`, `POST /api/external-editor/open` | token | the external editor's status; `{path, block?}` opens a report in it ([`super::external_editor`]) |
 //! | `/api/samples`, `/api/samples/open` | token | the sample folders; `{id}` writes one as of today and opens it ([`super::samples`]) |
 //!
 //! The two render routes take the page's session cookie because the widget
@@ -143,6 +144,9 @@ pub(crate) fn token_routes() -> Router<AppState> {
         .merge(super::track::routes())
         // MERGE SEAM (samples): Open sample…
         .merge(super::samples::routes())
+        // "Edit markdown" in the user's own editor: the POST starts a
+        // program, so it is token-only like everything here.
+        .merge(super::external_editor::routes())
 }
 
 /// The routes report pages call with their session cookie.

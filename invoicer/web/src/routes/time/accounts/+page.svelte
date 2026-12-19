@@ -4,7 +4,8 @@
      one under it, rename it (with a preview of every line it changes), and
      declare the accounts the time files use that the accounts file doesn't
      list. The month is in the URL (`?month=YYYY-MM`). Again whenever a file
-     changes on disk. -->
+     changes on disk. Shift+E opens the accounts file in your editor
+     (Settings → Editor). -->
 <script lang="ts">
     import {onMount, untrack} from "svelte";
     import {goto} from "$app/navigation";
@@ -14,6 +15,7 @@
     import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import type {ComboOption} from "#ui/ui/comboMatch.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {editorBinding} from "#lib/externalEditor.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {onFilesChanged} from "#lib/changes.svelte.js";
     import {fetchCustomers, type CustomerSaved} from "#lib/customers.js";
@@ -129,6 +131,8 @@
             },
             {keys: "[", label: "Previous month", group: "Time accounts", run: () => setMonth(shiftMonth(month, -1))},
             {keys: "]", label: "Next month", group: "Time accounts", run: () => setMonth(shiftMonth(month, 1))},
+            // The accounts file, once there is one.
+            editorBinding("Time accounts", () => (view === null || !view.file_exists ? null : {path: view.file})),
         ],
     });
 </script>

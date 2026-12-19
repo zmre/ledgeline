@@ -46,6 +46,7 @@
     import {findableClearing, olderLabel} from "#lib/matching/model.js";
     import {matches} from "#lib/stores/matches.svelte.js";
     import {accrual} from "#lib/accrual/store.svelte.js";
+    import {editorBinding} from "#lib/externalEditor/binding.js";
     import RecognitionButton from "#lib/accrual/ui/RecognitionButton.svelte";
     import {problems} from "#lib/stores/problems.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
@@ -837,6 +838,14 @@
                     },
                 },
                 {keys: "d", label: "Show every posting", group: "Journal", enabled: () => mode === "table", run: toggleDetail},
+                // The cursored transaction, in the user's own editor. Not a
+                // recognition group row: it stands for a month of entries.
+                editorBinding("Journal", () => {
+                    if (cursor.item === null) return null;
+                    const slot = slotFor(cursor.index);
+                    if (slot.half === null && slot.row?.recognitionGroup !== undefined) return null;
+                    return {transaction: cursor.item.index};
+                }),
             ] satisfies Binding[]
         ).map((binding): Binding => {
             if (binding.keys === "v" || BOTH_VIEWS.has(binding.keys)) return binding;

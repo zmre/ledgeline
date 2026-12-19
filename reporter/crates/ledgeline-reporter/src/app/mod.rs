@@ -26,6 +26,8 @@ pub(crate) mod blocks;
 pub(crate) mod desktop;
 // MERGE SEAM (editor): the block editor's routes.
 pub(crate) mod editor;
+// Opening a report in the user's own editor.
+pub(crate) mod external_editor;
 pub(crate) mod folder;
 // MERGE SEAM (layout): the dashboard layout editor's routes.
 #[cfg(feature = "gui")]
@@ -170,6 +172,17 @@ impl AppState {
     /// State with nothing open. UI prefs go to the files unless
     /// [`prefs::IN_BROWSER_ENV`] says the browser keeps them (e2e).
     pub(crate) fn new(app_dirs: AppDirs, native: Option<Arc<dyn Native>>, gui: bool) -> Self {
+        Self::with_ui_prefs(app_dirs, native, gui, prefs::session_from_env())
+    }
+
+    /// [`Self::new`] with the given UI-prefs session: tests ask for the
+    /// browser's without setting [`prefs::IN_BROWSER_ENV`].
+    pub(crate) fn with_ui_prefs(
+        app_dirs: AppDirs,
+        native: Option<Arc<dyn Native>>,
+        gui: bool,
+        prefs: UiPrefsSession,
+    ) -> Self {
         let page_templates = page_templates::install(&app_dirs)
             .inspect_err(|error| {
                 eprintln!(
@@ -178,7 +191,6 @@ impl AppState {
                 )
             })
             .ok();
-        let prefs = prefs::session_from_env();
         #[cfg(feature = "sync")]
         let sync = sync::SyncState::new(app_dirs.temp_dir.clone(), prefs.is_browser());
         let state = Self {

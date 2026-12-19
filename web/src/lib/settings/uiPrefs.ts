@@ -309,6 +309,13 @@ export interface UiPrefs {
     checkForUpdates: CheckPref;
     /** The release "Skip this version" was pressed on; it and older never prompt. Null when none. */
     skippedUpdateVersion: string | null;
+    /**
+     * `E` opens the selected entry in the user's own editor. Off by default;
+     * global only, like the command: a ledger's file travels with the books.
+     */
+    externalEditor: boolean;
+    /** The editor command (`neovide {filename} +{linenum}`); null means `$VISUAL`. Global only. */
+    externalEditorCommand: string | null;
     /** Compact rows, or posting lines for transactions that are not a simple flow. */
     journalRows: JournalRows;
     /** The `d` toggle, every transaction with its postings. Not pinnable: a reading mode. */
@@ -374,6 +381,8 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "importExplicitCosts",
     "checkForUpdates",
     "skippedUpdateVersion",
+    "externalEditor",
+    "externalEditorCommand",
     "journalRows",
     "journalDetail",
     "journalAmounts",
@@ -512,6 +521,8 @@ export const defaultUiPrefs = (): UiPrefs => ({
     importExplicitCosts: true,
     checkForUpdates: CHECK_PREF_DEFAULT,
     skippedUpdateVersion: null,
+    externalEditor: false,
+    externalEditorCommand: null,
     journalRows: JOURNAL_ROWS_DEFAULT,
     journalDetail: false,
     journalAmounts: JOURNAL_AMOUNTS_DEFAULT,
@@ -588,6 +599,9 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         checkForUpdates: isCheckPref(parsed.checkForUpdates) ? parsed.checkForUpdates : base.checkForUpdates,
         // Checked by the engine, which compares it as a version; "" is none.
         skippedUpdateVersion: typeof parsed.skippedUpdateVersion === "string" && parsed.skippedUpdateVersion !== "" ? parsed.skippedUpdateVersion : null,
+        externalEditor: flag(parsed.externalEditor, base.externalEditor),
+        // The engine checks the command's shape; "" is none.
+        externalEditorCommand: typeof parsed.externalEditorCommand === "string" && parsed.externalEditorCommand !== "" ? parsed.externalEditorCommand : null,
         journalRows: JOURNAL_ROWS.includes(parsed.journalRows as JournalRows) ? (parsed.journalRows as JournalRows) : base.journalRows,
         journalDetail: flag(parsed.journalDetail, base.journalDetail),
         journalAmounts: JOURNAL_AMOUNTS.includes(parsed.journalAmounts as JournalAmounts) ? (parsed.journalAmounts as JournalAmounts) : base.journalAmounts,

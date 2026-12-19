@@ -15,6 +15,8 @@ export const INVOICER_KEY_GROUPS = [
     "To bill",
     "Customers",
     "Customer",
+    // Any other note (a contract, a meeting note), in the app.
+    "Note",
     "Catalog",
     "Snippets",
     "Templates",

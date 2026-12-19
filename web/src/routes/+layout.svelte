@@ -43,6 +43,8 @@
     import {onServerReady} from "#lib/stores/serverWatch.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {updateCheckReachable, updates} from "#lib/update/store.svelte.js";
+    import {editor} from "#lib/externalEditor/store.svelte.js";
+    import EditorNotice from "#lib/externalEditor/EditorNotice.svelte";
     import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import {useAppearance} from "#ui/theme/appearance.svelte.js";
     import {listenForMenuZoom} from "#ui/theme/zoom.svelte.js";
@@ -273,6 +275,14 @@
         return updates.start();
     });
     const ledgerOpen = $derived(journal.generation !== null && !page.url.pathname.startsWith("/new"));
+    // The external editor's status, which gates `E` on every tab: asked once a
+    // ledger is open (and again on a reconnect). Settings → General asks again
+    // after each change to its two settings.
+    $effect(() => {
+        void settings.serverNonce;
+        if (settings.serverUrl === null || !settings.uiPrefsReady || !ledgerOpen || !updateCheckReachable()) return;
+        void untrack(() => editor.refresh());
+    });
     $effect(() => {
         if (nativeBlocked) void goto(resolve("/"), {replace: true});
     });
@@ -551,6 +561,7 @@
 {/if}
 
 <LotsNotice />
+<EditorNotice />
 
 {#if !native}
     <UpdatePrompts checker={updates} {ledgerOpen} settingsPlace="Settings → General" />

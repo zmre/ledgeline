@@ -6,8 +6,9 @@
 //! setting.
 
 use super::{
-    CHECK_FOR_UPDATES, Kind, RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS,
-    SETTLEMENT_TOLERANCE_BPS, SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, UI_SCALE, flag, whole,
+    CHECK_FOR_UPDATES, EXTERNAL_EDITOR, EXTERNAL_EDITOR_COMMAND, Kind, RECEIVABLE_MATCHING,
+    SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS,
+    SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, UI_SCALE, flag, whole,
 };
 
 /// The insights box's two views (`InsightsTab` in `settings.svelte.ts`).
@@ -242,6 +243,10 @@ const SPECS: &[Spec] = &[
     // only — never read from ledgeline.toml.
     CHECK_FOR_UPDATES,
     SKIPPED_UPDATE_VERSION,
+    // The external editor `E` opens, shared with Ledgeline Invoicer and
+    // Reporter. Global only, like the update check.
+    EXTERNAL_EDITOR,
+    EXTERNAL_EDITOR_COMMAND,
     // How the journal lays out a transaction. `compact` is one line
     // each; `auto` expands every transaction that is not a simple flow into a
     // header line plus a line per posting.

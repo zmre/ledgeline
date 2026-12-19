@@ -13,6 +13,9 @@ vi.mock("#lib/accrual/store.svelte.js", () => ({accrual: gate}));
 // Whether the engine can check for updates: General shows or not.
 const updates = vi.hoisted(() => ({available: false}));
 vi.mock("#lib/update/store.svelte.js", () => ({updates}));
+// Whether the engine can launch an editor: General shows for that too.
+const editor = vi.hoisted(() => ({supported: false}));
+vi.mock("#lib/externalEditor/store.svelte.js", () => ({editor}));
 
 async function press(key: string): Promise<void> {
     keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
@@ -26,6 +29,7 @@ const visible = (): (string | undefined)[] => [...screen.getByRole("tablist").qu
 afterEach(() => {
     gate.enabled = false;
     updates.available = false;
+    editor.supported = false;
     keymap.reset();
 });
 
@@ -73,7 +77,17 @@ describe("COMPONENT SettingsTabs", () => {
         expect(selected()).toBe("Books");
     });
 
-    it("hides General when the engine can't check for updates", () => {
+    it("shows General for the external editor alone (a nix install), with the digits unchanged", async () => {
+        editor.supported = true;
+        render(SettingsTabs, {tab: "accounts"});
+        expect(visible().slice(-2)).toEqual(["Journal", "General"]);
+        await press("8");
+        expect(selected()).toBe("Sync");
+        await press("9");
+        expect(selected()).toBe("Assistant");
+    });
+
+    it("hides General when the engine can neither check for updates nor launch an editor", () => {
         render(SettingsTabs, {tab: "accounts"});
         expect(visible()).not.toContain("General");
     });

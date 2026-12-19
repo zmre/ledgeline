@@ -62,6 +62,7 @@ mod conf_api;
 mod edit_api;
 mod error;
 mod export_cli;
+mod external_editor_api;
 mod hledger;
 mod import_api;
 mod import_host;
@@ -2066,6 +2067,14 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/app", get(update_api::app))
         .route("/api/update", get(update_api::status))
         .route("/api/update/check", post(update_api::check))
+        // The external editor: its status, and opening a book's file in it.
+        // THE SAME PLACEMENT TRAP as the routes above, and a sharp one: the
+        // `POST` starts a program. Below the `route_layer` any page could do
+        // that unauthenticated.
+        // `external_editor_endpoints.rs::every_editor_route_requires_the_token`
+        // pins the 401.
+        .route("/api/external-editor", get(external_editor_api::status))
+        .route("/api/external-editor/open", post(external_editor_api::open))
         // Settings › hledger config: the config file in
         // force, and `--auto` / `--depth` written into it. THE SAME PLACEMENT
         // TRAP as the routes above: the `PUT` rewrites a file every hledger

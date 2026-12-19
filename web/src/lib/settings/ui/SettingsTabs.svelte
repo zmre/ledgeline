@@ -8,6 +8,7 @@
     import {accrual} from "#lib/accrual/store.svelte.js";
     import {isNative} from "#ui/native/detect.js";
     import {updates} from "#lib/update/store.svelte.js";
+    import {editor} from "#lib/externalEditor/store.svelte.js";
     import {TAB_LABELS, TAB_ORDER, type SettingsTab} from "#lib/settings/params.js";
 
     let {tab = $bindable()}: {tab: SettingsTab} = $props();
@@ -17,9 +18,11 @@
     // configure them go.
     const hosted = isNative() ? TAB_ORDER.filter((t) => t !== "prices" && t !== "sync") : TAB_ORDER;
     // Books exists only with the accrual helpers on: no tab, no number key.
-    // General holds only the update check for now, so it goes where
-    // the engine can't check (a nix install, an older engine, the iOS app).
-    const tabs = $derived(hosted.filter((t) => (t !== "books" || accrual.enabled) && (t !== "general" || updates.available)));
+    // General holds the update check and the external editor, so it goes
+    // where the engine offers neither (an older engine, the iOS app). A nix
+    // install can't check for updates but can still launch an editor.
+    const generalShown = (): boolean => updates.available || editor.supported;
+    const tabs = $derived(hosted.filter((t) => (t !== "books" || accrual.enabled) && (t !== "general" || generalShown())));
 
     // Digits 1–9 number the VISIBLE tabs, in strip order, so the key you read
     // off the strip is the key you press: with Books hidden, 9 is Assistant.
