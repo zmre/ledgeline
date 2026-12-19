@@ -1685,10 +1685,21 @@ export class LedgelineApi {
         return this.getJson(`/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, valueIn: query.valueIn})}`);
     }
 
-    /** `GET /api/reports/accounts` — every account per period, each section read its own way (2026-10-28). Cash flow's window, plus `empty`. */
-    accounts(query: CashFlowQuery & {empty?: boolean} = {}): Promise<unknown> {
+    /**
+     * `GET /api/reports/accounts` — every account per period, each section read its own way (2026-10-28). Cash flow's window, plus `empty`.
+     * `valueIn` shows every figure in that commodity, valued at each period's end; `commodity` narrows to one commodity first.
+     */
+    accounts(query: CashFlowQuery & {empty?: boolean; commodity?: string; valueIn?: string} = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/accounts${queryString({from: query.from, to: query.to, interval: query.interval, depth: query.depth, empty: query.empty === true ? "1" : undefined})}`
+            `/api/reports/accounts${queryString({
+                from: query.from,
+                to: query.to,
+                interval: query.interval,
+                depth: query.depth,
+                empty: query.empty === true ? "1" : undefined,
+                commodity: query.commodity,
+                valueIn: query.valueIn,
+            })}`
         );
     }
 

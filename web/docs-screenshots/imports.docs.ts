@@ -71,6 +71,39 @@ test.describe("quickbooks journal import", () => {
     });
 });
 
+test.describe("quickbooks journal import, keeping its names", () => {
+    const QB_DIR = new URL("../../fixtures/import/qb-journal/", import.meta.url);
+
+    test.beforeEach(async ({page}) => {
+        await page.setViewportSize({width: 1280, height: 2400});
+        await page.goto("/imports");
+        await expect(page.getByTestId("imports-drop-target")).toBeVisible();
+        await page
+            .locator('input[type="file"]')
+            .first()
+            .setInputFiles(fileURLToPath(new URL("simple.xlsx", QB_DIR)));
+        await expect(page.getByTestId("qb-journal-panel")).toBeVisible();
+        await page.getByTestId("qb-mode-keep").check();
+        await expect(page.getByTestId("qb-keep")).toBeVisible();
+    });
+
+    test("the name mode switch", async ({page}) => {
+        // Both modes, the suggested one marked, and the help line under them.
+        await shot(page, SECTION, "quickbooks-name-mode", {clip: [page.getByTestId("qb-name-mode")], padding: 10});
+    });
+
+    test("the accounts to declare", async ({page}) => {
+        // With the Account List attached, so every row shows a type, its
+        // source, and the tags it will be declared with.
+        await page.getByTestId("qb-account-list-input").setInputFiles(fileURLToPath(new URL("account-list.xlsx", QB_DIR)));
+        await expect(page.getByTestId("qb-account-list-summary")).toContainText("every export account is in it");
+        await expect(page.getByTestId("qb-declare")).toBeEnabled();
+        const keep = page.getByTestId("qb-keep");
+        await finishMotion(page);
+        await shot(page, SECTION, "quickbooks-keep-accounts", {clip: [keep.getByRole("heading").first(), page.getByTestId("qb-keep-row").last()], padding: 10});
+    });
+});
+
 test("rules editor", async ({page}) => {
     await page.goto("/imports?tab=rules");
     await expect(page.getByTestId("imports-open-file")).toHaveText("checking");

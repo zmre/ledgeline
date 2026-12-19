@@ -227,11 +227,17 @@ pub(super) fn draw(
             } else {
                 format!("{}: {text}", point.label)
             };
+            // The tooltip names the series as the legend does: "Mar 2026, food: $120".
+            let tip = if s.label.is_empty() {
+                format!("{}: {text}", point.label)
+            } else {
+                format!("{}, {}: {text}", point.label, s.label)
+            };
             c.open_mark(&Mark {
                 series: &s.name,
                 x: &point.key,
                 value: &plain,
-                label: &text,
+                label: &tip,
                 aria: &aria,
             });
             let py = y.at(px(*v));

@@ -144,6 +144,7 @@ export function accountsFixture(): AccountReport {
         );
     return {
         kind: "accounts",
+        commodities: [],
         buckets: PROJECTION_COLUMNS.map((column) => column.key),
         periods: [
             periodInfo("2026-06", "Jun 2026", "2026-06-01", "2026-06-30"),

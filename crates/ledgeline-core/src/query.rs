@@ -432,8 +432,8 @@ fn compile(tokens: &[String]) -> Result<Compiled, String> {
         statuses: Vec::new(),
         others: Vec::new(),
     };
-    for token in tokens {
-        let (negated, term) = term(token)?;
+    for (at, token) in tokens.iter().enumerate() {
+        let (negated, term) = term(token).map_err(|why| with_quote_hint(why, &tokens[at..]))?;
         match (negated, term) {
             (false, Term::Desc(pattern)) => compiled.descriptions.push(pattern),
             (false, Term::Acct(pattern)) => compiled.accounts.push(pattern),
@@ -479,6 +479,47 @@ pub(crate) fn tokens(raw: &str) -> Result<Vec<String>, String> {
         out.push(current);
     }
     Ok(out)
+}
+
+/// How many following terms [`with_quote_hint`] tries joining back on.
+const QUOTE_HINT_REACH: usize = 16;
+
+/// `why`, plus the quoted spelling of the term when `failed[0]` only failed
+/// because whitespace split it: `acct:^(1200 Accounts Receivable|4000 Sales)`
+/// reads as four terms, the first an unclosed group, exactly as in hledger
+/// (which refuses the whole file over it). Joining `failed[0]` back to the
+/// shortest run of following terms that reads gives the pattern meant.
+fn with_quote_hint(why: String, failed: &[String]) -> String {
+    let joined = (2..=failed.len().min(QUOTE_HINT_REACH))
+        .map(|count| failed[..count].join(" "))
+        .find(|joined| term(joined).is_ok());
+    match joined {
+        Some(joined) => format!(
+            "{why} (a pattern with spaces in it needs quotes: `{}`)",
+            quoted(&joined)
+        ),
+        None => why,
+    }
+}
+
+/// `term` as written in a query, its value quoted: `acct:"a b"`,
+/// `not:desc:"a b"`, or the whole term for a bare account pattern.
+fn quoted(term: &str) -> String {
+    let quote = if term.contains('"') { '\'' } else { '"' };
+    let mut rest = term;
+    let mut nots = String::new();
+    while let Some(after) = rest.strip_prefix("not:") {
+        nots.push_str("not:");
+        rest = after;
+    }
+    match rest.split_once(':') {
+        Some((prefix, value))
+            if ["acct", "desc", "payee", "note", "code", "cur", "tag"].contains(&prefix) =>
+        {
+            format!("{nots}{prefix}:{quote}{value}{quote}")
+        }
+        _ => format!("{nots}{quote}{rest}{quote}"),
+    }
 }
 
 /// One term, with its `not:` prefixes resolved.
@@ -1109,6 +1150,45 @@ mod tests {
         assert_eq!(q.unsupported(), None);
         assert_eq!(q.raw(), "'desc:team lunch'");
         assert_eq!(Query::from_terms::<&str>(&[]).raw(), "");
+    }
+
+    /// A pattern split by its own spaces is refused as hledger refuses it,
+    /// and the reason shows the quoted spelling that reads; the quoted
+    /// spelling then matches. Numbered account names (QuickBooks charts)
+    /// are ordinary names.
+    #[test]
+    fn a_pattern_split_by_spaces_suggests_quoting_it() {
+        let journal = "2026-01-01 Stripe\n    1000 Checking   $100\n    4000 Sales\n";
+        let split = Query::parse("acct:^(1200 Accounts Receivable|4000 Sales) amt:<0");
+        assert_eq!(
+            split.unsupported(),
+            Some(
+                "`^(1200` is not a regular expression this engine reads (a pattern with spaces \
+                 in it needs quotes: `acct:\"^(1200 Accounts Receivable|4000 Sales)\"`)"
+            )
+        );
+        assert_eq!(
+            Query::parse("not:desc:(team lunch)").unsupported(),
+            Some(
+                "`(team` is not a regular expression this engine reads (a pattern with spaces \
+                 in it needs quotes: `not:desc:\"(team lunch)\"`)"
+            )
+        );
+        assert_eq!(
+            Query::parse("(unclosed").unsupported(),
+            Some("`(unclosed` is not a regular expression this engine reads")
+        );
+        assert_eq!(
+            matched_in(
+                journal,
+                "acct:\"^(1200 Accounts Receivable|4000 Sales)\" amt:<0"
+            ),
+            ["01 4000 Sales"]
+        );
+        assert_eq!(
+            matched_in(journal, "acct:^(1000|4000)"),
+            ["01 1000 Checking", "01 4000 Sales"]
+        );
     }
 
     /// The forecast-only idiom: hidden tags are tags.

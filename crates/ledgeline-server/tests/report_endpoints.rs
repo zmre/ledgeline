@@ -3226,6 +3226,70 @@ async fn reports_accounts_takes_the_cash_flow_window() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+fn priced_holdings_journal() -> Journal {
+    let text = "\
+account assets  ; type: A
+account equity  ; type: E
+account expenses  ; type: X
+
+P 2026-01-31 AAPL $100.00
+P 2026-02-28 AAPL $110.00
+P 2026-02-01 EUR $1.10
+
+2026-01-10 buy
+    assets:brokerage    10 AAPL
+    equity:opening
+
+2026-02-15 trip
+    expenses:travel     100.00 EUR
+    assets:cash
+";
+    parse_journal(text, "priced-holdings.journal").expect("parses")
+}
+
+/// Every commodity comes with what its prices can show it in, both ways
+/// along a price; `commodity` + `valueIn` narrow, then value at period end.
+#[tokio::test]
+async fn reports_accounts_shows_one_commodity_as_another() {
+    let journal = priced_holdings_journal();
+    let window = "/api/reports/accounts?from=2026-02-01&to=2026-02-28&interval=monthly&depth=3";
+    let (status, _, plain) = get_on(&journal, window).await;
+    assert_eq!(status, StatusCode::OK, "{plain}");
+    let targets = |commodity: &str| -> Value {
+        plain["commodities"]
+            .as_array()
+            .expect("commodities")
+            .iter()
+            .find(|entry| entry["commodity"] == commodity)
+            .unwrap_or_else(|| panic!("{commodity} listed"))["valueTargets"]
+            .clone()
+    };
+    assert_eq!(targets("AAPL"), serde_json::json!(["$", "EUR"]));
+    assert_eq!(targets("EUR"), serde_json::json!(["$", "AAPL"]));
+    assert!(
+        plain.get("meta").is_none(),
+        "an unvalued report has no meta"
+    );
+
+    let (status, _, valued) = get_on(&journal, &format!("{window}&commodity=AAPL&valueIn=$")).await;
+    assert_eq!(status, StatusCode::OK, "{valued}");
+    let brokerage = account_row(account_section(&valued, "assets"), "assets:brokerage");
+    // 10 × $110 at February's end; Δ is $1,100 − 10 × $100 on January 31.
+    assert_eq!(usd_of(&brokerage["values"][0]), Dec::new(110_000, 2));
+    assert_eq!(usd_of(&brokerage["summary"]), Dec::new(10_000, 2));
+    assert_eq!(valued["meta"]["unpriced"], serde_json::json!([]));
+    // The picker's list is the UNVALUED report's, so AAPL stays choosable.
+    assert_eq!(valued["commodities"], plain["commodities"]);
+
+    let (_, _, euros) = get_on(&journal, &format!("{window}&commodity=EUR&valueIn=$")).await;
+    let travel = account_row(account_section(&euros, "expenses"), "expenses:travel");
+    assert_eq!(usd_of(&travel["values"][0]), Dec::new(11_000, 2));
+
+    let (status, _, refused) =
+        get_on(&journal, &format!("{window}&commodity=AAPL&valueIn=GBP")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+}
+
 // ===========================================================================
 // /api/saas — startup metrics
 // ===========================================================================

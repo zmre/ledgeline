@@ -223,12 +223,30 @@
     const report = $derived(reports.report);
 
     /**
+     * The commodity the Accounts table, chart and workbook read in: what the
+     * HELD report was shown as ("Show as"), else the chosen commodity. Read off
+     * the held query, not the controls, so while a "Show as" refetch is in
+     * flight the report on screen keeps being read in its own commodity.
+     */
+    const accountsCommodity = $derived.by(() => {
+        const held = reports.query;
+        return held?.tab === "accounts" && "valueIn" in held ? held.valueIn : params.commodity;
+    });
+
+    /**
      * The Accounts report as the table shows it: narrowed to the chosen
      * accounts, then to the chosen commodity. The chart and the workbook read
      * this too, so all three agree.
      */
     function accountsShown(current: AccountReport): AccountReport {
-        return restrictAccountReport(filterAccountReport(current, accountFilter), params.commodity, params.empty);
+        return restrictAccountReport(filterAccountReport(current, accountFilter), accountsCommodity, params.empty);
+    }
+
+    /** The export's note on the commodity: "AAPL only", or "AAPL shown as $". */
+    function commodityNote(): string {
+        if (params.commodity === null) return "";
+        const shownAs = params.showAs === null ? " only" : ` shown as ${commodityName(params.showAs)}`;
+        return `, ${commodityName(params.commodity)}${shownAs}`;
     }
 
     // `bs`/`is` are both SectionedReport and `cf`/`nw` are both PeriodReport, so
@@ -347,7 +365,7 @@
             case "accounts":
                 return {
                     title: "Accounts",
-                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}${params.empty ? ", empty accounts shown" : ""}${accountFilter.size > 0 ? `, only ${[...accountFilter].sort().join(", ")}` : ""}${params.commodity !== null ? `, ${commodityName(params.commodity)} only` : ""}`,
+                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}${params.empty ? ", empty accounts shown" : ""}${accountFilter.size > 0 ? `, only ${[...accountFilter].sort().join(", ")}` : ""}${commodityNote()}`,
                     filename: `accounts-${params.cfFrom}-to-${params.cfTo}-${params.interval}.xlsx`,
                 };
         }
@@ -438,10 +456,22 @@
                     {:else if current.kind === "accounts"}
                         {@const narrowed = accountsShown(current)}
                         <div class="mb-2">
-                            <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} bind:commodity={params.commodity} />
+                            <AccountReportControls
+                                report={current}
+                                bind:selected={accountFilter}
+                                bind:empty={params.empty}
+                                bind:commodity={params.commodity}
+                                bind:showAs={params.showAs}
+                            />
                         </div>
                         <!-- The chart sits above the table it draws. -->
-                        <AccountMetricsChart report={narrowed} commodity={params.commodity} interval={params.interval} {styles} collapsed={accountsCollapsed} />
+                        <AccountMetricsChart
+                            report={narrowed}
+                            commodity={accountsCommodity}
+                            interval={params.interval}
+                            {styles}
+                            collapsed={accountsCollapsed}
+                        />
                         <AccountReportView report={narrowed} {styles} bind:collapsed={accountsCollapsed} filtered={accountFilter.size > 0} />
                     {:else if current.kind === "incomeStatement"}
                         <IncomeStatementView report={current} {styles} flows={flowsPanel} depthSpec={conf?.effectiveDepth.incomestatement ?? null} />

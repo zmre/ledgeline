@@ -628,6 +628,20 @@ export interface AccountReport {
     buckets: string[];
     periods: PeriodInfo[];
     sections: AccountReportSection[];
+    /**
+     * Reports › Accounts: every commodity of the UNVALUED report, most used
+     * first, each with what its prices can show it in (the "Show as"
+     * choices). Empty on Projections, which the engine does not list.
+     */
+    commodities: AccountCommodity[];
+    /** Present on a report shown in another commodity (`valueIn`). */
+    meta?: ReportMeta;
+}
+
+/** One commodity the Accounts report holds, and the commodities it can be shown as. */
+export interface AccountCommodity {
+    commodity: string;
+    valueTargets: string[];
 }
 
 /** Net worth, projections, and the cash-flow chart's input: one column per bucket, oldest → newest. */

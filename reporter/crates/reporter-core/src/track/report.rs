@@ -8,6 +8,11 @@
 //! | --- | --- | --- |
 //! | Summary | `bal ACCOUNT -W -b "12 weeks ago"` (a level `-H`) | Value, Average (a level: Value, ValueChange) |
 //! | Trend | the same | Bar (a level and a score: Line) |
+//!
+//! By week or month (not a level), the Summary is the trailing 7 or 30 days
+//! (`bal ACCOUNT -b "6 days ago" -e tomorrow`, today included) rather than the
+//! calendar period so far, which on a Monday or the 1st is just today; its
+//! "Average per" moves to the Trend block, whose source has the periods.
 //! | Goal | `bal ACCOUNT -W --budget` at the goal's interval | ActualVsGoal (only with a goal) |
 //! | Streaks | `bal ACCOUNT -D -b "26 weeks ago"` | Streak, Calendar (not for a level) |
 //! | Recent entries | `reg ACCOUNT -b …` | a table |
@@ -88,6 +93,17 @@ impl Interval {
         }
     }
 
+    /// The trailing window the Summary reads instead of the period so far:
+    /// its length in days. None: the period itself (a day is already whole
+    /// today; a year so far is the useful reading).
+    fn trailing_days(self) -> Option<u32> {
+        match self {
+            Self::Week => Some(7),
+            Self::Month => Some(30),
+            Self::Day | Self::Year => None,
+        }
+    }
+
     /// The interval a goal of `period` is budgeted by (quarterly goals by month).
     fn of_goal(period: GoalPeriod) -> Self {
         match period {
@@ -152,22 +168,29 @@ pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<Track
     let per = shown.word();
     let mut out = Vec::new();
 
-    let summary = if level {
-        format!(
-            "Value\n  of=last {}\n\nValueChange\n  compare=previous {}",
+    let average = format!("Average\n  {}", title(&format!("Average per {per}")));
+    // By week or month, the trailing days: the period so far is only today
+    // on its first day. Its average then reads with the Trend's periods.
+    let trailing = if level { None } else { shown.trailing_days() };
+    let summary = match trailing {
+        _ if level => format!(
+            "{source}\n\nValue\n  of=last {}\n\nValueChange\n  compare=previous {}",
             title("Latest"),
             title(&format!("Change on the previous {per}"))
-        )
-    } else {
-        format!(
-            "Value\n  of=last {}\n\nAverage\n  {}",
+        ),
+        Some(days) => format!(
+            "bal {query} -b \"{back} days ago\" -e tomorrow --depth {depth}\n\nValue\n  of=total {}",
+            title(&format!("Last {days} days")),
+            back = days - 1,
+        ),
+        None => format!(
+            "{source}\n\nValue\n  of=last {}\n\n{average}",
             title(&format!("This {per}")),
-            title(&format!("Average per {per}"))
-        )
+        ),
     };
     out.push(TrackerBlock {
         title: "Summary".to_string(),
-        body: format!("{source}\n\n{summary}"),
+        body: summary,
     });
 
     let goal_line = goals
@@ -180,6 +203,11 @@ pub fn blocks(tracker: &Tracker, goals: &Goals, interval: Interval) -> Vec<Track
         format!("Line\n  points {}{goal_line}", title(&format!("By {per}")))
     } else {
         format!("Bar\n  {}{goal_line}", title(&format!("By {per}")))
+    };
+    let trend = if trailing.is_some() {
+        format!("{average}\n\n{trend}")
+    } else {
+        trend
     };
     out.push(TrackerBlock {
         title: "Trend".to_string(),
@@ -351,6 +379,42 @@ account expenses:café (x)  ; track: check
         );
         assert!(text.contains("goal-line=20"), "{text}");
         assert!(text.contains("--budget"), "{text}");
+    }
+
+    /// By week or month the Summary is the trailing 7 or 30 days, today
+    /// included, so a Monday or the 1st doesn't read as just today; the
+    /// average per period moves to the Trend, over its weekly/monthly source.
+    #[test]
+    fn week_and_month_summaries_read_the_trailing_days() {
+        let (trackers, journal) = setup();
+        let run = trackers.get("fitness:run").unwrap();
+        for (interval, back, days, per) in [
+            (Interval::Week, 6, 7, "week"),
+            (Interval::Month, 29, 30, "month"),
+        ] {
+            let blocks = blocks(run, &goals(&journal, run), interval);
+            let summary = &blocks[0].body;
+            assert!(
+                summary.starts_with(&format!(
+                    "bal '^fitness:run(:|$)' -b \"{back} days ago\" -e tomorrow --depth 2\n"
+                )),
+                "{summary}"
+            );
+            assert!(
+                summary.contains(&format!("of=total title=\"Last {days} days\"")),
+                "{summary}"
+            );
+            assert!(!summary.contains("Average"), "{summary}");
+            let trend = &blocks[1].body;
+            assert!(trend.contains(&format!("Average per {per}")), "{trend}");
+            assert!(trend.contains("Bar"), "{trend}");
+        }
+        // A day and a year keep the period itself.
+        for interval in [Interval::Day, Interval::Year] {
+            let summary = &blocks(run, &goals(&journal, run), interval)[0].body;
+            assert!(summary.contains("of=last title=\"This "), "{summary}");
+            assert!(summary.contains("Average per"), "{summary}");
+        }
     }
 
     #[test]

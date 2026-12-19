@@ -56,6 +56,7 @@ describe("UNIT reports/ui/params", () => {
                 empty: false,
                 // Accounts: every commodity until one is picked.
                 commodity: null,
+                showAs: null,
                 insStart: "2024-07-01",
                 insEnd: "2026-06-30",
             });
@@ -459,6 +460,14 @@ describe("UNIT reports/ui/params — the Accounts tab (2026-10-28)", () => {
     it("writes and reads `commodity` only on the Accounts tab", () => {
         expect(paramsToSearch({...dflt, tab: "cf", commodity: "$"})).not.toContain("commodity");
         expect(searchToParams("tab=cf&commodity=%24", dflt).commodity).toBeNull();
+    });
+
+    it("round-trips Show as, and reads it only with a commodity chosen", () => {
+        const params = {...dflt, tab: "accounts" as const, commodity: "AAPL", showAs: "$"};
+        expect(paramsToSearch(params)).toContain("as=%24");
+        expect(searchToParams(paramsToSearch(params), dflt)).toEqual(params);
+        expect(paramsToSearch({...dflt, tab: "accounts", commodity: null, showAs: "$"})).not.toContain("as=");
+        expect(searchToParams("tab=accounts&as=%24", dflt).showAs).toBeNull();
     });
 
     it("writes `empty` only on its own tab", () => {

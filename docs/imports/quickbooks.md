@@ -33,6 +33,8 @@ The panel asks how to name accounts:
 - **Keep QuickBooks names** writes each transaction with the account names QuickBooks uses, such as `1520 Computer & Office Equipment`, and declares each account once with its type. No aliases are written. See [Keeping QuickBooks names](#keeping-quickbooks-names).
 - **Rename accounts** maps each QuickBooks account to an account of yours with a plain alias. See [Renaming accounts](#renaming-accounts).
 
+![The Account names choice between keeping QuickBooks names and renaming, the suggested one marked, with a line explaining the selected mode](images/quickbooks-name-mode.png)
+
 Ledgeline suggests one, and marks it **(suggested)**. A ledger that already uses the export's names (declared or posted to) keeps them. One whose aliases already map them renames. A first import into a ledger with no transactions keeps the names, since there is no chart of accounts there to map onto. A first import into books that have transactions of their own renames, so the QuickBooks names don't sit beside yours. Switching modes before you import costs nothing: Ledgeline reads the export again in the other mode.
 
 Nothing is stored to remember the choice. The journal itself is the record: after a first import that kept names, the journal uses them, so the next import suggests keeping them again.
@@ -106,6 +108,8 @@ In keep mode the panel lists every account the import will write, with:
 - the QuickBooks type and detail type, the tags and the note it will be declared with.
 
 Parent accounts appear too, marked **(parent)**, so `6000 Sales and Marketing` is declared along with `6000 Sales and Marketing:6001 Sales & Marketing Tools`.
+
+![The accounts to declare in keep mode with an Account List attached: each account with its type menu, where the type came from, and the tags it will be declared with](images/quickbooks-keep-accounts.png)
 
 ### Every type is yours to confirm
 

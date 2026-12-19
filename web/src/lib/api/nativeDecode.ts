@@ -2572,6 +2572,13 @@ interface RawAccountReport {
     buckets?: unknown;
     periods?: unknown;
     sections?: unknown;
+    commodities?: unknown;
+    meta?: RawReportMeta;
+}
+
+interface RawAccountCommodity {
+    commodity?: unknown;
+    valueTargets?: unknown;
 }
 
 interface RawAccountSection {
@@ -2593,6 +2600,12 @@ interface RawAccountRow {
 function decodeColumns(raw: unknown, width: number, context: string): MixedAmount[] {
     if (!Array.isArray(raw) || raw.length !== width) throw new ApiShapeError(`${context}: expected ${width} figures`);
     return frozen(raw.map((value, i) => decodeMixed(value as RawMixed, `${context}[${i}]`)));
+}
+
+function accountCommodities(raw: unknown): RawAccountCommodity[] {
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw)) throw new ApiShapeError("account report commodities: expected an array");
+    return raw as RawAccountCommodity[];
 }
 
 export function decodeAccountReport(raw: unknown): AccountReport {
@@ -2633,6 +2646,19 @@ export function decodeAccountReport(raw: unknown): AccountReport {
                 });
             })
         ),
+        // Absent on Projections' report, which lists no commodities.
+        commodities: frozen(
+            accountCommodities(report.commodities).map((entry, c) => {
+                const at = `account report commodity #${c}`;
+                if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);
+                if (!Array.isArray(entry.valueTargets)) throw new ApiShapeError(`${at}: expected a valueTargets array`);
+                return Object.freeze({
+                    commodity: str(entry.commodity, `${at} commodity`),
+                    valueTargets: frozen(decodeStrings(entry.valueTargets, `${at} valueTargets`)),
+                });
+            })
+        ),
+        ...(report.meta === undefined ? {} : {meta: decodeReportMeta(report.meta, "account report meta")}),
     });
 }
 
