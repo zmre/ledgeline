@@ -673,6 +673,7 @@ fn global_prefs(state: &AppState, text: &str) {
 }
 
 /// `text` as a TOML basic string.
+#[cfg(unix)]
 fn toml_string(text: &str) -> String {
     serde_json::to_string(text).expect("a string")
 }

@@ -72,6 +72,7 @@ impl Tree {
 }
 
 /// `text` as a TOML basic string.
+#[cfg(unix)]
 fn toml_string(text: &str) -> String {
     serde_json::to_string(text).unwrap()
 }
