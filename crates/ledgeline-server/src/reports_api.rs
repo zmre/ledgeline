@@ -4732,6 +4732,12 @@ pub(crate) async fn insights_report(
     let snapshot = state.snapshot();
     let end = parse_date("end", query.end, today_utc)?;
     let start = parse_date("start", query.start, || default_insights_start(&end))?;
+    // Both are normalised `YYYY-MM-DD`, so text order is date order.
+    if start > end {
+        return Err(AppError::BadRequest(format!(
+            "start ({start}) is after end ({end})"
+        )));
+    }
     let cost_exclude = parse_csv(query.exclude.as_deref(), DEFAULT_COST_EXCLUDE);
     let change_min = parse_change_min(query.change_min.as_deref())?;
     compute(move || {
