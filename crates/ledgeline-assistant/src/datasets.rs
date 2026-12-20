@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ledgeline_core::Dec;
+use ledgeline_core::commands::Answer;
 use ledgeline_core::hledger::json as hj;
 use ledgeline_core::model::{Amount, AmountStyle, Commodity, Journal};
 use serde::{Deserialize, Serialize};
@@ -425,8 +426,7 @@ fn period_label(pair: &Json) -> String {
 }
 
 /// `balance` without an interval: one row per account (the total is left out).
-fn simple_balance(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
-    let report = hj::BalanceReport::deserialize(json).ok()?;
+fn balance_table(report: &hj::BalanceReport) -> (Vec<Column>, Vec<Vec<Cell>>) {
     let rows = report
         .rows
         .iter()
@@ -437,13 +437,18 @@ fn simple_balance(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
             ]
         })
         .collect();
-    Some((
+    (
         vec![
             column("account", Kind::Account),
             column("amount", Kind::Amount),
         ],
         rows,
-    ))
+    )
+}
+
+/// hledger's JSON for `balance` without an interval: `[rows, total]`.
+fn simple_balance(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
+    Some(balance_table(&hj::BalanceReport::deserialize(json).ok()?))
 }
 
 /// One periodic row's cells after its name: a cell per period, then the row
@@ -483,22 +488,21 @@ fn periodic(json: &Json, label: &str) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
     Some(periodic_table(&report, label))
 }
 
-/// `register`: `[[date, date2, description, posting, total], …]`.
-fn register(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
-    let rows = Vec::<hj::RegisterRow>::deserialize(json)
-        .ok()?
-        .into_iter()
+/// `register`: a row per posting, with the running total.
+fn register_table(report: &[hj::RegisterRow]) -> (Vec<Column>, Vec<Vec<Cell>>) {
+    let rows = report
+        .iter()
         .map(|row| {
             vec![
-                row.date.map_or(Cell::Empty, Cell::Date),
-                row.description.map_or(Cell::Empty, Cell::Text),
-                Cell::Text(row.posting.account),
+                row.date.clone().map_or(Cell::Empty, Cell::Date),
+                row.description.clone().map_or(Cell::Empty, Cell::Text),
+                Cell::Text(row.posting.account.clone()),
                 Cell::Amount(merged(&row.posting.amount)),
                 Cell::Amount(merged(&row.running)),
             ]
         })
         .collect();
-    Some((
+    (
         vec![
             column("date", Kind::Date),
             column("description", Kind::Text),
@@ -507,28 +511,33 @@ fn register(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
             column("running total", Kind::Amount),
         ],
         rows,
+    )
+}
+
+/// hledger's JSON for `register`: `[[date, date2, description, posting, total], …]`.
+fn register(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
+    Some(register_table(
+        &Vec::<hj::RegisterRow>::deserialize(json).ok()?,
     ))
 }
 
-/// `aregister`: `[[txn as written, txn as seen, split?, other accounts,
-/// change, balance], …]`. One row per transaction, seen from the account,
-/// so its columns differ from `register`'s (which was used here before and
-/// failed on every `aregister` answer).
-fn aregister(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
-    let rows = Vec::<hj::AregisterRow>::deserialize(json)
-        .ok()?
-        .into_iter()
+/// `aregister`: one row per transaction, seen from the account, so its
+/// columns differ from `register`'s (which was used here before and failed
+/// on every `aregister` answer).
+fn aregister_table(report: &[hj::AregisterRow]) -> (Vec<Column>, Vec<Vec<Cell>>) {
+    let rows = report
+        .iter()
         .map(|row| {
             vec![
-                Cell::Date(row.transaction.date),
-                Cell::Text(row.transaction.description),
+                Cell::Date(row.transaction.date.clone()),
+                Cell::Text(row.transaction.description.clone()),
                 Cell::Text(row.other_accounts.join(", ")),
                 Cell::Amount(merged(&row.change)),
                 Cell::Amount(merged(&row.balance)),
             ]
         })
         .collect();
-    Some((
+    (
         vec![
             column("date", Kind::Date),
             column("description", Kind::Text),
@@ -537,13 +546,26 @@ fn aregister(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
             column("balance", Kind::Amount),
         ],
         rows,
+    )
+}
+
+/// hledger's JSON for `aregister`: `[[txn as written, txn as seen, split?,
+/// other accounts, change, balance], …]`.
+fn aregister(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
+    Some(aregister_table(
+        &Vec::<hj::AregisterRow>::deserialize(json).ok()?,
     ))
 }
 
-/// A compound report (`balancesheet`, `incomestatement`, `cashflow`):
-/// subreports stacked with a `section` column, then the net row.
+/// hledger's JSON for a compound report.
 fn compound(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
-    let report = hj::CompoundReport::deserialize(json).ok()?;
+    compound_table(&hj::CompoundReport::deserialize(json).ok()?)
+}
+
+/// A compound report (`balancesheet`, `incomestatement`, `cashflow`):
+/// subreports stacked with a `section` column, then the net row. `None`
+/// with no subreport (no columns to lay out).
+fn compound_table(report: &hj::CompoundReport) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
     let mut columns = None;
     let mut rows = Vec::new();
     for sub in &report.subreports {
@@ -568,6 +590,18 @@ fn compound(json: &Json) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
         .chain(columns?)
         .collect();
     Some((columns, rows))
+}
+
+/// A native answer ([`ledgeline_core::commands`]) as columns and rows: the
+/// same layout hledger's JSON for the command gets, from the same values,
+/// since [`from_hledger_json`] decodes that JSON into these types first.
+/// `None` for `print`, which the `hledger` tool answers as text.
+pub(crate) fn from_answer(answer: &Answer) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
+    match answer {
+        Answer::Balance(report) => Some(balance_table(report)),
+        Answer::PeriodicBalance(report) => Some(periodic_table(report, "account")),
+        Answer::Transactions(_) => None,
+    }
 }
 
 /// Parse hledger's JSON output for `command` into columns and rows.
@@ -639,6 +673,85 @@ mod tests {
             assert!(!rows.is_empty());
             assert!(rows.iter().all(|row| row.len() == cols.len()));
         }
+    }
+
+    /// hledger's JSON for `command` as the native answer that carries the
+    /// same values. Each command core answers has its arm here, as in
+    /// [`from_answer`].
+    fn golden_answer(command: &str, json: &Json) -> Option<Answer> {
+        match command {
+            "balance" if json.get("prRows").is_some() => hj::PeriodicReport::deserialize(json)
+                .ok()
+                .map(Answer::PeriodicBalance),
+            "balance" => hj::BalanceReport::deserialize(json)
+                .ok()
+                .map(Answer::Balance),
+            _ => None,
+        }
+    }
+
+    /// Every report-oracle golden of a command the `hledger` tool reads as
+    /// JSON decodes to a table, and where core answers that command, its
+    /// answer type lays out the same table as hledger's JSON: what the tool
+    /// shows is the same whichever engine answered.
+    #[test]
+    fn native_answers_lay_out_as_hledger_goldens() {
+        let corpus =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/oracle/reports");
+        let cases = std::fs::read_to_string(corpus.join("cases.toml")).expect("cases.toml");
+        let quoted = |line: &str, key: &str| {
+            line.strip_prefix(key)?
+                .trim_start()
+                .strip_prefix('=')?
+                .trim()
+                .strip_prefix('"')?
+                .strip_suffix('"')
+                .map(str::to_string)
+        };
+        let mut name = None;
+        let mut sources = Vec::new();
+        for line in cases.lines().map(str::trim) {
+            if let Some(value) = quoted(line, "name") {
+                name = Some(value);
+            } else if let Some(value) = quoted(line, "source")
+                && let Some(case) = name.take()
+            {
+                sources.push((case, value));
+            }
+        }
+        let (mut decoded, mut compared) = (0, 0);
+        for (case, source) in &sources {
+            let Some(command) = source
+                .split_whitespace()
+                .next()
+                .and_then(ledgeline_core::report_options::Command::from_word)
+                .map(ledgeline_core::report_options::Command::name)
+            else {
+                continue;
+            };
+            // `print` is text in the tool, and it never asks for a budget.
+            if command == "print" || source.contains("--budget") {
+                continue;
+            }
+            let path = corpus.join("golden").join(format!("{case}.json"));
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let json: Json = serde_json::from_str(&text).expect("a golden is JSON");
+            let table = from_hledger_json(command, &json)
+                .unwrap_or_else(|| panic!("{case} ({source}) decodes"));
+            decoded += 1;
+            if let Some(answer) = golden_answer(command, &json) {
+                assert_eq!(
+                    from_answer(&answer),
+                    Some(table),
+                    "{case} ({source}): the native answer's table"
+                );
+                compared += 1;
+            }
+        }
+        assert!(decoded >= 350, "{decoded} goldens decoded");
+        assert!(compared >= 200, "{compared} balance goldens compared");
     }
 
     #[test]

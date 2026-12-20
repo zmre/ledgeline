@@ -6,6 +6,12 @@
 //! a statement with its rules, and `hledger-import.txt`: what
 //! `hledger import --dry-run` wrote for them (`capture.sh` recaptures it).
 //!
+//! Most statements here exchange one commodity for another. hledger main
+//! (2.0.99, at 3d2cce8e5) infers such a conversion's cost but writes the two
+//! amounts alone, so core's text is compared in that form
+//! ([`ImpliedCosts::Implicit`]). The cost core writes by default is held to
+//! hledger's read in `tests/import_written_costs.rs`.
+//!
 //! Always on: core's text for each case, line by line, against hledger's
 //! (alignment aside), and core's read of the journal with that text appended
 //! against core's read of the statement.
@@ -58,14 +64,15 @@ impl Case {
         self.dir.join("statement.csv.rules")
     }
 
-    /// The statement as core's import engine writes it for the target.
+    /// The statement as core's import engine writes it for the target, with
+    /// conversions left implicit as `hledger import` writes them.
     fn written(&self) -> String {
         let conversion = exec::convert_file(&self.csv(), &self.rules()).expect("converts");
         let target = parse_journal(&self.target, "target.journal").expect("the target parses");
         engine::render_entries(
             &conversion.journal.transactions,
             &WriteStyle::of(&target),
-            ImpliedCosts::Explicit,
+            ImpliedCosts::Implicit,
         )
     }
 

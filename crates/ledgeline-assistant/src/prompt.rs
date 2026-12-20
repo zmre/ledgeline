@@ -113,8 +113,9 @@ pub fn system(
     } else {
         (text.guidance)(tier)
     };
-    // A build that can't run hledger (the iOS app) offers neither hledger
-    // tool; the guidance above still names the manual and the tool.
+    // A build that can't run hledger (the iOS app) offers no `hledger_usage`,
+    // and an `hledger` tool with only the reports core computes; the
+    // guidance above still names the manual and the tool.
     let no_hledger = if tools.is_empty() || tools.iter().any(|tool| tool.name() == "hledger_usage")
     {
         ""

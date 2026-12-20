@@ -15,9 +15,10 @@ keywords = ["hledger", "accounting", "assistant", "llm"]
 categories = ["finance"]
 
 [features]
-# The two tools that only spawn `hledger` (`hledger`, `hledger_usage`), the
-# hledger-backed `totals` and the proposal checks that run hledger. Off in
-# the iOS build, which answers from the parsed journal instead.
+# `hledger_usage`, which only spawns `hledger`, the `hledger` tool's every
+# command beyond the reports core computes, the hledger-backed `totals` and
+# the proposal checks that run hledger. Off in the iOS build, which answers
+# from the parsed journal instead.
 external-tools = ["ledgeline-core/process"]
 # The scripted model (`provider::ScriptedProvider`) for tests, e2e and the
 # eval harness. Never in a release build.
