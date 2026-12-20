@@ -1,0 +1,35 @@
+; Account declarations, types and written precisions (synthetic), for
+; balance: declared accounts sort first, a declared type stops hledger
+; guessing that type from other names (assets:bank:savings is an Asset, not
+; Cash), and a row looks zero at the precision its amounts were written
+; with, so `$0.001` shows while an auto posting's `$40.00 * 0.0001` doesn't.
+
+commodity $1,000.00
+
+account income:salary
+account assets:bank:checking  ; type: C
+account expenses:food
+
+= expenses:food
+    (budget:food)  *0.0001
+
+2026-01-03 pay
+    assets:bank:checking   $1,000.00
+    income:salary
+
+2026-01-05 shop
+    expenses:food:groceries   $40.00
+    expenses:auto             $25.50
+    assets:bank:checking
+
+2026-02-01 move
+    assets:bank:savings     $100.00
+    assets:bank:checking
+
+2026-02-10 refund
+    expenses:auto            $-25.50
+    assets:bank:checking      $25.50
+
+2026-03-11 tiny
+    expenses:misc     $0.001
+    equity:rounding
