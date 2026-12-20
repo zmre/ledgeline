@@ -1,0 +1,14 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/055.csv:2:
+2 | ,2026-01-05,1
+
+While converting this record with rules file fixtures/oracle/import/upstream/csv-merge-test/055.csv.rules:
+could not parse "" as a date using date format "YYYY/M/D", "YYYY-M-D" or "YYYY.M.D"
+record: ,2026-01-05,1
+  %1 id    
+  %2 date  2026-01-05
+  %3 amt   1
+the date rule is:   %date_2                  (fixtures/oracle/import/upstream/csv-merge-test/055.csv.rules:5)
+%date_2 is empty because this record has only 1 row; check that the merge rules join it with the rows after it
+the date-format is: unspecified
+you may need to change your date rule, add a date-format rule, or change your skip rule
+for m/d/y or d/m/y dates, use date-format %-m/%-d/%Y or date-format %-d/%-m/%Y

@@ -28,6 +28,7 @@
 //! the group in turn ([`Group::row`]): `%FIELD` is that row's, and a
 //! whole-record matcher sees only that row.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::ExecError;
@@ -48,6 +49,8 @@ pub struct Group<'r> {
     /// the transaction's own rules, which see the first row's fields and
     /// the whole group.
     pub row: Option<usize>,
+    /// The `merge` rule that made the group, if any.
+    pub merge: Option<&'r Merge>,
 }
 
 impl<'r> Group<'r> {
@@ -57,6 +60,7 @@ impl<'r> Group<'r> {
             rows: vec![record],
             number,
             row: None,
+            merge: None,
         }
     }
 
@@ -67,6 +71,7 @@ impl<'r> Group<'r> {
             rows: self.rows.clone(),
             number: self.number,
             row: Some(row),
+            merge: self.merge,
         }
     }
 
@@ -91,7 +96,7 @@ impl<'r> Group<'r> {
 ///
 /// An [`ExecError`] when a matcher can't be evaluated.
 pub fn groups<'r>(
-    program: &Program,
+    program: &'r Program,
     formats: &Formats,
     records: &'r [Record],
 ) -> Result<Vec<Group<'r>>, ExecError> {
@@ -127,10 +132,11 @@ pub fn groups<'r>(
             }
         }
         let key = match merge {
-            Some(Merge::By(refs)) => merge_key(program, formats, refs, &first)?,
+            Some(Merge::By { refs, .. }) => merge_key(program, formats, refs, &first)?,
             _ => None,
         };
         let mut group = first;
+        group.merge = merge;
         let mut ended = false;
         let mut j = i + 1;
         while j < records.len() {
@@ -138,8 +144,8 @@ pub fn groups<'r>(
                 None => false,
                 Some(Merge::Count(n)) => group.rows.len() < n + 1,
                 // A first record whose key is all empty joins nothing.
-                Some(Merge::By(_)) => key.is_some(),
-                Some(Merge::While(_)) => true,
+                Some(Merge::By { .. }) => key.is_some(),
+                Some(Merge::While { .. }) => true,
             };
             if !more {
                 break;
@@ -154,8 +160,8 @@ pub fn groups<'r>(
             }
             let next = Group::single(&records[j], j + 1);
             let joins = match merge {
-                Some(Merge::By(refs)) => merge_key(program, formats, refs, &next)? == key,
-                Some(Merge::While(matchers)) => {
+                Some(Merge::By { refs, .. }) => merge_key(program, formats, refs, &next)? == key,
+                Some(Merge::While { matchers, .. }) => {
                     let mut all = true;
                     for matcher in matchers {
                         let (hit, _) =
@@ -189,7 +195,7 @@ fn merge_key(
     refs: &[Template],
     record: &Group<'_>,
 ) -> Result<Option<Vec<String>>, ExecError> {
-    let mut values = Values::with_rules(program, formats, record, &[], &[])?;
+    let values = Values::with_rules(program, formats, record, &[], &[])?;
     let at = super::program::Loc {
         file: std::sync::Arc::from(program.path.as_path()),
         line: 0,
@@ -240,12 +246,8 @@ fn raw_value<'g>(program: &Program, group: &'g Group<'_>, field: &FieldRef) -> &
     if let Some(column) = column_of(&field.name) {
         return cell(current, column);
     }
-    // `_1` is the first row on hledger's csv-merge-rules branch; hledger 2.0
-    // reads it as no field.
-    let first_row = if program.branch_rules { 1 } else { 2 };
-    if let Some((base, row)) = field.name.rsplit_once('_')
-        && let Ok(row) = row.parse::<usize>()
-        && row >= first_row
+    // `_1` is the first row. (hledger 2.0 read it as no field.)
+    if let Some((base, row)) = field.row_suffix()
         && let Some(column) = column_of(base)
     {
         return cell(row - 1, column);
@@ -385,6 +387,17 @@ fn number_in(text: &str, decimal_mark: Option<char>) -> Option<Dec> {
 // Field values
 // ---------------------------------------------------------------------------
 
+/// What a `%{NAME}` expression asks for while an assignment is rendered.
+pub enum Lookup<'n> {
+    /// The field being assigned: its value before this assignment.
+    Previous,
+    /// Another hledger field's value.
+    Field(&'n str),
+}
+
+/// Answers the [`Lookup`]s of one assignment's `%{...}` expressions.
+pub type Resolve<'r> = dyn FnMut(Lookup<'_>) -> Result<String, ExecError> + 'r;
+
 /// The hledger field values of one record.
 pub struct Values<'a> {
     program: &'a Program,
@@ -393,7 +406,7 @@ pub struct Values<'a> {
     /// each came from.
     assigned: HashMap<&'a str, Vec<(&'a Assignment, usize)>>,
     captures: Vec<Vec<Option<String>>>,
-    finals: HashMap<String, String>,
+    finals: RefCell<HashMap<String, String>>,
 }
 
 impl<'a> Values<'a> {
@@ -421,11 +434,29 @@ impl<'a> Values<'a> {
         formats: &Formats,
         group: &'a Group<'a>,
         top: &'a [Assignment],
-        blocks: &'a [Block],
+        blocks: impl IntoIterator<Item = &'a Block>,
     ) -> Result<Self, ExecError> {
+        Self::with_rules_for(program, formats, group, top, blocks, None)
+    }
+
+    /// [`Self::with_rules`], keeping only the assignments to `only` when it
+    /// is given.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn with_rules_for(
+        program: &'a Program,
+        formats: &Formats,
+        group: &'a Group<'a>,
+        top: &'a [Assignment],
+        blocks: impl IntoIterator<Item = &'a Block>,
+        only: Option<&str>,
+    ) -> Result<Self, ExecError> {
+        let kept = |a: &&'a Assignment| only.is_none_or(|field| a.field == field);
         let mut assigned: HashMap<&'a str, Vec<(&'a Assignment, usize)>> = HashMap::new();
         let mut captures = vec![Vec::new()];
-        for assignment in top {
+        for assignment in top.iter().filter(kept) {
             assigned
                 .entry(assignment.field.as_str())
                 .or_default()
@@ -433,19 +464,20 @@ impl<'a> Values<'a> {
         }
         // An unconditional value's `\N` reads the groups of every matching
         // block, in order (as hledger does).
-        let top_groups = top.iter().any(|a| a.template.uses_groups());
+        let top_groups = top.iter().filter(kept).any(|a| a.template.uses_groups());
         for block in blocks {
-            if block.assignments.is_empty() && !top_groups {
+            let own: Vec<&'a Assignment> = block.assignments.iter().filter(kept).collect();
+            if own.is_empty() && !top_groups {
                 continue;
             }
-            let want = top_groups || block.assignments.iter().any(|a| a.template.uses_groups());
+            let want = top_groups || own.iter().any(|a| a.template.uses_groups());
             if let Some(groups) = block_matches(program, formats, block, group, want)? {
                 if top_groups {
                     captures[0].extend(groups.iter().cloned());
                 }
                 captures.push(groups);
                 let index = captures.len() - 1;
-                for assignment in &block.assignments {
+                for assignment in own {
                     assigned
                         .entry(assignment.field.as_str())
                         .or_default()
@@ -458,7 +490,7 @@ impl<'a> Values<'a> {
             group,
             assigned,
             captures,
-            finals: HashMap::new(),
+            finals: RefCell::new(HashMap::new()),
         })
     }
 
@@ -470,6 +502,11 @@ impl<'a> Values<'a> {
     /// Whether any rule assigns `field` for this record.
     pub fn is_assigned(&self, field: &str) -> bool {
         self.assigned.contains_key(field)
+    }
+
+    /// How many rules assign `field` for this record.
+    pub fn count(&self, field: &str) -> usize {
+        self.assigned.get(field).map_or(0, Vec::len)
     }
 
     /// The last assignment to `field`, for error messages.
@@ -485,31 +522,55 @@ impl<'a> Values<'a> {
     /// # Errors
     ///
     /// An [`ExecError`] from a function in a `%{...}` expression.
-    pub fn get(&mut self, field: &str) -> Result<Option<String>, ExecError> {
-        if let Some(value) = self.finals.get(field) {
+    pub fn get(&self, field: &str) -> Result<Option<String>, ExecError> {
+        if let Some(value) = self.finals.borrow().get(field) {
             return Ok(Some(value.clone()));
         }
-        let Some(count) = self.assigned.get(field).map(Vec::len) else {
+        let count = self.count(field);
+        if count == 0 {
             return Ok(None);
-        };
+        }
         let value = self.nth(field, count - 1)?;
-        self.finals.insert(field.to_string(), value.clone());
+        self.finals
+            .borrow_mut()
+            .insert(field.to_string(), value.clone());
         Ok(Some(value))
     }
 
-    /// The value of the `index`th assignment to `field`.
-    fn nth(&mut self, field: &str, index: usize) -> Result<String, ExecError> {
+    /// The value of the `index`th assignment to `field`, these rules alone.
+    fn nth(&self, field: &str, index: usize) -> Result<String, ExecError> {
+        self.render_nth(field, index, &mut |lookup| match lookup {
+            Lookup::Previous => match index.checked_sub(1) {
+                Some(previous) => self.nth(field, previous),
+                None => Ok(String::new()),
+            },
+            Lookup::Field(name) => Ok(self.get(name)?.unwrap_or_default()),
+        })
+    }
+
+    /// The value of the `index`th assignment to `field`, `resolve` answering
+    /// its `%{...}` references to hledger fields.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::get`], and whatever `resolve` returns.
+    pub fn render_nth(
+        &self,
+        field: &str,
+        index: usize,
+        resolve: &mut Resolve<'_>,
+    ) -> Result<String, ExecError> {
         let (assignment, captures) = self.assigned[field][index];
         let mut out = String::new();
         for part in &assignment.template.parts {
             match part {
                 Part::Text(text) => out.push_str(text),
                 Part::Csv(field_ref) => {
-                    out.push_str(csv_value(self.program, self.group, field_ref))
+                    out.push_str(csv_value(self.program, self.group, field_ref));
                 }
                 Part::Group(n) => out.push_str(self.group_text(captures, *n)),
                 Part::Expr(expr) => {
-                    let value = self.expr(expr, field, index, captures, &assignment.loc)?;
+                    let value = self.expr(expr, field, captures, &assignment.loc, resolve)?;
                     out.push_str(value.text.trim());
                 }
             }
@@ -525,12 +586,12 @@ impl<'a> Values<'a> {
     }
 
     fn expr(
-        &mut self,
+        &self,
         expr: &Expr,
         field: &str,
-        index: usize,
         captures: usize,
         at: &super::program::Loc,
+        resolve: &mut Resolve<'_>,
     ) -> Result<Arg, ExecError> {
         Ok(match expr {
             Expr::Str(text) => Arg {
@@ -550,20 +611,17 @@ impl<'a> Values<'a> {
                 number: None,
             },
             Expr::Hledger(name) => {
-                let text = if name == field {
-                    match index.checked_sub(1) {
-                        Some(previous) => self.nth(field, previous)?,
-                        None => String::new(),
-                    }
+                let text = resolve(if name == field {
+                    Lookup::Previous
                 } else {
-                    self.get(name)?.unwrap_or_default()
-                };
+                    Lookup::Field(name)
+                })?;
                 Arg { text, number: None }
             }
             Expr::Call(func, args) => {
                 let args = args
                     .iter()
-                    .map(|arg| self.expr(arg, field, index, captures, at))
+                    .map(|arg| self.expr(arg, field, captures, at, resolve))
                     .collect::<Result<Vec<_>, _>>()?;
                 let text = template::apply(func, &args).map_err(|message| {
                     let unsupported = super::regex::is_regex_message(&message);
@@ -583,7 +641,7 @@ impl<'a> Values<'a> {
     ///
     /// As [`Self::get`].
     pub fn render(
-        &mut self,
+        &self,
         template: &Template,
         at: &super::program::Loc,
     ) -> Result<String, ExecError> {
@@ -596,7 +654,11 @@ impl<'a> Values<'a> {
                 }
                 Part::Group(_) => {}
                 Part::Expr(expr) => {
-                    let value = self.expr(expr, "", 0, 0, at)?;
+                    let mut resolve = |lookup: Lookup<'_>| match lookup {
+                        Lookup::Previous => Ok(String::new()),
+                        Lookup::Field(name) => Ok(self.get(name)?.unwrap_or_default()),
+                    };
+                    let value = self.expr(expr, "", 0, at, &mut resolve)?;
                     out.push_str(value.text.trim());
                 }
             }

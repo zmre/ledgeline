@@ -309,6 +309,7 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         ));
     }
     warnings.extend(program.warnings.iter().cloned());
+    warnings.extend(unused_rows(program, &groups));
     order(program, &mut entries);
 
     let header = program
@@ -353,6 +354,37 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         dedup,
         warnings,
     })
+}
+
+/// hledger's warning when `merge by` or `merge while` joined more rows than
+/// the rules read, without an `each row` block to read them: once, for the
+/// first such record, counting the others.
+fn unused_rows(program: &Program, groups: &[eval::Group<'_>]) -> Option<String> {
+    if program.each_row.is_some() {
+        return None;
+    }
+    let last = program.last_row_read();
+    let mut unused = groups.iter().filter_map(|group| {
+        let written = group.merge.and_then(program::Merge::variable)?;
+        (group.rows.len() > last).then_some((group.rows.len(), written))
+    });
+    let (rows, written) = unused.next()?;
+    let others = match unused.count() {
+        0 => String::new(),
+        1 => " (here and in 1 other record)".to_string(),
+        n => format!(" (here and in {n} other records)"),
+    };
+    let read = if last == 1 {
+        "row 1".to_string()
+    } else {
+        format!("rows 1 to {last}")
+    };
+    Some(format!(
+        "merge {written} joined {rows} rows here, but the rules use only {read}, so the others \
+         are ignored{others}.\nTo use them, refer to their fields with a row number (eg \
+         %FIELD_{}), or make postings from every row with an each row block.",
+        last + 1
+    ))
 }
 
 /// The name the generated journal is parsed under: the data file's, so
@@ -757,37 +789,180 @@ mod tests {
     }
 
     #[test]
-    fn merge_rules_that_read_hledger_fields_are_refused_as_unsupported() {
-        // The csv-merge-rules branch evaluates these, with special cases this
-        // engine doesn't reproduce; desktop hands such files to hledger.
-        for rules in [
-            "fields id, date, amt\nmerge by %{description}\naccount1 a\n",
-            "fields id, date, amt\neach row\n account a\n amount %amt\n comment %{amount}\n",
-            "fields id, date, amt\neach row\n posting\n  account a\n  if %id 1\n   comment %{comment} x\n",
-        ] {
-            let error = run("1,2026-01-01,5\n", rules, &[]).unwrap_err();
-            assert!(error.unsupported, "{rules}: {error}");
-            assert!(error.to_string().starts_with("data.csv.rules:"), "{error}");
-        }
+    fn a_merge_key_that_reads_an_hledger_field_is_refused_as_unsupported() {
+        let rules = "fields id, date, amt\nmerge by %{description}\naccount1 a\n";
+        let error = run("1,2026-01-01,5\n", rules, &[]).unwrap_err();
+        assert!(error.unsupported, "{error}");
+        assert!(error.to_string().starts_with("data.csv.rules:"), "{error}");
     }
 
     #[test]
-    fn field_one_is_the_first_row_only_with_the_branch_rules() {
+    fn each_row_references_read_the_posting_s_own_fields() {
+        // A default's `%{amount}` is each posting's amount; a posting's own
+        // `%{comment}` is the default it replaces.
+        let rules = "fields id, date, net\neach row\n amount %net\n comment order:%id, amount %{amount}\n \
+             posting\n  account income:sales\n  amount -%{amount}\n  comment %{comment}, sales\n \
+             posting\n  account assets:receivable\n";
+        assert_eq!(
+            print_with("1,2026-01-01,100\n", rules, &[]),
+            "2026-01-01 \n  income:sales -100\n  assets:receivable 100\n"
+        );
+        assert_eq!(
+            posting_comments("1,2026-01-01,100\n", rules),
+            ["order:1, amount -100, sales", "order:1, amount 100"]
+        );
+    }
+
+    fn posting_comments(csv: &str, rules: &str) -> Vec<String> {
+        let conversion = run(csv, rules, &[]).unwrap_or_else(|e| panic!("{e}"));
+        conversion.journal.transactions[0]
+            .postings
+            .iter()
+            .map(|p| p.comment.trim().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn each_row_reads_the_top_level_currency_for_its_row() {
+        let csv = "1,2026-01-01,a,10,USD\n1,2026-01-01,b,-9,EUR\n";
+        let rules = "fields id, date, acct, amt, cur\nmerge by %id\ncurrency %cur\neach row\n \
+             account %acct\n amount %amt\n comment from %{currency}\n";
+        assert_eq!(
+            print_with(csv, rules, &[]),
+            "2026-01-01 \n  a USD10\n  b EUR-9\n"
+        );
+        assert_eq!(posting_comments(csv, rules), ["from USD", "from EUR"]);
+    }
+
+    #[test]
+    fn a_posting_block_reads_the_match_groups_of_the_if_around_it() {
+        let out = print_with(
+            "1,2026-01-01,food,3\n",
+            "fields id, date, cat, amt\neach row\n if %cat ^(food|travel)$\n  posting\n   \
+             account expenses:\\1\n   amount %amt\n posting\n  account assets:cash\n  amount -%amt\n",
+            &[],
+        );
+        assert_eq!(out, "2026-01-01 \n  expenses:food 3\n  assets:cash -3\n");
+    }
+
+    #[test]
+    fn with_each_row_the_unnumbered_amounts_are_the_block_s() {
+        // A `fields` list just names the column ...
+        let out = print_with(
+            "1,2026-01-01,assets:cash,10\n1,2026-01-01,income:job,-10\n",
+            "fields id, date, account, amount\nmerge by %id\neach row\n account %account\n \
+             amount %amount\n",
+            &[],
+        );
+        assert_eq!(out, "2026-01-01 \n  assets:cash 10\n  income:job -10\n");
+        // ... and a rule outside the block is an error at the first one.
+        let error = run(
+            "1,2026-01-01,a,10\n",
+            "fields id, date, acct, amt\nif %amt ^-\n amount-out %amt\nbalance %amt\neach row\n \
+             account %acct\n amount %amt\n",
+            &[],
+        )
+        .unwrap_err();
+        let message = error.to_string();
+        assert!(message.starts_with("data.csv.rules:3:"), "{message}");
+        assert!(
+            message.contains("amount-out can't be used outside the each row block")
+                && message.contains("a numbered name like amount1-out"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn each_with_anything_after_it_in_an_if_rule_is_misplaced() {
+        let error = run(
+            "1,2026-01-01,x\n",
+            "fields id, date, x\nif %date .\n each rows\n",
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("each row must be at top level"),
+            "{error}"
+        );
+    }
+
+    /// hledger's own error tests for the merge and each row rules
+    /// (hledger/test/errors/csv{eachrowfield,mergedrecord,mergevalue}.test).
+    #[test]
+    fn hledger_s_merge_and_each_row_error_tests_fail_here_too() {
+        let header = "#!/usr/bin/env -S hledger check -f \n# See rules.\n";
+        let cases = [
+            (
+                header.to_string(),
+                "skip 2\nfields date, amount\neach row\n description %date\n",
+                "description can't be used in an each row block",
+            ),
+            (
+                format!("{header}1001,,\n,2026-01-05,1\n"),
+                "skip 2\nfields id, date, amount\nmerge while %id ^$\n",
+                "could not parse \"\" as a date",
+            ),
+            (
+                header.to_string(),
+                "skip 2\nfields date, amount\nmerge by date\n",
+                "merge by should be followed by CSV field references (%name or %{...}) \
+                 separated by spaces, not: date",
+            ),
+        ];
+        let failures: Vec<String> = cases
+            .iter()
+            .filter_map(|(csv, rules, expected)| match run(csv, rules, &[]) {
+                Err(error) if error.to_string().contains(expected) => None,
+                Err(error) => Some(format!("{rules:?}: {error}")),
+                Ok(_) => Some(format!("{rules:?}: converted")),
+            })
+            .collect();
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn rows_a_variable_merge_joins_and_nothing_reads_are_warned_about_once() {
+        let csv = "1,2026-01-01,a,1\n1,2026-01-01,b,-1\n1,2026-01-01,c,5\n\
+                   2,2026-01-02,a,1\n2,2026-01-02,b,-1\n2,2026-01-02,c,5\n";
+        let rules = "fields id, date, acct, amt\nmerge by %id\naccount1 %acct\namount1 %amt\n\
+                     account2 %acct_2\namount2 %{concat(%amt_2)}\n";
+        let warnings = run(csv, rules, &[]).unwrap().warnings;
+        assert_eq!(
+            warnings,
+            vec![
+                "merge by %id joined 3 rows here, but the rules use only rows 1 to 2, so the \
+                 others are ignored (here and in 1 other record).\nTo use them, refer to their \
+                 fields with a row number (eg %FIELD_3), or make postings from every row with \
+                 an each row block."
+                    .to_string()
+            ]
+        );
+        // Not with `merge N`, whose count the rules chose, nor when a
+        // declared name only looks like a later row's.
+        let counted = "fields id, date, acct, amt\nmerge 2\naccount1 %acct\namount1 %amt\n\
+                       account2 b\n";
+        assert!(run(csv, counted, &[]).unwrap().warnings.is_empty());
+        let declared = "fields id, date, acct, amt_3\nmerge by %id\naccount1 %acct\n\
+                        amount1 %amt_3\naccount2 b\n";
+        let warnings = run(csv, declared, &[]).unwrap().warnings;
+        assert!(
+            warnings.iter().all(|w| w.contains("rules use only row 1,")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn field_one_is_the_first_row() {
         let csv = "7,2026-01-01,5\n7,2026-01-01,-5\n";
-        // hledger 2.0 reads `%id_1` as no field ...
-        let out = print_with(
-            csv,
+        // With a merge rule or without one.
+        for rules in [
             "fields id, date, amt\nmerge 1\ndescription [%id_1]\naccount1 a\namount1 %amt\naccount2 b\namount2 %amt_2\n",
-            &[],
-        );
-        assert!(out.starts_with("2026-01-01 []\n"), "{out}");
-        // ... and the csv-merge-rules branch, which `merge by` needs, as row 1.
-        let out = print_with(
-            csv,
             "fields id, date, amt\nmerge by %id\ndescription [%id_1]\naccount1 a\namount1 %amt\naccount2 b\namount2 %amt_2\n",
-            &[],
-        );
-        assert!(out.starts_with("2026-01-01 [7]\n"), "{out}");
+            "fields id, date, amt\ndescription [%id_1]\naccount1 a\namount1 %amt\naccount2 b\n",
+        ] {
+            let out = print_with(csv, rules, &[]);
+            assert!(out.starts_with("2026-01-01 [7]\n"), "{rules}\n{out}");
+        }
     }
 
     #[test]

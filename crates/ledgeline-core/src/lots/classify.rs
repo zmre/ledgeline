@@ -175,10 +175,14 @@ impl<'a> Classifier<'a> {
         amounts.iter().any(|a| self.cfg.is_lotful(&a.commodity))
     }
 
+    /// Equity conversion postings record a trade; they never hold or move
+    /// lots, so two of them with opposite, equal amounts of a lot commodity
+    /// are not a lot transfer.
     fn lot_relevant(&self, w: &Work) -> bool {
         w.is_real()
             && !w.has_balancer_copied_basis()
             && !self.opted_out(w)
+            && !w.posting.lot_marks.conversion_posting
             && (w.has_cost_basis() || self.negative_lotful(w) || self.positive_lotful(w))
     }
 

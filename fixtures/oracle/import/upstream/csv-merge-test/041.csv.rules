@@ -1,6 +1,4 @@
 fields date, x
-each row
- if %date .
+if %date .
+ each row
   account assets:a
-  posting
-   account assets:b

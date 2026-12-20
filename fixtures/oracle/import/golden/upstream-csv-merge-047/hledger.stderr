@@ -1,0 +1,5 @@
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/047.csv.rules:3:8:
+  |
+3 |  ifs | amount1
+  |        ^
+amount1 can't be used in an each row block; use amount

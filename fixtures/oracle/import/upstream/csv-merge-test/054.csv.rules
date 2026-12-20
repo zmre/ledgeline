@@ -1,0 +1,4 @@
+fields id, date, amt
+if %date skipped
+ skip
+merge while %id ^$

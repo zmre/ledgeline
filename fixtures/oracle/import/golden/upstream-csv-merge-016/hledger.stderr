@@ -1,5 +1,0 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/016.csv.rules:2:1:
-  |
-2 | merge while
-  | ^
-merge while needs a matcher, eg: merge while %id ^$

@@ -1,5 +1,6 @@
-fields date, x
+fields id, date, acct, amt, bal
+merge by %id
 each row
- if %date .
-  if %date .
-   account assets:a
+ account %acct
+ amount  %amt
+ balance %bal

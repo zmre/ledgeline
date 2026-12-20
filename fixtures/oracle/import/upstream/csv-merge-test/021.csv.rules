@@ -1,10 +1,13 @@
-fields id, date, desc, cat, amt
+fields id, date, kind, acct, amt
 merge by %id
-description %desc
-account1 assets:cash
+description %kind
 each row
- posting
-  account expenses:misc
-  amount  %{negate(%amt)}
-  if %cat travel
-   account expenses:travel
+ if %kind item|tax
+  posting
+   account %acct
+   amount  %amt
+ if %kind total
+  posting
+   account %acct
+   amount  %amt
+   comment total

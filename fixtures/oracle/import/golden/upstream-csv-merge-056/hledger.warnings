@@ -1,0 +1,2 @@
+Warning: fixtures/oracle/import/upstream/csv-merge-test/056.csv:1-3: merge by %id joined 3 rows here, but the rules use only rows 1 to 2, so the others are ignored (here and in 1 other record).
+To use them, refer to their fields with a row number (eg %FIELD_3), or make postings from every row with an each row block.

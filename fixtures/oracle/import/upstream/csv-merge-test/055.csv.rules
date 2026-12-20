@@ -1,0 +1,5 @@
+skip 1
+fields id, date, amt
+if %id ^[0-9]+$
+ merge while %id ^$
+date %date_2

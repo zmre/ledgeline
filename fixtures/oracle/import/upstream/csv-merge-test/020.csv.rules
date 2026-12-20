@@ -1,13 +1,11 @@
-fields id, date, kind, acct, amt
+fields id, date, desc, net, tax
 merge by %id
-description %kind
+description %desc
+account1 assets:receivable
 each row
- if %kind item|tax
-  posting
-   account %acct
-   amount  %amt
- if %kind total
-  posting
-   account %acct
-   amount  %amt
-   comment total
+ posting
+  account income:sales
+  amount  -%net
+ posting
+  account liabilities:sales-tax
+  amount  -%tax

@@ -1,2 +1,6 @@
-fields id, date
-merge while
+fields id, date, id_2, acct, amt
+merge while %id_2 ^more
+account1 %acct
+amount1  %amt
+account2 %acct_2
+amount2  %amt_2

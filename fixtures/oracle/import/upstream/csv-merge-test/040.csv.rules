@@ -1,5 +1,5 @@
 fields date, x
 each row
- account assets:a
-each row
- account assets:b
+ if %date .
+  if %date .
+   account assets:a

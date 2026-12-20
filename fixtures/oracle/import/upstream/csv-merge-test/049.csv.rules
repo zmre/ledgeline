@@ -1,0 +1,13 @@
+skip 1
+fields txnidx, date, d2, status, code, description, comment, account, amount, commodity, debit, credit, pstatus, pcomment
+merge by %txnidx
+
+# date2 is often empty, which the date2 field doesn't accept
+if %d2 .
+ date2 %d2
+
+each row
+ account  %account
+ amount   %amount
+ currency %commodity
+ comment  %pcomment

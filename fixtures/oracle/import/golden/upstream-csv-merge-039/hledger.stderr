@@ -1,6 +1,5 @@
-hledger-merge: Error: fixtures/oracle/import/upstream/csv-merge-test/039.csv.rules:3:2:
+hledger: Error: fixtures/oracle/import/upstream/csv-merge-test/039.csv.rules:5:3:
   |
-3 |  posting
-  |  ^
-start of posting block found, but no rules afterward
-(the rules in a posting block should be indented more than posting)
+5 |   posting
+  |   ^
+a posting block can't contain another posting block

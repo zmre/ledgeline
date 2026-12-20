@@ -1,6 +1,11 @@
-fields id, date, acct, amt, bal
-merge by %id
+fields id, date, desc, net
+description %desc
 each row
- account %acct
- amount  %amt
- balance %bal
+ amount  %net
+ comment order:%id, amount %{amount}
+ posting
+  account income:sales
+  amount  -%{amount}
+  comment %{comment}, sales
+ posting
+  account assets:receivable

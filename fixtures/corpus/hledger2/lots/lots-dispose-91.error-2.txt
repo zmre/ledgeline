@@ -1,0 +1,13 @@
+fixtures/corpus/hledger2/lots/lots-dispose-91.journal:14:
+14 | 2026-01-20 sell at a loss
+   |     assets:shares                                 -1 STOCK {2026-01-10} @ 1.80 EUR
+   |     equity:conversion                              1 STOCK
+   |     equity:conversion                             -3 EUR
+   |     assets:bank                                    1.80 EUR
+   |     profit                                         1.20 EUR
+
+This disposal has a realised gain of -1.20 EUR, but no gain posting.
+With equity conversion postings, the gain posting must use a Gain account
+(declare it with "type: G").
+
+Postings were read as: dispose, unclassified, unclassified, unclassified, unclassified.

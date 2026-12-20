@@ -1,0 +1,19 @@
+; hledger 923c00eff hledger/test/journal/lots-dispose.test, input 89: 99. Equity conversion postings never move lots: two of them with opposite, equal
+; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
+commodity STOCK  ; lots:
+account assets:shares      ; type: A
+account equity:conversion  ; type: V
+
+2026-01-10 buy
+    assets:bank            -6 EUR
+    assets:shares           2 STOCK @ 3 EUR
+    equity:conversion      -2 STOCK
+    equity:conversion       6 EUR
+
+2026-01-20 sell one, buy one
+    assets:shares          -1 STOCK {2026-01-10} @ 3 EUR
+    equity:conversion       1 STOCK
+    equity:conversion      -3 EUR
+    assets:shares           1 STOCK @ 3 EUR
+    equity:conversion      -1 STOCK
+    equity:conversion       3 EUR

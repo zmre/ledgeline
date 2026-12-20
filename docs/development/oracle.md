@@ -19,7 +19,7 @@ The oracle is that check. hledger's answers to a corpus of cases are captured on
 | `fixtures/oracle/import/golden/` | hledger's answers: `NAME/hledger.json` (and `NAME/hledger.warnings` when hledger warned), or `NAME/hledger.stderr` for a pair hledger refuses; for a dedup case, `proposed.json`, `dry-run.journal` and the state files |
 | `fixtures/oracle/import/features/`, `dedup/` | Small fixtures written for one rules feature each |
 | `fixtures/oracle/import/upstream/csv-test/` | Cases taken from hledger's own `hledger/test/csv.test` |
-| `fixtures/oracle/import/upstream/csv-merge-test/` | Cases taken from `hledger/test/csv-merge.test` on hledger's csv-merge-rules branch (see [Rules from an unreleased hledger branch](#rules-from-an-unreleased-hledger-branch)) |
+| `fixtures/oracle/import/upstream/csv-merge-test/` | Cases taken from `hledger/test/csv-merge.test` (the `merge by`, `merge while` and `each row` rules) |
 | `fixtures/oracle/reports/cases.toml` | The report cases: journals plus a Reporter block's source line |
 | `fixtures/oracle/reports/golden/NAME.json` | hledger's `-O json` for each |
 | `fixtures/oracle/reports/upstream/` | Journals taken from hledger's own functional tests (`hledger/test/`), one folder per test file |
@@ -31,7 +31,7 @@ The oracle is that check. hledger's answers to a corpus of cases are captured on
 | `reporter/crates/reporter-core/tests/oracle_reports.rs` | The report suite |
 | `reporter/crates/reporter-core/tests/oracle_flags.rs` | Every report and flags case resolved by core's report-options interpreter: its columns against hledger's `prDates`/`cbrDates`, and no row deeper than the resolved depth. A report case the interpreter refuses is pending and counted in the summary line |
 | `scripts/gen-import-corpus.sh`, `scripts/gen-report-corpus.sh [DIR]` | Regenerate the goldens (`just oracle-corpus`); the report script takes `fixtures/oracle/flags` for the flags corpus |
-| `scripts/extract-upstream-csv-tests.sh [csv-merge.test]` | Re-seed the cases taken from hledger's CSV tests (`csv.test`, or the branch's `csv-merge.test`) |
+| `scripts/extract-upstream-csv-tests.sh [csv-merge.test]` | Re-seed the cases taken from hledger's CSV tests (`csv.test`, or `csv-merge.test`) |
 | `scripts/extract-upstream-report-tests.sh` | Re-seed the report cases taken from hledger's functional tests |
 | `fixtures/native-check/` | Journals that each probe one rule of `hledger check`, `check accounts` and `check commodities`, with `expected.tsv`: hledger's pass or fail, and the file and line of the first problem, for every journal and command |
 | `crates/ledgeline-core/tests/native_check.rs` | `ledgeline_core::hledger_check` (the three commands without hledger, for the iOS apps) against `expected.tsv`. `LOCATION_DIFFERS` lists the cases named at another line on purpose, `REFUSED` the ones the native checks decline to answer |
@@ -147,17 +147,15 @@ Many cases come from hledger's own test suite: the CSV cases from `hledger/test/
 
 ### Rules from an unreleased hledger branch
 
-`merge by`, `merge while` and `each row` are on hledger's csv-merge-rules branch, which isn't in a release yet, so the bundled hledger can't make their goldens. Their cases (the 43 tests of the branch's `hledger/test/csv-merge.test`, and a few `feature-` cases) say `branch = "csv-merge-rules"`, and their goldens were made by an hledger built from that branch at commit 2e460bb02 (`HLEDGER_VERSION.csv-merge-rules`).
-
-To re-seed or regenerate them, build hledger from a checkout of that branch, then:
+A case that uses rules only an unreleased hledger branch reads says `branch = "NAME"`, since the bundled hledger can't make its golden. Build hledger from a checkout of that branch, then:
 
 ```sh
 HLEDGER_SRC=~/src/hledger HLEDGER=/path/to/branch/hledger \
-    scripts/extract-upstream-csv-tests.sh csv-merge.test
+    scripts/extract-upstream-csv-tests.sh csv-merge.test   # if its cases come from a test file
 HLEDGER_BRANCH=/path/to/branch/hledger scripts/gen-import-corpus.sh
 ```
 
-Without `HLEDGER_BRANCH`, `gen-import-corpus.sh` keeps those goldens as they are and regenerates the rest. The live check (`just hledger-checks`) runs them on `LEDGELINE_HLEDGER_BRANCH` when it is set, and otherwise skips them and says so, so the bundled hledger's check doesn't fail on rules it can't read. Once the branch lands in a release that Ledgeline bundles, drop the `branch` keys and regenerate.
+The binary's version goes to `HLEDGER_VERSION.NAME`. Without `HLEDGER_BRANCH`, `gen-import-corpus.sh` keeps those goldens as they are and regenerates the rest. The live check (`just hledger-checks`) runs them on `LEDGELINE_HLEDGER_BRANCH` when it is set, and otherwise skips them and says so, so the bundled hledger's check doesn't fail on rules it can't read. Once the branch reaches the hledger Ledgeline bundles, drop the `branch` keys and regenerate. No case needs one at present.
 
 An upstream case may be an empty report, since some of hledger's tests check exactly that. A case written here should show something, and the suite says so if it doesn't.
 

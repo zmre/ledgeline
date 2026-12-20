@@ -1,0 +1,10 @@
+Trans #,Date,Transaction Type,Num,Name,Memo/Description,Account #,Account,Debit,Credit
+10350,,,,,,,,,
+,1/1/26,Invoice,2102,Customer A,,1200,Accounts Receivable,"100,000.00",
+,1/1/26,Invoice,2102,Customer A,Some Company,4000,Sales,,"100,000.00"
+,,,,,Purchase Order #12,,,,
+Total for 10350,,,,,,,,"100,000.00","100,000.00"
+10351,,,,,,,,,
+,1/2/26,Payment,,Customer A,,1000,Checking,"60,000.00",
+,1/2/26,Payment,,Customer A,,1200,Accounts Receivable,,"60,000.00"
+Total for 10351,,,,,,,,"60,000.00","60,000.00"

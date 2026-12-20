@@ -14,11 +14,7 @@
 #
 # Given `csv-merge.test`, it does the same for that file's tests (the `merge
 # by`, `merge while` and `each row` rules) into upstream/csv-merge-test/.
-# Those rules are on hledger's csv-merge-rules branch and not yet in a
-# release, so their entries also say `branch = "csv-merge-rules"`; point
-# HLEDGER_SRC at a checkout of that branch and HLEDGER at a binary built from
-# it (see docs/development/oracle.md). Tests that pass arguments or pipe into
-# another command are left out. The test file's own expected text is NOT
+# Tests that pass arguments or pipe into another command are left out. The test file's own expected text is NOT
 # used: like every case, the golden comes from running the bundled hledger
 # (scripts/gen-import-corpus.sh), and whether hledger accepts the pair
 # (`expect = "error"` or not) is decided here by running it.
@@ -26,8 +22,7 @@
 #   scripts/extract-upstream-csv-tests.sh            # then
 #   scripts/gen-import-corpus.sh
 #
-#   HLEDGER_SRC=~/src/hledger HLEDGER=hledger-merge \
-#       scripts/extract-upstream-csv-tests.sh csv-merge.test
+#   scripts/extract-upstream-csv-tests.sh csv-merge.test
 #
 # HLEDGER_SRC overrides where the hledger source is.
 set -euo pipefail
@@ -42,7 +37,7 @@ fi
 TEST_NAME=${1:-csv.test}
 case "$TEST_NAME" in
     csv.test) DIR_NAME=csv-test PREFIX=upstream-csv BRANCH= ;;
-    csv-merge.test) DIR_NAME=csv-merge-test PREFIX=upstream-csv-merge BRANCH=csv-merge-rules ;;
+    csv-merge.test) DIR_NAME=csv-merge-test PREFIX=upstream-csv-merge BRANCH= ;;
     *) echo "ERROR: unknown test file $TEST_NAME (csv.test or csv-merge.test)" >&2; exit 1 ;;
 esac
 TEST=$HLEDGER_SRC/hledger/test/$TEST_NAME

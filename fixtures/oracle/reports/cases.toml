@@ -257,6 +257,12 @@ journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal type:C"
 notes = "checking is declared Cash, so savings is not guessed Cash from its name"
 
+[[case]]
+name = "reading-lot-labels"
+journals = ["fixtures/corpus/hledger2/lots/lots-acquire-40.journal"]
+source = "print"
+notes = "an acquisition written without a label shows the one generated to keep same-date lots apart, with the lot's date"
+
 # --- register and aregister ---------------------------------------------------
 
 [[case]]

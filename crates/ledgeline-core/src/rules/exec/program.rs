@@ -26,11 +26,14 @@
 //!   `%{...}`s, each whole, separated by spaces) or `while MATCHER` (one
 //!   line, `&&` and `!` as in an `if` rule), at top level, in an `if` block
 //!   or in a table's `merge` column. A malformed one is an error at its line.
-//! - One `each row` block, at top level (see [`super::each_row`]).
+//! - One `each row` block, at top level (see [`super::each_row`]). In a file
+//!   with one, `amount`, `amount-in`, `amount-out` and `balance` are that
+//!   block's: a `fields` list naming a column after one of them just names
+//!   it, and a rule setting one anywhere else is an error at the first such
+//!   line.
 //!
-//! `merge by`, `merge while` and `each row` are on hledger's csv-merge-rules
-//! branch, not yet in a release; a file using them is read as that branch
-//! reads it (see [`Program::branch_rules`]).
+//! `merge by`, `merge while` and `each row` came after hledger 2.0, and so
+//! did reading `%FIELD_1` as the first row's field (2.0 reads it as no field).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -93,6 +96,31 @@ pub struct Assignment {
     pub field: String,
     pub template: Template,
     pub loc: Loc,
+    /// Written as `amount`, `amount-in`, `amount-out` or `balance`, which set
+    /// postings 1 and 2 unless the file has an `each row` block.
+    pub unnumbered_amount: bool,
+}
+
+impl Assignment {
+    fn new(field: HledgerField, template: Template, loc: &Loc) -> Self {
+        Self {
+            field: canonical(field),
+            template,
+            loc: loc.clone(),
+            unnumbered_amount: is_unnumbered_amount(field),
+        }
+    }
+}
+
+/// `amount`, `amount-in`, `amount-out` or `balance`.
+fn is_unnumbered_amount(field: HledgerField) -> bool {
+    matches!(
+        field,
+        HledgerField::Amount
+            | HledgerField::AmountIn
+            | HledgerField::AmountOut
+            | HledgerField::Balance
+    )
 }
 
 /// What a matcher tests.
@@ -141,10 +169,29 @@ pub enum Merge {
     Count(usize),
     /// `merge by REFS`: the following records whose values for REFS are the
     /// same as this one's. A record whose values are all empty joins none.
-    By(Vec<Template>),
+    By {
+        refs: Vec<Template>,
+        /// The rule's value as written (`by %id`), for hledger's warning.
+        written: String,
+    },
     /// `merge while MATCHER`: the following records while each, on its own,
     /// matches all of these.
-    While(Vec<Matcher>),
+    While {
+        matchers: Vec<Matcher>,
+        /// The rule's value as written (`while %id ^$`).
+        written: String,
+    },
+}
+
+impl Merge {
+    /// The value of a `merge by` or `merge while` rule as written; `None` for
+    /// `merge N`, whose rows were counted in the rules.
+    pub fn variable(&self) -> Option<&str> {
+        match self {
+            Self::Count(_) => None,
+            Self::By { written, .. } | Self::While { written, .. } => Some(written),
+        }
+    }
 }
 
 /// A conditional block, or one row of a table.
@@ -184,11 +231,6 @@ pub struct Program {
     pub blocks: Vec<Block>,
     /// The `each row` block.
     pub each_row: Option<super::each_row::EachRow>,
-    /// Whether the rules use `merge by`, `merge while` or `each row`, which
-    /// only hledger's csv-merge-rules branch reads. That branch also reads
-    /// `%FIELD_1` as the first row's field, where hledger 2.0 reads it as no
-    /// field at all, so this decides that too.
-    pub branch_rules: bool,
     /// What hledger warns about these rules, without the file name.
     pub warnings: Vec<String>,
 }
@@ -213,7 +255,6 @@ pub fn load(path: &Path, read: &mut ReadFile<'_>) -> Result<Program, ExecError> 
         end: false,
         blocks: Vec::new(),
         each_row: None,
-        branch_rules: false,
         warnings: Vec::new(),
     };
     let mut loader = Loader {
@@ -221,16 +262,20 @@ pub fn load(path: &Path, read: &mut ReadFile<'_>) -> Result<Program, ExecError> 
         stack: Vec::new(),
         read,
         while_refs: Vec::new(),
+        written_amounts: Vec::new(),
     };
     loader.file(path, &text)?;
-    let while_refs = loader.while_refs;
-    program.branch_rules = program.each_row.is_some()
-        || program
-            .blocks
-            .iter()
-            .filter_map(|b| b.merge.as_ref())
-            .chain(program.merge.as_ref())
-            .any(|merge| !matches!(merge, Merge::Count(_)));
+    let Loader {
+        while_refs,
+        written_amounts,
+        ..
+    } = loader;
+    if program.each_row.is_some() {
+        if let Some(first) = written_amounts.iter().min_by_key(|a| a.loc.line) {
+            return Err(amount_outside_each_row(first));
+        }
+        program.top.retain(|a| !a.unnumbered_amount);
+    }
     check(&program)?;
     program.warnings = warnings(&program, &while_refs);
     Ok(program)
@@ -240,9 +285,12 @@ struct Loader<'p, 'r, 'f> {
     program: &'p mut Program,
     stack: Vec<PathBuf>,
     read: &'r mut ReadFile<'f>,
-    /// The later-row fields (`%id_2`) `merge while` matchers test, in the
-    /// order written: they can never match, and hledger warns.
-    while_refs: Vec<String>,
+    /// The fields `merge while` matchers test, in the order written: a later
+    /// row's (`%id_2`) can never match, and hledger warns.
+    while_refs: Vec<FieldRef>,
+    /// The `amount`, `amount-in`, `amount-out` and `balance` rules written
+    /// outside an `each row` block (not made by a `fields` list).
+    written_amounts: Vec<Assignment>,
 }
 
 /// A rule's location within one file.
@@ -377,15 +425,15 @@ impl Loader<'_, '_, '_> {
         for (index, name) in names.iter().enumerate() {
             match rules::hledger_field(name) {
                 Some(HledgerField::Control(_)) | None => {}
-                Some(field) => self.program.top.push(Assignment {
-                    field: canonical(field),
-                    template: Template {
+                Some(field) => self.program.top.push(Assignment::new(
+                    field,
+                    Template {
                         parts: vec![super::template::Part::Csv(FieldRef::new(
                             &(index + 1).to_string(),
                         ))],
                     },
-                    loc: at.clone(),
-                }),
+                    at,
+                )),
             }
         }
         self.program.fields = names;
@@ -407,6 +455,7 @@ impl Loader<'_, '_, '_> {
             }
             field => {
                 let assignment = assignment(field, value, at)?;
+                self.note_written(std::slice::from_ref(&assignment));
                 self.program.top.push(assignment);
                 Ok(())
             }
@@ -414,9 +463,15 @@ impl Loader<'_, '_, '_> {
     }
 
     fn note_merge(&mut self, merge: Option<&Merge>) {
-        if let Some(Merge::While(matchers)) = merge {
-            self.while_refs.extend(later_row_refs(matchers.iter()));
+        if let Some(Merge::While { matchers, .. }) = merge {
+            self.while_refs
+                .extend(matchers.iter().filter_map(|m| m.field.clone()));
         }
+    }
+
+    fn note_written(&mut self, assignments: &[Assignment]) {
+        self.written_amounts
+            .extend(assignments.iter().filter(|a| a.unnumbered_amount).cloned());
     }
 
     /// A block, a table, or a line the editor could not classify.
@@ -452,6 +507,7 @@ impl Loader<'_, '_, '_> {
             let rows = table(&lines, file, first_line)?;
             for row in &rows {
                 self.note_merge(row.merge.as_ref());
+                self.note_written(&row.assignments);
             }
             self.program.blocks.extend(rows);
             return Ok(());
@@ -459,6 +515,7 @@ impl Loader<'_, '_, '_> {
         if header == "if" || header.starts_with("if ") || header.starts_with("if\t") {
             let block = block(&lines, file, first_line)?;
             self.note_merge(block.merge.as_ref());
+            self.note_written(&block.assignments);
             self.program.blocks.push(block);
             return Ok(());
         }
@@ -516,11 +573,26 @@ pub(super) fn template(value: &str, at: &Loc) -> Result<Template, ExecError> {
 }
 
 fn assignment(field: HledgerField, value: &str, at: &Loc) -> Result<Assignment, ExecError> {
-    Ok(Assignment {
-        field: canonical(field),
-        template: template(value, at)?,
-        loc: at.clone(),
-    })
+    Ok(Assignment::new(field, template(value, at)?, at))
+}
+
+/// hledger's error for an `amount` (etc.) rule outside the `each row` block
+/// of a file that has one.
+fn amount_outside_each_row(assignment: &Assignment) -> ExecError {
+    let (name, numbered) = match assignment.field.as_str() {
+        "balance1" => ("balance", "balance1"),
+        "amount-in" => ("amount-in", "amount1-in"),
+        "amount-out" => ("amount-out", "amount1-out"),
+        _ => ("amount", "amount1"),
+    };
+    err(
+        &assignment.loc,
+        format!(
+            "{name} can't be used outside the each row block, in a rules file which has one\n\
+             (there, {name} is for each row's postings); move it into the each row block, or \
+             use a numbered name like {numbered}"
+        ),
+    )
 }
 
 fn dedup_mode(text: &str, at: &Loc) -> Result<DedupMode, ExecError> {
@@ -540,8 +612,14 @@ fn merge_rule(rest: &str, at: &Loc) -> Result<Merge, ExecError> {
     let value = rest.trim_start_matches(':').trim();
     let (word, tail) = value.split_once([' ', '\t']).unwrap_or((value, ""));
     match word {
-        "by" => merge_by(tail.trim(), at),
-        "while" => merge_while(tail.trim(), at),
+        "by" => merge_by(tail.trim(), at).map(|refs| Merge::By {
+            refs,
+            written: value.to_string(),
+        }),
+        "while" => merge_while(tail.trim(), at).map(|matchers| Merge::While {
+            matchers,
+            written: value.to_string(),
+        }),
         _ => merge_count(value, at).map(Merge::Count),
     }
 }
@@ -559,7 +637,7 @@ fn merge_count(value: &str, at: &Loc) -> Result<usize, ExecError> {
     }
 }
 
-fn merge_by(refs: &str, at: &Loc) -> Result<Merge, ExecError> {
+fn merge_by(refs: &str, at: &Loc) -> Result<Vec<Template>, ExecError> {
     if refs.is_empty() {
         return Err(err(
             at,
@@ -589,10 +667,10 @@ fn merge_by(refs: &str, at: &Loc) -> Result<Merge, ExecError> {
         )
         .unsupported());
     }
-    Ok(Merge::By(references))
+    Ok(references)
 }
 
-fn merge_while(matcher: &str, at: &Loc) -> Result<Merge, ExecError> {
+fn merge_while(matcher: &str, at: &Loc) -> Result<Vec<Matcher>, ExecError> {
     if matcher.is_empty() {
         return Err(err(
             at,
@@ -605,7 +683,7 @@ fn merge_while(matcher: &str, at: &Loc) -> Result<Merge, ExecError> {
         }
         e
     })?;
-    Ok(Merge::While(matchers))
+    Ok(matchers)
 }
 
 fn skip_count(rest: &str, at: &Loc) -> Result<usize, ExecError> {
@@ -668,7 +746,9 @@ fn block(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Block, Exe
             "skip" => skip = Some(skip_count(rest, &at)?),
             "end" => end = true,
             "merge" => merge = Some(merge_rule(rest, &at)?),
-            "each" if rules::is_each_row_header(content) => {
+            // Any line starting with the word, so a malformed `each rows`
+            // gets this error too.
+            "each" => {
                 return Err(err(
                     &at,
                     "each row must be at top level, not inside an if rule",
@@ -885,7 +965,10 @@ fn day_or_month(text: &str, is_day: bool, at: &Loc) -> Result<Test, ExecError> {
 
 /// A table column: an hledger field, or one of the record controls.
 pub(super) enum Column {
-    Field(String),
+    Field {
+        field: String,
+        unnumbered_amount: bool,
+    },
     Skip,
     End,
     Merge,
@@ -905,7 +988,10 @@ fn table(lines: &[&str], file: &Arc<Path>, first_line: u32) -> Result<Vec<Block>
             Some(HledgerField::Control(_)) | None => {
                 Err(err(at, format!("`{name}` is not an hledger field name")))
             }
-            Some(field) => Ok(Column::Field(canonical(field))),
+            Some(field) => Ok(Column::Field {
+                field: canonical(field),
+                unnumbered_amount: is_unnumbered_amount(field),
+            }),
         },
     })
 }
@@ -971,10 +1057,14 @@ pub(super) fn table_rows(
                 continue;
             }
             match column {
-                Column::Field(field) => block.assignments.push(Assignment {
+                Column::Field {
+                    field,
+                    unnumbered_amount,
+                } => block.assignments.push(Assignment {
                     field: field.clone(),
                     template: template(value, &at)?,
                     loc: at.clone(),
+                    unnumbered_amount: *unnumbered_amount,
                 }),
                 Column::Skip => block.skip = Some(skip_count(value, &at)?),
                 Column::End => block.end = true,
@@ -1020,25 +1110,30 @@ fn split_cells(line: &str, delimiter: char) -> Vec<&str> {
 // Whole-program checks
 // ---------------------------------------------------------------------------
 
-/// `%NAME_N` (N at least 2) references among `matchers`, as written.
-fn later_row_refs<'m>(matchers: impl Iterator<Item = &'m Matcher>) -> Vec<String> {
-    matchers
-        .filter_map(|m| m.field.as_ref())
-        .filter(|field| field.later_row().is_some())
+/// The references among `fields` to a later row (`%NAME_N`, N at least 2),
+/// as written.
+fn later_row_refs<'f>(
+    program: &Program,
+    fields: impl Iterator<Item = &'f FieldRef>,
+) -> Vec<String> {
+    fields
+        .filter(|field| field.row(&program.fields) >= 2)
         .map(|field| format!("%{}", field.written))
         .collect()
 }
 
 /// hledger's warnings about the rules: matchers that test a later row's
 /// field where only one row is there to test.
-fn warnings(program: &Program, while_refs: &[String]) -> Vec<String> {
+fn warnings(program: &Program, while_refs: &[FieldRef]) -> Vec<String> {
     let mut out = Vec::new();
     let in_merge_blocks = later_row_refs(
+        program,
         program
             .blocks
             .iter()
             .filter(|b| b.merge.is_some())
-            .flat_map(|b| b.groups.iter().flatten()),
+            .flat_map(|b| b.groups.iter().flatten())
+            .filter_map(|m| m.field.as_ref()),
     );
     if !in_merge_blocks.is_empty() {
         out.push(format!(
@@ -1047,6 +1142,7 @@ fn warnings(program: &Program, while_refs: &[String]) -> Vec<String> {
             in_merge_blocks.join(", ")
         ));
     }
+    let while_refs = later_row_refs(program, while_refs.iter());
     if !while_refs.is_empty() {
         out.push(format!(
             "a merge while rule matches on a later row's field ({}); this never matches, since \
@@ -1055,6 +1151,45 @@ fn warnings(program: &Program, while_refs: &[String]) -> Vec<String> {
         ));
     }
     out
+}
+
+impl Program {
+    /// The last row of a merged record the rules read, by `%FIELD_N` in
+    /// their values (`merge` rules' included) and their `if` rules'
+    /// matchers; 1 when they read no later row. (`each row` reads every row,
+    /// and is not counted.)
+    pub fn last_row_read(&self) -> usize {
+        let values = self
+            .top
+            .iter()
+            .chain(self.blocks.iter().flat_map(|b| b.assignments.iter()))
+            .flat_map(|a| a.template.csv_refs());
+        let matchers = self
+            .blocks
+            .iter()
+            .flat_map(|b| b.groups.iter().flatten())
+            .filter_map(|m| m.field.as_ref());
+        let merges = self
+            .merge
+            .iter()
+            .chain(self.blocks.iter().filter_map(|b| b.merge.as_ref()))
+            .flat_map(|merge| -> Vec<&FieldRef> {
+                match merge {
+                    Merge::Count(_) => Vec::new(),
+                    Merge::By { refs, .. } => refs.iter().flat_map(Template::csv_refs).collect(),
+                    Merge::While { matchers, .. } => {
+                        matchers.iter().filter_map(|m| m.field.as_ref()).collect()
+                    }
+                }
+            });
+        values
+            .chain(matchers)
+            .chain(merges)
+            .map(|field| field.row(&self.fields))
+            .max()
+            .unwrap_or(1)
+            .max(1)
+    }
 }
 
 fn check(program: &Program) -> Result<(), ExecError> {

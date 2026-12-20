@@ -2,13 +2,13 @@
   {
     "tcode": "",
     "tcomment": "",
-    "tdate": "2026-01-05",
+    "tdate": "2026-01-01",
     "tdate2": null,
-    "tdescription": "invoice",
+    "tdescription": "",
     "tindex": 1,
     "tpostings": [
       {
-        "paccount": "assets:receivable",
+        "paccount": "assets:bank",
         "pamount": [
           {
             "acommodity": "",
@@ -30,22 +30,17 @@
           }
         ],
         "pbalanceassertion": null,
-        "pcomment": "invoice 1001, row 2 has assets:receivable",
+        "pcomment": "",
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
         "preal": "RealPosting",
         "pstatus": "Unmarked",
-        "ptags": [
-          [
-            "assets",
-            "receivable"
-          ]
-        ],
+        "ptags": [],
         "ptransaction_": "1"
       },
       {
-        "paccount": "income:sales",
+        "paccount": "income:job",
         "pamount": [
           {
             "acommodity": "",
@@ -67,18 +62,13 @@
           }
         ],
         "pbalanceassertion": null,
-        "pcomment": "invoice 1001, row 2 has assets:receivable",
+        "pcomment": "",
         "pdate": null,
         "pdate2": null,
         "poriginal": null,
         "preal": "RealPosting",
         "pstatus": "Unmarked",
-        "ptags": [
-          [
-            "assets",
-            "receivable"
-          ]
-        ],
+        "ptags": [],
         "ptransaction_": "1"
       }
     ],
@@ -91,7 +81,7 @@
       },
       {
         "sourceColumn": 1,
-        "sourceLine": 4,
+        "sourceLine": 3,
         "sourceName": "fixtures/oracle/import/upstream/csv-merge-test/026.csv"
       }
     ],

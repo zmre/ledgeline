@@ -3,4 +3,4 @@ hledger: Error: fixtures/rules/edge/only-comments.rules:5:1:
 5 | * hledger treats a leading asterisk as a comment too.
   | ^
 unexpected '*'
-expecting blank or comment line, directive, end of input, field assignment, field name list, if rule, or ifs table
+expecting blank or comment line, directive, each row block, end of input, field assignment, field name list, if rule, or ifs table

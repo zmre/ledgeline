@@ -1,3 +1,2 @@
-1001,2026-01-05,invoice,,
-,,,assets:receivable,100
-,,,income:sales,-100
+1,2026-01-01,assets:bank,100,0
+1,2026-01-01,income:job,0,100

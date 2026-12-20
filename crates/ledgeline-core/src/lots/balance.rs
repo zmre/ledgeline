@@ -199,7 +199,10 @@ pub(crate) fn has_dispose_shape(cfg: &Config, account: &str, amounts: &[Amount])
 
 /// `transactionTagGainPostings`: in a disposal, the user-written gain
 /// postings (a Gain-typed account, or failing that the heuristic) are tagged
-/// `gain`, so balancing sets them aside.
+/// `gain`, so balancing sets them aside. With equity conversion postings
+/// only a Gain-typed account's posting is one: the whole entry, gain
+/// included, nets to zero there, so no balance test tells a gain posting
+/// from any other revenue or expense posting.
 pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
     let real: Vec<usize> = (0..t.postings.len())
         .filter(|&at| t.postings[at].is_real())
@@ -224,10 +227,9 @@ pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
         }
         return;
     }
-    // With equity conversion postings the whole entry nets to zero, gain
-    // included, so an expense (a fee) can't be told from a loss: expense
-    // postings are not candidates there.
-    let has_cost_postings = t.has_cost_postings();
+    if t.has_cost_postings() {
+        return;
+    }
     let candidate = |at: usize| {
         let work = &t.postings[at];
         let ty = cfg.account_type(work.account());
@@ -237,7 +239,6 @@ pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
                 .amounts()
                 .iter()
                 .any(|amount| amount.lot.is_some() || cfg.is_lotful(&amount.commodity))
-            && !(has_cost_postings && ty == Some(super::config::AcctType::Expense))
     };
     let candidates: Vec<usize> = real.iter().copied().filter(|&at| candidate(at)).collect();
     if candidates.is_empty() || !real.iter().all(|&at| t.postings[at].has_amount()) {
@@ -256,12 +257,7 @@ pub(crate) fn tag_gain_postings(cfg: &Config, t: &mut WorkTxn) {
         sum
     };
     let residual = sum_of(&mut real.iter().copied().filter(|at| !candidates.contains(at)));
-    let ok = if has_cost_postings {
-        sum_of(&mut real.iter().copied()).is_zero()
-    } else {
-        residual.is_zero() || priceless_close(cfg, t, &real, &residual)
-    };
-    if ok {
+    if residual.is_zero() || priceless_close(cfg, t, &real, &residual) {
         for at in candidates {
             t.postings[at].role = Some(LotRole::Gain);
         }

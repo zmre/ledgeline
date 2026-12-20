@@ -1,11 +1,6 @@
-fields id, date, desc, net, tax
+fields id, date, desc, acct, amt
 merge by %id
 description %desc
-account1 assets:receivable
 each row
- posting
-  account income:sales
-  amount  -%net
- posting
-  account liabilities:sales-tax
-  amount  -%tax
+ account %acct
+ amount  %amt

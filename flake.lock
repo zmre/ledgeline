@@ -73,17 +73,17 @@
     "hledger-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1797534429,
-        "narHash": "sha256-G5zMKv1b34LWOfrRu+y7ODt9CoWozILWYddqKpwTKUU=",
+        "lastModified": 1797795794,
+        "narHash": "sha256-Nd6GEBeDBAKlUeV2OxgN5SsiAFCr+vba4ua2lhmH/DQ=",
         "owner": "simonmichael",
         "repo": "hledger",
-        "rev": "3d2cce8e5320be697b3b64c198811eb53744a127",
+        "rev": "923c00eff14c32d76a43a1591c09cb27b350a3b0",
         "type": "github"
       },
       "original": {
         "owner": "simonmichael",
         "repo": "hledger",
-        "rev": "3d2cce8e5320be697b3b64c198811eb53744a127",
+        "rev": "923c00eff14c32d76a43a1591c09cb27b350a3b0",
         "type": "github"
       }
     },

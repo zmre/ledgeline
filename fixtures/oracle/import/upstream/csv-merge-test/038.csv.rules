@@ -1,3 +1,4 @@
 fields date, x
 each row
-account1 assets:a
+ account assets:a
+ date %date

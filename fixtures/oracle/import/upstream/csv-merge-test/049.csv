@@ -1,0 +1,5 @@
+"txnidx","date","date2","status","code","description","comment","account","amount","commodity","debit","credit","posting-status","posting-comment"
+"1","2026-01-01","2026-01-03","*","2102","Invoice | Company Inc.","qbid:10350","assets:receivable","5555.00","$","5555.00","","",""
+"1","2026-01-01","2026-01-03","*","2102","Invoice | Company Inc.","qbid:10350","revenues:sales","-5555.00","$","","5555.00","","Some Company"
+"2","2026-01-02","","","","Payment","","assets:checking","60","€","60","","",""
+"2","2026-01-02","","","","Payment","","assets:receivable","-60","€","","60","",""

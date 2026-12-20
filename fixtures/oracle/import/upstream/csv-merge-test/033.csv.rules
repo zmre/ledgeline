@@ -1,3 +1,6 @@
-fields date, x
+fields id, date, acct, amt
+merge by %id
+currency $
 each row
- account1 assets:a
+ account %acct
+ amount  %amt
