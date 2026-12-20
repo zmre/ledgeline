@@ -120,7 +120,7 @@ The app has no hledger, so a few things differ from the desktop:
 
 - There is no `hledger` tool. `totals` is added up by Ledgeline itself.
 - Help searches Ledgeline's pages and the accounting guide, but not the hledger manual.
-- In proposed changes, the `hledger check` rows read "not run". The other checks, and the assistant's promises, are checked by Ledgeline (see [The checks](#the-checks)).
+- In proposed changes, Ledgeline answers the `hledger check` rows itself, as it does the other checks and the assistant's promises (see [The checks](#the-checks)).
 
 ## What the assistant may do
 
@@ -360,7 +360,7 @@ Ledgeline applies the proposal to a copy of your books in memory and checks the 
 
 - The journal parses and every transaction balances.
 - Only the proposed transactions change. No transaction the proposal doesn't name may change.
-- `hledger check`, `hledger check accounts` and `hledger check commodities`, run on copies of the books before and after. A check that passed before and fails after fails the proposal. A check that was already failing before is shown as "not run" and doesn't block. So is the whole set when hledger isn't available, or when the books include a file by an absolute or `~/` path, or one outside the books' folder: the copies would still point at the real file, so the checks wouldn't see the change.
+- `hledger check`, `hledger check accounts` and `hledger check commodities`, run on copies of the books before and after. A check that passed before and fails after fails the proposal. A check that was already failing before is shown as "not run" and doesn't block. When hledger isn't available, or the books include a file by an absolute or `~/` path, or one outside the books' folder (the copies would still point at the real file, so hledger wouldn't see the change), Ledgeline answers the three checks itself, from the books it has read, with the results hledger gives and the same rule. A check it can't answer exactly, such as one on books that include CSV data, is shown as "not run" with the reason, and doesn't block.
 
 Separately, an amount in a commodity your books don't have is refused before the proposal is staged, unless the proposal declares that commodity. So is an amount or a price with no currency at all (a house priced at `410000` rather than `$410,000.00`), when your books use currencies.
 
