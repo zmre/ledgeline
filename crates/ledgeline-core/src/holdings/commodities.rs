@@ -11,8 +11,8 @@
 //! and Vanguard's bond ETF, `ALL` the Albanian lek and Allstate. A fixed list
 //! alone would treat a BND holding as cash and drop it from the portfolio. So an
 //! ISO code is a currency only when the journal USES it as money — see
-//! [`Currencies`]. The glyphs (`$`, `€`, `US$`, …) name nothing else and are
-//! always currencies, and so is the empty commodity of bare-number amounts
+//! [`Currencies`]. The glyphs (`$`, `€`, `₹`, `US$`, …) name nothing else and
+//! are always currencies, and so is the empty commodity of bare-number amounts
 //! (`2,500.00` with no symbol): books written that way keep their money in it.
 //!
 //! # Counting units
@@ -212,36 +212,76 @@ pub fn is_us_dollar(commodity: &str) -> bool {
     matches!(commodity, "$" | "USD" | "US$")
 }
 
-/// The ISO-4217 code a journal's currency commodity stands for, when it can
-/// only mean one: `$`/`US$`/`USD` → `USD`, `€` → `EUR`, `£` → `GBP`, the
-/// prefixed dollars (`C$` → `CAD`, …), and an active ISO code as itself.
-/// `None` for anything else, including `¥` (yen or yuan).
+/// The ISO-4217 code a currency commodity stands for by Ledgeline's built-in
+/// table, when it can only mean one: `$`/`US$` → `USD`, `€` → `EUR`, `₹` →
+/// `INR`, the prefixed dollars (`C$` → `CAD`, `R$` → `BRL`, …), and an active
+/// ISO code as itself. `None` for anything else, including the glyphs that
+/// name several currencies (`¥`, `kr`, `₨`).
 ///
 /// A coin is looked up on Yahoo as `<SYMBOL>-<this>`. A `$` is taken
 /// as the US dollar, as everywhere else in the holdings engine
 /// ([`is_us_dollar`]).
 #[must_use]
 pub fn currency_iso_code(commodity: &str) -> Option<&str> {
-    match commodity {
-        "$" | "US$" => Some("USD"),
-        "€" => Some("EUR"),
-        "£" => Some("GBP"),
-        "C$" => Some("CAD"),
-        "A$" => Some("AUD"),
-        "HK$" => Some("HKD"),
-        "NZ$" => Some("NZD"),
-        "S$" => Some("SGD"),
-        code if is_iso_code(code) => Some(code),
-        _ => None,
+    match glyph(commodity) {
+        Some(iso) => iso,
+        None => is_iso_code(commodity).then_some(commodity),
     }
 }
 
-/// The currency glyphs hledger journals commonly use.
+/// The currency glyphs Ledgeline knows. `Some(Some(code))` for a glyph that
+/// stands for one currency, `Some(None)` for one that is money but names
+/// several (`¥` is the yen and the yuan, `kr` four crowns, `₨` five rupees),
+/// and `None` for anything that is not a currency glyph at all.
+///
+/// A glyph is always money, however the journal uses it: none of these is a
+/// ticker. Bare `R` (the rand, and also Ryder System's ticker) and `RM` (the
+/// ringgit, and Regional Management's) are left out for that reason.
+fn glyph(commodity: &str) -> Option<Option<&'static str>> {
+    Some(match commodity {
+        "$" | "US$" => Some("USD"),
+        "€" => Some("EUR"),
+        "£" => Some("GBP"),
+        "C$" | "CA$" => Some("CAD"),
+        "A$" | "AU$" => Some("AUD"),
+        "HK$" => Some("HKD"),
+        "NZ$" => Some("NZD"),
+        "S$" => Some("SGD"),
+        "NT$" => Some("TWD"),
+        "MX$" => Some("MXN"),
+        "R$" => Some("BRL"),
+        "₹" => Some("INR"),
+        "₩" => Some("KRW"),
+        "₽" => Some("RUB"),
+        "₺" => Some("TRY"),
+        "₪" => Some("ILS"),
+        "฿" => Some("THB"),
+        "₱" => Some("PHP"),
+        "₫" => Some("VND"),
+        "₴" => Some("UAH"),
+        "₦" => Some("NGN"),
+        "₸" => Some("KZT"),
+        "₼" => Some("AZN"),
+        "₾" => Some("GEL"),
+        "₮" => Some("MNT"),
+        "₭" => Some("LAK"),
+        "₲" => Some("PYG"),
+        "₵" => Some("GHS"),
+        "৳" => Some("BDT"),
+        "៛" => Some("KHR"),
+        "円" => Some("JPY"),
+        "zł" => Some("PLN"),
+        "Kč" => Some("CZK"),
+        "Ft" => Some("HUF"),
+        "Rp" => Some("IDR"),
+        "¥" | "￥" | "kr" | "₨" => None,
+        _ => return None,
+    })
+}
+
+/// The currency glyphs hledger journals commonly use ([`glyph`]).
 fn is_glyph(commodity: &str) -> bool {
-    matches!(
-        commodity,
-        "$" | "€" | "£" | "¥" | "US$" | "C$" | "A$" | "HK$" | "NZ$" | "S$"
-    )
+    glyph(commodity).is_some()
 }
 
 /// An active ISO-4217 alphabetic code.
@@ -432,11 +472,27 @@ mod tests {
             ("€", "EUR"),
             ("£", "GBP"),
             ("C$", "CAD"),
+            ("CA$", "CAD"),
+            ("NT$", "TWD"),
+            ("R$", "BRL"),
+            ("₹", "INR"),
+            ("₩", "KRW"),
+            ("₽", "RUB"),
+            ("₺", "TRY"),
+            ("₪", "ILS"),
+            ("฿", "THB"),
+            ("₱", "PHP"),
+            ("₫", "VND"),
+            ("₴", "UAH"),
+            ("₦", "NGN"),
+            ("zł", "PLN"),
+            ("円", "JPY"),
             ("CHF", "CHF"),
+            ("INR", "INR"),
         ] {
             assert_eq!(currency_iso_code(commodity), Some(iso), "{commodity}");
         }
-        for commodity in ["¥", "BTC", "USDT", "VTI", ""] {
+        for commodity in ["¥", "￥", "kr", "₨", "R", "RM", "BTC", "USDT", "VTI", ""] {
             assert_eq!(currency_iso_code(commodity), None, "{commodity}");
         }
     }
@@ -444,12 +500,18 @@ mod tests {
     #[test]
     fn glyphs_are_always_currencies() {
         let none = Currencies::default();
-        for commodity in ["$", "€", "£", "¥", "US$", "C$", "A$", "HK$", "NZ$", "S$"] {
+        for commodity in [
+            "$", "€", "£", "¥", "US$", "C$", "A$", "HK$", "NZ$", "S$", "₹", "₩", "₽", "₺", "₪", "฿",
+            "₱", "₫", "₴", "₦", "R$", "zł", "kr", "₨", "￥",
+        ] {
             assert!(
                 none.is_currency(commodity),
                 "{commodity} should be a currency"
             );
         }
+        // A bare `R` is the rand and Ryder System's ticker: not a glyph.
+        assert!(!none.is_currency("R"));
+        assert!(!none.is_currency("RM"));
     }
 
     #[test]
