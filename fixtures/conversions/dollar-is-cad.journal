@@ -1,0 +1,19 @@
+; Invented Canadian books: `$` here is the Canadian dollar, said with a
+; `currency:` tag that hledger ignores and Ledgeline reads.
+
+commodity $1,000.00  ; currency: CAD
+commodity 1,000. SHOP
+
+account assets:bank:td           ; type: C
+account assets:brokerage         ; type: A
+account equity:opening           ; type: E
+
+P 2026-06-30 SHOP $150.00
+
+2026-01-01 Opening balances
+    assets:bank:td            $10,000.00
+    equity:opening
+
+2026-02-01 Buy Shopify
+    assets:brokerage          10 SHOP @ $120.00
+    assets:bank:td

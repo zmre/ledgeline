@@ -1,0 +1,99 @@
+; Invented multi-currency books for the commodity filter and conversion work.
+;
+; Rupees are the most used currency, but nothing declares a "main" one.
+; Dollars and euros are held as cash. AAPL is priced in dollars and SAP only
+; in euros, so valuing SAP in rupees needs the chain SAP → € → $ → ₹. VTI has
+; a cost and no market price. Reward points have no price at all. AI tokens
+; are bought at two different per-token costs, with a kTOK unit alias. A
+; Paris dinner is in euros, paid by a dollar card.
+
+commodity ₹1,000.00
+commodity $1,000.00
+commodity €1,000.00
+commodity 1,000. POINTS
+commodity 1,000. TOK  ; AI tokens
+                      ; alias: 1e-3 kTOK
+commodity 1,000. AAPL
+commodity 1,000. SAP
+commodity 1,000. VTI
+
+account assets:bank:hdfc         ; type: C
+account assets:bank:chase        ; type: C
+account assets:cash:eur          ; type: C
+account assets:brokerage:us      ; type: A
+account assets:brokerage:de      ; type: A
+account assets:rewards           ; type: A
+account liabilities:card         ; type: L
+account equity:opening           ; type: E
+account income:salary            ; type: R
+account income:rewards           ; type: R
+account expenses:food            ; type: X
+account expenses:travel          ; type: X
+account expenses:ai              ; type: X
+
+P 2026-01-01 $ ₹83.00
+P 2026-04-01 $ ₹84.00
+P 2026-06-30 $ ₹85.00
+P 2026-01-01 € $1.08
+P 2026-06-30 € $1.10
+P 2026-01-15 AAPL $185.00
+P 2026-06-30 AAPL $210.00
+P 2026-06-30 SAP €180.00
+
+2026-01-01 Opening balances
+    assets:bank:hdfc        ₹500,000.00
+    assets:bank:chase         $5,000.00
+    equity:opening         ₹-500,000.00
+    equity:opening           $-5,000.00
+
+2026-01-15 Buy Apple
+    assets:brokerage:us     10 AAPL @ $185.00
+    assets:bank:chase
+
+2026-01-31 Salary
+    assets:bank:hdfc        ₹150,000.00
+    income:salary
+
+2026-02-10 Dollars to euros
+    assets:cash:eur           €1,000.00 @@ $1,090.00
+    assets:bank:chase
+
+2026-02-28 Salary
+    assets:bank:hdfc        ₹150,000.00
+    income:salary
+
+2026-03-01 Buy SAP
+    assets:brokerage:de        2 SAP @ €170.00
+    assets:cash:eur
+
+2026-03-05 Dinner in Paris
+    expenses:travel              €80.00 @@ $88.00
+    liabilities:card
+
+2026-03-10 AI usage
+    expenses:ai             120,000 TOK @ $0.000003
+    liabilities:card
+
+2026-03-15 Groceries
+    expenses:food             ₹6,500.00
+    assets:bank:hdfc
+
+2026-03-31 Salary
+    assets:bank:hdfc        ₹150,000.00
+    income:salary
+
+2026-04-01 Card rewards
+    assets:rewards            500 POINTS
+    income:rewards
+
+2026-04-10 AI usage
+    expenses:ai             200,000 TOK @ $0.0000025
+    liabilities:card
+
+2026-05-01 Buy Vanguard
+    assets:brokerage:us        5 VTI @ $250.00
+    assets:bank:chase
+
+2026-06-15 Pay the card
+    liabilities:card            $88.86
+    assets:bank:chase
