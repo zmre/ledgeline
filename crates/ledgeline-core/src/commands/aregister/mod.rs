@@ -1,0 +1,469 @@
+//! `hledger aregister ACCTPAT [QUERY]`: one account's transactions, one row
+//! each, with the other accounts they touch, what they changed the account
+//! by and its running balance. As hledger 2.0.99 computes it (its
+//! `accountTransactionsReport`).
+//!
+//! What it does, checked on hledger 2.0.99, 2026-12-20:
+//!
+//! - **The account** is the alphabetically first account name, declared or
+//!   posted to (parents included), that `ACCTPAT` matches (a
+//!   case-insensitive infix regular expression). Its postings are those to
+//!   it or its subaccounts (case-sensitively); with `--pivot`, by the
+//!   pivoted name or the posting's own account.
+//! - **Transactions** are those with a posting to the account (among the
+//!   postings `-C`/`-P`/`-U` and `-R` keep, when given). Positive `cur:` and
+//!   `amt:` terms then keep only matching amounts in every posting, and drop
+//!   postings left with none. A transaction shows when the query, the flags
+//!   and the period select one of its postings (by the posting's own date).
+//! - **Its row:** the date is the earliest of its selected postings to the
+//!   account, else the transaction's. The change is what those postings
+//!   add up to; when the query selects none of them (`areg checking
+//!   expenses`), the negated sum of its other selected postings. The other
+//!   accounts are the other selected postings' accounts, one per posting
+//!   (real ones only, when there are any); with none, the account's own.
+//!   It is split when they name more than one account.
+//! - **`--date2`** dates the postings and the row by secondary dates (a
+//!   posting's, else its transaction's, else the primary ones), which then
+//!   order the rows too.
+//! - **Order:** by date, then journal order.
+//! - **Balance:** historical by default (from the account's selected
+//!   postings before the period's start, when it has one), `--cumulative`
+//!   from zero. `-A` shows the running average change per transaction and
+//!   starts from zero unless `-H` (then from the average over the earlier
+//!   transactions). A transaction that changes nothing is hidden unless
+//!   `-E` or `-A`, but still counts.
+//! - **`--invert`** negates the changes and the running balance, but not
+//!   the balance brought forward from before the period.
+//! - **Ignored:** an interval, `--depth`, `--related` (the default), and
+//!   `--drop` (only hledger's text output drops names, not its JSON).
+
+use std::collections::{BTreeSet, HashSet};
+
+use crate::hledger::json;
+use crate::model::{Journal, Posting, PostingType, Transaction};
+use crate::report_options::{Accumulation, Calculation, ReportOptions};
+use crate::reports::mixed_amount::MixedAmount;
+
+use super::CommandError;
+use super::balance::amounts::{self, Precisions, Styles};
+use super::balance::posting_date;
+use super::register::{
+    Matcher, Running, Tags, json_amount, json_posting, json_status, pivot_refusal,
+};
+
+/// `hledger aregister` over `files` (one per `-f`, in order): one row per
+/// line of hledger's `areg -O json`.
+///
+/// # Errors
+/// [`CommandError::Unsupported`] for an option this engine doesn't compute
+/// for `aregister` yet (see [`refuse_options`]); [`CommandError::Invalid`]
+/// with no account pattern, or one that matches no account, as hledger
+/// refuses; otherwise what [`super::load`] refuses.
+pub fn aregister(
+    files: &[&Journal],
+    options: &ReportOptions,
+) -> Result<Vec<json::AregisterRow>, CommandError> {
+    refuse_options(options)?;
+    let journal = super::load(files, options)?;
+    let matcher = Matcher::new(&journal, options);
+    let named = named_postings(&journal, &matcher)?;
+    let account = chosen_account(&journal, &named, options.account.as_deref())?;
+    let in_account = |names: &Names| names.iter().any(|name| is_within(name, &account));
+    let mut items = Vec::new();
+    let mut prior = Prior::default();
+    for (txn, postings) in journal.transactions.iter().zip(&named) {
+        if !postings
+            .iter()
+            .any(|(posting, names)| in_account(names) && matcher.flags_keep(txn, posting))
+        {
+            continue;
+        }
+        let kept = kept_postings(txn, postings, &matcher)?;
+        prior.add(&kept, &in_account)?;
+        if let Some(item) = Item::of(txn, kept, &in_account, options.date2)? {
+            items.push(item);
+        }
+    }
+    items.sort_by(|a, b| a.date.cmp(&b.date).then(a.txn.index.0.cmp(&b.txn.index.0)));
+    let mut running = if historical(options) {
+        Running::starting(options.average, prior.sum, prior.transactions)?
+    } else {
+        Running::starting(options.average, MixedAmount::new(), 0)?
+    };
+    let styles = Styles::of(&journal);
+    let show_empty = options.empty || options.average;
+    let mut rows = Vec::with_capacity(items.len());
+    for item in items {
+        let balance = running.add(&item.change)?;
+        if !show_empty && amounts::looks_zero(&item.change, &item.precisions) {
+            continue;
+        }
+        rows.push(item.row(&balance, &matcher.tags, &styles));
+    }
+    Ok(rows)
+}
+
+/// What `aregister` would show differently and this engine doesn't compute.
+pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
+    let pivot = pivot_refusal(options.pivot.as_deref(), "aregister");
+    let refused: [(bool, &str); 10] = [
+        (
+            options.calculation != Calculation::Sum,
+            "aregister with a calculation other than --sum",
+        ),
+        (
+            options.cost.is_some(),
+            "aregister with costs (-B, --value=cost)",
+        ),
+        (
+            options.valuation.is_some(),
+            "aregister with market values (-V, -X, --value)",
+        ),
+        (options.infer_costs, "--infer-costs"),
+        (options.infer_equity, "--infer-equity"),
+        (options.lots, "aregister --lots"),
+        // With a period, hledger selects by both kinds of date, and a
+        // `date:` term differently from -b/-e/-p: not followed yet.
+        (
+            options.date2 && (options.begin.is_some() || options.end.is_some()),
+            "aregister --date2 with a report period",
+        ),
+        (options.query.has_date2(), "aregister with a date2: query"),
+        // hledger picks the transactions by the account's postings that
+        // these terms keep, and the rows by every term: not followed yet.
+        (
+            has_status_or_real_term(options),
+            "aregister with a status: or real: query term",
+        ),
+        (pivot.is_some(), pivot.as_deref().unwrap_or_default()),
+    ];
+    if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
+        return Err(CommandError::Unsupported((*what).to_string()));
+    }
+    match options.query.unsupported() {
+        Some(why) => Err(CommandError::Unsupported(why.to_string())),
+        None => Ok(()),
+    }
+}
+
+/// Whether the query has a `status:` or `real:` term, negated or not.
+fn has_status_or_real_term(options: &ReportOptions) -> bool {
+    crate::query::tokens(options.query.raw()).is_ok_and(|terms| {
+        terms.iter().any(|term| {
+            let mut rest = term.as_str();
+            while let Some(after) = rest.strip_prefix("not:") {
+                rest = after;
+            }
+            rest.starts_with("status:") || rest.starts_with("real:")
+        })
+    })
+}
+
+/// Whether the balance runs from before the period: by default, but not
+/// with `--cumulative`, nor with `-A` unless `-H`.
+fn historical(options: &ReportOptions) -> bool {
+    match options.accumulation {
+        Accumulation::Historical => true,
+        Accumulation::Cumulative => false,
+        Accumulation::Change => !options.average,
+    }
+}
+
+/// The names a posting goes by: its pivoted name and its own account with
+/// `--pivot`, else its account. The first is the one shown.
+type Names = Vec<String>;
+
+/// Each transaction's postings (balance assertion carriers left out), with
+/// the names each goes by.
+fn named_postings<'j>(
+    journal: &'j Journal,
+    matcher: &Matcher<'_>,
+) -> Result<Vec<Vec<(&'j Posting, Names)>>, CommandError> {
+    journal
+        .transactions
+        .iter()
+        .map(|txn| {
+            txn.postings
+                .iter()
+                .filter(|posting| !crate::lots::is_assertion_carrier(posting))
+                .map(|posting| {
+                    let names = match &matcher.options.pivot {
+                        None => vec![posting.account.0.clone()],
+                        Some(fields) => vec![
+                            super::balance::pivot_name(txn, posting, fields, &|p| {
+                                matcher.tags.for_query(p)
+                            })?,
+                            posting.account.0.clone(),
+                        ],
+                    };
+                    Ok((posting, names))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The account `pattern` picks: the alphabetically first declared or
+/// posted-to account name (parents included) it matches.
+fn chosen_account(
+    journal: &Journal,
+    named: &[Vec<(&Posting, Names)>],
+    pattern: Option<&str>,
+) -> Result<String, CommandError> {
+    const HELP: &str = "aregister needs an ACCTPAT argument to select an account";
+    let Some(pattern) = pattern else {
+        return Err(CommandError::Invalid(format!(
+            "{HELP}.\nPlease provide an account name or a (case-insensitive, infix, regexp) pattern."
+        )));
+    };
+    let regex = regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .size_limit(1 << 20)
+        .build()
+        .map_err(|_| {
+            CommandError::Unsupported(format!(
+                "the aregister account pattern `{}`",
+                pattern.escape_debug()
+            ))
+        })?;
+    let mut names: BTreeSet<&str> = journal
+        .accounts
+        .iter()
+        .map(|declared| declared.name.0.as_str())
+        .collect();
+    for (_, posting_names) in named.iter().flatten() {
+        let shown = posting_names[0].as_str();
+        names.extend(
+            shown
+                .match_indices(':')
+                .map(|(at, _)| &shown[..at])
+                .chain([shown]),
+        );
+    }
+    names
+        .into_iter()
+        .find(|name| regex.is_match(name))
+        .map(str::to_string)
+        .ok_or_else(|| {
+            CommandError::Invalid(format!(
+                "{HELP}, but {pattern:?} did not match any account."
+            ))
+        })
+}
+
+/// Whether `name` is `account` or one of its subaccounts.
+fn is_within(name: &str, account: &str) -> bool {
+    name.strip_prefix(account)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+}
+
+/// A posting after the `cur:`/`amt:` filter: the amount kept (`raw`), as
+/// shown (`shown`, negated with `--invert`), its precisions, its date,
+/// whether the query, flags and period select it, and whether (ignoring the
+/// period) it is selected before the period's start.
+struct Kept<'j> {
+    posting: &'j Posting,
+    names: Names,
+    raw: MixedAmount,
+    shown: MixedAmount,
+    precisions: Precisions,
+    date: &'j str,
+    selected: bool,
+    before_start: bool,
+}
+
+/// A transaction's postings that survive the `cur:`/`amt:` filter, each
+/// judged against the query (its kept amounts in place of its own), the
+/// flags and the period.
+fn kept_postings<'j>(
+    txn: &'j Transaction,
+    postings: &[(&'j Posting, Names)],
+    matcher: &Matcher<'_>,
+) -> Result<Vec<Kept<'j>>, CommandError> {
+    let options = matcher.options;
+    let filters = options.query.filters_amounts();
+    let mut kept = Vec::new();
+    for (posting, names) in postings {
+        let Some((raw, precisions)) = matcher.kept_amount(posting)? else {
+            continue;
+        };
+        let shown = if options.invert {
+            amounts::negate(&raw)?
+        } else {
+            raw.clone()
+        };
+        let filtered;
+        let judged: &Posting = if filters {
+            filtered = Posting {
+                amounts: posting
+                    .amounts
+                    .iter()
+                    .filter(|a| options.query.keeps_amount(a))
+                    .cloned()
+                    .collect(),
+                ..(*posting).clone()
+            };
+            &filtered
+        } else {
+            posting
+        };
+        let (_, matched) = matcher.selects(txn, judged)?;
+        let date = posting_date(txn, posting, options.date2);
+        let after_begin = options.begin.as_deref().is_none_or(|begin| date >= begin);
+        let before_end = options.end.as_deref().is_none_or(|end| date < end);
+        kept.push(Kept {
+            posting,
+            names: names.clone(),
+            raw,
+            shown,
+            precisions,
+            date,
+            selected: matched && after_begin && before_end,
+            before_start: matched && !after_begin,
+        });
+    }
+    Ok(kept)
+}
+
+/// The account's postings before the period, which `-H` starts from: how
+/// many transactions have one, and what they add up to (never inverted).
+#[derive(Default)]
+struct Prior {
+    transactions: usize,
+    sum: MixedAmount,
+}
+
+impl Prior {
+    /// A transaction's postings to the account before the period, if any.
+    fn add(
+        &mut self,
+        kept: &[Kept<'_>],
+        in_account: &dyn Fn(&Names) -> bool,
+    ) -> Result<(), CommandError> {
+        let mut any = false;
+        for posting in kept
+            .iter()
+            .filter(|k| k.before_start && in_account(&k.names))
+        {
+            amounts::add(&mut self.sum, &posting.raw)?;
+            any = true;
+        }
+        if any {
+            self.transactions += 1;
+        }
+        Ok(())
+    }
+}
+
+/// One transaction's row, before its balance is known.
+struct Item<'j> {
+    txn: &'j Transaction,
+    kept: Vec<Kept<'j>>,
+    date: String,
+    change: MixedAmount,
+    precisions: Precisions,
+    other_accounts: Vec<String>,
+    split: bool,
+}
+
+impl<'j> Item<'j> {
+    /// `txn`'s row, or `None` when the query selects none of its postings.
+    /// With `date2`, dated by secondary dates.
+    fn of(
+        txn: &'j Transaction,
+        kept: Vec<Kept<'j>>,
+        in_account: &dyn Fn(&Names) -> bool,
+        date2: bool,
+    ) -> Result<Option<Self>, CommandError> {
+        let selected: Vec<&Kept<'_>> = kept.iter().filter(|k| k.selected).collect();
+        if selected.is_empty() {
+            return Ok(None);
+        }
+        let (this, other): (Vec<&Kept<'_>>, Vec<&Kept<'_>>) =
+            selected.iter().partition(|k| in_account(&k.names));
+        let distinct_others: HashSet<&str> = other.iter().map(|k| k.names[0].as_str()).collect();
+        let summarised = if distinct_others.is_empty() {
+            &this
+        } else {
+            &other
+        };
+        let any_real = summarised
+            .iter()
+            .any(|k| k.posting.ptype == PostingType::Regular);
+        let other_accounts = summarised
+            .iter()
+            .filter(|k| !any_real || k.posting.ptype == PostingType::Regular)
+            .map(|k| k.names[0].clone())
+            .collect();
+        let (counted, negated) = if this.is_empty() {
+            (&other, true)
+        } else {
+            (&this, false)
+        };
+        let mut change = MixedAmount::new();
+        let mut precisions = Precisions::default();
+        for k in counted {
+            amounts::add(&mut change, &k.shown)?;
+            precisions.merge(&k.precisions);
+        }
+        if negated {
+            change = amounts::negate(&change)?;
+        }
+        let date = this
+            .iter()
+            .map(|k| k.date)
+            .min()
+            .unwrap_or_else(|| {
+                txn.date2
+                    .as_deref()
+                    .filter(|_| date2)
+                    .unwrap_or(txn.date.as_str())
+            })
+            .to_string();
+        let split = distinct_others.len() > 1;
+        Ok(Some(Self {
+            txn,
+            kept,
+            date,
+            change,
+            precisions,
+            other_accounts,
+            split,
+        }))
+    }
+
+    /// The row in hledger's JSON shape, with the balance after it.
+    fn row(self, balance: &MixedAmount, tags: &Tags<'_>, styles: &Styles) -> json::AregisterRow {
+        let posting =
+            |k: &Kept<'_>| json_posting(tags, styles, k.posting, k.names[0].clone(), &k.shown);
+        let transaction = |date: &str, postings: Vec<json::Posting>| json::Transaction {
+            index: u64::from(self.txn.index.0),
+            date: date.to_string(),
+            date2: self.txn.date2.clone(),
+            status: json_status(self.txn.status),
+            code: self.txn.code.clone(),
+            description: self.txn.description.clone(),
+            comment: self.txn.comment.clone(),
+            tags: self.txn.tags.clone(),
+            postings,
+        };
+        json::AregisterRow {
+            original: transaction(&self.txn.date, self.kept.iter().map(posting).collect()),
+            transaction: transaction(
+                &self.date,
+                self.kept
+                    .iter()
+                    .filter(|k| k.selected)
+                    .map(posting)
+                    .collect(),
+            ),
+            split: self.split,
+            other_accounts: self.other_accounts,
+            change: json_amount(styles, &self.change),
+            balance: json_amount(styles, balance),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

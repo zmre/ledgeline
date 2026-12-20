@@ -38,7 +38,7 @@
 //!
 //! The account tree, which accounts are shown and their order: [`tree`].
 
-mod amounts;
+pub(super) mod amounts;
 mod tree;
 
 use crate::hledger::json;
@@ -288,7 +288,7 @@ fn select(
 
 /// The date a report places `posting` on: its own, else its transaction's;
 /// with `--date2` the secondary dates first.
-fn posting_date<'a>(txn: &'a Transaction, posting: &'a Posting, date2: bool) -> &'a str {
+pub(super) fn posting_date<'a>(txn: &'a Transaction, posting: &'a Posting, date2: bool) -> &'a str {
     let primary = posting.date.as_deref().unwrap_or(&txn.date);
     if date2 {
         posting
@@ -303,7 +303,7 @@ fn posting_date<'a>(txn: &'a Transaction, posting: &'a Posting, date2: bool) -> 
 
 /// `account` clipped to the report's depth: its first N components, or
 /// `...` for a depth of 0.
-fn clip(account: &str, options: &ReportOptions) -> String {
+pub(super) fn clip(account: &str, options: &ReportOptions) -> String {
     match options.depth.depth_for(account) {
         None => account.to_string(),
         Some(0) => "...".to_string(),
@@ -332,7 +332,7 @@ fn declared_accounts(journal: &Journal, options: &ReportOptions) -> Vec<String> 
 
 /// A posting's `--pivot` name: each field's value, `-` when empty, joined
 /// with `:`.
-fn pivot_name(
+pub(super) fn pivot_name(
     txn: &Transaction,
     posting: &Posting,
     fields: &[PivotField],

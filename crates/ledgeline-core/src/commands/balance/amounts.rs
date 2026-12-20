@@ -30,12 +30,12 @@ const PERCENT_COMMODITIES: &str = "Cannot calculate percentages if accounts have
 
 /// What an amount can't be computed exactly in: a sum past this engine's
 /// decimals (hledger's are unbounded).
-fn overflow(_: crate::DecError) -> CommandError {
+pub(crate) fn overflow(_: crate::DecError) -> CommandError {
     CommandError::Unsupported("amounts too large to add exactly".to_string())
 }
 
 /// Each commodity's display style in the report.
-pub(super) struct Styles {
+pub(crate) struct Styles {
     styles: HashMap<String, AmountStyle>,
     /// `--count`: hledger leaves counts in their own style, whole numbers
     /// with their averages at one decimal place.
@@ -54,7 +54,7 @@ fn plain_style(precision: u32) -> AmountStyle {
 }
 
 /// A posting's `amounts` as one cell.
-pub(super) fn of<'a>(
+pub(crate) fn of<'a>(
     amounts: impl IntoIterator<Item = &'a crate::model::Amount>,
 ) -> Result<MixedAmount, CommandError> {
     let mut cell = MixedAmount::new();
@@ -71,11 +71,11 @@ pub(super) fn of<'a>(
 /// multiplied amount keeps the matched amount's. Core's amounts carry the
 /// same in their style.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Precisions(BTreeMap<Commodity, u32>);
+pub(crate) struct Precisions(BTreeMap<Commodity, u32>);
 
 impl Precisions {
     /// Those of `amounts`.
-    pub(super) fn of<'a>(amounts: impl IntoIterator<Item = &'a crate::model::Amount>) -> Self {
+    pub(crate) fn of<'a>(amounts: impl IntoIterator<Item = &'a crate::model::Amount>) -> Self {
         let mut precisions = Self::default();
         for amount in amounts {
             precisions.raise(&amount.commodity, amount.style.precision);
@@ -84,7 +84,7 @@ impl Precisions {
     }
 
     /// `other`'s merged in: a sum's precision is its parts' largest.
-    pub(super) fn merge(&mut self, other: &Self) {
+    pub(crate) fn merge(&mut self, other: &Self) {
         for (commodity, precision) in &other.0 {
             self.raise(commodity, *precision);
         }
@@ -102,7 +102,7 @@ impl Precisions {
 /// `$0.001`, written so, is shown, while an auto posting's `$1.00 * 0.001`
 /// is hidden. Checked on hledger 2.0.99, 2026-12-19. A commodity with no
 /// precision noted is compared exactly.
-pub(super) fn looks_zero(amount: &MixedAmount, precisions: &Precisions) -> bool {
+pub(crate) fn looks_zero(amount: &MixedAmount, precisions: &Precisions) -> bool {
     amount.iter().all(|(commodity, quantity)| {
         let shown = precisions
             .0
@@ -131,7 +131,7 @@ impl Styles {
     /// hledger 2.0.99, 2026-12-20: with `commodity $1,000.00`, `$0.001` is
     /// styled with two places; an undeclared `€1.00` then `€0.004` with
     /// three.
-    pub(super) fn of(journal: &Journal) -> Self {
+    pub(crate) fn of(journal: &Journal) -> Self {
         let styles = crate::lots::config::canonical_styles(journal)
             .into_iter()
             .map(|(commodity, style)| (commodity.0, style))
@@ -166,7 +166,7 @@ impl Styles {
     }
 
     /// `amount` in the shape of hledger's JSON, each commodity in its style.
-    pub(super) fn json(&self, amount: &MixedAmount) -> json::MixedAmount {
+    pub(crate) fn json(&self, amount: &MixedAmount) -> json::MixedAmount {
         amount
             .iter()
             .map(|(commodity, quantity)| json::Amount {
@@ -193,7 +193,7 @@ impl Styles {
 
 /// `other` added into `sum`, commodity by commodity. A commodity that sums
 /// to zero stays, as in hledger's sums.
-pub(super) fn add(sum: &mut MixedAmount, other: &MixedAmount) -> Result<(), CommandError> {
+pub(crate) fn add(sum: &mut MixedAmount, other: &MixedAmount) -> Result<(), CommandError> {
     other
         .iter()
         .try_for_each(|(commodity, quantity)| sum.accumulate(commodity, *quantity))
@@ -201,7 +201,7 @@ pub(super) fn add(sum: &mut MixedAmount, other: &MixedAmount) -> Result<(), Comm
 }
 
 /// `amount` negated.
-pub(super) fn negate(amount: &MixedAmount) -> Result<MixedAmount, CommandError> {
+pub(crate) fn negate(amount: &MixedAmount) -> Result<MixedAmount, CommandError> {
     amount.ma_neg().map_err(overflow)
 }
 

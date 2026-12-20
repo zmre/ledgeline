@@ -1,0 +1,629 @@
+//! `hledger register`: the postings a query selects, one row each in date
+//! order with a running total; with an interval, one summary row per
+//! account and period. As hledger 2.0.99 computes it (its
+//! `postingsReport`).
+//!
+//! What it does, checked on hledger 2.0.99, 2026-12-20:
+//!
+//! - **The span** is the report period, its open ends filled from the
+//!   journal's dates, primary and secondary both (`balance` reads one kind),
+//!   then widened to whole intervals as [`ReportOptions::span`] does.
+//! - **Postings** are selected one at a time as `balance` selects them: the
+//!   query ([`Query::matches_as`](crate::query::Query::matches_as), the
+//!   pivoted name or the posting's own account for account terms), `-C`,
+//!   `-P`, `-U` (a posting's own mark, else its transaction's) and `-R`.
+//!   Each is dated by its own date (a `date:` tag, else its transaction's;
+//!   with `--date2` its secondary date first, a `date2:` tag, else its
+//!   transaction's, which then also orders, groups and shows the rows and
+//!   is what `-b`/`-e`/`-p` and `date:` select by).
+//!   Positive `cur:` and `amt:` terms then keep only a posting's matching
+//!   amounts, and drop a posting left with none. Postings after the span
+//!   are left out; those before it only start `-H`'s running total.
+//! - **`--related`** shows, for every transaction with a selected posting,
+//!   its other postings instead: those the query (with the span's end)
+//!   doesn't select, whatever their date, amount-filtered the same way.
+//! - **Order:** by date; postings on one date stay in journal order.
+//! - **Zero amounts** are hidden unless `-E` or `-A`, judged at each
+//!   amount's own precision ([`amounts::looks_zero`]); an amountless
+//!   posting is a zero.
+//! - **The running total** adds each row's amount; `-H` starts it from the
+//!   selected postings before the span (`--cumulative` is the default).
+//!   `-A` shows the running average instead: after the n-th row,
+//!   `avg + (amount - avg) / n`, with `-H` counting from the postings
+//!   before the span and starting from their average. hledger writes a
+//!   quantity with at most ten decimal places.
+//! - **With an interval**, each period's postings become one summary
+//!   posting per account, its name clipped to the depth first, in name
+//!   order, a zero one hidden unless `-E`/`-A`. With `-E` a period with no
+//!   postings is one row with no account and no amount. A summary posting
+//!   is a real posting with no description, dated its period's start.
+//! - **Dates and descriptions:** a row shows its date when it is the first
+//!   of its transaction or its date differs from the row before; the
+//!   description only on a transaction's first row. Summary rows show the
+//!   date on each period's first row and never a description.
+//! - **`--depth`** clips account names (to `...` at 0). `--drop` changes
+//!   only hledger's text output, not its JSON, so nothing here.
+//! - **`--invert`** negates every amount before anything is added, `-H`'s
+//!   starting total included.
+
+use crate::Dec;
+use crate::hledger::json;
+use crate::model::{Journal, Posting, PostingType, Status, Transaction};
+use crate::report_options::{
+    Accumulation, Calculation, DataRange, DateSpan, JournalDates, PivotField, ReportOptions,
+};
+use crate::reports::mixed_amount::MixedAmount;
+
+use super::CommandError;
+use super::balance::amounts::{self, Precisions, Styles};
+use super::balance::{clip, pivot_name, posting_date};
+
+/// `hledger register` over `files` (one per `-f`, in order): one row per
+/// line of hledger's `reg -O json`.
+///
+/// # Errors
+/// [`CommandError::Unsupported`] for an option this engine doesn't compute
+/// for `register` yet (see [`refuse_options`]); otherwise what
+/// [`super::load`] refuses.
+pub fn register(
+    files: &[&Journal],
+    options: &ReportOptions,
+) -> Result<Vec<json::RegisterRow>, CommandError> {
+    refuse_options(options)?;
+    let journal = super::load(files, options)?;
+    let span = options.span(&both_dates(&journal))?;
+    let columns = span.columns();
+    let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
+        return Ok(Vec::new());
+    };
+    let matcher = Matcher::new(&journal, options);
+    let lines = select(&journal, &matcher, &last.end)?;
+    let (before, during) =
+        lines.split_at(lines.partition_point(|line| line.date < first.start.as_str()));
+    let show_empty = options.empty || options.average;
+    let shown: Vec<Shown<'_>> = if options.interval.is_some() {
+        summarise(during, columns, options, show_empty)?
+    } else {
+        during
+            .iter()
+            .filter(|line| show_empty || !amounts::looks_zero(&line.amount, &line.precisions))
+            .map(|line| Shown {
+                line: Some(line),
+                account: clip(&line.account, options),
+                date: line.date,
+                amount: line.amount.clone(),
+                period: None,
+            })
+            .collect()
+    };
+    let historical = options.accumulation == Accumulation::Historical;
+    let running = Running::new(
+        options.average,
+        historical,
+        before.iter().map(|l| &l.amount),
+    )?;
+    let styles = Styles::of(&journal);
+    rows(&shown, running, &matcher.tags, &styles)
+}
+
+/// What `register` would show differently and this engine doesn't compute.
+pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
+    let pivot = pivot_refusal(options.pivot.as_deref(), "register");
+    let refused: [(bool, &str); 8] = [
+        (
+            options.calculation != Calculation::Sum,
+            "register with a calculation other than --sum",
+        ),
+        (
+            options.cost.is_some(),
+            "register with costs (-B, --value=cost)",
+        ),
+        (
+            options.valuation.is_some(),
+            "register with market values (-V, -X, --value)",
+        ),
+        (options.infer_costs, "--infer-costs"),
+        (options.infer_equity, "--infer-equity"),
+        (options.lots, "register --lots"),
+        (options.query.has_date2(), "register with a date2: query"),
+        (pivot.is_some(), pivot.as_deref().unwrap_or_default()),
+    ];
+    if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
+        return Err(CommandError::Unsupported((*what).to_string()));
+    }
+    match options.query.unsupported() {
+        Some(why) => Err(CommandError::Unsupported(why.to_string())),
+        None => Ok(()),
+    }
+}
+
+/// The `--pivot` field `command` can't compute yet, named: one on amounts,
+/// costs, or the `type` tag (whose values hledger normalises).
+pub(super) fn pivot_refusal(fields: Option<&[PivotField]>, command: &str) -> Option<String> {
+    fields.into_iter().flatten().find_map(|field| {
+        let on = match field {
+            PivotField::Amount => "amt",
+            PivotField::Cost => "cost",
+            PivotField::Tag(name) if name == "type" => "the type tag",
+            _ => return None,
+        };
+        Some(format!("{command} --pivot on {on}"))
+    })
+}
+
+/// The journal's dates as `register` fills a report's open ends from them:
+/// every transaction's and posting's primary and secondary date.
+fn both_dates(journal: &Journal) -> JournalDates {
+    let dates = journal.transactions.iter().flat_map(|txn| {
+        [Some(&txn.date), txn.date2.as_ref()]
+            .into_iter()
+            .chain(
+                txn.postings
+                    .iter()
+                    .flat_map(|posting| [posting.date.as_ref(), posting.date2.as_ref()]),
+            )
+            .flatten()
+    });
+    let range = dates.fold(None::<(&String, &String)>, |range, date| match range {
+        None => Some((date, date)),
+        Some((first, last)) => Some((first.min(date), last.max(date))),
+    });
+    JournalDates {
+        range: range.map(|(first, last)| DataRange {
+            first: first.clone(),
+            last: last.clone(),
+        }),
+        last_price: None,
+    }
+}
+
+/// One selected posting: the name it goes by (pivoted, not yet clipped),
+/// its date, and the amounts it adds (filtered and inverted), with their
+/// precisions.
+pub(super) struct Line<'j> {
+    pub(super) txn: &'j Transaction,
+    pub(super) posting: &'j Posting,
+    pub(super) account: String,
+    pub(super) date: &'j str,
+    pub(super) amount: MixedAmount,
+    pub(super) precisions: Precisions,
+}
+
+/// The postings `register` reads, before `end`, in date order (journal
+/// order within a date).
+fn select<'j>(
+    journal: &'j Journal,
+    matcher: &Matcher<'_>,
+    end: &str,
+) -> Result<Vec<Line<'j>>, CommandError> {
+    let mut lines = Vec::new();
+    for txn in &journal.transactions {
+        let candidates = txn
+            .postings
+            .iter()
+            .filter(|posting| !crate::lots::is_assertion_carrier(posting))
+            .map(|posting| {
+                let (account, selected) = matcher.selects(txn, posting)?;
+                let date = posting_date(txn, posting, matcher.options.date2);
+                Ok((posting, account, date, selected && date < end))
+            })
+            .collect::<Result<Vec<_>, CommandError>>()?;
+        let any_selected = candidates.iter().any(|(.., selected)| *selected);
+        for (posting, account, date, selected) in candidates {
+            let shown = if matcher.options.related {
+                any_selected && !selected
+            } else {
+                selected
+            };
+            if !shown {
+                continue;
+            }
+            if let Some((amount, precisions)) = matcher.kept_amount(posting)? {
+                let amount = if matcher.options.invert {
+                    amounts::negate(&amount)?
+                } else {
+                    amount
+                };
+                lines.push(Line {
+                    txn,
+                    posting,
+                    account,
+                    date,
+                    amount,
+                    precisions,
+                });
+            }
+        }
+    }
+    lines.sort_by(|a, b| a.date.cmp(b.date));
+    Ok(lines)
+}
+
+/// The tags a journal's account and commodity declarations give postings.
+pub(super) struct Tags<'a> {
+    account: std::collections::HashMap<&'a str, &'a [(String, String)]>,
+    commodity: std::collections::HashMap<&'a str, &'a [(String, String)]>,
+}
+
+impl<'a> Tags<'a> {
+    pub(super) fn new(journal: &'a Journal) -> Self {
+        Self {
+            account: crate::wire::account_tag_map(&journal.accounts),
+            commodity: crate::wire::commodity_tag_map(&journal.commodity_tags),
+        }
+    }
+
+    /// The tags a query sees on `posting` beyond its transaction's.
+    pub(super) fn for_query(&self, posting: &Posting) -> Vec<(String, String)> {
+        crate::wire::posting_tags_for_query(posting, &self.account, &self.commodity)
+    }
+
+    /// `posting`'s tags as hledger's JSON lists them.
+    pub(super) fn for_json(&self, posting: &Posting) -> Vec<(String, String)> {
+        crate::wire::posting_tags(posting, &self.account, &self.commodity)
+    }
+}
+
+/// How a report's query, status and realness flags and `--pivot` select
+/// postings, with the journal's tags and account types at hand.
+pub(super) struct Matcher<'a> {
+    pub(super) options: &'a ReportOptions,
+    pub(super) tags: Tags<'a>,
+    types: crate::lots::config::Config,
+}
+
+impl<'a> Matcher<'a> {
+    pub(super) fn new(journal: &'a Journal, options: &'a ReportOptions) -> Self {
+        Self {
+            options,
+            tags: Tags::new(journal),
+            types: super::load::account_types(journal),
+        }
+    }
+
+    /// The account type `name` has, as hledger's `type:` reads it.
+    pub(super) fn account_type(&self, name: &str) -> Option<crate::lots::config::AcctType> {
+        self.types.account_type(name)
+    }
+
+    /// Whether `-C`/`-P`/`-U` (a posting's own mark, else its transaction's)
+    /// and `-R` keep `posting`.
+    pub(super) fn flags_keep(&self, txn: &Transaction, posting: &Posting) -> bool {
+        let options = self.options;
+        let status = if posting.status == Status::Unmarked {
+            txn.status
+        } else {
+            posting.status
+        };
+        (options.statuses.is_empty() || options.statuses.contains(&status))
+            && !(options.real && posting.ptype != PostingType::Regular)
+    }
+
+    /// The name `posting` goes by (its `--pivot` name, or its account), and
+    /// whether the query, `-C`/`-P`/`-U` and `-R` select it. Dates aren't
+    /// looked at.
+    pub(super) fn selects(
+        &self,
+        txn: &Transaction,
+        posting: &Posting,
+    ) -> Result<(String, bool), CommandError> {
+        let options = self.options;
+        let flags = self.flags_keep(txn, posting);
+        let tags = self.tags.for_query(posting);
+        let type_of = |name: &str| self.account_type(name);
+        Ok(match &options.pivot {
+            None => {
+                let matched = flags
+                    && options.query.matches_as(
+                        txn,
+                        posting,
+                        &tags,
+                        &[&posting.account.0],
+                        &type_of,
+                    );
+                (posting.account.0.clone(), matched)
+            }
+            Some(fields) => {
+                let pivoted = pivot_name(txn, posting, fields, &|p| self.tags.for_query(p))?;
+                let matched = flags
+                    && options.query.matches_as(
+                        txn,
+                        posting,
+                        &tags,
+                        &[&pivoted, &posting.account.0],
+                        &type_of,
+                    );
+                (pivoted, matched)
+            }
+        })
+    }
+
+    /// The amounts of `posting` a report keeps (those positive `cur:` and
+    /// `amt:` terms accept), as one amount; `None` when such terms leave
+    /// none (an amountless posting included).
+    pub(super) fn kept_amount(
+        &self,
+        posting: &Posting,
+    ) -> Result<Option<(MixedAmount, Precisions)>, CommandError> {
+        let query = &self.options.query;
+        let filters = query.filters_amounts();
+        let kept: Vec<_> = posting
+            .amounts
+            .iter()
+            .filter(|amount| !filters || query.keeps_amount(amount))
+            .collect();
+        if filters && kept.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some((
+            amounts::of(kept.iter().copied())?,
+            Precisions::of(kept),
+        )))
+    }
+}
+
+/// One row to show: a posting (`line`), or a summary posting (no `line`,
+/// with its period's index).
+struct Shown<'j> {
+    line: Option<&'j Line<'j>>,
+    account: String,
+    date: &'j str,
+    amount: MixedAmount,
+    period: Option<usize>,
+}
+
+/// The summary postings of `lines` over `columns`: per period, one per
+/// account clipped to the depth, in name order.
+fn summarise<'j>(
+    lines: &'j [Line<'j>],
+    columns: &'j [DateSpan],
+    options: &ReportOptions,
+    show_empty: bool,
+) -> Result<Vec<Shown<'j>>, CommandError> {
+    let mut shown = Vec::new();
+    let mut rest = lines;
+    for (k, column) in columns.iter().enumerate() {
+        let inside = rest.partition_point(|line| line.date < column.end.as_str());
+        let (here, later) = rest.split_at(inside);
+        rest = later;
+        if here.is_empty() {
+            if show_empty {
+                shown.push(Shown {
+                    line: None,
+                    account: clip("", options),
+                    date: &column.start,
+                    amount: MixedAmount::new(),
+                    period: Some(k),
+                });
+            }
+            continue;
+        }
+        let mut by_account: std::collections::BTreeMap<String, (MixedAmount, Precisions)> =
+            std::collections::BTreeMap::new();
+        for line in here {
+            let (sum, precisions) = by_account.entry(clip(&line.account, options)).or_default();
+            amounts::add(sum, &line.amount)?;
+            precisions.merge(&line.precisions);
+        }
+        shown.extend(
+            by_account
+                .into_iter()
+                .filter(|(_, (sum, precisions))| {
+                    show_empty || !amounts::looks_zero(sum, precisions)
+                })
+                .map(|(account, (amount, _))| Shown {
+                    line: None,
+                    account,
+                    date: &column.start,
+                    amount,
+                    period: Some(k),
+                }),
+        );
+    }
+    Ok(shown)
+}
+
+/// hledger's JSON writes a quantity with at most this many decimal places,
+/// rounding half to even.
+const JSON_PLACES: u32 = 10;
+
+/// The places a running average is carried at between rows: more than the
+/// JSON shows, so a long average drifts less from hledger's (which carries
+/// its quotients exactly).
+const AVERAGE_PLACES: u32 = 12;
+
+/// A running total, or with `-A` a running average, and the number of the
+/// next row.
+pub(super) struct Running {
+    average: bool,
+    so_far: MixedAmount,
+    next: usize,
+}
+
+impl Running {
+    /// Starting from `before` (the amounts preceding the report) when
+    /// `historical`, else from nothing.
+    pub(super) fn new<'a>(
+        average: bool,
+        historical: bool,
+        before: impl ExactSizeIterator<Item = &'a MixedAmount>,
+    ) -> Result<Self, CommandError> {
+        if !historical {
+            return Ok(Self {
+                average,
+                so_far: MixedAmount::new(),
+                next: 1,
+            });
+        }
+        let count = before.len();
+        let mut sum = MixedAmount::new();
+        for amount in before {
+            amounts::add(&mut sum, amount)?;
+        }
+        Self::starting(average, sum, count)
+    }
+
+    /// Starting from `sum` over `count` earlier items (their average, with
+    /// `-A`).
+    pub(super) fn starting(
+        average: bool,
+        sum: MixedAmount,
+        count: usize,
+    ) -> Result<Self, CommandError> {
+        let so_far = if average {
+            divide(&sum, count, AVERAGE_PLACES)?
+        } else {
+            sum
+        };
+        Ok(Self {
+            average,
+            so_far,
+            next: count + 1,
+        })
+    }
+
+    /// The total (or average) after `amount`.
+    pub(super) fn add(&mut self, amount: &MixedAmount) -> Result<MixedAmount, CommandError> {
+        if self.average {
+            let mut change = amount.clone();
+            amounts::add(&mut change, &amounts::negate(&self.so_far)?)?;
+            amounts::add(
+                &mut self.so_far,
+                &divide(&change, self.next, AVERAGE_PLACES)?,
+            )?;
+        } else {
+            amounts::add(&mut self.so_far, amount)?;
+        }
+        self.next += 1;
+        Ok(self.so_far.clone())
+    }
+}
+
+/// `amount` divided by `count` (unchanged for none), to `places`.
+fn divide(amount: &MixedAmount, count: usize, places: u32) -> Result<MixedAmount, CommandError> {
+    let Ok(divisor) = i128::try_from(count) else {
+        return Err(CommandError::Unsupported(
+            "a report with too many rows".to_string(),
+        ));
+    };
+    if divisor == 0 {
+        return Ok(amount.clone());
+    }
+    let mut quotient = MixedAmount::new();
+    for (commodity, quantity) in amount.iter() {
+        let (value, _) = quantity
+            .div(Dec::new(divisor, 0), places)
+            .map_err(amounts::overflow)?;
+        quotient
+            .accumulate(commodity, value)
+            .map_err(amounts::overflow)?;
+    }
+    Ok(quotient)
+}
+
+/// `amount` as hledger's JSON writes it: each commodity in the journal's
+/// style, at most [`JSON_PLACES`] decimal places.
+pub(super) fn json_amount(styles: &Styles, amount: &MixedAmount) -> json::MixedAmount {
+    let mut shown = styles.json(amount);
+    for amount in &mut shown {
+        amount.quantity = amount.quantity.rounded_even(JSON_PLACES);
+    }
+    shown
+}
+
+/// `posting` in hledger's JSON shape, going by `account` with `amount`.
+pub(super) fn json_posting(
+    tags: &Tags<'_>,
+    styles: &Styles,
+    posting: &Posting,
+    account: String,
+    amount: &MixedAmount,
+) -> json::Posting {
+    json::Posting {
+        account,
+        amount: json_amount(styles, amount),
+        status: json_status(posting.status),
+        kind: match posting.ptype {
+            PostingType::Regular => json::PostingKind::Real,
+            PostingType::Virtual => json::PostingKind::Virtual,
+            PostingType::BalancedVirtual => json::PostingKind::BalancedVirtual,
+        },
+        tags: tags.for_json(posting),
+        comment: posting.comment.clone(),
+        balance_assertion: posting.balance_assertion.as_ref().map(|assertion| {
+            json::BalanceAssertion {
+                amount: json::Amount {
+                    commodity: assertion.amount.commodity.0.clone(),
+                    quantity: assertion.amount.quantity,
+                    style: Some(assertion.amount.style.clone()),
+                    cost: None,
+                },
+                inclusive: assertion.inclusive,
+                total: assertion.total,
+            }
+        }),
+    }
+}
+
+/// A status in hledger's JSON shape.
+pub(super) fn json_status(status: Status) -> json::Status {
+    match status {
+        Status::Unmarked => json::Status::Unmarked,
+        Status::Pending => json::Status::Pending,
+        Status::Cleared => json::Status::Cleared,
+    }
+}
+
+/// The rows of `shown`, each with its running total, date and description.
+fn rows(
+    shown: &[Shown<'_>],
+    mut running: Running,
+    tags: &Tags<'_>,
+    styles: &Styles,
+) -> Result<Vec<json::RegisterRow>, CommandError> {
+    let mut previous: Option<&Shown<'_>> = None;
+    let mut out = Vec::with_capacity(shown.len());
+    for row in shown {
+        let total = running.add(&row.amount)?;
+        let (show_date, show_description) = match (row.period, row.line) {
+            (Some(period), _) => (previous.is_none_or(|p| p.period != Some(period)), false),
+            (None, Some(line)) => {
+                let first_in_txn = previous
+                    .and_then(|p| p.line)
+                    .is_none_or(|p| !std::ptr::eq(p.txn, line.txn));
+                let new_date = previous.is_none_or(|p| p.date != row.date);
+                (first_in_txn || new_date, first_in_txn)
+            }
+            (None, None) => (true, false),
+        };
+        let posting = match row.line {
+            Some(line) => {
+                json_posting(tags, styles, line.posting, row.account.clone(), &row.amount)
+            }
+            None => json::Posting {
+                account: row.account.clone(),
+                amount: json_amount(styles, &row.amount),
+                status: json::Status::Unmarked,
+                kind: json::PostingKind::Real,
+                tags: Vec::new(),
+                comment: String::new(),
+                balance_assertion: None,
+            },
+        };
+        out.push(json::RegisterRow {
+            date: show_date.then(|| row.date.to_string()),
+            date2: None,
+            description: row
+                .line
+                .filter(|_| show_description)
+                .map(|line| line.txn.description.clone()),
+            posting,
+            running: json_amount(styles, &total),
+        });
+        previous = Some(row);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+pub(super) mod tests;
