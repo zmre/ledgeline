@@ -156,24 +156,30 @@ fn rename_accounts(journal: &mut Journal, aliases: &CliAliases) -> Result<(), Co
 /// end)`, as hledger 2.0.99 chooses them:
 ///
 /// - **begin:** the `--forecast` period's own start; else the later of the
-///   report's start and the day after the file's last transaction (today,
-///   when it has none). An explicit start may fall before that last
-///   transaction; the report's start never moves the forecast earlier.
+///   report's start and the day after the file's last transaction or
+///   posting date (a posting's `date:` tag counts; secondary dates don't);
+///   else whichever of those there is; else today. An explicit start may
+///   fall before that last date; the report's start never moves the
+///   forecast earlier. Checked on hledger 2.0.99, 2026-12-20: a file of `~`
+///   rules alone, read with `-b 2021-02-01`, forecasts from that day.
 /// - **end:** the `--forecast` period's own end; else the report's end;
 ///   else 180 days after today.
 fn forecast_span(file: &Journal, forecast: &Forecast, options: &ReportOptions) -> (String, String) {
     let after_last = file
         .transactions
         .iter()
-        .map(|txn| txn.date.as_str())
+        .flat_map(|txn| {
+            std::iter::once(txn.date.as_str())
+                .chain(txn.postings.iter().filter_map(|p| p.date.as_deref()))
+        })
         .max()
-        .map_or_else(|| options.today.clone(), |last| add_days(last, 1));
-    let begin = match &forecast.begin {
-        Some(begin) => begin.clone(),
-        None => match &options.begin {
-            Some(report) if *report > after_last => report.clone(),
-            _ => after_last,
-        },
+        .map(|last| add_days(last, 1));
+    let begin = match (&forecast.begin, after_last, &options.begin) {
+        (Some(begin), _, _) => begin.clone(),
+        (None, Some(after_last), Some(report)) => after_last.max(report.clone()),
+        (None, Some(after_last), None) => after_last,
+        (None, None, Some(report)) => report.clone(),
+        (None, None, None) => options.today.clone(),
     };
     let end = forecast
         .end
