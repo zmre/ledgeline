@@ -103,6 +103,31 @@ impl HledgerEngine {
     }
 }
 
+/// Run an hledger spec on `engine`, the hledger engine when one was found
+/// (which computes natively what core can, see its [`Engine::run`]).
+/// Without one, on `native` alone, so what core computes still works and a
+/// block that needs hledger says what it needs and why hledger isn't there.
+///
+/// # Errors
+/// The engine's error as text.
+pub fn run_found(
+    engine: Result<&HledgerEngine, &EngineError>,
+    native: &NativeEngine,
+    spec: &DataSpec,
+    inputs: &Inputs,
+) -> Result<DataTable, String> {
+    match engine {
+        Ok(engine) => engine.run(spec, inputs),
+        Err(missing) => native.run(spec, inputs).map_err(|error| match error {
+            needs @ EngineError::NeedsHledger { .. } => {
+                EngineError::Command(format!("{needs}; {missing}"))
+            }
+            other => other,
+        }),
+    }
+    .map_err(|error| error.to_string())
+}
+
 /// Today in the local time zone, as hledger reads "today".
 fn local_today() -> String {
     chrono::Local::now().date_naive().to_string()

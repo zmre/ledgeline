@@ -63,7 +63,7 @@ pub fn print(
 }
 
 /// What `print` would show differently and this engine doesn't compute.
-fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
+pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let refused = [
         (
             options.cost.is_some(),

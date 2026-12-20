@@ -26,7 +26,7 @@ use ledgeline_core::hledger::HledgerError;
 use thiserror::Error;
 
 #[cfg(feature = "hledger")]
-pub use hledger::{HledgerEngine, MAX_OUTPUT_BYTES, TIMEOUT};
+pub use hledger::{HledgerEngine, MAX_OUTPUT_BYTES, TIMEOUT, run_found};
 
 use crate::root::{Inputs, SourceStamp};
 use crate::spec::DataSpec;

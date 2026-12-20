@@ -185,7 +185,9 @@ fn embed_one(
         .iter()
         .map(|b| session.spec(path, b))
         .collect();
-    if specs.iter().any(|s| matches!(s, Ok(DataSpec::Hledger(_))))
+    if specs
+        .iter()
+        .any(|s| s.as_ref().is_ok_and(|spec| session.needs_hledger(spec)))
         && let Err(error) = session.engine()
     {
         return Err(Failure::Usage(error.to_string()));

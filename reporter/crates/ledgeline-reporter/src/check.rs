@@ -183,10 +183,11 @@ fn check_report(
 fn needs_hledger(session: &Session, paths: &[VaultPath]) -> bool {
     paths.iter().any(|path| {
         session.root().load(path).is_ok_and(|report| {
-            report
-                .blocks
-                .iter()
-                .any(|block| matches!(session.spec(path, block), Ok(DataSpec::Hledger(_))))
+            report.blocks.iter().any(|block| {
+                session
+                    .spec(path, block)
+                    .is_ok_and(|spec| session.needs_hledger(&spec))
+            })
         })
     })
 }

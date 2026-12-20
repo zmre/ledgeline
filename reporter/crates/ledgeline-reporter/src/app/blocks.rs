@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock};
 use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
 use reporter_core::blocks::KindId;
-use reporter_core::engine::{Engine, HledgerEngine};
+use reporter_core::engine::{Engine, EngineError, HledgerEngine, run_found};
 use reporter_core::{
     Block, DataSpec, DataTable, Inputs, InputsError, NativeEngine, RenderContext, Report,
     ThemeMode, render_block,
@@ -40,7 +40,7 @@ const WIDTH_RANGE: (u32, u32) = (240, 2400);
 /// commands as of the local date.
 #[derive(Debug)]
 pub(crate) struct Engines {
-    hledger: OnceLock<Result<HledgerEngine, String>>,
+    hledger: OnceLock<Result<HledgerEngine, EngineError>>,
     native: NativeEngine,
 }
 
@@ -59,13 +59,14 @@ impl Engines {
     pub(crate) fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
-            DataSpec::Hledger(_) => self
-                .hledger
-                .get_or_init(|| HledgerEngine::resolve(candidates()).map_err(|e| e.to_string()))
-                .as_ref()
-                .map_err(Clone::clone)?
-                .run(spec, inputs)
-                .map_err(|e| e.to_string()),
+            DataSpec::Hledger(_) => run_found(
+                self.hledger
+                    .get_or_init(|| HledgerEngine::resolve(candidates()))
+                    .as_ref(),
+                &self.native,
+                spec,
+                inputs,
+            ),
         }
     }
 }

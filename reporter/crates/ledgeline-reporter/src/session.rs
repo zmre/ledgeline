@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use ledgeline_core::hledger::sibling_hledger;
 use ledgeline_core::vault::VaultPath;
-use reporter_core::engine::{Engine, EngineError, HledgerEngine};
+use reporter_core::engine::{Engine, EngineError, HledgerEngine, run_found};
 use reporter_core::{Block, DataSpec, DataTable, Inputs, NativeEngine, ReportRoot, SourceError};
 
 /// The environment variable naming the hledger to run, as in Ledgeline.
@@ -50,22 +50,28 @@ impl Session {
             .as_ref()
     }
 
+    /// Whether running `spec` needs hledger: an hledger command the native
+    /// engine doesn't compute.
+    pub fn needs_hledger(&self, spec: &DataSpec) -> bool {
+        match spec {
+            DataSpec::Hledger(hledger) => !self.native.computes(hledger),
+            DataSpec::Native(_) => false,
+        }
+    }
+
     /// Validate one block's source.
     pub fn spec(&self, report: &VaultPath, block: &Block) -> Result<DataSpec, SourceError> {
         block.body.data_spec(&self.root.args(report))
     }
 
     /// Run one validated block: Reporter's own commands natively (no
-    /// hledger), hledger's on hledger.
+    /// hledger), hledger's natively where core computes them and on hledger
+    /// otherwise ([`run_found`]).
     pub fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
-            DataSpec::Native(_) => self.native.run(spec, inputs),
-            DataSpec::Hledger(_) => self
-                .engine()
-                .map_err(ToString::to_string)?
-                .run(spec, inputs),
+            DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
+            DataSpec::Hledger(_) => run_found(self.engine(), &self.native, spec, inputs),
         }
-        .map_err(|e| e.to_string())
     }
 }
 

@@ -55,7 +55,7 @@ mod tests;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use ledgeline_core::commands::CommandError;
+use ledgeline_core::commands::{Answer, CommandError};
 use ledgeline_core::model::{Journal, Posting, Status, Transaction};
 use ledgeline_core::parse::ParsedJournal;
 use ledgeline_core::query::Query;
@@ -64,7 +64,7 @@ use ledgeline_core::wire::{account_tag_map, inherited_account_tags};
 
 use crate::engine::{Engine, EngineError, check_cells};
 use crate::root::Inputs;
-use crate::spec::{DataSpec, HledgerCommand, HledgerSpec, NativeCommand, NativeSpec};
+use crate::spec::{DataSpec, HledgerSpec, NativeCommand, NativeSpec};
 use crate::table::{DataTable, Mixed, Quantity, Styles};
 
 pub use period::Window;
@@ -201,16 +201,19 @@ impl NativeEngine {
             .report_options(&self.today())
             .map_err(|error| refusal(error.into()))?;
         let files: Vec<&Journal> = inputs.parsed().iter().map(|p| &p.journal).collect();
-        let table = match spec.command {
-            HledgerCommand::Print => ledgeline_core::commands::print(&files, &options)
-                .map(|transactions| DataTable::from_transactions(&transactions)),
-            other => Err(CommandError::Unsupported(format!(
-                "the `{}` command",
-                other.name()
-            ))),
-        }
-        .map_err(refusal)?;
+        let table = match ledgeline_core::commands::run(&files, &options).map_err(refusal)? {
+            Answer::Transactions(transactions) => DataTable::from_transactions(&transactions),
+        };
         check_cells(table.with_pivot_header(spec))
+    }
+
+    /// Whether [`Self::run_hledger`] computes `spec`'s command and options
+    /// (the books can still need hledger: a CSV include). A caller with no
+    /// hledger asks this before saying it needs one.
+    #[must_use]
+    pub fn computes(&self, spec: &HledgerSpec) -> bool {
+        spec.report_options(&self.today())
+            .is_ok_and(|options| ledgeline_core::commands::supports(&options).is_ok())
     }
 }
 

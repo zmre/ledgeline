@@ -25,10 +25,48 @@ mod tests;
 
 use thiserror::Error;
 
-use crate::report_options::OptionsError;
+use crate::hledger::json;
+use crate::model::Journal;
+use crate::report_options::{Command, OptionsError, ReportOptions};
 
 pub use load::load;
 pub use print::print;
+
+/// A command's answer, in the shape hledger's `-O json` decodes to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    /// `print`.
+    Transactions(Vec<json::Transaction>),
+}
+
+/// The command `options` name, over `files` (one per `-f`, in order).
+///
+/// # Errors
+/// As [`supports`], then as the command.
+pub fn run(files: &[&Journal], options: &ReportOptions) -> Result<Answer, CommandError> {
+    supports(options)?;
+    match options.command {
+        Command::Print => print(files, options).map(Answer::Transactions),
+        other => Err(unsupported_command(other)),
+    }
+}
+
+/// Whether this engine computes the command and options, whatever the
+/// journal: what a caller with no hledger asks before deciding it needs
+/// one. A journal can still be refused when it is read (a CSV include).
+///
+/// # Errors
+/// [`CommandError::Unsupported`] naming the command or option.
+pub fn supports(options: &ReportOptions) -> Result<(), CommandError> {
+    match options.command {
+        Command::Print => print::refuse_options(options),
+        other => Err(unsupported_command(other)),
+    }
+}
+
+fn unsupported_command(command: Command) -> CommandError {
+    CommandError::Unsupported(format!("the `{}` command", command.name()))
+}
 
 /// Why a command has no answer.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

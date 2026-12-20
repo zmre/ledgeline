@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use reporter_core::{Block, DataSpec, Report};
+use reporter_core::{Block, Report};
 use serde_json::{Value, json};
 
 use crate::session::{Session, find_root, outside_notice, source_line};
@@ -88,7 +88,7 @@ pub fn run(args: &QueryArgs) -> ExitCode {
     // A missing hledger is the machine's problem, not the report's.
     let needs_hledger = specs
         .iter()
-        .any(|(_, spec)| matches!(spec, Ok(DataSpec::Hledger(_))));
+        .any(|(_, spec)| spec.as_ref().is_ok_and(|spec| session.needs_hledger(spec)));
     if needs_hledger && let Err(error) = session.engine() {
         return usage(&error.to_string());
     }

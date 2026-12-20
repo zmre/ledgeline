@@ -169,6 +169,47 @@ fn a_missing_hledger_is_a_usage_error_naming_the_setting() {
 }
 
 #[test]
+fn a_print_block_runs_without_hledger() {
+    // Core computes `print`, so a computer without hledger still shows it;
+    // a block that needs hledger says what and why it isn't there.
+    let books = tempfile::tempdir().expect("tempdir");
+    std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+    std::fs::write(
+        books.path().join("all.journal"),
+        "2026-01-02 Corner Market\n    expenses:food  $12.50\n    assets:checking\n",
+    )
+    .expect("write");
+    let report = books.path().join("r.md");
+    let write_report = |source: &str| {
+        std::fs::write(
+            &report,
+            format!(
+                "---\ntype: report\njournal: all.journal\n---\n\n```ledgeline-report\n{source}\n```\n"
+            ),
+        )
+        .expect("write");
+    };
+    let without_hledger = || {
+        run(reporter()
+            .arg("query")
+            .arg(&report)
+            .env("LEDGELINE_HLEDGER", "/no/such/hledger")
+            .env("PATH", ""))
+    };
+    write_report("print food");
+    let (code, stdout, stderr) = without_hledger();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("expenses:food") && stdout.contains("$12.50"),
+        "{stdout}"
+    );
+    write_report("bal");
+    let (code, _, stderr) = without_hledger();
+    assert_ne!(code, 0);
+    assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
+}
+
+#[test]
 fn query_prints_markdown_tables_in_the_journal_styles() {
     let Some(hledger) = real_hledger() else {
         return;
