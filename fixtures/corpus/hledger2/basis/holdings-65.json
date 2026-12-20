@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 65,
   "title": "65. A holding which has lost all of its value has an XIRR of -100%.",
   "journal": "holdings-65.journal",

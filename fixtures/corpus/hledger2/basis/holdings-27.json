@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 27,
   "title": "27. JSON output: an array of holding objects with the CSV fields.",
   "journal": "holdings-24.journal",

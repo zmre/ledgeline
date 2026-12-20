@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 1,
   "title": "1. Default: one row per account holding lots, lot subaccounts aggregated.",
   "journal": "holdings-01.journal",

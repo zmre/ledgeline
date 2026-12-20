@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 29: 29. Realised gains of fully disposed lots have no row of their own
+; hledger main hledger/test/holdings.test, input of case 29: 29. Realised gains of fully disposed lots have no row of their own
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAPL ; lots:
 

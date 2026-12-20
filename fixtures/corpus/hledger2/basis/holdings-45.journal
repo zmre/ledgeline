@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 45: 45. An AVERAGEALL pool spans all accounts holding the commodity:
+; hledger main hledger/test/holdings.test, input of case 45: 45. An AVERAGEALL pool spans all accounts holding the commodity:
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAPL  ; lots:AVERAGEALL
 

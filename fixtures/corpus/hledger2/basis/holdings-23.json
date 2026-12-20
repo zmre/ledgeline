@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 23,
   "title": "23. In tree mode, -S sorts sibling accounts by their subtree totals, as on their headings,",
   "journal": "holdings-22.journal",

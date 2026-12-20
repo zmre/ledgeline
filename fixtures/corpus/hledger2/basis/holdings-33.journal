@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 33: 33. An account holding several commodities gets one line per commodity,
+; hledger main hledger/test/holdings.test, input of case 33: 33. An account holding several commodities gets one line per commodity,
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity ABC ; lots:
 commodity DEF ; lots:

@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 50: 50. RGain is shown with the cost commodity's display style, even when
+; hledger main hledger/test/holdings.test, input of case 50: 50. RGain is shown with the cost commodity's display style, even when
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA ; lots:
 commodity $1,000.00

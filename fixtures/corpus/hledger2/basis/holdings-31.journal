@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 31: 31. A display style declared for the "%" commodity (eg with -c)
+; hledger main hledger/test/holdings.test, input of case 31: 31. A display style declared for the "%" commodity (eg with -c)
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAPL ; lots:
 

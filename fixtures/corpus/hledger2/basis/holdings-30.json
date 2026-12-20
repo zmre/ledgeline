@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 30,
   "title": "30. --drop omits leading account name parts in list mode.",
   "journal": "holdings-29.journal",

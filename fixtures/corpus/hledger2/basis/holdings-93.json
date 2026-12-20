@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 93,
   "title": "93. When some holdings have no market price, the totals' value, gains and XIRR are those of the others,",
   "journal": "holdings-93.journal",

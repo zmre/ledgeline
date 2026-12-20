@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 48: 48. A zero-cost lot (eg bonus shares / a stock dividend) is fully valued: its name keeps
+; hledger main hledger/test/holdings.test, input of case 48: 48. A zero-cost lot (eg bonus shares / a stock dividend) is fully valued: its name keeps
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA ; lots:
 

@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 20: 20. -S sorts each line by its own value, largest first, wherever its account
+; hledger main hledger/test/holdings.test, input of case 20: 20. -S sorts each line by its own value, largest first, wherever its account
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA ; lots:
 commodity BBB ; lots:

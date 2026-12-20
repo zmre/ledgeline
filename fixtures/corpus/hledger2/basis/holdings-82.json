@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 82,
   "title": "82. A one-day period (-p DATE) shows that day's gains, relative to the previous day's prices.",
   "journal": "holdings-79.journal",

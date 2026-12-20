@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/journal/gain.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/journal/gain.test (GPL-3.0-or-later)",
   "case": 3,
   "title": "3. historical gain report",
   "journal": "gain-01.journal",

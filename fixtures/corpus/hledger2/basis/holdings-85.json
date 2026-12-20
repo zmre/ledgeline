@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 85,
   "title": "85. A start date after the last posting, with no end date, still shows the holdings.",
   "journal": "holdings-79.journal",

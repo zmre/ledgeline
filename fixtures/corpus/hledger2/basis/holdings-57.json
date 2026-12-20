@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 57,
   "title": "57. Tree-mode csv output keeps the flat position records: no",
   "journal": "holdings-56.journal",

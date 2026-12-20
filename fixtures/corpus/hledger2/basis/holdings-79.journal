@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 79: 79. With a report start date, the gain columns cover the period since then:
+; hledger main hledger/test/holdings.test, input of case 79: 79. With a report start date, the gain columns cover the period since then:
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity A  ; lots:
 commodity B  ; lots:

@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/journal/gain.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/journal/gain.test (GPL-3.0-or-later)",
   "case": 9,
   "title": "9. Once the position is fully disposed, --gain reports realised gain only.",
   "journal": "gain-09.journal",

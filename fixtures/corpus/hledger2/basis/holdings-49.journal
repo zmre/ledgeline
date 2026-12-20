@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 49: 49. When lots are held in both an account and its subaccount, list
+; hledger main hledger/test/holdings.test, input of case 49: 49. When lots are held in both an account and its subaccount, list
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA ; lots:
 

@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 14: 14. With --infer-market-prices, transaction costs also provide
+; hledger main hledger/test/holdings.test, input of case 14: 14. With --infer-market-prices, transaction costs also provide
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAAA ; lots:
 

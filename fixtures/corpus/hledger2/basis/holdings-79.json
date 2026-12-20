@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 79,
   "title": "79. With a report start date, the gain columns cover the period since then:",
   "journal": "holdings-79.journal",

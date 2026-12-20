@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 46: 46. The cost column's heading matches what is shown: with --lots it is
+; hledger main hledger/test/holdings.test, input of case 46: 46. The cost column's heading matches what is shown: with --lots it is
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAPL  ; lots:AVERAGE
 commodity MSFT  ; lots:

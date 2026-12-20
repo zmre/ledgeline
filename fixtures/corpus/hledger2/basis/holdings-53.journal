@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 53: 53. An AVERAGEALL pool's average cost is over all of its accounts' lots,
+; hledger main hledger/test/holdings.test, input of case 53: 53. An AVERAGEALL pool's average cost is over all of its accounts' lots,
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAPL  ; lots: AVERAGEALL
 

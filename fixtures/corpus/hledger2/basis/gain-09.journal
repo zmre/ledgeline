@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/journal/gain.test, input of case 9: 9. Once the position is fully disposed, --gain reports realised gain only.
+; hledger main hledger/test/journal/gain.test, input of case 9: 9. Once the position is fully disposed, --gain reports realised gain only.
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 P 2023-12-31 AAPL 15 USD
 

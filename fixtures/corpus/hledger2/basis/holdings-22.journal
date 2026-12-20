@@ -1,4 +1,4 @@
-; hledger 2.0 hledger/test/holdings.test, input of case 22: 22. -S lists unpriced holdings last, sorted by cost.
+; hledger main hledger/test/holdings.test, input of case 22: 22. -S lists unpriced holdings last, sorted by cost.
 ; Copied from https://github.com/hledgerorg/hledger (GPL-3.0-or-later).
 commodity AAA ; lots:
 commodity BBB ; lots:

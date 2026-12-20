@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 49,
   "title": "49. When lots are held in both an account and its subaccount, list",
   "journal": "holdings-49.journal",

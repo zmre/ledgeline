@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 48,
   "title": "48. A zero-cost lot (eg bonus shares / a stock dividend) is fully valued: its name keeps",
   "journal": "holdings-48.journal",

@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 87,
   "title": "87. With a report interval, --change shows each period's gains (which add up: $20 + $75 = the $95 of test 84).",
   "journal": "holdings-79.journal",

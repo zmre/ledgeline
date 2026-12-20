@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 50,
   "title": "50. RGain is shown with the cost commodity's display style, even when",
   "journal": "holdings-50.journal",

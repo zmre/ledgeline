@@ -1,9 +1,9 @@
 //! hledger 2 cost-basis parity (2026-12-05).
 //!
-//! `fixtures/corpus/hledger2/basis/` holds the cases of hledger 2.0's own
+//! `fixtures/corpus/hledger2/basis/` holds the cases of hledger main's own
 //! `holdings.test` and `journal/gain.test`, each with its input journal
 //! (copied under hledger's GPL-3.0-or-later licence, provenance header on
-//! each) and hledger 2.0's `-O json` output for the case's ACTUAL command —
+//! each) and hledger main's `-O json` output for the case's ACTUAL command —
 //! its `-e`/`-b`/`-p` dates, `--lots`, `-X`, queries, report intervals,
 //! `--change`/`--cumulative` — captured by `scripts/gen-basis-corpus.sh`.
 //! A single-date `holdings` case also carries the same command with `-E`

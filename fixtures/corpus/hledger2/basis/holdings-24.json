@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 24,
   "title": "24. CSV/TSV amounts have no digit group marks; the decimal mark",
   "journal": "holdings-24.journal",

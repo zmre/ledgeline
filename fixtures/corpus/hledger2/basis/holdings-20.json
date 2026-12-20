@@ -1,5 +1,5 @@
 {
-  "source": "hledger 2.0 hledger/test/holdings.test (GPL-3.0-or-later)",
+  "source": "hledger main hledger/test/holdings.test (GPL-3.0-or-later)",
   "case": 20,
   "title": "20. -S sorts each line by its own value, largest first, wherever its account",
   "journal": "holdings-20.journal",
