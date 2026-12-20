@@ -1435,6 +1435,14 @@ fn exact_reciprocal(unit: Dec) -> Option<Dec> {
 /// commodity seen only as a cost DENOMINATOR (the GLD gift's
 /// `equity … @ 0.005 GLD`) is still valued.
 ///
+/// What counts, as hledger main values with `--infer-market-prices`
+/// (checked on 2.0.99): a written `@`/`@@`, and a cost inferred for an entry
+/// balanced by two commodities. Not a lot basis on its own (`2 BTC {$100}`
+/// with no `@`, or the basis a transfer carries), and not the cost lot
+/// tracking gives a disposal paid in kind (`_atcost-disposal`), which is its
+/// basis again. A zero amount at a unit cost (`0 BTC @ $150`, the usual way
+/// to record a price in an entry) counts; at a total cost it can't.
+///
 /// The result is in journal order (date asc, then txn index). Callers append the
 /// explicit `P` directives AFTER these so an explicit price wins a same-date tie
 /// (hledger's precedence).
@@ -1515,6 +1523,20 @@ impl Inferred<'_> {
     }
 }
 
+/// The places a price inferred from a `@@` total keeps when the division
+/// doesn't end: enough that the total comes back to the cent and beyond
+/// when multiplied out again.
+const INFERRED_PRICE_PLACES: u32 = 16;
+
+/// A `@@` total over `qty` units as a unit price: exact when the division
+/// ends (`100 EUR @@ $110` is $1.1, as hledger infers it), else rounded half
+/// to even at [`INFERRED_PRICE_PLACES`].
+fn unit_price(total: Dec, qty: Dec) -> Result<Dec, DecError> {
+    total
+        .div(qty.abs()?, INFERRED_PRICE_PLACES)
+        .map(|(unit, _)| unit)
+}
+
 /// Drive `emit` once per directive [`infer_market_prices`] would infer from
 /// `txn`, in posting order, forward before reverse.
 ///
@@ -1528,24 +1550,22 @@ fn infer_from_txn<'a>(
     txn: &'a Transaction,
     emit: &mut impl FnMut(Inferred<'a>),
 ) -> Result<(), DecError> {
-    for posting in &txn.postings {
+    // What counts is in `infer_market_prices`' docs.
+    for posting in txn.postings.iter().filter(|p| !p.lot_marks.atcost_disposal) {
         for amount in &posting.amounts {
-            // hledger 2 reports a lot's basis as the posting's cost too.
-            let Some(cost) = amount.effective_cost() else {
+            let Some(cost) = amount.cost.as_deref() else {
                 continue;
             };
-            if amount.quantity.is_zero() {
-                continue;
-            }
             let unit = match cost.kind {
                 CostKind::Unit => cost.amount.quantity,
-                CostKind::Total => per_unit_from_total(cost.amount.quantity, amount.quantity)?,
+                CostKind::Total if amount.quantity.is_zero() => continue,
+                CostKind::Total => unit_price(cost.amount.quantity, amount.quantity)?,
             };
             // Forward: the posting's commodity priced in the cost commodity.
             emit(Inferred {
                 date: &txn.date,
                 commodity: &amount.commodity,
-                priced_in: cost.amount,
+                priced_in: &cost.amount,
                 quantity: unit,
                 source_file: &txn.source_file,
                 reverse: false,
@@ -1916,6 +1936,91 @@ mod tests {
             !db.connected_targets(&BTreeSet::from([c("$")]), &every)
                 .contains(&c("$")),
             "a commodity is no target of itself"
+        );
+    }
+
+    /// The prices inferred from `text` read as hledger reads it (lots,
+    /// inferred costs), as `(date, commodity, unit price, price commodity)`,
+    /// forward directions only.
+    fn inferred_from(text: &str) -> Vec<(String, String, Dec, String)> {
+        let raw = crate::parse::parse_journal(text, "t.journal").expect("parses");
+        let served = crate::pipeline::processed_journal(&raw, false);
+        infer_market_prices(&served.transactions)
+            .expect("no overflow")
+            .into_iter()
+            .filter(|p| p.commodity.0 != "$")
+            .map(|p| {
+                (
+                    p.date,
+                    p.commodity.0,
+                    p.price.quantity.normalized(),
+                    p.price.commodity.0,
+                )
+            })
+            .collect()
+    }
+
+    fn priced(date: &str, commodity: &str, price: i128) -> (String, String, Dec, String) {
+        (
+            date.to_string(),
+            commodity.to_string(),
+            Dec::new(price, 0),
+            "$".to_string(),
+        )
+    }
+
+    /// Which costs hledger 2.0.99 values with under `--infer-market-prices`,
+    /// each seen in `bal -V --infer-market-prices` against a `P` directive
+    /// of $150 on 2026-01-15: a later inferred price wins, an ignored one
+    /// leaves the $150.
+    #[test]
+    fn prices_come_from_paid_costs_not_lot_bases() {
+        const LOTS: &str = "commodity BTC  ; lots: FIFO\n\n";
+        // A fee paid in kind: lot tracking prices the disposal at its basis
+        // (`_atcost-disposal`), and `-V` still shows the fee at $150.
+        let in_kind = format!(
+            "{LOTS}2026-01-01 Buy\n    assets:w1  2 BTC @ $100\n    equity:o\n\n\
+             2026-02-01 Fee\n    assets:w1  -0.1 BTC\n    expenses:fees  0.1 BTC\n"
+        );
+        assert_eq!(inferred_from(&in_kind), [priced("2026-01-01", "BTC", 100)]);
+        // A transfer carries its basis, but is no trade.
+        let transfer = format!(
+            "{LOTS}2026-01-01 Buy\n    assets:w1  2 BTC @ $100\n    equity:o\n\n\
+             2026-02-01 Move\n    assets:w1  -2 BTC\n    assets:w2  2 BTC\n"
+        );
+        assert_eq!(inferred_from(&transfer), [priced("2026-01-01", "BTC", 100)]);
+        // A basis with no `@`: hledger main reports no cost (`acost` null).
+        let basis_only =
+            format!("{LOTS}2026-01-01 Buy\n    assets:w1  2 BTC {{$100}}\n    equity:o\n");
+        assert_eq!(inferred_from(&basis_only), []);
+        // A sale's own price counts, lots or not.
+        let sale = format!(
+            "{LOTS}2026-01-01 Buy\n    assets:w1  2 BTC {{$100}}\n    equity:o\n\n\
+             2026-02-01 Sell\n    assets:w1  -1 BTC {{$100}} @ $120\n    assets:cash  $120\n    \
+             revenues:gain\n"
+        );
+        assert_eq!(inferred_from(&sale), [priced("2026-02-01", "BTC", 120)]);
+        // A zero amount at a unit price records a price; at a total it can't.
+        let zero = "2026-01-15 p\n    assets:w  0 BTC @ $150\n    equity:o\n\n\
+                    2026-01-16 p\n    assets:w  0 BTC @@ $150\n    equity:o\n";
+        assert_eq!(inferred_from(zero), [priced("2026-01-15", "BTC", 150)]);
+        // A cost inferred for an entry in two commodities counts.
+        let conversion = "2026-02-01 Convert\n    assets:eur  100 EUR\n    assets:usd  $-110\n";
+        assert_eq!(
+            inferred_from(conversion),
+            [(
+                "2026-02-01".to_string(),
+                "EUR".to_string(),
+                Dec::new(11, 1),
+                "$".to_string()
+            )]
+        );
+        // A total that doesn't divide evenly keeps its places (hledger shows
+        // `P 2026-02-01 EUR $0.33333333`), never rounding to the total's.
+        let third = "2026-02-01 x\n    assets:eur  3 EUR @@ $1\n    assets:usd\n";
+        assert_eq!(
+            inferred_from(third)[0].2,
+            Dec::new(3_333_333_333_333_333, INFERRED_PRICE_PLACES)
         );
     }
 
