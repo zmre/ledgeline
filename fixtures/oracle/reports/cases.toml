@@ -257,6 +257,143 @@ journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal type:C"
 notes = "checking is declared Cash, so savings is not guessed Cash from its name"
 
+# --- statements: bs, bse, is and cf sections, signs, retained earnings and titles ---
+
+[[case]]
+name = "statements-bs-tree-depth"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -t --depth 2"
+notes = "liabilities show positive; the net row is assets minus liabilities"
+
+[[case]]
+name = "statements-bs-sort-amount"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -S"
+notes = "liabilities sort by their normal (negative) balance, so the larger debt comes first"
+
+[[case]]
+name = "statements-is-monthly-tree-sorted"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -t -S -M"
+
+[[case]]
+name = "statements-bs-percent"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -M -%"
+notes = "each section is a percentage of its own total; the net row adds them"
+
+[[case]]
+name = "statements-bse-count"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse --count -M"
+notes = "counts are positive in every section and add up in the net row; no retained earnings"
+
+[[case]]
+name = "statements-bse-retained-earnings-tag"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse tag:entity=work"
+notes = "retained earnings copies keep the income and expense accounts' inherited tags"
+
+[[case]]
+name = "statements-is-declared-empty"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is --declared -E"
+notes = "expenses:travel is declared and unused"
+
+[[case]]
+name = "statements-bs-declared-empty-tree"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs --declared -E -t"
+notes = "liabilities:mortgage is declared and unused; expenses:travel stays out of the balance sheet"
+
+[[case]]
+name = "statements-bs-pivot-payee"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs --pivot payee"
+notes = "postings keep the section of their own account"
+
+[[case]]
+name = "statements-is-cumulative"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -M --cumulative"
+notes = "the title says (Cumulative Ending Balances) because the flag was given"
+
+[[case]]
+name = "statements-bs-change"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -M --change -b 2026-01-01 -e 2026-04-01"
+
+[[case]]
+name = "statements-cf-status"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "cf -C -R"
+notes = "only checking is declared Cash, so savings stays out"
+
+[[case]]
+name = "statements-bse-auto-forecast"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse -M --auto --forecast -b 2026-01-01 -e 2026-06-01"
+notes = "retained earnings include auto postings and forecast rent; the tax leg lands in liabilities"
+
+[[case]]
+name = "statements-is-unmarked-real"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -U -R"
+
+[[case]]
+name = "statements-bse-drop"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse -t --drop 1"
+
+[[case]]
+name = "statements-is-yearly-totals"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "is -Y --depth 1 -T -A"
+
+[[case]]
+name = "statements-bs-empty-period"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bs -b 2027-01-01"
+notes = "an empty report span leaves the title with no dates"
+
+[[case]]
+name = "statements-bse-weekly-historical"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "bse -H -W -b 2026-02-02 -e 2026-02-23"
+notes = "historical titles show the first and last column end dates"
+
+[[case]]
+name = "statements-cf-every-two-weeks"
+journals = ["fixtures/oracle/reports/statements/books.journal"]
+source = "cf -p 'every 2 weeks from 2026-01-05 to 2026-03-02'"
+notes = "an interval with no title word reads Periodic"
+
+[[case]]
+name = "statements-bse-two-files-alias"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "bse -M --alias assets:cash=wallet"
+
+[[case]]
+name = "statements-is-two-files-quarterly-forecast"
+journals = ["fixtures/oracle/reports/reading/a.journal", "fixtures/oracle/reports/reading/b.journal"]
+source = "is -Q --auto --forecast -b 2026-01-01 -e 2026-07-01"
+
+[[case]]
+name = "statements-bse-declared-auto"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "bse --declared -E --auto -t"
+
+[[case]]
+name = "statements-cf-declared-cash"
+journals = ["fixtures/oracle/reports/reading/declared.journal"]
+source = "cf --auto"
+notes = "checking is declared Cash, so savings is not guessed Cash from its name"
+
+[[case]]
+name = "statements-is-time-pivot"
+journals = ["fixtures/oracle/reports/reading/time/main.journal"]
+source = "is --pivot client"
+
 # --- upstream: hledger/test (generated by scripts/extract-upstream-report-tests.sh; do not edit) ---
 
 [[case]]

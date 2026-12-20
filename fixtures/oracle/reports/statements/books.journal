@@ -1,0 +1,48 @@
+; Invented books for the compound statements (bs, bse, is, cf): declared and
+; inferred account types, tags on accounts, a declared account with no
+; postings, statuses, a virtual posting, an `=` rule and a `~` rule.
+
+account assets:bank:checking   ; type: C
+account liabilities:card       ; entity: home
+account revenues:salary        ; entity: work
+account expenses:rent
+account liabilities:mortgage
+account expenses:travel
+
+= revenues:salary
+    (liabilities:tax)       *-0.2
+
+~ monthly from 2026-04
+    expenses:rent           $900.00
+    assets:bank:checking
+
+2026-01-02 * opening
+    assets:bank:checking    $500.00
+    assets:bank:savings     $1,000.00
+    equity:opening
+
+2026-01-05 * pay
+    assets:bank:checking    $2,000.00
+    revenues:salary
+
+2026-01-07 rent
+    expenses:rent           $900.00
+    assets:bank:checking
+
+2026-02-03 ! card
+    expenses:food           $60.00
+    expenses:fun            $40.00
+    liabilities:card
+
+2026-02-20 loan
+    assets:bank:checking    $300.00
+    liabilities:loan
+
+2026-03-01 interest
+    assets:bank:savings     $5.00
+    revenues:interest
+    (revenues:virtual)     $-1.00
+
+2026-03-10 * refund
+    liabilities:card        $40.00
+    expenses:fun           $-40.00
