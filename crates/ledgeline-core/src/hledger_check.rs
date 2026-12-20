@@ -263,14 +263,7 @@ pub fn check_journal(raw: &Arc<Journal>, today: &str, sources: &dyn Sources) -> 
     }
     let journal = crate::pipeline::processed(raw, false);
     let lines = Lines { sources };
-    // Parse errors first, then unbalanced entries (all of them, before any lot
-    // error, whatever their order in the file), then lot errors (before any
-    // assertion), then assertions.
-    let defaults = parseable(&journal)
-        .then(|| autobalanced(&journal))
-        .then(|| lots(&journal))
-        .then(|| balance_assertions(&journal))
-        .then(|| assert_directives(&journal, today));
+    let defaults = read_checks(&journal, today);
     Verdicts {
         accounts: defaults.clone().then(|| accounts(&journal, &lines)),
         commodities: defaults.clone().then(|| commodities(&journal, &lines)),
@@ -281,6 +274,22 @@ pub fn check_journal(raw: &Arc<Journal>, today: &str, sources: &dyn Sources) -> 
 // ---------------------------------------------------------------------------
 // The default checks
 // ---------------------------------------------------------------------------
+
+/// hledger's default checks, which it runs on every read (so every report
+/// command refuses a journal that fails one): parse errors first, then
+/// unbalanced entries (all of them, before any lot error, whatever their
+/// order in the file), then lot errors (before any assertion), then balance
+/// assertions and `assert` directives. `journal` is processed
+/// ([`crate::pipeline::processed`]); time entries count toward assertions
+/// only once they are among its transactions.
+#[must_use]
+pub fn read_checks(journal: &Journal, today: &str) -> Outcome {
+    parseable(journal)
+        .then(|| autobalanced(journal))
+        .then(|| lots(journal))
+        .then(|| balance_assertions(journal))
+        .then(|| assert_directives(journal, today))
+}
 
 /// Every `type:` code hledger reads, lowercased: it compares without case,
 /// takes these letters and these words, and refuses the journal for any

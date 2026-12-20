@@ -21,14 +21,15 @@
 //!   parents ([`CliAliases`]); `--forecast` adds the forecast transactions;
 //!   then [`crate::pipeline`] runs lot tracking, cost inference and, with
 //!   `--auto`, the `=` rules (which reach forecast transactions too); and
-//!   the balance assertions are checked, forecast transactions included, as
-//!   hledger checks them. A failing one refuses the report, as hledger does.
+//!   hledger's default checks run ([`read_checks`]: syntax it refuses,
+//!   unbalanced entries, lot errors, balance assertions and `assert`
+//!   directives, forecast and time entries included). A failure refuses
+//!   the report, as hledger does.
 //!
-//! What the parser read but hledger refuses (strict syntax, lot errors) is
-//! refused here too, and a CSV `include` (which hledger converts with its
-//! rules, and the parser skips) is not supported yet.
+//! A CSV `include` (which hledger converts with its rules, and the parser
+//! skips) is not supported yet.
 
-use crate::assertions::check_balance_assertions;
+use crate::hledger_check::{Outcome, read_checks};
 use crate::model::{FindingKind, Journal, Tindex, Transaction};
 use crate::parse::CliAliases;
 use crate::report_options::{Forecast, ReportOptions};
@@ -52,7 +53,7 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
     let mut joined: Option<Journal> = None;
     let mut numbered: u32 = 0;
     for raw in files {
-        refuse_findings(raw)?;
+        refuse_csv_include(raw)?;
         let mut file = with_time_entries(raw);
         if !aliases.is_empty() {
             rename_accounts(&mut file, &aliases)?;
@@ -61,12 +62,10 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
             add_forecast(&mut file, forecast, options)?;
         }
         let mut file = crate::pipeline::processed_journal(&file, options.auto);
-        refuse_findings(&file)?;
-        if let Some(failure) = check_balance_assertions(&file)
-            .map_err(|error| CommandError::Invalid(error.to_string()))?
-            .first()
-        {
-            return Err(CommandError::Invalid(failure.to_string()));
+        match read_checks(&file, &options.today) {
+            Outcome::Pass => {}
+            Outcome::Fail(problem) => return Err(CommandError::Invalid(problem.to_string())),
+            Outcome::Unchecked(why) => return Err(CommandError::Unsupported(why)),
         }
         for txn in &mut file.transactions {
             numbered += 1;
@@ -80,27 +79,20 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
     joined.ok_or_else(|| CommandError::Invalid("a report needs at least one journal".to_string()))
 }
 
-/// The first finding that makes hledger refuse the journal, as an error.
-fn refuse_findings(journal: &Journal) -> Result<(), CommandError> {
+/// A CSV file included as a journal: hledger converts it with its rules,
+/// and the parser skips it.
+fn refuse_csv_include(journal: &Journal) -> Result<(), CommandError> {
     match journal
         .findings
         .iter()
-        .find(|f| f.kind != FindingKind::CsvInclude)
+        .find(|finding| finding.kind == FindingKind::CsvInclude)
     {
-        Some(finding) => Err(CommandError::Invalid(format!(
-            "{}:{}: {}",
+        Some(finding) => Err(CommandError::Unsupported(format!(
+            "a CSV file included as a journal ({}:{})",
             finding.source_file.display(),
-            finding.line,
-            finding.message
+            finding.line
         ))),
-        None => match journal.findings.first() {
-            Some(finding) => Err(CommandError::Unsupported(format!(
-                "a CSV file included as a journal ({}:{})",
-                finding.source_file.display(),
-                finding.line
-            ))),
-            None => Ok(()),
-        },
+        None => Ok(()),
     }
 }
 

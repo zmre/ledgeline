@@ -116,6 +116,19 @@ fn a_failing_balance_assertion_refuses_the_report() {
 }
 
 #[test]
+fn what_hledger_refuses_on_every_read_refuses_the_report() {
+    // hledger 2.0.99 refuses each of these on `print` (2026-12-19).
+    for text in [
+        "account a  ; type: Assets\n\n2024-01-01 x\n  a  $1\n  b\n",
+        "assert none  assets:bank\n\n2024-01-01 x\n  assets:bank  $1\n  b\n",
+    ] {
+        let a = journal("a.journal", text);
+        let error = print(&[&a], &options(&[], &[]).expect("options")).expect_err(text);
+        assert!(matches!(error, CommandError::Invalid(_)), "{text}: {error}");
+    }
+}
+
+#[test]
 fn a_csv_include_is_not_supported_yet() {
     let mut a = journal("a.journal", A);
     a.findings.push(ParseFinding {
