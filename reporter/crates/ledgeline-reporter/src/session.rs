@@ -70,7 +70,11 @@ impl Session {
     pub fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
-            DataSpec::Hledger(_) => run_found(self.engine(), &self.native, spec, inputs),
+            DataSpec::Hledger(_) => {
+                let table = run_found(self.engine(), &self.native, spec, inputs);
+                crate::shadow::compare(self.engine(), spec, inputs);
+                table
+            }
         }
     }
 }

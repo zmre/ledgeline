@@ -59,14 +59,15 @@ impl Engines {
     pub(crate) fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, String> {
         match spec {
             DataSpec::Native(_) => self.native.run(spec, inputs).map_err(|e| e.to_string()),
-            DataSpec::Hledger(_) => run_found(
-                self.hledger
+            DataSpec::Hledger(_) => {
+                let engine = self
+                    .hledger
                     .get_or_init(|| HledgerEngine::resolve(candidates()))
-                    .as_ref(),
-                &self.native,
-                spec,
-                inputs,
-            ),
+                    .as_ref();
+                let table = run_found(engine, &self.native, spec, inputs);
+                crate::shadow::compare(engine, spec, inputs);
+                table
+            }
         }
     }
 }

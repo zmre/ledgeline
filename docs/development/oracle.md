@@ -104,6 +104,10 @@ The live check is part of `just hledger-checks`. It takes the binary from `LEDGE
 | `HLEDGER_BRANCH` | The hledger built from an unreleased branch that `gen-import-corpus.sh` runs the `branch` cases on; without it, their goldens are kept |
 | `LEDGELINE_HLEDGER_BRANCH` | The same binary for the live check; without it, the `branch` cases are skipped and the check says how many |
 
+### On your own books: shadow mode
+
+The corpus is invented books. To compare the engines on real ones, run a debug build of Reporter with `LEDGELINE_REPORTER_SHADOW=1`: every hledger block the native engine computes also runs on hledger, and any difference is printed to stderr under the same rule, with the block's source. `ledgeline-reporter query REPORT.md` does it for one report from a terminal. Release builds ignore the variable.
+
 ## Adding a case
 
 **An import case.** Put the CSV and rules file under `fixtures/` (a new feature fixture goes in `fixtures/oracle/import/features/`) and add an entry to `fixtures/oracle/import/cases.toml`:

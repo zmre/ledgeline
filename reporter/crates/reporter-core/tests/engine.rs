@@ -38,6 +38,11 @@ fn real_hledger_runs_every_report_shape() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/s3");
     let root = ReportRoot::local(&fixtures);
     let inputs = root.preflight(&[vp("all.journal")]).expect("pre-flight");
+    // The two engines agree on the books' `print`.
+    let DataSpec::Hledger(print) = spec("print") else {
+        panic!("print is an hledger command");
+    };
+    assert_eq!(engine.compare_engines(&print, &inputs), Some(Vec::new()));
     for (source, kind) in [
         ("bal", TableKind::Balance),
         ("bal -M --pivot color expenses", TableKind::Periodic),
@@ -222,6 +227,34 @@ mod fake {
             other => panic!("{other:?}"),
         }
         assert_eq!(runs(&count), 1);
+    }
+
+    #[test]
+    fn comparing_the_engines_shows_where_they_differ() {
+        // A stand-in that answers `print` with no transactions: the native
+        // engine's rows are the difference. `bal` isn't computed natively,
+        // so there is nothing to compare.
+        let tools = tempfile::tempdir().expect("tempdir");
+        let books = tempfile::tempdir().expect("tempdir");
+        let (script, _) = fake_hledger(tools.path(), "printf '%s' '[]'");
+        std::fs::write(
+            books.path().join("all.journal"),
+            "2026-01-01 x\n    a  $1\n    b\n",
+        )
+        .expect("write");
+        let engine = HledgerEngine::resolve([script]).expect("resolves");
+        let inputs = ReportRoot::local(books.path())
+            .preflight(&[vp("all.journal")])
+            .expect("pre-flight");
+        let hledger = |source: &str| match spec(source) {
+            DataSpec::Hledger(hledger) => hledger,
+            DataSpec::Native(_) => panic!("{source}: not an hledger command"),
+        };
+        let differences = engine
+            .compare_engines(&hledger("print"), &inputs)
+            .expect("print is computed natively");
+        assert!(!differences.is_empty());
+        assert_eq!(engine.compare_engines(&hledger("bal"), &inputs), None);
     }
 
     #[test]
