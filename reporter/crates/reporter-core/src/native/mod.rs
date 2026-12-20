@@ -207,6 +207,7 @@ impl NativeEngine {
             Answer::PeriodicBalance(report) => {
                 DataTable::from_periodic(&report, Show::of_spec(spec))
             }
+            Answer::Compound(report) => DataTable::from_compound(&report, Show::of_spec(spec)),
         };
         check_cells(table.with_pivot_header(spec))
     }
