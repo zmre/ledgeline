@@ -1,0 +1,329 @@
+//! The reading step and `print`, on small invented journals. Every
+//! expectation is hledger 2.0.99's answer to the same journal (2026-12-19);
+//! the report oracle (`fixtures/oracle/reports`, the `reading-*` and
+//! `print` cases) checks the same against committed hledger output.
+
+use super::*;
+use crate::hledger::json;
+use crate::model::{FindingKind, Journal, ParseFinding, Status};
+use crate::report_options::{Command, FlagUse, OptionsError, ReportOptions, flags, interpret};
+
+const TODAY: &str = "2026-12-19";
+
+fn journal(name: &str, text: &str) -> Journal {
+    crate::parse::parse_journal(text, name).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn options(flag_words: &[&str], query: &[&str]) -> Result<ReportOptions, OptionsError> {
+    let flags: Vec<FlagUse> = flag_words
+        .iter()
+        .map(|word| {
+            let long = word.strip_prefix("--").expect("a long flag");
+            let (name, value) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_string())),
+                None => (long, None),
+            };
+            FlagUse {
+                flag: flags::by_long(name).unwrap_or_else(|| panic!("--{name} is in FLAGS")),
+                value,
+            }
+        })
+        .collect();
+    interpret(Command::Print, &flags, query, TODAY)
+}
+
+fn printed(files: &[&Journal], flag_words: &[&str], query: &[&str]) -> Vec<json::Transaction> {
+    let options = options(flag_words, query).expect("options");
+    print(files, &options).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn descriptions(transactions: &[json::Transaction]) -> Vec<&str> {
+    transactions
+        .iter()
+        .map(|t| t.description.as_str())
+        .collect()
+}
+
+fn accounts(txn: &json::Transaction) -> Vec<&str> {
+    txn.postings.iter().map(|p| p.account.as_str()).collect()
+}
+
+const A: &str = "\
+alias cash = assets:cash
+
+= expenses:food
+    (budget:food)  *-1
+
+~ monthly from 2026-01  rent
+    expenses:rent  $500
+    assets:bank
+
+2026-01-05 groceries
+    expenses:food  $40
+    cash
+
+2026-03-01 a
+    assets:bank  $100  = $100
+    income
+";
+
+const B: &str = "\
+~ monthly from 2026-01  * (U1) utilities
+    expenses:utilities  $80
+    assets:bank
+
+2026-02-10 dinner
+    expenses:food  $60
+    cash
+
+2026-03-01 b
+    assets:bank  $5  = $5
+    income
+
+2026-04-01 b later
+    expenses:misc  $2
+    assets:bank
+";
+
+#[test]
+fn each_file_keeps_its_own_aliases_rules_and_assertions() {
+    let (a, b) = (journal("a.journal", A), journal("b.journal", B));
+    let all = printed(&[&a, &b], &["--auto"], &[]);
+    assert_eq!(
+        descriptions(&all),
+        ["groceries", "dinner", "a", "b", "b later"]
+    );
+    // a's alias and `=` rule reach a's groceries, not b's dinner.
+    assert_eq!(
+        accounts(&all[0]),
+        ["expenses:food", "budget:food", "assets:cash"]
+    );
+    assert_eq!(accounts(&all[1]), ["expenses:food", "cash"]);
+    // Each file's assertion saw its own postings alone, so both passed;
+    // read as one file, b's `= $5` would fail at $105.
+    let numbers: Vec<u64> = all.iter().map(|t| t.index).collect();
+    assert_eq!(numbers, [1, 3, 2, 4, 5]);
+}
+
+#[test]
+fn a_failing_balance_assertion_refuses_the_report() {
+    let b = journal("b.journal", &B.replace("= $5", "= $6"));
+    let error = print(&[&b], &options(&[], &[]).expect("options")).expect_err("refused");
+    assert!(
+        matches!(&error, CommandError::Invalid(message) if message.contains("$6")),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_csv_include_is_not_supported_yet() {
+    let mut a = journal("a.journal", A);
+    a.findings.push(ParseFinding {
+        kind: FindingKind::CsvInclude,
+        source_file: "a.journal".into(),
+        line: 1,
+        transaction: None,
+        account: None,
+        message: "include bank.csv".to_string(),
+    });
+    let error = print(&[&a], &options(&[], &[]).expect("options")).expect_err("refused");
+    assert!(error.unsupported().is_some(), "{error}");
+}
+
+#[test]
+fn each_file_forecasts_from_the_day_after_its_own_last_entry() {
+    let (a, b) = (journal("a.journal", A), journal("b.journal", B));
+    let all = printed(
+        &[&a, &b],
+        &["--forecast", "--begin=2026-01-01", "--end=2026-06-01"],
+        &[],
+    );
+    let dated: Vec<(&str, &str, u64)> = all
+        .iter()
+        .map(|t| (t.date.as_str(), t.description.as_str(), t.index))
+        .collect();
+    assert_eq!(
+        dated,
+        [
+            ("2026-01-05", "groceries", 1),
+            ("2026-02-10", "dinner", 5),
+            ("2026-03-01", "a", 2),
+            ("2026-03-01", "b", 6),
+            // a's forecast is numbered before b's own entries.
+            ("2026-04-01", "rent", 3),
+            ("2026-04-01", "b later", 7),
+            ("2026-05-01", "rent", 4),
+            ("2026-05-01", "utilities", 8),
+        ]
+    );
+    // The rule's mark and code are the forecast transaction's own.
+    let utilities = &all[7];
+    assert_eq!(
+        (utilities.status, utilities.code.as_str()),
+        (json::Status::Cleared, "U1")
+    );
+}
+
+#[test]
+fn an_explicit_forecast_period_may_start_before_the_last_entry() {
+    let forecast = options(&["--forecast=2026-02..2026-04"], &["desc:rent"]).expect("options");
+    // Forecast transactions count toward balance assertions: February's
+    // rent makes a's `= $100` on March 1st fail, and hledger refuses.
+    let a = journal("a.journal", A);
+    let error = print(&[&a], &forecast).expect_err("refused");
+    assert!(matches!(error, CommandError::Invalid(_)), "{error}");
+    let a = journal("a.journal", &A.replace("  = $100", ""));
+    let all = print(&[&a], &forecast).expect("printed");
+    let dates: Vec<&str> = all.iter().map(|t| t.date.as_str()).collect();
+    assert_eq!(dates, ["2026-02-01", "2026-03-01"]);
+}
+
+#[test]
+fn alias_options_follow_the_files_own_aliases_in_order() {
+    let a = journal("a.journal", &format!("account assets:bank\n{A}"));
+    let options = options(
+        &[
+            "--alias=assets:cash=wallet",
+            "--alias=assets:bank=bank",
+            "--alias=/^bank/=checking",
+        ],
+        &[],
+    )
+    .expect("options");
+    let loaded = load(&[&a], &options).expect("loaded");
+    let names: Vec<&str> = loaded.transactions[0]
+        .postings
+        .iter()
+        .chain(&loaded.transactions[1].postings)
+        .map(|p| p.account.0.as_str())
+        .collect();
+    assert_eq!(names, ["expenses:food", "wallet", "checking", "income"]);
+    assert_eq!(loaded.accounts[0].name.0, "checking");
+}
+
+#[test]
+fn time_entries_join_the_transactions_where_they_were_read() {
+    let mut a = journal(
+        "a.journal",
+        "2026-01-02 x\n    a  $1\n    b\n\n2026-01-02 y\n    a  $2\n    b\n",
+    );
+    let mut entry = a.transactions[0].clone();
+    entry.description = "time".to_string();
+    // Read after one transaction, before the second.
+    entry.index = crate::model::Tindex(1);
+    a.time_transactions.push(entry);
+    let all = printed(&[&a], &[], &[]);
+    assert_eq!(descriptions(&all), ["x", "time", "y"]);
+}
+
+#[test]
+fn print_matches_whole_transactions() {
+    let a = journal(
+        "a.journal",
+        "\
+2024-01-01 one
+    assets:bank      $10
+    ! expenses:food
+    (budget:food)    $-10
+
+2024-01-02 * two
+    expenses:rent    $5  ; date:2024-02-05
+    liabilities:card
+
+2024-01-03 ! three
+    [assets:bank]    $1
+    [equity:x]
+",
+    );
+    let shown = |flag_words: &[&str], query: &[&str]| {
+        descriptions(&printed(&[&a], flag_words, query))
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&[], &["not:assets"]), ["two"]);
+    assert_eq!(shown(&[], &["assets", "not:food"]), ["three"]);
+    // The transaction's own mark; a posting's doesn't count.
+    assert_eq!(shown(&[], &["status:"]), ["one"]);
+    assert_eq!(shown(&["--pending"], &[]), ["three"]);
+    // `real:0` keeps all-virtual transactions; -R keeps the rest whole.
+    assert_eq!(shown(&[], &["real:0"]), ["three"]);
+    assert_eq!(shown(&["--real"], &[]), ["one", "two"]);
+    let one = &printed(&[&a], &["--real"], &[])[0];
+    assert_eq!(one.postings.len(), 3);
+    // A posting's date doesn't place its transaction.
+    assert!(shown(&[], &["date:2024-02"]).is_empty());
+    assert_eq!(shown(&["--depth=1"], &[]), ["one", "two", "three"]);
+}
+
+#[test]
+fn pivot_reads_posting_account_and_commodity_tags_before_the_transactions() {
+    let a = journal(
+        "a.journal",
+        "\
+account assets:bank  ; x: A
+commodity $1.00  ; x: C
+
+2024-01-01 one  ; x: T
+    assets:bank      $10
+    expenses:food    ; x: P
+    equity:e         $-10
+    income           0
+",
+    );
+    let all = printed(&[&a], &["--pivot=x"], &[]);
+    assert_eq!(accounts(&all[0]), ["A", "P", "C", "T"]);
+    let missing = printed(&[&a], &["--pivot=nosuch"], &[]);
+    assert_eq!(accounts(&missing[0]), ["-", "-", "-", "-"]);
+}
+
+#[test]
+fn invert_negates_amounts_and_assertions_but_not_unit_costs() {
+    let a = journal(
+        "a.journal",
+        "\
+2024-01-01 one
+    assets:usd      2 EUR @ $1.1
+    assets:bank  = $5
+    assets:cash
+",
+    );
+    let all = printed(&[&a], &["--invert"], &[]);
+    let usd = &all[0].postings[0].amount[0];
+    assert_eq!(usd.quantity.floating_point(), -2.0);
+    let cost = usd.cost.as_deref().expect("a cost");
+    assert_eq!(cost.amount.quantity.floating_point(), 1.1);
+    let bank = &all[0].postings[1];
+    assert_eq!(bank.amount[0].quantity.floating_point(), -5.0);
+    let assertion = bank.balance_assertion.as_ref().expect("an assertion");
+    assert_eq!(assertion.amount.quantity.floating_point(), -5.0);
+}
+
+#[test]
+fn what_print_does_not_compute_yet_is_refused_by_name() {
+    let a = journal("a.journal", A);
+    for (flag_words, query) in [
+        (&["--cost"][..], &[][..]),
+        (&["--market"], &[]),
+        (&["--lots"], &[]),
+        (&["--date2"], &[]),
+        (&["--pivot=amt"], &[]),
+    ] {
+        let options = options(flag_words, query).expect("options");
+        let error = print(&[&a], &options).expect_err("refused");
+        assert!(
+            error.unsupported().is_some(),
+            "{flag_words:?} {query:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_status_mark_on_a_rule_is_not_part_of_its_description() {
+    let b = journal("b.journal", B);
+    let (status, code, description) = b.periodic_transactions[0].header();
+    assert_eq!(
+        (status, code.as_str(), description),
+        (Status::Cleared, "U1", "utilities")
+    );
+}

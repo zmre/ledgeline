@@ -1,5 +1,5 @@
 //! [`HledgerEngine`]: report blocks run on the hledger binary,
-//! desktop only.
+//! desktop only, except those core computes natively.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -120,9 +120,18 @@ fn runner_args(spec: &HledgerSpec, files: &[PathBuf]) -> Vec<OsString> {
 }
 
 impl Engine for HledgerEngine {
+    /// Reporter's own commands, natively. An hledger command natively too
+    /// where core computes it ([`NativeEngine::run_hledger`]), which needs
+    /// no process and no cache; anything else on hledger: what core doesn't
+    /// compute yet, and any native error but a too-big table, so the user
+    /// reads hledger's own message.
     fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
         match spec {
-            DataSpec::Hledger(spec) => self.run_hledger(spec, inputs),
+            DataSpec::Hledger(spec) => match self.native.run_hledger(spec, inputs) {
+                Ok(table) => Ok(table),
+                Err(too_big @ EngineError::TooManyCells { .. }) => Err(too_big),
+                Err(_) => self.run_hledger(spec, inputs),
+            },
             DataSpec::Native(native) => self.native.run_native(native, inputs),
         }
     }

@@ -1,0 +1,25 @@
+; The first of two -f files (synthetic). hledger reads each file on its own:
+; its alias, `=` rule, `~` rule and balance assertion reach only its own
+; entries, and its forecast starts the day after its own last transaction.
+
+alias cash = assets:cash
+
+= expenses:food
+    (budget:food)  *-1
+
+~ monthly from 2026-01  rent
+    expenses:rent  $500
+    assets:bank
+
+2026-01-05 groceries
+    expenses:food  $40
+    cash
+
+2026-01-15 paycheck
+    assets:bank  $2000
+    income:salary
+
+2026-03-01 a, same day as b
+    expenses:misc  $1
+    ; This file's postings alone: b's deposit is not counted.
+    assets:bank  = $1999

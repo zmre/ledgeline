@@ -78,19 +78,27 @@ impl DataTable {
             | HledgerCommand::IncomeStatement
             | HledgerCommand::Cashflow => Self::from_compound(&decode(json, "compound")?, show),
         };
+        Ok(table.with_pivot_header(spec))
+    }
+
+    /// This table with `spec`'s `--pivot` field (the last one given) as its
+    /// row header, as hledger names the column it pivoted. `aregister`
+    /// keeps its own.
+    #[must_use]
+    pub fn with_pivot_header(self, spec: &HledgerSpec) -> Self {
         let pivot = spec
             .flags
             .iter()
             .rev()
             .find(|f| f.flag.long == "pivot")
             .and_then(|f| f.value.clone());
-        Ok(match pivot {
-            Some(field) if table.kind != TableKind::Aregister => Self {
+        match pivot {
+            Some(field) if self.kind != TableKind::Aregister => Self {
                 row_header: field,
-                ..table
+                ..self
             },
-            _ => table,
-        })
+            _ => self,
+        }
     }
 
     /// A plain `balance` (no interval): one `Amount` column.

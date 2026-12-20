@@ -12,6 +12,8 @@
 //! - `parse`   — journal-file parser
 //! - `wire`    — hledger 1.52 JSON serialization
 //! - `reports` / `budget` — native reports
+//! - `commands` — hledger's report commands (`print`, …) computed natively,
+//!   over hledger's reading step (`commands::load`)
 //! - `holdings` — average-cost stock-holdings engine
 //! - `edit`    — ropey-based write path
 //! - `rules`   — format-preserving CSV import-rules (`*.rules`) model (Imports)
@@ -66,6 +68,7 @@ pub mod auto_balance;
 pub mod auto_edit;
 pub mod auto_form;
 pub mod book_import;
+pub mod commands;
 pub mod convert;
 pub mod date_shift;
 pub mod decimal;

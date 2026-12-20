@@ -95,6 +95,7 @@ mod semantics;
 pub(crate) use semantics::unit_alias_rates;
 
 use account_aliases::AliasRule;
+pub use account_aliases::CliAliases;
 use fast_trim::FastTrim;
 
 use crate::decimal::{Dec, DecError, MAX_PARSE_PLACES};
@@ -406,8 +407,6 @@ struct Ctx<'v> {
     /// [`Journal::leading_comment`] — see [`leading_comment`].
     leading_comment: Option<String>,
     tindex: u32,
-    /// The index the next time transaction gets, in its own sequence.
-    time_tindex: u32,
     /// Whether time sources become [`Self::time_transactions`]. Off for a
     /// time book's own read ([`parse_time_rollup`]), which parses every time
     /// file losslessly itself and wants each one recorded, not refused.
@@ -460,7 +459,6 @@ impl<'v> Ctx<'v> {
             includes_admitted: 0,
             leading_comment: None,
             tindex: 0,
-            time_tindex: 0,
             build_time: true,
             commodity_aliases: Vec::new(),
             assert_rules: Vec::new(),
@@ -3065,11 +3063,10 @@ fn parse_time_source(
                 if postings.is_empty() {
                     continue;
                 }
-                ctx.time_tindex += 1;
                 let last = end.saturating_sub(1).min(file.lines.len() - 1);
                 ctx.time_transactions.push(Transaction {
                     account_prefix: None,
-                    index: Tindex(ctx.time_tindex),
+                    index: Tindex(ctx.tindex),
                     date: day.date.clone(),
                     date2: None,
                     status: Status::Cleared,
@@ -3115,10 +3112,9 @@ fn parse_time_source(
                 let first = file.lines[session.in_line].number;
                 let last = session.out_line.map_or(first, |at| file.lines[at].number);
                 for (date, quantity) in session.segments(None) {
-                    ctx.time_tindex += 1;
                     ctx.time_transactions.push(Transaction {
                         account_prefix: None,
-                        index: Tindex(ctx.time_tindex),
+                        index: Tindex(ctx.tindex),
                         date,
                         date2: None,
                         status: Status::Cleared,
@@ -4385,14 +4381,28 @@ fn parse_header(line: &str) -> Result<Header, ParseError> {
     };
     let (date, date2) = split_date(date_token);
 
-    let (status, after_status) = if let Some(r) = after_date.strip_prefix('*') {
+    let (status, code, description) = split_status_code(after_date);
+    Ok(Header {
+        date,
+        date2,
+        status,
+        code,
+        description: description.to_string(),
+        comment: comment_text,
+        tags,
+    })
+}
+
+/// A header's text after its date (or a `~` rule's after its period): the
+/// `*`/`!` mark, the `(CODE)`, and the description, trimmed.
+pub(crate) fn split_status_code(text: &str) -> (Status, String, &str) {
+    let (status, after_status) = if let Some(r) = text.strip_prefix('*') {
         (Status::Cleared, r.fast_trim_start())
-    } else if let Some(r) = after_date.strip_prefix('!') {
+    } else if let Some(r) = text.strip_prefix('!') {
         (Status::Pending, r.fast_trim_start())
     } else {
-        (Status::Unmarked, after_date)
+        (Status::Unmarked, text)
     };
-
     let (code, after_code) = if let Some(r) = after_status.strip_prefix('(') {
         match r.find(')') {
             Some(close) => (r[..close].to_string(), r[close + 1..].fast_trim_start()),
@@ -4401,16 +4411,7 @@ fn parse_header(line: &str) -> Result<Header, ParseError> {
     } else {
         (String::new(), after_status)
     };
-
-    Ok(Header {
-        date,
-        date2,
-        status,
-        code,
-        description: after_code.fast_trim().to_string(),
-        comment: comment_text,
-        tags,
-    })
+    (status, code, after_code.fast_trim())
 }
 
 fn split_date(token: &str) -> (String, Option<String>) {

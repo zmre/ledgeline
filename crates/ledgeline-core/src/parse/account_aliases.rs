@@ -176,6 +176,56 @@ impl RegexAlias {
     }
 }
 
+/// `--alias` options, as hledger applies them: after every `alias`
+/// directive and `apply account` parent (`--alias p=q` turns `p:b:x`, read
+/// under `apply account p`, into `q:b:x`), in the order written, each
+/// rewriting the previous one's result (`--alias b=z --alias /^z/=w` turns
+/// `b:y` into `w:y`). Verified on hledger 2.0.99, 2026-12-19. They rename
+/// every account name the journal holds, `account` directives included.
+#[derive(Debug, Clone, Default)]
+pub struct CliAliases(Vec<AliasRule>);
+
+impl CliAliases {
+    /// The `--alias` values, each `OLD=NEW` or `/REGEX/=REPLACEMENT`, as an
+    /// `alias` directive writes them.
+    ///
+    /// # Errors
+    /// The first value hledger would refuse, and why.
+    pub fn parse<S: AsRef<str>>(values: &[S]) -> Result<Self, String> {
+        values
+            .iter()
+            .map(|value| {
+                let value = value.as_ref();
+                let line = format!("alias {value}");
+                let alias = super::parse_alias_directive(&line, 0, std::path::Path::new(""))
+                    .map_err(|_| format!("--alias {value} is not OLD=NEW or /REGEX/=NEW"))?;
+                if alias.regex {
+                    AliasRule::regex(&alias.pattern, &alias.replacement)
+                } else {
+                    Ok(AliasRule::plain(&alias.pattern, &alias.replacement))
+                }
+            })
+            .collect::<Result<_, _>>()
+            .map(Self)
+    }
+
+    /// Whether there are none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `name` with every alias applied, first to last.
+    ///
+    /// # Errors
+    /// A regex replacement naming a group its pattern lacks.
+    pub fn apply(&self, name: &str) -> Result<String, String> {
+        self.0
+            .iter()
+            .try_fold(name.to_string(), |name, rule| rule.apply(&name))
+    }
+}
+
 /// `name` with every alias in `rules` applied, the most recent (last) first.
 pub(super) fn apply(rules: &[AliasRule], name: &str) -> Result<String, String> {
     rules
@@ -252,6 +302,16 @@ mod tests {
         assert_eq!(applied(&list, "checking:sub"), "assets:bank:checking:sub");
         assert_eq!(applied(&list, "Checking"), "Checking");
         assert_eq!(applied(&list, "checkingx"), "checkingx");
+    }
+
+    #[test]
+    fn alias_options_apply_in_the_order_given() {
+        // hledger 2.0.99 (2026-12-19): each `--alias` rewrites the previous
+        // one's result, unlike directives, where the latest applies first.
+        let options = CliAliases::parse(&["b=z", "/^z/=w"]).expect("parses");
+        assert_eq!(options.apply("b:y").expect("applies"), "w:y");
+        assert!(CliAliases::parse(&["foo"]).is_err());
+        assert!(CliAliases::parse::<&str>(&[]).expect("parses").is_empty());
     }
 
     #[test]

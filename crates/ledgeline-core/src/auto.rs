@@ -13,6 +13,10 @@
 //!   posting, so the rule fires once per posting.
 //! - `*N` multiplies the matched amount exactly — `$333.33 * 0.1` is
 //!   `$33.333` — and a TOTAL cost (`@@`) with it; a unit cost is unchanged.
+//!   Of a posting in several commodities, only the amounts the query's
+//!   `cur:` and `amt:` terms admit are multiplied (`= assets cur:USD` with
+//!   `*1` on `10 EUR + 10 USD` writes `10 USD`); when none is, the generated
+//!   posting is amountless zero. Checked on hledger 2.0.99, 2026-12-19.
 //!   `*N CUR` also re-denominates. A bare `N` is written as is, with no
 //!   commodity — the manual says it takes the matched one, the binary does
 //!   not (verified), and this follows the binary.
@@ -32,6 +36,7 @@ use crate::model::{
     AccountName, Amount, AmountStyle, AutoAmount, AutoPosting, AutoPostingRule, Commodity,
     CostKind, Generated, Journal, Posting, PostingType, RuleRef, Transaction,
 };
+use crate::query::Query;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -482,7 +487,7 @@ fn generate(
                 status: auto.status,
                 ptype: auto.ptype,
                 account: AccountName(auto.account.replace("%account", &matched.account.0)),
-                amounts: amounts(auto, matched)?,
+                amounts: amounts(auto, matched, &rule.query)?,
                 balance_assertion: auto.balance_assertion.clone(),
                 date: matched.date.clone(),
                 date2: matched.date2.clone(),
@@ -544,13 +549,16 @@ fn generate(
     Ok(generated)
 }
 
-/// What one rule posting writes for `matched`, before inference.
-fn amounts(auto: &AutoPosting, matched: &Posting) -> Result<Vec<Amount>, DecError> {
+/// What one rule posting writes for `matched`, before inference. A `*N`
+/// multiplier scales only the matched posting's amounts that the rule's
+/// `cur:` and `amt:` terms admit ([`Query::matches_amount`]).
+fn amounts(auto: &AutoPosting, matched: &Posting, query: &Query) -> Result<Vec<Amount>, DecError> {
     match &auto.amount {
         AutoAmount::Fixed(amount) => Ok(vec![amount.clone()]),
         AutoAmount::Scale { factor, commodity } => matched
             .amounts
             .iter()
+            .filter(|amount| query.matches_amount(amount))
             .map(|amount| {
                 let quantity = amount.quantity.mul(*factor)?;
                 Ok(match commodity {
@@ -707,6 +715,27 @@ mod tests {
                 ("assets:checking", "$333.33"),
             ])
         );
+    }
+
+    /// `*N` scales only the matched posting's amounts the query's `cur:` and
+    /// `amt:` terms admit; none admitted leaves the generated posting
+    /// amountless. `hledger print --auto` over each (2.0.99, 2026-12-19).
+    #[test]
+    fn a_multiplier_scales_only_the_amounts_the_query_admits() {
+        let entry = "\n2017-12-14\n  revenue:job   -10 USD\n  revenue:job  -100 EUR\n  \
+                     revenue:job  -300 CAD\n  assets\n";
+        let generated = |query: &str| {
+            applied(&format!("= assets {query}\n  (b)  *2\n{entry}"))
+                .into_iter()
+                .filter(|(account, _)| account == "b")
+                .map(|(_, amounts)| amounts)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(generated("cur:USD"), ["USD20"]);
+        assert_eq!(generated("amt:>50"), ["EUR200+CAD600"]);
+        assert_eq!(generated("not:amt:>500 cur:(EUR|CAD)"), ["EUR200+CAD600"]);
+        assert_eq!(generated("cur:USD amt:>50"), [""]);
+        assert_eq!(generated(""), ["USD20+EUR200+CAD600"]);
     }
 
     /// `%account`, a bare number staying commodity-less, and a rule firing

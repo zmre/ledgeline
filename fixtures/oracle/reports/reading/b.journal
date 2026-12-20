@@ -1,0 +1,19 @@
+; The second -f file (synthetic). `cash` is not aliased here, a's `=` rule
+; doesn't reach its food, and its forecast starts after its own last entry.
+
+~ monthly from 2026-01  * (U1) utilities
+    expenses:utilities  $80
+    assets:bank
+
+2026-02-10 dinner
+    expenses:food  $60
+    cash
+
+2026-03-01 b, same day as a
+    ; This file's postings alone: a's paycheck is not counted.
+    assets:bank  $300  = $300
+    income:gift
+
+2026-04-01 b, on a's forecast day
+    expenses:misc  $2
+    assets:bank

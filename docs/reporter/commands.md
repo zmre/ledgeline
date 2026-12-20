@@ -24,6 +24,17 @@ The first word of a block's source is its command. It is either an hledger comma
 
 Query terms work as in hledger: account names and patterns, `desc:`, `payee:`, `tag:`, `amt:`, `cur:`, `date:`, `not:` and the rest. A query term may not start with `-` or `@`, may not hold control characters, and may be at most 300 characters long.
 
+### Computed without hledger
+
+Reporter computes some hledger commands itself, giving hledger's answer, so they work where hledger can't run. On a computer it still runs hledger for everything else, and whenever its own reading of the books stops with an error, so you see hledger's message. Its answers are checked against hledger's for the same commands over hundreds of test journals.
+
+| Command | Computed by Reporter | Still needs hledger |
+| --- | --- | --- |
+| `print` | Queries, periods, `-C`/`-P`/`-U`/`-R`, `--auto`, `--forecast`, `--alias`, `--pivot` on fields and tags, `--invert`, several journals, timedot and timeclock files | `-B`, `-V`, `-X`, `--value`, `--infer-costs`, `--infer-equity`, `--lots`, `--date2`, `--pivot` on `amt`, `comm` or `cost`, the `expr:`, `any:`, `all:`, `find:` (`::`), `change:` and `balance:` queries, and journals that include a CSV file |
+| Every other hledger command | | All of it, for now |
+
+Where hledger can't run, a block that needs it says what it needs.
+
 ### Flags
 
 | Group | Flags |

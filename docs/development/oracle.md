@@ -174,4 +174,4 @@ fn native_import(csv: &Path, rules: &Path) -> Option<Result<Vec<CanonTransaction
 
 An engine that produces core `Transaction`s gets the canonical form from `CanonTransaction::from(&txn)` or `oracle::from_journal`. One that produces hledger-shaped JSON uses `oracle::from_hledger_print`.
 
-**Reports.** `native_report` in `oracle_reports.rs` already runs Reporter's `NativeEngine` and counts its `NeedsHledger` answer as pending. Once `NativeEngine` computes an hledger command, that command's cases start passing or failing with no change to the suite.
+**Reports.** `native_report` in `oracle_reports.rs` runs Reporter's `NativeEngine`, which hands hledger commands to core's `commands` module (`print` so far, over `commands::load`, hledger's reading step). A `NeedsHledger` answer counts as pending, with its reason; the test prints the pending cases grouped by reason, most first, which is the list of what to build next. As `commands` computes more, cases start passing or failing with no change to the suite. The `reading-*` cases cover what hledger's own tests don't: several `-f` files, timedot and timeclock entries among transactions, and `--alias`.

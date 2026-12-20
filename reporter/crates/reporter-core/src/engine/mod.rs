@@ -58,15 +58,15 @@ pub enum EngineError {
     /// take, books it can't read (no receivable account), a bad setting.
     #[error("{0}")]
     Command(String),
-    /// An hledger report asked of an engine that runs only Reporter's own
-    /// commands (the native engine; later, iOS).
-    #[error(
-        "`{command}` is an hledger report, and this engine computes only Reporter's own \
-         commands (aging, balances, statement, ledger, trial-balance, …)"
-    )]
+    /// An hledger report the native engine can't compute yet: the desktop
+    /// asks hledger instead; where hledger can't run (iOS) the block says
+    /// why.
+    #[error("`{command}` can't be computed without hledger yet: {reason}")]
     NeedsHledger {
         /// The command as a canonical source line.
         command: String,
+        /// What isn't computed natively (a command, flag or query term).
+        reason: String,
     },
     /// hledger couldn't be found or run, timed out, or wrote too much.
     #[error("{}", hledger_message(.0))]

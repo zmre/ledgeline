@@ -309,18 +309,20 @@ fn refused(
 }
 
 /// The transaction `rule` generates on `date`, as hledger's forecast and
-/// budget generate one: the rule's description, comment and tags, and its
+/// budget generate one: the rule's mark, code, description, comment and
+/// tags ([`PeriodicTransaction::header`]), and its
 /// postings as parsed — an assignment and its elided leg still EMPTY, for
 /// [`resolve_balance_assignments`].
 #[must_use]
 pub fn rule_transaction(rule: &PeriodicTransaction, date: &str) -> Transaction {
+    let (status, code, description) = rule.header();
     Transaction {
         index: Tindex(0),
         date: date.to_string(),
         date2: None,
-        status: crate::model::Status::Unmarked,
-        code: String::new(),
-        description: rule.description.clone(),
+        status,
+        code,
+        description: description.to_string(),
         comment: rule.comment.clone(),
         preceding_comment: String::new(),
         tags: rule.tags.clone(),

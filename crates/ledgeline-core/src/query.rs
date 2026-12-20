@@ -313,6 +313,112 @@ impl Query {
     }
 }
 
+impl Query {
+    /// Whether this query matches `txn` as a whole, as hledger's `print`
+    /// selects transactions. Verified on hledger 2.0.99, 2026-12-19:
+    ///
+    /// - Account, `amt:`, `cur:` and `type:` terms match when ANY posting
+    ///   does, so `not:assets` keeps only transactions with no posting in
+    ///   `assets` (not the other postings of the rest).
+    /// - `tag:` sees the transaction's tags and every posting's (with the
+    ///   tags each inherits, from `inherited`).
+    /// - `status:` (and `-C`/`-P`/`-U`) is the transaction's own mark;
+    ///   postings' marks don't count.
+    /// - `real:` (and `-R`) asks whether the transaction has a real posting:
+    ///   `real:0` keeps only all-virtual transactions.
+    /// - `date:` and `date2:` are the transaction's dates (not a posting's
+    ///   `date:` tag); `depth:` matches everything.
+    ///
+    /// An unsupported query matches nothing.
+    #[must_use]
+    pub fn matches_transaction(
+        &self,
+        txn: &Transaction,
+        inherited: &dyn Fn(&Posting) -> Vec<(String, String)>,
+    ) -> bool {
+        let Ok(compiled) = &self.compiled else {
+            return false;
+        };
+        let any_posting = |test: &dyn Fn(&Posting) -> bool| txn.postings.iter().any(test);
+        (compiled.descriptions.is_empty()
+            || compiled
+                .descriptions
+                .iter()
+                .any(|p| p.is_match(&txn.description)))
+            && (compiled.accounts.is_empty()
+                || any_posting(&|posting| {
+                    compiled
+                        .accounts
+                        .iter()
+                        .any(|p| p.is_match(&posting.account.0))
+                }))
+            && (compiled.statuses.is_empty() || compiled.statuses.contains(&txn.status))
+            && compiled.others.iter().all(|(negated, term)| {
+                let matched = match term {
+                    Term::Desc(pattern) => pattern.is_match(&txn.description),
+                    Term::Payee(pattern) => pattern.is_match(payee(&txn.description)),
+                    Term::Note(pattern) => pattern.is_match(note(&txn.description)),
+                    Term::Code(pattern) => pattern.is_match(&txn.code),
+                    Term::Status(status) => txn.status == *status,
+                    Term::Real(real) => {
+                        any_posting(&|posting| posting.ptype == PostingType::Regular) == *real
+                    }
+                    Term::Depth(_) => true,
+                    Term::Date(start, end) => {
+                        in_bounds(&txn.date, start.as_deref(), end.as_deref())
+                    }
+                    Term::Date2(start, end) => in_bounds(
+                        txn.date2.as_deref().unwrap_or(&txn.date),
+                        start.as_deref(),
+                        end.as_deref(),
+                    ),
+                    Term::Tag(name, value) => {
+                        let hit = |(tag, tag_value): &(String, String)| {
+                            name.is_match(tag)
+                                && value.as_ref().is_none_or(|v| v.is_match(tag_value))
+                        };
+                        txn.tags.iter().any(hit)
+                            || any_posting(&|posting| {
+                                posting.tags.iter().any(hit) || inherited(posting).iter().any(hit)
+                            })
+                    }
+                    Term::Acct(_) | Term::Amt(_) | Term::Cur(_) | Term::Type(_) => {
+                        any_posting(&|posting| {
+                            term_matches(term, txn, posting, &inherited(posting))
+                        })
+                    }
+                };
+                matched != *negated
+            })
+    }
+}
+
+impl Query {
+    /// Whether `amount` passes this query's `cur:` and `amt:` terms (each
+    /// ANDed, `not:` negated; every other term is ignored): which of a
+    /// matched posting's amounts an auto posting's `*N` multiplies. An
+    /// `amt:` term naming a commodity admits only that commodity's amounts.
+    /// An unsupported query admits nothing.
+    #[must_use]
+    pub fn matches_amount(&self, amount: &crate::model::Amount) -> bool {
+        let Ok(compiled) = &self.compiled else {
+            return false;
+        };
+        compiled.others.iter().all(|(negated, term)| match term {
+            Term::Cur(pattern) => pattern.is_match(&amount.commodity.0) != *negated,
+            Term::Amt(test) => {
+                let admitted = test
+                    .commodity
+                    .as_ref()
+                    .is_none_or(|symbol| *symbol == amount.commodity.0)
+                    && test.accepts(amount.quantity);
+                admitted != *negated
+            }
+            _ => true,
+        })
+    }
+}
+
 /// A posting's status, or its transaction's when it has none of its own.
 fn effective_status(txn: &Transaction, posting: &Posting) -> Status {
     if posting.status == Status::Unmarked {

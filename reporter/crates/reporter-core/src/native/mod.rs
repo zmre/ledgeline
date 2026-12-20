@@ -55,6 +55,7 @@ mod tests;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use ledgeline_core::commands::CommandError;
 use ledgeline_core::model::{Journal, Posting, Status, Transaction};
 use ledgeline_core::parse::ParsedJournal;
 use ledgeline_core::query::Query;
@@ -63,7 +64,7 @@ use ledgeline_core::wire::{account_tag_map, inherited_account_tags};
 
 use crate::engine::{Engine, EngineError, check_cells};
 use crate::root::Inputs;
-use crate::spec::{DataSpec, NativeCommand, NativeSpec};
+use crate::spec::{DataSpec, HledgerCommand, HledgerSpec, NativeCommand, NativeSpec};
 use crate::table::{DataTable, Mixed, Quantity, Styles};
 
 pub use period::Window;
@@ -168,10 +169,48 @@ impl Engine for NativeEngine {
     fn run(&self, spec: &DataSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
         match spec {
             DataSpec::Native(native) => self.run_native(native, inputs),
-            DataSpec::Hledger(hledger) => Err(EngineError::NeedsHledger {
-                command: hledger.to_source_string(),
-            }),
+            DataSpec::Hledger(hledger) => self.run_hledger(hledger, inputs),
         }
+    }
+}
+
+impl NativeEngine {
+    /// An hledger report command, computed by core's
+    /// [`ledgeline_core::commands`] over each journal as parsed on its own
+    /// (hledger reads each `-f` file on its own).
+    ///
+    /// # Errors
+    /// [`EngineError::NeedsHledger`] for a command, flag or query term core
+    /// doesn't compute yet; [`EngineError::Command`] where hledger would
+    /// refuse too (a failed balance assertion, a bad option);
+    /// [`EngineError::TooManyCells`].
+    pub fn run_hledger(
+        &self,
+        spec: &HledgerSpec,
+        inputs: &Inputs,
+    ) -> Result<DataTable, EngineError> {
+        let needs = |reason: String| EngineError::NeedsHledger {
+            command: spec.to_source_string(),
+            reason,
+        };
+        let refusal = |error: CommandError| match error {
+            CommandError::Unsupported(what) => needs(what),
+            CommandError::Invalid(message) => EngineError::Command(message),
+        };
+        let options = spec
+            .report_options(&self.today())
+            .map_err(|error| refusal(error.into()))?;
+        let files: Vec<&Journal> = inputs.parsed().iter().map(|p| &p.journal).collect();
+        let table = match spec.command {
+            HledgerCommand::Print => ledgeline_core::commands::print(&files, &options)
+                .map(|transactions| DataTable::from_transactions(&transactions)),
+            other => Err(CommandError::Unsupported(format!(
+                "the `{}` command",
+                other.name()
+            ))),
+        }
+        .map_err(refusal)?;
+        check_cells(table.with_pivot_header(spec))
     }
 }
 

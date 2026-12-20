@@ -7,7 +7,8 @@
 //! into a table that equals itself, and the table is then compared with the
 //! native engine's answer through [`native_report`]. While the native engine
 //! answers an hledger command with `NeedsHledger`, the case is **pending**;
-//! only a failing case fails the test.
+//! only a failing case fails the test. The run prints the pending cases
+//! grouped by the reason the engine gave, most first: the work still to do.
 //!
 //! # Live (opt-in)
 //!
@@ -19,6 +20,7 @@
 //!
 //! See docs/development/oracle.md.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -45,15 +47,26 @@ const TODAY: &str = "2026-12-15";
 // The engine hook: the one place a native engine plugs in
 // ---------------------------------------------------------------------------
 
-/// The native engine's table for `spec` over `journals` (the first one's
-/// folder is the books root), or its error. `None`: it cannot run hledger
-/// commands yet, so the case is pending.
+/// What the native engine answered for one case.
+enum Native {
+    /// A table.
+    Table(Box<DataTable>),
+    /// An error that isn't "needs hledger": the case fails.
+    Failed(String),
+    /// It can't compute this yet, and why: the case is pending.
+    Pending(String),
+}
+
+/// The native engine's answer for `spec` over `journals` (the first one's
+/// folder is the books root).
 ///
-/// Today this is Reporter's `NativeEngine`, which answers `NeedsHledger` for
-/// every hledger command. When it computes them, cases start passing or
-/// failing here with no change to this suite.
-fn native_report(spec: &DataSpec, journals: &[PathBuf]) -> Option<Result<DataTable, String>> {
-    let root_dir = journals.first()?.parent()?;
+/// This is Reporter's `NativeEngine`. As it computes more of hledger's
+/// commands, cases move from pending to passing or failing here with no
+/// change to this suite.
+fn native_report(spec: &DataSpec, journals: &[PathBuf]) -> Native {
+    let Some(root_dir) = journals.first().and_then(|j| j.parent()) else {
+        return Native::Failed("no journal".to_string());
+    };
     let paths: Vec<VaultPath> = journals
         .iter()
         .map(|j| {
@@ -63,12 +76,12 @@ fn native_report(spec: &DataSpec, journals: &[PathBuf]) -> Option<Result<DataTab
         .collect();
     let inputs = match ReportRoot::local(root_dir).preflight(&paths) {
         Ok(inputs) => inputs,
-        Err(error) => return Some(Err(error.to_string())),
+        Err(error) => return Native::Failed(error.to_string()),
     };
     match NativeEngine::fixed(TODAY).run(spec, &inputs) {
-        Err(EngineError::NeedsHledger { .. }) => None,
-        Err(error) => Some(Err(error.to_string())),
-        Ok(table) => Some(Ok(table)),
+        Err(EngineError::NeedsHledger { reason, .. }) => Native::Pending(reason),
+        Err(error) => Native::Failed(error.to_string()),
+        Ok(table) => Native::Table(Box::new(table)),
     }
 }
 
@@ -216,17 +229,18 @@ fn every_case_validates_and_its_golden_decodes() {
 
 #[test]
 fn the_native_report_engine_matches_hledger() {
-    let (mut pending, mut passing) = (0, 0);
+    let mut passing = 0;
+    let mut pending: BTreeMap<String, usize> = BTreeMap::new();
     let mut failures = Vec::new();
     for case in cases() {
         match native_report(&case.spec().0, &case.journals) {
-            None => pending += 1,
-            Some(Err(message)) => failures.push(format!(
+            Native::Pending(reason) => *pending.entry(reason).or_default() += 1,
+            Native::Failed(message) => failures.push(format!(
                 "case {} ({}): the native engine failed: {message}",
                 case.name, case.source
             )),
-            Some(Ok(ours)) => {
-                let diffs = compare_tables(&case.golden(), &ours);
+            Native::Table(ours) => {
+                let diffs = compare_tables(&case.golden(), ours.as_ref());
                 if failing(&diffs) {
                     failures.push(report(&case, &diffs));
                 } else {
@@ -235,8 +249,14 @@ fn the_native_report_engine_matches_hledger() {
             }
         }
     }
+    let mut reasons: Vec<(&String, &usize)> = pending.iter().collect();
+    reasons.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    for (reason, count) in reasons {
+        eprintln!("  pending {count:>4}  {reason}");
+    }
     eprintln!(
-        "report oracle: {pending} pending, {passing} passing, {} failing",
+        "report oracle: {} pending, {passing} passing, {} failing",
+        pending.values().sum::<usize>(),
         failures.len()
     );
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));

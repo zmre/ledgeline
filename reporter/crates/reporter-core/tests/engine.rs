@@ -92,9 +92,17 @@ fn reporter_commands_run_natively_without_hledger() {
         .run(&spec("balances receivable -e 2026-02-01"), &inputs)
         .expect("native");
     assert_eq!(table.rows[0].name, "Acme");
-    // And an hledger command still needs hledger.
-    let error = engine.run(&spec("bal"), &inputs).expect_err("no hledger");
-    assert!(matches!(error, EngineError::Hledger(_)), "{error:?}");
+    // `print` is computed natively too; what core doesn't compute yet
+    // still needs hledger.
+    let table = engine.run(&spec("print"), &inputs).expect("native print");
+    assert_eq!(table.kind, TableKind::Transactions);
+    for source in ["bal", "print --cost"] {
+        let error = engine.run(&spec(source), &inputs).expect_err("no hledger");
+        assert!(
+            matches!(error, EngineError::Hledger(_)),
+            "{source}: {error:?}"
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -186,6 +194,34 @@ mod fake {
             }
             assert_eq!(runs(&count), expected, "failures are never cached");
         }
+    }
+
+    #[test]
+    fn a_native_refusal_shows_hledgers_own_message() {
+        // A failed balance assertion: the native engine refuses too, but the
+        // user reads hledger's error, so hledger runs.
+        let tools = tempfile::tempdir().expect("tempdir");
+        let books = tempfile::tempdir().expect("tempdir");
+        let (script, count) = fake_hledger(
+            tools.path(),
+            "echo 'hledger: Error: balance assertion failed' >&2\nexit 1",
+        );
+        std::fs::write(
+            books.path().join("all.journal"),
+            "2026-01-01 x\n    a  $1  = $2\n    b\n",
+        )
+        .expect("write");
+        let engine = HledgerEngine::resolve([script]).expect("resolves");
+        let inputs = ReportRoot::local(books.path())
+            .preflight(&[vp("all.journal")])
+            .expect("pre-flight");
+        match engine.run(&spec("print"), &inputs) {
+            Err(EngineError::Failed { stderr }) => {
+                assert_eq!(stderr, "hledger: Error: balance assertion failed");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(runs(&count), 1);
     }
 
     #[test]

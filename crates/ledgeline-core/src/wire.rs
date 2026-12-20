@@ -11,8 +11,8 @@ use crate::holdings::{
 };
 use crate::journal_meta;
 use crate::model::{
-    AccountDeclaration, AccountName, Amount, AmountStyle, CommoditySide, CostKind, FindingKind,
-    Generated, Journal, Posting, PostingType, SourcePos, Status, Transaction,
+    AccountDeclaration, AccountName, Amount, AmountStyle, Commodity, CommoditySide, CostKind,
+    FindingKind, Generated, Journal, Posting, PostingType, SourcePos, Status, Transaction,
 };
 use crate::reports::account_class::account_classes_among;
 use crate::reports::account_types::{declared_descendant_types, infer_account_type, root_type};
@@ -172,11 +172,7 @@ pub struct WirePos {
 #[must_use]
 pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
     let account_tags = account_tag_map(&journal.accounts);
-    let commodity_tags: HashMap<&str, &[(String, String)]> = journal
-        .commodity_tags
-        .iter()
-        .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
-        .collect();
+    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
 
     let source_names = SourceNames::new(journal);
 
@@ -187,6 +183,92 @@ pub fn journal_to_transactions(journal: &Journal) -> Vec<WireTransaction> {
             transaction_to_wire(transaction, &account_tags, &commodity_tags, &source_names)
         })
         .collect()
+}
+
+/// A journal's transactions as typed `print -O json` values
+/// ([`crate::hledger::json::Transaction`]): what [`journal_to_transactions`]
+/// serves, the same tags, costs and postings, built without a JSON round trip.
+#[must_use]
+pub fn journal_to_print(journal: &Journal) -> Vec<crate::hledger::json::Transaction> {
+    use crate::hledger::json;
+    let account_tags = account_tag_map(&journal.accounts);
+    let commodity_tags = commodity_tag_map(&journal.commodity_tags);
+    let status = |status: Status| match status {
+        Status::Unmarked => json::Status::Unmarked,
+        Status::Pending => json::Status::Pending,
+        Status::Cleared => json::Status::Cleared,
+    };
+    journal
+        .transactions
+        .iter()
+        .map(|txn| json::Transaction {
+            index: u64::from(txn.index.0),
+            date: txn.date.clone(),
+            date2: txn.date2.clone(),
+            status: status(txn.status),
+            code: txn.code.clone(),
+            description: txn.description.clone(),
+            comment: txn.comment.clone(),
+            tags: txn.tags.clone(),
+            postings: txn
+                .postings
+                .iter()
+                .filter(|posting| !crate::lots::is_assertion_carrier(posting))
+                .map(|posting| json::Posting {
+                    account: posting.account.0.clone(),
+                    amount: posting.amounts.iter().map(amount_to_json).collect(),
+                    status: status(posting.status),
+                    kind: match posting.ptype {
+                        PostingType::Regular => json::PostingKind::Real,
+                        PostingType::Virtual => json::PostingKind::Virtual,
+                        PostingType::BalancedVirtual => json::PostingKind::BalancedVirtual,
+                    },
+                    tags: posting_tags_with(
+                        posting,
+                        &account_tags,
+                        &commodity_tags,
+                        lot_hidden_tags(posting),
+                    ),
+                    comment: posting.comment.clone(),
+                    balance_assertion: posting.balance_assertion.as_ref().map(|assertion| {
+                        json::BalanceAssertion {
+                            amount: amount_to_json(&assertion.amount),
+                            inclusive: assertion.inclusive,
+                            total: assertion.total,
+                        }
+                    }),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// One amount as [`journal_to_print`] gives it; a `@@` total carries the
+/// sign of the amount it annotates, as in hledger's JSON ([`cost_to_wire`]).
+fn amount_to_json(amount: &Amount) -> crate::hledger::json::Amount {
+    use crate::hledger::json;
+    let plain = |amount: &Amount| json::Amount {
+        commodity: amount.commodity.0.clone(),
+        quantity: amount.quantity,
+        style: Some(amount.style.clone()),
+        cost: None,
+    };
+    json::Amount {
+        cost: amount.cost.as_deref().map(|cost| {
+            let mut total = plain(&cost.amount);
+            if cost.kind == CostKind::Total
+                && (amount.quantity.mantissa < 0) != (cost.amount.quantity.mantissa < 0)
+                && cost.amount.quantity.mantissa != 0
+            {
+                total.quantity.mantissa = -total.quantity.mantissa;
+            }
+            Box::new(json::Cost {
+                kind: cost.kind,
+                amount: total,
+            })
+        }),
+        ..plain(amount)
+    }
 }
 
 /// Serialize a journal's transactions to a `serde_json::Value` array.
@@ -360,6 +442,32 @@ pub fn account_tag_map(accounts: &[AccountDeclaration]) -> HashMap<&str, &[(Stri
         .iter()
         .map(|decl| (decl.name.0.as_str(), decl.tags.as_slice()))
         .collect()
+}
+
+/// `commodity` directive tags by commodity symbol, for [`posting_tags`].
+pub(crate) fn commodity_tag_map(
+    commodity_tags: &[(Commodity, Vec<(String, String)>)],
+) -> HashMap<&str, &[(String, String)]> {
+    commodity_tags
+        .iter()
+        .map(|(commodity, tags)| (commodity.0.as_str(), tags.as_slice()))
+        .collect()
+}
+
+/// Every tag a query sees on a posting, in hledger's order: its own, its
+/// account's (and ancestors'), the hidden ones lot tracking adds, then its
+/// commodities'. Its transaction's tags are not included.
+pub(crate) fn posting_tags_for_query(
+    posting: &Posting,
+    account_tags: &HashMap<&str, &[(String, String)]>,
+    commodity_tags: &HashMap<&str, &[(String, String)]>,
+) -> Vec<(String, String)> {
+    posting_tags_with(
+        posting,
+        account_tags,
+        commodity_tags,
+        lot_hidden_tags(posting),
+    )
 }
 
 /// The declared tags a posting on `account` inherits: the account's own declared

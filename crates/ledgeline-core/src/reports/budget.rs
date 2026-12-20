@@ -813,7 +813,7 @@ fn budget_with(
     let selected: Vec<&PeriodicTransaction> = rules
         .iter()
         .filter(|rule| match &pattern {
-            Some(pat) => rule.description.to_lowercase().contains(pat.as_str()),
+            Some(pat) => rule.header().2.to_lowercase().contains(pat.as_str()),
             None => true,
         })
         .collect();

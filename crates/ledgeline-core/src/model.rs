@@ -1180,6 +1180,15 @@ impl PeriodicTransaction {
     pub fn has_balance_assignments(&self) -> bool {
         self.postings.iter().any(Posting::is_balance_assignment)
     }
+
+    /// The mark, code and description [`Self::description`] holds, as
+    /// hledger reads them: `~ monthly  ! (C1) rent` forecasts pending
+    /// transactions with code `C1` described `rent`, and `--budget=DESCPAT`
+    /// matches `rent` alone. Checked on hledger 2.0.99, 2026-12-19.
+    #[must_use]
+    pub fn header(&self) -> (Status, String, &str) {
+        crate::parse::split_status_code(&self.description)
+    }
 }
 
 /// A `P DATE COMMODITY PRICE` market-price directive.
@@ -1286,7 +1295,11 @@ pub struct Journal {
     /// Transactions read from `include`d timedot and timeclock files, as
     /// hledger makes them: one per timedot date line, one per day of
     /// a timeclock session, each cleared, with unbalanced virtual postings in
-    /// no commodity (`h` for timeclock). Indexed from 1 in their own sequence.
+    /// no commodity (`h` for timeclock). Each one's [`Transaction::index`] is
+    /// the number of [`Self::transactions`] read before it, so the two lists
+    /// interleave back into the order hledger read them in (a time entry
+    /// with index `n` comes after transaction `n` and before `n + 1`; time
+    /// entries with the same index keep their own order).
     ///
     /// **Never** merged into [`Self::transactions`]: hours are not money, so
     /// no money report, no wire view and no editor ever sees them, and a user
