@@ -1,0 +1,61 @@
+{
+  "cbrDates": [
+    [
+      null,
+      null
+    ]
+  ],
+  "cbrSubreports": [
+    [
+      "Assets",
+      {
+        "prDates": [
+          [
+            null,
+            null
+          ]
+        ],
+        "prRows": [],
+        "prTotals": {
+          "prrAmounts": [
+            []
+          ],
+          "prrAverage": [],
+          "prrName": [],
+          "prrTotal": []
+        }
+      },
+      true
+    ],
+    [
+      "Liabilities",
+      {
+        "prDates": [
+          [
+            null,
+            null
+          ]
+        ],
+        "prRows": [],
+        "prTotals": {
+          "prrAmounts": [
+            []
+          ],
+          "prrAverage": [],
+          "prrName": [],
+          "prrTotal": []
+        }
+      },
+      false
+    ]
+  ],
+  "cbrTitle": "Balance Sheet ",
+  "cbrTotals": {
+    "prrAmounts": [
+      []
+    ],
+    "prrAverage": [],
+    "prrName": [],
+    "prrTotal": []
+  }
+}

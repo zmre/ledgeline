@@ -1468,6 +1468,12 @@ include more.journal
             json!({"command": "register", "query": ["assets:bank"], "historical": true, "period": "2026-02..2026-04"}),
             json!({"command": "aregister", "query": ["assets:bank"]}),
             json!({"command": "aregister", "query": ["assets:bank"], "period": "2026-02..2026-04"}),
+            json!({"command": "balancesheet"}),
+            json!({"command": "balancesheet", "interval": "monthly", "tree": true}),
+            json!({"command": "balancesheetequity"}),
+            json!({"command": "incomestatement", "interval": "monthly"}),
+            json!({"command": "incomestatement", "query": ["tag:project=home"]}),
+            json!({"command": "cashflow", "period": "2026-01..2026-03"}),
         ]
     }
 

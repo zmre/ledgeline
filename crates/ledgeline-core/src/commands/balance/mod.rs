@@ -44,6 +44,7 @@ mod budget;
 mod tree;
 
 use crate::hledger::json;
+use crate::lots::config::AcctType;
 use crate::model::{Journal, Posting, PostingType, Status, Transaction};
 use crate::report_options::{
     Accumulation, Calculation, DateSpan, JournalDates, Layout, PivotField, ReportOptions,
@@ -51,7 +52,8 @@ use crate::report_options::{
 use crate::reports::mixed_amount::MixedAmount;
 
 use super::{Answer, CommandError};
-use amounts::{Precisions, Styles};
+use amounts::Precisions;
+pub(super) use amounts::Styles;
 use tree::{Node, Row, Shape};
 
 /// `hledger balance` over `files` (one per `-f`, in order): an
@@ -70,15 +72,30 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
     }
     let journal = super::load(files, options)?;
     let span = options.span(&JournalDates::of_journal(&journal, options.date2))?;
+    let columns = span.columns();
+    let styles = Styles::of_report(&journal, options);
+    let selected = select(&journal, options, columns)?;
+    let declared = declared_accounts(&journal, options, &|_| true);
+    let (rows, totals) = report(&journal, options, columns, &selected, &declared, false)?;
+    Ok(answer(options, columns, &rows, &totals, &styles))
+}
+
+/// The rows and totals row of a balance report with `columns`, over the
+/// `selected` postings, `declared` accounts added (what
+/// [`declared_accounts`] lists for `--declared -E`). With `negate`, every
+/// amount is negated after `--invert`, before rows are chosen and sorted:
+/// a compound report's sign normalisation.
+pub(super) fn report<'a>(
+    journal: &Journal,
+    options: &ReportOptions,
+    columns: &[DateSpan],
+    selected: impl IntoIterator<Item = &'a Selected>,
+    declared: &[String],
+    negate: bool,
+) -> Result<(Vec<Totalled>, Totalled), CommandError> {
     // A span with no days still has one column, with no dates and no
     // postings, where `--declared -E` lists the declared accounts.
-    let columns = span.columns();
     let width = columns.len().max(1);
-    let styles = if options.calculation == Calculation::Count {
-        Styles::counting()
-    } else {
-        Styles::of(&journal)
-    };
     let shape = Shape {
         tree: options.layout == Layout::Tree,
         empty: options.empty,
@@ -86,7 +103,7 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
         depth: &options.depth,
     };
     let mut root = Node::root(width);
-    for selected in select(&journal, options, columns)? {
+    for selected in selected {
         let node = root.account_mut(&clip(&selected.account, options));
         let balances = match selected.column {
             Some(k) => &mut node.cols[k],
@@ -98,12 +115,12 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
     }
     root.sum_inclusive()?;
     root.accumulate(options.accumulation)?;
-    if options.invert {
+    if options.invert != negate {
         root.invert()?;
     }
     root.mark_boring(&shape);
     if options.declared && options.empty {
-        root.add_declared(&declared_accounts(&journal, options));
+        root.add_declared(declared);
     }
     root.set_declarations(&journal.accounts);
     let mut rows = match (options.sort_amount, shape.tree) {
@@ -139,7 +156,7 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
         let whole = totals.clone();
         totals.percent_of(&whole)?;
     }
-    Ok(answer(options, columns, &rows, &totals, &styles))
+    Ok((rows, totals))
 }
 
 /// What `balance` would show differently and this engine doesn't compute.
@@ -199,15 +216,18 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
 
 /// One selected posting: the account it counts in, its column (`None`
 /// before the first), and the amounts it adds, with their precisions.
-struct Selected {
-    account: String,
+pub(super) struct Selected {
+    pub(super) account: String,
+    /// The posting's own account, when `--pivot` counts it under another
+    /// name.
+    pub(super) own: Option<String>,
     column: Option<usize>,
     amount: MixedAmount,
     precisions: Precisions,
 }
 
 /// The postings the report adds up, in journal order.
-fn select(
+pub(super) fn select(
     journal: &Journal,
     options: &ReportOptions,
     columns: &[DateSpan],
@@ -245,9 +265,10 @@ fn select(
                 continue;
             }
             let tags = tags_of(posting);
-            let (account, matched) = match &options.pivot {
+            let (account, own, matched) = match &options.pivot {
                 None => (
                     posting.account.0.clone(),
+                    None,
                     options
                         .query
                         .matches_as(txn, posting, &tags, &[&posting.account.0], &type_of),
@@ -261,7 +282,7 @@ fn select(
                         &[&pivoted, &posting.account.0],
                         &type_of,
                     );
-                    (pivoted, matched)
+                    (pivoted, Some(posting.account.0.clone()), matched)
                 }
             };
             if !matched {
@@ -285,6 +306,7 @@ fn select(
                 .checked_sub(1);
             selected.push(Selected {
                 account,
+                own,
                 column,
                 amount,
                 precisions,
@@ -319,9 +341,17 @@ pub(super) fn clip(account: &str, options: &ReportOptions) -> String {
     }
 }
 
-/// The declared accounts `--declared -E` adds: those the query's account,
-/// `type:` and `tag:` terms accept, clipped to the depth.
-fn declared_accounts(journal: &Journal, options: &ReportOptions) -> Vec<String> {
+/// The declared accounts `--declared -E` adds (none without both flags):
+/// those the query's account, `type:` and `tag:` terms accept, and whose
+/// type `keep` accepts, clipped to the depth.
+pub(super) fn declared_accounts(
+    journal: &Journal,
+    options: &ReportOptions,
+    keep: &dyn Fn(Option<AcctType>) -> bool,
+) -> Vec<String> {
+    if !(options.declared && options.empty) {
+        return Vec::new();
+    }
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let types = super::load::account_types(journal);
     journal
@@ -330,9 +360,10 @@ fn declared_accounts(journal: &Journal, options: &ReportOptions) -> Vec<String> 
         .filter(|declaration| {
             let tags = crate::wire::inherited_account_tags(&declaration.name, &account_tags);
             let ty = types.account_type(&declaration.name.0);
-            options
-                .query
-                .matches_account(&declaration.name.0, &tags, ty)
+            keep(ty)
+                && options
+                    .query
+                    .matches_account(&declaration.name.0, &tags, ty)
         })
         .map(|declaration| clip(&declaration.name.0, options))
         .collect()
@@ -373,7 +404,7 @@ pub(super) fn pivot_name(
 
 /// A report row with its total and average.
 #[derive(Debug, Clone)]
-struct Totalled {
+pub(super) struct Totalled {
     row: Row,
     total: MixedAmount,
     average: MixedAmount,
@@ -389,6 +420,50 @@ impl Totalled {
         self.average = amounts::percent(&self.average, &whole.average)?;
         Ok(())
     }
+}
+
+/// The sum of `parts`, each a totals row of a report with `columns`
+/// and whether it adds to the sum (else it is taken from it), column by
+/// column, totals and averages too: a compound report's net row.
+///
+/// hledger adds the parts' averages, which it keeps unrounded; the average
+/// of the sum's cells is the same number, so that is what this gives,
+/// rounded once. With `-%` every part's total and average is exactly
+/// `100`, `-100` or `0` (a percentage of itself), and are added as they
+/// are.
+pub(super) fn net(
+    parts: &[(&Totalled, bool)],
+    columns: &[DateSpan],
+    options: &ReportOptions,
+) -> Result<Totalled, CommandError> {
+    let mut sum = Totalled {
+        row: Row {
+            name: String::new(),
+            display: String::new(),
+            indent: 0,
+            cells: vec![MixedAmount::new(); columns.len().max(1)],
+        },
+        total: MixedAmount::new(),
+        average: MixedAmount::new(),
+    };
+    for (part, adds) in parts {
+        let signed = |amount: &MixedAmount| {
+            if *adds {
+                Ok(amount.clone())
+            } else {
+                amounts::negate(amount)
+            }
+        };
+        for (cell, part_cell) in sum.row.cells.iter_mut().zip(&part.row.cells) {
+            amounts::add(cell, &signed(part_cell)?)?;
+        }
+        amounts::add(&mut sum.total, &signed(&part.total)?)?;
+        amounts::add(&mut sum.average, &signed(&part.average)?)?;
+    }
+    if !options.percent {
+        sum.average = amounts::divide(&amounts::sum(&sum.row.cells)?, sum.row.cells.len())?;
+    }
+    Ok(sum)
 }
 
 /// The tree's rows, each with its total and average.
@@ -444,30 +519,53 @@ fn answer(
             total: styles.json(&totals.total),
         });
     }
-    let periodic_row = |row: &Totalled, name: Option<String>| json::PeriodicRow {
+    Answer::PeriodicBalance(periodic_report(columns, rows, totals, styles))
+}
+
+/// Rows and totals as hledger's periodic report.
+pub(super) fn periodic_report(
+    columns: &[DateSpan],
+    rows: &[Totalled],
+    totals: &Totalled,
+    styles: &Styles,
+) -> json::PeriodicReport {
+    json::PeriodicReport {
+        dates: dates(columns),
+        rows: rows
+            .iter()
+            .map(|row| periodic_row(row, Some(row.row.name.clone()), styles))
+            .collect(),
+        totals: periodic_row(totals, None, styles),
+    }
+}
+
+/// The report's date spans, one per column (a span with no days has one,
+/// with no dates).
+pub(super) fn dates(columns: &[DateSpan]) -> Vec<json::Span> {
+    if columns.is_empty() {
+        return vec![json::Span::default()];
+    }
+    columns
+        .iter()
+        .map(|column| json::Span {
+            start: Some(column.start.clone()),
+            end: Some(column.end.clone()),
+        })
+        .collect()
+}
+
+/// One row of hledger's periodic report.
+pub(super) fn periodic_row(
+    row: &Totalled,
+    name: Option<String>,
+    styles: &Styles,
+) -> json::PeriodicRow {
+    json::PeriodicRow {
         name,
         amounts: row.row.cells.iter().map(|cell| styles.json(cell)).collect(),
         total: styles.json(&row.total),
         average: styles.json_average(&row.average),
-    };
-    Answer::PeriodicBalance(json::PeriodicReport {
-        dates: if columns.is_empty() {
-            vec![json::Span::default()]
-        } else {
-            columns
-                .iter()
-                .map(|column| json::Span {
-                    start: Some(column.start.clone()),
-                    end: Some(column.end.clone()),
-                })
-                .collect()
-        },
-        rows: rows
-            .iter()
-            .map(|row| periodic_row(row, Some(row.row.name.clone())))
-            .collect(),
-        totals: periodic_row(totals, None),
-    })
+    }
 }
 
 #[cfg(test)]

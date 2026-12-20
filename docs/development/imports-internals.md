@@ -49,8 +49,9 @@ and runs anything only with `ledgeline-core`'s `process` feature, which the serv
 `external-tools` feature turns on. `crates/ledgeline-server/src/hledger.rs` keeps Ledgeline's
 resolution order. This rule is deliberate and can be enforced.
 Reporter spawns hledger only for a report block that core's `commands` module doesn't compute
-(`print`, `balance`, `register` and `aregister` are computed natively); without the `process`
-feature, as on iOS, such a
+(`print`, `balance`, `register`, `aregister`, `balancesheet`, `balancesheetequity`,
+`incomestatement` and `cashflow` are computed natively); without the `process` feature, as on
+iOS, such a
 block says what it needs instead.
 The assistant's `hledger` tool works the same way for the reports it reads as JSON (`balance` for
 now), and also runs hledger when core refuses the journal or an option, so the model reads

@@ -86,7 +86,7 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
 /// Fixtures (relative to `fixtures/`) whose export is KNOWN to differ from
 /// hledger's, each with the reason. Every entry is a gap to close, not a
 /// difference to keep; delete the entry when it closes.
-const KNOWN_DIVERGENCES: [(&str, &str); 10] = [
+const KNOWN_DIVERGENCES: [(&str, &str); 8] = [
     (
         "crypto/crypto.journal",
         "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
@@ -120,14 +120,6 @@ const KNOWN_DIVERGENCES: [(&str, &str); 10] = [
     (
         "corpus/hledger2/lots/lots-transfer-30.journal",
         "pre-existing: balance assignments are not resolved",
-    ),
-    (
-        "corpus/hledger2/lots/lots-dispose-65.journal",
-        "pre-existing: equity conversion postings are not modelled",
-    ),
-    (
-        "corpus/hledger2/lots/lots-dispose-66.journal",
-        "pre-existing: equity conversion postings are not modelled",
     ),
     (
         "import/written-style/undeclared-space-groups/target.journal",

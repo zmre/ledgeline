@@ -14,6 +14,7 @@
 //! | `register` ([`register`]) | `Vec<`[`json::RegisterRow`](crate::hledger::json::RegisterRow)`>` |
 //! | `aregister` ([`aregister`]) | `Vec<`[`json::AregisterRow`](crate::hledger::json::AregisterRow)`>` |
 //! | `balance --budget`, with an interval or not | [`json::BudgetReport`](crate::hledger::json::BudgetReport) |
+//! | `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow` ([`compound`]) | [`json::CompoundReport`](crate::hledger::json::CompoundReport) |
 //!
 //! Every command reads the journal through [`load`], hledger's reading step.
 //!
@@ -25,6 +26,7 @@
 
 pub mod aregister;
 pub mod balance;
+pub mod compound;
 pub mod load;
 pub mod print;
 pub mod register;
@@ -39,6 +41,7 @@ use crate::report_options::{Command, OptionsError, ReportOptions};
 
 pub use aregister::aregister;
 pub use balance::balance;
+pub use compound::compound;
 pub use load::load;
 pub use print::print;
 pub use register::register;
@@ -58,6 +61,8 @@ pub enum Answer {
     Aregister(Vec<json::AregisterRow>),
     /// `balance --budget`, with an interval or not.
     Budget(json::BudgetReport),
+    /// `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`.
+    Compound(json::CompoundReport),
 }
 
 /// The command `options` name, over `files` (one per `-f`, in order).
@@ -71,7 +76,10 @@ pub fn run(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Comman
         Command::Balance => balance(files, options),
         Command::Register => register(files, options).map(Answer::Register),
         Command::Aregister => aregister(files, options).map(Answer::Aregister),
-        other => Err(unsupported_command(other)),
+        Command::BalanceSheet
+        | Command::BalanceSheetEquity
+        | Command::IncomeStatement
+        | Command::Cashflow => compound(files, options),
     }
 }
 
@@ -87,7 +95,10 @@ pub fn supports(options: &ReportOptions) -> Result<(), CommandError> {
         Command::Balance => balance::refuse_options(options),
         Command::Register => register::refuse_options(options),
         Command::Aregister => aregister::refuse_options(options),
-        other => Err(unsupported_command(other)),
+        Command::BalanceSheet
+        | Command::BalanceSheetEquity
+        | Command::IncomeStatement
+        | Command::Cashflow => compound::refuse_options(options),
     }
 }
 

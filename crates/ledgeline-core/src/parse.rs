@@ -5834,11 +5834,23 @@ fn group_residual<'a>(
         .postings
         .iter()
         .filter(|posting| posting.ptype == group && keep(posting))
-        .flat_map(|posting| &posting.amounts)
-        .try_fold(BTreeMap::new(), |mut sums, amount| {
+        .flat_map(|posting| {
+            let cost_posting = posting.lot_marks.cost_posting;
+            posting
+                .amounts
+                .iter()
+                .map(move |amount| (cost_posting, amount))
+        })
+        .try_fold(BTreeMap::new(), |mut sums, (cost_posting, amount)| {
             // The value a priced amount contributes is its COST, exactly as the
-            // inference path values it.
-            let (commodity, quantity, style) = value(amount)?;
+            // inference path values it; unless equity conversion postings
+            // stand for that cost ([`crate::model::LotMarks::cost_posting`]),
+            // when it counts in its own commodity.
+            let (commodity, quantity, style) = if cost_posting {
+                (&amount.commodity, amount.quantity, &amount.style)
+            } else {
+                value(amount)?
+            };
             let entry = match sums.entry(commodity) {
                 // Seeded with the FIRST contribution rather than with a zero at
                 // scale 0. `Dec::add` rescales BOTH operands to the wider scale,
@@ -5859,7 +5871,7 @@ fn group_residual<'a>(
                     entry
                 }
             };
-            if amount.cost.is_none() && amount.lot_cost().is_none() {
+            if cost_posting || (amount.cost.is_none() && amount.lot_cost().is_none()) {
                 let written = entry.written_precision.unwrap_or(0).max(style.precision);
                 entry.written_precision = Some(written);
             } else {

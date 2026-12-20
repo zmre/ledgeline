@@ -587,7 +587,7 @@ fn side(
     }
     root.mark_boring(shape);
     if options.declared && options.empty {
-        root.add_declared(&declared_accounts(journal, options));
+        root.add_declared(&declared_accounts(journal, options, &|_| true));
     }
     root.set_declarations(&journal.accounts);
     Ok(root)

@@ -416,6 +416,17 @@ impl Query {
         })
     }
 
+    /// Whether the query has a `tag:` term, negated or not.
+    #[must_use]
+    pub(crate) fn has_tag(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|compiled| {
+            compiled
+                .others
+                .iter()
+                .any(|(_, term)| matches!(term, Term::Tag(..)))
+        })
+    }
+
     /// Whether the account `name` (whose declaration and ancestors' carry
     /// `tags`, most specific first; whose type is `ty`) passes this query's
     /// account, `type:` and `tag:` terms, negated ones included; every other

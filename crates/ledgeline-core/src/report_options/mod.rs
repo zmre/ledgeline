@@ -212,6 +212,10 @@ pub struct ReportOptions {
     pub depth: DepthSpec,
     /// Changes or balances.
     pub accumulation: Accumulation,
+    /// Whether a flag (`-H`, `--cumulative`, `--change`) chose
+    /// [`Self::accumulation`], even the command's default: a compound
+    /// report's title says so.
+    pub accumulation_given: bool,
     /// What cells add up.
     pub calculation: Calculation,
     /// Conversion to cost.
@@ -334,6 +338,7 @@ pub fn interpret<S: AsRef<str>>(
             Command::BalanceSheet | Command::BalanceSheetEquity => Accumulation::Historical,
             _ => Accumulation::Change,
         },
+        accumulation_given: false,
         calculation: Calculation::Sum,
         cost: None,
         valuation: None,
@@ -417,9 +422,14 @@ fn apply_flag(
         "quarterly" => o.interval = one(Interval::Quarterly),
         "yearly" => o.interval = one(Interval::Yearly),
         "today" => {}
-        "historical" => o.accumulation = Accumulation::Historical,
-        "cumulative" => o.accumulation = Accumulation::Cumulative,
-        "change" => o.accumulation = Accumulation::Change,
+        "historical" | "cumulative" | "change" => {
+            o.accumulation = match used.flag.long {
+                "historical" => Accumulation::Historical,
+                "cumulative" => Accumulation::Cumulative,
+                _ => Accumulation::Change,
+            };
+            o.accumulation_given = true;
+        }
         "sum" => o.calculation = Calculation::Sum,
         "count" => o.calculation = Calculation::Count,
         "valuechange" => o.calculation = Calculation::ValueChange,

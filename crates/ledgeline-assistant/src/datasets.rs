@@ -604,6 +604,7 @@ pub(crate) fn from_answer(answer: &Answer) -> Option<(Vec<Column>, Vec<Vec<Cell>
         Answer::Register(rows) => Some(register_table(rows)),
         Answer::Aregister(rows) => Some(aregister_table(rows)),
         Answer::Transactions(_) | Answer::Budget(_) => None,
+        Answer::Compound(report) => compound_table(report),
     }
 }
 
@@ -695,6 +696,11 @@ mod tests {
             "aregister" => Vec::<hj::AregisterRow>::deserialize(json)
                 .ok()
                 .map(Answer::Aregister),
+            "balancesheet" | "balancesheetequity" | "incomestatement" | "cashflow" => {
+                hj::CompoundReport::deserialize(json)
+                    .ok()
+                    .map(Answer::Compound)
+            }
             _ => None,
         }
     }

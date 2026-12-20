@@ -33,6 +33,28 @@ pub(crate) fn prebalance_ignoring_lots(cfg: &Config, t: &mut WorkTxn) -> Result<
     rebalance(cfg, t)
 }
 
+/// An entry with no lots that holds equity conversion postings: hledger
+/// matches them with the posting they stand for on every read, before
+/// balancing, so that posting's cost is left out and the entry balances in
+/// each commodity (an amountless leg takes `$-135`, not `$-270, €100`,
+/// opposite `€100 @ $1.35`, `€-100`, `$135`). Whether the stage matched a
+/// pair: when it did not, the parser's balancing stands.
+///
+/// Checked on hledger 2.0.99, 2026-12-20 (`print -x`, `print -O json`);
+/// hledger 1.52 infers that leg at cost, then refuses the entry.
+pub(crate) fn prebalance_conversions(cfg: &Config, t: &mut WorkTxn) -> Result<bool> {
+    super::conversion::tag_costs_and_equity(cfg, t)?;
+    if !t
+        .postings
+        .iter()
+        .any(|w| w.posting.lot_marks.conversion_posting)
+    {
+        return Ok(false);
+    }
+    rebalance(cfg, t)?;
+    Ok(true)
+}
+
 /// `journalInferPostingsTransactedCost`: an acquire-shaped amount with a lot
 /// cost and no `@` gets the basis as its `@`, unless the entry looks like a
 /// transfer.

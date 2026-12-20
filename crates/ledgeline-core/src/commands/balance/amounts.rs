@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::Dec;
 use crate::hledger::json;
 use crate::model::{AmountStyle, Commodity, CommoditySide, Journal};
+use crate::report_options::{Calculation, ReportOptions};
 use crate::reports::mixed_amount::MixedAmount;
 
 use super::super::CommandError;
@@ -139,6 +140,16 @@ impl Styles {
         Self {
             styles,
             counting: false,
+        }
+    }
+
+    /// The styles of a report over `journal` with `options`: a count's
+    /// own ([`Self::counting`]), else the journal's ([`Self::of`]).
+    pub(in crate::commands) fn of_report(journal: &Journal, options: &ReportOptions) -> Self {
+        if options.calculation == Calculation::Count {
+            Self::counting()
+        } else {
+            Self::of(journal)
         }
     }
 

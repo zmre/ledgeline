@@ -29,12 +29,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Pre-existing, not lots: equity conversion postings (hledger's
-/// `_cost-posting`/`_conversion-posting` pairing) are matched only in entries
-/// lot tracking processes; an entry with no lotful amount keeps no marks.
-const CONVERSIONS: &str =
-    "pre-existing: conversion postings are only marked in lot entries; this one has no lots";
-
 /// Fixture stem → why Ledgeline differs from hledger 2. Each must still
 /// differ.
 const DIVERGENCES: &[(&str, &str)] = &[
@@ -55,7 +49,6 @@ const DIVERGENCES: &[(&str, &str)] = &[
          ($10 / 2.3 ABC) comes out a 21-place hair off hledger's exact $-15; the same entry \
          with the disposal written out (`-2.3 ABC = 0 ABC`) does too",
     ),
-    ("lots-dispose-66", CONVERSIONS),
 ];
 
 /// Refused fixtures Ledgeline also flags, in other words than hledger's:
