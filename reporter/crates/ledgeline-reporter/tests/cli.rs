@@ -170,9 +170,9 @@ fn a_missing_hledger_is_a_usage_error_naming_the_setting() {
 
 #[test]
 fn a_print_block_runs_without_hledger() {
-    // Core computes `print` and `bal`, so a computer without hledger still
-    // shows them; a block that needs hledger says what and why it isn't
-    // there.
+    // Core computes `print`, `bal` and `reg`, so a computer without hledger
+    // still shows them; a block that needs hledger says what and why it
+    // isn't there.
     let books = tempfile::tempdir().expect("tempdir");
     std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
     std::fs::write(
@@ -209,6 +209,10 @@ fn a_print_block_runs_without_hledger() {
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("expenses:food"), "{stdout}");
     write_report("reg");
+    let (code, stdout, stderr) = without_hledger();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("assets:checking"), "{stdout}");
+    write_report("bal -B");
     let (code, _, stderr) = without_hledger();
     assert_ne!(code, 0);
     assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
