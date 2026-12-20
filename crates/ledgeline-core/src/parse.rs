@@ -92,6 +92,7 @@ mod expr;
 mod fast_trim;
 mod lots;
 mod semantics;
+pub(crate) use semantics::settle_after_lots;
 pub(crate) use semantics::unit_alias_rates;
 
 use account_aliases::AliasRule;
@@ -110,7 +111,7 @@ use crate::time::{TimeFormat, timeclock, timedot};
 use crate::vault::{EntryKind, LocalVault, MemVault, Revision, Vault, VaultError, VaultPath};
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -475,6 +476,14 @@ impl<'v> Ctx<'v> {
     /// The journal read, with hledger 2's journal-wide commodity semantics
     /// applied ([`semantics`]).
     fn into_journal(self, source_name: &str) -> Result<Journal, ParseError> {
+        // Every commodity whose amounts were read with a declared style: the
+        // journal's own, or one lent by the journal it is read beside.
+        let declared: HashSet<Commodity> = self
+            .styles
+            .keys()
+            .chain(self.inherited.keys())
+            .cloned()
+            .collect();
         let mut journal = Journal {
             source_name: source_name.to_string(),
             source_files: self.source_files,
@@ -505,9 +514,13 @@ impl<'v> Ctx<'v> {
             decimal_mark: self.default_decimal_mark,
             leading_comment: self.leading_comment,
         };
-        semantics::finish(&mut journal)?;
+        semantics::finish(&mut journal, &declared)?;
         // After `finish`, so an assignment reads canonical commodities.
-        crate::assignments::resolve_journal(&mut journal)?;
+        if crate::assignments::resolve_journal(&mut journal)? {
+            // hledger settles its styles again once it has balanced, with
+            // the assigned amounts and the legs inferred beside them.
+            semantics::settle_again(&mut journal, &declared);
+        }
         Ok(journal)
     }
 
@@ -5116,20 +5129,17 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
             precision,
         },
         None => {
-            // Undeclared commodity: infer the format from the literal, honoring
-            // a declared `decimal-mark` default when present.
+            // Undeclared commodity: the literal's own format, with no decimal
+            // mark when it has none (`$1`). A `decimal-mark` directive only
+            // says how to read the number, so under `decimal-mark ,` the
+            // style of `2 AAA` still has no mark, as hledger records it. Once
+            // the whole journal is read, every amount of the commodity takes
+            // the one style hledger settles from all of them, a missing mark
+            // included (`semantics::settle_style`).
             AmountStyle {
                 side,
                 spaced,
-                // hledger emits "." even for a no-decimal amount of a commodity
-                // that is never written with one (e.g. `$1`), so default to
-                // Some here. The true per-commodity canonical null (a commodity
-                // seen ONLY without a decimal, e.g. `-1712 D`) needs a post-parse
-                // style pass — that's the still-open `precision` corpus gap.
-                decimal_mark: Some(
-                    inferred_mark
-                        .unwrap_or_else(|| default_display_mark(inferred_groups.as_deref())),
-                ),
+                decimal_mark: inferred_mark.filter(|mark| number.contains(*mark)),
                 digit_groups: inferred_groups,
                 precision,
             }
@@ -5999,12 +6009,13 @@ pub(crate) fn is_commodity_char(c: char) -> bool {
         )
 }
 
-/// The decimal mark hledger displays for a literal that has none of its own
-/// (`1.234.567`, where every separator is a digit group).
+/// The decimal mark hledger pairs with a commodity's digit groups when it
+/// settles the commodity's style (`semantics::settle_style`), and the one a
+/// writer ends a grouped whole number with when its style names none.
 ///
-/// It is `.` by default, but a literal whose group separator already IS `.`
+/// It is `.` by default, but a commodity whose group separator already IS `.`
 /// displays with `,` — one character cannot serve as both.
-fn default_display_mark(groups: Option<&DigitGroups>) -> char {
+pub(crate) fn default_display_mark(groups: Option<&DigitGroups>) -> char {
     if groups.map(|group| group.mark) == Some('.') {
         ','
     } else {

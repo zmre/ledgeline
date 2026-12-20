@@ -1092,6 +1092,11 @@ The oracle lists these in `KNOWN_DIFFERENCES` in `tests/oracle_import.rs`, each 
 
 ### Behaviours worth knowing
 
+- The entries are read as hledger 2 reads them with `--ignore-lots` (`lots::ignoring_lots`), as
+  every import runs it. A lot subaccount in an account rule (`assets:b:{%date, %cost EUR}`) stays
+  in the account name, spelled as hledger writes lot names (`{2026-01-15, 1500 EUR}`), with the lot
+  on the amount too. An amountless leg is balanced as lot tracking balances it: in units opposite
+  an equity account, else at the basis, which becomes an inferred `@` that is not written.
 - An assigned `date2` must be a date, even when its value is empty.
 - A `fields` list needs at least two names.
 - A whole-record matcher sees the record's values joined by commas, whatever the separator.

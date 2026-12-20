@@ -24,6 +24,15 @@ pub(crate) fn prebalance(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
     rebalance(cfg, t)
 }
 
+/// [`prebalance`] as hledger 2 runs it with `--ignore-lots`: every stage but
+/// the acquire-basis check, which only runs when lots are checked.
+pub(crate) fn prebalance_ignoring_lots(cfg: &Config, t: &mut WorkTxn) -> Result<()> {
+    super::conversion::tag_costs_and_equity(cfg, t)?;
+    infer_transacted_cost(cfg, t);
+    tag_gain_postings(cfg, t);
+    rebalance(cfg, t)
+}
+
 /// `journalInferPostingsTransactedCost`: an acquire-shaped amount with a lot
 /// cost and no `@` gets the basis as its `@`, unless the entry looks like a
 /// transfer.
