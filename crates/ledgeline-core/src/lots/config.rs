@@ -414,6 +414,39 @@ pub(crate) fn has_lot_features(journal: &Journal) -> bool {
             .any(|posting| posting.amounts.iter().any(|amount| amount.lot.is_some()))
 }
 
+/// Could some entry hold equity conversion postings: two adjacent postings,
+/// beside at least one other, to accounts named as conversion accounts
+/// (`equity:conversion`, `equity:trade`, …) or under one declared `type: V`?
+/// A cheap superset of what [`Config::is_conversion`] decides, so a journal
+/// with none skips building a [`Config`].
+pub(crate) fn may_have_conversion_postings(journal: &Journal) -> bool {
+    let declared: Vec<&str> = journal
+        .accounts
+        .iter()
+        .filter(|decl| {
+            decl.tags.iter().any(|(name, value)| {
+                name == "type" && AcctType::parse(value) == Some(AcctType::Conversion)
+            })
+        })
+        .map(|decl| decl.name.0.as_str())
+        .collect();
+    let conversion = |account: &str| {
+        let named = account.split(':').nth(1).is_some_and(|second| {
+            ["conversion", "trade", "trades", "trading"]
+                .iter()
+                .any(|word| second.eq_ignore_ascii_case(word))
+        }) && infer_type(account) == Some(AcctType::Conversion);
+        named || self_and_ancestors(account).any(|name| declared.contains(&name))
+    };
+    journal.transactions.iter().any(|txn| {
+        txn.postings.len() >= 3
+            && txn
+                .postings
+                .windows(2)
+                .any(|pair| conversion(&pair[0].account.0) && conversion(&pair[1].account.0))
+    })
+}
+
 /// hledger's commodity styles (`journalCommodityStyles`): a declared style,
 /// else the first written amount's style with the most places any written
 /// amount uses (an inferred amount does not count), else likewise from the
