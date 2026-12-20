@@ -112,8 +112,10 @@ pub(crate) mod shortcuts;
 pub mod table;
 
 /// Every tool this build has. A build that can't run hledger (the iOS app,
-/// no `external-tools`) doesn't offer the two tools that only spawn it: a
-/// small model would spend rounds on a tool that always refuses.
+/// no `external-tools`) doesn't offer `hledger_usage`, which only spawns it:
+/// a small model would spend rounds on a tool that always refuses. It does
+/// offer `hledger`, with only the reports core computes
+/// ([`books::HledgerTool`]).
 #[must_use]
 pub fn catalog() -> Vec<Arc<dyn Tool>> {
     let all: Vec<Arc<dyn Tool>> = vec![
@@ -156,7 +158,7 @@ pub fn proposal_tools_with_account_tags() -> Vec<Arc<dyn Tool>> {
 }
 
 /// The tools that do nothing but run the `hledger` binary.
-const SPAWNS_HLEDGER: &[&str] = &["hledger", "hledger_usage"];
+const SPAWNS_HLEDGER: &[&str] = &["hledger_usage"];
 
 /// The tools a session at `tier` may use.
 #[must_use]
@@ -223,6 +225,10 @@ mod tests {
             );
         }
         assert!(names.contains(&"search_docs") && names.contains(&"totals"));
+        assert!(
+            names.contains(&"hledger"),
+            "computed natively where hledger can't run"
+        );
     }
 
     #[test]

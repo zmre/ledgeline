@@ -177,7 +177,7 @@ impl AssistantHost for LedgelineHost {
         crate::import_api::resolve_hledger(self.0.app_dirs()).map_err(to_ai)
     }
 
-    fn import_engine(&self) -> ledgeline_core::import::engine::EnginePreference {
+    fn engine_preference(&self) -> ledgeline_core::import::engine::EnginePreference {
         crate::ui_prefs::import_engine(&self.0)
     }
 

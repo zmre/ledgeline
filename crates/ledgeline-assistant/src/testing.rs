@@ -1,21 +1,31 @@
 //! A bare host for the crate's own tests: empty books, no editor, no
-//! hledger, no settings files, no keychain.
+//! hledger, no settings files, no keychain. [`books_host`] opens real books
+//! from a folder, with an hledger and the engine preference of the test's
+//! choosing.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use ledgeline_core::hledger::Hledger;
+use ledgeline_core::import::engine::EnginePreference;
+use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 use ledgeline_core::{Journal, JournalEditor};
 use ledgeline_shell::AppDirs;
 
 use crate::docs::Section;
 use crate::error::AppError;
 use crate::tools::Tool;
-use crate::{AiSession, AssistantHost, BooksSnapshot, Host, PromptText, Secrets};
+use crate::{AiSession, AssistantHost, Books, BooksSnapshot, Host, PromptText, Secrets};
 
 pub(crate) struct TestHost {
     ai: AiSession,
     dirs: AppDirs,
     journal: Arc<Journal>,
+    location: Option<Arc<Books>>,
+    /// The hledger binary to resolve, `None` for none.
+    hledger: Option<PathBuf>,
+    engine: EnginePreference,
     editor: Mutex<Option<JournalEditor>>,
 }
 
@@ -52,8 +62,58 @@ pub(crate) fn host() -> Host {
         ai: AiSession::default(),
         dirs: AppDirs::under(std::env::temp_dir().join("ledgeline-assistant-tests")),
         journal: Arc::new(ledgeline_core::parse_journal("", "").expect("empty journal")),
+        location: None,
+        hledger: None,
+        engine: EnginePreference::Native,
         editor: Mutex::new(None),
     }))
+}
+
+/// A host over the books whose main journal is `main` (a file on disk),
+/// parsed as a host parses them: each `include` read through the folder's
+/// vault. `hledger` is the binary it resolves, if any.
+pub(crate) fn books_host(main: &Path, hledger: Option<PathBuf>, engine: EnginePreference) -> Host {
+    let folder = main.parent().expect("the journal is in a folder");
+    let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(folder));
+    let name = main
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("a file name");
+    let main = VaultPath::new(name).expect("a vault path");
+    let parsed = ledgeline_core::parse::parse_journal_in(&*vault, &main, &HashMap::new())
+        .unwrap_or_else(|error| panic!("the books parse: {error}"));
+    Host::new(Arc::new(TestHost {
+        ai: AiSession::default(),
+        dirs: AppDirs::under(folder.join(".app")),
+        journal: Arc::new(parsed.journal),
+        location: Some(Arc::new(Books::new(vault, main))),
+        hledger,
+        engine,
+        editor: Mutex::new(None),
+    }))
+}
+
+/// A read-tier chat session on a scripted model that never answers, for
+/// calling tools directly.
+pub(crate) fn session() -> Arc<crate::session::ChatSession> {
+    use crate::config::{Profile, ProfileId, ProfileInput};
+    let profile = Profile::check(
+        ProfileId::parse("t").expect("id"),
+        &ProfileInput {
+            name: "T".into(),
+            kind: "openai-compatible".into(),
+            url: Some("http://127.0.0.1:1/v1".into()),
+            model: "m".into(),
+            access: Some("read".into()),
+            ..ProfileInput::default()
+        },
+    )
+    .expect("profile");
+    Arc::new(crate::session::ChatSession::new(
+        profile,
+        crate::provider::Capabilities::default(),
+        Arc::new(crate::provider::ScriptedProvider::default()),
+    ))
 }
 
 impl AssistantHost for TestHost {
@@ -104,14 +164,22 @@ impl AssistantHost for TestHost {
         BooksSnapshot {
             journal: self.journal.clone(),
             raw: self.journal.clone(),
-            location: None,
+            location: self.location.clone(),
         }
     }
     fn redact(&self, text: &str) -> String {
         text.to_string()
     }
     fn resolve_hledger(&self) -> Result<Hledger, AppError> {
-        Err(AppError::BadRequest("no hledger in tests".to_string()))
+        let none = |why: String| AppError::BadRequest(why);
+        let path = self
+            .hledger
+            .clone()
+            .ok_or_else(|| none("no hledger in tests".to_string()))?;
+        Hledger::resolve([path]).map_err(|error| none(error.to_string()))
+    }
+    fn engine_preference(&self) -> EnginePreference {
+        self.engine
     }
     fn lock_editor(&self) -> Result<MutexGuard<'_, Option<JournalEditor>>, AppError> {
         Ok(self.editor.lock().unwrap_or_else(PoisonError::into_inner))
