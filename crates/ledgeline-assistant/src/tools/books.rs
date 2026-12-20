@@ -1334,10 +1334,13 @@ include more.journal
             market.0.contains("market values") && market.0.contains("needs hledger"),
             "{market}"
         );
-        let register = ask(&state, json!({"command": "register"}))
+        let register = ask(&state, json!({"command": "register", "valuation": "cost"}))
             .await
             .unwrap_err();
-        assert!(register.0.contains("needs hledger"), "{register}");
+        assert!(
+            register.0.contains("costs") && register.0.contains("needs hledger"),
+            "{register}"
+        );
 
         // A journal hledger refuses (a failed balance assertion) is refused
         // the same way, not answered.
@@ -1460,6 +1463,11 @@ include more.journal
             json!({"command": "balance", "query": ["not:expenses:food"]}),
             json!({"command": "balance", "query": ["tag:project=home"]}),
             json!({"command": "balance", "period": "2026-01..2026-03"}),
+            json!({"command": "register", "query": ["expenses:food"]}),
+            json!({"command": "register", "query": ["assets"], "interval": "monthly"}),
+            json!({"command": "register", "query": ["assets:bank"], "historical": true, "period": "2026-02..2026-04"}),
+            json!({"command": "aregister", "query": ["assets:bank"]}),
+            json!({"command": "aregister", "query": ["assets:bank"], "period": "2026-02..2026-04"}),
         ]
     }
 

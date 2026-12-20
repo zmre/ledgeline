@@ -600,6 +600,8 @@ pub(crate) fn from_answer(answer: &Answer) -> Option<(Vec<Column>, Vec<Vec<Cell>
     match answer {
         Answer::Balance(report) => Some(balance_table(report)),
         Answer::PeriodicBalance(report) => Some(periodic_table(report, "account")),
+        Answer::Register(rows) => Some(register_table(rows)),
+        Answer::Aregister(rows) => Some(aregister_table(rows)),
         Answer::Transactions(_) => None,
     }
 }
@@ -686,6 +688,12 @@ mod tests {
             "balance" => hj::BalanceReport::deserialize(json)
                 .ok()
                 .map(Answer::Balance),
+            "register" => Vec::<hj::RegisterRow>::deserialize(json)
+                .ok()
+                .map(Answer::Register),
+            "aregister" => Vec::<hj::AregisterRow>::deserialize(json)
+                .ok()
+                .map(Answer::Aregister),
             _ => None,
         }
     }
@@ -751,7 +759,7 @@ mod tests {
             }
         }
         assert!(decoded >= 350, "{decoded} goldens decoded");
-        assert!(compared >= 200, "{compared} balance goldens compared");
+        assert!(compared >= 200, "{compared} goldens compared");
     }
 
     #[test]
