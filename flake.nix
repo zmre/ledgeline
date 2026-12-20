@@ -1938,6 +1938,10 @@
           ${gitHooks.shellHook}
 
           export LEDGELINE_FIXTURE="$PWD/fixtures/sample.journal"
+          # Shadow mode: a debug build of Reporter also runs each block its
+          # native engine computes on hledger, and prints any difference to
+          # stderr (docs/development/oracle.md). Release builds ignore it.
+          export LEDGELINE_REPORTER_SHADOW=1
           export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
           export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true
           ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''

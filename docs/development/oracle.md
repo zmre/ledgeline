@@ -106,7 +106,7 @@ The live check is part of `just hledger-checks`. It takes the binary from `LEDGE
 
 ### On your own books: shadow mode
 
-The corpus is invented books. To compare the engines on real ones, run a debug build of Reporter with `LEDGELINE_REPORTER_SHADOW=1`: every hledger block the native engine computes also runs on hledger, and any difference is printed to stderr under the same rule, with the block's source. `ledgeline-reporter query REPORT.md` does it for one report from a terminal. Release builds ignore the variable.
+The corpus is invented books. To compare the engines on real ones, run a debug build of Reporter with `LEDGELINE_REPORTER_SHADOW=1`: every hledger block the native engine computes also runs on hledger, and any difference is printed to stderr under the same rule, with the block's source. `ledgeline-reporter query REPORT.md` does it for one report from a terminal. The dev shell sets the variable. Release builds ignore it.
 
 A debug build of Ledgeline does the same for the assistant without being asked. Each `hledger` tool or `totals` report the native engine answers is also run on hledger when hledger runs. Any difference goes to stderr, prefixed `ledgeline: shadow:` and with the hledger command. So does a journal the native engine refuses that hledger reads. The assistant still gets the native answer.
 
