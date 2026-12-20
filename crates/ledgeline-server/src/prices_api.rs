@@ -2825,6 +2825,7 @@ mod tests {
             commodity_styles: vec![],
             commodity_tags: vec![],
             commodity_aliases: vec![],
+            declared_commodities: vec![],
             assert_rules: vec![],
             findings: vec![],
             prices: prices.into(),

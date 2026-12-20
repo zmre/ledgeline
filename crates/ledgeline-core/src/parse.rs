@@ -413,6 +413,8 @@ struct Ctx<'v> {
     /// file losslessly itself and wants each one recorded, not refused.
     build_time: bool,
     commodity_aliases: Vec<CommodityAlias>,
+    /// See [`Journal::declared_commodities`].
+    declared_commodities: Vec<Commodity>,
     assert_rules: Vec<AssertRule>,
     findings: Vec<ParseFinding>,
     /// Amount-level notes not yet placed as findings.
@@ -463,6 +465,7 @@ impl<'v> Ctx<'v> {
             time_tindex: 0,
             build_time: true,
             commodity_aliases: Vec::new(),
+            declared_commodities: Vec::new(),
             assert_rules: Vec::new(),
             findings: Vec::new(),
             notes: RefCell::new(Vec::new()),
@@ -490,6 +493,13 @@ impl<'v> Ctx<'v> {
             commodity_styles: self.commodity_styles,
             commodity_tags: self.commodity_tags,
             commodity_aliases: self.commodity_aliases,
+            declared_commodities: {
+                let mut seen = std::collections::HashSet::new();
+                self.declared_commodities
+                    .into_iter()
+                    .filter(|commodity| seen.insert(commodity.clone()))
+                    .collect()
+            },
             assert_rules: self.assert_rules,
             findings: self.findings,
             prices: self.prices.finish(),
@@ -1184,6 +1194,17 @@ fn parse_journal_source(
                 // gave a style, or one for another commodity; Ledgeline reads
                 // on with the directive's own style and flags the line.
                 let styled_inline = style.is_some();
+                if styled_inline
+                    && let Some(spec) = directive_spec(trimmed, "commodity")
+                    && lacks_decimal_mark(spec, ctx.default_decimal_mark)
+                {
+                    ctx.find(
+                        FindingKind::Strict,
+                        &source_file,
+                        line_no,
+                        NO_DECIMAL_MARK.to_string(),
+                    );
+                }
                 for (offset, sub) in subdirectives.iter().enumerate() {
                     let Some(spec) = directives::format_subdirective(sub) else {
                         continue;
@@ -1196,7 +1217,8 @@ fn parse_journal_source(
                         )),
                         Ok((declared, format)) if declared == commodity => {
                             style = Some(format);
-                            None
+                            lacks_decimal_mark(spec, ctx.default_decimal_mark)
+                                .then(|| NO_DECIMAL_MARK.to_string())
                         }
                         Ok((declared, _)) => Some(format!(
                             "this format is for {}, not {}; hledger refuses it",
@@ -1210,6 +1232,7 @@ fn parse_journal_source(
                     }
                 }
                 let next = i + 1 + comment_lines + subdirectives.len();
+                ctx.declared_commodities.push(commodity.clone());
                 for alias in directives::commodity_aliases(&commodity, &tags) {
                     if let Some(problem) = semantics::alias_problem(&ctx.commodity_aliases, &alias)
                     {
@@ -1254,6 +1277,16 @@ fn parse_journal_source(
             "D" => {
                 let (commodity, style) = parse_default_commodity_directive(trimmed)
                     .map_err(|e| locate(source_name, line_no, line, e))?;
+                if directive_spec(trimmed, "D")
+                    .is_some_and(|spec| lacks_decimal_mark(spec, ctx.default_decimal_mark))
+                {
+                    ctx.find(
+                        FindingKind::Strict,
+                        &source_file,
+                        line_no,
+                        NO_DECIMAL_MARK.to_string(),
+                    );
+                }
                 ctx.styles.insert(commodity.clone(), style.clone());
                 ctx.commodity_styles
                     .push((commodity.clone(), style.clone()));
@@ -1776,8 +1809,8 @@ fn parse_commodity_directive(
         .strip_prefix("commodity")
         .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?
         .trim_start();
-    let (spec_part, comment) = split_comment(after);
-    let spec = spec_part.trim();
+    let (_, comment) = split_comment(after);
+    let spec = directive_spec(line, "commodity").unwrap_or_default();
     let (_comment_text, tags) = build_comment(comment);
     if spec.is_empty() {
         return Err(ParseError::MalformedDirective(line.to_string()));
@@ -1801,12 +1834,33 @@ fn parse_commodity_directive(
 
 /// Parse a `D AMOUNT` default-commodity directive into its commodity + style.
 fn parse_default_commodity_directive(line: &str) -> Result<(Commodity, AmountStyle), ParseError> {
-    let after = line
-        .strip_prefix('D')
-        .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?
-        .trim_start();
-    let (spec_part, _comment) = split_comment(after);
-    parse_commodity_style_spec(spec_part.trim())
+    let spec = directive_spec(line, "D")
+        .ok_or_else(|| ParseError::MalformedDirective(line.to_string()))?;
+    parse_commodity_style_spec(spec)
+}
+
+/// The amount a `commodity` or `D` directive line writes: what follows
+/// `keyword`, without its comment, trimmed. `None` when the line isn't one.
+fn directive_spec<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
+    let after = line.strip_prefix(keyword)?.trim_start();
+    Some(split_comment(after).0.trim())
+}
+
+/// What hledger says of a `commodity` or `D` directive, or a `format`
+/// subdirective, whose number has no decimal mark ([`lacks_decimal_mark`]).
+const NO_DECIMAL_MARK: &str = "hledger refuses a commodity format with no decimal mark; include a                                decimal point or decimal comma";
+
+/// Whether hledger reads no decimal mark in the number of `spec`, a
+/// `commodity`/`D`/`format` amount, and so refuses it: with a
+/// `decimal-mark` in force (`mark`) only that character is one, else a `.`
+/// or `,` anywhere is. Verified on hledger 2.0.99 and 1.52: `commodity $1000`
+/// is refused, and so is `commodity $1000.00` under `decimal-mark ,`, while
+/// `commodity $1,000` reads a decimal comma and is accepted.
+fn lacks_decimal_mark(spec: &str, mark: Option<char>) -> bool {
+    split_commodity_spec(spec).is_ok_and(|(_, number, _, _)| match mark {
+        Some(mark) => !number.contains(mark),
+        None => !number.contains(['.', ',']),
+    })
 }
 
 /// Parse a commodity + amount-style specimen (e.g. `$1,000.00`, `1.000,00 EUR`)
@@ -6678,6 +6732,42 @@ mod tests {
         assert_eq!(
             header.tags,
             vec![("trip".to_string(), "denver".to_string())]
+        );
+    }
+
+    /// hledger refuses a commodity format with no decimal mark, read under
+    /// the `decimal-mark` in force; Ledgeline reads on and flags the line.
+    #[test]
+    fn a_commodity_format_without_a_decimal_mark_is_flagged() {
+        let flagged = |text: &str| -> Vec<u32> {
+            parse_journal(text, "marks.journal")
+                .expect("parses")
+                .findings
+                .iter()
+                .filter(|finding| finding.message == NO_DECIMAL_MARK)
+                .map(|finding| finding.line)
+                .collect()
+        };
+        assert_eq!(flagged("commodity $1000\nD 1000 EUR\n"), [1, 2]);
+        assert_eq!(flagged("commodity $\n  format $1000\n"), [2]);
+        assert_eq!(
+            flagged("decimal-mark ,\ncommodity $1000.00\ncommodity 1.000,00 EUR\n"),
+            [2]
+        );
+        let accepted = "commodity $1,000\ncommodity 1.000 EUR\ncommodity GBP\ncommodity \"\"\n\
+                        commodity 1000. CHF\n";
+        assert_eq!(flagged(accepted), Vec::<u32>::new());
+        let declared = parse_journal(
+            &format!("{accepted}D $1,000.00\ncommodity EUR\n"),
+            "marks.journal",
+        )
+        .expect("parses")
+        .declared_commodities;
+        let names: Vec<&str> = declared.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(
+            names,
+            ["$", "EUR", "GBP", "", "CHF"],
+            "each once, in order; D declares nothing of its own"
         );
     }
 
