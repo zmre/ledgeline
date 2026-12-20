@@ -95,6 +95,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Automatic posting rule](#automatic-posting-rule) | `auto-rule` (an error) |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | `auto-account` |
 | [Unknown account tag value](#unknown-account-tag-value) | `account-tag` |
+| [Unknown commodity tag value](#unknown-commodity-tag-value) | `commodity-tag` |
 | [Account declared more than once](#account-declared-more-than-once) | `duplicate-account-declaration` |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | `kpi-type-mismatch` |
 | [Customer name variants](#customer-name-variants) | `customer-name-variants` |
@@ -129,6 +130,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Automatic posting rule](#automatic-posting-rule) | error | transaction |
 | [Unknown account in a rule](#unknown-account-in-a-rule) | warning | account |
 | [Unknown account tag value](#unknown-account-tag-value) | warning | account |
+| [Unknown commodity tag value](#unknown-commodity-tag-value) | warning | file and line |
 | [Account declared more than once](#account-declared-more-than-once) | warning | account |
 | [Startup metric role on the wrong type](#startup-metric-role-on-the-wrong-type) | warning | account |
 | [Customer name variants](#customer-name-variants) | warning | transaction |
@@ -150,7 +152,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Due in a closed period](#due-in-a-closed-period) | warning | transaction |
 | [Undeclared account in a schedule](#undeclared-account-in-a-schedule) | warning | account |
 
-The first thirteen come from Ledgeline's engine. If you point the app at a plain `hledger-web` server instead, those engine checks are missing, and Ledgeline runs a simpler balance check of its own.
+The first fifteen come from Ledgeline's engine. If you point the app at a plain `hledger-web` server instead, those engine checks are missing, and Ledgeline runs a simpler balance check of its own.
 
 ### Unbalanced
 
@@ -287,6 +289,12 @@ A disagreement with the name alone is not reported, because it is often delibera
 This warning is advice. Ledgeline still classifies the account by the type you declared, so until you fix it the account appears on the balance sheet, and anything posted to it directly, including a projection, is booked as an asset. When this warning fires, the separate "tag is ignored" warnings for the same account are left out, since fixing the type fixes those too.
 
 The tags are explained on [Accounts](../settings/accounts.md), [Balance sheet](../reports/balance-sheet.md), [Income statement](../reports/income-statement.md) and [Holdings](../holdings/index.md).
+
+### Unknown commodity tag value
+
+A `commodity` directive has a `currency:` tag Ledgeline can't use. The value must be a three-letter currency code in capitals, such as `CAD`. The same warning appears when a second directive for the symbol names a different currency; Ledgeline keeps the first. The message names the file and line.
+
+Ledgeline ignores the tag, so the symbol keeps the currency it has without one: `$` is the US dollar, and `¥` has no code. Fix the value, or remove the tag. See [The currency tag](../holdings/prices.md#the-currency-tag).
 
 ### Account declared more than once
 
