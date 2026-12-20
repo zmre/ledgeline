@@ -51,11 +51,10 @@ resolution order. This rule is deliberate and can be enforced.
 Reporter spawns hledger only for a report block that core's `commands` module doesn't compute
 (`print`, `balance`, `register`, `aregister`, `balancesheet`, `balancesheetequity`,
 `incomestatement` and `cashflow` are computed natively); without the `process` feature, as on
-iOS, such a
-block says what it needs instead.
-The assistant's `hledger` tool works the same way for the reports it reads as JSON (`balance` for
-now), and also runs hledger when core refuses the journal or an option, so the model reads
-hledger's own message.
+iOS, such a block says what it needs instead.
+The assistant's `hledger` tool works the same way for the reports it reads as JSON (the same
+commands, minus `print`), and also runs hledger when core refuses the journal or an option, so the
+model reads hledger's own message.
 The codebase already refuses to execute a rules file's `source ... | CMD` directive (see
 [Security](#security)), so it would make no sense to then spread process spawning across the
 server.
