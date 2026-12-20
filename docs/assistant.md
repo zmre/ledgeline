@@ -118,7 +118,7 @@ A phone or iPad doesn't run a model server, so a profile that points at `localho
 
 The app has no hledger, so a few things differ from the desktop:
 
-- There is no `hledger` tool. `totals` is added up by Ledgeline itself.
+- The `hledger` tool offers only the reports Ledgeline computes itself (see [hledger reports without hledger](#hledger-reports-without-hledger)). `totals` is added up by Ledgeline itself.
 - Help searches Ledgeline's pages and the accounting guide, but not the hledger manual.
 - In proposed changes, Ledgeline answers the `hledger check` rows itself, as it does the other checks and the assistant's promises (see [The checks](#the-checks)).
 
@@ -219,7 +219,7 @@ At Read, also:
 - add up accounts or payees, in total or per month, quarter or year (`totals`). This runs `hledger balance`, so the numbers are hledger's own (in the iOS app, which has no hledger, Ledgeline adds them up itself);
 - find individual transactions by account, description or payee, dates, amount or tag, newest, oldest or largest first (`transactions`);
 - list the chart of accounts with each account's type;
-- run one of a fixed list of read-only hledger reports, for what the tools above don't cover: `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`;
+- run one of a fixed list of read-only hledger reports, for what the tools above don't cover: `balance`, `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi` (Ledgeline computes some of these itself; see [hledger reports without hledger](#hledger-reports-without-hledger));
 - build tables from those results and show them as tables or charts (see [Tables and charts](#tables-and-charts)).
 
 The assistant tries these roughly in that order: Ledgeline's reports first, then `totals` and `transactions`, and a raw hledger report only when nothing else fits.
@@ -244,6 +244,22 @@ These limits keep the tools contained:
 - When the assistant writes a shell script for you, it shows the script and doesn't run it. Scripts use only the `hledger` and `ledgeline` commands, and run outside Ledgeline's protections when you run them.
 
 The help tools search the hledger manual built into your own `hledger` program, and the pages of this manual, which are built into Ledgeline. Nothing is fetched from the internet. Without hledger, only this manual is searched. Help answers draw on the hledger manual, Ledgeline's own pages and the [Accounting basics](accounting/index.md) guide, so general bookkeeping questions get answered offline too; the assistant never fetches web pages.
+
+### hledger reports without hledger
+
+Ledgeline computes some of the `hledger` tool's reports itself, with the answer hledger gives, so they work on iPhone and iPad and need no hledger on a computer. The assistant gets the same table either way. Ledgeline's answers are checked against hledger's for the same reports over hundreds of test journals.
+
+Today that is `balance`, with or without an interval, and with any of the tool's other options except valuation: queries (including `type:`, `tag:`, `amt:` and `not:`), periods, depth, tree, historical balances, averages, sorting by amount, and pivoting on the payee or a tag.
+
+These still need hledger:
+
+- cost or market valuation;
+- pivoting on `amt`, `cost` or the `type` tag;
+- the `expr:`, `any:`, `all:`, `find:` (`::`), `change:`, `balance:` and `date2:` queries;
+- books that include a CSV file;
+- every other report: `register`, `aregister`, `print`, `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`, `accounts`, `payees`, `descriptions`, `tags`, `commodities`, `prices`, `stats`, `activity`, `check` and `roi`.
+
+On a computer, Ledgeline runs hledger for those. It also runs hledger when its own reading of the books stops with an error, such as a failed balance assertion, so the assistant reads hledger's own message. On iPhone and iPad the tool offers only the reports Ledgeline computes, and refuses a request it can't compute exactly, saying what needs hledger. Ledgeline's answers don't read an `hledger.conf`, and neither do hledger's here, since Ledgeline has always run hledger for this tool without one.
 
 ### Reading Ledgeline reports
 
