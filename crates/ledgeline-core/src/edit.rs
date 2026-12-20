@@ -2066,7 +2066,7 @@ impl JournalEditor {
                 "a posting carries multiple commodity amounts".to_string(),
             ));
         }
-        require_balanced(&txn.postings)?;
+        require_balanced_in(&self.journal, txn)?;
 
         let body = format_transaction(txn);
         let Placement {
@@ -2083,7 +2083,7 @@ impl JournalEditor {
         let reparsed = self.validate_with(&file_key, &candidate, expected)?;
 
         let added = locate_in_file(&candidate, &reparsed, &file_key, header_char)?;
-        require_balanced(&added.postings)?;
+        require_balanced_in(&reparsed, added)?;
         if let Some(difference) = transaction_difference(txn, added) {
             return Err(EditError::RoundTripMismatch(Some(difference)));
         }
@@ -2859,7 +2859,7 @@ impl JournalEditor {
                 "a posting carries multiple commodity amounts".to_string(),
             ));
         }
-        require_balanced(&txn.postings)?;
+        require_balanced_in(&self.journal, txn)?;
         let (source_file, start, end, txn, text) = {
             let existing = self
                 .find_transaction(index)
@@ -2878,7 +2878,7 @@ impl JournalEditor {
             if !lots_as_given {
                 refuse_lot_loss(&written, &txn.postings)?;
             }
-            require_balanced(&txn.postings)?;
+            require_balanced_in(&self.journal, &txn)?;
             let old = rope.slice(start..end).to_string();
             let text = render_replacement(existing, &old, &txn)?;
             (existing.source_file.clone(), start, end, txn, text)
@@ -2896,7 +2896,7 @@ impl JournalEditor {
         // that line IN ITS FILE and apply the same balance + round-trip guards as
         // an add.
         let replaced = locate_in_file(&candidate, &reparsed, &source_file, start)?;
-        require_balanced(&replaced.postings)?;
+        require_balanced_in(&reparsed, replaced)?;
         if let Some(difference) = transaction_difference(&txn, replaced) {
             return Err(EditError::RoundTripMismatch(Some(difference)));
         }
@@ -3264,7 +3264,7 @@ impl JournalEditor {
                     }
                     _ => ops,
                 };
-                let rewrite = rewrite_transaction(txn, &old, ops, terminator)
+                let rewrite = rewrite_transaction(&self.journal, txn, &old, ops, terminator)
                     .map_err(|error| attributed(at, error))?;
                 if rewrite.text != old {
                     splices.push((start, end, rewrite.text.clone()));
@@ -3359,6 +3359,7 @@ impl JournalEditor {
                     rewrite
                         .expected
                         .check(
+                            &reparsed,
                             &self.journal.transactions[position],
                             &reparsed.transactions[position],
                         )
@@ -5022,8 +5023,14 @@ struct Expected {
 }
 
 impl Expected {
-    /// Hold `parsed` (the reparse of the rewrite of `original`) to the ops.
-    fn check(&self, original: &Transaction, parsed: &Transaction) -> Result<(), EditError> {
+    /// Hold `parsed` (the reparse of the rewrite of `original`, an entry of
+    /// `journal`) to the ops.
+    fn check(
+        &self,
+        journal: &Journal,
+        original: &Transaction,
+        parsed: &Transaction,
+    ) -> Result<(), EditError> {
         let mismatch = |difference: Option<Box<Mismatch>>| match difference {
             Some(difference) => Err(EditError::RoundTripMismatch(Some(difference))),
             None => Ok(()),
@@ -5038,14 +5045,14 @@ impl Expected {
                     .collect(),
                 ..parsed.clone()
             };
-            require_balanced(&parsed.postings)?;
+            require_balanced_in(journal, parsed)?;
             return mismatch(
                 transaction_difference(&self.model, &written)
                     .or_else(|| Mismatch::of(None, "tags", &self.model.tags, &parsed.tags, debug)),
             );
         }
         if self.replaced {
-            require_balanced(&parsed.postings)?;
+            require_balanced_in(journal, parsed)?;
             mismatch(transaction_difference(&self.model, parsed))?;
         } else {
             // A surgical edit moves nothing it did not name: every header
@@ -5320,7 +5327,9 @@ fn stored_comment(lines: &[String]) -> String {
 /// Build `txn`'s new source text from `old` (its current span text), applying
 /// `ops` in order, and record what the reparse must show. `terminator` is the
 /// file's line ending, for the lines a replace renders and a comment op adds.
+/// `journal` is the books `txn` is in, for the balance check of a replaced body.
 fn rewrite_transaction(
+    journal: &Journal,
     txn: &Transaction,
     old: &str,
     ops: &[EditOp],
@@ -5362,7 +5371,7 @@ fn rewrite_transaction(
                 if !lots_as_given {
                     refuse_lot_loss(&written, &body.postings)?;
                 }
-                require_balanced(&body.postings)?;
+                require_balanced_in(journal, &body)?;
                 text = with_line_terminator(&render_replacement(txn, old, &body)?, terminator);
                 expected.model = body;
                 // What the reparse will say: a posting written with no amount
@@ -6975,7 +6984,9 @@ fn imbalance_keys(
     journal: &Journal,
     sources: &[TxnSource<'_>],
 ) -> Result<Vec<(String, Imbalance)>, EditError> {
-    check_transaction_balances(journal)?
+    // Balanced as every read balances it: an entry whose equity conversion
+    // postings stand for a cost is not off by that cost.
+    check_transaction_balances(&crate::lots::conversions_balanced(journal))?
         .into_iter()
         .map(|failure| {
             let (file, text) = sources.get(failure.transaction_index).ok_or_else(|| {
@@ -7064,11 +7075,24 @@ fn imbalance(postings: &[Posting]) -> Result<Option<Imbalance>, DecError> {
 type Valuation = fn(&Amount) -> Result<(&Commodity, Dec, &AmountStyle), DecError>;
 
 /// Each commodity's non-zero sum over `group`, valued by `value`, rendered in
-/// the style of the first amount that contributed to it.
+/// the style of the first amount that contributed to it. A posting whose cost
+/// equity conversion postings stand for ([`crate::model::LotMarks::cost_posting`])
+/// counts in its own commodity, as the parser's balance check counts it.
 fn group_residual(group: &[&Posting], value: Valuation) -> Result<Vec<String>, DecError> {
     let mut sums: Vec<(&Commodity, Dec, &AmountStyle)> = Vec::new();
-    for amount in group.iter().flat_map(|posting| &posting.amounts) {
-        let (commodity, quantity, style) = value(amount)?;
+    let amounts = group.iter().flat_map(|posting| {
+        let cost_posting = posting.lot_marks.cost_posting;
+        posting
+            .amounts
+            .iter()
+            .map(move |amount| (cost_posting, amount))
+    });
+    for (cost_posting, amount) in amounts {
+        let (commodity, quantity, style) = if cost_posting {
+            (&amount.commodity, amount.quantity, &amount.style)
+        } else {
+            value(amount)?
+        };
         match sums.iter_mut().find(|(c, _, _)| *c == commodity) {
             Some((_, total, _)) => *total = total.add(quantity)?,
             None => sums.push((commodity, quantity, style)),
@@ -7086,6 +7110,17 @@ fn require_balanced(postings: &[Posting]) -> Result<(), EditError> {
     match imbalance(postings)? {
         Some(imbalance) => Err(EditError::Unbalanced(imbalance)),
         None => Ok(()),
+    }
+}
+
+/// [`require_balanced`] for `txn` as an entry of `journal`: when equity
+/// conversion postings stand for a posting's cost, that cost is left out, as
+/// every read balances the entry ([`crate::lots::conversion_balanced_postings`]),
+/// so an exchange hledger reads as balanced can be written.
+fn require_balanced_in(journal: &Journal, txn: &Transaction) -> Result<(), EditError> {
+    match crate::lots::conversion_balanced_postings(journal, txn) {
+        Some(postings) => require_balanced(&postings),
+        None => require_balanced(&txn.postings),
     }
 }
 
@@ -8156,6 +8191,94 @@ mod tests {
         REPARSES.with(|count| count.set(0));
         assert!(editor.apply_batch(&stale).is_err());
         assert_eq!(REPARSES.with(std::cell::Cell::get), 0);
+    }
+
+    /// An exchange written with equity conversion postings for its cost. hledger
+    /// 2 reads it as balanced: the two conversion postings stand for the
+    /// `@ $1.35`, so that cost is left out (checked on hledger 2.0.99,
+    /// 2026-12-20).
+    const EXCHANGE: &str = "\
+2026-02-01 Exchange
+    assets:euros               €100 @ $1.35
+    equity:conversion:$-€:€   €-100
+    equity:conversion:$-€:$    $135
+    assets:dollars            $-135
+";
+
+    /// The editor balances such an entry as every read does, so it can be
+    /// edited in place, replaced (alone or in a batch) and added.
+    #[test]
+    fn an_exchange_with_conversion_postings_can_be_edited() {
+        let open = || JournalEditor::from_text("mem.journal", EXCHANGE).expect("opens");
+
+        let mut editor = open();
+        editor
+            .set_txn_comment(Tindex(1), "checked")
+            .expect("a comment edit");
+        assert!(editor.text().contains("; checked"), "{}", editor.text());
+
+        let mut editor = open();
+        let txn = editor.journal().transactions[0].clone();
+        editor
+            .replace_transaction(Tindex(1), &txn)
+            .expect("replaced as it is");
+
+        let mut editor = open();
+        let fingerprint = editor.transaction_fingerprint(Tindex(1)).expect("found");
+        editor
+            .apply_batch(&[(
+                Tindex(1),
+                fingerprint,
+                vec![EditOp::Replace(Box::new(txn.clone()))],
+            )])
+            .expect("replaced in a batch");
+
+        let mut editor = open();
+        let copy = Transaction {
+            date: "2026-02-02".into(),
+            ..txn
+        };
+        editor
+            .add_transaction(&copy, InsertPosition::Append)
+            .expect("a copy added");
+        assert_eq!(editor.journal().transactions.len(), 2);
+
+        // With the last leg left for hledger to fill: it takes `$-135`.
+        let mut editor = open();
+        let mut blank = copy.clone();
+        blank.postings[3].amounts.clear();
+        editor
+            .add_transaction(&blank, InsertPosition::Append)
+            .expect("added with a blank leg");
+        assert!(
+            editor.text().ends_with("    assets:dollars\n"),
+            "{}",
+            editor.text()
+        );
+    }
+
+    /// An exchange that is off is still refused, as hledger refuses it.
+    #[test]
+    fn an_exchange_that_is_off_is_still_refused() {
+        let mut editor = JournalEditor::from_text("mem.journal", EXCHANGE).expect("opens");
+        let mut txn = editor.journal().transactions[0].clone();
+        txn.postings[3].amounts[0].quantity = Dec::new(-13_000, 2);
+        let refused = editor.replace_transaction(Tindex(1), &txn).unwrap_err();
+        assert!(matches!(refused, EditError::Unbalanced(_)), "{refused:?}");
+    }
+
+    /// Conversion postings to an account declared `type: V` count whatever its
+    /// name, as in hledger.
+    #[test]
+    fn a_declared_conversion_account_counts_whatever_its_name() {
+        let text = format!(
+            "account fx  ; type: V\n\n{}",
+            EXCHANGE.replace("equity:conversion", "fx")
+        );
+        let mut editor = JournalEditor::from_text("mem.journal", &text).expect("opens");
+        editor
+            .set_txn_comment(Tindex(1), "checked")
+            .expect("a comment edit");
     }
 
     #[test]

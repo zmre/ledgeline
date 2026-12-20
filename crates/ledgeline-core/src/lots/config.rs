@@ -420,8 +420,16 @@ pub(crate) fn has_lot_features(journal: &Journal) -> bool {
 /// A cheap superset of what [`Config::is_conversion`] decides, so a journal
 /// with none skips building a [`Config`].
 pub(crate) fn may_have_conversion_postings(journal: &Journal) -> bool {
-    let declared: Vec<&str> = journal
-        .accounts
+    conversion_postings_possible(&journal.accounts, &journal.transactions)
+}
+
+/// [`may_have_conversion_postings`] over `txns`, with `accounts`' declared
+/// types.
+pub(crate) fn conversion_postings_possible(
+    accounts: &[AccountDeclaration],
+    txns: &[Transaction],
+) -> bool {
+    let declared: Vec<&str> = accounts
         .iter()
         .filter(|decl| {
             decl.tags.iter().any(|(name, value)| {
@@ -438,7 +446,7 @@ pub(crate) fn may_have_conversion_postings(journal: &Journal) -> bool {
         }) && infer_type(account) == Some(AcctType::Conversion);
         named || self_and_ancestors(account).any(|name| declared.contains(&name))
     };
-    journal.transactions.iter().any(|txn| {
+    txns.iter().any(|txn| {
         txn.postings.len() >= 3
             && txn
                 .postings

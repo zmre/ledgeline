@@ -179,7 +179,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         return journal.clone();
     }
     let cfg = Config::new(journal);
-    let converted = conversion_entries(&cfg, journal);
+    let converted = conversion_entries(&cfg, &journal.transactions);
     if !lots {
         return converted_journal(journal, converted).unwrap_or_else(|| journal.clone());
     }
@@ -302,7 +302,7 @@ pub fn ignoring_lots(journal: &Journal) -> Journal {
     }
     let cfg = Config::new(journal);
     let mut out = journal.clone();
-    for (index, postings) in conversion_entries(&cfg, journal) {
+    for (index, postings) in conversion_entries(&cfg, &journal.transactions) {
         out.transactions[index].postings = postings;
     }
     for (index, txn) in journal.transactions.iter().enumerate() {
@@ -470,8 +470,11 @@ pub fn apply_shared(journal: &Arc<Journal>) -> Arc<Journal> {
     if !config::may_have_conversion_postings(journal) {
         return Arc::clone(journal);
     }
-    converted_journal(journal, conversion_entries(&Config::new(journal), journal))
-        .map_or_else(|| Arc::clone(journal), Arc::new)
+    converted_journal(
+        journal,
+        conversion_entries(&Config::new(journal), &journal.transactions),
+    )
+    .map_or_else(|| Arc::clone(journal), Arc::new)
 }
 
 /// A journal with no lots, with its [`conversion_entries`] in place; `None`
@@ -491,14 +494,53 @@ fn converted_journal(
     Some(out)
 }
 
+/// `journal` with each of its [`conversion_entries`] balanced in place, as
+/// every read balances them, and nothing else of lot tracking done: what a
+/// check of its entries' balance reads. Borrowed when no entry changes.
+pub(crate) fn conversions_balanced(journal: &Journal) -> std::borrow::Cow<'_, Journal> {
+    if !config::may_have_conversion_postings(journal) {
+        return std::borrow::Cow::Borrowed(journal);
+    }
+    let converted = conversion_entries(&Config::new(journal), &journal.transactions);
+    if converted.is_empty() {
+        return std::borrow::Cow::Borrowed(journal);
+    }
+    let mut out = journal.clone();
+    for (index, postings) in converted {
+        out.transactions[index].postings = postings;
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// `txn`'s postings balanced as [`conversion_entries`] balances an entry of
+/// `journal` (with its declared account types and lot commodities), when
+/// its equity conversion postings stand for a posting's cost; `None` when
+/// they don't. For an entry the editor is about to write, which no read has
+/// balanced yet.
+pub(crate) fn conversion_balanced_postings(
+    journal: &Journal,
+    txn: &Transaction,
+) -> Option<Vec<crate::model::Posting>> {
+    let txns = std::slice::from_ref(txn);
+    if !config::conversion_postings_possible(&journal.accounts, txns) {
+        return None;
+    }
+    let cfg = Config::from_parts(txns, &journal.accounts, &journal.commodity_tags);
+    conversion_entries(&cfg, txns)
+        .into_iter()
+        .next()
+        .map(|(_, postings)| postings)
+}
+
 /// The entries with no lots whose equity conversion postings stand for a
 /// posting's cost, by index, with their postings balanced as hledger 2
 /// balances them ([`balance::prebalance_conversions`]). An entry the stage
 /// refuses keeps the parser's balancing, and its balance check reports it.
-fn conversion_entries(cfg: &Config, journal: &Journal) -> Vec<(usize, Vec<crate::model::Posting>)> {
-    journal
-        .transactions
-        .iter()
+fn conversion_entries(
+    cfg: &Config,
+    txns: &[Transaction],
+) -> Vec<(usize, Vec<crate::model::Posting>)> {
+    txns.iter()
         .enumerate()
         .filter(|(_, txn)| {
             !has_lotful_amounts(cfg, txn)
