@@ -237,7 +237,7 @@ mod fake {
     #[test]
     fn comparing_the_engines_shows_where_they_differ() {
         // A stand-in that answers `print` with no transactions: the native
-        // engine's rows are the difference. `bal` isn't computed natively,
+        // engine's rows are the difference. `reg` isn't computed natively,
         // so there is nothing to compare.
         let tools = tempfile::tempdir().expect("tempdir");
         let books = tempfile::tempdir().expect("tempdir");
@@ -259,7 +259,7 @@ mod fake {
             .compare_engines(&hledger("print"), &inputs)
             .expect("print is computed natively");
         assert!(!differences.is_empty());
-        assert_eq!(engine.compare_engines(&hledger("bal"), &inputs), None);
+        assert_eq!(engine.compare_engines(&hledger("reg"), &inputs), None);
     }
 
     #[test]
