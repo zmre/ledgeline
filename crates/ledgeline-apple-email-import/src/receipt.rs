@@ -65,21 +65,40 @@ pub struct Currency(pub String);
 
 impl Currency {
     /// The code for a symbol Apple prints beside an amount, with no
-    /// storefront currency set.
+    /// storefront known.
     ///
-    /// `€` and `£` are each one currency. `$` and `¥` are not: `$` is also
-    /// the Canadian, Australian, New Zealand, Hong Kong and Singapore dollar,
-    /// among others, and `¥` is also the Chinese yuan. Without a storefront
-    /// currency they read as USD and JPY; [`Symbols`] says otherwise for one
-    /// account.
+    /// `€`, `£`, the prefixed dollars (`HK$`, `NT$`, `S$`, …), the other
+    /// single-currency glyphs (`₹`, `₩`, …) and an ISO code printed as itself
+    /// (`USD 5.99` on storefronts that bill in dollars) are each one currency.
+    /// `$` and `¥` are not: `$` is also the Canadian, Australian, New
+    /// Zealand, Mexican, Chilean, Colombian and Taiwan dollar or peso, and
+    /// `¥` is also the Chinese yuan. With no storefront they read as USD and
+    /// JPY; [`Symbols`] says otherwise for one account or one receipt.
     #[must_use]
     pub fn from_symbol(symbol: &str) -> Option<Currency> {
         let code = match symbol {
-            "$" => "USD",
+            "$" | "US$" => "USD",
             "£" => "GBP",
             "€" => "EUR",
-            "¥" => "JPY",
-            _ => return None,
+            "¥" | "￥" => "JPY",
+            "C$" | "CA$" => "CAD",
+            "A$" | "AU$" => "AUD",
+            "NZ$" => "NZD",
+            "HK$" => "HKD",
+            "S$" | "SG$" => "SGD",
+            "NT$" => "TWD",
+            "MX$" => "MXN",
+            "R$" => "BRL",
+            "S/" => "PEN",
+            "₹" => "INR",
+            "₩" => "KRW",
+            "₺" => "TRY",
+            "₪" => "ILS",
+            "₱" => "PHP",
+            "฿" => "THB",
+            "₫" => "VND",
+            "zł" => "PLN",
+            code => return Currency::from_code(code).ok(),
         };
         Some(Currency(code.to_string()))
     }
@@ -109,31 +128,129 @@ impl Currency {
 /// means depends on the storefront the Apple account buys from.
 pub const AMBIGUOUS_SYMBOLS: [&str; 2] = ["$", "¥"];
 
-/// How to read currency symbols for one Apple account.
+/// The storefronts whose receipts may print a bare `$` or `¥`, by country
+/// (ISO 3166 two- and three-letter codes), with the currency that symbol is
+/// there. A storefront that isn't listed reads them by the defaults.
+const STOREFRONTS: [(&str, &str, &str, &str); 12] = [
+    ("US", "USA", "$", "USD"),
+    ("CA", "CAN", "$", "CAD"),
+    ("AU", "AUS", "$", "AUD"),
+    ("NZ", "NZL", "$", "NZD"),
+    ("MX", "MEX", "$", "MXN"),
+    ("CL", "CHL", "$", "CLP"),
+    ("CO", "COL", "$", "COP"),
+    ("TW", "TWN", "$", "TWD"),
+    ("SG", "SGP", "$", "SGD"),
+    ("HK", "HKG", "$", "HKD"),
+    ("JP", "JPN", "¥", "JPY"),
+    ("CN", "CHN", "¥", "CNY"),
+];
+
+/// The country of the App Store storefront a receipt came from: an ISO 3166
+/// two-letter code, upper case (`US`, `CA`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Country(String);
+
+impl Country {
+    /// Two ASCII letters, in any case.
+    #[must_use]
+    pub fn new(code: &str) -> Option<Country> {
+        let code = code.trim();
+        (code.len() == 2 && code.bytes().all(|b| b.is_ascii_alphabetic()))
+            .then(|| Country(code.to_ascii_uppercase()))
+    }
+
+    /// A three-letter code (`USA`), as some Apple links spell the
+    /// storefront. Only the storefronts in [`STOREFRONTS`] are known: no
+    /// other one changes what a symbol means.
+    #[must_use]
+    pub fn from_alpha3(code: &str) -> Option<Country> {
+        let code = code.trim();
+        STOREFRONTS
+            .iter()
+            .find(|(_, alpha3, _, _)| alpha3.eq_ignore_ascii_case(code))
+            .and_then(|(alpha2, _, _, _)| Country::new(alpha2))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// What an ambiguous `symbol` means on this storefront: `$` in Canada is
+    /// CAD, `¥` in China is CNY. `None` when the storefront isn't one that
+    /// prints `symbol` bare.
+    #[must_use]
+    pub fn currency_of(&self, symbol: &str) -> Option<Currency> {
+        let symbol = if symbol == "￥" { "¥" } else { symbol };
+        STOREFRONTS
+            .iter()
+            .find(|(alpha2, _, printed, _)| *alpha2 == self.0 && *printed == symbol)
+            .map(|(_, _, _, code)| Currency((*code).to_string()))
+    }
+}
+
+impl fmt::Display for Country {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// How to read currency symbols for one Apple account, or one receipt.
 ///
 /// The default reads them as [`Currency::from_symbol`] does. With a storefront
 /// currency, every symbol in [`AMBIGUOUS_SYMBOLS`] means that currency
 /// instead: an account buys from one storefront, so its `$` is all one
-/// dollar. `€` and `£` are never overridden.
+/// dollar. Without one, the receipt's own storefront country decides, when it
+/// names one ([`Symbols::in_country`]). `€` and `£` are never overridden.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Symbols {
     storefront: Option<Currency>,
+    country: Option<Country>,
 }
 
 impl Symbols {
     /// Read ambiguous symbols as `storefront`, or by the defaults when `None`.
     #[must_use]
     pub fn storefront(storefront: Option<Currency>) -> Symbols {
-        Symbols { storefront }
+        Symbols {
+            storefront,
+            country: None,
+        }
+    }
+
+    /// These symbols on one receipt from `country`'s storefront. A storefront
+    /// currency, when set, still wins: it is the user's word for the account.
+    #[must_use]
+    pub fn in_country(&self, country: Option<Country>) -> Symbols {
+        Symbols {
+            storefront: self.storefront.clone(),
+            country,
+        }
+    }
+
+    /// Whether a storefront currency was given, so no symbol is read by
+    /// default.
+    #[must_use]
+    pub fn is_explicit(&self) -> bool {
+        self.storefront.is_some()
     }
 
     /// The currency `symbol` means here.
     #[must_use]
     pub fn currency_of(&self, symbol: &str) -> Option<Currency> {
-        match &self.storefront {
-            Some(currency) if AMBIGUOUS_SYMBOLS.contains(&symbol) => Some(currency.clone()),
-            _ => Currency::from_symbol(symbol),
+        let ambiguous = AMBIGUOUS_SYMBOLS.contains(&symbol) || symbol == "￥";
+        if !ambiguous {
+            return Currency::from_symbol(symbol);
         }
+        self.storefront
+            .clone()
+            .or_else(|| {
+                self.country
+                    .as_ref()
+                    .and_then(|country| country.currency_of(symbol))
+            })
+            .or_else(|| Currency::from_symbol(symbol))
     }
 }
 
@@ -434,6 +551,9 @@ pub struct Receipt {
     pub apple_account: Option<String>,
     pub payment: Payment,
     pub currency: Currency,
+    /// The storefront country the receipt names, when what it names agrees
+    /// (see [`crate::parse`]). `None` for a receipt that names none.
+    pub storefront: Option<Country>,
     pub items: Vec<LineItem>,
     pub subtotal: Cents,
     pub tax: Cents,
@@ -441,6 +561,17 @@ pub struct Receipt {
 }
 
 impl Receipt {
+    /// Whether this receipt's currency may be only the default reading of
+    /// `$` or `¥`: no storefront currency was set, the receipt named no
+    /// storefront, and it came out as USD or JPY. Worth a note: a `$` from a
+    /// Canadian storefront without its markers would read as USD.
+    #[must_use]
+    pub fn currency_is_assumed(&self, symbols: &Symbols) -> bool {
+        !symbols.is_explicit()
+            && self.storefront.is_none()
+            && matches!(self.currency.as_str(), "USD" | "JPY")
+    }
+
     /// The checks every receipt must pass before any row is written: items
     /// add up to the subtotal, subtotal plus tax is the total, nothing is
     /// negative.
@@ -531,6 +662,57 @@ mod tests {
             Money::parse_in("4.99", &cad),
             None,
             "still no symbol, no currency"
+        );
+    }
+
+    #[test]
+    fn prefixed_symbols_glyphs_and_printed_codes_are_one_currency_each() {
+        let read = |text: &str| Money::parse(text).map(|m| (m.currency.0, m.cents.0));
+        assert_eq!(read("HK$ 48.00"), Some(("HKD".to_string(), 4800)));
+        assert_eq!(read("S$ 8.98"), Some(("SGD".to_string(), 898)));
+        assert_eq!(read("NT$190.00"), Some(("TWD".to_string(), 19000)));
+        assert_eq!(read("R$ 5,90"), Some(("BRL".to_string(), 590)));
+        assert_eq!(read("USD 5.99"), Some(("USD".to_string(), 599)));
+        assert_eq!(read("5.99 CAD"), Some(("CAD".to_string(), 599)));
+        assert_eq!(read("₹99.00"), Some(("INR".to_string(), 9900)));
+        assert_eq!(read("￥1,000"), Some(("JPY".to_string(), 100_000)));
+        assert_eq!(read("Usd 5.99"), None, "a code is three capitals");
+    }
+
+    #[test]
+    fn a_storefront_country_decides_an_ambiguous_symbol() {
+        let in_country = |code: &str| Symbols::default().in_country(Country::new(code));
+        let read =
+            |text: &str, symbols: &Symbols| Money::parse_in(text, symbols).map(|m| m.currency.0);
+        assert_eq!(read("$4.99", &in_country("ca")).as_deref(), Some("CAD"));
+        assert_eq!(read("$129.00", &in_country("MX")).as_deref(), Some("MXN"));
+        assert_eq!(read("¥38.00", &in_country("CN")).as_deref(), Some("CNY"));
+        assert_eq!(read("￥38.00", &in_country("CN")).as_deref(), Some("CNY"));
+        assert_eq!(read("¥600", &in_country("JP")).as_deref(), Some("JPY"));
+        // A storefront that doesn't print the symbol bare leaves the default.
+        assert_eq!(read("$4.99", &in_country("FR")).as_deref(), Some("USD"));
+        assert_eq!(read("¥600", &in_country("CA")).as_deref(), Some("JPY"));
+        // Never `€` or `£`.
+        assert_eq!(read("€4.99", &in_country("CA")).as_deref(), Some("EUR"));
+        // A set storefront currency is the user's word and wins.
+        let aud =
+            Symbols::storefront(Some(Currency("AUD".to_string()))).in_country(Country::new("CA"));
+        assert_eq!(read("$4.99", &aud).as_deref(), Some("AUD"));
+    }
+
+    #[test]
+    fn countries_are_two_letters_and_storefront_spellings_three() {
+        assert_eq!(Country::new("us").map(|c| c.0), Some("US".to_string()));
+        assert_eq!(Country::new("USA"), None);
+        assert_eq!(Country::new("u1"), None);
+        assert_eq!(
+            Country::from_alpha3("NZL").map(|c| c.0),
+            Some("NZ".to_string())
+        );
+        assert_eq!(
+            Country::from_alpha3("FRA"),
+            None,
+            "only storefronts that print $ or ¥"
         );
     }
 

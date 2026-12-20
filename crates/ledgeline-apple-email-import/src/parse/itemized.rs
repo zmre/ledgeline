@@ -75,6 +75,7 @@ pub(super) fn parse(doc: &Html, symbols: &Symbols) -> Result<Receipt, ReceiptErr
         apple_account,
         payment,
         currency,
+        storefront: None,
         items,
         subtotal: totals.subtotal.cents,
         tax: totals

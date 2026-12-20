@@ -960,6 +960,7 @@ fn stripe() -> SourceLink {
         rules: "imports/rules/stripe-invoices.rules".into(),
         target: "2026.journal".into(),
         enabled: true,
+        currency: None,
     }
 }
 
@@ -973,6 +974,7 @@ fn receipts() -> SourceLink {
         rules: "imports/rules/apple-receipts.csv.rules".into(),
         target: "2026.journal".into(),
         enabled: false,
+        currency: None,
     }
 }
 
@@ -1010,6 +1012,47 @@ fn sources_round_trip_beside_everything_else() {
 }
 
 #[test]
+fn an_apple_email_source_reads_a_hand_written_currency_and_keeps_it() {
+    let source = |kind: &str, currency: &str| {
+        format!(
+            "[[sync.source]]\nid = \"apple\"\nkind = \"{kind}\"\nwatch = \"mail/apple/\"\n\
+             rules = \"apple.csv.rules\"\ntarget = \"main.journal\"\ncurrency = \"{currency}\"\n"
+        )
+    };
+    let text = source("apple-email", "CAD");
+    let (sync, warnings) = config::parse(&text);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(sync.sources[0].currency.as_deref(), Some("CAD"));
+
+    // Saving the source from the app never writes the key, so the hand-written
+    // one survives.
+    let saved = SourceLink {
+        currency: None,
+        label: "Apple".into(),
+        ..sync.sources[0].clone()
+    };
+    let after = config::upsert_source(&text, &saved).expect("writes");
+    assert_eq!(
+        config::parse(&after).0.sources[0].currency.as_deref(),
+        Some("CAD")
+    );
+
+    for (kind, currency) in [
+        ("csv", "CAD"),
+        ("apple-email", "cad"),
+        ("apple-email", "C$"),
+    ] {
+        let (sync, warnings) = config::parse(&source(kind, currency));
+        assert_eq!(sync.sources.len(), 1, "the source itself still reads");
+        assert_eq!(sync.sources[0].currency, None, "{kind} {currency}");
+        assert!(
+            warnings.iter().any(|w| w.contains("`currency`")),
+            "{kind} {currency}: {warnings:?}"
+        );
+    }
+}
+
+#[test]
 fn a_hand_written_source_reads_with_defaults() {
     let text = "[[sync.source]]\nid = \"chase\"\nkind = \"csv\"\nwatch = \"downloads/chase-*.csv\"\n\
                 rules = \"chase.csv.rules\"\ntarget = \"main.journal\"\n";
@@ -1026,6 +1069,7 @@ fn a_hand_written_source_reads_with_defaults() {
             rules: "chase.csv.rules".into(),
             target: "main.journal".into(),
             enabled: true,
+            currency: None,
         }]
     );
 }

@@ -178,6 +178,10 @@ pub struct SourceLink {
     pub target: String,
     /// `false` stops running it without removing it.
     pub enabled: bool,
+    /// What a bare `$` or `¥` on an `apple-email` source's receipts means
+    /// (`CAD`), for receipts that don't name their storefront. Hand-written
+    /// only: Ledgeline reads it and never writes it.
+    pub currency: Option<String>,
 }
 
 /// Everything under `[sync]`.
@@ -501,6 +505,19 @@ fn read_source(table: &dyn TableLike) -> Result<(SourceLink, Vec<String>), Strin
     check_books_path("rules", &rules, false)?;
     let target = required_text(table, "target")?;
     check_books_path("target", &target, false)?;
+    let (currency, notes) = match optional_text(table, "currency")? {
+        Some(_) if kind != SourceKind::AppleEmail => (
+            None,
+            vec!["`currency` is for apple-email sources only, so it is ignored".to_string()],
+        ),
+        Some(code) if !is_currency_code(&code) => (
+            None,
+            vec![format!(
+                "`currency` {code:?} isn't a currency code such as CAD, so it is ignored"
+            )],
+        ),
+        currency => (currency, Vec::new()),
+    };
     let link = SourceLink {
         id,
         kind,
@@ -510,9 +527,10 @@ fn read_source(table: &dyn TableLike) -> Result<(SourceLink, Vec<String>), Strin
         rules,
         target,
         enabled: optional_bool(table, "enabled", true)?,
+        currency,
     };
     check_source_paths(&link)?;
-    Ok((link, Vec::new()))
+    Ok((link, notes))
 }
 
 // ---------------------------------------------------------------------------
@@ -521,6 +539,11 @@ fn read_source(table: &dyn TableLike) -> Result<(SourceLink, Vec<String>), Strin
 
 /// Not blank, and no control characters (a newline would end the TOML string
 /// as the user sees it, and the value ends up in rules and journals).
+/// Three capital ASCII letters, the shape of an ISO 4217 code (`CAD`).
+fn is_currency_code(text: &str) -> bool {
+    text.len() == 3 && text.bytes().all(|b| b.is_ascii_uppercase())
+}
+
 fn check_text(key: &str, text: &str) -> Result<(), String> {
     if text.trim().is_empty() {
         Err(format!("`{key}` is empty"))

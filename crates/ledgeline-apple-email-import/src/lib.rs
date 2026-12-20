@@ -69,6 +69,10 @@ pub struct Outcome {
     pub ignored: usize,
     /// Receipts already seen earlier in the batch (same order id): skipped.
     pub duplicates: usize,
+    /// Accepted receipts whose `$` or `¥` was read only by the default (USD,
+    /// JPY): no storefront currency was given and the receipt named no
+    /// storefront ([`Receipt::currency_is_assumed`]). Worth telling the user.
+    pub assumed_currency: usize,
 }
 
 /// `<date>-<order id>.eml`, the name a saved receipt gets.
@@ -113,7 +117,10 @@ pub fn process_in(messages: Vec<RawMessage>, symbols: &Symbols) -> Outcome {
                     outcome.duplicates += 1;
                 }
                 Classified::Receipt(receipt) => {
-                    outcome.accepted.push(Accepted { message, receipt })
+                    if receipt.currency_is_assumed(symbols) {
+                        outcome.assumed_currency += 1;
+                    }
+                    outcome.accepted.push(Accepted { message, receipt });
                 }
                 Classified::Rejected(receipt, error) => outcome.rejected.push(Rejected {
                     message,
