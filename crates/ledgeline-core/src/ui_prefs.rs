@@ -258,6 +258,13 @@ pub enum Kind {
     /// each name bounded and free of control characters; the user checks
     /// them against the journal again.
     Favourites { max: usize },
+    /// How a report shows its commodities ([`CommodityView`]): the one to
+    /// convert to, or none (as recorded); whether to value at cost first;
+    /// and which commodities are included. Written as an inline table,
+    /// `{showIn = "₹", atCost = true, except = ["POINTS"]}`, `showIn` left
+    /// out for none. Each name bounded and free of control characters; the
+    /// report checks them against the journal again.
+    CommodityView,
 }
 
 /// One preference. `key` is the wire name; a dotted key (`columns.date`) is a
@@ -281,7 +288,7 @@ pub struct Schema {
     /// Undotted keys of [`specs`](Self::specs) a person may want to tell one
     /// ledger from another by.
     pub pinnable: &'static [&'static str],
-    /// Undotted keys of [`specs`](Self::specs) whose value only means
+    /// Keys of [`specs`](Self::specs) (a group's members dotted) whose value only means
     /// something beside one journal (a file id relative to its folder).
     /// [`GLOBAL_FILE`] keeps them per ledger, under `[ledgers."<ledger>"]`
     /// ([`Context::ledger_id`]), never at top level: a top-level spelling is
@@ -509,6 +516,7 @@ pub enum PrefValue {
     Filters(Vec<String>),
     Names(Vec<String>),
     Favourites(Vec<Favourite>),
+    CommodityView(CommodityView),
 }
 
 /// One [`Kind::Favourites`] entry: a tracker or money pair by account, or
@@ -647,6 +655,211 @@ fn dedupe_favourites(favourites: Vec<Favourite>) -> Vec<Favourite> {
     })
 }
 
+/// One [`Kind::CommodityView`] value. The default shows every commodity as
+/// recorded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommodityView {
+    /// The commodity amounts are converted to; none shows them as recorded.
+    pub show_in: Option<String>,
+    /// Value amounts at their cost before any conversion.
+    pub at_cost: bool,
+    /// The commodities included.
+    pub include: CommodityFilter,
+}
+
+/// The commodities a [`CommodityView`] includes: only those named, or all
+/// but those named. `""` names the bare-number commodity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommodityFilter {
+    Only(Vec<String>),
+    Except(Vec<String>),
+}
+
+impl Default for CommodityFilter {
+    fn default() -> Self {
+        Self::Except(Vec::new())
+    }
+}
+
+impl CommodityFilter {
+    /// The member's wire and file name, and its list.
+    fn parts(&self) -> (&'static str, &[String]) {
+        match self {
+            Self::Only(names) => ("only", names),
+            Self::Except(names) => ("except", names),
+        }
+    }
+}
+
+/// The most commodities a [`CommodityView`] list keeps.
+const MAX_VIEW_COMMODITIES: usize = 64;
+
+/// What a malformed [`CommodityView`] is told.
+const BAD_COMMODITY_VIEW: &str = "must be a table of showIn, atCost and only or except";
+
+/// A commodity name as a [`CommodityView`] keeps it: as written (`""` is the
+/// bare-number commodity), short, with no control characters.
+fn check_commodity(name: &str) -> Result<String, &'static str> {
+    if name.len() > MAX_COMMODITY_BYTES {
+        return Err("has a commodity that is too long");
+    }
+    if name.chars().any(char::is_control) {
+        return Err("has a commodity with control characters");
+    }
+    Ok(name.to_string())
+}
+
+/// A [`CommodityView::show_in`]: `""` is none, since amounts can't be
+/// converted to bare numbers.
+fn check_show_in(name: &str) -> Result<Option<String>, &'static str> {
+    check_commodity(name).map(|name| (!name.is_empty()).then_some(name))
+}
+
+/// The view from its parts: `only` when it names something, else `except`.
+fn commodity_view(
+    show_in: Option<String>,
+    at_cost: bool,
+    only: Vec<String>,
+    except: Vec<String>,
+) -> CommodityView {
+    let include = if only.is_empty() {
+        CommodityFilter::Except(except)
+    } else {
+        CommodityFilter::Only(only)
+    };
+    CommodityView {
+        show_in,
+        at_cost,
+        include,
+    }
+}
+
+/// A [`CommodityView`] from a hand-edited file: unusable names are dropped,
+/// a list past the cap is cut, and `only` wins over `except`, each with a
+/// note. A wrong type for a member makes the whole value unusable.
+fn commodity_view_toml(
+    table: &InlineTable,
+) -> Result<(PrefValue, Option<&'static str>), &'static str> {
+    let show_in = match table.get("showIn") {
+        None => None,
+        Some(value) => check_show_in(value.as_str().ok_or(BAD_COMMODITY_VIEW)?)?,
+    };
+    let at_cost = match table.get("atCost") {
+        None => false,
+        Some(value) => value.as_bool().ok_or(BAD_COMMODITY_VIEW)?,
+    };
+    let mut note = None;
+    let mut list = |key: &str| -> Result<Vec<String>, &'static str> {
+        let Some(value) = table.get(key) else {
+            return Ok(Vec::new());
+        };
+        let entries = value.as_array().ok_or(BAD_COMMODITY_VIEW)?;
+        let names: Vec<String> = entries
+            .iter()
+            .filter_map(|entry| entry.as_str().and_then(|name| check_commodity(name).ok()))
+            .collect();
+        let kept = dedupe(names.iter().map(String::as_str));
+        if kept.len() > MAX_VIEW_COMMODITIES {
+            note = Some("has too many commodities; only the first 64 are used");
+        } else if names.len() < entries.len() {
+            note = Some("has commodities that are not names; they are ignored");
+        }
+        Ok(kept.into_iter().take(MAX_VIEW_COMMODITIES).collect())
+    };
+    let (only, except) = (list("only")?, list("except")?);
+    if !only.is_empty() && !except.is_empty() {
+        note = Some("has both only and except; only is used");
+    }
+    Ok((
+        PrefValue::CommodityView(commodity_view(show_in, at_cost, only, except)),
+        note,
+    ))
+}
+
+/// A [`CommodityView`] from a patch: `{"showIn": …, "atCost": …, "only": […]}`
+/// or the same with `except`, nothing else. `showIn` may be `null`; `only`
+/// must name something.
+fn commodity_view_json(value: &Json) -> Result<CommodityView, &'static str> {
+    let object = value.as_object().ok_or(BAD_COMMODITY_VIEW)?;
+    if object
+        .keys()
+        .any(|k| !matches!(k.as_str(), "showIn" | "atCost" | "only" | "except"))
+    {
+        return Err(BAD_COMMODITY_VIEW);
+    }
+    let show_in = match object.get("showIn") {
+        None | Some(Json::Null) => None,
+        Some(Json::String(name)) => check_show_in(name)?,
+        Some(_) => return Err(BAD_COMMODITY_VIEW),
+    };
+    let at_cost = object
+        .get("atCost")
+        .and_then(Json::as_bool)
+        .ok_or(BAD_COMMODITY_VIEW)?;
+    let list = |key: &str| -> Result<Option<Vec<String>>, &'static str> {
+        object
+            .get(key)
+            .map(|entries| {
+                let names = entries
+                    .as_array()
+                    .ok_or(BAD_COMMODITY_VIEW)?
+                    .iter()
+                    .map(|entry| {
+                        entry
+                            .as_str()
+                            .ok_or(BAD_COMMODITY_VIEW)
+                            .and_then(check_commodity)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let kept = dedupe(names.iter().map(String::as_str));
+                if kept.len() > MAX_VIEW_COMMODITIES {
+                    return Err("has too many commodities");
+                }
+                Ok(kept)
+            })
+            .transpose()
+    };
+    let include = match (list("only")?, list("except")?) {
+        (Some(only), None) if !only.is_empty() => CommodityFilter::Only(only),
+        (Some(_), None) => return Err("must name at least one commodity in only"),
+        (None, Some(except)) => CommodityFilter::Except(except),
+        _ => return Err("must have exactly one of only and except"),
+    };
+    Ok(CommodityView {
+        show_in,
+        at_cost,
+        include,
+    })
+}
+
+impl CommodityView {
+    fn to_json(&self) -> Json {
+        let (key, names) = self.include.parts();
+        let mut object = Map::new();
+        object.insert(
+            "showIn".to_string(),
+            self.show_in.clone().map_or(Json::Null, Json::String),
+        );
+        object.insert("atCost".to_string(), Json::Bool(self.at_cost));
+        object.insert(key.to_string(), Json::from(names.to_vec()));
+        Json::Object(object)
+    }
+
+    fn to_toml(&self) -> toml_edit::Value {
+        let (key, names) = self.include.parts();
+        let mut table = InlineTable::new();
+        if let Some(show_in) = &self.show_in {
+            table.insert("showIn", show_in.as_str().into());
+        }
+        table.insert("atCost", self.at_cost.into());
+        table.insert(
+            key,
+            toml_edit::Value::Array(names.iter().map(String::as_str).collect()),
+        );
+        toml_edit::Value::InlineTable(table)
+    }
+}
+
 /// The most entries a [`Kind::Filters`] list keeps, and the longest entry.
 const MAX_FILTERS: usize = 32;
 const MAX_FILTER_CHARS: usize = 64;
@@ -678,6 +891,7 @@ impl Kind {
             }
             Self::Names { .. } => PrefValue::Names(Vec::new()),
             Self::Favourites { .. } => PrefValue::Favourites(Vec::new()),
+            Self::CommodityView => PrefValue::CommodityView(CommodityView::default()),
         }
     }
 
@@ -800,6 +1014,9 @@ impl Kind {
                     note,
                 ))
             }
+            Self::CommodityView => {
+                commodity_view_toml(value.as_inline_table().ok_or(BAD_COMMODITY_VIEW)?)
+            }
         }
     }
 
@@ -881,6 +1098,7 @@ impl Kind {
                 }
                 Ok(PrefValue::Favourites(kept))
             }
+            Self::CommodityView => commodity_view_json(value).map(PrefValue::CommodityView),
         }
     }
 }
@@ -1023,6 +1241,7 @@ impl PrefValue {
             Self::Favourites(favourites) => {
                 Json::Array(favourites.iter().map(Favourite::to_json).collect())
             }
+            Self::CommodityView(view) => view.to_json(),
         }
     }
 
@@ -1040,6 +1259,7 @@ impl PrefValue {
             Self::Favourites(favourites) => {
                 toml_edit::Value::Array(favourites.iter().map(Favourite::to_toml).collect())
             }
+            Self::CommodityView(view) => view.to_toml(),
         }
     }
 }
@@ -1601,7 +1821,13 @@ fn patch_global(
         .ok_or_else(|| not_a_table(LEDGERS_TABLE))?;
     let table = ledgers
         .entry(ledger)
-        .or_insert_with(|| Item::Table(Table::new()))
+        .or_insert_with(|| {
+            // Implicit too: a ledger holding only a group (`reportCommodities`)
+            // gets no empty header above it.
+            let mut table = Table::new();
+            table.set_implicit(true);
+            Item::Table(table)
+        })
         .as_table_like_mut()
         .ok_or_else(|| not_a_table("this ledger's entry under ledgers"))?;
     patch_table(table, false, GLOBAL_FILE, LEDGER_KEY_PREFIX, &mine)?;
@@ -2675,6 +2901,9 @@ mod tests {
         expected["importExplicitCosts"] = json!(true);
         expected["externalEditor"] = json!(false);
         expected["externalEditorCommand"] = Json::Null;
+        let as_recorded = json!({"showIn": null, "atCost": false, "except": []});
+        expected["reportCommodities"] =
+            json!({"bs": as_recorded, "is": as_recorded, "accounts": as_recorded});
         assert_eq!(prefs, expected);
     }
 
@@ -3228,6 +3457,149 @@ unknownKey = { deep = [1, 2] }
         assert_eq!(list.len(), 5);
         assert_eq!(list[0].account, "fitness:run");
         assert!(note.is_some());
+    }
+
+    #[test]
+    fn commodity_views_round_trip_and_refuse_what_they_cant_keep() {
+        let kind = Kind::CommodityView;
+        let rupees = kind
+            .check_json(
+                &json!({"showIn": "₹", "atCost": true, "except": ["POINTS", "TOK", "POINTS"]}),
+            )
+            .expect("a view");
+        assert_eq!(
+            rupees,
+            PrefValue::CommodityView(CommodityView {
+                show_in: Some("₹".to_string()),
+                at_cost: true,
+                include: CommodityFilter::Except(vec!["POINTS".to_string(), "TOK".to_string()]),
+            }),
+            "deduplicated"
+        );
+        let dollars_only = kind
+            .check_json(&json!({"showIn": null, "atCost": false, "only": ["$", ""]}))
+            .expect("bare numbers are a commodity");
+        assert_eq!(
+            dollars_only.to_json(),
+            json!({"showIn": null, "atCost": false, "only": ["$", ""]})
+        );
+        assert_eq!(
+            rupees.to_toml().to_string(),
+            r#"{ showIn = "₹", atCost = true, except = ["POINTS", "TOK"] }"#
+        );
+        assert_eq!(
+            dollars_only.to_toml().to_string(),
+            r#"{ atCost = false, only = ["$", ""] }"#,
+            "none is left out of the file"
+        );
+        for value in [&rupees, &dollars_only] {
+            let item = Item::Value(value.to_toml());
+            assert_eq!(
+                kind.check_toml(&item).expect("reads"),
+                (value.clone(), None)
+            );
+            assert_eq!(kind.check_json(&value.to_json()).as_ref(), Ok(value));
+        }
+        let shown_in_nothing = kind
+            .check_json(&json!({"showIn": "", "atCost": false, "except": []}))
+            .expect("empty is none");
+        assert_eq!(shown_in_nothing, kind.default_value());
+
+        let too_many: Vec<String> = (0..65).map(|n| format!("C{n}")).collect();
+        for bad in [
+            json!("₹"),
+            json!({"atCost": false}),
+            json!({"atCost": false, "only": ["$"], "except": []}),
+            json!({"atCost": false, "only": []}),
+            json!({"showIn": null, "except": []}),
+            json!({"showIn": null, "atCost": "yes", "except": []}),
+            json!({"showIn": 3, "atCost": false, "except": []}),
+            json!({"atCost": false, "except": ["a\u{7}"]}),
+            json!({"atCost": false, "except": [3]}),
+            json!({"atCost": false, "except": ["x".repeat(65)]}),
+            json!({"atCost": false, "except": too_many}),
+            json!({"atCost": false, "except": [], "colour": "red"}),
+        ] {
+            assert!(kind.check_json(&bad).is_err(), "{bad}");
+        }
+
+        // A hand-edited file: bad names are dropped and `only` wins, each with
+        // a note; a wrong type or a full table is unusable.
+        let document = parse(concat!(
+            "dropped = { except = [\"TOK\", 3, \"a\\u0007\"] }\n",
+            "both = { showIn = \"$\", only = [\"AAPL\"], except = [\"TOK\"] }\n",
+            "empty = { only = [] }\n",
+            "wrong = { atCost = \"yes\" }\n",
+            "scalar = \"₹\"\n",
+            "[table]\n",
+            "atCost = true\n",
+        ));
+        let read = |key: &str| kind.check_toml(document.get(key).expect(key));
+        let (dropped, note) = read("dropped").expect("lenient");
+        assert_eq!(
+            dropped,
+            PrefValue::CommodityView(CommodityView {
+                include: CommodityFilter::Except(vec!["TOK".to_string()]),
+                ..CommodityView::default()
+            })
+        );
+        assert!(note.is_some());
+        let (both, note) = read("both").expect("lenient");
+        assert_eq!(
+            both,
+            PrefValue::CommodityView(CommodityView {
+                show_in: Some("$".to_string()),
+                at_cost: false,
+                include: CommodityFilter::Only(vec!["AAPL".to_string()]),
+            })
+        );
+        assert_eq!(note, Some("has both only and except; only is used"));
+        assert_eq!(
+            read("empty"),
+            Ok((kind.default_value(), None)),
+            "an empty only is everything"
+        );
+        for unusable in ["wrong", "scalar", "table"] {
+            assert!(read(unusable).is_err(), "{unusable}");
+        }
+    }
+
+    #[test]
+    fn report_commodities_are_kept_per_ledger_one_tab_at_a_time() {
+        let patch = Patch::from_json(
+            S,
+            &json!({"reportCommodities": {"bs": {"showIn": "₹", "atCost": true, "except": ["POINTS"]}}}),
+        )
+        .unwrap();
+        let mut document = DocumentMut::new();
+        patch_global(S, &mut document, Some("/books/a/main.journal"), &patch).unwrap();
+        assert_eq!(
+            document.to_string(),
+            concat!(
+                "[ledgers.\"/books/a/main.journal\".reportCommodities]\n",
+                "bs = { showIn = \"₹\", atCost = true, except = [\"POINTS\"] }\n",
+            )
+        );
+        let a = global_values(S, &document, Some("/books/a/main.journal"));
+        assert_eq!(
+            a.values.get("reportCommodities.bs"),
+            Some(&PrefValue::CommodityView(CommodityView {
+                show_in: Some("₹".to_string()),
+                at_cost: true,
+                include: CommodityFilter::Except(vec!["POINTS".to_string()]),
+            }))
+        );
+        assert!(!a.values.contains_key("reportCommodities.is"));
+        let b = global_values(S, &document, Some("/books/b/main.journal"));
+        assert!(!b.values.contains_key("reportCommodities.bs"));
+        assert!(
+            Patch::from_json(
+                S,
+                &json!({"reportCommodities": {"cf": {"atCost": false, "except": []}}})
+            )
+            .is_err(),
+            "only the three tabs"
+        );
     }
 
     #[test]
