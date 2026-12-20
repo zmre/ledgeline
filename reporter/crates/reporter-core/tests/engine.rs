@@ -61,9 +61,13 @@ fn real_hledger_runs_every_report_shape() {
             .unwrap_or_else(|e| panic!("{source}: {e}"));
         assert_eq!(table.kind, kind, "{source}");
     }
-    // `reg` runs on hledger (core computes `bal` itself), so it is cached.
+    // `reg -B` runs on hledger (core computes plain `reg` itself), so it
+    // is cached.
+    engine.run(&spec("reg fitness -B"), &inputs).expect("runs");
     let before = engine.cache_stats();
-    engine.run(&spec("reg fitness"), &inputs).expect("cached");
+    engine
+        .run(&spec("reg fitness -B"), &inputs)
+        .expect("cached");
     assert_eq!(engine.cache_stats().hits, before.hits + 1);
 
     // An hledger error comes back with the root redacted.
@@ -237,8 +241,8 @@ mod fake {
     #[test]
     fn comparing_the_engines_shows_where_they_differ() {
         // A stand-in that answers `print` with no transactions: the native
-        // engine's rows are the difference. `reg` isn't computed natively,
-        // so there is nothing to compare.
+        // engine's rows are the difference. `reg -B` isn't computed
+        // natively, so there is nothing to compare.
         let tools = tempfile::tempdir().expect("tempdir");
         let books = tempfile::tempdir().expect("tempdir");
         let (script, _) = fake_hledger(tools.path(), "printf '%s' '[]'");
@@ -259,7 +263,7 @@ mod fake {
             .compare_engines(&hledger("print"), &inputs)
             .expect("print is computed natively");
         assert!(!differences.is_empty());
-        assert_eq!(engine.compare_engines(&hledger("reg"), &inputs), None);
+        assert_eq!(engine.compare_engines(&hledger("reg -B"), &inputs), None);
     }
 
     #[test]
@@ -273,7 +277,7 @@ mod fake {
             .preflight(&[vp("all.journal")])
             .expect("pre-flight");
         let error = engine
-            .run(&spec("reg"), &inputs)
+            .run(&spec("reg -B"), &inputs)
             .expect_err("not JSON rows");
         assert!(matches!(error, EngineError::Decode(_)), "{error:?}");
     }

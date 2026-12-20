@@ -492,7 +492,12 @@ source = "areg budget --auto"
 [[case]]
 name = "aregister-pivot"
 journals = ["fixtures/oracle/reports/reading/register.journal"]
-source = "areg a --pivot trip"
+source = "areg b --pivot trip"
+
+[[case]]
+name = "aregister-pivot-payee"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg food --pivot payee"
 
 [[case]]
 name = "aregister-alias"
