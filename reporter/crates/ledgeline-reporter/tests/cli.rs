@@ -157,15 +157,23 @@ fn usage_and_io_errors_exit_2() {
 }
 
 #[test]
-fn a_missing_hledger_is_a_usage_error_naming_the_setting() {
+fn a_block_core_refuses_on_reading_the_books_names_the_hledger_setting() {
+    // Every block's flags are ones core computes, so the report runs; the
+    // budget block's `~ every weekday` rule is refused only once the books
+    // are read, so that block fails and names the setting, and the rest
+    // still show.
     let money = fixtures().join("books/reports/money.md");
-    let (code, _, stderr) = run(reporter()
+    let (code, stdout, stderr) = run(reporter()
         .arg("query")
         .arg(&money)
         .env("LEDGELINE_HLEDGER", "/no/such/hledger")
         .env("PATH", ""));
-    assert_eq!(code, 2, "{stderr}");
-    assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("--budget") && stderr.contains("LEDGELINE_HLEDGER"),
+        "{stderr}"
+    );
+    assert!(stdout.contains("| expenses:food | $793.65 |"), "{stdout}");
 }
 
 #[test]
@@ -212,9 +220,11 @@ fn a_print_block_runs_without_hledger() {
     let (code, stdout, stderr) = without_hledger();
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("assets:checking"), "{stdout}");
+    // A block whose flags need hledger is a usage error before anything
+    // runs: a missing hledger is the machine's problem, not the report's.
     write_report("bal -B");
     let (code, _, stderr) = without_hledger();
-    assert_ne!(code, 0);
+    assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
 }
 
