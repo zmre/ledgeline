@@ -371,6 +371,40 @@ impl Query {
         })
     }
 
+    /// The terms of this query that select `balance --budget`'s goal
+    /// postings (hledger's `budgetGoalQuery`): account, `type:`, `cur:`,
+    /// `depth:`, `date:` and `date2:` terms, negated or not. The others
+    /// (`desc:`, `payee:`, `note:`, `code:`, `tag:`, `status:`, `real:`,
+    /// `amt:`) describe actual transactions, which goal transactions are not.
+    /// Checked on hledger 2.0.99, 2026-12-20. Its text is this query's.
+    #[must_use]
+    pub(crate) fn goal_terms(&self) -> Self {
+        let compiled = self.compiled.clone().map(|compiled| Compiled {
+            descriptions: Vec::new(),
+            accounts: compiled.accounts,
+            statuses: Vec::new(),
+            others: compiled
+                .others
+                .into_iter()
+                .filter(|(_, term)| {
+                    matches!(
+                        term,
+                        Term::Acct(_)
+                            | Term::Type(_)
+                            | Term::Cur(_)
+                            | Term::Depth(_)
+                            | Term::Date(..)
+                            | Term::Date2(..)
+                    )
+                })
+                .collect(),
+        });
+        Self {
+            raw: self.raw.clone(),
+            compiled,
+        }
+    }
+
     /// Whether the query has a `date2:` term that isn't negated.
     #[must_use]
     pub(crate) fn has_date2(&self) -> bool {

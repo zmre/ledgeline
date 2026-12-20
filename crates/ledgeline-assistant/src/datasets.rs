@@ -595,14 +595,15 @@ fn compound_table(report: &hj::CompoundReport) -> Option<(Vec<Column>, Vec<Vec<C
 /// A native answer ([`ledgeline_core::commands`]) as columns and rows: the
 /// same layout hledger's JSON for the command gets, from the same values,
 /// since [`from_hledger_json`] decodes that JSON into these types first.
-/// `None` for `print`, which the `hledger` tool answers as text.
+/// `None` for `print`, which the `hledger` tool answers as text, and for
+/// `balance --budget`, which the tool never asks for.
 pub(crate) fn from_answer(answer: &Answer) -> Option<(Vec<Column>, Vec<Vec<Cell>>)> {
     match answer {
         Answer::Balance(report) => Some(balance_table(report)),
         Answer::PeriodicBalance(report) => Some(periodic_table(report, "account")),
         Answer::Register(rows) => Some(register_table(rows)),
         Answer::Aregister(rows) => Some(aregister_table(rows)),
-        Answer::Transactions(_) => None,
+        Answer::Transactions(_) | Answer::Budget(_) => None,
     }
 }
 

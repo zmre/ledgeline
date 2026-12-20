@@ -178,6 +178,38 @@ impl Styles {
             .collect()
     }
 
+    /// `amount` in the shape of hledger's JSON, each commodity in its style
+    /// here; one with no style here in `fallback`'s, at the precision
+    /// `precisions` notes for it. hledger leaves such an amount at its own
+    /// precision, a sum at the largest of its parts' (`balance --budget`'s
+    /// goals in a commodity only the rules use; checked on hledger 2.0.99,
+    /// 2026-12-20).
+    pub(super) fn json_or(
+        &self,
+        amount: &MixedAmount,
+        fallback: &Self,
+        precisions: &Precisions,
+    ) -> json::MixedAmount {
+        amount
+            .iter()
+            .map(|(commodity, quantity)| json::Amount {
+                commodity: commodity.0.clone(),
+                quantity: *quantity,
+                style: self.get(&commodity.0).or_else(|| {
+                    fallback.get(&commodity.0).map(|style| AmountStyle {
+                        precision: precisions
+                            .0
+                            .get(commodity)
+                            .copied()
+                            .unwrap_or(style.precision),
+                        ..style
+                    })
+                }),
+                cost: None,
+            })
+            .collect()
+    }
+
     /// A row's average for hledger's JSON: as [`Self::json`], but a
     /// count's average shows one decimal place.
     pub(super) fn json_average(&self, amount: &MixedAmount) -> json::MixedAmount {
