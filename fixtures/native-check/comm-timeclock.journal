@@ -1,0 +1,11 @@
+; check commodities: timeclock hours are in the h commodity, which is checked.
+commodity $1000.00
+account assets:bank
+account expenses:food
+account client:acme
+
+include include/hours.timeclock
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

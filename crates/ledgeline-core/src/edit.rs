@@ -697,6 +697,20 @@ pub struct JournalEditor {
     journal: Arc<Journal>,
 }
 
+/// The books' text for the native `hledger check`, so it can name a
+/// posting's or a price's own line: a buffered file's text, edits included,
+/// else the vault's bytes of a file the editor only read (one holding only
+/// directives, such as prices).
+impl crate::hledger_check::Sources for JournalEditor {
+    fn text(&self, file: &Path) -> Option<String> {
+        if let Some(buffer) = self.files.get(file) {
+            return Some(buffer.rope.to_string());
+        }
+        let path = self.source_path(file)?;
+        String::from_utf8(self.vault.read(&path).ok()?).ok()
+    }
+}
+
 impl JournalEditor {
     /// Open the journal at `path` on the local filesystem: resolve it once to
     /// its real path ([`LocalVault::for_journal`]) and open it there with
@@ -5950,7 +5964,7 @@ fn insert_line_after(lines: &mut Vec<SpanLine>, at: usize, content: String, term
 }
 
 /// [`Lines::is_posting`] over one line's content.
-fn is_posting_content(content: &str) -> bool {
+pub(crate) fn is_posting_content(content: &str) -> bool {
     let trimmed = content.trim_start();
     content.starts_with([' ', '\t']) && !trimmed.is_empty() && !trimmed.starts_with(';')
 }

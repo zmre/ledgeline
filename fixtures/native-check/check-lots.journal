@@ -1,0 +1,9 @@
+; check (lots): selling lots that aren't there is a lot error.
+commodity $1000.00
+commodity ACME
+account assets:bank
+account assets:broker
+
+2026-01-15 sell
+    assets:broker  -10 ACME {$50} @ $70
+    assets:bank  $700

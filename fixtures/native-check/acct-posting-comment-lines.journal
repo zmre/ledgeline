@@ -1,0 +1,10 @@
+; check accounts: the line named is the posting's own, below any comment
+; lines inside the entry.
+commodity $1000.00
+account assets:bank
+
+2026-01-01 groceries
+    ; a comment on the entry
+    assets:bank  $-10
+    ; a comment on the posting
+    expenses:food  $10

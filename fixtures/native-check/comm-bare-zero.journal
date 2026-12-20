@@ -1,0 +1,13 @@
+; check commodities: a posting amount that is a bare zero has no commodity to
+; check, written 0 or 0.00.
+commodity $1000.00
+account assets:bank
+account assets:cash
+
+2026-01-01 move
+    assets:bank  $10
+    assets:cash  $-10
+
+2026-01-02 nothing
+    assets:cash  0
+    assets:bank  0.00

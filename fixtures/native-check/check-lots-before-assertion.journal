@@ -1,0 +1,14 @@
+; check: a lot error is reported before a failed balance assertion.
+commodity $1000.00
+commodity ACME
+account assets:bank
+account assets:broker
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10 = $11
+    equity  $-10
+
+2026-01-15 sell
+    assets:broker  -10 ACME {$50} @ $70
+    assets:bank  $700

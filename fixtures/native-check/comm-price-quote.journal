@@ -1,0 +1,11 @@
+; check commodities: a P directive's price commodity is checked.
+commodity $1000.00
+commodity EUR
+account assets:bank
+account expenses:food
+
+P 2026-01-01 EUR 1.10 GBP
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

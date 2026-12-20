@@ -1,0 +1,11 @@
+; check: hledger reads included CSV data through its rules file; Ledgeline
+; doesn't, so it can't check what that data adds.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+include include/bank.csv
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

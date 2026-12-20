@@ -1,0 +1,6 @@
+# rules for bank.csv
+skip 1
+fields date, description, amount
+currency $
+account1 assets:bank
+account2 expenses:unknown

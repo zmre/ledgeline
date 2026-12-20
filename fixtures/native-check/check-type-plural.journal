@@ -1,0 +1,9 @@
+; check (parseable): hledger knows the singular type names only; Assets is an
+; error (Ledgeline reads it, but hledger refuses the journal).
+commodity $1000.00
+account assets:bank  ; type: Assets
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity

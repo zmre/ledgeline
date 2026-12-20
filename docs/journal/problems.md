@@ -196,7 +196,8 @@ A line that hledger 1.x read without complaint, but that hledger 2.0 refuses. hl
 - an `end apply year` or `end apply account` with no matching `apply`;
 - a lot written as a subaccount (`assets:broker:{2026-01-15, $50}`) that isn't a valid lot;
 - a regular-expression `alias` that hledger can't use, such as one whose replacement names a group the pattern doesn't have. Ledgeline leaves that alias out;
-- a commodity alias claimed by two commodities, or an alias of an alias. Ledgeline keeps the first.
+- a commodity alias claimed by two commodities, or an alias of an alias. Ledgeline keeps the first;
+- a `commodity`, `format` or `D` amount with no decimal mark, such as `commodity $1000`, or `commodity $1000.00` after `decimal-mark ,`. hledger 1.x refused this too. Write `commodity $1000.00`.
 
 Fix the line as the message says. See [hledger 2](../hledger-2.md).
 

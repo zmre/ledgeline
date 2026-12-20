@@ -1,0 +1,5 @@
+; check commodities: P directives are checked in file order, not date order.
+commodity $1000.00
+
+P 2027-01-01 EUR $1.10
+P 2025-01-01 CHF $1.10

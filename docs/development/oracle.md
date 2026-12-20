@@ -33,6 +33,9 @@ The oracle is that check. hledger's answers to a corpus of cases are captured on
 | `scripts/gen-import-corpus.sh`, `scripts/gen-report-corpus.sh [DIR]` | Regenerate the goldens (`just oracle-corpus`); the report script takes `fixtures/oracle/flags` for the flags corpus |
 | `scripts/extract-upstream-csv-tests.sh [csv-merge.test]` | Re-seed the cases taken from hledger's CSV tests (`csv.test`, or the branch's `csv-merge.test`) |
 | `scripts/extract-upstream-report-tests.sh` | Re-seed the report cases taken from hledger's functional tests |
+| `fixtures/native-check/` | Journals that each probe one rule of `hledger check`, `check accounts` and `check commodities`, with `expected.tsv`: hledger's pass or fail, and the file and line of the first problem, for every journal and command |
+| `crates/ledgeline-core/tests/native_check.rs` | `ledgeline_core::hledger_check` (the three commands without hledger, for the iOS apps) against `expected.tsv`. `LOCATION_DIFFERS` lists the cases named at another line on purpose, `REFUSED` the ones the native checks decline to answer |
+| `scripts/gen-native-check-golden.sh` | Regenerates `expected.tsv` (also run by `just oracle-corpus`) |
 
 Both `oracle` features are off by default. Each crate turns its own on for its tests through a dev-dependency on itself, and any other crate's tests can enable them the same way.
 
@@ -73,6 +76,7 @@ Each line names the case, the transaction (position, date, description), the pos
 cargo test -p ledgeline-core --test oracle_import
 cargo test -p ledgeline-reporter-core --test oracle_reports
 cargo test -p ledgeline-reporter-core --test oracle_flags
+cargo test -p ledgeline-core --test native_check
 
 # Live: re-run hledger on every case and compare with the committed goldens.
 LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
@@ -81,6 +85,8 @@ LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
     cargo test -p ledgeline-reporter-core --test oracle_reports
 LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
     cargo test -p ledgeline-reporter-core --test oracle_flags
+LEDGELINE_HLEDGER=$(which hledger) LEDGELINE_HLEDGER_ORACLE_CHECK=1 \
+    cargo test -p ledgeline-core --test native_check
 ```
 
 The always-on suites print a summary such as `import oracle: 0 pending, 201 passing, 0 failing`. A pending case has no native engine yet and doesn't fail the test. A failing case does, and the failure lists its differences.
@@ -91,7 +97,7 @@ The live check is part of `just hledger-checks`. It takes the binary from `LEDGE
 
 | Variable | Effect |
 | --- | --- |
-| `LEDGELINE_HLEDGER_ORACLE_CHECK=1` | Turns on the live check in both suites |
+| `LEDGELINE_HLEDGER_ORACLE_CHECK=1` | Turns on the live check in every suite above |
 | `LEDGELINE_HLEDGER` | The hledger the live check runs |
 | `HLEDGER` | The hledger the generator scripts run (default `hledger`) |
 | `HLEDGER_SRC` | Where the `extract-upstream-*` scripts find hledger's source (default: the flake's `hledger-src` input) |
@@ -154,8 +160,8 @@ After adding fixtures, check `git status --ignored --short fixtures`: the reposi
 ## After an hledger bump
 
 1. `just hledger-checks`. The oracle's live check fails on every case whose answer changed, and names the field.
-2. `just oracle-corpus`, which regenerates both corpora and `HLEDGER_VERSION`.
-3. Review the diff of `fixtures/oracle/` as a list of hledger's behaviour changes. A native engine that matched the old answer now fails the always-on suite, which is the point.
+2. `just oracle-corpus`, which regenerates both corpora, `fixtures/native-check/expected.tsv` and each `HLEDGER_VERSION`.
+3. Review the diff of `fixtures/oracle/` and `fixtures/native-check/` as a list of hledger's behaviour changes. A native engine that matched the old answer now fails the always-on suite, which is the point.
 4. When hledger's tests change, re-run `scripts/extract-upstream-csv-tests.sh` before `gen-import-corpus.sh`, and `scripts/extract-upstream-report-tests.sh` before `gen-report-corpus.sh`.
 
 ## Plugging in a native engine

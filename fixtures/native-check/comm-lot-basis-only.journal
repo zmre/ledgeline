@@ -1,0 +1,9 @@
+; check commodities: a lot basis ({}) is not checked: $ appears only in the
+; lot basis here.
+commodity ACME
+account assets:broker
+account equity
+
+2026-01-15 gift
+    assets:broker  10 ACME {$50}
+    equity  -10 ACME

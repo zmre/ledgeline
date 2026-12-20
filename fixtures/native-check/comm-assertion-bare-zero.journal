@@ -1,0 +1,9 @@
+; check commodities: a bare zero in a balance assertion is in the no-symbol
+; commodity, and is checked (unlike a bare zero posting amount).
+commodity $1000.00
+account assets:bank
+account assets:cash
+
+2026-01-01 nothing
+    assets:bank  $0 = 0
+    assets:cash  $0

@@ -1,0 +1,9 @@
+; check accounts: unbalanced virtual postings are checked.
+commodity $1000.00
+account assets:bank
+account expenses:food
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10
+    (budget:food)  $-10

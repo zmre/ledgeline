@@ -1,0 +1,11 @@
+; check accounts: a failing assert directive is reported before an undeclared
+; account.
+commodity $1000.00
+account assets:bank
+account equity
+
+assert none  assets:bank
+
+2026-01-01 spend
+    assets:bank  $10
+    expenses:misc  $-10

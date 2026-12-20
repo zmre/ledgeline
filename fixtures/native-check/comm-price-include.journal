@@ -1,0 +1,5 @@
+; check commodities: an included file's P directives are checked where the
+; include sits.
+commodity $1000.00
+include include/prices.journal
+P 2025-01-01 CHF $1.10

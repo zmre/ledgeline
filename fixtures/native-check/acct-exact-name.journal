@@ -1,0 +1,9 @@
+; check accounts: only the exact name counts. A declared child does not
+; declare its parent, and a declared parent does not declare its children.
+commodity $1000.00
+account assets:bank:checking
+account expenses
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

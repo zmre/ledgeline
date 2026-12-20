@@ -1,0 +1,12 @@
+; check accounts: the first problem in file order is reported, not the
+; earliest-dated one.
+commodity $1000.00
+account assets:bank
+
+2026-03-01 later date, earlier in the file
+    assets:bank  $-10
+    expenses:march  $10
+
+2026-01-01 earlier date, later in the file
+    assets:bank  $-10
+    expenses:january  $10

@@ -1,0 +1,7 @@
+; transactions for acct-include-order.journal
+commodity $1000.00
+account assets:bank
+
+2026-02-01 included
+    assets:bank  $-1
+    expenses:included  $1

@@ -1,0 +1,8 @@
+; check (parseable): an account type code hledger doesn't know is an error.
+commodity $1000.00
+account assets:bank
+account equity  ; type: Q
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity

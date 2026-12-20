@@ -1,0 +1,13 @@
+; check accounts: the default checks run first, so a failed balance assertion
+; is reported before an undeclared account.
+commodity $1000.00
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10 = $11
+    equity  $-10
+
+2026-01-02 spend
+    assets:bank  $10
+    expenses:misc  $-10

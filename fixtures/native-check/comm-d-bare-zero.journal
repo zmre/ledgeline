@@ -1,0 +1,9 @@
+; check commodities: under a D directive a bare zero has D's commodity, so it
+; is checked.
+D $1000.00
+account assets:bank
+account assets:cash
+
+2026-01-01 nothing
+    assets:bank  0
+    assets:cash  0

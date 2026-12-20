@@ -1,0 +1,14 @@
+; check accounts: a gain posting written in the file is checked.
+commodity $1000.00
+commodity ACME
+account assets:broker
+account assets:bank
+
+2026-01-15 buy
+    assets:broker  10 ACME {$50}
+    assets:bank  $-500
+
+2026-03-01 sell
+    assets:broker  -10 ACME {$50} @ $70
+    assets:bank  $700
+    revenues:gains  $-200

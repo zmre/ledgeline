@@ -1,0 +1,8 @@
+; check accounts: account names are case-sensitive.
+commodity $1000.00
+account Assets:Bank
+account expenses:food
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

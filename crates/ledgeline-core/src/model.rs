@@ -841,7 +841,9 @@ pub enum FindingKind {
     /// Syntax hledger 1.x accepted and hledger 2 rejects: a decimal mark that
     /// contradicts the `decimal-mark` directive, `1.2.34` under `decimal-mark
     /// .`, an empty account name part, an unquoted `(` commodity, an `end
-    /// apply` with nothing open. Ledgeline reads it the hledger 1 way.
+    /// apply` with nothing open. Ledgeline reads it the hledger 1 way. Also
+    /// a `commodity` or `D` format with no decimal mark, which hledger 1.x
+    /// refused too, and which Ledgeline reads as written.
     Strict,
     /// An `include` of CSV data or a rules file. hledger 2 converts it;
     /// Ledgeline does not, so its transactions are missing.
@@ -1337,6 +1339,13 @@ pub struct Journal {
     /// (`parse::semantics`). An alias hledger 2 refuses stays listed here, with
     /// a strict-syntax finding, and is not applied.
     pub commodity_aliases: Vec<CommodityAlias>,
+    /// Every commodity a `commodity` directive declares, each once, in
+    /// first-declaration order: what `hledger check commodities` accepts
+    /// ([`crate::hledger_check`]). Neither [`Self::commodity_styles`] nor
+    /// [`Self::default_commodity`] can say: a symbol-only `commodity EUR`
+    /// declares without a style, and a `D $1,000.00` styles bare numbers
+    /// without declaring `$` (verified on hledger 2.0.99).
+    pub declared_commodities: Vec<Commodity>,
     /// hledger 2 `assert` directives, in file order. Checked as diagnostics
     /// by [`crate::assert_rules`].
     pub assert_rules: Vec<AssertRule>,

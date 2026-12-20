@@ -1,0 +1,13 @@
+; check (autobalanced): the first unbalanced entry in file order is named.
+commodity $1000.00
+account assets:bank
+account assets:cash
+account equity
+
+2026-03-01 later
+    assets:bank  $10
+    equity  $-9
+
+2026-01-01 earlier
+    assets:cash  $10
+    equity  $-8

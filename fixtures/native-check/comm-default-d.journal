@@ -1,0 +1,9 @@
+; check commodities: a D directive gives bare numbers a commodity but doesn't
+; declare it.
+D $1000.00
+account assets:bank
+account expenses:food
+
+2026-01-01 groceries
+    assets:bank  -10
+    expenses:food  10

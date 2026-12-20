@@ -1,0 +1,8 @@
+; check commodities: a balance assertion's amount is checked.
+commodity $1000.00
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10 = 0 GBP
+    equity  $-10

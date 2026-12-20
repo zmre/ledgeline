@@ -1,0 +1,8 @@
+; check (autobalanced): an unbalanced entry is named by its first line.
+commodity $1000.00
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity  $-9

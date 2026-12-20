@@ -1,0 +1,9 @@
+; check accounts: a declaration after the posting still declares it.
+commodity $1000.00
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10
+
+account assets:bank
+account expenses:food

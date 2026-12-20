@@ -1,0 +1,11 @@
+; check commodities: an amountless posting inferred as zero has no commodity
+; to check.
+account assets:bank
+account assets:cash
+account equity
+commodity $1000.00
+
+2026-01-01 move
+    assets:bank  $10
+    assets:cash  $-10
+    equity
