@@ -207,6 +207,8 @@ impl NativeEngine {
             Answer::PeriodicBalance(report) => {
                 DataTable::from_periodic(&report, Show::of_spec(spec))
             }
+            Answer::Register(lines) => DataTable::from_register(&lines, options.average),
+            Answer::Aregister(lines) => DataTable::from_aregister(&lines),
         };
         check_cells(table.with_pivot_header(spec))
     }
