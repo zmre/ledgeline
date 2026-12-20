@@ -108,7 +108,9 @@ fn hledger_reports_need_hledger() {
 fn core_computes_balance_blocks() {
     let table = run(&books(), "bal -t").expect("computed by core");
     assert!(!table.rows.is_empty());
-    let error = run(&books(), "bal --budget").expect_err("hledger");
+    let table = run(&books(), "bal --budget").expect("computed by core");
+    assert!(table.totals.is_some());
+    let error = run(&books(), "bal -B").expect_err("hledger");
     assert!(
         matches!(error, EngineError::NeedsHledger { .. }),
         "{error:?}"

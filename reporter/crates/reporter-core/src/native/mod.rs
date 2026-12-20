@@ -207,6 +207,7 @@ impl NativeEngine {
             Answer::PeriodicBalance(report) => {
                 DataTable::from_periodic(&report, Show::of_spec(spec))
             }
+            Answer::Budget(report) => DataTable::from_budget(&report, Show::of_spec(spec)),
         };
         check_cells(table.with_pivot_header(spec))
     }
