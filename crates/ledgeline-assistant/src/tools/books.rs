@@ -1460,6 +1460,12 @@ include more.journal
             json!({"command": "balance", "query": ["not:expenses:food"]}),
             json!({"command": "balance", "query": ["tag:project=home"]}),
             json!({"command": "balance", "period": "2026-01..2026-03"}),
+            json!({"command": "balancesheet"}),
+            json!({"command": "balancesheet", "interval": "monthly", "tree": true}),
+            json!({"command": "balancesheetequity"}),
+            json!({"command": "incomestatement", "interval": "monthly"}),
+            json!({"command": "incomestatement", "query": ["tag:project=home"]}),
+            json!({"command": "cashflow", "period": "2026-01..2026-03"}),
         ]
     }
 

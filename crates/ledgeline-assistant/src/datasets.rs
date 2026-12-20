@@ -600,6 +600,7 @@ pub(crate) fn from_answer(answer: &Answer) -> Option<(Vec<Column>, Vec<Vec<Cell>
     match answer {
         Answer::Balance(report) => Some(balance_table(report)),
         Answer::PeriodicBalance(report) => Some(periodic_table(report, "account")),
+        Answer::Compound(report) => compound_table(report),
         Answer::Transactions(_) => None,
     }
 }
@@ -686,6 +687,11 @@ mod tests {
             "balance" => hj::BalanceReport::deserialize(json)
                 .ok()
                 .map(Answer::Balance),
+            "balancesheet" | "balancesheetequity" | "incomestatement" | "cashflow" => {
+                hj::CompoundReport::deserialize(json)
+                    .ok()
+                    .map(Answer::Compound)
+            }
             _ => None,
         }
     }
