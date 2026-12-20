@@ -603,7 +603,9 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// ([`journal_to_parse_diagnostics`]); `auto-rule` is an `=` rule hledger `--auto`
 /// would refuse the journal over and `auto-account` one posting to an account
 /// nothing else names ([`journal_to_auto_diagnostics`]); `account-tag` is the
-/// journal's own `account` directives; `kpi-type-mismatch` is a `kpi:` role on
+/// journal's own `account` directives and `commodity-tag` a `commodity`
+/// directive's Ledgeline-only tag (a `currency:` that isn't a code,
+/// [`journal_to_parse_diagnostics`]); `kpi-type-mismatch` is a `kpi:` role on
 /// an account of the wrong type; `recurring-billing-clearing` and
 /// `customer-name-variants` are the startup-metrics findings
 /// ([`journal_to_saas_diagnostics`]); the last three are the stock findings from
@@ -612,7 +614,7 @@ const DIAGNOSTIC_INFO: &str = "info";
 /// `/api/diagnostics` follows these with the five local check rules
 /// (`crate::view::checks`). The SPA no longer allow-lists rule ids:
 /// the engine is the only producer of every rule.
-pub const DIAGNOSTIC_RULES: [&str; 16] = [
+pub const DIAGNOSTIC_RULES: [&str; 17] = [
     "unbalanced",
     "assertion",
     "assert-rule",
@@ -622,6 +624,7 @@ pub const DIAGNOSTIC_RULES: [&str; 16] = [
     "auto-rule",
     "auto-account",
     "account-tag",
+    "commodity-tag",
     "duplicate-account-declaration",
     "kpi-type-mismatch",
     "recurring-billing-clearing",
@@ -705,10 +708,12 @@ pub fn journal_to_assert_diagnostics(journal: &Journal, today: &str) -> Vec<Wire
 
 /// The parser's own findings ([`Journal::findings`]) as diagnostics: syntax
 /// hledger 1 read and hledger 2 refuses (`strict-syntax`, an error, since
-/// hledger 2 will not open the book), and CSV data included into the journal
+/// hledger 2 will not open the book), CSV data included into the journal
 /// that Ledgeline does not convert (`csv-include`, a warning: hledger accepts
-/// it, and Ledgeline's numbers are missing its transactions). Neither ever
-/// refuses the journal.
+/// it, and Ledgeline's numbers are missing its transactions), and a
+/// `commodity` directive's Ledgeline-only tag with a value Ledgeline can't use
+/// (`commodity-tag`, a warning: the tag is ignored). None ever refuses the
+/// journal.
 #[must_use]
 pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
     let source_names = SourceNames::new(journal);
@@ -720,6 +725,7 @@ pub fn journal_to_parse_diagnostics(journal: &Journal) -> Vec<WireDiagnostic> {
                 FindingKind::Strict => ("strict-syntax", DIAGNOSTIC_ERROR),
                 FindingKind::CsvInclude => ("csv-include", DIAGNOSTIC_WARNING),
                 FindingKind::Lots => ("lots", DIAGNOSTIC_ERROR),
+                FindingKind::CommodityTag => ("commodity-tag", DIAGNOSTIC_WARNING),
             };
             WireDiagnostic {
                 txn_index: finding.transaction,

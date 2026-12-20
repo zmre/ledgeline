@@ -15,6 +15,14 @@
 //! are always currencies, and so is the empty commodity of bare-number amounts
 //! (`2,500.00` with no symbol): books written that way keep their money in it.
 //!
+//! # Which currency a symbol is
+//!
+//! [`CurrencyCodes`] maps a journal's currency commodities to ISO-4217 codes
+//! and back, for everything that talks to the outside world in codes: coin
+//! pairs (`BTC-CAD`), fetched prices, live quotes. A `currency:` tag on the
+//! commodity directive decides (`commodity $1,000.00 ; currency: CAD`), else
+//! the built-in table ([`currency_iso_code`]).
+//!
 //! # Counting units
 //!
 //! A commodity the journal only ever COUNTS with is not something anybody owns
@@ -24,7 +32,9 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::model::{Commodity, PostingType, Transaction};
+use crate::decimal::{Dec, DecError};
+use crate::journal_meta::written_amounts;
+use crate::model::{Commodity, Journal, PostingType, Transaction};
 use crate::reports::{AccountType, resolve_account_type};
 
 /// Which commodities one journal treats as currency.
@@ -218,9 +228,9 @@ pub fn is_us_dollar(commodity: &str) -> bool {
 /// ISO code as itself. `None` for anything else, including the glyphs that
 /// name several currencies (`¥`, `kr`, `₨`).
 ///
-/// A coin is looked up on Yahoo as `<SYMBOL>-<this>`. A `$` is taken
-/// as the US dollar, as everywhere else in the holdings engine
-/// ([`is_us_dollar`]).
+/// This knows nothing of the journal. A journal's `currency:` tags override
+/// it (`$` is the Canadian dollar in a book that says so), so a caller with a
+/// journal at hand asks [`CurrencyCodes::iso_code`] instead.
 #[must_use]
 pub fn currency_iso_code(commodity: &str) -> Option<&str> {
     match glyph(commodity) {
@@ -282,6 +292,241 @@ fn glyph(commodity: &str) -> Option<Option<&'static str>> {
 /// The currency glyphs hledger journals commonly use ([`glyph`]).
 fn is_glyph(commodity: &str) -> bool {
     glyph(commodity).is_some()
+}
+
+/// The `commodity` directive tag that says which ISO-4217 currency a symbol
+/// is: `commodity $1,000.00 ; currency: CAD`. hledger ignores it.
+pub const CURRENCY_TAG: &str = "currency";
+
+/// A `currency:` tag's value as a code: three ASCII capital letters, the
+/// whitespace around them trimmed. `None` for anything else, which Ledgeline
+/// ignores ([`currency_tag_problem`] says so at the directive).
+///
+/// Any three capitals, not only the codes in Ledgeline's own table: a code
+/// it doesn't list (a new one, or `XAU`) is still the user's to declare.
+#[must_use]
+pub fn parse_currency_tag(value: &str) -> Option<&str> {
+    let code = value.trim();
+    is_code_shape(code).then_some(code)
+}
+
+/// Three ASCII capital letters: the shape of every ISO-4217 code.
+fn is_code_shape(code: &str) -> bool {
+    code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_uppercase())
+}
+
+/// Why `commodity`'s `currency:` tags, read at its directive, are not taken
+/// as written; `None` when they are. `earlier` is every commodity's tags
+/// from the directives before this one.
+///
+/// A value that is not a code is ignored (an empty one says nothing and is no
+/// finding). A second directive for the same symbol naming another code is
+/// ignored too: the first one read wins, as [`CurrencyCodes::from_tags`]
+/// reads them.
+pub(crate) fn currency_tag_problem(
+    commodity: &Commodity,
+    tags: &[(String, String)],
+    earlier: &[(Commodity, Vec<(String, String)>)],
+) -> Option<String> {
+    let values = tags
+        .iter()
+        .filter(|(key, _)| key == CURRENCY_TAG)
+        .map(|(_, value)| value.trim())
+        .filter(|value| !value.is_empty());
+    let shown = display_symbol(commodity);
+    let mut first: Option<&str> = None;
+    for value in values {
+        let Some(code) = parse_currency_tag(value) else {
+            return Some(format!(
+                "commodity {shown} has `currency: {value}`, which isn't a three-letter currency \
+                 code in capitals (like USD or CAD), so Ledgeline ignores it"
+            ));
+        };
+        match first {
+            None => first = Some(code),
+            Some(seen) if seen != code => {
+                return Some(format!(
+                    "commodity {shown} has both `currency: {seen}` and `currency: {code}`; \
+                     Ledgeline reads it as {seen}, the first"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    let code = first?;
+    let declared = earlier
+        .iter()
+        .filter(|(seen, _)| seen == commodity)
+        .flat_map(|(_, tags)| tags)
+        .filter(|(key, _)| key == CURRENCY_TAG)
+        .find_map(|(_, value)| parse_currency_tag(value))?;
+    (declared != code).then(|| {
+        format!(
+            "commodity {shown} is declared again with `currency: {code}`, but an earlier \
+             directive says `currency: {declared}`; Ledgeline reads it as {declared}, the first"
+        )
+    })
+}
+
+/// `commodity` as a message names it: the empty (bare-number) commodity has
+/// no symbol to show.
+fn display_symbol(commodity: &Commodity) -> &str {
+    if commodity.0.is_empty() {
+        "(no symbol)"
+    } else {
+        &commodity.0
+    }
+}
+
+/// One journal's currency identity: which ISO-4217 code each of its currency
+/// commodities stands for, and back.
+///
+/// A `currency:` tag on a `commodity` directive says it outright and wins
+/// (`commodity $1,000.00 ; currency: CAD`); otherwise Ledgeline's built-in
+/// table decides ([`currency_iso_code`]), so an untagged `$` is the US
+/// dollar. Cheap to build: it reads only the commodity directives' tags.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CurrencyCodes {
+    /// Commodity symbol → the code its first readable `currency:` tag names.
+    declared: HashMap<String, String>,
+}
+
+impl CurrencyCodes {
+    /// Read the `currency:` tags off a journal's commodity directives
+    /// (`Journal::commodity_tags`). A symbol tagged more than once keeps the
+    /// first readable value; an unreadable one is ignored
+    /// ([`parse_currency_tag`]).
+    #[must_use]
+    pub fn from_tags(commodity_tags: &[(Commodity, Vec<(String, String)>)]) -> Self {
+        let mut declared: HashMap<String, String> = HashMap::new();
+        for (commodity, tags) in commodity_tags {
+            let code = tags
+                .iter()
+                .filter(|(key, _)| key == CURRENCY_TAG)
+                .find_map(|(_, value)| parse_currency_tag(value));
+            if let Some(code) = code {
+                declared
+                    .entry(commodity.0.clone())
+                    .or_insert_with(|| code.to_string());
+            }
+        }
+        Self { declared }
+    }
+
+    /// The ISO-4217 code `commodity` stands for in this journal: its
+    /// `currency:` tag, else the built-in table. `None` when neither says
+    /// (`¥` untagged, `AAPL`).
+    #[must_use]
+    pub fn iso_code<'a>(&'a self, commodity: &'a str) -> Option<&'a str> {
+        self.declared
+            .get(commodity)
+            .map(String::as_str)
+            .or_else(|| currency_iso_code(commodity))
+    }
+
+    /// A quote reported in `currency` (a market data source's spelling, see
+    /// [`quote_currency`]) is money in `commodity`: the quote's currency,
+    /// with its minor-unit scale, when `commodity` stands for the same code;
+    /// `None` when it does not, or when either is unknown.
+    #[must_use]
+    pub fn quote_in<'q>(&self, currency: &'q str, commodity: &str) -> Option<QuoteCurrency<'q>> {
+        quote_currency(currency).filter(|quote| self.iso_code(commodity) == Some(quote.iso))
+    }
+
+    /// The journal's own commodity for each ISO code it has one for: the
+    /// reverse of [`Self::iso_code`], for writing a value known only by its
+    /// code (a fetched price, an exchange rate) in the journal's spelling.
+    ///
+    /// Several commodities can stand for one code (`$` and `USD`). The one
+    /// written most wins, counting posting amounts and their costs (a posting
+    /// an `=` rule generated is skipped), ties to the first seen; then a
+    /// commodity only prices are in; then one only a `commodity` directive
+    /// names. A code the journal has no commodity for is absent.
+    #[must_use]
+    pub fn commodities_by_iso(&self, journal: &Journal) -> BTreeMap<String, Commodity> {
+        let mut counts: Vec<(&Commodity, usize)> = Vec::new();
+        let mut slot: HashMap<&Commodity, usize> = HashMap::new();
+        let written = written_amounts(&journal.transactions).flat_map(|(_, amount)| {
+            std::iter::once(&amount.commodity)
+                .chain(amount.effective_cost().map(|cost| &cost.amount.commodity))
+        });
+        for commodity in written {
+            let index = *slot.entry(commodity).or_insert_with(|| {
+                counts.push((commodity, 0));
+                counts.len() - 1
+            });
+            counts[index].1 += 1;
+        }
+        // Stable: equal counts keep first-seen order.
+        counts.sort_by(|a, b| b.1.cmp(&a.1));
+        let candidates = counts
+            .into_iter()
+            .map(|(commodity, _)| commodity)
+            .chain(journal.prices.target_styles().map(|(target, _)| target))
+            .chain(journal.commodity_styles.iter().map(|(commodity, _)| commodity))
+            .chain(journal.commodity_tags.iter().map(|(commodity, _)| commodity));
+        let mut by_iso: BTreeMap<String, Commodity> = BTreeMap::new();
+        for commodity in candidates {
+            if let Some(iso) = self.iso_code(&commodity.0) {
+                by_iso
+                    .entry(iso.to_string())
+                    .or_insert_with(|| commodity.clone());
+            }
+        }
+        by_iso
+    }
+}
+
+/// A quote's currency as a market data source reports it, read as an
+/// ISO-4217 code and a minor-unit scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuoteCurrency<'a> {
+    /// The currency, as an ISO-4217 code (`GBP` for a quote in pence).
+    pub iso: &'a str,
+    /// How many decimal places the quote is shifted by: 2 for a quote in
+    /// hundredths of [`Self::iso`] (pence, cents, agorot), else 0.
+    pub minor_places: u32,
+}
+
+impl QuoteCurrency<'_> {
+    /// `quantity`, quoted in this currency, in whole units of [`Self::iso`]:
+    /// 7,100 pence is 71 pounds. Exact.
+    ///
+    /// # Errors
+    /// [`DecError::Overflow`] when the shifted scale leaves `u32`, which no
+    /// parsed quote reaches.
+    pub fn to_major(&self, quantity: Dec) -> Result<Dec, DecError> {
+        if self.minor_places == 0 {
+            return Ok(quantity);
+        }
+        quantity.mul(Dec::new(1, self.minor_places))
+    }
+}
+
+/// `code`, a quote currency as Yahoo Finance's chart `meta.currency` spells
+/// it, as an ISO code and scale. Exchanges that quote in hundredths say so in
+/// a code of their own: `GBp` (pence, London), `ZAc` (cents, Johannesburg) and
+/// `ILA` (agorot, Tel Aviv); `GBX` and `ZAC` are the same units as other data
+/// vendors spell them. Any other three capitals are the code itself. `None`
+/// for anything that is not a currency code at all.
+#[must_use]
+pub fn quote_currency(code: &str) -> Option<QuoteCurrency<'_>> {
+    let minor = |iso| {
+        Some(QuoteCurrency {
+            iso,
+            minor_places: 2,
+        })
+    };
+    match code.trim() {
+        "GBp" | "GBX" => minor("GBP"),
+        "ZAc" | "ZAC" => minor("ZAR"),
+        "ILA" => minor("ILS"),
+        code if is_code_shape(code) => Some(QuoteCurrency {
+            iso: code,
+            minor_places: 0,
+        }),
+        _ => None,
+    }
 }
 
 /// An active ISO-4217 alphabetic code.
@@ -512,6 +757,109 @@ mod tests {
         // A bare `R` is the rand and Ryder System's ticker: not a glyph.
         assert!(!none.is_currency("R"));
         assert!(!none.is_currency("RM"));
+    }
+
+    fn tags(symbol: &str, pairs: &[(&str, &str)]) -> (Commodity, Vec<(String, String)>) {
+        (
+            Commodity(symbol.to_string()),
+            pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_currency_tag_is_three_capitals() {
+        assert_eq!(parse_currency_tag("CAD"), Some("CAD"));
+        assert_eq!(parse_currency_tag("  XAU "), Some("XAU"));
+        for value in ["cad", "Cad", "CA", "CADX", "C$", "", "C D", "ÇAD"] {
+            assert_eq!(parse_currency_tag(value), None, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn a_currency_tag_overrides_the_built_in_table() {
+        let codes = CurrencyCodes::from_tags(&[
+            tags("$", &[("currency", "CAD")]),
+            tags("¥", &[("currency", " JPY ")]),
+            tags("Rs", &[("currency", "INR")]),
+            tags("€", &[("currency", "eur")]),
+            tags("VTI", &[("type", "stock")]),
+        ]);
+        assert_eq!(codes.iso_code("$"), Some("CAD"));
+        assert_eq!(codes.iso_code("¥"), Some("JPY"));
+        assert_eq!(codes.iso_code("Rs"), Some("INR"));
+        // An unreadable value is ignored: the table decides.
+        assert_eq!(codes.iso_code("€"), Some("EUR"));
+        assert_eq!(codes.iso_code("£"), Some("GBP"));
+        assert_eq!(codes.iso_code("VTI"), None);
+        // No tags: `$` is the US dollar.
+        assert_eq!(CurrencyCodes::default().iso_code("$"), Some("USD"));
+    }
+
+    #[test]
+    fn the_first_readable_currency_tag_wins() {
+        let codes = CurrencyCodes::from_tags(&[
+            tags("$", &[("currency", "nope"), ("currency", "AUD")]),
+            tags("$", &[("currency", "NZD")]),
+        ]);
+        assert_eq!(codes.iso_code("$"), Some("AUD"));
+    }
+
+    #[test]
+    fn a_bad_or_contradicting_currency_tag_is_a_problem() {
+        let dollar = Commodity("$".to_string());
+        let problem = |tags: &[(&str, &str)], earlier: &[(Commodity, Vec<(String, String)>)]| {
+            currency_tag_problem(&dollar, &self::tags("$", tags).1, earlier)
+        };
+        assert!(problem(&[("currency", "CAD")], &[]).is_none());
+        assert!(problem(&[("currency", "")], &[]).is_none(), "empty says nothing");
+        assert!(problem(&[("type", "cash")], &[]).is_none());
+        let lower = problem(&[("currency", "cad")], &[]).expect("a problem");
+        assert!(lower.contains("`currency: cad`"), "{lower}");
+        let both = problem(&[("currency", "CAD"), ("currency", "USD")], &[]).expect("a problem");
+        assert!(both.contains("reads it as CAD"), "{both}");
+        let earlier = [tags("$", &[("currency", "CAD")])];
+        let again = problem(&[("currency", "USD")], &earlier).expect("a problem");
+        assert!(again.contains("reads it as CAD"), "{again}");
+        assert!(problem(&[("currency", "CAD")], &earlier).is_none());
+    }
+
+    #[test]
+    fn quote_currencies_in_hundredths_are_read_as_their_currency() {
+        let pence = quote_currency("GBp").expect("pence");
+        assert_eq!((pence.iso, pence.minor_places), ("GBP", 2));
+        assert_eq!(
+            pence.to_major(Dec::new(710_000, 2)).expect("exact"),
+            Dec::new(71, 0)
+        );
+        for (code, iso) in [("GBX", "GBP"), ("ZAc", "ZAR"), ("ZAC", "ZAR"), ("ILA", "ILS")] {
+            let quote = quote_currency(code).expect(code);
+            assert_eq!((quote.iso, quote.minor_places), (iso, 2), "{code}");
+        }
+        let dollars = quote_currency("USD").expect("dollars");
+        assert_eq!((dollars.iso, dollars.minor_places), ("USD", 0));
+        assert_eq!(
+            dollars.to_major(Dec::new(18_500, 2)).expect("as is"),
+            Dec::new(18_500, 2)
+        );
+        for code in ["", "usd", "US", "USDT", "$"] {
+            assert_eq!(quote_currency(code), None, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn a_quote_fits_a_commodity_standing_for_its_code() {
+        let cad = CurrencyCodes::from_tags(&[tags("$", &[("currency", "CAD")])]);
+        assert!(cad.quote_in("CAD", "$").is_some());
+        assert!(cad.quote_in("USD", "$").is_none());
+        let none = CurrencyCodes::default();
+        assert!(none.quote_in("USD", "$").is_some());
+        assert!(none.quote_in("EUR", "€").is_some());
+        assert_eq!(none.quote_in("GBp", "£").map(|q| q.minor_places), Some(2));
+        assert!(none.quote_in("JPY", "¥").is_none(), "¥ names two currencies");
+        assert!(none.quote_in("USD", "AAPL").is_none());
     }
 
     #[test]

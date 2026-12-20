@@ -1223,6 +1223,13 @@ fn parse_journal_source(
                     ctx.styles.insert(commodity.clone(), style.clone());
                     ctx.commodity_styles.push((commodity.clone(), style));
                 }
+                if let Some(problem) = crate::holdings::commodities::currency_tag_problem(
+                    &commodity,
+                    &tags,
+                    &ctx.commodity_tags,
+                ) {
+                    ctx.find(FindingKind::CommodityTag, &source_file, line_no, problem);
+                }
                 if !tags.is_empty() {
                     ctx.commodity_tags.push((commodity, tags));
                 }

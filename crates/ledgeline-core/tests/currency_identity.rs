@@ -7,8 +7,8 @@
 
 mod common;
 
-use ledgeline_core::holdings::{HoldingsScope, ScopeMode, compute_holdings};
-use ledgeline_core::{Journal, parse_journal};
+use ledgeline_core::holdings::{CurrencyCodes, HoldingsScope, ScopeMode, compute_holdings};
+use ledgeline_core::{Journal, parse_journal, wire};
 use std::collections::BTreeSet;
 
 fn fixture(name: &str) -> Journal {
@@ -65,4 +65,110 @@ fn rupee_cash_is_not_a_security() {
             "{stock} is held: {held:?}"
         );
     }
+}
+
+/// `commodity $1,000.00 ; currency: CAD` makes `$` the Canadian dollar.
+#[test]
+fn a_currency_tag_says_which_dollar() {
+    let journal = fixture("dollar-is-cad.journal");
+    let codes = CurrencyCodes::from_tags(&journal.commodity_tags);
+    assert_eq!(codes.iso_code("$"), Some("CAD"));
+    assert_eq!(codes.iso_code("SHOP"), None);
+    let by_iso = codes.commodities_by_iso(&journal);
+    assert_eq!(by_iso.get("CAD").map(|c| c.0.as_str()), Some("$"));
+    assert!(!by_iso.contains_key("USD"), "these books have no US dollar");
+    assert!(
+        journal.findings.is_empty(),
+        "a readable tag is no problem: {:?}",
+        journal.findings
+    );
+}
+
+/// Without tags each glyph is its own currency, and every currency the books
+/// write has the journal's own spelling.
+#[test]
+fn each_currency_maps_back_to_the_books_own_commodity() {
+    let journal = fixture("multi-currency.journal");
+    let codes = CurrencyCodes::from_tags(&journal.commodity_tags);
+    assert_eq!(codes.iso_code("₹"), Some("INR"));
+    let by_iso = codes.commodities_by_iso(&journal);
+    let spelled: Vec<(&str, &str)> = by_iso
+        .iter()
+        .map(|(iso, commodity)| (iso.as_str(), commodity.0.as_str()))
+        .collect();
+    assert_eq!(spelled, [("EUR", "€"), ("INR", "₹"), ("USD", "$")]);
+}
+
+/// The most-written spelling wins when two stand for one code; a commodity
+/// only a price is in still counts; nothing stands for a code the books never
+/// write.
+#[test]
+fn the_most_written_spelling_of_a_currency_wins() {
+    let journal = parse_journal(
+        "\
+commodity 1,000.00 USD
+P 2026-01-01 SAP 180.00 EUR
+
+2026-01-01 one
+    assets:cash      USD 10.00
+    equity
+
+2026-01-02 two
+    assets:cash      $10.00
+    equity           $-10.00
+
+2026-01-03 three
+    assets:cash      $10.00
+    equity           $-10.00
+",
+        "spellings.journal",
+    )
+    .expect("parses");
+    let by_iso = CurrencyCodes::default().commodities_by_iso(&journal);
+    assert_eq!(by_iso.get("USD").map(|c| c.0.as_str()), Some("$"));
+    assert_eq!(by_iso.get("EUR").map(|c| c.0.as_str()), Some("EUR"));
+    assert!(!by_iso.contains_key("GBP"));
+}
+
+/// A `currency:` value that isn't a code is ignored, and the Problems list
+/// says so at the directive, as a warning.
+#[test]
+fn an_unreadable_currency_tag_is_a_warning_at_its_directive() {
+    let journal = parse_journal(
+        "\
+commodity $1,000.00  ; currency: cad
+commodity 1,000.00 EUR
+
+2026-01-01 opening
+    assets:cash      $10.00
+    equity
+",
+        "bad-tag.journal",
+    )
+    .expect("parses");
+    assert_eq!(
+        CurrencyCodes::from_tags(&journal.commodity_tags).iso_code("$"),
+        Some("USD"),
+        "an ignored tag leaves the table's answer"
+    );
+    let diagnostics =
+        serde_json::to_value(wire::journal_to_parse_diagnostics(&journal)).expect("serializes");
+    let found: Vec<(&str, &str, &str)> = diagnostics
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|d| {
+            (
+                d["rule"].as_str().unwrap_or_default(),
+                d["severity"].as_str().unwrap_or_default(),
+                d["message"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    let (rule, severity, message) = found[0];
+    assert_eq!((rule, severity), ("commodity-tag", "warning"));
+    assert!(message.starts_with("bad-tag.journal:1: "), "{message}");
+    assert!(message.contains("`currency: cad`"), "{message}");
+    assert!(wire::DIAGNOSTIC_RULES.contains(&"commodity-tag"));
 }
