@@ -329,8 +329,9 @@ Two parts of a native import differ from the hledger path:
 - **Conversion costs.** An entry balanced by two commodities (`$-1000.00`, `925.50 EUR`) is
   written with the cost hledger infers made explicit (`$-1,000.00 @@ 925,50 EUR`, or `@` when the
   first commodity has several postings), by `implied_costs::make_costs_explicit`, after a blank
-  leg is blanked: an entry with a blank leg infers no cost. `hledger import` writes the same
-  `@@`. With `importExplicitCosts = false` the entry keeps the two amounts alone.
+  leg is blanked: an entry with a blank leg infers no cost. hledger main's `import` infers the
+  same cost but writes the two amounts alone, as `importExplicitCosts = false` does, so
+  `tests/import_written_style.rs` compares that form with hledger's text.
   `tests/import_written_costs.rs` reads both forms back, in core and (live) in hledger, against
   hledger's own read of the statement.
 

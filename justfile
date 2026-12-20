@@ -311,6 +311,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test oracle_import
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test implied_costs
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test import_written_costs
+    LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test import_written_style
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-core --test native_check
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-reporter-core --test oracle_reports
     LEDGELINE_HLEDGER_ORACLE_CHECK=1 cargo test -p ledgeline-reporter-core --test oracle_flags
