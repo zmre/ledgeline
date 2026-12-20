@@ -257,6 +257,268 @@ journals = ["fixtures/oracle/reports/reading/declared.journal"]
 source = "bal type:C"
 notes = "checking is declared Cash, so savings is not guessed Cash from its name"
 
+# --- register and aregister ---------------------------------------------------
+
+[[case]]
+name = "register-plain"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg"
+notes = "dated postings sort by their own date; a zero entry is hidden; €0 stays in the running total"
+
+[[case]]
+name = "register-empty"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -E"
+
+[[case]]
+name = "register-auto"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --auto"
+notes = "an auto posting is dated like the posting it matched"
+
+[[case]]
+name = "register-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg checking -b 2026-02-01 -H"
+
+[[case]]
+name = "register-cumulative"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg checking -b 2026-02-01 --cumulative"
+
+[[case]]
+name = "register-monthly"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -M"
+notes = "summary postings per account, in name order"
+
+[[case]]
+name = "register-monthly-empty"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -M -E -b 2026-01-01 -e 2026-07-01 food"
+notes = "an empty month is one row with no account"
+
+[[case]]
+name = "register-quarterly-depth"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -Q --depth 1"
+
+[[case]]
+name = "register-depth-zero"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --depth 0 -M"
+notes = "a month adding up to zero is hidden"
+
+[[case]]
+name = "register-monthly-partial-end"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -M -e 2026-02-15"
+notes = "the last month runs to its end"
+
+[[case]]
+name = "register-related"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -r checking -b 2026-03-01"
+notes = "a transaction selected by a posting before the start shows a later sibling"
+
+[[case]]
+name = "register-pivot-desc"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --pivot desc food"
+
+[[case]]
+name = "register-pivot-tag-monthly"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --pivot trip -M"
+
+[[case]]
+name = "register-average"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -A checking"
+
+[[case]]
+name = "register-average-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -A -H -b 2026-02-01 checking"
+
+[[case]]
+name = "register-invert-historical"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --invert -H -b 2026-02-01 checking"
+
+[[case]]
+name = "register-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg cur:€"
+
+[[case]]
+name = "register-amount"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg 'amt:>50'"
+
+[[case]]
+name = "register-related-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -r 'cur:€' travel"
+
+[[case]]
+name = "register-statuses"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -C"
+notes = "a posting's own mark, else its transaction's"
+
+[[case]]
+name = "register-unmarked-real"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg -U -R"
+
+[[case]]
+name = "register-depth-two"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --depth 2 food"
+
+[[case]]
+name = "register-alias"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --alias assets:bank=bank checking"
+
+[[case]]
+name = "register-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg type:C"
+
+[[case]]
+name = "register-tag"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg tag:trip=b"
+
+[[case]]
+name = "register-tiny"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg interest"
+notes = "$0.004 as written is not zero"
+
+[[case]]
+name = "register-depth-rule"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --depth 1 --depth food=2 -M expenses"
+
+[[case]]
+name = "aregister-plain"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking"
+notes = "a pattern picks the first matching account name"
+
+[[case]]
+name = "aregister-begin"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01"
+
+[[case]]
+name = "aregister-invert"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 --invert"
+notes = "the balance brought forward is not inverted"
+
+[[case]]
+name = "aregister-average"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 -A -H"
+
+[[case]]
+name = "aregister-average-cumulative"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 -A"
+
+[[case]]
+name = "aregister-cumulative"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -b 2026-02-01 --cumulative"
+
+[[case]]
+name = "aregister-other-side"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg travel"
+notes = "one other account per posting"
+
+[[case]]
+name = "aregister-parent"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg bank"
+notes = "a parent account and its subaccounts"
+
+[[case]]
+name = "aregister-virtual"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg misc"
+
+[[case]]
+name = "aregister-empty"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -E"
+
+[[case]]
+name = "aregister-interval-ignored"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -M -b 2026-01-15"
+
+[[case]]
+name = "aregister-commodity"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking cur:€"
+
+[[case]]
+name = "aregister-other-query"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking expenses"
+notes = "the change is the other postings' negated sum"
+
+[[case]]
+name = "aregister-cleared"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking -C"
+
+[[case]]
+name = "aregister-dated"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg groceries -e 2026-03-01"
+notes = "a posting dated after the end leaves its transaction out"
+
+[[case]]
+name = "aregister-auto"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg budget --auto"
+
+[[case]]
+name = "aregister-pivot"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg a --pivot trip"
+
+[[case]]
+name = "aregister-alias"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg bank --alias assets:bank=bank"
+
+[[case]]
+name = "aregister-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking type:X"
+
+[[case]]
+name = "aregister-amount"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg checking 'amt:>100'"
+
+[[case]]
+name = "aregister-declared-type"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "areg savings type:C"
+
+[[case]]
+name = "register-date2"
+journals = ["fixtures/oracle/reports/reading/register.journal"]
+source = "reg --date2 -M checking"
+
 # --- upstream: hledger/test (generated by scripts/extract-upstream-report-tests.sh; do not edit) ---
 
 [[case]]
