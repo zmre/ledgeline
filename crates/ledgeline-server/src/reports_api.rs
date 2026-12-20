@@ -4341,6 +4341,7 @@ pub(crate) async fn accounts(
                     valued,
                     Some(ReportMeta {
                         unpriced: meta.unpriced,
+                        from_costs: Vec::new(),
                     }),
                 )
             }

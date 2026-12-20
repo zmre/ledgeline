@@ -1539,6 +1539,7 @@ fn statement_from<A>(
         max_depth,
         meta: ReportMeta {
             unpriced: meta.unpriced,
+            from_costs: Vec::new(),
         },
     })
 }

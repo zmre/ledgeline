@@ -628,6 +628,7 @@ pub fn income_statement_flows(
         outflows: outflows.build(&members, groups, outflow_total)?,
         meta: ReportMeta {
             unpriced: meta.unpriced,
+            from_costs: Vec::new(),
         },
     })
 }

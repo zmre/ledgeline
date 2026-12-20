@@ -799,6 +799,7 @@ impl<'a> SheetBuilder<'a> {
             balanced,
             meta: ReportMeta {
                 unpriced: meta.unpriced,
+                from_costs: Vec::new(),
             },
         })
     }
@@ -1372,6 +1373,7 @@ pub fn pivot_balance_sheets(
         balanced: reports.iter().map(|report| report.balanced).collect(),
         meta: ReportMeta {
             unpriced: unpriced.into_iter().collect(),
+            from_costs: Vec::new(),
         },
     })
 }

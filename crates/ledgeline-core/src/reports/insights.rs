@@ -2306,7 +2306,8 @@ account assets:bank  ; type: C
         assert_eq!(
             report.meta,
             Some(ReportMeta {
-                unpriced: vec![Commodity("NOPRICE".to_string())]
+                unpriced: vec![Commodity("NOPRICE".to_string())],
+                from_costs: Vec::new(),
             })
         );
     }
