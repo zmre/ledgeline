@@ -11,6 +11,7 @@
 //! | `print` ([`print`]) | `Vec<`[`json::Transaction`](crate::hledger::json::Transaction)`>` |
 //! | `balance` ([`balance`]), no interval | [`json::BalanceReport`](crate::hledger::json::BalanceReport) |
 //! | `balance` with an interval | [`json::PeriodicReport`](crate::hledger::json::PeriodicReport) |
+//! | `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow` ([`compound`]) | [`json::CompoundReport`](crate::hledger::json::CompoundReport) |
 //!
 //! Every command reads the journal through [`load`], hledger's reading step.
 //!
@@ -21,6 +22,7 @@
 //! desktop then asks hledger instead; a phone shows the reason.
 
 pub mod balance;
+pub mod compound;
 pub mod load;
 pub mod print;
 #[cfg(test)]
@@ -33,6 +35,7 @@ use crate::model::Journal;
 use crate::report_options::{Command, OptionsError, ReportOptions};
 
 pub use balance::balance;
+pub use compound::compound;
 pub use load::load;
 pub use print::print;
 
@@ -45,6 +48,8 @@ pub enum Answer {
     Balance(json::BalanceReport),
     /// `balance` with an interval.
     PeriodicBalance(json::PeriodicReport),
+    /// `balancesheet`, `balancesheetequity`, `incomestatement`, `cashflow`.
+    Compound(json::CompoundReport),
 }
 
 /// The command `options` name, over `files` (one per `-f`, in order).
@@ -56,6 +61,10 @@ pub fn run(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Comman
     match options.command {
         Command::Print => print(files, options).map(Answer::Transactions),
         Command::Balance => balance(files, options),
+        Command::BalanceSheet
+        | Command::BalanceSheetEquity
+        | Command::IncomeStatement
+        | Command::Cashflow => compound(files, options),
         other => Err(unsupported_command(other)),
     }
 }
@@ -70,6 +79,10 @@ pub fn supports(options: &ReportOptions) -> Result<(), CommandError> {
     match options.command {
         Command::Print => print::refuse_options(options),
         Command::Balance => balance::refuse_options(options),
+        Command::BalanceSheet
+        | Command::BalanceSheetEquity
+        | Command::IncomeStatement
+        | Command::Cashflow => compound::refuse_options(options),
         other => Err(unsupported_command(other)),
     }
 }
