@@ -66,9 +66,9 @@ pub(super) struct Node {
     /// One per column.
     pub cols: Vec<Balances>,
     pub children: Vec<Node>,
-    boring: bool,
+    pub boring: bool,
     /// Where its `account` directive came among the journal's.
-    declared: Option<usize>,
+    pub declared: Option<usize>,
 }
 
 /// How the report is laid out, for the boring marks and the rows.

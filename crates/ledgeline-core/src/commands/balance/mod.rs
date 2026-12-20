@@ -37,8 +37,10 @@
 //! - **`-%`** shows each cell as a percentage of its column's total.
 //!
 //! The account tree, which accounts are shown and their order: [`tree`].
+//! `--budget`: [`budget`].
 
 mod amounts;
+mod budget;
 mod tree;
 
 use crate::hledger::json;
@@ -54,7 +56,7 @@ use tree::{Node, Row, Shape};
 
 /// `hledger balance` over `files` (one per `-f`, in order): an
 /// [`Answer::Balance`] without an interval, else an
-/// [`Answer::PeriodicBalance`].
+/// [`Answer::PeriodicBalance`]; with `--budget`, an [`Answer::Budget`].
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
@@ -63,6 +65,9 @@ use tree::{Node, Row, Shape};
 /// what [`super::load`] refuses.
 pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, CommandError> {
     refuse_options(options)?;
+    if let Calculation::Budget(pattern) = &options.calculation {
+        return budget::budget(files, options, pattern.as_deref());
+    }
     let journal = super::load(files, options)?;
     let span = options.span(&JournalDates::of_journal(&journal, options.date2))?;
     // A span with no days still has one column, with no dates and no
@@ -141,7 +146,10 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let calculation = match &options.calculation {
         Calculation::Sum => None,
-        Calculation::Budget(_) => Some("balance --budget"),
+        Calculation::Budget(_) => {
+            budget::refuse_options(options)?;
+            None
+        }
         Calculation::Count => None,
         Calculation::ValueChange => Some("balance --valuechange"),
         Calculation::Gain => Some("balance --gain"),

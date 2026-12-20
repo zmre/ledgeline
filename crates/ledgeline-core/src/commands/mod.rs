@@ -11,6 +11,7 @@
 //! | `print` ([`print`]) | `Vec<`[`json::Transaction`](crate::hledger::json::Transaction)`>` |
 //! | `balance` ([`balance`]), no interval | [`json::BalanceReport`](crate::hledger::json::BalanceReport) |
 //! | `balance` with an interval | [`json::PeriodicReport`](crate::hledger::json::PeriodicReport) |
+//! | `balance --budget`, with an interval or not | [`json::BudgetReport`](crate::hledger::json::BudgetReport) |
 //!
 //! Every command reads the journal through [`load`], hledger's reading step.
 //!
@@ -45,6 +46,8 @@ pub enum Answer {
     Balance(json::BalanceReport),
     /// `balance` with an interval.
     PeriodicBalance(json::PeriodicReport),
+    /// `balance --budget`, with an interval or not.
+    Budget(json::BudgetReport),
 }
 
 /// The command `options` name, over `files` (one per `-f`, in order).

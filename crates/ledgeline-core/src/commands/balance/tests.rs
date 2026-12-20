@@ -548,7 +548,10 @@ account assets:bank:checking  ; type: C
 #[test]
 fn what_balance_does_not_compute_yet_is_refused_by_name() {
     for (words, why) in [
-        (&["--budget"][..], "balance --budget"),
+        (
+            &["--budget", "--pivot=desc"][..],
+            "balance --budget with --pivot",
+        ),
         (&["--cost"][..], "balance with costs (-B, --value=cost)"),
         (
             &["--value=end"][..],
