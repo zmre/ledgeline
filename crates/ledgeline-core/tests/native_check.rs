@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 use std::sync::Arc;
 
+use ledgeline_core::JournalEditor;
 use ledgeline_core::export::load_journal;
 use ledgeline_core::hledger_check::{Command, Outcome, Sources, check_journal};
 
@@ -242,6 +243,46 @@ fn refusals_say_why() {
         };
         assert!(reason.contains(keyword), "{fixture}: {reason}");
     }
+}
+
+/// The journal editor, as the assistant's proposal checks use it, gives each
+/// file's text as the disk does, whether it buffered the file or not (one
+/// holding only directives, such as `include/prices.journal`, isn't
+/// buffered), so its verdicts name the same lines.
+#[test]
+fn the_editor_names_the_same_lines_as_the_files() {
+    let all = fixtures();
+    let opened: Vec<String> = all
+        .iter()
+        .filter_map(|fixture| {
+            let editor = JournalEditor::open(dir().join(fixture)).ok()?;
+            let from_files = check_journal(editor.journal(), TODAY, &Files);
+            let from_editor = check_journal(editor.journal(), TODAY, &editor);
+            assert_eq!(from_editor, from_files, "{fixture}");
+            Some(fixture.clone())
+        })
+        .collect();
+    assert!(
+        opened.len() * 10 >= all.len() * 9,
+        "the editor opened only {} of {} fixtures",
+        opened.len(),
+        all.len()
+    );
+    let editor = JournalEditor::open(dir().join("comm-price-include.journal")).expect("opens");
+    let prices = editor
+        .source_fingerprints()
+        .map(|(path, _)| path.clone())
+        .find(|path| path.as_str().ends_with("prices.journal"))
+        .expect("the prices file is a source");
+    assert!(
+        editor.file_text(&prices).is_none(),
+        "the prices file is read from the vault, not a buffer"
+    );
+    assert!(
+        opened
+            .iter()
+            .any(|name| name == "comm-price-include.journal")
+    );
 }
 
 // ---------------------------------------------------------------------------

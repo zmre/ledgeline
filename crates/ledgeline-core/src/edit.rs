@@ -706,15 +706,8 @@ impl crate::hledger_check::Sources for JournalEditor {
         if let Some(buffer) = self.files.get(file) {
             return Some(buffer.rope.to_string());
         }
-        let (path, _) = self.sources.iter().find(|(path, _)| {
-            let key = if *path == self.main {
-                self.main_key.clone()
-            } else {
-                self.vault.key(path)
-            };
-            key == file
-        })?;
-        String::from_utf8(self.vault.read(path).ok()?).ok()
+        let path = self.source_path(file)?;
+        String::from_utf8(self.vault.read(&path).ok()?).ok()
     }
 }
 
