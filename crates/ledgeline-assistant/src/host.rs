@@ -104,9 +104,11 @@ pub trait AssistantHost: Send + Sync + 'static {
     /// The hledger this app would run, or why there is none.
     fn resolve_hledger(&self) -> Result<Hledger, AppError>;
 
-    /// Which engine reads a rules file the assistant proposes: the native
-    /// one unless the user set the hidden `engine = "hledger"` preference.
-    fn import_engine(&self) -> ledgeline_core::import::engine::EnginePreference {
+    /// Which engine the assistant asks where both could answer: the native
+    /// one (core's rules reader for a rules file it proposes, core's report
+    /// engine for the `hledger` tool's reports) unless the user set the
+    /// hidden `engine = "hledger"` preference, for comparing the two by hand.
+    fn engine_preference(&self) -> ledgeline_core::import::engine::EnginePreference {
         ledgeline_core::import::engine::EnginePreference::Native
     }
 
