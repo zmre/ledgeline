@@ -234,15 +234,20 @@ fn commodities(txns: &[Transaction]) -> BTreeSet<&Commodity> {
 /// `commodity $1,000.00`: a thousand in `style`, so the side, spacing, marks,
 /// grouping and precision are all stated. A whole-number style that groups
 /// digits ends in its decimal mark (`commodity 1.000, EUR`), or hledger would
-/// read the group mark as the decimal one.
+/// read the group mark as the decimal one; a style with no mark of its own (a
+/// commodity written once, as `1,000,000 ACME`) ends in the one its groups
+/// imply.
 fn commodity_directive(commodity: &str, style: &AmountStyle) -> String {
     let thousand = Dec::new(1000 * 10_i128.pow(style.precision), style.precision);
     let mut number = format_dec(thousand, style, style.precision);
     if style.precision == 0
-        && style.digit_groups.is_some()
-        && let Some(mark) = style.decimal_mark
+        && let Some(groups) = style.digit_groups.as_deref()
     {
-        number.push(mark);
+        number.push(
+            style
+                .decimal_mark
+                .unwrap_or_else(|| crate::parse::default_display_mark(Some(groups))),
+        );
     }
     if commodity.is_empty() {
         return format!("commodity {number}");

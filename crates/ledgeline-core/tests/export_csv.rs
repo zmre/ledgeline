@@ -82,7 +82,7 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
 /// Fixtures (relative to `fixtures/`) whose export is KNOWN to differ from
 /// hledger's, each with the reason. Every entry is a gap to close, not a
 /// difference to keep; delete the entry when it closes.
-const KNOWN_DIVERGENCES: [(&str, &str); 11] = [
+const KNOWN_DIVERGENCES: [(&str, &str); 10] = [
     (
         "crypto/crypto.journal",
         "18-decimal ETH quantities: `Dec::parse` keeps at most MAX_PARSE_PLACES (10) \
@@ -125,18 +125,12 @@ const KNOWN_DIVERGENCES: [(&str, &str); 11] = [
         "corpus/hledger2/lots/lots-dispose-66.journal",
         "pre-existing: equity conversion postings are not modelled",
     ),
-    // Undeclared commodities: each amount keeps its own written style, while
-    // hledger settles one style per commodity.
-    (
-        "import/written-style/undeclared-left-then-grouped/target.journal",
-        "an undeclared commodity's decimal mark: hledger takes it from the first \
-         amount with digit groups (`1.000,00 EUR` makes `EUR10.00` print as `EUR10,00`)",
-    ),
     (
         "import/written-style/undeclared-space-groups/target.journal",
-        "hledger shows an undeclared amount grouped with spaces with `.` as its \
-         decimal mark (`1 000,00 kr` prints `1 000.00 kr`, on 1.52 too); display \
-         only, and likely an hledger bug",
+        "hledger pairs `.` with an undeclared commodity's space digit groups once it \
+         has a second amount (`1 000,00 kr` prints `1 000.00 kr`, on 1.52 too), though \
+         it read a decimal comma; Ledgeline keeps the written mark. Display only, and \
+         likely an hledger bug",
     ),
 ];
 

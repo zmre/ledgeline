@@ -45,27 +45,13 @@ use std::path::{Path, PathBuf};
 
 /// Known parser gaps: fixture stem -> one-line reason. Each entry currently
 /// diverges from hledger's golden (the test enforces that). Kept alphabetized.
-const GAPS: &[(&str, &str)] = &[
-    // GAP: no per-commodity canonical style — a commodity that never appears
-    // with a decimal mark (e.g. `-1712 D`) should have asdecimalmark null; we
-    // always emit ".".
-    (
-        "precision",
-        "asdecimalmark is '.' for a no-decimal commodity where hledger emits null",
-    ),
-];
+const GAPS: &[(&str, &str)] = &[];
 
 /// Known divergences from hledger 2's golden: fixture stem -> reason. Each must still diverge.
-const DIVERGENCES_2: &[(&str, &str)] = &[
-    (
-        "include-csv",
-        "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
-    ),
-    (
-        "precision",
-        "GAP: asdecimalmark is '.' for a no-decimal commodity where hledger emits null",
-    ),
-];
+const DIVERGENCES_2: &[(&str, &str)] = &[(
+    "include-csv",
+    "decision: Ledgeline does not convert an included CSV (csv-include diagnostic instead)",
+)];
 
 /// Plain fixtures that hledger 2.0 reads differently from 1.52, and that
 /// Ledgeline therefore reads differently from their 1.52 golden ON PURPOSE.
