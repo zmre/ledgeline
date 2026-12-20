@@ -2484,7 +2484,8 @@ async fn on_a_device_without_loopback_models_localhost_profiles_are_skipped() {
 
 /// No hledger to run (the iOS app), or no scratch copy of the books (an
 /// absolute include): balance and register promises are still checked,
-/// natively, and a broken one still blocks approval.
+/// natively, and a broken one still blocks approval. So are hledger's
+/// checks.
 #[tokio::test]
 async fn without_scratch_trees_promises_are_checked_natively() {
     let kept = json!([
@@ -2509,7 +2510,7 @@ async fn without_scratch_trees_promises_are_checked_natively() {
             .iter()
             .find(|c| c["name"] == "hledger check")
             .expect("the hledger check row");
-        assert_eq!(hledger["ok"], Value::Null, "not run: {hledger}");
+        assert_eq!(hledger["ok"], true, "answered natively: {hledger}");
         let declared: Vec<&Value> = checks.iter().filter(|c| c["declared"] == true).collect();
         if approvable {
             assert_eq!(declared.len(), 3, "{detail}");
