@@ -39,6 +39,7 @@ mod embed;
 mod query;
 mod render;
 mod session;
+mod shadow;
 mod track;
 
 use std::io::Write;

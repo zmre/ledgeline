@@ -48,6 +48,9 @@ in production code where `Command::new` may run hledger. It is shared with Repor
 and runs anything only with `ledgeline-core`'s `process` feature, which the server's
 `external-tools` feature turns on. `crates/ledgeline-server/src/hledger.rs` keeps Ledgeline's
 resolution order. This rule is deliberate and can be enforced.
+Reporter spawns hledger only for a report block that core's `commands` module doesn't compute
+(`print` is computed natively); without the `process` feature, as on iOS, such a block says what
+it needs instead.
 The codebase already refuses to execute a rules file's `source ... | CMD` directive (see
 [Security](#security)), so it would make no sense to then spread process spawning across the
 server.

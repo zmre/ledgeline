@@ -74,7 +74,16 @@ impl HledgerEngine {
         self.cache.stats()
     }
 
-    fn run_hledger(&self, spec: &HledgerSpec, inputs: &Inputs) -> Result<DataTable, EngineError> {
+    /// `spec` on hledger alone, never natively: what the native engine is
+    /// compared with ([`Self::compare_engines`]).
+    ///
+    /// # Errors
+    /// As [`Engine::run`] on hledger.
+    pub fn run_on_hledger(
+        &self,
+        spec: &HledgerSpec,
+        inputs: &Inputs,
+    ) -> Result<DataTable, EngineError> {
         let files = inputs.local_files().ok_or(EngineError::NoLocalFiles)?;
         let key = CacheKey {
             argv: runner_args(spec, files),
@@ -128,6 +137,39 @@ pub fn run_found(
     .map_err(|error| error.to_string())
 }
 
+#[cfg(feature = "oracle")]
+impl HledgerEngine {
+    /// Both engines on `spec`, for comparing them by hand: `None` when the
+    /// native engine doesn't compute it; else each difference between
+    /// hledger's table and the native one under the oracle's rule
+    /// ([`crate::table::compare::compare_tables`]), empty when they agree.
+    /// An error on one side only is a difference; errors on both are not.
+    #[must_use]
+    pub fn compare_engines(&self, spec: &HledgerSpec, inputs: &Inputs) -> Option<Vec<String>> {
+        let native = match self.native.run_hledger(spec, inputs) {
+            Err(EngineError::NeedsHledger { .. }) => return None,
+            other => other,
+        };
+        Some(match (self.run_on_hledger(spec, inputs), native) {
+            (Ok(expected), Ok(actual)) => crate::table::compare::compare_tables(&expected, &actual)
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            (Err(_), Err(_)) => Vec::new(),
+            (Ok(_), Err(error)) => {
+                vec![format!(
+                    "the native engine failed where hledger answered: {error}"
+                )]
+            }
+            (Err(error), Ok(_)) => {
+                vec![format!(
+                    "hledger failed where the native engine answered: {error}"
+                )]
+            }
+        })
+    }
+}
+
 /// Today in the local time zone, as hledger reads "today".
 fn local_today() -> String {
     chrono::Local::now().date_naive().to_string()
@@ -155,7 +197,7 @@ impl Engine for HledgerEngine {
             DataSpec::Hledger(spec) => match self.native.run_hledger(spec, inputs) {
                 Ok(table) => Ok(table),
                 Err(too_big @ EngineError::TooManyCells { .. }) => Err(too_big),
-                Err(_) => self.run_hledger(spec, inputs),
+                Err(_) => self.run_on_hledger(spec, inputs),
             },
             DataSpec::Native(native) => self.native.run_native(native, inputs),
         }

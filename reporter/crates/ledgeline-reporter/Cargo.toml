@@ -97,7 +97,9 @@ gui = [
 [dependencies]
 # Reports, specs, tables, journal resolution and the hledger engine.
 # Versioned through [workspace.dependencies] so the crate is publishable.
-ledgeline-reporter-core = { workspace = true, features = ["hledger"] }
+# `oracle`: the engines compared in shadow mode (`src/shadow.rs`); it adds
+# no dependencies.
+ledgeline-reporter-core = { workspace = true, features = ["hledger", "oracle"] }
 # Vault paths, hledger discovery (`sibling_hledger`) and UI preferences.
 ledgeline-core = { workspace = true }
 clap = { version = "4", features = ["derive"] }
