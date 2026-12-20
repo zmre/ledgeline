@@ -38,19 +38,7 @@ impl DataTable {
     /// [`TableError::Json`] when the output isn't the JSON that command writes.
     pub fn from_hledger_json(spec: &HledgerSpec, json: &[u8]) -> Result<Self, TableError> {
         let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
-        // The LAST of `-t`/`-l` wins, as on hledger's command line.
-        let tree = spec
-            .flags
-            .iter()
-            .rev()
-            .find(|f| f.flag.long == "tree" || f.flag.long == "flat")
-            .is_some_and(|f| f.flag.long == "tree");
-        let show = Show {
-            row_total: has("row-total"),
-            row_average: has("average"),
-            grand_total: !has("no-total"),
-            tree,
-        };
+        let show = Show::of_spec(spec);
         let table = match spec.command {
             HledgerCommand::Balance => {
                 let object = json
@@ -366,6 +354,27 @@ impl DataTable {
             })
             .collect();
         detail_table(TableKind::Transactions, ACCOUNT, &["Amount"], rows, styles)
+    }
+}
+
+impl Show {
+    /// What `spec`'s flags ask hledger to show: `-T`, `-A`, not `-N`, and
+    /// the LAST of `-t`/`-l` (as on hledger's command line).
+    #[must_use]
+    pub fn of_spec(spec: &HledgerSpec) -> Self {
+        let has = |long: &str| spec.flags.iter().any(|f| f.flag.long == long);
+        let tree = spec
+            .flags
+            .iter()
+            .rev()
+            .find(|f| f.flag.long == "tree" || f.flag.long == "flat")
+            .is_some_and(|f| f.flag.long == "tree");
+        Self {
+            row_total: has("row-total"),
+            row_average: has("average"),
+            grand_total: !has("no-total"),
+            tree,
+        }
     }
 }
 

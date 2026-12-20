@@ -132,7 +132,7 @@ fn pivot(
 }
 
 /// One `--pivot` field's value for `posting`.
-fn pivot_value(
+pub(super) fn pivot_value(
     txn: &Transaction,
     posting: &Posting,
     field: &PivotField,

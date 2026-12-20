@@ -65,7 +65,7 @@ use ledgeline_core::wire::{account_tag_map, inherited_account_tags};
 use crate::engine::{Engine, EngineError, check_cells};
 use crate::root::Inputs;
 use crate::spec::{DataSpec, HledgerSpec, NativeCommand, NativeSpec};
-use crate::table::{DataTable, Mixed, Quantity, Styles};
+use crate::table::{DataTable, Mixed, Quantity, Show, Styles};
 
 pub use period::Window;
 
@@ -203,6 +203,10 @@ impl NativeEngine {
         let files: Vec<&Journal> = inputs.parsed().iter().map(|p| &p.journal).collect();
         let table = match ledgeline_core::commands::run(&files, &options).map_err(refusal)? {
             Answer::Transactions(transactions) => DataTable::from_transactions(&transactions),
+            Answer::Balance(report) => DataTable::from_balance(&report, Show::of_spec(spec)),
+            Answer::PeriodicBalance(report) => {
+                DataTable::from_periodic(&report, Show::of_spec(spec))
+            }
         };
         check_cells(table.with_pivot_header(spec))
     }

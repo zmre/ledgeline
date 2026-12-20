@@ -9,6 +9,8 @@
 //! | Command | Answer |
 //! | --- | --- |
 //! | `print` ([`print`]) | `Vec<`[`json::Transaction`](crate::hledger::json::Transaction)`>` |
+//! | `balance` ([`balance`]), no interval | [`json::BalanceReport`](crate::hledger::json::BalanceReport) |
+//! | `balance` with an interval | [`json::PeriodicReport`](crate::hledger::json::PeriodicReport) |
 //!
 //! Every command reads the journal through [`load`], hledger's reading step.
 //!
@@ -18,6 +20,7 @@
 //! naming the flag, term or construct, never an approximate answer. The
 //! desktop then asks hledger instead; a phone shows the reason.
 
+pub mod balance;
 pub mod load;
 pub mod print;
 #[cfg(test)]
@@ -29,6 +32,7 @@ use crate::hledger::json;
 use crate::model::Journal;
 use crate::report_options::{Command, OptionsError, ReportOptions};
 
+pub use balance::balance;
 pub use load::load;
 pub use print::print;
 
@@ -37,6 +41,10 @@ pub use print::print;
 pub enum Answer {
     /// `print`.
     Transactions(Vec<json::Transaction>),
+    /// `balance` with no interval.
+    Balance(json::BalanceReport),
+    /// `balance` with an interval.
+    PeriodicBalance(json::PeriodicReport),
 }
 
 /// The command `options` name, over `files` (one per `-f`, in order).
@@ -47,6 +55,7 @@ pub fn run(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Comman
     supports(options)?;
     match options.command {
         Command::Print => print(files, options).map(Answer::Transactions),
+        Command::Balance => balance(files, options),
         other => Err(unsupported_command(other)),
     }
 }
@@ -60,6 +69,7 @@ pub fn run(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Comman
 pub fn supports(options: &ReportOptions) -> Result<(), CommandError> {
     match options.command {
         Command::Print => print::refuse_options(options),
+        Command::Balance => balance::refuse_options(options),
         other => Err(unsupported_command(other)),
     }
 }

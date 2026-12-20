@@ -296,6 +296,24 @@ impl Query {
         posting: &Posting,
         inherited: &[(String, String)],
     ) -> bool {
+        self.matches_as(txn, posting, inherited, &[(&posting.account.0, inherited)])
+    }
+
+    /// [`Self::matches`] for a posting that goes by several account names:
+    /// account terms (bare words, `acct:`) and `type:` terms match when any
+    /// of `accounts` does, each name with the account tags it inherits (its
+    /// declared type is the first `type` tag there, else its name implies
+    /// one). Every other term reads `posting` and `inherited` as `matches`
+    /// does. This is how hledger 2.0.99 matches a posting under `--pivot`
+    /// (its pivoted name, or its own account), checked 2026-12-19.
+    #[must_use]
+    pub fn matches_as(
+        &self,
+        txn: &Transaction,
+        posting: &Posting,
+        inherited: &[(String, String)],
+        accounts: &[(&str, &[(String, String)])],
+    ) -> bool {
         let Ok(compiled) = &self.compiled else {
             return false;
         };
@@ -303,13 +321,78 @@ impl Query {
             patterns.is_empty() || patterns.iter().any(|p| p.is_match(text))
         };
         any(&compiled.descriptions, &txn.description)
-            && any(&compiled.accounts, &posting.account.0)
+            && (compiled.accounts.is_empty()
+                || accounts
+                    .iter()
+                    .any(|(name, _)| compiled.accounts.iter().any(|p| p.is_match(name))))
             && (compiled.statuses.is_empty()
                 || compiled.statuses.contains(&effective_status(txn, posting)))
-            && compiled
+            && compiled.others.iter().all(|(negated, term)| {
+                term_matches(term, txn, posting, inherited, accounts) != *negated
+            })
+    }
+
+    /// Whether `amount` is one a report keeps of a matched posting
+    /// (hledger's `filterJournalAmounts`): it passes every positive `cur:`
+    /// and `amt:` term. Negated ones keep everything here (they only
+    /// select postings), as does every other term. Checked on hledger
+    /// 2.0.99 `bal`, 2026-12-19: `cur:EUR` shows only the EUR part of a
+    /// posting holding EUR and $, `not:cur:EUR` leaves that posting out.
+    #[must_use]
+    pub fn keeps_amount(&self, amount: &crate::model::Amount) -> bool {
+        let Ok(compiled) = &self.compiled else {
+            return true;
+        };
+        compiled.others.iter().all(|(negated, term)| match term {
+            _ if *negated => true,
+            Term::Cur(pattern) => pattern.is_match(&amount.commodity.0),
+            Term::Amt(test) => {
+                test.commodity
+                    .as_ref()
+                    .is_none_or(|symbol| *symbol == amount.commodity.0)
+                    && test.accepts(amount.quantity)
+            }
+            _ => true,
+        })
+    }
+
+    /// Whether [`Self::keeps_amount`] can leave any amount out: the query
+    /// has a positive `cur:` or `amt:` term. hledger then also drops a
+    /// posting left with no amounts (an amountless one included).
+    #[must_use]
+    pub fn filters_amounts(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|compiled| {
+            compiled
                 .others
                 .iter()
-                .all(|(negated, term)| term_matches(term, txn, posting, inherited) != *negated)
+                .any(|(negated, term)| !negated && matches!(term, Term::Cur(_) | Term::Amt(_)))
+        })
+    }
+
+    /// Whether the account `name` (whose declaration and ancestors' carry
+    /// `tags`, most specific first) passes this query's account, `type:`
+    /// and `tag:` terms, negated ones included; every other term is
+    /// ignored. hledger's `--declared` lists the declared accounts this
+    /// accepts (`matchesAccountExtra`). An unsupported query matches
+    /// nothing.
+    #[must_use]
+    pub fn matches_account(&self, name: &str, tags: &[(String, String)]) -> bool {
+        let Ok(compiled) = &self.compiled else {
+            return false;
+        };
+        (compiled.accounts.is_empty() || compiled.accounts.iter().any(|p| p.is_match(name)))
+            && compiled.others.iter().all(|(negated, term)| {
+                let matched = match term {
+                    Term::Acct(pattern) => pattern.is_match(name),
+                    Term::Type(mask) => account_type(name, tags).is_some_and(|ty| mask.admits(ty)),
+                    Term::Tag(tag_name, value) => tags.iter().any(|(tag, tag_value)| {
+                        tag_name.is_match(tag)
+                            && value.as_ref().is_none_or(|v| v.is_match(tag_value))
+                    }),
+                    _ => return true,
+                };
+                matched != *negated
+            })
     }
 }
 
@@ -384,7 +467,8 @@ impl Query {
                     }
                     Term::Acct(_) | Term::Amt(_) | Term::Cur(_) | Term::Type(_) => {
                         any_posting(&|posting| {
-                            term_matches(term, txn, posting, &inherited(posting))
+                            let tags = inherited(posting);
+                            term_matches(term, txn, posting, &tags, &[(&posting.account.0, &tags)])
                         })
                     }
                 };
@@ -428,14 +512,17 @@ fn effective_status(txn: &Transaction, posting: &Posting) -> Status {
     }
 }
 
+/// Whether `term` matches `posting` of `txn`; account and `type:` terms try
+/// each of `accounts` (see [`Query::matches_as`]).
 fn term_matches(
     term: &Term,
     txn: &Transaction,
     posting: &Posting,
     inherited: &[(String, String)],
+    accounts: &[(&str, &[(String, String)])],
 ) -> bool {
     match term {
-        Term::Acct(pattern) => pattern.is_match(&posting.account.0),
+        Term::Acct(pattern) => accounts.iter().any(|(name, _)| pattern.is_match(name)),
         Term::Desc(pattern) => pattern.is_match(&txn.description),
         Term::Payee(pattern) => pattern.is_match(payee(&txn.description)),
         Term::Note(pattern) => pattern.is_match(note(&txn.description)),
@@ -471,9 +558,9 @@ fn term_matches(
                 .unwrap_or(&txn.date);
             in_bounds(date, start.as_deref(), end.as_deref())
         }
-        Term::Type(mask) => {
-            account_type(&posting.account.0, inherited).is_some_and(|ty| mask.admits(ty))
-        }
+        Term::Type(mask) => accounts
+            .iter()
+            .any(|(name, tags)| account_type(name, tags).is_some_and(|ty| mask.admits(ty))),
     }
 }
 
