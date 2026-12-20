@@ -50,7 +50,7 @@ pub use classify::{
 };
 pub use commodities::{
     CURRENCY_TAG, Currencies, CurrencyCodes, QuoteCurrency, counting_units, currency_iso_code,
-    is_us_dollar, parse_currency_tag, quote_currency,
+    parse_currency_tag, quote_currency,
 };
 pub use engine::{
     DatedFlow, HoldingsFlows, compute_holdings, first_holding_date, holdings_flows,

@@ -16,7 +16,7 @@ use crate::decimal::Dec;
 use crate::model::{Amount, Commodity, PriceDirective};
 use crate::reports::prices::{PriceDb, PriceSet};
 
-use super::commodities::is_us_dollar;
+use super::commodities::CurrencyCodes;
 
 /// One cached quote, as the caller has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,14 +45,17 @@ const LIVE_SOURCE: &str = "<live quote>";
 /// guessing one could change what the whole report is valued in.
 ///
 /// A quote whose currency visibly disagrees with that commodity is skipped
-/// too, rather than written down as the wrong money: `USD` fits any spelling
-/// of the dollar ([`is_us_dollar`]), anything else must name the commodity
-/// exactly. A quote with no currency is trusted, as the button trusts it.
+/// too, rather than written down as the wrong money. It fits when the
+/// commodity stands for the quote's ISO code in this journal (`codes`: `$` is
+/// `USD`, or `CAD` where a `currency:` tag says so); a quote in hundredths
+/// (`GBp`) fits its currency (`£`) and is divided down. A quote with no
+/// currency is trusted, as the button trusts it.
 #[must_use]
 pub fn live_price_directives(
     prices: &(impl PriceSet + ?Sized),
     quotes: &[LiveQuote],
     today: &str,
+    codes: &CurrencyCodes,
 ) -> Vec<PriceDirective> {
     let db = PriceDb::from_source(prices);
     quotes
@@ -63,13 +66,20 @@ pub fn live_price_directives(
             // declared last, matching the engine's own lookups.
             let template = db.lookup(&Commodity(quote.symbol.clone()), today)?;
             let target = template.commodity;
-            currency_fits(quote.currency.as_deref(), &target.0).then(|| PriceDirective {
+            let quantity = match quote.currency.as_deref() {
+                None => quote.price,
+                Some(currency) => codes
+                    .quote_in(currency, &target.0)?
+                    .to_major(quote.price)
+                    .ok()?,
+            };
+            Some(PriceDirective {
                 date: today.to_string(),
                 commodity: Commodity(quote.symbol.clone()),
                 price: Amount {
                     commodity_as_written: None,
                     commodity: target.clone(),
-                    quantity: quote.price,
+                    quantity,
                     style: template.style.clone(),
                     cost: None,
                     lot: None,
@@ -78,15 +88,6 @@ pub fn live_price_directives(
             })
         })
         .collect()
-}
-
-fn currency_fits(currency: Option<&str>, target: &str) -> bool {
-    match currency {
-        None => true,
-        Some(currency) => {
-            currency == target || (currency.eq_ignore_ascii_case("USD") && is_us_dollar(target))
-        }
-    }
 }
 
 #[cfg(test)]
@@ -103,6 +104,18 @@ mod tests {
         }
     }
 
+    /// No `currency:` tags: the built-in table alone.
+    fn untagged() -> CurrencyCodes {
+        CurrencyCodes::default()
+    }
+
+    fn tagged(symbol: &str, code: &str) -> CurrencyCodes {
+        CurrencyCodes::from_tags(&[(
+            Commodity(symbol.to_string()),
+            vec![("currency".to_string(), code.to_string())],
+        )])
+    }
+
     #[test]
     fn a_quote_dated_today_is_priced_in_the_journals_own_commodity() {
         let prices = vec![pd("2026-11-20", "VTI", 30000, "$")];
@@ -110,6 +123,7 @@ mod tests {
             &prices,
             &[quote("VTI", 29500, "2026-11-26", Some("USD"))],
             "2026-11-26",
+            &untagged(),
         );
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].date, "2026-11-26");
@@ -128,6 +142,7 @@ mod tests {
                 quote("AAPL", 20000, "2026-11-26", Some("USD")),
             ],
             "2026-11-26",
+            &untagged(),
         );
         assert!(live.is_empty());
     }
@@ -135,19 +150,90 @@ mod tests {
     #[test]
     fn a_quote_in_the_wrong_currency_is_never_written_down_as_the_journals() {
         let prices = vec![
-            pd("2026-11-20", "VOD", 7000, "GBP"),
-            pd("2026-11-20", "SAP", 20000, "EUR"),
+            pd("2026-11-20", "SAP", 20000, "$"),
+            pd("2026-11-20", "AAPL", 20000, "€"),
         ];
         let live = live_price_directives(
             &prices,
             &[
-                quote("VOD", 7100, "2026-11-26", Some("GBp")),
                 quote("SAP", 20100, "2026-11-26", Some("EUR")),
+                quote("AAPL", 20100, "2026-11-26", Some("USD")),
             ],
             "2026-11-26",
+            &untagged(),
+        );
+        assert!(live.is_empty(), "{live:?}");
+    }
+
+    /// The journal's glyphs fit the codes they stand for: `€` is EUR and `₹`
+    /// is INR, not only a commodity literally named `EUR`.
+    #[test]
+    fn a_glyph_fits_the_code_it_stands_for() {
+        let prices = vec![
+            pd("2026-11-20", "SAP", 20000, "€"),
+            pd("2026-11-20", "INFY", 150_000, "₹"),
+            pd("2026-11-20", "NESN", 9000, "CHF"),
+        ];
+        let live = live_price_directives(
+            &prices,
+            &[
+                quote("SAP", 20100, "2026-11-26", Some("EUR")),
+                quote("INFY", 151_000, "2026-11-26", Some("INR")),
+                quote("NESN", 9100, "2026-11-26", Some("CHF")),
+            ],
+            "2026-11-26",
+            &untagged(),
+        );
+        let priced: Vec<(&str, &str)> = live
+            .iter()
+            .map(|p| (p.commodity.0.as_str(), p.price.commodity.0.as_str()))
+            .collect();
+        assert_eq!(priced, [("SAP", "€"), ("INFY", "₹"), ("NESN", "CHF")]);
+    }
+
+    /// A London quote in pence is the pound's, divided by 100.
+    #[test]
+    fn a_quote_in_pence_is_written_in_pounds() {
+        let prices = vec![
+            pd("2026-11-20", "VOD", 70, "£"),
+            pd("2026-11-20", "BARC", 200, "GBP"),
+        ];
+        let live = live_price_directives(
+            &prices,
+            &[
+                // 7,100.00p and 210.50p.
+                quote("VOD", 710_000, "2026-11-26", Some("GBp")),
+                quote("BARC", 21050, "2026-11-26", Some("GBp")),
+            ],
+            "2026-11-26",
+            &untagged(),
+        );
+        assert_eq!(live.len(), 2);
+        assert_eq!(live[0].price.commodity.0, "£");
+        assert_eq!(live[0].price.quantity, Dec::new(71, 0));
+        assert_eq!(live[1].price.commodity.0, "GBP");
+        assert_eq!(live[1].price.quantity, Dec::new(2105, 3));
+    }
+
+    /// In a book whose `$` is the Canadian dollar, a US-dollar quote does
+    /// not fit `$`, and a Canadian one does.
+    #[test]
+    fn a_currency_tag_decides_what_a_dollar_quote_fits() {
+        let prices = vec![
+            pd("2026-11-20", "AAPL", 30000, "$"),
+            pd("2026-11-20", "SHOP", 15000, "$"),
+        ];
+        let live = live_price_directives(
+            &prices,
+            &[
+                quote("AAPL", 29500, "2026-11-26", Some("USD")),
+                quote("SHOP", 15100, "2026-11-26", Some("CAD")),
+            ],
+            "2026-11-26",
+            &tagged("$", "CAD"),
         );
         let symbols: Vec<&str> = live.iter().map(|p| p.commodity.0.as_str()).collect();
-        assert_eq!(symbols, ["SAP"]);
+        assert_eq!(symbols, ["SHOP"]);
     }
 
     #[test]
@@ -161,6 +247,7 @@ mod tests {
             &prices,
             &[quote("VTI", 29500, "2026-11-26", None)],
             "2026-11-26",
+            &untagged(),
         );
         assert_eq!(live[0].price.commodity.0, "$");
     }

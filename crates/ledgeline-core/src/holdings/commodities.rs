@@ -215,13 +215,6 @@ pub fn counting_units(txns: &[Transaction]) -> BTreeSet<Commodity> {
         .collect()
 }
 
-/// True for the spellings of the US dollar a journal may use: a quote in USD
-/// needs no conversion into any of them.
-#[must_use]
-pub fn is_us_dollar(commodity: &str) -> bool {
-    matches!(commodity, "$" | "USD" | "US$")
-}
-
 /// The ISO-4217 code a currency commodity stands for by Ledgeline's built-in
 /// table, when it can only mean one: `$`/`US$` → `USD`, `€` → `EUR`, `₹` →
 /// `INR`, the prefixed dollars (`C$` → `CAD`, `R$` → `BRL`, …), and an active

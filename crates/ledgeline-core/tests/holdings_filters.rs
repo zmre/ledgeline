@@ -3,7 +3,8 @@
 //! every expected number is hand-checkable from the text above it.
 
 use ledgeline_core::holdings::{
-    AnchorHorizon, HoldingsScope, LiveQuote, ScopeMode, SeriesWindow, anchor_range, anchor_window,
+    AnchorHorizon, CurrencyCodes, HoldingsScope, LiveQuote, ScopeMode, SeriesWindow, anchor_range,
+    anchor_window,
     compute_holdings, first_holding_date, first_other_holding_date, holdings_flows,
     holdings_series, live_price_directives, other_holdings, other_holdings_series,
 };
@@ -300,7 +301,12 @@ fn a_live_quote_values_today_and_overrides_todays_close() {
         currency: Some("USD".to_string()),
     }];
     let mut prices = journal.prices.to_directives();
-    prices.extend(live_price_directives(&journal.prices, &quotes, today));
+    prices.extend(live_price_directives(
+        &journal.prices,
+        &quotes,
+        today,
+        &CurrencyCodes::from_tags(&journal.commodity_tags),
+    ));
     let report = |prices, as_of: &str| {
         compute_holdings(
             &journal.transactions,
