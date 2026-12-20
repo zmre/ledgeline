@@ -123,7 +123,8 @@ pub fn convert(input: &NativeInput<'_>, read: &mut ReadFile<'_>) -> Result<Conve
 }
 
 /// [`convert`], then `aliases` over every posting: what
-/// `hledger --alias=… print -f DATA --rules RULES` prints, as transactions.
+/// `hledger --alias=… print -f DATA --rules RULES` prints, as transactions
+/// (with `--ignore-lots` on hledger 2, as imports run it).
 /// Candidate scoring and the rule previews read this.
 ///
 /// # Errors

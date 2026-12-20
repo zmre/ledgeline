@@ -146,7 +146,8 @@ pub struct Origin {
 /// The result of a conversion.
 #[derive(Debug, Clone)]
 pub struct Conversion {
-    /// The transactions, in hledger's order.
+    /// The transactions, in hledger's order, as hledger 2 reads them with
+    /// `--ignore-lots` ([`crate::lots::ignoring_lots`]), as an import does.
     pub journal: Journal,
     /// Where each transaction came from, in the same order.
     pub origins: Vec<Origin>,
@@ -339,6 +340,8 @@ pub fn convert_with(program: &Program, csv: &Path, bytes: &[u8]) -> Result<Conve
         ))
         .on_record(origin.record, origin.line));
     }
+    // The entries as an import reads them: hledger 2 with `--ignore-lots`.
+    let journal = crate::lots::ignoring_lots(&journal);
     let dedup = match &program.settings.dedup {
         None | Some((DedupMode::Date, _)) => Dedup::Date,
         Some((DedupMode::Uid(_) | DedupMode::Record, _)) => Dedup::Uid,
@@ -811,5 +814,37 @@ mod tests {
             &[],
         );
         assert_eq!(out, "2026-01-01 ACME a\n  a 5\n  commajoined -5\n");
+    }
+
+    /// A lot subaccount in an account rule (hledger #2882) is read as
+    /// `hledger --ignore-lots` reads it, and written as `hledger import`
+    /// writes it: the name, with the lot on the amount too, and the blank
+    /// leg left blank.
+    #[test]
+    fn a_lot_subaccount_rule_reads_and_writes_as_hledger_imports_it() {
+        let conversion = run(
+            "2026-01-15,1.500\n",
+            "fields date, cost\ndecimal-mark ,\naccount1 assets:b:{%date, %cost EUR}\n\
+             amount1 2 AAA\naccount2 equity:x\n",
+            &[],
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let txn = &conversion.journal.transactions[0];
+        assert_eq!(txn.postings[0].account.0, "assets:b:{2026-01-15, 1500 EUR}");
+        assert_eq!(txn.postings[1].amounts[0].quantity, crate::Dec::new(-2, 0));
+        let text = crate::import::engine::print_text(&conversion.journal);
+        let lines: Vec<String> = text
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        assert_eq!(
+            lines[..3],
+            [
+                "2026-01-15",
+                "assets:b:{2026-01-15, 1500 EUR} 2 AAA {2026-01-15, 1500 EUR}",
+                "equity:x",
+            ],
+            "{text}"
+        );
     }
 }

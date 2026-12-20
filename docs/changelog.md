@@ -116,6 +116,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Unbilled time is estimated from the exact time.** The To bill page priced each line from hours cut to nine places, so five minutes at $10.50 showed $0.87 instead of $0.88.
 - **One number style per commodity, as hledger shows it.** A commodity with no `commodity` directive now shows all its amounts in one style, worked out from them as hledger does: the symbol where its first amount puts it, the digit groups of the first amount written with them, and the decimal mark those groups imply, else the first one written. So `EUR10.00` and `1.000,00 EUR` in one journal show as `EUR10,00` and `EUR1.000,00`, in the journal, reports and exports. The amounts themselves are unchanged.
 - **`decimal-mark` says how numbers are read, as in hledger.** Under `decimal-mark ,`, a commodity written only in whole numbers (`2 AAA`) now shows any decimals with `.`, as hledger shows them. An amount Ledgeline writes into such a journal uses `,`, also in a commodity the journal hasn't used yet, so it reads back as entered.
+- **Lot subaccounts in a rules file import as hledger imports them.** An account rule that names a lot subaccount (`account1 assets:broker:{%date, %cost EUR}`) keeps that name in the preview and in the entry written, with the lot on the amount too, and a blank leg opposite an equity account takes the units (`-2 AAA`) rather than the cost, as `hledger import` does.
 
 ## 0.5.0
 

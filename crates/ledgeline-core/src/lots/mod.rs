@@ -267,6 +267,93 @@ pub fn apply_journal(journal: &Journal) -> Journal {
     out
 }
 
+/// The journal as hledger 2 reads it with `--ignore-lots`: what an import
+/// shows, the entries as the rules wrote them. hledger still reads every lot
+/// and balances lot entries its lot-aware way, and does no more:
+///
+/// - A lot subaccount stays in the account name, spelled as hledger writes a
+///   lot name (`assets:b:{2026-01-15, 1500 EUR}` for `{2026-01-15, 1.500
+///   EUR}` under `decimal-mark ,`), and its lot is on the amount too, as
+///   `print` then shows it (`2 AAA {2026-01-15, 1500 EUR}`).
+/// - An amountless leg is inferred as lot tracking infers it: in units
+///   opposite an equity posting (`-2 AAA`), else at the basis, which becomes
+///   the lot posting's `@` (inferred: `print` leaves it out).
+/// - No lot is selected or collapsed and no gain posting is added. An entry
+///   whose lot stages fail is kept as read, as hledger skips the error.
+///
+/// Verified with hledger 2.0.99 `--ignore-lots print -O json` and `import
+/// --dry-run`, 2026-12-19.
+#[must_use]
+pub fn ignoring_lots(journal: &Journal) -> Journal {
+    if !config::has_lot_features(journal) {
+        return journal.clone();
+    }
+    let cfg = Config::new(journal);
+    let mut out = journal.clone();
+    for (index, txn) in journal.transactions.iter().enumerate() {
+        if !has_lotful_amounts(&cfg, txn) {
+            continue;
+        }
+        let mut t = WorkTxn::new(txn);
+        let mut postings = match balance::prebalance_ignoring_lots(&cfg, &mut t) {
+            Ok(()) => as_balanced(t),
+            Err(LotError(_)) => txn.postings.clone(),
+        };
+        for posting in &mut postings {
+            keep_lot_subaccount(posting);
+        }
+        out.transactions[index].postings = postings;
+    }
+    crate::parse::settle_after_lots(&mut out);
+    out
+}
+
+/// The postings of an entry lot-aware balancing has been through, without
+/// lot tracking's roles: a cost it inferred is marked inferred (the file
+/// writes none), and a basis it copied onto an amountless leg is dropped.
+fn as_balanced(t: WorkTxn) -> Vec<crate::model::Posting> {
+    t.postings
+        .into_iter()
+        .map(|work| {
+            let mut posting = work.posting;
+            if work.generated {
+                posting.generated = Some(Arc::new(Generated::Lots));
+                posting.elided = false;
+            }
+            if work.written.len() == posting.amounts.len() {
+                for (amount, written) in posting.amounts.iter_mut().zip(&work.written) {
+                    if written.cost.is_none()
+                        && let Some(cost) = amount.cost.as_deref_mut()
+                    {
+                        cost.inferred = true;
+                    }
+                }
+            }
+            strip_copied_basis(&work.written, work.role, &mut posting.amounts);
+            posting.lot = None;
+            posting
+        })
+        .collect()
+}
+
+/// A posting that wrote its lot as a subaccount keeps it in its account name
+/// (see [`ignoring_lots`]); the lot stays on the amount, in hledger's
+/// notation.
+fn keep_lot_subaccount(posting: &mut crate::model::Posting) {
+    let [amount] = posting.amounts.as_mut_slice() else {
+        return;
+    };
+    let Some(lot) = amount
+        .lot
+        .as_deref_mut()
+        .filter(|lot| lot.notation == crate::model::LotNotation::Subaccount)
+    else {
+        return;
+    };
+    posting.account.0 = format!("{}:{}", posting.account.0, work::Basis::of(lot).name());
+    lot.notation = crate::model::LotNotation::Hledger;
+}
+
 /// A balance assertion on a posting that writes its lot subaccount
 /// (`assets:stocks:{2026-01-15, $50}  -10 AAPL = 0 AAPL`) asserts that lot's
 /// balance: hledger 2 checks it, before lot processing, against the postings
@@ -701,5 +788,118 @@ fn unit_cost_to_total(amount: &Amount) -> Amount {
     Amount {
         cost: Some(Box::new(total_cost)),
         ..amount.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decimal::Dec;
+    use crate::model::{LotNotation, Posting};
+    use crate::parse::parse_journal;
+
+    fn read(text: &str) -> Journal {
+        parse_journal(text, "t.journal").expect("parses")
+    }
+
+    fn accounts(txn: &Transaction) -> Vec<&str> {
+        txn.postings
+            .iter()
+            .map(|posting| posting.account.0.as_str())
+            .collect()
+    }
+
+    fn only(posting: &Posting) -> &Amount {
+        match posting.amounts.as_slice() {
+            [amount] => amount,
+            other => panic!("one amount, got {other:?}"),
+        }
+    }
+
+    /// hledger 2.0.99 `--ignore-lots print -O json`: the name stays, in
+    /// hledger's spelling, and the equity leg takes the units.
+    #[test]
+    fn ignoring_lots_keeps_a_lot_subaccount_and_balances_in_units() {
+        let raw = read(concat!(
+            "decimal-mark ,\n\n2026-01-15\n",
+            "    assets:b:{2026-01-15, 1.500 EUR}    2 AAA\n",
+            "    equity:x\n",
+        ));
+        let view = ignoring_lots(&raw);
+        let txn = &view.transactions[0];
+        assert_eq!(
+            accounts(txn),
+            ["assets:b:{2026-01-15, 1500 EUR}", "equity:x"]
+        );
+        let lotted = only(&txn.postings[0]);
+        let lot = lotted.lot.as_deref().expect("the lot stays on the amount");
+        assert_eq!(lot.notation, LotNotation::Hledger);
+        assert_eq!(lot.date.as_deref(), Some("2026-01-15"));
+        assert!(lotted.cost.is_none(), "opposite equity, no `@` is inferred");
+        let units = only(&txn.postings[1]);
+        assert_eq!(
+            (units.commodity.0.as_str(), units.quantity),
+            ("AAA", Dec::new(-2, 0))
+        );
+        assert!(units.lot.is_none() && units.cost.is_none());
+        // Journal reading is unchanged: lot tracking collapses the name.
+        assert_eq!(
+            accounts(&apply_journal(&raw).transactions[0]),
+            ["assets:b", "equity:x"]
+        );
+    }
+
+    /// Opposite any other account the basis becomes the `@`, inferred, and
+    /// the leg is balanced at it.
+    #[test]
+    fn ignoring_lots_infers_the_cost_opposite_cash() {
+        let raw = read(concat!(
+            "2026-01-15\n",
+            "    assets:b:{2026-01-15, EUR 1,500.00}    2 AAA\n",
+            "    assets:cash\n",
+        ));
+        let view = ignoring_lots(&raw);
+        let txn = &view.transactions[0];
+        assert_eq!(
+            accounts(txn),
+            ["assets:b:{2026-01-15, EUR 1500.00}", "assets:cash"]
+        );
+        let cost = only(&txn.postings[0]).cost.as_deref().expect("a cost");
+        assert!(cost.inferred, "the file writes no `@`");
+        assert_eq!(cost.amount.quantity, Dec::new(150_000, 2));
+        let cash = only(&txn.postings[1]);
+        assert_eq!(cash.quantity, Dec::new(-300_000, 2));
+        // Written as `hledger import` writes it, without the `@`.
+        let text = crate::import::engine::print_text(&view);
+        assert!(
+            text.contains("{2026-01-15, EUR 1500.00}") && !text.contains('@'),
+            "{text}"
+        );
+    }
+
+    /// A lot annotation balances the same way, and keeps its account.
+    #[test]
+    fn ignoring_lots_balances_an_annotated_lot_in_units_too() {
+        let raw = read(concat!(
+            "2026-01-15\n",
+            "    assets:b    2 AAA {2026-01-15, 1500 EUR}\n",
+            "    equity:x\n",
+        ));
+        // The parser alone balances at the basis.
+        assert_eq!(
+            only(&raw.transactions[0].postings[1]).quantity,
+            Dec::new(-3000, 0)
+        );
+        let view = ignoring_lots(&raw);
+        let txn = &view.transactions[0];
+        assert_eq!(accounts(txn), ["assets:b", "equity:x"]);
+        assert_eq!(only(&txn.postings[1]).quantity, Dec::new(-2, 0));
+    }
+
+    #[test]
+    fn ignoring_lots_leaves_a_journal_without_lots_alone() {
+        let raw = read("2026-01-15\n    assets:b:{x}    $5\n    assets:cash\n");
+        let view = ignoring_lots(&raw);
+        assert_eq!(view.transactions, raw.transactions);
     }
 }
