@@ -1,0 +1,8 @@
+; check commodities: total costs (@@) are not checked either.
+commodity EUR
+account assets:bank
+account assets:cash
+
+2026-01-01 transfer
+    assets:bank  10 EUR @@ $11
+    assets:cash  -10 EUR @@ $11

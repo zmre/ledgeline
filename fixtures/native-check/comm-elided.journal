@@ -1,0 +1,8 @@
+; check commodities: an amount inferred for an amountless posting is checked.
+commodity EUR
+account assets:bank
+account equity
+
+2026-01-01 exchange
+    assets:bank  10 EUR @ $1.10
+    equity

@@ -1,0 +1,11 @@
+; check accounts: accounts in an included timedot file are checked.
+commodity $1000.00
+commodity 1.00
+account assets:bank
+account expenses:food
+
+include include/hours.timedot
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

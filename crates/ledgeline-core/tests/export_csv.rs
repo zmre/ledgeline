@@ -67,8 +67,12 @@ fn journals(dir: &Path) -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             // `oracle/` is the oracle's test corpus (hledger's own test
-            // journals among it, some failing on purpose), not books.
-            if path.is_dir() && !path.ends_with("fixtures/oracle") {
+            // journals among it, some failing on purpose), not books, and
+            // `native-check/` probes `hledger check` failures on purpose.
+            if path.is_dir()
+                && !path.ends_with("fixtures/oracle")
+                && !path.ends_with("fixtures/native-check")
+            {
                 stack.push(path);
             } else if path.extension().is_some_and(|ext| ext == "journal") {
                 found.push(path);

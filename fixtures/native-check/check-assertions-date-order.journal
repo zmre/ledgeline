@@ -1,0 +1,14 @@
+; check (assertions): assertions are checked in date order, so the
+; earliest-dated failure is named, though it is later in the file.
+commodity $1000.00
+account assets:bank
+account assets:cash
+account equity
+
+2026-03-01 later
+    assets:bank  $10 = $99
+    equity  $-10
+
+2026-01-01 earlier
+    assets:cash  $10 = $98
+    equity  $-10

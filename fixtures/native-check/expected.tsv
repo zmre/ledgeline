@@ -1,0 +1,257 @@
+# hledger's verdicts on the fixtures here; scripts/gen-native-check-golden.sh writes this.
+# fixture	command	outcome	location
+acct-alias-after-declaration.journal	check	pass
+acct-alias-after-declaration.journal	accounts	fail	acct-alias-after-declaration.journal:10
+acct-alias-after-declaration.journal	commodities	pass
+acct-alias-rewrites-declaration.journal	check	pass
+acct-alias-rewrites-declaration.journal	accounts	pass
+acct-alias-rewrites-declaration.journal	commodities	pass
+acct-alias-tag.journal	check	pass
+acct-alias-tag.journal	accounts	pass
+acct-alias-tag.journal	commodities	pass
+acct-alias-to-declared.journal	check	pass
+acct-alias-to-declared.journal	accounts	pass
+acct-alias-to-declared.journal	commodities	pass
+acct-apply-account.journal	check	pass
+acct-apply-account.journal	accounts	pass
+acct-apply-account.journal	commodities	pass
+acct-assert-directive.journal	check	pass
+acct-assert-directive.journal	accounts	pass
+acct-assert-directive.journal	commodities	pass
+acct-assertion-posting.journal	check	pass
+acct-assertion-posting.journal	accounts	fail	acct-assertion-posting.journal:12
+acct-assertion-posting.journal	commodities	pass
+acct-auto-rule.journal	check	pass
+acct-auto-rule.journal	accounts	pass
+acct-auto-rule.journal	commodities	pass
+acct-balanced-virtual.journal	check	pass
+acct-balanced-virtual.journal	accounts	fail	acct-balanced-virtual.journal:9
+acct-balanced-virtual.journal	commodities	pass
+acct-case.journal	check	pass
+acct-case.journal	accounts	fail	acct-case.journal:7
+acct-case.journal	commodities	pass
+acct-conversion-postings.journal	check	pass
+acct-conversion-postings.journal	accounts	fail	acct-conversion-postings.journal:10
+acct-conversion-postings.journal	commodities	pass
+acct-declared-later.journal	check	pass
+acct-declared-later.journal	accounts	pass
+acct-declared-later.journal	commodities	pass
+acct-exact-name.journal	check	pass
+acct-exact-name.journal	accounts	fail	acct-exact-name.journal:8
+acct-exact-name.journal	commodities	pass
+acct-file-order.journal	check	pass
+acct-file-order.journal	accounts	fail	acct-file-order.journal:8
+acct-file-order.journal	commodities	pass
+acct-first-posting.journal	check	pass
+acct-first-posting.journal	accounts	fail	acct-first-posting.journal:5
+acct-first-posting.journal	commodities	pass
+acct-generated-gain.journal	check	pass
+acct-generated-gain.journal	accounts	pass
+acct-generated-gain.journal	commodities	pass
+acct-include-order.journal	check	pass
+acct-include-order.journal	accounts	fail	include/undeclared.journal:7
+acct-include-order.journal	commodities	pass
+acct-lot-subaccount.journal	check	pass
+acct-lot-subaccount.journal	accounts	pass
+acct-lot-subaccount.journal	commodities	pass
+acct-periodic.journal	check	pass
+acct-periodic.journal	accounts	pass
+acct-periodic.journal	commodities	pass
+acct-posting-comment-lines.journal	check	pass
+acct-posting-comment-lines.journal	accounts	fail	acct-posting-comment-lines.journal:10
+acct-posting-comment-lines.journal	commodities	pass
+acct-regex-alias.journal	check	pass
+acct-regex-alias.journal	accounts	pass
+acct-regex-alias.journal	commodities	pass
+acct-timeclock.journal	check	pass
+acct-timeclock.journal	accounts	fail	include/hours.timeclock:1
+acct-timeclock.journal	commodities	pass
+acct-timedot.journal	check	pass
+acct-timedot.journal	accounts	fail	include/hours.timedot:2
+acct-timedot.journal	commodities	pass
+acct-virtual.journal	check	pass
+acct-virtual.journal	accounts	fail	acct-virtual.journal:9
+acct-virtual.journal	commodities	pass
+acct-written-gain.journal	check	pass
+acct-written-gain.journal	accounts	fail	acct-written-gain.journal:14
+acct-written-gain.journal	commodities	pass
+check-assert-directive.journal	check	fail	check-assert-directive.journal:6
+check-assert-directive.journal	accounts	fail	check-assert-directive.journal:6
+check-assert-directive.journal	commodities	fail	check-assert-directive.journal:6
+check-assertion-before-assert-directive.journal	check	fail	check-assertion-before-assert-directive.journal:15
+check-assertion-before-assert-directive.journal	accounts	fail	check-assertion-before-assert-directive.journal:15
+check-assertion-before-assert-directive.journal	commodities	fail	check-assertion-before-assert-directive.journal:15
+check-assertion.journal	check	fail	check-assertion.journal:7
+check-assertion.journal	accounts	fail	check-assertion.journal:7
+check-assertion.journal	commodities	fail	check-assertion.journal:7
+check-assertions-date-order.journal	check	fail	check-assertions-date-order.journal:13
+check-assertions-date-order.journal	accounts	fail	check-assertions-date-order.journal:13
+check-assertions-date-order.journal	commodities	fail	check-assertions-date-order.journal:13
+check-auto-unbalanced.journal	check	pass
+check-auto-unbalanced.journal	accounts	pass
+check-auto-unbalanced.journal	commodities	pass
+check-balanced-virtual-unbalanced.journal	check	fail	check-balanced-virtual-unbalanced.journal:9
+check-balanced-virtual-unbalanced.journal	accounts	fail	check-balanced-virtual-unbalanced.journal:9
+check-balanced-virtual-unbalanced.journal	commodities	fail	check-balanced-virtual-unbalanced.journal:9
+check-clean.journal	check	pass
+check-clean.journal	accounts	pass
+check-clean.journal	commodities	pass
+check-csv-include.journal	check	pass
+check-csv-include.journal	accounts	fail	include/bank.csv:2
+check-csv-include.journal	commodities	pass
+check-decimal-mark-directive.journal	check	fail	check-decimal-mark-directive.journal:4
+check-decimal-mark-directive.journal	accounts	fail	check-decimal-mark-directive.journal:4
+check-decimal-mark-directive.journal	commodities	fail	check-decimal-mark-directive.journal:4
+check-implicit-conversion.journal	check	pass
+check-implicit-conversion.journal	accounts	pass
+check-implicit-conversion.journal	commodities	pass
+check-lots-before-assertion.journal	check	fail	check-lots-before-assertion.journal:13
+check-lots-before-assertion.journal	accounts	fail	check-lots-before-assertion.journal:13
+check-lots-before-assertion.journal	commodities	fail	check-lots-before-assertion.journal:13
+check-lots.journal	check	fail	check-lots.journal:8
+check-lots.journal	accounts	fail	check-lots.journal:8
+check-lots.journal	commodities	fail	check-lots.journal:8
+check-periodic-unbalanced.journal	check	pass
+check-periodic-unbalanced.journal	accounts	pass
+check-periodic-unbalanced.journal	commodities	pass
+check-timedot-assertion.journal	check	fail	check-timedot-assertion.journal:9
+check-timedot-assertion.journal	accounts	fail	check-timedot-assertion.journal:9
+check-timedot-assertion.journal	commodities	fail	check-timedot-assertion.journal:9
+check-type-comment-line.journal	check	fail	check-type-comment-line.journal:5
+check-type-comment-line.journal	accounts	fail	check-type-comment-line.journal:5
+check-type-comment-line.journal	commodities	fail	check-type-comment-line.journal:5
+check-type-empty.journal	check	fail	check-type-empty.journal:3
+check-type-empty.journal	accounts	fail	check-type-empty.journal:3
+check-type-empty.journal	commodities	fail	check-type-empty.journal:3
+check-type-income.journal	check	fail	check-type-income.journal:4
+check-type-income.journal	accounts	fail	check-type-income.journal:4
+check-type-income.journal	commodities	fail	check-type-income.journal:4
+check-type-invalid.journal	check	fail	check-type-invalid.journal:4
+check-type-invalid.journal	accounts	fail	check-type-invalid.journal:4
+check-type-invalid.journal	commodities	fail	check-type-invalid.journal:4
+check-type-plural.journal	check	fail	check-type-plural.journal:4
+check-type-plural.journal	accounts	fail	check-type-plural.journal:4
+check-type-plural.journal	commodities	fail	check-type-plural.journal:4
+check-type-repeat.journal	check	fail	check-type-repeat.journal:6
+check-type-repeat.journal	accounts	fail	check-type-repeat.journal:6
+check-type-repeat.journal	commodities	fail	check-type-repeat.journal:6
+check-type-valid.journal	check	pass
+check-type-valid.journal	accounts	pass
+check-type-valid.journal	commodities	pass
+check-unbalanced-before-assertion.journal	check	fail	check-unbalanced-before-assertion.journal:12
+check-unbalanced-before-assertion.journal	accounts	fail	check-unbalanced-before-assertion.journal:12
+check-unbalanced-before-assertion.journal	commodities	fail	check-unbalanced-before-assertion.journal:12
+check-unbalanced-before-lots.journal	check	fail	check-unbalanced-before-lots.journal:14
+check-unbalanced-before-lots.journal	accounts	fail	check-unbalanced-before-lots.journal:14
+check-unbalanced-before-lots.journal	commodities	fail	check-unbalanced-before-lots.journal:14
+check-unbalanced-file-order.journal	check	fail	check-unbalanced-file-order.journal:7
+check-unbalanced-file-order.journal	accounts	fail	check-unbalanced-file-order.journal:7
+check-unbalanced-file-order.journal	commodities	fail	check-unbalanced-file-order.journal:7
+check-unbalanced.journal	check	fail	check-unbalanced.journal:6
+check-unbalanced.journal	accounts	fail	check-unbalanced.journal:6
+check-unbalanced.journal	commodities	fail	check-unbalanced.journal:6
+comm-alias-after.journal	check	pass
+comm-alias-after.journal	accounts	pass
+comm-alias-after.journal	commodities	pass
+comm-alias.journal	check	pass
+comm-alias.journal	accounts	pass
+comm-alias.journal	commodities	pass
+comm-amount-before-assertion.journal	check	pass
+comm-amount-before-assertion.journal	accounts	pass
+comm-amount-before-assertion.journal	commodities	fail	comm-amount-before-assertion.journal:6
+comm-assertion-bare-zero.journal	check	pass
+comm-assertion-bare-zero.journal	accounts	pass
+comm-assertion-bare-zero.journal	commodities	fail	comm-assertion-bare-zero.journal:8
+comm-assertion.journal	check	pass
+comm-assertion.journal	accounts	pass
+comm-assertion.journal	commodities	fail	comm-assertion.journal:7
+comm-bare-declared-quoted.journal	check	pass
+comm-bare-declared-quoted.journal	accounts	pass
+comm-bare-declared-quoted.journal	commodities	pass
+comm-bare-declared.journal	check	pass
+comm-bare-declared.journal	accounts	pass
+comm-bare-declared.journal	commodities	pass
+comm-bare-number.journal	check	pass
+comm-bare-number.journal	accounts	pass
+comm-bare-number.journal	commodities	fail	comm-bare-number.journal:8
+comm-bare-zero.journal	check	pass
+comm-bare-zero.journal	accounts	pass
+comm-bare-zero.journal	commodities	pass
+comm-cost-only.journal	check	pass
+comm-cost-only.journal	accounts	pass
+comm-cost-only.journal	commodities	pass
+comm-cost-posting-line.journal	check	pass
+comm-cost-posting-line.journal	accounts	pass
+comm-cost-posting-line.journal	commodities	fail	comm-cost-posting-line.journal:9
+comm-d-bare-zero.journal	check	pass
+comm-d-bare-zero.journal	accounts	pass
+comm-d-bare-zero.journal	commodities	fail	comm-d-bare-zero.journal:8
+comm-declared-after.journal	check	pass
+comm-declared-after.journal	accounts	pass
+comm-declared-after.journal	commodities	pass
+comm-default-d.journal	check	pass
+comm-default-d.journal	accounts	pass
+comm-default-d.journal	commodities	fail	comm-default-d.journal:8
+comm-elided-zero.journal	check	pass
+comm-elided-zero.journal	accounts	pass
+comm-elided-zero.journal	commodities	pass
+comm-elided.journal	check	pass
+comm-elided.journal	accounts	pass
+comm-elided.journal	commodities	fail	comm-elided.journal:8
+comm-generated-gain.journal	check	pass
+comm-generated-gain.journal	accounts	pass
+comm-generated-gain.journal	commodities	fail	comm-generated-gain.journal:15
+comm-implicit-conversion.journal	check	pass
+comm-implicit-conversion.journal	accounts	pass
+comm-implicit-conversion.journal	commodities	fail	comm-implicit-conversion.journal:9
+comm-lot-basis-only.journal	check	pass
+comm-lot-basis-only.journal	accounts	pass
+comm-lot-basis-only.journal	commodities	pass
+comm-price-base.journal	check	pass
+comm-price-base.journal	accounts	pass
+comm-price-base.journal	commodities	fail	comm-price-base.journal:6
+comm-price-both.journal	check	pass
+comm-price-both.journal	accounts	pass
+comm-price-both.journal	commodities	fail	comm-price-both.journal:4
+comm-price-include.journal	check	pass
+comm-price-include.journal	accounts	pass
+comm-price-include.journal	commodities	fail	include/prices.journal:2
+comm-price-quote.journal	check	pass
+comm-price-quote.journal	accounts	pass
+comm-price-quote.journal	commodities	fail	comm-price-quote.journal:7
+comm-prices-file-order.journal	check	pass
+comm-prices-file-order.journal	accounts	pass
+comm-prices-file-order.journal	commodities	fail	comm-prices-file-order.journal:4
+comm-prices-first.journal	check	pass
+comm-prices-first.journal	accounts	pass
+comm-prices-first.journal	commodities	fail	comm-prices-first.journal:11
+comm-symbol-only.journal	check	pass
+comm-symbol-only.journal	accounts	pass
+comm-symbol-only.journal	commodities	pass
+comm-symbol-zero.journal	check	pass
+comm-symbol-zero.journal	accounts	pass
+comm-symbol-zero.journal	commodities	fail	comm-symbol-zero.journal:7
+comm-timeclock.journal	check	pass
+comm-timeclock.journal	accounts	pass
+comm-timeclock.journal	commodities	fail	include/hours.timeclock:1
+comm-timedot.journal	check	pass
+comm-timedot.journal	accounts	pass
+comm-timedot.journal	commodities	fail	include/hours.timedot:2
+comm-total-cost-only.journal	check	pass
+comm-total-cost-only.journal	accounts	pass
+comm-total-cost-only.journal	commodities	pass
+order-accounts-and-commodities.journal	check	pass
+order-accounts-and-commodities.journal	accounts	fail	order-accounts-and-commodities.journal:8
+order-accounts-and-commodities.journal	commodities	fail	order-accounts-and-commodities.journal:7
+order-assert-directive-before-accounts.journal	check	fail	order-assert-directive-before-accounts.journal:7
+order-assert-directive-before-accounts.journal	accounts	fail	order-assert-directive-before-accounts.journal:7
+order-assert-directive-before-accounts.journal	commodities	fail	order-assert-directive-before-accounts.journal:7
+order-assertion-before-accounts.journal	check	fail	order-assertion-before-accounts.journal:8
+order-assertion-before-accounts.journal	accounts	fail	order-assertion-before-accounts.journal:8
+order-assertion-before-accounts.journal	commodities	fail	order-assertion-before-accounts.journal:8
+order-assertion-before-commodities.journal	check	fail	order-assertion-before-commodities.journal:8
+order-assertion-before-commodities.journal	accounts	fail	order-assertion-before-commodities.journal:8
+order-assertion-before-commodities.journal	commodities	fail	order-assertion-before-commodities.journal:8
+order-unbalanced-before-accounts.journal	check	fail	order-unbalanced-before-accounts.journal:11
+order-unbalanced-before-accounts.journal	accounts	fail	order-unbalanced-before-accounts.journal:11
+order-unbalanced-before-accounts.journal	commodities	fail	order-unbalanced-before-accounts.journal:11

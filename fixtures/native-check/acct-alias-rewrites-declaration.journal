@@ -1,0 +1,10 @@
+; check accounts: an alias in force at an account directive rewrites the
+; declared name too, so `account food` here declares expenses:food.
+commodity $1000.00
+alias food = expenses:food
+account food
+account assets:bank
+
+2026-01-01 groceries
+    assets:bank  $-10
+    food  $10

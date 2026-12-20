@@ -1,0 +1,8 @@
+; check accounts: an account directive's alias: tag names the same account.
+commodity $1000.00
+account expenses:food  ; alias: groceries
+account assets:bank
+
+2026-01-01 market
+    assets:bank  $-10
+    groceries  $10

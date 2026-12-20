@@ -1,0 +1,10 @@
+; check accounts: a lot subaccount is exempt; only its base account needs a
+; declaration.
+commodity $1000.00
+commodity ACME
+account assets:broker
+account assets:bank
+
+2026-01-15 buy
+    assets:broker:{2026-01-15, $50}  10 ACME
+    assets:bank  $-500

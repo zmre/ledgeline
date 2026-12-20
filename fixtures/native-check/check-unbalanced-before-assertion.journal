@@ -1,0 +1,14 @@
+; check: an unbalanced entry is reported before a failed balance assertion,
+; though it is later in the file.
+commodity $1000.00
+account assets:bank
+account assets:cash
+account equity
+
+2026-01-01 bank
+    assets:bank  $10 = $11
+    equity  $-10
+
+2026-01-02 cash
+    assets:cash  $10
+    equity  $-9

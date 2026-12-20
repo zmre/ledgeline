@@ -1,0 +1,13 @@
+; check (autobalanced): balanced virtual postings must balance among
+; themselves.
+commodity $1000.00
+account assets:bank
+account equity
+account savings:goal
+account savings:spent
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity  $-10
+    [savings:goal]  $-10
+    [savings:spent]  $9

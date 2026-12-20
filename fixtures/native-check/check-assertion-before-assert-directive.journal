@@ -1,0 +1,16 @@
+; check (assertions): balance assertions are checked before assert
+; directives.
+commodity $1000.00
+account assets:bank
+account assets:cash
+account equity
+
+assert none  assets:cash
+
+2026-01-01 cash
+    assets:cash  $10
+    equity  $-10
+
+2026-01-02 bank
+    assets:bank  $10 = $11
+    equity  $-10

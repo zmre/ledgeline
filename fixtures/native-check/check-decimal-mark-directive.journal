@@ -1,0 +1,10 @@
+; check (parseable): under decimal-mark , a commodity directive written with a
+; period has no decimal mark hledger can read.
+decimal-mark ,
+commodity $1000.00
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity

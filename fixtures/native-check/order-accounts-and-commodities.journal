@@ -1,0 +1,8 @@
+; check accounts names the account; check commodities names the commodity;
+; plain check passes.
+commodity $1000.00
+account assets:bank
+
+2026-01-01 deposit
+    assets:bank  10 EUR
+    expenses:misc  -10 EUR

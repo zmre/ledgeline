@@ -1,0 +1,8 @@
+; check commodities: `commodity 1000.00` declares the no-symbol commodity.
+commodity 1000.00
+account assets:bank
+account expenses:food
+
+2026-01-01 groceries
+    assets:bank  -10
+    expenses:food  10

@@ -1,0 +1,11 @@
+; check accounts: accounts in an included timeclock file are checked.
+commodity $1000.00
+commodity 1.00h
+account assets:bank
+account expenses:food
+
+include include/hours.timeclock
+
+2026-01-01 groceries
+    assets:bank  $-10
+    expenses:food  $10

@@ -1,0 +1,4 @@
+; check commodities: with both sides of a P directive undeclared, its
+; commodity is named first.
+commodity $1000.00
+P 2026-01-01 EUR 1.10 GBP

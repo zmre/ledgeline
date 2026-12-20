@@ -1,0 +1,15 @@
+; check commodities: the amounts of the gain postings lot tracking generates
+; are checked; $ is otherwise only in lot bases here.
+commodity EUR
+commodity ACME
+account assets:broker
+account assets:bank
+account equity
+
+2026-01-15 gift
+    assets:broker  10 ACME {$50}
+    equity  -10 ACME
+
+2026-03-01 sell
+    assets:broker  -10 ACME {$50} @ 60 EUR
+    assets:bank  600 EUR

@@ -1,0 +1,9 @@
+; check accounts: an include's transactions are checked where the include
+; sits, so a problem in a file included first is reported first.
+include include/undeclared.journal
+commodity $1000.00
+account assets:bank
+
+2026-01-01 after the include
+    assets:bank  $-10
+    expenses:main  $10

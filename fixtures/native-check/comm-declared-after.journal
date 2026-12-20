@@ -1,0 +1,9 @@
+; check commodities: a declaration after the amounts still declares them.
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity  $-10
+
+commodity $1000.00

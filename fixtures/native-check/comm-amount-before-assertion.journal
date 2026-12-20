@@ -1,0 +1,7 @@
+; check commodities: a posting's amount is checked before its assertion.
+account assets:bank
+account equity
+
+2026-01-01 deposit
+    assets:bank  10 EUR = 0 GBP
+    equity

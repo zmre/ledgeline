@@ -1,0 +1,8 @@
+; check (parseable): an empty type: tag is an error.
+commodity $1000.00
+account assets:bank  ; type:
+account equity
+
+2026-01-01 deposit
+    assets:bank  $10
+    equity

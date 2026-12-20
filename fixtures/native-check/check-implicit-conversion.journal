@@ -1,0 +1,10 @@
+; check: an implicit conversion between two commodities balances; only
+; strict mode's `balanced` check refuses it.
+commodity $1000.00
+commodity EUR
+account assets:bank
+account equity
+
+2026-01-01 exchange
+    assets:bank  10 EUR
+    equity  $-11
