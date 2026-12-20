@@ -32,6 +32,7 @@ pub mod budget;
 pub mod budget_summary;
 pub mod cash_flow;
 pub mod cash_flow_statement;
+pub mod conversion;
 pub mod flows;
 pub mod income_statement;
 pub mod insights;
@@ -96,6 +97,10 @@ pub use cash_flow_statement::{
     CfOpts, CfRole, CfRow, CfSection, CfSectionKind, CfTags, cash_flow_statement, cf_role_resolver,
     declared_cf_sections, is_closing_entry, parse_cf_section_tag,
 };
+pub use conversion::{
+    CommodityFilter, CommodityTally, Conversion, Converted, Converter, ReportCommodities,
+    ReportPrices, ShowIn,
+};
 pub use flows::{
     FlowGraph, FlowLink, FlowNode, FlowOpts, FlowReport, FlowSide, income_statement_flows,
 };
@@ -136,7 +141,7 @@ pub use subscriptions::{
     detect_subscriptions,
 };
 pub use types::{
-    PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,
+    FromCost, PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,
 };
 
 /// Errors surfaced by the report engine.
@@ -155,6 +160,13 @@ pub enum ReportError {
     /// message.
     #[error("{0}")]
     BalanceAssignment(String),
+    /// A report asked to show its amounts in a commodity that no price or
+    /// cost connects to anything the report holds.
+    #[error(
+        "cannot show this report in '{}': no price directive or cost connects any commodity on it to it",
+        .0.0
+    )]
+    Unconvertible(crate::model::Commodity),
 }
 
 impl From<crate::parse::ParseError> for ReportError {

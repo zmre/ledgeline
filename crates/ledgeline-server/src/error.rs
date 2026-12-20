@@ -241,14 +241,15 @@ impl IntoResponse for AppError {
 /// an arithmetic invariant of ours; `500` is reserved here for "our bug, nothing
 /// you can do". [`ReportError::BalanceAssignment`] — a `~` rule's assignment
 /// hledger refuses to expand — is the journal's to fix, so a `400` with
-/// hledger's sentence.
+/// hledger's sentence. [`ReportError::Unconvertible`] — a `valueIn` nothing on
+/// the report converts into — is the request's.
 impl From<ReportError> for AppError {
     fn from(error: ReportError) -> Self {
         let message = error.to_string();
         match error {
-            ReportError::InvalidBucketKey(_) | ReportError::BalanceAssignment(_) => {
-                Self::BadRequest(message)
-            }
+            ReportError::InvalidBucketKey(_)
+            | ReportError::BalanceAssignment(_)
+            | ReportError::Unconvertible(_) => Self::BadRequest(message),
             ReportError::Decimal(_) => Self::Internal(message),
         }
     }
