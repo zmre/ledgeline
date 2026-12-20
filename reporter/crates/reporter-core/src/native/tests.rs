@@ -97,7 +97,18 @@ fn books_with_no_receivable_account_say_how_to_declare_one() {
 
 #[test]
 fn hledger_reports_need_hledger() {
-    let error = run(&books(), "bal").expect_err("hledger");
+    let error = run(&books(), "reg").expect_err("hledger");
+    assert!(
+        matches!(error, EngineError::NeedsHledger { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn core_computes_balance_blocks() {
+    let table = run(&books(), "bal -t").expect("computed by core");
+    assert!(!table.rows.is_empty());
+    let error = run(&books(), "bal --budget").expect_err("hledger");
     assert!(
         matches!(error, EngineError::NeedsHledger { .. }),
         "{error:?}"

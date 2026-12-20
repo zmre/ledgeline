@@ -56,8 +56,9 @@ fn real_hledger_runs_every_report_shape() {
             .unwrap_or_else(|e| panic!("{source}: {e}"));
         assert_eq!(table.kind, kind, "{source}");
     }
+    // `reg` runs on hledger (core computes `bal` itself), so it is cached.
     let before = engine.cache_stats();
-    engine.run(&spec("bal"), &inputs).expect("cached");
+    engine.run(&spec("reg fitness"), &inputs).expect("cached");
     assert_eq!(engine.cache_stats().hits, before.hits + 1);
 
     // An hledger error comes back with the root redacted.
@@ -92,11 +93,13 @@ fn reporter_commands_run_natively_without_hledger() {
         .run(&spec("balances receivable -e 2026-02-01"), &inputs)
         .expect("native");
     assert_eq!(table.rows[0].name, "Acme");
-    // `print` is computed natively too; what core doesn't compute yet
-    // still needs hledger.
+    // `print` and `bal` are computed natively too; what core doesn't
+    // compute yet still needs hledger.
     let table = engine.run(&spec("print"), &inputs).expect("native print");
     assert_eq!(table.kind, TableKind::Transactions);
-    for source in ["bal", "print --cost"] {
+    let table = engine.run(&spec("bal"), &inputs).expect("native bal");
+    assert_eq!(table.kind, TableKind::Balance);
+    for source in ["bal --cost", "print --cost"] {
         let error = engine.run(&spec(source), &inputs).expect_err("no hledger");
         assert!(
             matches!(error, EngineError::Hledger(_)),
@@ -130,6 +133,8 @@ mod fake {
         std::fs::read_to_string(count).map_or(0, |text| text.lines().count())
     }
 
+    /// A balance report's JSON. The tests below run `bal -B`, which core
+    /// doesn't compute, so it reaches the stand-in.
     const BALANCE: &str = r#"printf '%s' '[[["a","a",0,[]]],[]]'"#;
 
     #[test]
@@ -148,21 +153,21 @@ mod fake {
             engine.run(&spec(source), &inputs).expect("runs")
         };
 
-        run("bal");
+        run("bal -B");
         assert_eq!(runs(&count), 1);
-        run("bal");
+        run("bal -B");
         assert_eq!(runs(&count), 1, "unchanged books: a cache hit");
-        run("bal -M");
+        run("bal -B -M");
         assert_eq!(runs(&count), 2, "a different spec is a miss");
 
         // The same bytes written again are still the same books.
         std::fs::write(&included, "2026-01-01 x\n    (a)  1\n").expect("rewrite");
-        run("bal");
+        run("bal -B");
         assert_eq!(runs(&count), 2);
 
         // A change to an INCLUDED file invalidates.
         std::fs::write(&included, "2026-01-01 x\n    (a)  2\n").expect("edit");
-        run("bal");
+        run("bal -B");
         assert_eq!(runs(&count), 3);
         let stats = engine.cache_stats();
         assert_eq!((stats.hits, stats.misses), (2, 3));
@@ -186,7 +191,7 @@ mod fake {
             .preflight(&[vp("all.journal")])
             .expect("pre-flight");
         for expected in 1..=2 {
-            match engine.run(&spec("bal"), &inputs) {
+            match engine.run(&spec("bal -B"), &inputs) {
                 Err(EngineError::Failed { stderr }) => {
                     assert_eq!(stderr, "hledger: Error: all.journal:1:1: bad");
                 }

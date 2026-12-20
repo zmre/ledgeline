@@ -170,8 +170,9 @@ fn a_missing_hledger_is_a_usage_error_naming_the_setting() {
 
 #[test]
 fn a_print_block_runs_without_hledger() {
-    // Core computes `print`, so a computer without hledger still shows it;
-    // a block that needs hledger says what and why it isn't there.
+    // Core computes `print` and `bal`, so a computer without hledger still
+    // shows them; a block that needs hledger says what and why it isn't
+    // there.
     let books = tempfile::tempdir().expect("tempdir");
     std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
     std::fs::write(
@@ -204,6 +205,10 @@ fn a_print_block_runs_without_hledger() {
         "{stdout}"
     );
     write_report("bal");
+    let (code, stdout, stderr) = without_hledger();
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("expenses:food"), "{stdout}");
+    write_report("reg");
     let (code, _, stderr) = without_hledger();
     assert_ne!(code, 0);
     assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
@@ -339,13 +344,24 @@ mod refused {
         // nothing is refused, so its silence there means something.
         let tools = tempfile::tempdir().expect("tempdir");
         let (script, log) = fake_hledger(tools.path());
-        // The report's first block, a plain `balance`, whose JSON the
-        // stand-in's `[[],[]]` is.
-        let money = fixtures().join("books/reports/money.md");
+        // A `balance` at cost, which core doesn't compute (so hledger runs),
+        // and whose JSON the stand-in's `[[],[]]` is.
+        let books = tempfile::tempdir().expect("tempdir");
+        std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
+        std::fs::write(
+            books.path().join("all.journal"),
+            "2026-01-02 Corner Market\n    expenses:food  $12.50\n    assets:checking\n",
+        )
+        .expect("write");
+        let report = books.path().join("r.md");
+        std::fs::write(
+            &report,
+            "---\ntype: report\njournal: all.journal\n---\n\n```ledgeline-report\nbal -B\n```\n",
+        )
+        .expect("write");
         let (code, stdout, stderr) = run(reporter()
             .arg("query")
-            .arg(&money)
-            .args(["--block", "lr-8d491868"])
+            .arg(&report)
             .env("LEDGELINE_HLEDGER", &script));
         assert_eq!(code, 0, "{stdout}{stderr}");
         let runs = std::fs::read_to_string(&log).expect("hledger ran");
