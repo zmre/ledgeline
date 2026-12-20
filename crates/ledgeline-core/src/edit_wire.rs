@@ -679,8 +679,26 @@ pub fn dec_from_wire(dec: &WireDecIn) -> Result<Dec, ImportError> {
 /// journal, else a sensible default. The side/spacing/decimal-mark this yields is
 /// what makes the formatted amount re-parse to the same value (and pass the
 /// editor's round-trip guard).
+///
+/// Under a `decimal-mark` directive the mark is the directive's: that is how
+/// the journal reads a number written into it, whatever mark the commodity
+/// shows. A commodity written only as whole numbers (`2 AAA`) shows `.`, and
+/// `2.5 AAA` would read as 25 under `decimal-mark ,`.
 pub fn infer_style(journal: &Journal, commodity: &Commodity, places: u32) -> AmountStyle {
-    find_style_for(journal, commodity).unwrap_or_else(|| default_style(commodity, places))
+    let mut style =
+        find_style_for(journal, commodity).unwrap_or_else(|| default_style(commodity, places));
+    if let Some(mark) = journal.decimal_mark {
+        style.decimal_mark = Some(mark);
+        // A group mark that is also the decimal mark could not be read back.
+        if style
+            .digit_groups
+            .as_deref()
+            .is_some_and(|groups| groups.mark == mark)
+        {
+            style.digit_groups = None;
+        }
+    }
+    style
 }
 
 fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyle> {
@@ -1185,4 +1203,61 @@ pub fn apply_edits(
         .apply_batch(&batch)
         .map_err(|error| attributed(error, edits))?;
     Ok(indices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse::parse_journal;
+
+    fn written(journal: &Journal, commodity: &str, quantity: Dec) -> String {
+        let commodity = Commodity(commodity.to_string());
+        let style = infer_style(journal, &commodity, quantity.places);
+        crate::edit::render_amount(&Amount {
+            commodity_as_written: None,
+            commodity,
+            quantity,
+            style,
+            cost: None,
+            lot: None,
+        })
+    }
+
+    /// Under `decimal-mark ,` a commodity that shows `.` (written only as
+    /// whole numbers) and one never seen are both written with `,`, so they
+    /// read back as written.
+    #[test]
+    fn a_decimal_mark_directive_decides_the_mark_written() {
+        let text = "decimal-mark ,\n\n2026-01-01\n    a  2 AAA\n    b  -2 AAA\n\n\
+                    2026-01-02\n    a  1.000 CCC\n    b  -1000 CCC\n";
+        let journal = parse_journal(text, "t.journal").expect("parses");
+        let shown = journal.transactions[0].postings[0].amounts[0]
+            .style
+            .decimal_mark;
+        assert_eq!(shown, Some('.'), "AAA shows a `.` mark, as hledger does");
+        assert_eq!(written(&journal, "AAA", Dec::new(25, 1)), "2,5 AAA");
+        assert_eq!(written(&journal, "NEW", Dec::new(25, 1)), "2,5 NEW");
+        assert_eq!(written(&journal, "CCC", Dec::new(12_345, 1)), "1234,5 CCC");
+        for (commodity, quantity) in [("AAA", Dec::new(25, 1)), ("CCC", Dec::new(12_345, 1))] {
+            let entry = format!(
+                "{text}\n2026-01-03\n    a  {}\n    b\n",
+                written(&journal, commodity, quantity)
+            );
+            let reread = parse_journal(&entry, "t.journal").expect("parses");
+            let amount = &reread.transactions[2].postings[0].amounts[0];
+            assert_eq!(
+                amount.quantity, quantity,
+                "{commodity} reads back as written"
+            );
+        }
+    }
+
+    /// Without the directive, the commodity's own mark is written.
+    #[test]
+    fn without_the_directive_the_commodity_style_is_written() {
+        let journal =
+            parse_journal("2026-01-01\n    a  EUR 1.000,50\n    b\n", "t.journal").expect("parses");
+        assert_eq!(written(&journal, "EUR", Dec::new(25, 1)), "EUR 2,5");
+        assert_eq!(written(&journal, "NEW", Dec::new(25, 1)), "2.5 NEW");
+    }
 }

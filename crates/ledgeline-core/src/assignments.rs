@@ -103,22 +103,24 @@ pub const AUTO_POSTED_ASSIGNMENT: &str = "Balance assignments and auto postings 
      explicitly (or remove the auto posting rule(s)).";
 
 /// Resolve every balance assignment in a freshly parsed `journal`, refusing
-/// the ones hledger refuses. A journal without one is untouched.
+/// the ones hledger refuses, and say whether there was one. A journal without
+/// one is untouched.
 ///
 /// # Errors
 /// [`ParseError::BalanceAssignment`] (located) for a refused assignment;
 /// [`ParseError::Decimal`] on overflow.
-pub(crate) fn resolve_journal(journal: &mut Journal) -> Result<(), ParseError> {
+pub(crate) fn resolve_journal(journal: &mut Journal) -> Result<bool, ParseError> {
     if !journal.transactions.iter().any(|transaction| {
         transaction
             .postings
             .iter()
             .any(Posting::is_balance_assignment)
     }) {
-        return Ok(());
+        return Ok(false);
     }
     let auto_posted = auto_posted_accounts(journal);
-    resolve_balance_assignments(&mut journal.transactions, &auto_posted)
+    resolve_balance_assignments(&mut journal.transactions, &auto_posted)?;
+    Ok(true)
 }
 
 /// The accounts the journal's `=` rules post to, which no assignment may

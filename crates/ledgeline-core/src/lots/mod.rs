@@ -262,6 +262,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         out.transactions[index].postings = collapse(t);
     }
     findings.extend(lot_subaccount_assertions(journal, &mut out));
+    crate::parse::settle_after_lots(&mut out);
     out.findings.extend(findings);
     out
 }

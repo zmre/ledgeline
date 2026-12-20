@@ -56,11 +56,6 @@ const DIVERGENCES: &[(&str, &str)] = &[
          with the disposal written out (`-2.3 ABC = 0 ABC`) does too",
     ),
     ("lots-dispose-66", CONVERSIONS),
-    (
-        "lots-23",
-        "pre-existing, not the lot name: under `decimal-mark ,` an amount written without a \
-         decimal mark (`2 AAA`) keeps `,` as its mark in Ledgeline; hledger reports `.`",
-    ),
 ];
 
 /// Refused fixtures Ledgeline also flags, in other words than hledger's:
@@ -124,9 +119,16 @@ fn diff(path: &str, expected: &Value, actual: &Value, places: Option<u64>) -> Re
                 let Some(other) = a.get(key) else {
                     return Err(format!("{path}.{key}: missing"));
                 };
-                // Ledgeline's known `precision` GAP (tests/corpus.rs): a
-                // commodity written with no decimal mark reads as `.`.
-                if key == "asdecimalmark" && (value.is_null() || other.is_null()) {
+                // hledger shows a decimal mark it leaves unset (JSON null)
+                // as `.`, and Ledgeline may state that `.`: its parser
+                // balances a lot entry at cost before lot tracking rebalances
+                // it, and the legs it inferred gave the commodity a second
+                // amount. A cost or lot basis lot tracking writes may lack a
+                // mark hledger states: hledger styles it with the
+                // commodity's style settled after balancing, Ledgeline before.
+                if key == "asdecimalmark"
+                    && (value.is_null() || (other.is_null() && path.contains(".acost")))
+                {
                     continue;
                 }
                 if key == "asprecision" && value.is_null() {

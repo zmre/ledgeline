@@ -92,6 +92,7 @@ mod expr;
 mod fast_trim;
 mod lots;
 mod semantics;
+pub(crate) use semantics::settle_after_lots;
 pub(crate) use semantics::unit_alias_rates;
 
 use account_aliases::AliasRule;
@@ -507,7 +508,11 @@ impl<'v> Ctx<'v> {
         };
         semantics::finish(&mut journal, &declared)?;
         // After `finish`, so an assignment reads canonical commodities.
-        crate::assignments::resolve_journal(&mut journal)?;
+        if crate::assignments::resolve_journal(&mut journal)? {
+            // hledger settles its styles again once it has balanced, with
+            // the assigned amounts and the legs inferred beside them.
+            semantics::settle_again(&mut journal, &declared);
+        }
         Ok(journal)
     }
 
@@ -5070,14 +5075,16 @@ fn parse_amount(token: &str, amt: AmountCtx) -> Result<Amount, ParseError> {
         },
         None => {
             // Undeclared commodity: the literal's own format, with no decimal
-            // mark when it has none (`$1`). Once the whole journal is read,
-            // every amount of the commodity takes the one style hledger
-            // settles from all of them, a missing mark included
-            // (`semantics::settle_style`).
+            // mark when it has none (`$1`). A `decimal-mark` directive only
+            // says how to read the number, so under `decimal-mark ,` the
+            // style of `2 AAA` still has no mark, as hledger records it. Once
+            // the whole journal is read, every amount of the commodity takes
+            // the one style hledger settles from all of them, a missing mark
+            // included (`semantics::settle_style`).
             AmountStyle {
                 side,
                 spaced,
-                decimal_mark: inferred_mark,
+                decimal_mark: inferred_mark.filter(|mark| number.contains(*mark)),
                 digit_groups: inferred_groups,
                 precision,
             }

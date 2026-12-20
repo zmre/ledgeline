@@ -115,6 +115,7 @@ What changed in each release of Ledgeline and Ledgeline Invoicer, newest first. 
 - **Invoices dated after today aren't owed yet.** The Invoicer's outstanding figure, aging, DSO, customer balances and open and overdue lists all count as of the end of today, so each figure equals the list it opens. A sent invoice dated later is listed under **Sent** and counts from its own date; a payment dated later counts from its date too. See [Home](invoicer/dashboard.md).
 - **Unbilled time is estimated from the exact time.** The To bill page priced each line from hours cut to nine places, so five minutes at $10.50 showed $0.87 instead of $0.88.
 - **One number style per commodity, as hledger shows it.** A commodity with no `commodity` directive now shows all its amounts in one style, worked out from them as hledger does: the symbol where its first amount puts it, the digit groups of the first amount written with them, and the decimal mark those groups imply, else the first one written. So `EUR10.00` and `1.000,00 EUR` in one journal show as `EUR10,00` and `EUR1.000,00`, in the journal, reports and exports. The amounts themselves are unchanged.
+- **`decimal-mark` says how numbers are read, as in hledger.** Under `decimal-mark ,`, a commodity written only in whole numbers (`2 AAA`) now shows any decimals with `.`, as hledger shows them. An amount Ledgeline writes into such a journal uses `,`, also in a commodity the journal hasn't used yet, so it reads back as entered.
 
 ## 0.5.0
 
