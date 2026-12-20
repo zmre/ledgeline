@@ -11,17 +11,19 @@
 //! - `hledger` runs an allowlisted, read-only command through the
 //!   `ledgeline_core::hledger` choke point: argv built by us from a structured object,
 //!   never a string, `--no-conf`, a timeout, and no flag the model can name.
-//!   `totals` ([`super::data`]) goes through the same checks. A report hledger
-//!   answers as JSON is computed first by core's report engine
-//!   ([`ledgeline_core::commands`]) from the same argv, over the books as
-//!   their files spell them (what hledger reads with `--no-conf`), and laid
-//!   out by the same code as hledger's JSON ([`datasets::from_answer`]). What
-//!   core can't compute exactly, and a journal or option it refuses, goes to
-//!   hledger where it runs, so the model reads hledger's own answer or
-//!   message; elsewhere (the iOS app) the refusal says what needs hledger.
-//!   The hidden `engine = "hledger"` preference skips core, for comparing the
-//!   two by hand. A build without hledger offers only the commands core
-//!   computes.
+//!   `totals` ([`super::data`]) goes through the same checks and the same
+//!   engines. A report hledger answers as JSON is computed first by core's
+//!   report engine ([`ledgeline_core::commands`]) from the same argv, over the
+//!   books as their files spell them (what hledger reads with `--no-conf`),
+//!   and laid out by the same code as hledger's JSON
+//!   ([`datasets::from_answer`]), so an answer reads the same on every
+//!   device. What core can't compute exactly, and a journal or option it
+//!   refuses, goes to hledger where it runs, so the model reads hledger's own
+//!   answer or message; elsewhere (the iOS app) the refusal says what needs
+//!   hledger. Where the host compares engines (debug builds), hledger is
+//!   asked too and any difference is reported. The hidden
+//!   `engine = "hledger"` preference skips core, for comparing the two by
+//!   hand. A build without hledger offers only the commands core computes.
 //! - `accounts` reads the parsed journal; `ledgeline_report` calls the
 //!   server's own routes in-process, so every check the SPA gets applies
 //!   (its curated catalog of read-only routes is in [`super::reports`]).
@@ -717,47 +719,90 @@ fn native_answer(snapshot: &BooksSnapshot, argv: &[String]) -> Result<Answer, Co
     commands::run(&[&snapshot.raw], &options)
 }
 
-/// hledger's JSON answer to `argv` as columns and rows. Blocking.
-fn hledger_table(
+/// hledger's JSON answer to `argv`. Blocking.
+fn hledger_json(
     state: &Host,
     found: (Hledger, PathBuf),
-    command: &str,
     argv: Vec<String>,
-) -> Result<(Vec<Column>, Vec<Vec<Cell>>), ToolError> {
+) -> Result<Json, ToolError> {
     let stdout = hledger_stdout(state, found, argv, true)?;
-    let parsed: Json = serde_json::from_str(&stdout)
-        .map_err(|_| ToolError("hledger's answer could not be read".to_string()))?;
-    datasets::from_hledger_json(command, &parsed)
-        .ok_or_else(|| ToolError("hledger's answer had an unexpected shape".to_string()))
+    serde_json::from_str(&stdout)
+        .map_err(|_| ToolError("hledger's answer could not be read".to_string()))
 }
 
-/// A JSON report's columns and rows: core's answer where it computes the
-/// request exactly; else hledger's, where hledger runs (it also answers a
-/// journal or option core refuses, so the model reads hledger's own
-/// message); else the refusal, saying what needs hledger. With the hidden
-/// `engine = "hledger"` preference and an hledger to run, core is skipped;
-/// with no hledger, the preference is ignored, as it is for imports.
-/// Blocking.
-fn json_report(
+/// A JSON report's answer, from whichever engine gave it.
+pub(crate) enum Computed {
+    /// Core's report engine.
+    Native(Answer),
+    /// hledger's JSON.
+    Hledger(Json),
+}
+
+impl Computed {
+    /// The answer to `command` as columns and rows, laid out the same way
+    /// from either engine.
+    pub(crate) fn table(&self, command: &str) -> Result<(Vec<Column>, Vec<Vec<Cell>>), ToolError> {
+        match self {
+            Self::Native(answer) => datasets::from_answer(answer)
+                .ok_or_else(|| ToolError(format!("the {command} answer had an unexpected shape"))),
+            Self::Hledger(json) => datasets::from_hledger_json(command, json)
+                .ok_or_else(|| ToolError("hledger's answer had an unexpected shape".to_string())),
+        }
+    }
+
+    /// A `balance` answer's grand total.
+    pub(crate) fn balance_total(&self) -> Option<datasets::Mixed> {
+        match self {
+            Self::Native(answer) => datasets::answer_total(answer),
+            Self::Hledger(json) => datasets::balance_total(json),
+        }
+    }
+}
+
+/// A JSON report: core's answer where it computes the request exactly; else
+/// hledger's, where hledger runs (it also answers a journal or option core
+/// refuses, so the model reads hledger's own message); else the refusal,
+/// saying what needs hledger. Where the host compares engines, core's
+/// answer is checked against hledger's ([`compare_with_hledger`]). With the
+/// hidden `engine = "hledger"` preference and an hledger to run, core is
+/// skipped; with no hledger, the preference is ignored, as it is for
+/// imports. Blocking.
+pub(crate) fn json_report(
     state: &Host,
     command: &str,
     argv: Vec<String>,
-) -> Result<(Vec<Column>, Vec<Vec<Cell>>), ToolError> {
+) -> Result<Computed, ToolError> {
     books(state)?;
     if state.engine_preference() == EnginePreference::Hledger
         && let Ok(found) = local_hledger(state)
     {
-        return hledger_table(state, found, command, argv);
+        return hledger_json(state, found, argv).map(Computed::Hledger);
     }
     let refused = match native_answer(&state.snapshot(), &argv) {
         Ok(answer) => {
-            return datasets::from_answer(&answer)
-                .ok_or_else(|| ToolError(format!("the {command} answer had an unexpected shape")));
+            let computed = Computed::Native(answer);
+            if state.compare_engines() {
+                compare_with_hledger(state, command, &argv, &computed);
+            }
+            return Ok(computed);
         }
         Err(refused) => refused,
     };
     match local_hledger(state) {
-        Ok(found) => hledger_table(state, found, command, argv),
+        Ok(found) => {
+            let answered = hledger_json(state, found, argv.clone());
+            if state.compare_engines()
+                && answered.is_ok()
+                && let CommandError::Invalid(message) = &refused
+            {
+                state.engine_difference(&format!(
+                    "`hledger {}`: the native engine refused the books, hledger answered: {}",
+                    argv.join(" "),
+                    state.redact(message.trim())
+                ));
+            }
+            answered.map(Computed::Hledger)
+        }
         Err(_) => Err(match refused {
             CommandError::Unsupported(what) => ToolError(format!(
                 "{} needs hledger, which isn't available here; use the other tools",
@@ -768,6 +813,29 @@ fn json_report(
                 clip(&state.redact(message.trim()), 2_000).0
             )),
         }),
+    }
+}
+
+/// Ask hledger the request core answered as `native`, and report to the
+/// host where the two tables differ, or that hledger refused. Nothing
+/// happens where hledger can't run. Blocking.
+fn compare_with_hledger(state: &Host, command: &str, argv: &[String], native: &Computed) {
+    let Ok(found) = local_hledger(state) else {
+        return;
+    };
+    let theirs = hledger_json(state, found, argv.to_vec())
+        .and_then(|json| Computed::Hledger(json).table(command));
+    let differences = match (native.table(command), theirs) {
+        (Ok(ours), Ok(theirs)) => datasets::differences(&ours, &theirs),
+        (Ok(_), Err(refused)) => vec![format!("hledger refused: {}", refused.0)],
+        (Err(error), _) => vec![format!("the native answer: {}", error.0)],
+    };
+    if !differences.is_empty() {
+        state.engine_difference(&format!(
+            "`hledger {}`: the native engine and hledger differ:\n  {}",
+            argv.join(" "),
+            differences.join("\n  ")
+        ));
     }
 }
 
@@ -789,9 +857,9 @@ impl Tool for HledgerTool {
              dataset (exact amounts). Query terms are hledger queries such as expenses, \
              desc:coffee, amt:>100, tag:project, not:transfer."
         } else {
-            "An hledger report on the books, computed by {app} itself: this device can't run \
-             hledger, so only the commands listed are offered, and a request {app} can't \
-             compute exactly is refused, saying what needs hledger. Use it only when \
+            "An hledger report on the books. This device can't run hledger, so only the \
+             commands listed are offered, and a request that needs hledger is refused, saying \
+             why. Use it only when \
              transactions, totals and ledgeline_report don't fit. Tabular results are kept as \
              a dataset (exact amounts). Query terms are hledger queries such as expenses, \
              desc:coffee, amt:>100, tag:project, not:transfer."
@@ -823,7 +891,8 @@ impl Tool for HledgerTool {
         let shown = format!("hledger {}", argv.join(" "));
         if json {
             let state = ctx.state.clone();
-            let (columns, rows) = blocking(move || json_report(&state, command, argv)).await?;
+            let (columns, rows) =
+                blocking(move || json_report(&state, command, argv)?.table(command)).await?;
             return Ok(dataset_output(
                 ctx,
                 Table {
@@ -1094,7 +1163,7 @@ mod tests {
     // -----------------------------------------------------------------------
 
     use crate::datasets::Mixed;
-    use crate::testing::{books_host, session};
+    use crate::testing::{books_host, comparing_books_host, session};
     use crate::tools::Budget;
     use ledgeline_core::Dec;
     use ledgeline_core::report_options::{Accumulation, CostMode, Layout, PivotField};
@@ -1436,6 +1505,57 @@ include more.journal
         );
     }
 
+    /// A host that compares engines asks hledger too when core answers,
+    /// and is told where the two differ (here: always, as the stand-in
+    /// answers `from:hledger`); the answer is still core's. A journal core
+    /// refuses but hledger answers is a difference too.
+    #[cfg(all(unix, feature = "external-tools"))]
+    #[tokio::test]
+    async fn a_comparing_host_is_told_where_hledger_differs() {
+        let (dir, main) = folder(BOOKS);
+        let (state, differences) = comparing_books_host(&main, Some(stand_in(dir.path())));
+        let (_, answer) = ask(&state, json!({"command": "balance"}))
+            .await
+            .expect("answers");
+        assert!(!from_hledger(&answer), "core answered");
+        let told = differences.lock().expect("lock").clone();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].starts_with("`hledger balance`: the native engine and hledger differ:"),
+            "{told:?}"
+        );
+        assert!(told[0].contains("from:hledger"), "{told:?}");
+
+        let (dir, main) = folder(&BOOKS.replace("= $3,000.00", "= $1.00"));
+        let (broken, differences) = comparing_books_host(&main, Some(stand_in(dir.path())));
+        let (_, answer) = ask(&broken, json!({"command": "balance"}))
+            .await
+            .expect("answers");
+        assert!(from_hledger(&answer), "hledger answered");
+        let told = differences.lock().expect("lock").clone();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("the native engine refused the books, hledger answered"),
+            "{told:?}"
+        );
+    }
+
+    /// With no hledger to run, a comparing host answers natively and is told
+    /// nothing; a request core refuses for needing hledger is no difference.
+    #[tokio::test]
+    async fn a_comparing_host_without_hledger_is_told_nothing() {
+        let (_dir, main) = folder(BOOKS);
+        let (state, differences) = comparing_books_host(&main, None);
+        let (_, dataset) = ask(&state, json!({"command": "balance"}))
+            .await
+            .expect("answered natively");
+        assert_eq!(row(&dataset, "assets:cash")[1], usd(3_550, 2));
+        ask(&state, json!({"command": "balance", "valuation": "market"}))
+            .await
+            .expect_err("needs hledger");
+        assert!(differences.lock().expect("lock").is_empty());
+    }
+
     /// The requests the live comparison asks both engines.
     #[cfg(feature = "external-tools")]
     fn matrix() -> Vec<Json> {
@@ -1510,6 +1630,14 @@ include more.journal
                 assert_eq!(core.rows, theirs.rows, "{books} {arguments}");
                 assert_eq!(core_output, hledger_output, "{books} {arguments}");
             }
+            let (comparing, differences) = comparing_books_host(&main, hledger.clone());
+            for arguments in matrix() {
+                ask(&comparing, arguments.clone())
+                    .await
+                    .unwrap_or_else(|e| panic!("{books} {arguments}: {e}"));
+            }
+            let told = differences.lock().expect("lock").clone();
+            assert!(told.is_empty(), "{books}: {told:#?}");
         }
     }
 }

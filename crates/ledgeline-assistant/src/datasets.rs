@@ -251,7 +251,7 @@ impl Styles {
         )
     }
 
-    #[cfg(test)]
+    /// No styles: every amount as plain digits and its commodity.
     pub(crate) fn none() -> Self {
         Self(BTreeMap::new())
     }
@@ -630,6 +630,73 @@ pub(crate) fn balance_total(json: &Json) -> Option<Mixed> {
         Some(totals) => mixed(totals.get("prrTotal")?),
         None => mixed(json.get(1)?),
     }
+}
+
+/// The grand total of core's `balance` answer, as [`balance_total`] reads
+/// hledger's: a plain report's total, or a periodic report's `prTotals`
+/// total. `None` for any other answer.
+pub(crate) fn answer_total(answer: &Answer) -> Option<Mixed> {
+    match answer {
+        Answer::Balance(report) => Some(merged(&report.total)),
+        Answer::PeriodicBalance(report) => Some(merged(&report.totals.total)),
+        _ => None,
+    }
+}
+
+/// How many differing rows [`differences`] lists before it stops.
+const MAX_DIFFERENCES: usize = 10;
+
+/// Where two tables of the same request differ, as lines a developer reads:
+/// the columns, the row count, then each differing row (up to
+/// [`MAX_DIFFERENCES`]), `ours` first. Empty when they are the same.
+pub(crate) fn differences(
+    (our_columns, our_rows): &(Vec<Column>, Vec<Vec<Cell>>),
+    (their_columns, their_rows): &(Vec<Column>, Vec<Vec<Cell>>),
+) -> Vec<String> {
+    let names = |columns: &[Column]| {
+        columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let shown = |row: Option<&Vec<Cell>>| {
+        row.map_or_else(
+            || "(no row)".to_string(),
+            |row| {
+                row.iter()
+                    .map(|cell| Styles::none().cell(cell))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            },
+        )
+    };
+    let columns = (our_columns != their_columns).then(|| {
+        format!(
+            "columns: native [{}], hledger [{}]",
+            names(our_columns),
+            names(their_columns)
+        )
+    });
+    let count = (our_rows.len() != their_rows.len()).then(|| {
+        format!(
+            "rows: native {}, hledger {}",
+            our_rows.len(),
+            their_rows.len()
+        )
+    });
+    let rows = (0..our_rows.len().max(their_rows.len()))
+        .filter(|&index| our_rows.get(index) != their_rows.get(index))
+        .take(MAX_DIFFERENCES)
+        .map(|index| {
+            format!(
+                "row {}: native {}, hledger {}",
+                index + 1,
+                shown(our_rows.get(index)),
+                shown(their_rows.get(index))
+            )
+        });
+    columns.into_iter().chain(count).chain(rows).collect()
 }
 
 /// One text column from hledger's plain line output (`accounts`, `payees`, …).

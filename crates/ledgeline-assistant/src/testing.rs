@@ -27,7 +27,14 @@ pub(crate) struct TestHost {
     hledger: Option<PathBuf>,
     engine: EnginePreference,
     editor: Mutex<Option<JournalEditor>>,
+    /// Where engine differences go when the host compares engines; `None`
+    /// for a host that doesn't.
+    differences: Option<Differences>,
 }
+
+/// The engine differences a comparing host ([`comparing_books_host`]) was
+/// told of.
+pub(crate) type Differences = Arc<Mutex<Vec<String>>>;
 
 static PROMPT: PromptText = PromptText {
     version: 0,
@@ -66,6 +73,7 @@ pub(crate) fn host() -> Host {
         hledger: None,
         engine: EnginePreference::Native,
         editor: Mutex::new(None),
+        differences: None,
     }))
 }
 
@@ -73,6 +81,28 @@ pub(crate) fn host() -> Host {
 /// parsed as a host parses them: each `include` read through the folder's
 /// vault. `hledger` is the binary it resolves, if any.
 pub(crate) fn books_host(main: &Path, hledger: Option<PathBuf>, engine: EnginePreference) -> Host {
+    books_host_with(main, hledger, engine, None)
+}
+
+/// [`books_host`] with the native engine preferred, on a host that compares
+/// the engines as a debug build does, and the differences it is told of.
+pub(crate) fn comparing_books_host(main: &Path, hledger: Option<PathBuf>) -> (Host, Differences) {
+    let differences = Differences::default();
+    let host = books_host_with(
+        main,
+        hledger,
+        EnginePreference::Native,
+        Some(differences.clone()),
+    );
+    (host, differences)
+}
+
+fn books_host_with(
+    main: &Path,
+    hledger: Option<PathBuf>,
+    engine: EnginePreference,
+    differences: Option<Differences>,
+) -> Host {
     let folder = main.parent().expect("the journal is in a folder");
     let vault: Arc<dyn Vault> = Arc::new(LocalVault::new(folder));
     let name = main
@@ -90,6 +120,7 @@ pub(crate) fn books_host(main: &Path, hledger: Option<PathBuf>, engine: EnginePr
         hledger,
         engine,
         editor: Mutex::new(None),
+        differences,
     }))
 }
 
@@ -180,6 +211,17 @@ impl AssistantHost for TestHost {
     }
     fn engine_preference(&self) -> EnginePreference {
         self.engine
+    }
+    fn compare_engines(&self) -> bool {
+        self.differences.is_some()
+    }
+    fn engine_difference(&self, report: &str) {
+        if let Some(differences) = &self.differences {
+            differences
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(report.to_string());
+        }
     }
     fn lock_editor(&self) -> Result<MutexGuard<'_, Option<JournalEditor>>, AppError> {
         Ok(self.editor.lock().unwrap_or_else(PoisonError::into_inner))
