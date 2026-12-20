@@ -172,3 +172,29 @@ commodity 1,000.00 EUR
     assert!(message.contains("`currency: cad`"), "{message}");
     assert!(wire::DIAGNOSTIC_RULES.contains(&"commodity-tag"));
 }
+
+/// Books in bare numbers can say which currency theirs is, and a tag on the
+/// comment line under the directive counts, as hledger reads its tags.
+#[test]
+fn bare_numbers_and_a_tag_on_the_next_line_can_name_a_currency() {
+    let journal = parse_journal(
+        "\
+commodity 1,000.00  ; currency: USD
+commodity €1.000,00
+    ; currency: EUR
+
+2026-01-01 opening
+    assets:cash      10.00
+    equity
+",
+        "bare.journal",
+    )
+    .expect("parses");
+    let codes = CurrencyCodes::from_tags(&journal.commodity_tags);
+    assert_eq!(codes.iso_code(""), Some("USD"));
+    assert_eq!(codes.iso_code("€"), Some("EUR"));
+    assert_eq!(
+        codes.commodities_by_iso(&journal).get("USD").map(|c| c.0.as_str()),
+        Some("")
+    );
+}
