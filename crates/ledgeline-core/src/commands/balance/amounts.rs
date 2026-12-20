@@ -6,7 +6,7 @@
 //! commodity's amounts together, so costs are left out here altogether.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::Dec;
 use crate::hledger::json;
@@ -34,65 +34,135 @@ fn overflow(_: crate::DecError) -> CommandError {
     CommandError::Unsupported("amounts too large to add exactly".to_string())
 }
 
-/// Each commodity's display style, as the journal settled it: the style of
-/// its amounts (every amount of a commodity carries the same one).
-pub(super) struct Styles(HashMap<String, AmountStyle>);
+/// Each commodity's display style in the report.
+pub(super) struct Styles {
+    styles: HashMap<String, AmountStyle>,
+    /// `--count`: hledger leaves counts in their own style, whole numbers
+    /// with their averages at one decimal place.
+    counting: bool,
+}
+
+/// hledger's default amount style (`amountstyle`), a count's.
+fn plain_style(precision: u32) -> AmountStyle {
+    AmountStyle {
+        side: CommoditySide::Left,
+        spaced: false,
+        decimal_mark: Some('.'),
+        digit_groups: None,
+        precision,
+    }
+}
+
+/// A posting's `amounts` as one cell.
+pub(super) fn of<'a>(
+    amounts: impl IntoIterator<Item = &'a crate::model::Amount>,
+) -> Result<MixedAmount, CommandError> {
+    let mut cell = MixedAmount::new();
+    for amount in amounts {
+        cell.accumulate(&amount.commodity, amount.quantity)
+            .map_err(overflow)?;
+    }
+    Ok(cell)
+}
+
+/// The display precision hledger carries with a sum, per commodity: the
+/// largest of its amounts' own. An amount read from a file has the places
+/// it was written with (journal styles don't round it); an auto posting's
+/// multiplied amount keeps the matched amount's. Core's amounts carry the
+/// same in their style.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Precisions(BTreeMap<Commodity, u32>);
+
+impl Precisions {
+    /// Those of `amounts`.
+    pub(super) fn of<'a>(amounts: impl IntoIterator<Item = &'a crate::model::Amount>) -> Self {
+        let mut precisions = Self::default();
+        for amount in amounts {
+            precisions.raise(&amount.commodity, amount.style.precision);
+        }
+        precisions
+    }
+
+    /// `other`'s merged in: a sum's precision is its parts' largest.
+    pub(super) fn merge(&mut self, other: &Self) {
+        for (commodity, precision) in &other.0 {
+            self.raise(commodity, *precision);
+        }
+    }
+
+    fn raise(&mut self, commodity: &Commodity, precision: u32) {
+        let entry = self.0.entry(commodity.clone()).or_insert(precision);
+        *entry = (*entry).max(precision);
+    }
+}
+
+/// Whether `amount` looks zero at `precisions` (hledger's
+/// `mixedAmountLooksZero`): a quantity with more places than its precision
+/// looks zero when it is at most half a unit of it. So a row adding up to
+/// `$0.001`, written so, is shown, while an auto posting's `$1.00 * 0.001`
+/// is hidden. Checked on hledger 2.0.99, 2026-12-19. A commodity with no
+/// precision noted is compared exactly.
+pub(super) fn looks_zero(amount: &MixedAmount, precisions: &Precisions) -> bool {
+    amount.iter().all(|(commodity, quantity)| {
+        let shown = precisions
+            .0
+            .get(commodity)
+            .copied()
+            .unwrap_or(quantity.places);
+        if quantity.places <= shown {
+            return quantity.mantissa == 0;
+        }
+        10_i128
+            .checked_pow(quantity.places - shown - 1)
+            .and_then(|unit| unit.checked_mul(5))
+            .is_none_or(|half| quantity.mantissa.unsigned_abs() <= half.unsigned_abs())
+    })
+}
+
+/// What `--count` makes each posting's amount: the bare number 1.
+pub(super) fn count_one() -> MixedAmount {
+    MixedAmount::single(Commodity(String::new()), Dec::new(1, 0))
+}
 
 impl Styles {
-    /// The styles of `journal`'s posting amounts, then of its `commodity`
-    /// directives for a commodity no posting uses.
+    /// hledger's commodity styles for `journal` (a declared style, else the
+    /// first written amount's with the most places any written amount
+    /// uses), which its JSON gives every amount of the report. Checked on
+    /// hledger 2.0.99, 2026-12-20: with `commodity $1,000.00`, `$0.001` is
+    /// styled with two places; an undeclared `€1.00` then `€0.004` with
+    /// three.
     pub(super) fn of(journal: &Journal) -> Self {
-        let mut styles = HashMap::new();
-        let amounts = journal
-            .transactions
-            .iter()
-            .flat_map(|txn| &txn.postings)
-            .flat_map(|posting| &posting.amounts);
-        for amount in amounts {
-            styles
-                .entry(amount.commodity.0.clone())
-                .or_insert_with(|| amount.style.clone());
+        let styles = crate::lots::config::canonical_styles(journal)
+            .into_iter()
+            .map(|(commodity, style)| (commodity.0, style))
+            .collect();
+        Self {
+            styles,
+            counting: false,
         }
-        for (commodity, style) in &journal.commodity_styles {
-            styles
-                .entry(commodity.0.clone())
-                .or_insert_with(|| style.clone());
+    }
+
+    /// A `--count` report's: none of the journal's.
+    pub(super) fn counting() -> Self {
+        Self {
+            styles: HashMap::new(),
+            counting: true,
         }
-        Self(styles)
     }
 
     fn get(&self, commodity: &str) -> Option<AmountStyle> {
-        if commodity == PERCENT && !self.0.contains_key(PERCENT) {
+        if self.counting && commodity.is_empty() {
+            return Some(plain_style(0));
+        }
+        if commodity == PERCENT && !self.styles.contains_key(PERCENT) {
             // hledger's `per`: one decimal place, after the number, spaced.
             return Some(AmountStyle {
                 side: CommoditySide::Right,
                 spaced: true,
-                decimal_mark: None,
-                digit_groups: None,
-                precision: 1,
+                ..plain_style(1)
             });
         }
-        self.0.get(commodity).cloned()
-    }
-
-    /// Whether `amount` shows as zero at its commodities' display
-    /// precisions (hledger's `mixedAmountLooksZero`): a quantity with more
-    /// decimal places than its commodity shows looks zero when it is at
-    /// most half a displayed unit (`$0.005` at two places does).
-    pub(super) fn looks_zero(&self, amount: &MixedAmount) -> bool {
-        amount.iter().all(|(commodity, quantity)| {
-            let shown = self
-                .0
-                .get(&commodity.0)
-                .map_or(quantity.places, |style| style.precision);
-            if quantity.places <= shown {
-                return quantity.mantissa == 0;
-            }
-            10_i128
-                .checked_pow(quantity.places - shown - 1)
-                .and_then(|unit| unit.checked_mul(5))
-                .is_none_or(|half| quantity.mantissa.unsigned_abs() <= half.unsigned_abs())
-        })
+        self.styles.get(commodity).cloned()
     }
 
     /// `amount` in the shape of hledger's JSON, each commodity in its style.
@@ -106,6 +176,18 @@ impl Styles {
                 cost: None,
             })
             .collect()
+    }
+
+    /// A row's average for hledger's JSON: as [`Self::json`], but a
+    /// count's average shows one decimal place.
+    pub(super) fn json_average(&self, amount: &MixedAmount) -> json::MixedAmount {
+        let mut shown = self.json(amount);
+        if self.counting {
+            for amount in shown.iter_mut().filter(|a| a.commodity.is_empty()) {
+                amount.style = Some(plain_style(1));
+            }
+        }
+        shown
     }
 }
 

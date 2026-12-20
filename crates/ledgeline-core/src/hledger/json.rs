@@ -148,8 +148,9 @@ pub struct BalanceRow {
 }
 
 /// A periodic report (`prDates`, `prRows`, `prTotals`): `balance` with an
-/// interval, or with `--pivot`, `-H`, `--count`, `-T`, `-A`. `C` is what one
-/// cell holds — a [`MixedAmount`], or a [`BudgetCell`] in a [`BudgetReport`].
+/// interval. Without one hledger 2.0.99 writes a [`BalanceReport`], whatever
+/// else is given (`--pivot`, `-H`, `--count`, `-T`, `-A`; checked
+/// 2026-12-19). `C` is what one cell holds — a [`MixedAmount`], or a [`BudgetCell`] in a [`BudgetReport`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(bound(deserialize = "C: Deserialize<'de>"))]
 pub struct PeriodicReport<C = MixedAmount> {

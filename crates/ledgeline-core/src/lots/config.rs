@@ -418,7 +418,7 @@ pub(crate) fn has_lot_features(journal: &Journal) -> bool {
 /// else the first written amount's style with the most places any written
 /// amount uses (an inferred amount does not count), else likewise from the
 /// costs, for a commodity only costs mention.
-fn canonical_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
+pub(crate) fn canonical_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
     let mut styles: BTreeMap<Commodity, AmountStyle> =
         journal.commodity_styles.iter().cloned().collect();
     let declared: BTreeSet<Commodity> = styles.keys().cloned().collect();

@@ -270,6 +270,36 @@ fn print_matches_whole_transactions() {
 }
 
 #[test]
+fn print_type_terms_stop_guessing_a_type_some_account_declares() {
+    let text = "\
+account assets:bank:checking  ; type: C
+
+2026-01-01 one
+    assets:bank:checking    $10
+    assets:bank:savings     $5
+    income:pay
+
+2026-01-02 two
+    assets:bank:savings     $3
+    income:pay
+";
+    let one_declared = journal("a.journal", text);
+    let shown = |j: &Journal| {
+        descriptions(&printed(&[j], &[], &["type:C"]))
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    // `assets:bank:savings` would be Cash by its name, but Cash is declared.
+    assert_eq!(shown(&one_declared), ["one"]);
+    let both_declared = journal(
+        "b.journal",
+        &format!("account other:stuff  ; type: A\n{text}"),
+    );
+    assert_eq!(shown(&both_declared), ["one", "two"]);
+}
+
+#[test]
 fn pivot_reads_posting_account_and_commodity_tags_before_the_transactions() {
     let a = journal(
         "a.journal",

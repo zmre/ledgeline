@@ -231,3 +231,19 @@ fn join(mut so_far: Journal, later: Journal) -> Journal {
     so_far.default_commodity = so_far.default_commodity.or(later.default_commodity);
     so_far
 }
+
+/// The journal's account types, as hledger's `type:` query reads them
+/// (`journalAccountType`): an account's declared type, else its nearest
+/// declared ancestor's, else the type its name implies unless some account
+/// declares that type, else its parent's such type, else (no type found up
+/// the tree) the type its name implies. Checked on hledger 2.0.99,
+/// 2026-12-19: with `assets:bank:checking` declared `type: C`,
+/// `assets:bank:savings` is no longer Cash but Asset; when `type: A` is
+/// declared too it is Cash again.
+pub(crate) fn account_types(journal: &Journal) -> crate::lots::config::Config {
+    crate::lots::config::Config::from_parts(
+        &journal.transactions,
+        &journal.accounts,
+        &journal.commodity_tags,
+    )
+}

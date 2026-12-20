@@ -9,7 +9,7 @@
 //! - **Boring** accounts aren't shown. An account is boring on its own when
 //!   it is deeper than the depth limit, or every column looks zero (its own
 //!   amount; at the depth limit in a tree, its amount including
-//!   subaccounts), unless `-E` keeps it: in a tree a leaf, in a list an
+//!   subaccounts; see [`amounts::looks_zero`]), unless `-E` keeps it: in a tree a leaf, in a list an
 //!   account with postings. In a tree an account is only boring when it
 //!   also has fewer than two subaccounts with something to show (or is
 //!   dropped by `--drop`), so a parent with one shown child folds into the
@@ -26,7 +26,7 @@ use crate::report_options::{Accumulation, DepthSpec};
 use crate::reports::mixed_amount::MixedAmount;
 
 use super::super::CommandError;
-use super::amounts::{self, Styles};
+use super::amounts::{self, Precisions};
 
 /// One account's amounts in one column (hledger's `BalanceData`).
 #[derive(Debug, Clone, Default)]
@@ -35,6 +35,9 @@ pub(super) struct Balances {
     pub excl: MixedAmount,
     /// Its own and its subaccounts'.
     pub incl: MixedAmount,
+    /// The precisions [`Self::excl`] and [`Self::incl`] look zero at.
+    pub excl_precisions: Precisions,
+    pub incl_precisions: Precisions,
     /// How many postings of its own.
     pub postings: usize,
 }
@@ -43,6 +46,8 @@ impl Balances {
     fn add(&mut self, other: &Self) -> Result<(), CommandError> {
         amounts::add(&mut self.excl, &other.excl)?;
         amounts::add(&mut self.incl, &other.incl)?;
+        self.excl_precisions.merge(&other.excl_precisions);
+        self.incl_precisions.merge(&other.incl_precisions);
         self.postings += other.postings;
         Ok(())
     }
@@ -75,7 +80,6 @@ pub(super) struct Shape<'a> {
     /// `--drop`.
     pub drop: usize,
     pub depth: &'a DepthSpec,
-    pub styles: &'a Styles,
 }
 
 /// One row of the report, before totals and averages.
@@ -143,13 +147,17 @@ impl Node {
             child.sum_inclusive()?;
         }
         self.pre.incl = self.pre.excl.clone();
+        self.pre.incl_precisions = self.pre.excl_precisions.clone();
         for child in &self.children {
             amounts::add(&mut self.pre.incl, &child.pre.incl)?;
+            self.pre.incl_precisions.merge(&child.pre.incl_precisions);
         }
         for (k, col) in self.cols.iter_mut().enumerate() {
             col.incl = col.excl.clone();
+            col.incl_precisions = col.excl_precisions.clone();
             for child in &self.children {
                 amounts::add(&mut col.incl, &child.cols[k].incl)?;
+                col.incl_precisions.merge(&child.cols[k].incl_precisions);
             }
         }
         Ok(())
@@ -212,9 +220,11 @@ impl Node {
         let limit = shape.depth.depth_for(&self.name).unwrap_or(usize::MAX);
         let at_limit = shape.tree && self.level == limit;
         let zero = self.cols.iter().all(|col| {
-            shape
-                .styles
-                .looks_zero(if at_limit { &col.incl } else { &col.excl })
+            if at_limit {
+                amounts::looks_zero(&col.incl, &col.incl_precisions)
+            } else {
+                amounts::looks_zero(&col.excl, &col.excl_precisions)
+            }
         });
         let kept_empty = shape.empty
             && if shape.tree {

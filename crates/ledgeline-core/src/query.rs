@@ -54,6 +54,7 @@
 //! silently move money, which is worse than a rule that visibly does nothing.
 
 use crate::decimal::Dec;
+use crate::lots::config::AcctType;
 use crate::model::{Journal, Posting, PostingType, Status, Transaction};
 use regex::{Regex, RegexBuilder};
 use std::cmp::Ordering;
@@ -162,8 +163,7 @@ impl TypeMask {
 
     /// Whether an account of type `ty` matches, subtypes folded into their
     /// parents.
-    fn admits(self, ty: crate::lots::config::AcctType) -> bool {
-        use crate::lots::config::AcctType;
+    fn admits(self, ty: AcctType) -> bool {
         match ty {
             AcctType::Asset => self.has('a'),
             AcctType::Cash => self.has('a') || self.has('c'),
@@ -296,23 +296,25 @@ impl Query {
         posting: &Posting,
         inherited: &[(String, String)],
     ) -> bool {
-        self.matches_as(txn, posting, inherited, &[(&posting.account.0, inherited)])
+        self.matches_as(txn, posting, inherited, &[&posting.account.0], &|name| {
+            account_type(name, inherited)
+        })
     }
 
-    /// [`Self::matches`] for a posting that goes by several account names:
-    /// account terms (bare words, `acct:`) and `type:` terms match when any
-    /// of `accounts` does, each name with the account tags it inherits (its
-    /// declared type is the first `type` tag there, else its name implies
-    /// one). Every other term reads `posting` and `inherited` as `matches`
-    /// does. This is how hledger 2.0.99 matches a posting under `--pivot`
-    /// (its pivoted name, or its own account), checked 2026-12-19.
+    /// [`Self::matches`] for a posting that goes by several account names,
+    /// with each account's type from `type_of`: account terms (bare words,
+    /// `acct:`) and `type:` terms match when any of `accounts` does. Every
+    /// other term reads `posting` and `inherited` as `matches` does. This is
+    /// how hledger 2.0.99 matches a posting under `--pivot` (its pivoted
+    /// name, or its own account), checked 2026-12-19.
     #[must_use]
-    pub fn matches_as(
+    pub(crate) fn matches_as(
         &self,
         txn: &Transaction,
         posting: &Posting,
         inherited: &[(String, String)],
-        accounts: &[(&str, &[(String, String)])],
+        accounts: &[&str],
+        type_of: &dyn Fn(&str) -> Option<AcctType>,
     ) -> bool {
         let Ok(compiled) = &self.compiled else {
             return false;
@@ -324,11 +326,11 @@ impl Query {
             && (compiled.accounts.is_empty()
                 || accounts
                     .iter()
-                    .any(|(name, _)| compiled.accounts.iter().any(|p| p.is_match(name))))
+                    .any(|name| compiled.accounts.iter().any(|p| p.is_match(name))))
             && (compiled.statuses.is_empty()
                 || compiled.statuses.contains(&effective_status(txn, posting)))
             && compiled.others.iter().all(|(negated, term)| {
-                term_matches(term, txn, posting, inherited, accounts) != *negated
+                term_matches(term, txn, posting, inherited, accounts, type_of) != *negated
             })
     }
 
@@ -369,14 +371,30 @@ impl Query {
         })
     }
 
+    /// Whether the query has a `date2:` term that isn't negated.
+    #[must_use]
+    pub(crate) fn has_date2(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|compiled| {
+            compiled
+                .others
+                .iter()
+                .any(|(negated, term)| !negated && matches!(term, Term::Date2(..)))
+        })
+    }
+
     /// Whether the account `name` (whose declaration and ancestors' carry
-    /// `tags`, most specific first) passes this query's account, `type:`
-    /// and `tag:` terms, negated ones included; every other term is
-    /// ignored. hledger's `--declared` lists the declared accounts this
-    /// accepts (`matchesAccountExtra`). An unsupported query matches
+    /// `tags`, most specific first; whose type is `ty`) passes this query's
+    /// account, `type:` and `tag:` terms, negated ones included; every other
+    /// term is ignored. hledger's `--declared` lists the declared accounts
+    /// this accepts (`matchesAccountExtra`). An unsupported query matches
     /// nothing.
     #[must_use]
-    pub fn matches_account(&self, name: &str, tags: &[(String, String)]) -> bool {
+    pub(crate) fn matches_account(
+        &self,
+        name: &str,
+        tags: &[(String, String)],
+        ty: Option<AcctType>,
+    ) -> bool {
         let Ok(compiled) = &self.compiled else {
             return false;
         };
@@ -384,7 +402,7 @@ impl Query {
             && compiled.others.iter().all(|(negated, term)| {
                 let matched = match term {
                     Term::Acct(pattern) => pattern.is_match(name),
-                    Term::Type(mask) => account_type(name, tags).is_some_and(|ty| mask.admits(ty)),
+                    Term::Type(mask) => ty.is_some_and(|ty| mask.admits(ty)),
                     Term::Tag(tag_name, value) => tags.iter().any(|(tag, tag_value)| {
                         tag_name.is_match(tag)
                             && value.as_ref().is_none_or(|v| v.is_match(tag_value))
@@ -411,13 +429,15 @@ impl Query {
     ///   `real:0` keeps only all-virtual transactions.
     /// - `date:` and `date2:` are the transaction's dates (not a posting's
     ///   `date:` tag); `depth:` matches everything.
+    /// - `type:` reads each account's type from `type_of`.
     ///
     /// An unsupported query matches nothing.
     #[must_use]
-    pub fn matches_transaction(
+    pub(crate) fn matches_transaction(
         &self,
         txn: &Transaction,
         inherited: &dyn Fn(&Posting) -> Vec<(String, String)>,
+        type_of: &dyn Fn(&str) -> Option<AcctType>,
     ) -> bool {
         let Ok(compiled) = &self.compiled else {
             return false;
@@ -468,7 +488,7 @@ impl Query {
                     Term::Acct(_) | Term::Amt(_) | Term::Cur(_) | Term::Type(_) => {
                         any_posting(&|posting| {
                             let tags = inherited(posting);
-                            term_matches(term, txn, posting, &tags, &[(&posting.account.0, &tags)])
+                            term_matches(term, txn, posting, &tags, &[&posting.account.0], type_of)
                         })
                     }
                 };
@@ -519,10 +539,11 @@ fn term_matches(
     txn: &Transaction,
     posting: &Posting,
     inherited: &[(String, String)],
-    accounts: &[(&str, &[(String, String)])],
+    accounts: &[&str],
+    type_of: &dyn Fn(&str) -> Option<AcctType>,
 ) -> bool {
     match term {
-        Term::Acct(pattern) => accounts.iter().any(|(name, _)| pattern.is_match(name)),
+        Term::Acct(pattern) => accounts.iter().any(|name| pattern.is_match(name)),
         Term::Desc(pattern) => pattern.is_match(&txn.description),
         Term::Payee(pattern) => pattern.is_match(payee(&txn.description)),
         Term::Note(pattern) => pattern.is_match(note(&txn.description)),
@@ -560,7 +581,7 @@ fn term_matches(
         }
         Term::Type(mask) => accounts
             .iter()
-            .any(|(name, tags)| account_type(name, tags).is_some_and(|ty| mask.admits(ty))),
+            .any(|name| type_of(name).is_some_and(|ty| mask.admits(ty))),
     }
 }
 
@@ -568,16 +589,16 @@ fn in_bounds(date: &str, start: Option<&str>, end: Option<&str>) -> bool {
     start.is_none_or(|s| date >= s) && end.is_none_or(|e| date < e)
 }
 
-/// An account's type: the `type:` tag among the tags it inherits (its own
-/// declaration's first, then its ancestors'), else the one its name implies.
-fn account_type(
-    account: &str,
-    inherited: &[(String, String)],
-) -> Option<crate::lots::config::AcctType> {
+/// An account's type as [`Query::matches`] reads it: the `type:` tag among
+/// the tags it inherits (its own declaration's first, then its ancestors'),
+/// else the one its name implies. hledger also stops guessing a type some
+/// account declares (see `lots::config::Config::account_type`); the
+/// commands, which must agree with hledger exactly, resolve types that way.
+fn account_type(account: &str, inherited: &[(String, String)]) -> Option<AcctType> {
     inherited
         .iter()
         .find(|(name, _)| name == "type")
-        .and_then(|(_, value)| crate::lots::config::AcctType::parse(value))
+        .and_then(|(_, value)| AcctType::parse(value))
         .or_else(|| crate::lots::config::infer_type(account))
 }
 

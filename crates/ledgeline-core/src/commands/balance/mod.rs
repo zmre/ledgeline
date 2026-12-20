@@ -5,12 +5,15 @@
 //! What it does, checked on hledger 2.0.99, 2026-12-19:
 //!
 //! - **Postings, one at a time.** The query selects postings
-//!   ([`Query::matches_as`]), dated by their own date (a posting's `date:`
-//!   tag, else its transaction's; with `--date2` the secondary dates), and
-//!   `-C`/`-P`/`-U` read a posting's own mark, else its transaction's.
-//!   Positive `cur:` and `amt:` terms also keep only the matching amounts
-//!   of a posting ([`Query::keeps_amount`]); an amountless posting counts
-//!   as a zero.
+//!   ([`Query::matches_as`](crate::query::Query::matches_as)), dated by
+//!   their own date (a posting's `date:` tag, else its transaction's; with
+//!   `--date2` the secondary dates), and `-C`/`-P`/`-U` read a posting's
+//!   own mark, else its transaction's. Positive `cur:` and `amt:` terms
+//!   also keep only the matching amounts of a posting
+//!   ([`Query::keeps_amount`](crate::query::Query::keeps_amount)); an
+//!   amountless posting counts as a zero. `type:` reads hledger's account
+//!   types ([`super::load::account_types`]). A `date2:` term is refused:
+//!   hledger moves it out of the query into the report period.
 //! - **Columns** come from [`ReportOptions::span`]. A posting after `-e`
 //!   but inside the last column (which always runs to a whole interval)
 //!   counts. `-H` starts each account from everything before the first
@@ -39,14 +42,14 @@ mod amounts;
 mod tree;
 
 use crate::hledger::json;
-use crate::model::{AccountName, Journal, Posting, PostingType, Status, Transaction};
+use crate::model::{Journal, Posting, PostingType, Status, Transaction};
 use crate::report_options::{
     Accumulation, Calculation, DateSpan, JournalDates, Layout, PivotField, ReportOptions,
 };
 use crate::reports::mixed_amount::MixedAmount;
 
 use super::{Answer, CommandError};
-use amounts::Styles;
+use amounts::{Precisions, Styles};
 use tree::{Node, Row, Shape};
 
 /// `hledger balance` over `files` (one per `-f`, in order): an
@@ -66,13 +69,16 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
     // postings, where `--declared -E` lists the declared accounts.
     let columns = span.columns();
     let width = columns.len().max(1);
-    let styles = Styles::of(&journal);
+    let styles = if options.calculation == Calculation::Count {
+        Styles::counting()
+    } else {
+        Styles::of(&journal)
+    };
     let shape = Shape {
         tree: options.layout == Layout::Tree,
         empty: options.empty,
         drop: options.drop,
         depth: &options.depth,
-        styles: &styles,
     };
     let mut root = Node::root(width);
     for selected in select(&journal, options, columns)? {
@@ -82,6 +88,7 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
             None => &mut node.pre,
         };
         amounts::add(&mut balances.excl, &selected.amount)?;
+        balances.excl_precisions.merge(&selected.precisions);
         balances.postings += 1;
     }
     root.sum_inclusive()?;
@@ -135,7 +142,7 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
     let calculation = match &options.calculation {
         Calculation::Sum => None,
         Calculation::Budget(_) => Some("balance --budget"),
-        Calculation::Count => Some("balance --count"),
+        Calculation::Count => None,
         Calculation::ValueChange => Some("balance --valuechange"),
         Calculation::Gain => Some("balance --gain"),
     };
@@ -168,6 +175,10 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             options.depth.rules.iter().any(|rule| rule.depth == 0),
             "a per-account depth of 0",
         ),
+        // hledger's balance takes `date2:` out of the query: without
+        // --date2 it is ignored, with it it narrows the report period.
+        // Checked on hledger 2.0.99, 2026-12-20.
+        (options.query.has_date2(), "balance with a date2: query"),
     ];
     if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported((*what).to_string()));
@@ -179,11 +190,12 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
 }
 
 /// One selected posting: the account it counts in, its column (`None`
-/// before the first), and the amounts it adds.
+/// before the first), and the amounts it adds, with their precisions.
 struct Selected {
     account: String,
     column: Option<usize>,
     amount: MixedAmount,
+    precisions: Precisions,
 }
 
 /// The postings the report adds up, in journal order.
@@ -201,9 +213,8 @@ fn select(
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
-    let declared_tags = |name: &str| {
-        crate::wire::inherited_account_tags(&AccountName(name.to_string()), &account_tags)
-    };
+    let types = super::load::account_types(journal);
+    let type_of = |name: &str| types.account_type(name);
     let filters_amounts = options.query.filters_amounts();
     let mut selected = Vec::new();
     for txn in &journal.transactions {
@@ -226,25 +237,21 @@ fn select(
                 continue;
             }
             let tags = tags_of(posting);
-            let own_tags = declared_tags(&posting.account.0);
             let (account, matched) = match &options.pivot {
                 None => (
                     posting.account.0.clone(),
-                    options.query.matches_as(
-                        txn,
-                        posting,
-                        &tags,
-                        &[(&posting.account.0, &own_tags)],
-                    ),
+                    options
+                        .query
+                        .matches_as(txn, posting, &tags, &[&posting.account.0], &type_of),
                 ),
                 Some(fields) => {
                     let pivoted = pivot_name(txn, posting, fields, &tags_of)?;
-                    let pivoted_tags = declared_tags(&pivoted);
                     let matched = options.query.matches_as(
                         txn,
                         posting,
                         &tags,
-                        &[(&pivoted, &pivoted_tags), (&posting.account.0, &own_tags)],
+                        &[&pivoted, &posting.account.0],
+                        &type_of,
                     );
                     (pivoted, matched)
                 }
@@ -260,13 +267,11 @@ fn select(
             if filters_amounts && kept.is_empty() {
                 continue;
             }
-            let mut amount = MixedAmount::new();
-            for kept in kept {
-                amounts::add(
-                    &mut amount,
-                    &MixedAmount::single(kept.commodity.clone(), kept.quantity),
-                )?;
-            }
+            let (amount, precisions) = if options.calculation == Calculation::Count {
+                (amounts::count_one(), Precisions::default())
+            } else {
+                (amounts::of(kept.iter().copied())?, Precisions::of(kept))
+            };
             let column = columns
                 .partition_point(|column| column.start.as_str() <= date)
                 .checked_sub(1);
@@ -274,6 +279,7 @@ fn select(
                 account,
                 column,
                 amount,
+                precisions,
             });
         }
     }
@@ -309,12 +315,16 @@ fn clip(account: &str, options: &ReportOptions) -> String {
 /// `type:` and `tag:` terms accept, clipped to the depth.
 fn declared_accounts(journal: &Journal, options: &ReportOptions) -> Vec<String> {
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
+    let types = super::load::account_types(journal);
     journal
         .accounts
         .iter()
         .filter(|declaration| {
             let tags = crate::wire::inherited_account_tags(&declaration.name, &account_tags);
-            options.query.matches_account(&declaration.name.0, &tags)
+            let ty = types.account_type(&declaration.name.0);
+            options
+                .query
+                .matches_account(&declaration.name.0, &tags, ty)
         })
         .map(|declaration| clip(&declaration.name.0, options))
         .collect()
@@ -430,7 +440,7 @@ fn answer(
         name,
         amounts: row.row.cells.iter().map(|cell| styles.json(cell)).collect(),
         total: styles.json(&row.total),
-        average: styles.json(&row.average),
+        average: styles.json_average(&row.average),
     };
     Answer::PeriodicBalance(json::PeriodicReport {
         dates: if columns.is_empty() {
@@ -451,3 +461,6 @@ fn answer(
         totals: periodic_row(totals, None),
     })
 }
+
+#[cfg(test)]
+mod tests;

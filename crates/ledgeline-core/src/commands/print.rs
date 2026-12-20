@@ -3,9 +3,10 @@
 //! What hledger 2.0.99 does, checked 2026-12-19:
 //!
 //! - A transaction is printed whole when the query matches it as a whole
-//!   ([`Query::matches_transaction`]): `-b`/`-e`/`date:` against its own
-//!   date, `-C`/`-P`/`-U` against its own mark, `-R` keeps transactions
-//!   with a real posting (and doesn't drop their virtual ones).
+//!   ([`Query::matches_transaction`](crate::query::Query::matches_transaction)):
+//!   `-b`/`-e`/`date:` against its own date, `-C`/`-P`/`-U` against its own
+//!   mark, `-R` keeps transactions with a real posting (and doesn't drop
+//!   their virtual ones).
 //! - In date order; transactions on one date stay in the order they were
 //!   read (forecast ones after each file's own).
 //! - `--depth`, `-D`…`-Y` and `-E` change nothing.
@@ -39,10 +40,12 @@ pub fn print(
     let tags_of = |posting: &Posting| {
         crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
     };
+    let types = super::load::account_types(&journal);
+    let type_of = |name: &str| types.account_type(name);
     let mut selected: Vec<Transaction> = journal
         .transactions
         .iter()
-        .filter(|txn| selects(options, txn, &tags_of))
+        .filter(|txn| selects(options, txn, &tags_of, &type_of))
         .cloned()
         .collect();
     selected.sort_by(|a, b| a.date.cmp(&b.date));
@@ -92,6 +95,7 @@ fn selects(
     options: &ReportOptions,
     txn: &Transaction,
     tags_of: &dyn Fn(&Posting) -> Vec<(String, String)>,
+    type_of: &dyn Fn(&str) -> Option<crate::lots::config::AcctType>,
 ) -> bool {
     let in_span = options
         .begin
@@ -105,7 +109,7 @@ fn selects(
                 .postings
                 .iter()
                 .any(|p| p.ptype == crate::model::PostingType::Regular))
-        && options.query.matches_transaction(txn, tags_of)
+        && options.query.matches_transaction(txn, tags_of, type_of)
 }
 
 /// Each posting's account replaced with the `--pivot` fields' values.
