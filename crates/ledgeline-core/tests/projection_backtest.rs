@@ -13,9 +13,10 @@ use ledgeline_core::model::Transaction;
 use ledgeline_core::parse_journal;
 use ledgeline_core::projections::serialize::scenario_from_text;
 use ledgeline_core::projections::{
-    AccountsOpts, ComparedStatements, JournalFacts, PROJECTED_KEY_PREFIX, Projection, RealKey,
-    RealSide, Scenario, StatementOpts, backtest_warnings, compared_accounts, compared_statements,
-    project_backtest, project_cached, projected_accounts, projected_statements,
+    AccountsOpts, ComparedStatements, JournalFacts, PROJECTED_KEY_PREFIX, ProjectedStatements,
+    Projection, RealKey, RealSide, Scenario, StatementOpts, backtest_warnings, compared_accounts,
+    compared_statements, project_backtest, project_cached, projected_accounts,
+    projected_statements,
 };
 use ledgeline_core::reports::account_report::AccountReport;
 use ledgeline_core::reports::income_statement::{IsSectionKind, IsSubtotalKind};
@@ -129,6 +130,7 @@ fn opts() -> StatementOpts {
         bs_depth: None,
         is_depth: None,
         cf_depth: 2,
+        income_statement: true,
     }
 }
 
@@ -311,7 +313,14 @@ fn real_transactions_inside_the_window_never_reach_the_projected_block() {
         exact(&sa.balance_sheet[..3].to_vec()),
         exact(&sb.balance_sheet[..3].to_vec())
     );
-    let net = |c: &ComparedStatements| c.income_statement.net_income.values.clone();
+    let net = |c: &ComparedStatements| {
+        c.income_statement
+            .as_ref()
+            .expect("asked for")
+            .net_income
+            .values
+            .clone()
+    };
     assert_eq!(net(&sa)[3..], net(&sb)[3..]);
     assert_ne!(net(&sa)[1], net(&sb)[1]);
 }
@@ -334,6 +343,50 @@ fn a_late_posting_before_the_window_is_replayed_into_the_projected_block() {
     assert_eq!(values, ["0", "-40.00", "-40.00", "0", "-40.00", "-40.00"]);
 }
 
+/// The run endpoint shows the converted income statement and asks for no
+/// valued one: leaving it out changes nothing else, forward or compared.
+#[test]
+fn without_the_valued_income_statement_the_other_statements_are_the_same() {
+    let journal = journal(MAIN);
+    let sides = Sides::new(&journal, 3);
+    let s = scenario(EXPLICIT, &sides.facts);
+    let none = StatementOpts {
+        income_statement: false,
+        ..opts()
+    };
+    let forward = project_cached(&s, &sides.main, 6, 2).unwrap();
+    let with = projected_statements(&sides.main, &sides.facts, &forward.forecast, &opts()).unwrap();
+    let without =
+        projected_statements(&sides.main, &sides.facts, &forward.forecast, &none).unwrap();
+    assert!(with.income_statement.is_some());
+    assert_eq!(
+        without,
+        ProjectedStatements {
+            income_statement: None,
+            ..with
+        }
+    );
+
+    let as_projected = sides.project(&s);
+    let with = sides.statements(&as_projected);
+    let without = compared_statements(
+        &sides.main,
+        &sides.backtest,
+        &sides.facts,
+        &as_projected.forecast,
+        &none,
+    )
+    .unwrap();
+    assert!(with.income_statement.is_some());
+    assert_eq!(
+        without,
+        ComparedStatements {
+            income_statement: None,
+            ..with
+        }
+    );
+}
+
 #[test]
 fn the_actual_block_is_the_forward_runs_lookback_columns() {
     let journal = journal(MAIN);
@@ -349,12 +402,28 @@ fn the_actual_block_is_the_forward_runs_lookback_columns() {
         exact(&fwd.balance_sheet[..3].to_vec())
     );
     assert_eq!(
-        compared.income_statement.net_income.values[..3],
-        fwd.income_statement.net_income.values[..3]
+        compared
+            .income_statement
+            .as_ref()
+            .expect("asked for")
+            .net_income
+            .values[..3],
+        fwd.income_statement
+            .as_ref()
+            .expect("asked for")
+            .net_income
+            .values[..3]
     );
-    for section in &compared.income_statement.sections {
+    for section in &compared
+        .income_statement
+        .as_ref()
+        .expect("asked for")
+        .sections
+    {
         let other = fwd
             .income_statement
+            .as_ref()
+            .expect("asked for")
             .sections
             .iter()
             .find(|other| other.kind == section.kind)
@@ -427,8 +496,18 @@ fn the_projected_block_is_a_projection_made_on_the_first_day() {
         exact(&alone.balance_sheet)
     );
     assert_eq!(
-        compared.income_statement.net_income.values[3..],
-        alone.income_statement.net_income.values[..]
+        compared
+            .income_statement
+            .as_ref()
+            .expect("asked for")
+            .net_income
+            .values[3..],
+        alone
+            .income_statement
+            .as_ref()
+            .expect("asked for")
+            .net_income
+            .values[..]
     );
     assert_eq!(
         compared.cash_flow.ending_cash.values[3..],
@@ -751,7 +830,7 @@ fn the_income_statement_ladder_is_computed_over_both_blocks() {
     assets:checking
 ";
     let compared = sides.statements(&sides.project(&scenario(text, &sides.facts)));
-    let is = &compared.income_statement;
+    let is = &compared.income_statement.as_ref().expect("asked for");
     assert!(
         is.multi_step,
         "COGS in the projected block makes it multi-step"
@@ -809,6 +888,8 @@ fn projected_column_keys_are_prefixed_and_unique() {
     let compared = sides.statements(&sides.project(&scenario(EXPLICIT, &sides.facts)));
     let keys: Vec<&str> = compared
         .income_statement
+        .as_ref()
+        .expect("asked for")
         .buckets
         .iter()
         .map(|span| span.key.as_str())

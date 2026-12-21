@@ -126,8 +126,9 @@ pub struct ComparedStatements {
     /// One balance sheet per column end, 2N of them.
     pub balance_sheet: Vec<BalanceSheetReport>,
     /// Interval mode, 2N buckets. Sections, `multi_step` and the subtotal
-    /// ladder are resolved over both blocks at once.
-    pub income_statement: IncomeStatementReport<Columns>,
+    /// ladder are resolved over both blocks at once. Built only when
+    /// [`StatementOpts::income_statement`] asks for it.
+    pub income_statement: Option<IncomeStatementReport<Columns>>,
     /// 2N buckets; the cash balances start again at the as-projected block.
     pub cash_flow: CashFlowStatement,
 }
@@ -213,29 +214,34 @@ pub fn compared_statements(
 
     // Income statement: ONE build over 2N windows, each valued through its
     // block's table, so the ladder sees both blocks at once.
-    let mut direct = seeded_direct(main, &actual, &[], opts.valuation)?;
-    direct.extend(seeded_direct(backtest, &spans, &tail, opts.valuation)?);
-    let tables: Vec<&PriceDb> = std::iter::repeat_n(&main.explicit_db, actual.len())
-        .chain(std::iter::repeat_n(&*projected_db, spans.len()))
-        .collect();
-    let income_statement = income_statement_windows(
-        direct,
-        actual.iter().chain(&projected).cloned().collect(),
-        &tables,
-        &IsOpts {
-            from: &from,
-            to: &to,
-            value: opts.valuation,
-            value_in: target,
-            compare: false,
-            depth: opts.is_depth,
-            names: &shape.names,
-            budget: None,
-        },
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            let mut direct = seeded_direct(main, &actual, &[], opts.valuation)?;
+            direct.extend(seeded_direct(backtest, &spans, &tail, opts.valuation)?);
+            let tables: Vec<&PriceDb> = std::iter::repeat_n(&main.explicit_db, actual.len())
+                .chain(std::iter::repeat_n(&*projected_db, spans.len()))
+                .collect();
+            income_statement_windows(
+                direct,
+                actual.iter().chain(&projected).cloned().collect(),
+                &tables,
+                &IsOpts {
+                    from: &from,
+                    to: &to,
+                    value: opts.valuation,
+                    value_in: target,
+                    compare: false,
+                    depth: opts.is_depth,
+                    names: &shape.names,
+                    budget: None,
+                },
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
 
     // Cash flow: the two passes side by side, finished once, so both blocks
     // share sections, lines and the investments set.
@@ -505,40 +511,43 @@ pub fn reference_compared_statements(
         &full.spans,
     )?);
 
-    let cost = opts.valuation == Valuation::Cost;
-    let direct = full
-        .actual
-        .iter()
-        .map(|span| window_direct(&full.actual_txns, &DateRange::from(span), cost))
-        .chain(
-            full.spans
-                .iter()
-                .map(|span| window_direct(&full.projected_txns, &DateRange::from(span), cost)),
-        )
-        .collect::<Result<Vec<_>, ReportError>>()?;
-    let actual_db = full.actual_prices.db();
-    let projected_db = full.projected_prices.db();
-    let tables: Vec<&PriceDb> = std::iter::repeat_n(&actual_db, full.actual.len())
-        .chain(std::iter::repeat_n(&projected_db, full.spans.len()))
-        .collect();
-    let income_statement = income_statement_windows(
-        direct,
-        full.actual.iter().chain(&full.projected).cloned().collect(),
-        &tables,
-        &IsOpts {
-            from: &full.from,
-            to: &full.to,
-            value: opts.valuation,
-            value_in: full.target.clone(),
-            compare: false,
-            depth: opts.is_depth,
-            budget: None,
-            names: &shape.names,
-        },
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            let cost = opts.valuation == Valuation::Cost;
+            let direct =
+                full.actual
+                    .iter()
+                    .map(|span| window_direct(&full.actual_txns, &DateRange::from(span), cost))
+                    .chain(full.spans.iter().map(|span| {
+                        window_direct(&full.projected_txns, &DateRange::from(span), cost)
+                    }))
+                    .collect::<Result<Vec<_>, ReportError>>()?;
+            let actual_db = full.actual_prices.db();
+            let projected_db = full.projected_prices.db();
+            let tables: Vec<&PriceDb> = std::iter::repeat_n(&actual_db, full.actual.len())
+                .chain(std::iter::repeat_n(&projected_db, full.spans.len()))
+                .collect();
+            income_statement_windows(
+                direct,
+                full.actual.iter().chain(&full.projected).cloned().collect(),
+                &tables,
+                &IsOpts {
+                    from: &full.from,
+                    to: &full.to,
+                    value: opts.valuation,
+                    value_in: full.target.clone(),
+                    compare: false,
+                    depth: opts.is_depth,
+                    budget: None,
+                    names: &shape.names,
+                },
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
 
     let tags = facts.cf_tags();
     let classify = CfClassifier::new(tags);

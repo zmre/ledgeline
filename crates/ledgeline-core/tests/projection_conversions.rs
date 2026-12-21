@@ -611,10 +611,12 @@ account expenses:food      ; type: X
             bs_depth: None,
             is_depth: None,
             cf_depth: 2,
+            income_statement: true,
         },
     )
     .expect("valued statements")
-    .income_statement;
+    .income_statement
+    .expect("asked for");
     let Converted {
         report,
         commodities,

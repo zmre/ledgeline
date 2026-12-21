@@ -599,8 +599,7 @@ pub(super) fn run_with(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatementOpts {
     /// The basis of the balance sheet and the income statement. The run
-    /// endpoint uses [`Valuation::Market`] for the balance sheet, and shows
-    /// [`projected_income_statement`] in place of this income statement.
+    /// endpoint uses [`Valuation::Market`] for the balance sheet.
     pub valuation: Valuation,
     /// The balance sheet's row depth (`None`: unclamped).
     pub bs_depth: Option<usize>,
@@ -609,6 +608,10 @@ pub struct StatementOpts {
     pub is_depth: Option<usize>,
     /// The cash flow statement's line depth.
     pub cf_depth: usize,
+    /// Also build the income statement under `valuation`. The run endpoint
+    /// asks for none: it shows [`projected_income_statement`], the Reports
+    /// P&L's converted path, instead.
+    pub income_statement: bool,
 }
 
 /// The three statements over `lookback ++ buckets`.
@@ -618,7 +621,8 @@ pub struct ProjectedStatements {
     pub spans: Vec<BucketSpan>,
     /// One balance sheet per column end.
     pub balance_sheet: Vec<BalanceSheetReport>,
-    pub income_statement: IncomeStatementReport<Columns>,
+    /// Built only when [`StatementOpts::income_statement`] asks for it.
+    pub income_statement: Option<IncomeStatementReport<Columns>>,
     pub cash_flow: CashFlowStatement,
 }
 
@@ -658,25 +662,29 @@ pub fn projected_statements(
         forecast.target.clone(),
         opts,
     )?;
-    let direct = seeded_direct(real, &spans, &tail, opts.valuation)?;
-    let income_statement = income_statement_columns_from(
-        direct,
-        &db,
-        &IsOpts {
-            from: &window.from,
-            to: &window.end,
-            value: opts.valuation,
-            value_in: forecast.target.clone(),
-            compare: false,
-            depth: opts.is_depth,
-            names: &shape.names,
-            budget: None,
-        },
-        window.interval,
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            income_statement_columns_from(
+                seeded_direct(real, &spans, &tail, opts.valuation)?,
+                &db,
+                &IsOpts {
+                    from: &window.from,
+                    to: &window.end,
+                    value: opts.valuation,
+                    value_in: forecast.target.clone(),
+                    compare: false,
+                    depth: opts.is_depth,
+                    names: &shape.names,
+                    budget: None,
+                },
+                window.interval,
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
 
     let cash_flow = cash_flow_pass(real, facts, spans.clone(), forecast)?.finish(
         &facts.cf_tags,
@@ -964,24 +972,29 @@ pub fn reference_statements(
         &shape.bs_groups,
         &shape.bs_terms,
     )?;
-    let income_statement = income_statement_columns(
-        &txns,
-        &prices,
-        &IsOpts {
-            from: &window.from,
-            to: &window.end,
-            value: opts.valuation,
-            value_in: forecast.target.clone(),
-            compare: false,
-            depth: opts.is_depth,
-            budget: None,
-            names: &shape.names,
-        },
-        window.interval,
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            income_statement_columns(
+                &txns,
+                &prices,
+                &IsOpts {
+                    from: &window.from,
+                    to: &window.end,
+                    value: opts.valuation,
+                    value_in: forecast.target.clone(),
+                    compare: false,
+                    depth: opts.is_depth,
+                    budget: None,
+                    names: &shape.names,
+                },
+                window.interval,
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
     let cash_flow = cash_flow_statement(
         &txns,
         &CfOpts {

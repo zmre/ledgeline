@@ -2059,11 +2059,13 @@ pub(crate) async fn run(
                 // The page's depth slider: `hledger is --depth N`.
                 is_depth: Some(window.depth),
                 cf_depth: window.depth,
+                // The page shows `projected_income_statement` instead.
+                income_statement: false,
             },
         )?;
         // The income statement the page shows: the Reports P&L's converted
-        // path under the Commodities choice, in place of the valued one
-        // `projected_statements` builds beside the balance sheet.
+        // path under the Commodities choice. `projected_statements` above
+        // builds only the balance sheet and the cash flow statement.
         let income_statement = projected_income_statement(
             journal,
             &real,
@@ -2086,6 +2088,8 @@ pub(crate) async fn run(
             bs_depth: None,
             is_depth: Some(window.depth),
             cf_depth: window.depth,
+            // The page shows `projected_income_statement` instead.
+            income_statement: false,
         };
         // MERGE SEAM: Compare vs actuals. With `compare`, the Accounts and Journal
         // readings are the comparison's, so the forward ones are not built.
