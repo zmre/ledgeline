@@ -814,28 +814,65 @@ pub fn note(
     check_account(account)?;
     check_note(text)?;
     books.write(book, |_, files| {
-        let tracker = books.tracker(person);
-        let path = tracker.file_for(date)?;
-        if TimeFormat::of_path(path.as_str()) != Some(TimeFormat::Timedot) {
-            return Err(TimeOpError::Conflict(
-                "notes go on timedot lines; in timeclock mode write the session's comment by hand"
-                    .to_string(),
-            ));
-        }
-        let style = tracker.style();
-        let header = ledgeline_core::time::book::track_header(
-            person,
-            date,
-            TimeFormat::Timedot,
-            &books.config,
-        );
-        files.edit(&path, Some(&header), |old| {
-            let file = timedot::parse(old);
-            match write::open_line(&file, date, account, &style) {
-                Some(line) => write::set_note(old, line, text),
-                None => write::insert_entry(old, date, account, TimeQty::ZERO, text, &[], &style),
-            }
-        })?;
-        Ok(())
+        write_note(books, files, person, account, date, text)
     })
+}
+
+/// [`note`], only while `account` is `person`'s running timer: the check
+/// is made over the book the write reads (and again if it reads anew), so
+/// a timer another app stopped meanwhile is never given the note.
+///
+/// # Errors
+/// [`TimeOpError::Conflict`] (`… is no longer running`) when `account`
+/// isn't running; as [`note`].
+pub fn note_running(
+    books: &TimeBooks,
+    book: Option<&TimeBook>,
+    person: Option<&str>,
+    account: &str,
+    date: &str,
+    text: &str,
+) -> Result<Written<()>, TimeOpError> {
+    check_account(account)?;
+    check_note(text)?;
+    books.write(book, |book, files| {
+        if my_running(book, person).is_none_or(|running| running.account != account) {
+            return Err(TimeOpError::Conflict(format!(
+                "{} is no longer running",
+                label(book, account)
+            )));
+        }
+        write_note(books, files, person, account, date, text)
+    })
+}
+
+/// The note `text` on `account`'s open line on `date` in `person`'s
+/// tracker file, or a `0m` line holding it.
+fn write_note(
+    books: &TimeBooks,
+    files: &mut TimeFiles,
+    person: Option<&str>,
+    account: &str,
+    date: &str,
+    text: &str,
+) -> Result<(), TimeOpError> {
+    let tracker = books.tracker(person);
+    let path = tracker.file_for(date)?;
+    if TimeFormat::of_path(path.as_str()) != Some(TimeFormat::Timedot) {
+        return Err(TimeOpError::Conflict(
+            "notes go on timedot lines; in timeclock mode write the session's comment by hand"
+                .to_string(),
+        ));
+    }
+    let style = tracker.style();
+    let header =
+        ledgeline_core::time::book::track_header(person, date, TimeFormat::Timedot, &books.config);
+    files.edit(&path, Some(&header), |old| {
+        let file = timedot::parse(old);
+        match write::open_line(&file, date, account, &style) {
+            Some(line) => write::set_note(old, line, text),
+            None => write::insert_entry(old, date, account, TimeQty::ZERO, text, &[], &style),
+        }
+    })?;
+    Ok(())
 }

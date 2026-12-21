@@ -234,6 +234,24 @@ impl Tracking<'_> {
         })
     }
 
+    /// Set the note of `account`'s line on `date`, only while it is my
+    /// running timer ([`track::note_running`]): a panel showing a timer
+    /// another app has since stopped can't write its note.
+    ///
+    /// # Errors
+    /// [`TimeOpError::Conflict`] (`… is no longer running`); as
+    /// [`track::note`].
+    pub fn note_running(
+        &self,
+        account: &str,
+        date: &str,
+        text: &str,
+    ) -> Result<Written<()>, TimeOpError> {
+        self.writing(|book| {
+            track::note_running(self.books, Some(book), self.person(), account, date, text)
+        })
+    }
+
     /// `written`, with slot 0 to remember (an account `chosen` by name and
     /// started, outside slots 1–9 in `book`) and its stop kept.
     fn tracked(

@@ -19,7 +19,12 @@
 //!   line share, in the app's data folder.
 //! - **Figures**: whole minutes as `time.running-shows` counts them
 //!   (`invoicer_core::time::shows`), the rule the Invoicer's lamp follows,
-//!   so the menu bar and the Invoicer agree.
+//!   so the menu bar and the Invoicer agree; and their text (`0m`, `12m`,
+//!   `1h 05m`), written here, so the Timer writes none of its own.
+//! - **One read per refresh**: [`TimerCore::state`] is the menu bar's text,
+//!   the panel and when to ask again, from one look at the clock and the
+//!   files, so the title and the panel never disagree. Every write answers
+//!   the state after it ([`TimerOutcome`]).
 //! - **Watching**: [`TimerCore::watch`] runs its own watcher on the books'
 //!   folder and `ui-prefs.toml` and reports what changed since this
 //!   `TimerCore` last looked; its own writes update what it last saw, so they
@@ -61,6 +66,10 @@ const NO_TIMER: &str = "No active timer";
 
 /// The pins: slots 1 to this.
 const PINS: u8 = 5;
+
+/// How soon to look again, in seconds, while the books can't be used: a
+/// volume not mounted yet, a folder still syncing.
+const RECHECK_SECONDS: f64 = 30.0;
 
 /// The local clock, as the time files write it.
 type Clock = Arc<dyn Fn() -> NaiveDateTime + Send + Sync>;
@@ -117,8 +126,8 @@ impl From<RunningShows> for shows::RunningShows {
     }
 }
 
-/// The tracker as the menu shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The tracker as the menu shows it, at one moment.
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
 pub struct TimerState {
     /// The books' main journal, absolute, as chosen.
@@ -141,6 +150,18 @@ pub struct TimerState {
     /// Everything I tracked today, in whole minutes (the running stretch's
     /// reached minutes included).
     pub today_minutes: i64,
+    /// [`Self::today_minutes`] as a running timer reads: `0m`, `1h 05m`.
+    pub today_text: String,
+    /// The menu bar's text: the running timer's figure as
+    /// `time.running-shows` counts it ([`TimerRunning::shown_text`]). `None`
+    /// when nothing runs.
+    pub title: Option<String>,
+    /// When to call [`TimerCore::state`] again, in seconds: when the running
+    /// stretch reaches its next minute; about 30 s while [`Self::problem`]
+    /// says the books can't be used (they may be on a volume not mounted
+    /// yet); `None` when nothing will change until the files do (the
+    /// watcher says so).
+    pub refresh_in_seconds: Option<f64>,
 }
 
 /// One slot.
@@ -158,6 +179,8 @@ pub struct TimerSlot {
     /// My time on it today in rounded minutes, plus the running stretch's
     /// reached minutes when it runs (the Invoicer's slot figure).
     pub today_minutes: i64,
+    /// [`Self::today_minutes`] as text: `0m`, `1h 05m`.
+    pub today_text: String,
     /// Whether it is the running one.
     pub running: bool,
 }
@@ -198,9 +221,11 @@ pub struct TimerRunning {
     pub since: String,
     /// This stretch's reached minutes.
     pub session_minutes: i64,
-    /// The figure `time.running-shows` counts: what [`TimerCore::title`]
-    /// writes.
+    /// The figure `time.running-shows` counts.
     pub shown_minutes: i64,
+    /// [`Self::shown_minutes`] as text: the menu bar's
+    /// ([`TimerState::title`]).
+    pub shown_text: String,
     /// Today's note on its line.
     pub note: Option<String>,
 }
@@ -223,6 +248,16 @@ pub struct TimerChange {
     pub slot: Option<u8>,
     /// The toast's line.
     pub text: String,
+}
+
+/// A write's answer: what it did, and the tracker after it.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(target_vendor = "apple", derive(uniffi::Record))]
+pub struct TimerOutcome {
+    /// What it did: the toast.
+    pub change: TimerChange,
+    /// The tracker after it, as [`TimerCore::state`] would answer.
+    pub state: TimerState,
 }
 
 /// What a [`TimerChange`] did.
@@ -253,9 +288,10 @@ pub struct TimerAccount {
     pub label: String,
 }
 
-/// Why a call was refused.
+/// Why a call was refused. Flat across the FFI: each case carries its
+/// text (`message`, the `Display` below), which the Timer shows as it is.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[cfg_attr(target_vendor = "apple", derive(uniffi::Error))]
+#[cfg_attr(target_vendor = "apple", derive(uniffi::Error), uniffi(flat_error))]
 pub enum TimerError {
     /// `timer.books` is not set.
     #[error("No books chosen")]
@@ -286,8 +322,11 @@ pub enum TimerError {
 /// The Timer's side of [`TimerCore::watch`].
 #[cfg_attr(target_vendor = "apple", uniffi::export(with_foreign))]
 pub trait TimerListener: Send + Sync {
-    /// `change` is `Some` when what's running changed (started, stopped,
-    /// switched); the Timer toasts it. `state` is the new state.
+    /// `change` is `Some` when what's running in the same books changed
+    /// (started, stopped, switched); the Timer toasts it. `None` when only
+    /// the rest changed: the slots, the totals, the settings (`[timer]`,
+    /// `time.running-shows`: read [`TimerCore::settings`] again), or other
+    /// books altogether. `state` is the new state.
     fn on_change(&self, change: Option<TimerChange>, state: TimerState);
 }
 
@@ -353,7 +392,9 @@ impl TimerCore {
         Ok(())
     }
 
-    /// The tracker now.
+    /// The tracker now: the menu bar's text, the panel, and when to ask
+    /// again ([`TimerState::refresh_in_seconds`]), from one read of the clock
+    /// and the files.
     #[must_use]
     pub fn state(&self) -> TimerState {
         self.shared.snapshot(&(self.shared.clock)()).state
@@ -365,8 +406,8 @@ impl TimerCore {
     /// # Errors
     /// [`TimerError::SlotEmpty`], [`TimerError::NoBooks`],
     /// [`TimerError::NotSetUp`], [`TimerError::Books`], [`TimerError::Write`].
-    pub fn toggle_slot(&self, slot: u8) -> Result<TimerChange, TimerError> {
-        self.act(&Action::Toggle(Target::Slot(slot)))
+    pub fn toggle_slot(&self, slot: u8) -> Result<TimerOutcome, TimerError> {
+        self.act(Action::Toggle(Target::Slot(slot)))
     }
 
     /// Other…: toggle `account`; remembered as slot 0 when no slot 1–9 holds
@@ -374,8 +415,8 @@ impl TimerCore {
     ///
     /// # Errors
     /// As [`Self::toggle_slot`].
-    pub fn toggle_account(&self, account: String) -> Result<TimerChange, TimerError> {
-        self.act(&Action::Toggle(Target::Account(account)))
+    pub fn toggle_account(&self, account: String) -> Result<TimerOutcome, TimerError> {
+        self.act(Action::Toggle(Target::Account(account)))
     }
 
     /// Stop the running timer, banking its time. Nothing runs: a
@@ -383,8 +424,8 @@ impl TimerCore {
     ///
     /// # Errors
     /// As [`Self::toggle_slot`].
-    pub fn stop(&self) -> Result<TimerChange, TimerError> {
-        self.act(&Action::Stop)
+    pub fn stop(&self) -> Result<TimerOutcome, TimerError> {
+        self.act(Action::Stop)
     }
 
     /// Signed minutes on the running account (the panel's `+`/`−` pass
@@ -393,8 +434,8 @@ impl TimerCore {
     ///
     /// # Errors
     /// As [`Self::toggle_slot`].
-    pub fn adjust(&self, minutes: i64) -> Result<TimerChange, TimerError> {
-        self.act(&Action::Adjust(minutes))
+    pub fn adjust(&self, minutes: i64) -> Result<TimerOutcome, TimerError> {
+        self.act(Action::Adjust(minutes))
     }
 
     /// Start where the last entry ended (the Invoicer's `_`): the last stop
@@ -404,18 +445,21 @@ impl TimerCore {
     /// # Errors
     /// [`TimerError::Write`] when no earlier end is known; as
     /// [`Self::toggle_slot`].
-    pub fn snap(&self) -> Result<TimerChange, TimerError> {
-        self.act(&Action::Snap)
+    pub fn snap(&self) -> Result<TimerOutcome, TimerError> {
+        self.act(Action::Snap)
     }
 
-    /// Set the running entry's note (today's note on its line).
+    /// Set the running entry's note (today's note on its line), only while
+    /// `account` is the one running: a panel opened on a timer another app
+    /// has since stopped can't note it. Answers the state after.
     ///
     /// # Errors
-    /// [`TimerError::Write`] when nothing runs or the note can't be written
-    /// as it is (a `tag:` hledger would read, with a suggestion); as
-    /// [`Self::toggle_slot`].
-    pub fn set_note(&self, note: String) -> Result<(), TimerError> {
-        self.act(&Action::Note(note)).map(drop)
+    /// [`TimerError::Write`] when `account` is no longer running, or the
+    /// note can't be written as it is (a `tag:` hledger would read, with a
+    /// suggestion); as [`Self::toggle_slot`].
+    pub fn set_note(&self, account: String, note: String) -> Result<TimerState, TimerError> {
+        self.act(Action::Note { account, note })
+            .map(|outcome| outcome.state)
     }
 
     /// For Other… and the pin pickers: best match first, at most 50. With
@@ -448,7 +492,7 @@ impl TimerCore {
         }
         let shared = &self.shared;
         let _writing = lock(&shared.writes);
-        let open = shared.chosen()?;
+        let open = shared.chosen(&shared.settings())?;
         let mut pinned = shared.time_prefs(&open).pinned;
         let at = usize::from(slot - 1);
         if pinned.len() <= at {
@@ -461,27 +505,6 @@ impl TimerCore {
         shared.save_books(&open, &json!({ "pinned": pinned }))?;
         shared.saw(&shared.snapshot(&(shared.clock)()));
         Ok(())
-    }
-
-    /// The menu bar text for the running timer, per `time.running-shows`:
-    /// `0m`, `23m`, `1h 23m`. `None` when nothing runs.
-    #[must_use]
-    pub fn title(&self) -> Option<String> {
-        let snapshot = self.shared.snapshot(&(self.shared.clock)());
-        snapshot
-            .state
-            .running
-            .map(|running| shows::minutes_text(running.shown_minutes))
-    }
-
-    /// Seconds until [`Self::title`] changes (the running stretch reaches
-    /// its next minute). `None` when nothing runs.
-    #[must_use]
-    pub fn seconds_to_next_minute(&self) -> Option<f64> {
-        self.shared
-            .snapshot(&(self.shared.clock)())
-            .stretch
-            .map(seconds_to_next_minute)
     }
 
     /// Call `listener` (on a background thread) when the books' tracker
@@ -524,18 +547,19 @@ impl TimerCore {
     }
 
     /// One tracker write: under the write lock, from the state before it to
-    /// the state after, what it changed.
-    fn act(&self, action: &Action) -> Result<TimerChange, TimerError> {
+    /// the state after, what it changed, and the state after.
+    fn act(&self, action: Action) -> Result<TimerOutcome, TimerError> {
         let shared = &self.shared;
         let _writing = lock(&shared.writes);
         let now = (shared.clock)();
         let moment = moment_of(&now);
-        let open = shared.chosen()?;
+        let settings = shared.settings();
+        let open = shared.chosen(&settings)?;
         let prefs = shared.time_prefs(&open);
         if !open.time.is_set_up() {
             return Err(TimerError::NotSetUp);
         }
-        let before = shared.snapshot_of(&open, &prefs, &now);
+        let before = shared.snapshot_of(&open, &prefs, &settings, &now);
         let tracking = Tracking {
             books: &open.time,
             book: None,
@@ -544,12 +568,17 @@ impl TimerCore {
         };
         let running = before.run.as_ref();
         // `None`: a note, which starts or stops nothing.
-        let tracked: Option<Tracked> = match (action, running) {
+        let tracked: Option<Tracked> = match (&action, running) {
             (Action::Toggle(target), _) => tracking.toggle(target, &moment).map(Some),
+            (Action::Note { account, note }, _) => tracking
+                .note_running(account, &moment.date, note)
+                .map(|_| None),
             (Action::Stop | Action::Adjust(_) | Action::Snap, None) => {
-                return Ok(TimerChange::nothing());
+                return Ok(TimerOutcome {
+                    change: TimerChange::nothing(),
+                    state: before.state,
+                });
             }
-            (Action::Note(_), None) => return Err(write_error(NO_TIMER.to_string())),
             (Action::Stop, Some(_)) => tracking.stop(&moment, false).map(Some),
             (Action::Adjust(minutes), Some(run)) => tracking
                 .adjust(
@@ -559,9 +588,6 @@ impl TimerCore {
                 )
                 .map(Some),
             (Action::Snap, Some(_)) => tracking.snap(None, &moment).map(Some),
-            (Action::Note(note), Some(run)) => tracking
-                .note(&Target::Account(run.account.clone()), &moment.date, note)
-                .map(|_| None),
         }
         .map_err(timer_error)?;
         for warning in tracked.iter().flat_map(|tracked| &tracked.warnings) {
@@ -577,9 +603,12 @@ impl TimerCore {
             }
             None => prefs,
         };
-        let after = shared.snapshot_of(&open, &prefs, &now);
+        let after = shared.snapshot_of(&open, &prefs, &settings, &now);
         shared.saw(&after);
-        Ok(change_of(action, before.run.as_ref(), &after))
+        Ok(TimerOutcome {
+            change: change_of(&action, before.run.as_ref(), &after),
+            state: after.state,
+        })
     }
 }
 
@@ -590,7 +619,11 @@ enum Action {
     Stop,
     Adjust(i64),
     Snap,
-    Note(String),
+    /// The note, on `account` while it runs.
+    Note {
+        account: String,
+        note: String,
+    },
 }
 
 /// What every call reads and the watcher's thread shares.
@@ -669,36 +702,42 @@ impl Shared {
         TimePrefs::from_prefs(ui_prefs::current(&ctx).prefs())
     }
 
-    /// The chosen books, opened.
-    fn chosen(&self) -> Result<Open, TimerError> {
-        let books = self.settings().books.ok_or(TimerError::NoBooks)?;
-        open_books(&books).map_err(|message| TimerError::Books { message })
+    /// The books `settings` chose, opened.
+    fn chosen(&self, settings: &TimerSettings) -> Result<Open, TimerError> {
+        let books = settings.books.as_deref().ok_or(TimerError::NoBooks)?;
+        open_books(books).map_err(|message| TimerError::Books { message })
     }
 
     /// The tracker at `now`.
     fn snapshot(&self, now: &NaiveDateTime) -> Snapshot {
         let global = self.global_prefs();
         let prefs = TimePrefs::from_prefs(&global);
-        let Some(books) = settings_of(&global).books else {
-            return Snapshot::unusable(None, "No books chosen".to_string(), &prefs);
+        let settings = settings_of(&global);
+        let Some(books) = settings.books.clone() else {
+            return Snapshot::unusable(&settings, "No books chosen".to_string(), &prefs);
         };
         match open_books(&books) {
             Ok(open) => {
                 let prefs = self.time_prefs(&open);
-                self.snapshot_of(&open, &prefs, now)
+                self.snapshot_of(&open, &prefs, &settings, now)
             }
-            Err(problem) => Snapshot::unusable(Some(books), problem, &prefs),
+            Err(problem) => Snapshot::unusable(&settings, problem, &prefs),
         }
     }
 
-    /// The tracker in `open`'s books for `prefs` at `now`.
-    fn snapshot_of(&self, open: &Open, prefs: &TimePrefs, now: &NaiveDateTime) -> Snapshot {
-        let shows = shows::RunningShows::from_prefs(&self.global_prefs());
+    /// The tracker in `open`'s books for `prefs` and `settings` at `now`.
+    fn snapshot_of(
+        &self,
+        open: &Open,
+        prefs: &TimePrefs,
+        settings: &TimerSettings,
+        now: &NaiveDateTime,
+    ) -> Snapshot {
         let moment = moment_of(now);
         let book = match open.time.load() {
             Ok(book) => book,
             Err(error) => {
-                return Snapshot::unusable(Some(open.path.clone()), sentence(&error), prefs);
+                return Snapshot::unusable(settings, sentence(&error), prefs);
             }
         };
         let tracking = Tracking {
@@ -710,7 +749,7 @@ impl Shared {
         let state = match tracking.state(&moment) {
             Ok(state) => state,
             Err(error) => {
-                return Snapshot::unusable(Some(open.path.clone()), sentence(&error), prefs);
+                return Snapshot::unusable(settings, sentence(&error), prefs);
             }
         };
         let banked: BTreeMap<String, i64> = book
@@ -723,7 +762,7 @@ impl Shared {
                     .collect()
             })
             .unwrap_or_default();
-        Snapshot::of(open, &state, banked, shows, epoch_of(now))
+        Snapshot::of(open, &state, banked, settings, epoch_of(now))
     }
 
     /// Remember `snapshot` as what this `TimerCore` last saw.
@@ -732,7 +771,9 @@ impl Shared {
     }
 
     /// The watcher's look: the state now, and what changed since the last
-    /// look (or write), when anything did.
+    /// look (or write), when anything did. A start or stop is reported only
+    /// between two looks at the same usable books: books chosen anew, or
+    /// found again (a volume mounted), are news, not a change.
     fn look(&self) -> Option<(Option<TimerChange>, TimerState)> {
         let _writing = lock(&self.writes);
         let snapshot = self.snapshot(&(self.clock)());
@@ -740,8 +781,9 @@ impl Shared {
         match previous {
             Some(previous) if previous.settled == snapshot.settled => None,
             previous => {
-                let change =
-                    previous.and_then(|previous| running_change(previous.run.as_ref(), &snapshot));
+                let change = previous
+                    .filter(|previous| previous.settled.same_books(&snapshot.settled))
+                    .and_then(|previous| running_change(previous.run.as_ref(), &snapshot));
                 Some((change, snapshot.state))
             }
         }
@@ -749,7 +791,7 @@ impl Shared {
 
     /// The account picker's list for `query`.
     fn accounts(&self, query: &str) -> Vec<TimerAccount> {
-        let Ok(open) = self.chosen() else {
+        let Ok(open) = self.chosen(&self.settings()) else {
             return Vec::new();
         };
         let Ok(Some(book)) = open.time.load() else {
@@ -795,13 +837,13 @@ struct Snapshot {
     /// My banked seconds today.
     day_banked: i64,
     shows: shows::RunningShows,
-    /// How long the running stretch has run, in seconds with their fraction.
-    stretch: Option<f64>,
 }
 
-/// What the watcher compares: the state without what the clock moves.
+/// What the watcher compares: the state without what the clock moves, and
+/// the settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Settled {
+    settings: TimerSettings,
     books: Option<String>,
     books_name: Option<String>,
     configured: bool,
@@ -846,10 +888,10 @@ struct Seen {
 }
 
 impl Snapshot {
-    /// Books that can't be used (or none chosen).
-    fn unusable(books: Option<String>, problem: String, prefs: &TimePrefs) -> Self {
+    /// Books that can't be used (or none chosen), for `problem`.
+    fn unusable(settings: &TimerSettings, problem: String, prefs: &TimePrefs) -> Self {
         let state = TimerState {
-            books,
+            books: settings.books.clone(),
             books_name: None,
             configured: false,
             problem: Some(problem),
@@ -858,26 +900,30 @@ impl Snapshot {
             slots: Vec::new(),
             running: None,
             today_minutes: 0,
+            today_text: shows::minutes_text(0),
+            title: None,
+            refresh_in_seconds: Some(RECHECK_SECONDS),
         };
         Self {
-            settled: Settled::of(&state, &[], 0),
+            settled: Settled::of(settings, &state, &[], 0),
             state,
             run: None,
             banked: BTreeMap::new(),
             day_banked: 0,
-            shows: shows::RunningShows::default(),
-            stretch: None,
+            shows: settings.running_shows.into(),
         }
     }
 
-    /// From the tracker's `state`, at `now` (epoch seconds, local).
+    /// From the tracker's `state` for `settings`, at `now` (epoch seconds,
+    /// local).
     fn of(
         open: &Open,
         state: &TrackState,
         banked: BTreeMap<String, i64>,
-        shows: shows::RunningShows,
+        settings: &TimerSettings,
         now: f64,
     ) -> Self {
+        let shows = shows::RunningShows::from(settings.running_shows);
         let stretch = state.running.as_ref().map(|running| {
             #[allow(clippy::cast_precision_loss, reason = "epoch seconds fit an f64")]
             let since =
@@ -899,24 +945,32 @@ impl Snapshot {
         let slots: Vec<TimerSlot> = state
             .slots
             .iter()
-            .map(|slot| TimerSlot {
-                key: slot.key,
-                kind: slot.kind.into(),
-                account: slot.account.clone(),
-                label: slot.label.clone(),
-                today_minutes: shows::banked_minutes(slot.today.seconds)
-                    + if slot.running { session } else { 0 },
-                running: slot.running,
+            .map(|slot| {
+                let minutes = shows::banked_minutes(slot.today.seconds)
+                    + if slot.running { session } else { 0 };
+                TimerSlot {
+                    key: slot.key,
+                    kind: slot.kind.into(),
+                    account: slot.account.clone(),
+                    label: slot.label.clone(),
+                    today_minutes: minutes,
+                    today_text: shows::minutes_text(minutes),
+                    running: slot.running,
+                }
             })
             .collect();
-        let running = state.running.as_ref().map(|running| TimerRunning {
-            account: running.account.clone(),
-            label: running.label.clone(),
-            slot: running.slot,
-            since: clock_of(&running.since),
-            session_minutes: session,
-            shown_minutes: figures.map_or(0, |figures| figures.shown(shows)),
-            note: running.note.clone(),
+        let running = state.running.as_ref().map(|running| {
+            let shown = figures.map_or(0, |figures| figures.shown(shows));
+            TimerRunning {
+                account: running.account.clone(),
+                label: running.label.clone(),
+                slot: running.slot,
+                since: clock_of(&running.since),
+                session_minutes: session,
+                shown_minutes: shown,
+                shown_text: shows::minutes_text(shown),
+                note: running.note.clone(),
+            }
         });
         let run = state.running.as_ref().map(|running| Run {
             account: running.account.clone(),
@@ -926,6 +980,7 @@ impl Snapshot {
             banked: running.banked_today.seconds,
         });
         let day_banked = state.banked_today.seconds;
+        let today = figures.map_or_else(|| shows::banked_minutes(day_banked), |f| f.day);
         let timer = TimerState {
             books: Some(open.path.clone()),
             books_name: books_name(Path::new(&open.path)),
@@ -933,19 +988,21 @@ impl Snapshot {
             problem: None,
             person: state.person.clone(),
             step: state.step,
+            title: running.as_ref().map(|running| running.shown_text.clone()),
             slots,
             running,
-            today_minutes: figures.map_or_else(|| shows::banked_minutes(day_banked), |f| f.day),
+            today_minutes: today,
+            today_text: shows::minutes_text(today),
+            refresh_in_seconds: stretch.map(seconds_to_next_minute),
         };
         let banked_slots: Vec<i64> = state.slots.iter().map(|slot| slot.today.seconds).collect();
         Self {
-            settled: Settled::of(&timer, &banked_slots, day_banked),
+            settled: Settled::of(settings, &timer, &banked_slots, day_banked),
             state: timer,
             run,
             banked,
             day_banked,
             shows,
-            stretch,
         }
     }
 
@@ -958,10 +1015,11 @@ impl Snapshot {
 }
 
 impl Settled {
-    /// `state` without its live figures; `banked` is each slot's banked
-    /// seconds, in order.
-    fn of(state: &TimerState, banked: &[i64], day_banked: i64) -> Self {
+    /// `state` without its live figures, with `settings`; `banked` is each
+    /// slot's banked seconds, in order.
+    fn of(settings: &TimerSettings, state: &TimerState, banked: &[i64], day_banked: i64) -> Self {
         Self {
+            settings: settings.clone(),
             books: state.books.clone(),
             books_name: state.books_name.clone(),
             configured: state.configured,
@@ -991,6 +1049,12 @@ impl Settled {
             }),
             day_banked,
         }
+    }
+
+    /// Whether `self` and `other` are looks at the same books, both usable:
+    /// what ran in one and runs in the other is then a start or a stop.
+    fn same_books(&self, other: &Self) -> bool {
+        self.books == other.books && self.problem.is_none() && other.problem.is_none()
     }
 }
 
