@@ -478,7 +478,7 @@ fn refused_command(asked: &str, offered: &[&str]) -> ToolError {
 }
 
 /// Today in the local time zone, as hledger reads "today".
-fn today() -> String {
+pub(crate) fn today() -> String {
     super::data::today().to_string()
 }
 
@@ -670,7 +670,7 @@ fn hledger_stdout(
 /// # Errors
 /// [`OptionsError`] from [`report_options::interpret`]; `Unsupported` for a
 /// command or flag core's interpreter doesn't know.
-fn report_options(argv: &[String], today: &str) -> Result<ReportOptions, OptionsError> {
+pub(crate) fn report_options(argv: &[String], today: &str) -> Result<ReportOptions, OptionsError> {
     let (name, rest) = argv
         .split_first()
         .ok_or_else(|| OptionsError::Invalid("no command".to_string()))?;
@@ -1497,7 +1497,7 @@ include more.journal
 
         let (_, answer) = ask(
             &native,
-            json!({"command": "balance", "valuation": "market"}),
+            json!({"command": "balance", "query": ["change:>0"]}),
         )
         .await
         .expect("answers");
@@ -1562,9 +1562,12 @@ include more.journal
             .await
             .expect("answered natively");
         assert_eq!(row(&dataset, "assets:cash")[1], usd(3_550, 2));
-        ask(&state, json!({"command": "balance", "valuation": "market"}))
-            .await
-            .expect_err("needs hledger");
+        ask(
+            &state,
+            json!({"command": "balance", "query": ["change:>0"]}),
+        )
+        .await
+        .expect_err("needs hledger");
         assert!(differences.lock().expect("lock").is_empty());
     }
 

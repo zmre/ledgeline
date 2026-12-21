@@ -33,6 +33,7 @@ pub mod print;
 pub mod register;
 #[cfg(test)]
 mod tests;
+mod value;
 
 use thiserror::Error;
 

@@ -858,6 +858,10 @@ struct Edge {
     to: usize,
     rate: Dec,
     kind: EdgeKind,
+    /// For a rate read backwards, the price as written (one `to` unit in
+    /// the node's units): `rate` is its reciprocal, rounded when it doesn't
+    /// end.
+    backwards: Option<Dec>,
 }
 
 /// Where an [`Edge`] came from, so a route can name the prices it used.
@@ -878,6 +882,17 @@ struct Step {
     to: usize,
     rate: Dec,
     kind: EdgeKind,
+    /// As [`Edge::backwards`].
+    backwards: Option<Dec>,
+}
+
+/// An amount converted along a chain of prices ([`PriceGraph::value`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Converted {
+    /// The value.
+    pub quantity: Dec,
+    /// Whether it is exact; else it doesn't end and is rounded.
+    pub exact: bool,
 }
 
 /// A price a valuation was made with: one unit of `commodity` was worth
@@ -921,6 +936,8 @@ struct GraphState {
     all: Vec<Option<Edges>>,
     /// Every `(from, to)` rate answered, `None` included.
     rates: HashMap<(usize, usize), Option<Dec>>,
+    /// Every `(from, to)` chain found, `None` included.
+    chains: HashMap<(usize, usize), Option<Arc<[Step]>>>,
 }
 
 impl GraphState {
@@ -953,27 +970,77 @@ impl PriceGraph {
         if let Some(rate) = state.rates.get(&(start, end)) {
             return Ok(*rate);
         }
-        // hledger's search order: a forward chain, then any chain; then, as
-        // a last resort, both again with commodity aliases as fixed rates.
         let rate = self
-            .shortest_path(&mut state, start, end, false, false)
-            .or_else(|| self.shortest_path(&mut state, start, end, true, false))
-            .or_else(|| {
-                (!self.aliases.is_empty())
-                    .then(|| {
-                        self.shortest_path(&mut state, start, end, false, true)
-                            .or_else(|| self.shortest_path(&mut state, start, end, true, true))
-                    })
-                    .flatten()
-            })
-            .map(|chain| chain_rate(&chain.iter().map(|step| step.rate).collect::<Vec<_>>()))
+            .chain(&mut state, start, end)
+            .map(|chain| chain_rate(&rates(&chain)))
             .transpose()?;
         state.rates.insert((start, end), rate);
         Ok(rate)
     }
 
+    /// What `quantity` units of `from` are worth in `to`, along the chain
+    /// [`Self::rate`] takes, without rounding a price read backwards: the
+    /// quantity times each price on the chain as written, divided once by
+    /// those read backwards. hledger's reciprocal of a price is a 255-place
+    /// `Decimal`, so `3000 $` at `P € $1.20` is `€2500` there, where
+    /// `3000 × 0.8333333333` would not be. A division that doesn't end is
+    /// rounded half-even at `max_places` and marked inexact. `None` as for
+    /// [`Self::rate`].
+    ///
+    /// # Errors
+    /// Returns [`DecError`] on decimal overflow.
+    pub fn value(
+        &self,
+        quantity: Dec,
+        from: &Commodity,
+        to: &Commodity,
+        max_places: u32,
+    ) -> Result<Option<Converted>, DecError> {
+        if from == to {
+            return Ok(None);
+        }
+        let chain = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let (start, end) = (state.id(from), state.id(to));
+            self.chain(&mut state, start, end)
+        };
+        let Some(chain) = chain else {
+            return Ok(None);
+        };
+        match converted(quantity, &chain, max_places) {
+            // Too many places for one division: the rounded rate instead.
+            Err(DecError::Overflow) => Ok(Some(Converted {
+                quantity: quantity.mul(chain_rate(&rates(&chain))?)?,
+                exact: chain.iter().all(|step| step.backwards.is_none()),
+            })),
+            other => other.map(Some),
+        }
+    }
+
+    /// The chain from `start` to `end`, found once: hledger's search order,
+    /// a forward chain, then any chain; then, as a last resort, both again
+    /// with commodity aliases as fixed rates.
+    fn chain(&self, state: &mut GraphState, start: usize, end: usize) -> Option<Arc<[Step]>> {
+        if let Some(chain) = state.chains.get(&(start, end)) {
+            return chain.clone();
+        }
+        let chain: Option<Arc<[Step]>> = self
+            .shortest_path(state, start, end, false, false)
+            .or_else(|| self.shortest_path(state, start, end, true, false))
+            .or_else(|| {
+                (!self.aliases.is_empty())
+                    .then(|| {
+                        self.shortest_path(state, start, end, false, true)
+                            .or_else(|| self.shortest_path(state, start, end, true, true))
+                    })
+                    .flatten()
+            })
+            .map(Into::into);
+        state.chains.insert((start, end), chain.clone());
+        chain
+    }
+
     /// [`PriceGraph::rate`], with the market prices the chain is made of.
-    /// Not memoized: callers that ask often keep their own cache.
     ///
     /// # Errors
     /// Returns [`DecError`] on decimal overflow while combining a chain.
@@ -983,21 +1050,10 @@ impl PriceGraph {
         }
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (start, end) = (state.id(from), state.id(to));
-        let Some(chain) = self
-            .shortest_path(&mut state, start, end, false, false)
-            .or_else(|| self.shortest_path(&mut state, start, end, true, false))
-            .or_else(|| {
-                (!self.aliases.is_empty())
-                    .then(|| {
-                        self.shortest_path(&mut state, start, end, false, true)
-                            .or_else(|| self.shortest_path(&mut state, start, end, true, true))
-                    })
-                    .flatten()
-            })
-        else {
+        let Some(chain) = self.chain(&mut state, start, end) else {
             return Ok(None);
         };
-        let rate = chain_rate(&chain.iter().map(|step| step.rate).collect::<Vec<_>>())?;
+        let rate = chain_rate(&rates(&chain))?;
         let used = chain
             .iter()
             .filter_map(|step| {
@@ -1060,6 +1116,7 @@ impl PriceGraph {
                 to: state.id(target),
                 rate: hit.quote().quantity,
                 kind: EdgeKind::Forward,
+                backwards: None,
             })
             .collect();
         let forward_edges: Edges = edges.clone().into();
@@ -1087,11 +1144,13 @@ impl PriceGraph {
                 }
             }
             for (source, hit) in back {
-                if let Some(rate) = reverse_rate(hit.quote().quantity) {
+                let unit = hit.quote().quantity;
+                if let Some(rate) = reverse_rate(unit) {
                     edges.push(Edge {
                         to: state.id(source),
                         rate,
                         kind: EdgeKind::Reverse,
+                        backwards: Some(unit),
                     });
                 }
             }
@@ -1114,10 +1173,14 @@ impl PriceGraph {
         let mut edges: Vec<Edge> = self.edges(state, node, reverse).to_vec();
         let name = state.names[node].clone();
         for alias in self.aliases.iter() {
-            let (other, rate) = if alias.canonical == name {
-                (&alias.alias, Some(alias.per_canonical))
+            let (other, rate, backwards) = if alias.canonical == name {
+                (&alias.alias, Some(alias.per_canonical), None)
             } else if alias.alias == name {
-                (&alias.canonical, reverse_rate(alias.per_canonical))
+                (
+                    &alias.canonical,
+                    reverse_rate(alias.per_canonical),
+                    Some(alias.per_canonical),
+                )
             } else {
                 continue;
             };
@@ -1130,6 +1193,7 @@ impl PriceGraph {
                     to: other,
                     rate,
                     kind: EdgeKind::Alias,
+                    backwards,
                 });
             }
         }
@@ -1142,7 +1206,7 @@ impl PriceGraph {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (start, end) = (state.id(from), state.id(to));
         self.shortest_path(&mut state, start, end, false, false)
-            .map(|chain| chain.iter().map(|step| step.rate).collect())
+            .map(|chain| rates(&chain))
     }
 
     /// The hops of the shortest chain from `start` to `end`, or `None` when
@@ -1184,6 +1248,7 @@ impl PriceGraph {
                         to: next,
                         rate: edge.rate,
                         kind: edge.kind,
+                        backwards: edge.backwards,
                     },
                 );
                 if next == end {
@@ -1233,6 +1298,43 @@ fn chain_rate(rates: &[Dec]) -> Result<Dec, DecError> {
         capped(acc.mul(*rate)?, max_places)
     })?;
     padded(product, min_places)
+}
+
+/// The rates of `chain`'s hops, in order.
+fn rates(chain: &[Step]) -> Vec<Dec> {
+    chain.iter().map(|step| step.rate).collect()
+}
+
+/// `quantity` converted along `chain` (see [`PriceGraph::value`]).
+fn converted(quantity: Dec, chain: &[Step], max_places: u32) -> Result<Converted, DecError> {
+    let mut numerator = quantity;
+    let mut denominator: Option<Dec> = None;
+    for step in chain {
+        match step.backwards {
+            // hledger reverses a zero price to zero.
+            Some(unit) if unit.mantissa == 0 => {
+                return Ok(Converted {
+                    quantity: Dec::zero(),
+                    exact: true,
+                });
+            }
+            Some(unit) => {
+                denominator = Some(match denominator {
+                    Some(product) => product.mul(unit)?,
+                    None => unit,
+                });
+            }
+            None => numerator = numerator.mul(step.rate)?,
+        }
+    }
+    let Some(denominator) = denominator else {
+        return Ok(Converted {
+            quantity: numerator,
+            exact: true,
+        });
+    };
+    let (quantity, exact) = numerator.div(denominator, max_places)?;
+    Ok(Converted { quantity, exact })
 }
 
 /// Round `value` half-even down to at most `max_places` fractional places.
@@ -2200,6 +2302,76 @@ mod tests {
         ]);
         // hledger: chain A>B 2, B>C 0.25 => 10 A --value=end,C => 5 C.
         assert_eq!(rate(&db, "A", "C", "2026-02-01"), Some(Dec::new(50, 2)));
+    }
+
+    /// A value read through a price backwards divides by it: `3000 $` at
+    /// `P € $1.20` is exactly `€2500` (hledger 2.0.99, `print -X €`), where
+    /// the rounded reciprocal would give `€2499.9999999`.
+    #[test]
+    fn value_divides_by_a_price_read_backwards() {
+        let db = PriceDb::build(&[price("2026-01-01", "€", amount("$", 120, 2))]);
+        let graph = db.graph_at("2026-02-01");
+        let value = |quantity: Dec| {
+            graph
+                .value(quantity, &c("$"), &c("€"), 12)
+                .unwrap()
+                .expect("a chain")
+        };
+        assert_eq!(
+            value(Dec::new(3000, 0)),
+            Converted {
+                quantity: Dec::new(2500, 0),
+                exact: true
+            }
+        );
+        // 100/1.20 doesn't end: rounded at the places asked for.
+        assert_eq!(
+            value(Dec::new(100, 0)),
+            Converted {
+                quantity: Dec::new(83_333_333_333_333, 12),
+                exact: false
+            }
+        );
+        // The rate itself is still the rounded reciprocal.
+        assert_eq!(
+            rate(&db, "$", "€", "2026-02-01"),
+            Some(Dec::new(8_333_333_333, 10))
+        );
+    }
+
+    /// Prices as written multiply and those read backwards divide, along
+    /// one chain; a commodity with no chain has no value; a zero price
+    /// read backwards values to zero, as hledger reverses it.
+    #[test]
+    fn value_follows_the_chain_rate_takes() {
+        let db = PriceDb::build(&[
+            price("2026-01-01", "A", amount("B", 2, 0)),
+            price("2026-01-01", "C", amount("B", 3, 0)),
+            price("2026-01-01", "Z", amount("B", 0, 0)),
+        ]);
+        let graph = db.graph_at("2026-02-01");
+        assert_eq!(
+            graph.value(Dec::new(9, 0), &c("A"), &c("C"), 12).unwrap(),
+            Some(Converted {
+                quantity: Dec::new(6, 0),
+                exact: true
+            })
+        );
+        assert_eq!(
+            graph.value(Dec::new(1, 0), &c("A"), &c("Q"), 12).unwrap(),
+            None
+        );
+        assert_eq!(
+            graph.value(Dec::new(5, 0), &c("B"), &c("Z"), 12).unwrap(),
+            Some(Converted {
+                quantity: Dec::zero(),
+                exact: true
+            })
+        );
+        assert_eq!(
+            graph.value(Dec::new(5, 0), &c("A"), &c("A"), 12).unwrap(),
+            None
+        );
     }
 
     /// A forward chain of ANY length beats a one-hop reverse: `A→B→C` (6) is

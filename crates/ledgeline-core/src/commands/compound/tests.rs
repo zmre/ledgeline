@@ -462,10 +462,13 @@ fn what_this_engine_cannot_match_is_refused_by_name() {
         Err(CommandError::Unsupported(what)) => what,
         other => panic!("{words:?}: {other:?}"),
     };
+    // Valued, the equity section adds unrealised gains; at posting dates
+    // it doesn't.
     assert_eq!(
-        refused(Command::BalanceSheet, &["--market"]),
-        "balancesheet with market values (-V, -X, --value)"
+        refused(Command::BalanceSheetEquity, &["--market"]),
+        "balancesheetequity with market values (-V, -X, --value)"
     );
+    assert!(run(BOOKS, Command::BalanceSheetEquity, &["--value=then"]).is_ok());
     assert_eq!(
         refused(Command::Cashflow, &["--valuechange"]),
         "cashflow --valuechange"

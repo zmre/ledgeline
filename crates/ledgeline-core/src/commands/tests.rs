@@ -345,8 +345,7 @@ fn invert_negates_amounts_and_assertions_but_not_unit_costs() {
 fn what_print_does_not_compute_yet_is_refused_by_name() {
     let a = journal("a.journal", A);
     for (flag_words, query) in [
-        (&["--market"][..], &[][..]),
-        (&["--lots"], &[]),
+        (&["--lots"][..], &[][..]),
         (&["--date2"], &[]),
         (&["--pivot=amt"], &[]),
     ] {

@@ -105,7 +105,7 @@ The live check is part of `just hledger-checks`. It takes the binary from `LEDGE
 | `HLEDGER_SRC` | Where the `extract-upstream-*` scripts find hledger's source (default: the flake's `hledger-src` input) |
 | `HLEDGER_BRANCH` | The hledger built from an unreleased branch that `gen-import-corpus.sh` runs the `branch` cases on; without it, their goldens are kept |
 | `LEDGELINE_HLEDGER_BRANCH` | The same binary for the live check; without it, the `branch` cases are skipped and the check says how many |
-| `LEDGELINE_ORACLE_PENDING=WORDS` | The report suite also lists, by name and source, each pending case whose reason contains `WORDS` (`market values`), with `--nocapture` |
+| `LEDGELINE_ORACLE_PENDING=WORDS` | The report suite also lists, by name and source, each pending case whose reason contains `WORDS` (`change:`), with `--nocapture` |
 
 ### On your own books: shadow mode
 

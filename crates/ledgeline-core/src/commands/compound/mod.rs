@@ -49,7 +49,7 @@ use crate::lots::config::{AcctType, Config};
 use crate::model::{AccountName, Journal, Posting};
 use crate::report_options::{
     Accumulation, Calculation, Command, CostMode, DateSpan, JournalDates, PivotField,
-    ReportInterval, ReportOptions,
+    ReportInterval, ReportOptions, ValuationDate,
 };
 use crate::reports::periods::{Interval, add_days, bucket_key, days_between, parts, weekday_of};
 
@@ -165,14 +165,19 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
     refuse_options(options)?;
     let (sections, name) = statement(options.command)?;
     let mut journal = super::load(files, options)?;
-    let span = options.span(&JournalDates::of_journal(&journal, options.date2))?;
+    let span = options.span(&JournalDates::of_journal(
+        &journal,
+        options.date2,
+        &options.today,
+    ))?;
     let columns = span.columns();
     let styles = Styles::of_report(&journal, options);
     let types = super::load::account_types(&journal);
     if sections.iter().any(|s| s.kind == Kind::Equity) && options.calculation == Calculation::Sum {
         add_retained_earnings(&mut journal, &types, options)?;
     }
-    let selected = balance::select(&journal, options, columns)?;
+    let valuer = balance::valuer(&journal, options, columns);
+    let selected = balance::select(&journal, options, columns, valuer.as_ref())?;
     let mut type_of = TypeCache::new(&types);
     let kinds: Vec<(Option<AcctType>, Option<AcctType>)> = selected
         .iter()
@@ -194,8 +199,15 @@ pub fn compound(files: &[&Journal], options: &ReportOptions) -> Result<Answer, C
             .map(|(posting, _)| posting);
         let declared = balance::declared_accounts(&journal, options, &admits);
         let negate = section.negated && !counting;
-        let (rows, totals) =
-            balance::report(&journal, options, columns, members, &declared, negate)?;
+        let (rows, totals) = balance::report(
+            &journal,
+            options,
+            columns,
+            members,
+            &declared,
+            negate,
+            valuer.as_ref(),
+        )?;
         reports.push((section, rows, totals));
     }
     let parts: Vec<_> = reports
@@ -255,8 +267,14 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             options.calculation == Calculation::Gain,
             format!("{command} --gain"),
         ),
+        // Valued at anything but posting dates, hledger's equity section
+        // adds unrealised gains (`journalAddUnrealisedGainPostings`).
         (
-            options.valuation.is_some(),
+            options.command == Command::BalanceSheetEquity
+                && options
+                    .valuation
+                    .as_ref()
+                    .is_some_and(|valuation| valuation.date != ValuationDate::Then),
             format!("{command} with market values (-V, -X, --value)"),
         ),
         (options.infer_costs, "--infer-costs".to_string()),
@@ -380,6 +398,8 @@ fn add_retained_earnings(
 /// columns cover, shown as hledger shows a period ([`shown_period`]). A
 /// report with no columns has none (`Balance Sheet `, `Income Statement
 /// ..`). `-B` adds `, converted to cost`; `--value=transacted` nothing.
+/// Market values add `, valued at posting date` (`then`), `, valued at
+/// period ends` (`end`), `, current value` (`now`) or `, valued at DATE`.
 fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
     let report = match interval_word(options.interval) {
         Some(word) => format!("{word} {name}"),
@@ -405,7 +425,14 @@ fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
     } else {
         ""
     };
-    format!("{report} {dates}{clarification}{conversion}")
+    let valuation = match options.valuation.as_ref().map(|valuation| &valuation.date) {
+        None => String::new(),
+        Some(ValuationDate::Then) => ", valued at posting date".to_string(),
+        Some(ValuationDate::End) => ", valued at period ends".to_string(),
+        Some(ValuationDate::Now) => ", current value".to_string(),
+        Some(ValuationDate::At(date)) => format!(", valued at {date}"),
+    };
+    format!("{report} {dates}{clarification}{conversion}{valuation}")
 }
 
 /// The word a title gives `interval` (hledger's `cbctitle` after

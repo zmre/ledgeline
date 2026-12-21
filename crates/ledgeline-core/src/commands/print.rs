@@ -9,7 +9,11 @@
 //!   their virtual ones).
 //! - In date order; transactions on one date stay in the order they were
 //!   read (forecast ones after each file's own).
-//! - `--depth`, `-D`…`-Y` and `-E` change nothing.
+//! - `--depth`, `-D`…`-Y` and `-E` change nothing, except that `-D`…`-Y`
+//!   split the span `--value=end` values each posting at the end of a
+//!   period of ([`super::value`]).
+//! - `-B` converts amounts to cost ([`super::cost`]); market values then
+//!   value each one on its posting's valuation day.
 //! - `--invert` negates every posting amount and balance assertion amount;
 //!   a unit cost stays as written.
 //! - `--pivot=F[:G…]` replaces each posting's account with the fields'
@@ -21,14 +25,15 @@ use crate::model::{Journal, Posting, Status, Transaction};
 use crate::report_options::{PivotField, ReportOptions};
 
 use super::CommandError;
+use super::value::Valuer;
 
 /// `hledger print` over `files` (one per `-f`, in order).
 ///
 /// # Errors
 /// [`CommandError::Unsupported`] for an option this engine doesn't compute
-/// for `print` yet (cost, valuation, `--lots`, `--date2`, inferred costs or
-/// equity, an unsupported query, a pivot on amounts); otherwise what
-/// [`super::load`] refuses.
+/// for `print` yet (`--lots`, `--date2`, inferred costs or equity, an
+/// unsupported query, a pivot on amounts); otherwise what [`super::load`]
+/// refuses.
 pub fn print(
     files: &[&Journal],
     options: &ReportOptions,
@@ -59,6 +64,11 @@ pub fn print(
             to_cost(txn, mode)?;
         }
     }
+    if let Some(valuer) = Valuer::over(&journal, options, &selected)? {
+        for txn in &mut selected {
+            value(txn, &valuer)?;
+        }
+    }
     let printed = Journal {
         transactions: selected,
         ..journal
@@ -73,10 +83,6 @@ pub fn print(
 /// What `print` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let refused = [
-        (
-            options.valuation.is_some(),
-            "print with market values (-V, -X, --value)",
-        ),
         (options.infer_costs, "--infer-costs"),
         (options.infer_equity, "--infer-equity"),
         (options.lots, "print --lots"),
@@ -125,6 +131,24 @@ fn to_cost(
             posting.amounts = converted;
             txn.postings.push(posting);
         }
+    }
+    Ok(())
+}
+
+/// `txn` with each posting's amounts valued on its date's valuation day
+/// ([`Valuer::day`]); a valued amount has no cost, and amounts of one
+/// commodity with none are added together, as hledger's do.
+fn value(txn: &mut Transaction, valuer: &Valuer<'_>) -> Result<(), CommandError> {
+    let txn_date = txn.date.clone();
+    for posting in &mut txn.postings {
+        let date = posting.date.as_deref().unwrap_or(&txn_date);
+        let day = valuer.day(date, date);
+        let valued = posting
+            .amounts
+            .iter()
+            .map(|amount| valuer.amount(amount, &day))
+            .collect::<Result<Vec<_>, _>>()?;
+        posting.amounts = super::cost::merged(valued)?;
     }
     Ok(())
 }

@@ -474,7 +474,6 @@ fn the_secondary_date_column_stays_empty() {
 #[test]
 fn what_it_cannot_compute_yet_is_refused_by_name() {
     for (words, refused) in [
-        (&["--value=then"][..], "register with market values"),
         (&["date2:2026"][..], "register with a date2: query"),
         (&["--pivot=amt"][..], "register --pivot on amt"),
     ] {

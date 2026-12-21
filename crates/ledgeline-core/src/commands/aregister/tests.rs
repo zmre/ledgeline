@@ -297,10 +297,6 @@ fn an_account_pattern_is_required_and_must_match() {
 fn what_it_cannot_compute_yet_is_refused_by_name() {
     for (words, refused) in [
         (
-            &["assets:bank", "--value=then"][..],
-            "aregister with market values",
-        ),
-        (
             &["assets:bank", "--date2", "--begin=2026-02-01"][..],
             "aregister --date2 with a report period",
         ),

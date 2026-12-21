@@ -1048,10 +1048,13 @@ fn the_data_range_counts_posting_dates_not_prices_and_date2_on_request() {
     );
     let empty = crate::parse_journal("account assets:x\n", "e.journal").expect("parses");
     assert_eq!(DataRange::of_journal(&empty, false), None);
-    // The P date is kept apart, for reports valued at period end.
-    let dates = JournalDates::of_journal(&journal, false);
+    // The P date is kept apart, for reports valued at period end; a price
+    // dated after today doesn't count.
+    let dates = JournalDates::of_journal(&journal, false, "2026-12-20");
     assert_eq!(dates.last_price.as_deref(), Some("2026-09-15"));
     assert_eq!(dates.range, Some(g()));
+    let dates = JournalDates::of_journal(&journal, false, "2026-09-14");
+    assert_eq!(dates.last_price, None);
 }
 
 /// The columns of `bal FLAGS` over `journal`, its dates read as a report
@@ -1059,7 +1062,7 @@ fn the_data_range_counts_posting_dates_not_prices_and_date2_on_request() {
 fn columns_over(journal: &str, flags: &[&str]) -> String {
     let journal = crate::parse_journal(journal, "v.journal").expect("parses");
     let o = bal(flags, &[]);
-    let dates = JournalDates::of_journal(&journal, o.date2);
+    let dates = JournalDates::of_journal(&journal, o.date2, &o.today);
     match o.span(&dates).expect("a span") {
         ReportSpan::Empty => "empty".to_string(),
         ReportSpan::Columns(columns) => columns

@@ -34,6 +34,10 @@
 //!   `-E` or `-A`, but still counts.
 //! - **`--invert`** negates the changes and the running balance, but not
 //!   the balance brought forward from before the period.
+//! - **Market values** value each posting of the account's transactions,
+//!   as `print` values them ([`super::value::Valuer::over`]): `end` at the
+//!   end of a span from the requested period, its open ends filled from
+//!   those transactions' dates.
 //! - **Ignored:** an interval, `--depth`, `--related` (the default), and
 //!   `--drop` (only hledger's text output drops names, not its JSON).
 
@@ -50,6 +54,7 @@ use super::balance::posting_date;
 use super::register::{
     Matcher, Running, Tags, json_amount, json_posting, json_status, pivot_refusal,
 };
+use super::value::Valuer;
 
 /// `hledger aregister` over `files` (one per `-f`, in order): one row per
 /// line of hledger's `areg -O json`.
@@ -69,16 +74,21 @@ pub fn aregister(
     let named = named_postings(&journal, &matcher)?;
     let account = chosen_account(&journal, &named, options.account.as_deref())?;
     let in_account = |names: &Names| names.iter().any(|name| is_within(name, &account));
+    let account_txns: Vec<_> = journal
+        .transactions
+        .iter()
+        .zip(&named)
+        .filter(|(txn, postings)| {
+            postings
+                .iter()
+                .any(|(posting, names)| in_account(names) && matcher.flags_keep(txn, posting))
+        })
+        .collect();
+    let valuer = Valuer::over(&journal, options, account_txns.iter().map(|(txn, _)| *txn))?;
     let mut items = Vec::new();
     let mut prior = Prior::default();
-    for (txn, postings) in journal.transactions.iter().zip(&named) {
-        if !postings
-            .iter()
-            .any(|(posting, names)| in_account(names) && matcher.flags_keep(txn, posting))
-        {
-            continue;
-        }
-        let kept = kept_postings(txn, postings, &matcher)?;
+    for (txn, postings) in account_txns {
+        let kept = kept_postings(txn, postings, &matcher, valuer.as_ref())?;
         prior.add(&kept, &in_account)?;
         if let Some(item) = Item::of(txn, kept, &in_account, options.date2)? {
             items.push(item);
@@ -106,14 +116,10 @@ pub fn aregister(
 /// What `aregister` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let pivot = pivot_refusal(options.pivot.as_deref(), "aregister");
-    let refused: [(bool, &str); 9] = [
+    let refused: [(bool, &str); 8] = [
         (
             options.calculation != Calculation::Sum,
             "aregister with a calculation other than --sum",
-        ),
-        (
-            options.valuation.is_some(),
-            "aregister with market values (-V, -X, --value)",
         ),
         (options.infer_costs, "--infer-costs"),
         (options.infer_equity, "--infer-equity"),
@@ -268,13 +274,15 @@ struct Kept<'j> {
     before_start: bool,
 }
 
-/// A transaction's postings that survive the `cur:`/`amt:` filter, each
-/// judged against the query (its kept amounts in place of its own), the
-/// flags and the period.
+/// A transaction's postings that survive the `cur:`/`amt:` filter (their
+/// kept amounts valued by `valuer`, if there is one), each judged against
+/// the query (its kept amounts in place of its own), the flags and the
+/// period.
 fn kept_postings<'j>(
     txn: &'j Transaction,
     postings: &[(&'j Posting, Names)],
     matcher: &Matcher<'_>,
+    valuer: Option<&Valuer<'_>>,
 ) -> Result<Vec<Kept<'j>>, CommandError> {
     let options = matcher.options;
     let filters = options.query.filters_amounts();
@@ -282,6 +290,13 @@ fn kept_postings<'j>(
     for (posting, names) in postings {
         let Some((raw, precisions)) = matcher.kept_amount(posting)? else {
             continue;
+        };
+        let date = posting_date(txn, posting, options.date2);
+        let (raw, precisions) = match valuer {
+            Some(valuer) => {
+                valuer.posting(&raw, &precisions, posting_date(txn, posting, false), date)?
+            }
+            None => (raw, precisions),
         };
         let shown = if options.invert {
             amounts::negate(&raw)?
@@ -304,7 +319,6 @@ fn kept_postings<'j>(
             posting
         };
         let (_, matched) = matcher.selects(txn, judged)?;
-        let date = posting_date(txn, posting, options.date2);
         let after_begin = options.begin.as_deref().is_none_or(|begin| date >= begin);
         let before_end = options.end.as_deref().is_none_or(|end| date < end);
         kept.push(Kept {

@@ -28,6 +28,9 @@ use crate::reports::mixed_amount::MixedAmount;
 use super::super::CommandError;
 use super::amounts::{self, Precisions};
 
+/// An amount and its precisions after valuation (see [`Node::value_columns`]).
+pub(super) type Valued = Result<(MixedAmount, Precisions), CommandError>;
+
 /// One account's amounts in one column (hledger's `BalanceData`).
 #[derive(Debug, Clone, Default)]
 pub(super) struct Balances {
@@ -179,6 +182,21 @@ impl Node {
         self.children
             .iter_mut()
             .try_for_each(|child| child.accumulate(accumulation))
+    }
+
+    /// Each column's amounts, with and without subaccounts, replaced by
+    /// what `value` makes of them and their precisions in that column.
+    pub(super) fn value_columns(
+        &mut self,
+        value: &dyn Fn(&MixedAmount, &Precisions, usize) -> Valued,
+    ) -> Result<(), CommandError> {
+        for (k, col) in self.cols.iter_mut().enumerate() {
+            (col.excl, col.excl_precisions) = value(&col.excl, &col.excl_precisions, k)?;
+            (col.incl, col.incl_precisions) = value(&col.incl, &col.incl_precisions, k)?;
+        }
+        self.children
+            .iter_mut()
+            .try_for_each(|child| child.value_columns(value))
     }
 
     /// Every amount negated (`--invert`).

@@ -1,0 +1,55 @@
+; Invented books for reports at market value: shares priced each month end,
+; euros priced in dollars (read backwards by -X €, once at a rate that
+; doesn't end, 1/1.20), and a share price dated after the oracle's today,
+; which must not move a report's end.
+
+commodity $1,000.00
+commodity €1,000.00
+
+account assets:broker
+account assets:checking
+account assets:eur
+account equity:opening
+account income:salary
+account expenses:food
+account expenses:travel
+
+P 2026-01-31 AAPL $160.00
+P 2026-02-28 AAPL $170.00
+P 2026-03-31 AAPL $165.00
+P 2026-04-30 AAPL $180.00
+P 2026-02-01 € $1.25
+P 2026-05-01 € $1.20
+P 2027-02-01 AAPL $999.00
+
+2026-01-02 opening
+    assets:checking       $10,000.00
+    equity:opening
+
+2026-01-15 salary
+    assets:checking        $3,000.00
+    income:salary
+
+2026-01-20 buy shares
+    assets:broker        10 AAPL @ $150.00
+    assets:checking
+
+2026-02-14 euros for later
+    assets:eur              €400.00 @ $1.25
+    assets:checking
+
+2026-03-10 lunch in euros
+    expenses:food            €40.00
+    assets:eur
+
+2026-03-20 more shares
+    assets:broker         4 AAPL @ $168.00
+    assets:checking
+
+2026-04-15 trip
+    expenses:travel         €200.00
+    assets:eur
+
+2026-05-10 salary
+    assets:checking        $3,000.00
+    income:salary

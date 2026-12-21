@@ -121,9 +121,18 @@ impl Precisions {
         }
     }
 
-    fn raise(&mut self, commodity: &Commodity, precision: u32) {
+    /// `commodity`'s raised to at least `precision`.
+    pub(crate) fn raise(&mut self, commodity: &Commodity, precision: u32) {
         let entry = self.0.entry(commodity.clone()).or_insert(precision);
         *entry = (*entry).max(precision);
+    }
+
+    /// `commodity`'s raised to at least `other`'s for it, if `other` notes
+    /// one.
+    pub(crate) fn raise_from(&mut self, other: &Self, commodity: &Commodity) {
+        if let Some(precision) = other.0.get(commodity) {
+            self.raise(commodity, *precision);
+        }
     }
 }
 

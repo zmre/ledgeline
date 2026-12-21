@@ -51,12 +51,14 @@ use crate::hledger::json;
 use crate::model::{Journal, Posting, PostingType, Status, Transaction};
 use crate::report_options::{
     Accumulation, Calculation, DataRange, DateSpan, JournalDates, PivotField, ReportOptions,
+    report_span,
 };
 use crate::reports::mixed_amount::MixedAmount;
 
 use super::CommandError;
 use super::balance::amounts::{self, Precisions, Styles};
 use super::balance::{clip, pivot_name, posting_date};
+use super::value::{Periods, Valuer};
 
 /// `hledger register` over `files` (one per `-f`, in order): one row per
 /// line of hledger's `reg -O json`.
@@ -71,13 +73,15 @@ pub fn register(
 ) -> Result<Vec<json::RegisterRow>, CommandError> {
     refuse_options(options)?;
     let journal = super::load(files, options)?;
-    let span = options.span(&both_dates(&journal))?;
+    let dates = both_dates(&journal, &options.today);
+    let span = options.span(&dates)?;
     let columns = span.columns();
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
         return Ok(Vec::new());
     };
     let matcher = Matcher::new(&journal, options);
-    let lines = select(&journal, &matcher, &last.end)?;
+    let valuer = valuer(&journal, options, &dates, &last.end)?;
+    let lines = select(&journal, &matcher, &last.end, valuer.as_ref())?;
     let (before, during) =
         lines.split_at(lines.partition_point(|line| line.date < first.start.as_str()));
     let show_empty = options.empty || options.average;
@@ -109,14 +113,10 @@ pub fn register(
 /// What `register` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let pivot = pivot_refusal(options.pivot.as_deref(), "register");
-    let refused: [(bool, &str); 7] = [
+    let refused: [(bool, &str); 6] = [
         (
             options.calculation != Calculation::Sum,
             "register with a calculation other than --sum",
-        ),
-        (
-            options.valuation.is_some(),
-            "register with market values (-V, -X, --value)",
         ),
         (options.infer_costs, "--infer-costs"),
         (options.infer_equity, "--infer-equity"),
@@ -147,29 +147,39 @@ pub(super) fn pivot_refusal(fields: Option<&[PivotField]>, command: &str) -> Opt
     })
 }
 
+/// How `register` with `options` values amounts, if it does: every posting
+/// before `end` (the report's), those before its start too, `end` at the
+/// end of the period each falls in. hledger values them over a span from
+/// the journal's first date (`dates`) to `end`, so its periods start at
+/// a natural boundary (the 1st of the month for `-M`) even when `-b`
+/// doesn't.
+fn valuer<'a>(
+    journal: &Journal,
+    options: &'a ReportOptions,
+    dates: &JournalDates,
+    end: &str,
+) -> Result<Option<Valuer<'a>>, CommandError> {
+    if options.valuation.is_none() {
+        return Ok(None);
+    }
+    let span = report_span(
+        None,
+        Some(end),
+        options.interval,
+        dates.range.as_ref(),
+        None,
+    )?;
+    let periods = Periods::new(span.columns(), options.interval.is_some());
+    Ok(Valuer::of(journal, options, periods))
+}
+
 /// The journal's dates as `register` fills a report's open ends from them:
-/// every transaction's and posting's primary and secondary date.
-fn both_dates(journal: &Journal) -> JournalDates {
-    let dates = journal.transactions.iter().flat_map(|txn| {
-        [Some(&txn.date), txn.date2.as_ref()]
-            .into_iter()
-            .chain(
-                txn.postings
-                    .iter()
-                    .flat_map(|posting| [posting.date.as_ref(), posting.date2.as_ref()]),
-            )
-            .flatten()
-    });
-    let range = dates.fold(None::<(&String, &String)>, |range, date| match range {
-        None => Some((date, date)),
-        Some((first, last)) => Some((first.min(date), last.max(date))),
-    });
+/// every transaction's and posting's primary and secondary date, and the
+/// latest `P` date on or before `today`.
+fn both_dates(journal: &Journal, today: &str) -> JournalDates {
     JournalDates {
-        range: range.map(|(first, last)| DataRange {
-            first: first.clone(),
-            last: last.clone(),
-        }),
-        last_price: None,
+        range: DataRange::of_both_dates(&journal.transactions),
+        last_price: JournalDates::last_price_of(journal, today),
     }
 }
 
@@ -186,11 +196,12 @@ pub(super) struct Line<'j> {
 }
 
 /// The postings `register` reads, before `end`, in date order (journal
-/// order within a date).
+/// order within a date), valued by `valuer` if there is one.
 fn select<'j>(
     journal: &'j Journal,
     matcher: &Matcher<'_>,
     end: &str,
+    valuer: Option<&Valuer<'_>>,
 ) -> Result<Vec<Line<'j>>, CommandError> {
     let mut lines = Vec::new();
     for txn in &journal.transactions {
@@ -215,6 +226,13 @@ fn select<'j>(
                 continue;
             }
             if let Some((amount, precisions)) = matcher.kept_amount(posting)? {
+                let (amount, precisions) = match valuer {
+                    Some(valuer) => {
+                        let primary = posting_date(txn, posting, false);
+                        valuer.posting(&amount, &precisions, primary, date)?
+                    }
+                    None => (amount, precisions),
+                };
                 let amount = if matcher.options.invert {
                     amounts::negate(&amount)?
                 } else {

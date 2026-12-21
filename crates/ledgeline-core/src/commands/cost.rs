@@ -115,7 +115,7 @@ fn converted(amount: &Amount, mode: CostMode) -> Result<Amount, CommandError> {
 
 /// `amounts` with those of one commodity (and no cost) added together, in
 /// first-seen order, at their largest precision.
-fn merged(amounts: Vec<Amount>) -> Result<Vec<Amount>, CommandError> {
+pub(super) fn merged(amounts: Vec<Amount>) -> Result<Vec<Amount>, CommandError> {
     let mut out: Vec<Amount> = Vec::with_capacity(amounts.len());
     for amount in amounts {
         let same = out.iter_mut().find(|seen| {

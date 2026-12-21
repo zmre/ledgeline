@@ -4290,3 +4290,93 @@ name = "costs-cf"
 journals = ["fixtures/oracle/reports/costs/books.journal"]
 source = "cf --value=transacted"
 notes = "--value=transacted adds nothing to the title."
+
+[[case]]
+name = "values-bs"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs -V"
+notes = "Balances added up, then valued on the report's last day, which the latest P date before today sets; the future price is ignored. Titled valued at period ends."
+
+[[case]]
+name = "values-bs-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs -V -M"
+notes = "Each month's balance valued on its own last day."
+
+[[case]]
+name = "values-bs-dated"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bs --value=2026-03-15"
+notes = "Every balance valued on one date, before the second euro price."
+
+[[case]]
+name = "values-is-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "is -V -M"
+notes = "Changes valued posting by posting at their month's end."
+
+[[case]]
+name = "values-cf-now"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "cf --value=now"
+notes = "Valued on today; titled current value."
+
+[[case]]
+name = "values-bse-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bse --value=then"
+notes = "Valued at posting dates, bse adds no unrealised gains."
+
+[[case]]
+name = "values-bal-monthly"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -V -M"
+notes = "The columns end with the latest P date before today, not the future one."
+
+[[case]]
+name = "values-bal-cumulative"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -V -M --cumulative assets"
+notes = "Cumulative sums of changes each valued at its own month's end, not revalued."
+
+[[case]]
+name = "values-bal-cost-then-value"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "bal -B -V"
+notes = "Converted to cost first: the shares become dollars and stay so."
+
+[[case]]
+name = "values-reg-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets -X €"
+notes = "Dollars into euros by reading the euro's price backwards; after May at a rate that doesn't end."
+
+[[case]]
+name = "values-reg-monthly-unaligned"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets:broker -V -M -b 2026-01-25"
+notes = "Columns start on the 25th, but hledger values each posting at the end of its calendar month, from the journal's first date; the earlier posting counts in the running total."
+
+[[case]]
+name = "values-reg-historical"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "reg assets:broker -V -H -b 2026-03-01"
+notes = "The posting before the start is valued too, as it adds to the running total."
+
+[[case]]
+name = "values-areg-broker"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "areg assets:broker -V"
+notes = "Each change valued on the span's last day."
+
+[[case]]
+name = "values-areg-then"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "areg assets:eur --value=then,$"
+notes = "Euros valued in dollars on each posting's date: the first euro price is before them."
+
+[[case]]
+name = "values-print-exchange"
+journals = ["fixtures/oracle/reports/values/books.journal"]
+source = "print -X € date:2026-05"
+notes = "A dollar posting valued in euros at a rate that doesn't end."

@@ -546,10 +546,6 @@ fn what_balance_does_not_compute_yet_is_refused_by_name() {
             &["--budget", "--pivot=desc"][..],
             "balance --budget with --pivot",
         ),
-        (
-            &["--value=end"][..],
-            "balance with market values (-V, -X, --value)",
-        ),
         (&["--related"][..], "balance --related (-r)"),
         (&["--lots"][..], "balance --lots"),
         (&["--pivot=amt"][..], "balance --pivot on amt"),

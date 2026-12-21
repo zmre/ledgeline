@@ -2107,7 +2107,50 @@ fn compare_report(
             .and_then(|json| datasets::from_hledger_json(command, &json))
             .ok_or_else(|| "hledger's answer could not be read".to_string())
     };
-    let ((old_cols, old_rows), (new_cols, new_rows)) = (parse(&before)?, parse(&after)?);
+    Ok(table_differences(
+        command,
+        parse(&before)?,
+        parse(&after)?,
+        styles,
+    ))
+}
+
+/// [`compare_report`] with core's report engine in hledger's place, where
+/// there is no hledger: the same command and words over both journals as
+/// their files spell them.
+fn compare_native(
+    base: &Journal,
+    staged: &Journal,
+    command: &str,
+    args: Vec<String>,
+    styles: &Styles,
+) -> Result<Vec<String>, String> {
+    let mut argv = vec![command.to_string()];
+    argv.extend(args);
+    let options = super::tools::books::report_options(&argv, &super::tools::books::today())
+        .map_err(|e| e.to_string())?;
+    let table = |journal: &Journal| {
+        let answer =
+            ledgeline_core::commands::run(&[journal], &options).map_err(|e| e.to_string())?;
+        datasets::from_answer(&answer)
+            .ok_or_else(|| format!("core's {command} answer has no table"))
+    };
+    Ok(table_differences(
+        command,
+        table(base)?,
+        table(staged)?,
+        styles,
+    ))
+}
+
+/// Where two answers to one report differ: `register`'s rows gone or new,
+/// otherwise each cell that changed, as `row column: before → after`.
+fn table_differences(
+    command: &str,
+    (old_cols, old_rows): (Vec<datasets::Column>, Vec<Vec<Cell>>),
+    (new_cols, new_rows): (Vec<datasets::Column>, Vec<Vec<Cell>>),
+    styles: &Styles,
+) -> Vec<String> {
     if command == "register" {
         let rows = |rows: &[Vec<Cell>]| -> HashMap<String, i64> {
             rows.iter().fold(HashMap::new(), |mut counts, row| {
@@ -2133,14 +2176,13 @@ fn compare_report(
             )
             .collect();
         differences.sort();
-        return Ok(differences);
+        return differences;
     }
     let (old, new) = (keyed(&old_cols, &old_rows), keyed(&new_cols, &new_rows));
     let mut keys: Vec<&(String, String)> = old.keys().chain(new.keys()).collect();
     keys.sort();
     keys.dedup();
-    Ok(keys
-        .into_iter()
+    keys.into_iter()
         .filter(|key| !same(old.get(*key), new.get(*key)))
         .map(|(row, column)| {
             let show = |cell: Option<&Cell>| {
@@ -2152,7 +2194,7 @@ fn compare_report(
                 show(new.get(&(row.clone(), column.clone())))
             )
         })
-        .collect())
+        .collect()
 }
 
 fn touched_accounts(base: &Journal, staged: &Journal, styles: &Styles) -> Vec<String> {
@@ -2194,6 +2236,53 @@ fn covered(account: &str, patterns: &[String]) -> bool {
             None => account == pattern || account.starts_with(&format!("{pattern}:")),
         }
     })
+}
+
+/// How a `balance_unchanged` promise values balances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Valuing {
+    AsWritten,
+    Cost,
+    Market,
+}
+
+impl Valuing {
+    /// The promise's `valuation`: none, `cost` or `market`.
+    fn of(valuation: Option<&str>) -> Result<Self, String> {
+        match valuation.map(str::trim) {
+            None | Some("" | "none") => Ok(Self::AsWritten),
+            Some("cost") => Ok(Self::Cost),
+            Some("market") => Ok(Self::Market),
+            Some(other) => Err(format!("valuation \"{other}\" is not cost/market/none")),
+        }
+    }
+}
+
+/// The `balance` words a `balance_unchanged` promise is checked with:
+/// the query's `terms`, historical balances (each month end's, when
+/// `monthly`), rolled up to `depth`, over both journals' dates, valued.
+fn balance_args(
+    mut terms: Vec<String>,
+    monthly: bool,
+    depth: Option<u32>,
+    valuing: Valuing,
+    base: &Journal,
+    staged: &Journal,
+) -> Vec<String> {
+    terms.push("-H".to_string());
+    if let Some(depth) = depth {
+        terms.push(format!("--depth={}", depth.clamp(1, 20)));
+    }
+    if monthly {
+        terms.push("-M".to_string());
+    }
+    terms.extend(span(base, staged));
+    match valuing {
+        Valuing::AsWritten => {}
+        Valuing::Cost => terms.push("-B".to_string()),
+        Valuing::Market => terms.push("-V".to_string()),
+    }
+    terms
 }
 
 /// `-b FIRST -e LAST+1` covering every dated item of both journals, so a
@@ -2249,41 +2338,42 @@ fn invariant_check(
             monthly,
             valuation,
             depth,
-        } => match trees {
-            // No hledger here (the iOS app): the same promise, checked natively.
-            // Both sides as hledger reads them (lot tracking, inferred
-            // conversion costs), so a balance at cost is hledger's `-B`.
-            None => query_terms(query).map_err(|e| e.0).and_then(|terms| {
-                native::balance_differences(
-                    &ledgeline_core::pipeline::processed(base.journal(), false),
-                    &ledgeline_core::pipeline::processed(staged.journal(), false),
-                    &terms,
-                    *monthly,
-                    valuation.as_deref(),
-                    *depth,
-                    styles,
-                )
-            }),
-            Some(trees) => query_terms(query).map_err(|e| e.0).and_then(|mut args| {
-                args.push("-H".to_string());
-                if let Some(depth) = depth {
-                    args.push(format!("--depth={}", (*depth).clamp(1, 20)));
-                }
-                if *monthly {
-                    args.push("-M".to_string());
-                }
-                args.extend(span(base.journal(), staged.journal()));
-                match valuation.as_deref().map(str::trim) {
-                    None | Some("" | "none") => {}
-                    Some("market") => args.push("-V".to_string()),
-                    Some("cost") => args.push("-B".to_string()),
-                    Some(other) => {
-                        return Err(format!("valuation \"{other}\" is not cost/market/none"));
+        } => query_terms(query)
+            .map_err(|e| e.0)
+            .and_then(|terms| Ok((terms, Valuing::of(valuation.as_deref())?)))
+            .and_then(|(terms, valuing)| {
+                let args = || {
+                    balance_args(
+                        terms.clone(),
+                        *monthly,
+                        *depth,
+                        valuing,
+                        base.journal(),
+                        staged.journal(),
+                    )
+                };
+                match (trees, valuing) {
+                    (Some(trees), _) => compare_report(trees, "balance", args(), styles),
+                    // No hledger here (the iOS app): the same promise,
+                    // checked natively. Both sides as hledger reads them (lot
+                    // tracking, inferred conversion costs), so a balance at
+                    // cost is hledger's `-B`.
+                    (None, Valuing::AsWritten | Valuing::Cost) => native::balance_differences(
+                        &ledgeline_core::pipeline::processed(base.journal(), false),
+                        &ledgeline_core::pipeline::processed(staged.journal(), false),
+                        &terms,
+                        *monthly,
+                        valuing == Valuing::Cost,
+                        *depth,
+                        styles,
+                    ),
+                    // At market value: core's own `balance`, asked what
+                    // hledger would be.
+                    (None, Valuing::Market) => {
+                        compare_native(base.journal(), staged.journal(), "balance", args(), styles)
                     }
                 }
-                compare_report(trees, "balance", args, styles)
             }),
-        },
         InvariantInput::RegisterUnchanged { query } => match trees {
             None => query_terms(query).map_err(|e| e.0).and_then(|terms| {
                 native::register_differences(base.journal(), staged.journal(), &terms, styles)
@@ -2509,6 +2599,35 @@ mod tests {
     }
 
     const BOOKS: &str = "commodity $1,000.00\n\n2026-03-14 Apple\n    liabilities:card  -$30.21\n    expenses:apple\n";
+
+    /// Without hledger, a promise at market value is checked with core's
+    /// `balance -H -V`: shares bought at another price keep their value at
+    /// the month-end price but not their cost; more shares change both.
+    #[test]
+    fn a_market_value_promise_is_checked_without_hledger() {
+        let before = "commodity $1,000.00\n\nP 2026-03-31 ACME $60.00\n\n\
+                      2026-03-01 shares\n    assets:broker  2 ACME @ $50.00\n    assets:bank\n";
+        let base = JournalEditor::from_text("/tmp/x.journal", before).expect("editor");
+        let styles = Styles::of(base.journal());
+        let check = |after: &str, valuation: &str| {
+            let staged = JournalEditor::from_text("/tmp/x.journal", after).expect("editor");
+            let promise = InvariantInput::BalanceUnchanged {
+                query: vec!["assets:broker".to_string()],
+                monthly: false,
+                valuation: Some(valuation.to_string()),
+                depth: None,
+            };
+            invariant_check(&promise, None, &base, &staged, &styles)
+        };
+        let repriced = before.replace("2 ACME @ $50.00", "2 ACME @ $55.00");
+        let kept = check(&repriced, "market");
+        assert_eq!(kept.ok, Some(true), "{}", kept.detail);
+        assert_eq!(check(&repriced, "cost").ok, Some(false));
+        let more = check(&before.replace("2 ACME", "3 ACME"), "market");
+        assert_eq!(more.ok, Some(false));
+        assert!(more.detail.contains("assets:broker"), "{}", more.detail);
+        assert!(more.detail.contains("$120 → $180"), "{}", more.detail);
+    }
 
     fn books() -> Journal {
         parse_journal(BOOKS, "test").expect("parses")

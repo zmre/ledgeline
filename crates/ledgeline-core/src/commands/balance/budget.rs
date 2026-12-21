@@ -78,6 +78,7 @@ use crate::reports::budget::{UNBUDGETED, occurrences};
 use crate::reports::mixed_amount::MixedAmount;
 use crate::reports::periods::{Interval, add_days, weekday_of};
 
+use super::super::value::Valuer;
 use super::super::{Answer, CommandError};
 use super::amounts::{self, Precisions, Styles};
 use super::tree::{Balances, Node, Shape};
@@ -110,7 +111,11 @@ pub(super) fn budget(
 ) -> Result<Answer, CommandError> {
     let mut journal = super::super::load(files, options)?;
     refuse_rules(&journal.periodic_transactions)?;
-    let actual_span = options.span(&JournalDates::of_journal(&journal, options.date2))?;
+    let actual_span = options.span(&JournalDates::of_journal(
+        &journal,
+        options.date2,
+        &options.today,
+    ))?;
     let actual_columns = actual_span.columns();
     let window = Window::of(actual_columns, options.accumulation);
     let types = super::super::load::account_types(&journal);
@@ -124,6 +129,9 @@ pub(super) fn budget(
 
     let budgeted = budgeted_accounts(&journal.periodic_transactions, window.as_ref())?;
     let renamed = |account: &str| rename(account, &budgeted, options.empty);
+    // Both sides are valued at the actual report's period ends, as hledger
+    // values each side's postings over the actual report's span.
+    let valuer = super::valuer(&journal, options, actual_columns);
     let actual_postings = count(
         &journal,
         options,
@@ -131,8 +139,16 @@ pub(super) fn budget(
         window.as_ref(),
         actual_columns,
         &types,
+        valuer.as_ref(),
     )?;
-    let actual = side(actual_postings, actual_columns, options, &shape, &journal)?;
+    let actual = side(
+        actual_postings,
+        actual_columns,
+        options,
+        &shape,
+        &journal,
+        valuer.as_ref(),
+    )?;
 
     let pattern = pattern.unwrap_or_default().to_lowercase();
     let goal_rules: Vec<&PeriodicTransaction> = journal
@@ -148,7 +164,11 @@ pub(super) fn budget(
         journal: journal_styles,
         goals: Styles::of(&journal),
     };
-    let goal_span = options.span(&JournalDates::of_journal(&journal, options.date2))?;
+    let goal_span = options.span(&JournalDates::of_journal(
+        &journal,
+        options.date2,
+        &options.today,
+    ))?;
     let goal_columns = goal_span.columns();
     let goal_options = ReportOptions {
         query: options.query.goal_terms(),
@@ -164,9 +184,17 @@ pub(super) fn budget(
         window.as_ref(),
         goal_columns,
         &types,
+        valuer.as_ref(),
     )?;
     let any_goal = !goal_postings.is_empty();
-    let goal_tree = side(goal_postings, goal_columns, &goal_options, &shape, &journal)?;
+    let goal_tree = side(
+        goal_postings,
+        goal_columns,
+        &goal_options,
+        &shape,
+        &journal,
+        valuer.as_ref(),
+    )?;
 
     let actual_periods = periods(actual_columns);
     let mut root = if any_goal {
@@ -495,6 +523,7 @@ fn count(
     window: Option<&Window>,
     columns: &[DateSpan],
     types: &Config,
+    valuer: Option<&Valuer<'_>>,
 ) -> Result<Vec<Counted>, CommandError> {
     let Some(window) = window.filter(|_| !columns.is_empty()) else {
         return Ok(Vec::new());
@@ -526,9 +555,11 @@ fn count(
             ) {
                 continue;
             }
-            let Some((amount, precisions)) = amounts::kept(posting, options)? else {
+            let Some(kept) = amounts::kept(posting, options)? else {
                 continue;
             };
+            let (amount, precisions) =
+                super::value_posting(valuer, options, txn, posting, date, kept)?;
             counted.push(Counted {
                 account: name.clone(),
                 column: columns
@@ -553,15 +584,16 @@ fn picks(options: &ReportOptions, txn: &Transaction, posting: &Posting) -> bool 
         && !(options.real && posting.ptype != PostingType::Regular)
 }
 
-/// One side's account tree: `counted` added up over `columns`, accumulated,
-/// inverted, its boring accounts marked and its declared accounts added as
-/// `balance` does.
+/// One side's account tree: `counted` added up over `columns`, accumulated
+/// (and valued, when `valuer` values after adding up), inverted, its boring
+/// accounts marked and its declared accounts added as `balance` does.
 fn side(
     counted: Vec<Counted>,
     columns: &[DateSpan],
     options: &ReportOptions,
     shape: &Shape<'_>,
     journal: &Journal,
+    valuer: Option<&Valuer<'_>>,
 ) -> Result<Node, CommandError> {
     let mut root = Node::root(columns.len().max(1));
     for posting in counted {
@@ -576,6 +608,7 @@ fn side(
     }
     root.sum_inclusive()?;
     root.accumulate(options.accumulation)?;
+    super::value_after_sum(&mut root, columns, options, valuer)?;
     if options.invert {
         root.invert()?;
     }

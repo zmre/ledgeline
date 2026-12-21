@@ -50,7 +50,9 @@ use crate::report_options::{
     Accumulation, Calculation, DateSpan, JournalDates, Layout, PivotField, ReportOptions,
 };
 use crate::reports::mixed_amount::MixedAmount;
+use crate::reports::periods::add_days;
 
+use super::value::{Periods, Valuer, values_after_sum};
 use super::{Answer, CommandError};
 use amounts::Precisions;
 pub(super) use amounts::Styles;
@@ -71,20 +73,91 @@ pub fn balance(files: &[&Journal], options: &ReportOptions) -> Result<Answer, Co
         return budget::budget(files, options, pattern.as_deref());
     }
     let journal = super::load(files, options)?;
-    let span = options.span(&JournalDates::of_journal(&journal, options.date2))?;
+    let span = options.span(&JournalDates::of_journal(
+        &journal,
+        options.date2,
+        &options.today,
+    ))?;
     let columns = span.columns();
     let styles = Styles::of_report(&journal, options);
-    let selected = select(&journal, options, columns)?;
+    let valuer = valuer(&journal, options, columns);
+    let selected = select(&journal, options, columns, valuer.as_ref())?;
     let declared = declared_accounts(&journal, options, &|_| true);
-    let (rows, totals) = report(&journal, options, columns, &selected, &declared, false)?;
+    let (rows, totals) = report(
+        &journal,
+        options,
+        columns,
+        &selected,
+        &declared,
+        false,
+        valuer.as_ref(),
+    )?;
     Ok(answer(options, columns, &rows, &totals, &styles))
+}
+
+/// How a balance report with `options` over `journal`'s `columns` values
+/// amounts, if it does: `end` at the columns' ends.
+pub(super) fn valuer<'a>(
+    journal: &Journal,
+    options: &'a ReportOptions,
+    columns: &[DateSpan],
+) -> Option<Valuer<'a>> {
+    Valuer::of(
+        journal,
+        options,
+        Periods::new(columns, options.interval.is_some()),
+    )
+}
+
+/// `root`'s column balances valued on each column's last day, when
+/// `valuer` values amounts and the report values after adding up
+/// ([`values_after_sum`]); call it once they are accumulated.
+fn value_after_sum(
+    root: &mut Node,
+    columns: &[DateSpan],
+    options: &ReportOptions,
+    valuer: Option<&Valuer<'_>>,
+) -> Result<(), CommandError> {
+    let Some(valuer) = valuer.filter(|_| values_after_sum(options)) else {
+        return Ok(());
+    };
+    let last_days: Vec<String> = columns
+        .iter()
+        .map(|column| add_days(&column.end, -1))
+        .collect();
+    root.value_columns(&|amount, precisions, k| match last_days.get(k) {
+        Some(day) => valuer.cell(amount, precisions, day),
+        None => Ok((amount.clone(), precisions.clone())),
+    })
+}
+
+/// A posting's `kept` amounts (see [`amounts::kept`]) valued as it is read,
+/// when `valuer` values amounts and the report doesn't value after adding
+/// up; `date` is the date the report places it on.
+fn value_posting(
+    valuer: Option<&Valuer<'_>>,
+    options: &ReportOptions,
+    txn: &Transaction,
+    posting: &Posting,
+    date: &str,
+    kept: (MixedAmount, Precisions),
+) -> Result<(MixedAmount, Precisions), CommandError> {
+    match valuer.filter(|_| !values_after_sum(options)) {
+        Some(valuer) => {
+            let primary = posting_date(txn, posting, false);
+            valuer.posting(&kept.0, &kept.1, primary, date)
+        }
+        None => Ok(kept),
+    }
 }
 
 /// The rows and totals row of a balance report with `columns`, over the
 /// `selected` postings, `declared` accounts added (what
 /// [`declared_accounts`] lists for `--declared -E`). With `negate`, every
 /// amount is negated after `--invert`, before rows are chosen and sorted:
-/// a compound report's sign normalisation.
+/// a compound report's sign normalisation. With `valuer`, a report that
+/// values after adding up ([`values_after_sum`]) values each column's
+/// balances on its last day.
 pub(super) fn report<'a>(
     journal: &Journal,
     options: &ReportOptions,
@@ -92,6 +165,7 @@ pub(super) fn report<'a>(
     selected: impl IntoIterator<Item = &'a Selected>,
     declared: &[String],
     negate: bool,
+    valuer: Option<&Valuer<'_>>,
 ) -> Result<(Vec<Totalled>, Totalled), CommandError> {
     // A span with no days still has one column, with no dates and no
     // postings, where `--declared -E` lists the declared accounts.
@@ -115,6 +189,7 @@ pub(super) fn report<'a>(
     }
     root.sum_inclusive()?;
     root.accumulate(options.accumulation)?;
+    value_after_sum(&mut root, columns, options, valuer)?;
     if options.invert != negate {
         root.invert()?;
     }
@@ -183,10 +258,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
         });
     let refused = [
         (calculation.is_some(), calculation.unwrap_or_default()),
-        (
-            options.valuation.is_some(),
-            "balance with market values (-V, -X, --value)",
-        ),
         (options.infer_costs, "--infer-costs"),
         (options.infer_equity, "--infer-equity"),
         (options.lots, "balance --lots"),
@@ -222,11 +293,14 @@ pub(super) struct Selected {
     precisions: Precisions,
 }
 
-/// The postings the report adds up, in journal order.
+/// The postings the report adds up, in journal order, each valued as it
+/// is read when `valuer` values amounts and the report doesn't value after
+/// adding up ([`values_after_sum`]).
 pub(super) fn select(
     journal: &Journal,
     options: &ReportOptions,
     columns: &[DateSpan],
+    valuer: Option<&Valuer<'_>>,
 ) -> Result<Vec<Selected>, CommandError> {
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else {
         return Ok(Vec::new());
@@ -289,7 +363,7 @@ pub(super) fn select(
             let (amount, precisions) = if options.calculation == Calculation::Count {
                 (amounts::count_one(), Precisions::default())
             } else {
-                kept
+                value_posting(valuer, options, txn, posting, date, kept)?
             };
             let column = columns
                 .partition_point(|column| column.start.as_str() <= date)
