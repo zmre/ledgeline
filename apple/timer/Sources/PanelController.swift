@@ -65,6 +65,8 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     private var selectable: [(row: ClickableRow, action: () -> Void)] = []
     private var selectedIndex: Int?
     private var outsideClickMonitor: Any?
+    /// Inside `close()`: ordering the panel out resigns its key status too.
+    private var isClosing = false
 
     override init() {
         panel = KeyablePanel(
@@ -85,6 +87,7 @@ final class PanelController: NSObject, NSTextFieldDelegate {
         panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.onCancel = { [weak self] in self?.close() }
+        panel.onResignKey = { [weak self] in self?.lostKeyboard() }
         keyView.onKey = { [weak self] key in self?.handle(key) ?? false }
 
         noteField.placeholderString = "Note (n)"
@@ -153,7 +156,9 @@ final class PanelController: NSObject, NSTextFieldDelegate {
     }
 
     func close() {
-        guard panel.isVisible else { return }
+        guard panel.isVisible, !isClosing else { return }
+        isClosing = true
+        defer { isClosing = false }
         endNoteEditing()
         if let monitor = outsideClickMonitor {
             NSEvent.removeMonitor(monitor)
@@ -166,6 +171,16 @@ final class PanelController: NSObject, NSTextFieldDelegate {
             actions?.finishWelcome()
         }
         actions?.panelDidClose()
+    }
+
+    /// Whatever took the keyboard, the panel goes, as Spotlight's does: the
+    /// outside-click monitor sees no ⌘Tab, no ⌘Space, no click in a window
+    /// of ours. Not while the pointer is on our status item: its click's own
+    /// action toggles the panel (see the outside-click monitor).
+    private func lostKeyboard() {
+        guard panel.isVisible, !isClosing else { return }
+        if actions?.isOnStatusItem(NSEvent.mouseLocation) == true { return }
+        close()
     }
 
     /// New state while open: a minute tick, a change from elsewhere, an action.

@@ -7,9 +7,17 @@ import AppKit
 /// doesn't take.
 final class KeyablePanel: NSPanel {
     var onCancel: (() -> Void)?
+    /// Something else took the keyboard: another app (⌘Tab), Spotlight
+    /// (⌘Space), another window of ours.
+    var onResignKey: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
 
     /// Esc from anywhere in the panel that doesn't handle it itself.
     override func cancelOperation(_ sender: Any?) {
