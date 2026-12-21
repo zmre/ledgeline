@@ -33,6 +33,7 @@
 //! The UniFFI exports are Apple targets only, as the rest of the crate's.
 
 mod accounts;
+mod cache;
 mod watch;
 
 #[cfg(test)]
@@ -56,6 +57,7 @@ use ledgeline_core::vault::{LocalVault, Vault};
 use ledgeline_shell::AppDirs;
 use serde_json::{Value, json};
 
+use cache::{Cache, Stamps};
 use watch::Watch;
 
 /// What the log lines start with.
@@ -523,6 +525,8 @@ impl TimerCore {
                 clock,
                 writes: Mutex::new(()),
                 seen: Mutex::new(None),
+                opened: Cache::default(),
+                candidates: Cache::default(),
                 #[cfg(test)]
                 meanwhile: Mutex::new(None),
             }),
@@ -628,6 +632,7 @@ impl TimerCore {
     /// from), would be hidden by that, so it is told to the listener now.
     fn own_write(&self, missed: Option<TimerChange>, after: &Snapshot) {
         self.shared.saw(after);
+        self.shared.candidates.clear();
         if let Some(change) = missed
             && let Some(watch) = lock(&self.watch).as_ref()
         {
@@ -673,6 +678,10 @@ struct Shared {
     writes: Mutex<()>,
     /// What this `TimerCore` last saw: the watcher reports only what differs.
     seen: Mutex<Option<Seen>>,
+    /// The books last opened ([`Self::opened`]).
+    opened: Cache<Open>,
+    /// The account picker's candidates ([`Self::candidates`]).
+    candidates: Cache<Candidates>,
     /// Another app's write, made once by the next tracker write after it
     /// has read its settings and before it takes the tracker's lock: the
     /// race the lock must win.
@@ -685,13 +694,25 @@ struct Open {
     /// The main journal as chosen.
     path: String,
     time: TimeBooks,
+    /// The books' short name ([`books_name`]).
+    name: Option<String>,
+}
+
+/// The account picker's candidates in one set of books: every account not
+/// archived, in the book's order, the recents (slots 3–9) and slot 0's.
+struct Candidates {
+    names: Vec<String>,
+    recents: Vec<String>,
+    current: Option<String>,
+    /// Each one's label, for people ([`track::label`]).
+    labels: BTreeMap<String, String>,
 }
 
 /// One read of the tracker: the state, the books (when they opened) and the
 /// book (when it parsed).
 struct Read {
     snapshot: Snapshot,
-    open: Option<Open>,
+    open: Option<Arc<Open>>,
     book: Option<TimeBook>,
 }
 
@@ -781,9 +802,22 @@ impl Shared {
     }
 
     /// The books `settings` chose, opened.
-    fn chosen(&self, settings: &TimerSettings) -> Result<Open, TimerError> {
+    fn chosen(&self, settings: &TimerSettings) -> Result<Arc<Open>, TimerError> {
         let books = settings.books.as_deref().ok_or(TimerError::NoBooks)?;
-        open_books(books).map_err(|message| TimerError::Books { message })
+        self.opened(books)
+            .map_err(|message| TimerError::Books { message })
+    }
+
+    /// The books whose main journal is `path`, opened, or why not in plain
+    /// words: as last opened while neither file opening reads (the main
+    /// journal, its `ledgeline.toml`) has changed.
+    fn opened(&self, path: &str) -> Result<Arc<Open>, String> {
+        self.opened.get_or_read(path, || {
+            let main = Path::new(path);
+            let settings = main.parent().map(|dir| dir.join(ui_prefs::LEDGER_FILE));
+            let stamps = Stamps::of(std::iter::once(main.to_path_buf()).chain(settings));
+            open_books(path).map(|open| (open, stamps))
+        })
     }
 
     /// The tracker at `now`.
@@ -796,7 +830,7 @@ impl Shared {
         let global = self.global_prefs();
         let prefs = TimePrefs::from_prefs(&global);
         let settings = settings_of(&global);
-        let unusable = |problem: String, open: Option<Open>| Read {
+        let unusable = |problem: String, open: Option<Arc<Open>>| Read {
             snapshot: Snapshot::unusable(&settings, problem, &prefs),
             open,
             book: None,
@@ -804,7 +838,7 @@ impl Shared {
         let Some(books) = settings.books.clone() else {
             return unusable("No books chosen".to_string(), None);
         };
-        let open = match open_books(&books) {
+        let open = match self.opened(&books) {
             Ok(open) => open,
             Err(problem) => return unusable(problem, None),
         };
@@ -867,6 +901,9 @@ impl Shared {
     /// found again (a volume mounted), are news, not a change.
     fn look(&self) -> Look {
         let _writing = lock(&self.writes);
+        // Something changed on disk: read it all afresh.
+        self.opened.clear();
+        self.candidates.clear();
         let read = self.read(&(self.clock)());
         let change = self.missed(&read.snapshot, read.book.as_ref());
         let previous = lock(&self.seen).replace(read.snapshot.seen());
@@ -882,36 +919,81 @@ impl Shared {
 
     /// The account picker's list for `query`.
     fn accounts(&self, query: &str) -> Vec<TimerAccount> {
-        let Ok(open) = self.chosen(&self.settings()) else {
+        let Some(candidates) = self.candidates() else {
             return Vec::new();
         };
-        let Ok(Some(book)) = open.time.load() else {
-            return Vec::new();
-        };
-        let prefs = self.time_prefs(&open);
-        let slots = track::slot_accounts(&book, &prefs);
-        let current = slots
-            .iter()
-            .find(|(key, _, _)| *key == 0)
-            .and_then(|(_, _, account)| account.as_deref());
-        let recents: Vec<&str> = slots
-            .iter()
-            .filter(|(_, kind, _)| *kind == SlotKind::Recent)
-            .filter_map(|(_, _, account)| account.as_deref())
-            .collect();
-        let names: Vec<&str> = book
-            .accounts
-            .values()
-            .filter(|account| !account.is_archived())
-            .map(|account| account.name.as_str())
-            .collect();
-        accounts::picker(query, &names, &recents, current)
+        let names: Vec<&str> = candidates.names.iter().map(String::as_str).collect();
+        let recents: Vec<&str> = candidates.recents.iter().map(String::as_str).collect();
+        accounts::picker(query, &names, &recents, candidates.current.as_deref())
             .into_iter()
             .map(|account| TimerAccount {
-                label: track::label(&book, account),
+                label: candidates
+                    .labels
+                    .get(account)
+                    .cloned()
+                    .unwrap_or_else(|| account.to_string()),
                 account: account.to_string(),
             })
             .collect()
+    }
+
+    /// The account picker's candidates in the chosen books (`None` when
+    /// they can't be used, or before setup): as last read while none of
+    /// the files they come from has changed, so a key press reads none.
+    fn candidates(&self) -> Option<Arc<Candidates>> {
+        let open = self.chosen(&self.settings()).ok()?;
+        self.candidates
+            .get_or_read(&open.path, || {
+                let book = open.time.load().ok().flatten().ok_or(())?;
+                let prefs = self.time_prefs(&open);
+                let slots = track::slot_accounts(&book, &prefs);
+                let current = slots
+                    .iter()
+                    .find(|(key, _, _)| *key == 0)
+                    .and_then(|(_, _, account)| account.clone());
+                let recents: Vec<String> = slots
+                    .iter()
+                    .filter(|(_, kind, _)| *kind == SlotKind::Recent)
+                    .filter_map(|(_, _, account)| account.clone())
+                    .collect();
+                let names: Vec<String> = book
+                    .accounts
+                    .values()
+                    .filter(|account| !account.is_archived())
+                    .map(|account| account.name.clone())
+                    .collect();
+                let labels = names
+                    .iter()
+                    .chain(&recents)
+                    .chain(&current)
+                    .map(|account| (account.clone(), track::label(&book, account)))
+                    .collect();
+                let stamps = Stamps::of(self.candidate_files(&open, &book));
+                let candidates = Candidates {
+                    names,
+                    recents,
+                    current,
+                    labels,
+                };
+                Ok::<_, ()>((candidates, stamps))
+            })
+            .ok()
+    }
+
+    /// The files the picker's candidates come from: the time files, the
+    /// roll-up and the accounts file, the books' `ledgeline.toml` and
+    /// `ui-prefs.toml` (the pins, slot 0, the person).
+    fn candidate_files(&self, open: &Open, book: &TimeBook) -> Vec<PathBuf> {
+        let vault = open.time.vault();
+        let paths = &open.time.paths;
+        let journals = [&paths.rollup, &paths.accounts]
+            .into_iter()
+            .chain(book.sources.iter().map(|source| &source.path))
+            .filter_map(|path| vault.local_path(path));
+        let settings = Path::new(&open.path)
+            .parent()
+            .map(|dir| dir.join(ui_prefs::LEDGER_FILE));
+        journals.chain(settings).chain(self.global_file()).collect()
     }
 }
 
@@ -1076,7 +1158,7 @@ impl Snapshot {
         let today = figures.map_or_else(|| shows::banked_minutes(day_banked), |f| f.day);
         let timer = TimerState {
             books: Some(open.path.clone()),
-            books_name: books_name(Path::new(&open.path)),
+            books_name: open.name.clone(),
             configured: state.configured,
             problem: None,
             person: state.person.clone(),
@@ -1374,6 +1456,7 @@ fn open_books(path: &str) -> Result<Open, String> {
     Ok(Open {
         path: path.to_string(),
         time,
+        name: books_name(file),
     })
 }
 

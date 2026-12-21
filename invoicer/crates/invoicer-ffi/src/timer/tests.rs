@@ -787,3 +787,55 @@ fn the_watcher_finds_books_that_appear_later() {
     let (change, _) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
     assert_eq!(change.map(|c| c.kind), Some(TimerChangeKind::Started));
 }
+
+#[test]
+fn the_books_and_the_pickers_candidates_are_read_again_only_when_changed() {
+    let fixture = fixture();
+    let core = fixture.opened();
+    let shared = &core.shared;
+    // Nothing changed: the same opening and the same candidates.
+    let open = shared.opened(&fixture.main).expect("opens");
+    assert!(Arc::ptr_eq(
+        &open,
+        &shared.opened(&fixture.main).expect("kept")
+    ));
+    let candidates = shared.candidates().expect("candidates");
+    assert!(Arc::ptr_eq(
+        &candidates,
+        &shared.candidates().expect("kept")
+    ));
+    let before = core.state().books_name;
+
+    // A new account declared: the picker lists it.
+    let accounts = fixture.root.join("time-accounts.journal");
+    let text = std::fs::read_to_string(&accounts).expect("reads");
+    std::fs::write(
+        &accounts,
+        format!("{text}account clients:globex:tax-plan\n"),
+    )
+    .expect("write");
+    assert!(
+        core.accounts("tax-plan".to_string())
+            .iter()
+            .any(|account| account.account == "clients:globex:tax-plan")
+    );
+    // The Timer's own write: read again.
+    let candidates = shared.candidates().expect("candidates");
+    core.toggle_account("internal:admin".to_string())
+        .expect("start");
+    assert!(!Arc::ptr_eq(
+        &candidates,
+        &shared.candidates().expect("read again")
+    ));
+
+    // The main journal retitled: the name follows.
+    let main = std::fs::read_to_string(&fixture.main).expect("reads");
+    std::fs::write(&fixture.main, format!("; Renamed Books\n\n{main}")).expect("write");
+    let after = core.state().books_name;
+    assert_ne!(after, before);
+    assert_eq!(after.as_deref(), Some("Renamed Books"));
+    assert!(!Arc::ptr_eq(
+        &open,
+        &shared.opened(&fixture.main).expect("read again")
+    ));
+}
