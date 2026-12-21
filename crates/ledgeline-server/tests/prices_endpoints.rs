@@ -2277,6 +2277,46 @@ async fn two_rates_that_price_one_commodity_share_a_new_file_named_for_both() {
     );
 }
 
+/// Books that name the dollar `USD` and alias it `$` read `P … € $1.12` as
+/// `P … € USD 1.12`, as hledger does: a rate on record in the alias, on
+/// either side of the pair, is already current, never written again in
+/// the canonical spelling.
+#[tokio::test]
+async fn a_rate_written_with_a_commodity_alias_is_no_new_rate() {
+    let books = euro_and_pound_cash().replace(
+        "commodity $1,000.00\n",
+        "commodity USD 1,000.00  ; alias: $\n",
+    );
+    let prices = "P 2026-07-02 € $1.1234\nP 2026-07-02 $ £0.7812\n";
+    let feed = FakeFeed::new([
+        ("EURUSD=X", FakeQuote::Price("2026-07-02", dec(11234, 4))),
+        ("USDGBP=X", FakeQuote::Price("2026-07-02", dec(7812, 4))),
+    ])
+    .currency("EURUSD=X", "USD")
+    .currency("USDGBP=X", "GBP");
+    let tree = Tree::with_files(
+        &books,
+        &[
+            ("prices.journal", prices),
+            ("ledgeline.toml", &ticking("\"€\", \"£\"", "")),
+        ],
+        feed,
+    );
+    let (code, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    for (symbol, ticker) in [("€", "EURUSD=X"), ("USD", "USDGBP=X")] {
+        let result = body["results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .find(|result| result["yahooTicker"] == json!(ticker))
+            .unwrap_or_else(|| panic!("no {ticker} in {body}"));
+        assert_eq!(result["symbol"], json!(symbol), "{result}");
+        assert_eq!(result["outcome"], json!("duplicate"), "{result}");
+    }
+    assert_eq!(tree.read("prices.journal"), prices);
+}
+
 /// A reply in another currency than the pair's is never recorded.
 #[tokio::test]
 async fn a_rate_answered_in_the_wrong_currency_is_refused() {

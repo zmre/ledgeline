@@ -596,6 +596,26 @@ commodity Rs1,000.00 ; currency: INR
         );
     }
 
+    /// `€` and `EUR` that the books don't alias are two commodities, each
+    /// valued only by its own `P` lines (hledger 2.0.99's `bal -X $` leaves
+    /// `EUR 300.00` unvalued beside `P € $1.10`), so each gets its own rate
+    /// from the one ticker. Aliased (`commodity EUR ; alias: €`), they read
+    /// as one commodity and are one candidate.
+    #[test]
+    fn two_spellings_of_one_currency_each_get_their_own_rate() {
+        let spent = "\n2026-03-05 dinner\n    expenses:travel   €80.00 @@ $88.00\n    \
+                     liabilities:card\n\n2026-03-06 hotel\n    expenses:travel   EUR 120.00 @@ \
+                     $132.00\n    liabilities:card\n";
+        let rates = rates(&format!("{DOLLAR_BOOKS}{spent}"), "2026-07-01");
+        assert_eq!(fetched_as(&rates, "€"), triple("€", "$", "EURUSD=X"));
+        assert_eq!(fetched_as(&rates, "EUR"), triple("EUR", "$", "EURUSD=X"));
+
+        let aliased = format!("commodity EUR 1,000.00 ; alias: €\n{DOLLAR_BOOKS}{spent}");
+        let rates = super::tests::rates(&aliased, "2026-07-01");
+        assert_eq!(names(&rates), ["EUR"]);
+        assert_eq!(fetched_as(&rates, "EUR"), triple("EUR", "$", "EURUSD=X"));
+    }
+
     /// Books whose `$` is the Canadian dollar price their euros in it as
     /// such: `EURCAD=X`, written in `$`.
     #[test]

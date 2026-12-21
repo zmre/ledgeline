@@ -100,7 +100,7 @@ use ledgeline_core::edit::{EditError, render_amount, render_commodity, write_fil
 use ledgeline_core::holdings::{
     CurrencyCodes, HoldingsScope, QuoteCurrency, ScopeMode, compute_holdings, quote_currency,
 };
-use ledgeline_core::model::{Amount, AmountStyle, Commodity, Journal};
+use ledgeline_core::model::{Amount, AmountStyle, Commodity, CommodityAlias, Journal};
 use ledgeline_core::reports::PriceDb;
 use ledgeline_core::time::book::{Coverage, coverage, relative_to};
 use ledgeline_core::vault::{Revision, VaultPath};
@@ -1497,10 +1497,15 @@ pub(crate) fn apply_update(
                 continue;
             };
             let quantity = fetched_quantity(close, style.precision);
-            let on_record = file
-                .read
-                .as_ref()
-                .is_some_and(|(text, _)| line_exists(text, &price.date, &symbol.symbol, target));
+            let on_record = file.read.as_ref().is_some_and(|(text, _)| {
+                line_exists(
+                    text,
+                    &price.date,
+                    &symbol.symbol,
+                    target,
+                    &journal.commodity_aliases,
+                )
+            });
             let outcome = if on_record {
                 Outcome::Duplicate
             } else {
@@ -2018,7 +2023,18 @@ fn price_line_date(line: &str) -> Option<String> {
 /// With a `target`, only a line priced in that commodity counts: an exchange
 /// rate's commodity can be priced in two currencies on one date (`P $ ₹83`
 /// and `P $ €0.92`), and one is not the other.
-fn line_exists(text: &str, date: &str, symbol: &str, target: Option<&str>) -> bool {
+///
+/// Each side is read as hledger reads it: a symbol in `aliases` is its
+/// canonical commodity, so under `commodity USD ; alias: $` a line
+/// `P DATE € $1.08` is a rate in `USD`. Two spellings the books do not alias
+/// (`$` and `USD`) are two commodities, each valued by its own `P` lines.
+fn line_exists(
+    text: &str,
+    date: &str,
+    symbol: &str,
+    target: Option<&str>,
+    aliases: &[CommodityAlias],
+) -> bool {
     text.lines().any(|line| {
         let Some(rest) = line.trim_start().strip_prefix('P') else {
             return false;
@@ -2035,15 +2051,28 @@ fn line_exists(text: &str, date: &str, symbol: &str, target: Option<&str>) -> bo
         } else {
             next
         };
-        commodity_token.is_some_and(|token| token.trim_matches('"') == symbol)
-            && target.is_none_or(|target| priced_in(tokens, target))
+        commodity_token.is_some_and(|token| canonical(token.trim_matches('"'), aliases) == symbol)
+            && target.is_none_or(|target| priced_in(tokens, target, aliases))
     })
+}
+
+/// The commodity `written` names: the canonical one when it is an `alias:`
+/// symbol, else itself.
+fn canonical<'a>(written: &'a str, aliases: &'a [CommodityAlias]) -> &'a str {
+    aliases
+        .iter()
+        .find(|alias| alias.symbol == written)
+        .map_or(written, |alias| alias.commodity.0.as_str())
 }
 
 /// Whether the rest of a `P` line, after its commodity, is an amount in
 /// `target`: what is left once the number (digits, marks, signs, spaces) and
 /// any comment are taken away.
-fn priced_in<'a>(tokens: impl Iterator<Item = &'a str>, target: &str) -> bool {
+fn priced_in<'a>(
+    tokens: impl Iterator<Item = &'a str>,
+    target: &str,
+    aliases: &[CommodityAlias],
+) -> bool {
     let amount: String = tokens.take_while(|token| !token.starts_with(';')).collect();
     let symbol: String = amount
         .split(';')
@@ -2052,7 +2081,7 @@ fn priced_in<'a>(tokens: impl Iterator<Item = &'a str>, target: &str) -> bool {
         .chars()
         .filter(|c| !c.is_ascii_digit() && !matches!(c, '.' | ',' | '-' | '+' | '\'' | '_'))
         .collect();
-    symbol.trim_matches('"') == target
+    canonical(symbol.trim_matches('"'), aliases) == target
 }
 
 // ===========================================================================
@@ -2803,22 +2832,22 @@ mod tests {
     #[test]
     fn line_exists_matches_date_and_symbol_exactly() {
         let text = "P 2026-06-30 AAPL $228.00\nP 2026-06-30 VTI $268.90\n";
-        assert!(line_exists(text, "2026-06-30", "AAPL", None));
-        assert!(line_exists(text, "2026-06-30", "VTI", None));
-        assert!(!line_exists(text, "2026-07-01", "AAPL", None));
-        assert!(!line_exists(text, "2026-06-30", "TSLA", None));
+        assert!(line_exists(text, "2026-06-30", "AAPL", None, &[]));
+        assert!(line_exists(text, "2026-06-30", "VTI", None, &[]));
+        assert!(!line_exists(text, "2026-07-01", "AAPL", None, &[]));
+        assert!(!line_exists(text, "2026-06-30", "TSLA", None, &[]));
     }
 
     #[test]
     fn line_exists_skips_an_optional_clock_time_token() {
         let text = "P 2026-06-30 12:00:00 AAPL $228.00\n";
-        assert!(line_exists(text, "2026-06-30", "AAPL", None));
-        assert!(line_exists(text, "2026-06-30", "AAPL", Some("$")));
+        assert!(line_exists(text, "2026-06-30", "AAPL", None, &[]));
+        assert!(line_exists(text, "2026-06-30", "AAPL", Some("$"), &[]));
     }
 
     #[test]
     fn line_exists_is_false_on_an_empty_file() {
-        assert!(!line_exists("", "2026-06-30", "AAPL", None));
+        assert!(!line_exists("", "2026-06-30", "AAPL", None, &[]));
     }
 
     /// A rate's commodity may be priced in two currencies on one date: with
@@ -2827,16 +2856,40 @@ mod tests {
     fn line_exists_with_a_target_reads_the_amounts_commodity() {
         let text = "P 2026-06-30 $ ₹85.25\nP 2026-06-30 $ 0.92 EUR ; from the bank\n\
                     P 2026-06-30 € $1,100.5\n";
-        assert!(line_exists(text, "2026-06-30", "$", Some("₹")));
-        assert!(line_exists(text, "2026-06-30", "$", Some("EUR")));
-        assert!(!line_exists(text, "2026-06-30", "$", Some("€")));
-        assert!(line_exists(text, "2026-06-30", "€", Some("$")));
-        assert!(!line_exists(text, "2026-06-30", "€", Some("₹")));
+        assert!(line_exists(text, "2026-06-30", "$", Some("₹"), &[]));
+        assert!(line_exists(text, "2026-06-30", "$", Some("EUR"), &[]));
+        assert!(!line_exists(text, "2026-06-30", "$", Some("€"), &[]));
+        assert!(line_exists(text, "2026-06-30", "€", Some("$"), &[]));
+        assert!(!line_exists(text, "2026-06-30", "€", Some("₹"), &[]));
         assert!(line_exists(
             "P 2026-06-30 € 1.08\n",
             "2026-06-30",
             "€",
-            Some("")
+            Some(""),
+            &[]
+        ));
+    }
+
+    /// An `alias:` symbol is its canonical commodity on either side of a
+    /// line; a spelling the books do not alias stays its own commodity.
+    #[test]
+    fn line_exists_reads_a_commodity_alias_as_its_canonical_commodity() {
+        let aliases = [CommodityAlias {
+            commodity: Commodity("USD".to_string()),
+            symbol: "$".to_string(),
+            quantity: None,
+        }];
+        let text = "P 2026-06-30 € $1.08\nP 2026-06-30 $ £0.79\n";
+        assert!(line_exists(text, "2026-06-30", "€", Some("USD"), &aliases));
+        assert!(line_exists(text, "2026-06-30", "USD", Some("£"), &aliases));
+        assert!(!line_exists(text, "2026-06-30", "€", Some("USD"), &[]));
+        assert!(!line_exists(text, "2026-06-30", "USD", Some("£"), &[]));
+        assert!(!line_exists(
+            "P 2026-06-30 € USD 1.08\n",
+            "2026-06-30",
+            "€",
+            Some("$"),
+            &[]
         ));
     }
 

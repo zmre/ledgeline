@@ -383,8 +383,13 @@ currency with no rates yet goes where a new stock's price would, named by its
 code:
 `prices/EUR.prices` when your journal includes `prices/*.prices`. New lines
 are kept in date order, and a rate already there for the date is never
-written twice. A reply in a currency other than the pair's is not recorded,
-and the summary says so.
+written twice, including one written with a commodity alias: under
+`commodity USD ; alias: $`, `P 2026-11-06 € $1.16` is a rate in `USD`. A reply
+in a currency other than the pair's is not recorded, and the summary says so.
+
+Books that price one currency in two others, such as `P $ €0.92` and
+`P $ £0.79`, get both rates when both `€` and `£` are ticked, in the one file
+that holds `$`'s rates.
 
 The summary after a press counts the rates apart from the prices, such as
 *1 price and 1 exchange rate updated*, and names each one:
