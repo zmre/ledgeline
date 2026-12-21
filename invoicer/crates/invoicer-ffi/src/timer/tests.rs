@@ -1,0 +1,504 @@
+//! [`TimerCore`] driven as Ledgeline Timer drives it, over a private copy of
+//! `invoicer/fixtures/time` (clock: 2026-11-26) and a temporary config and
+//! data folder (`AppDirs::under`): never the machine's own `ui-prefs.toml`.
+//! The Invoicer's side is played by `invoicer_core` itself, opened apart, as
+//! another process would.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use invoicer_core::time::tracking::Target;
+use invoicer_core::time::{TimeBooks, TimePrefs, parse_moment};
+
+use super::*;
+
+const CONFIG_PREFS: &str = "[time]\nperson = \"pat\"\n";
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    root: PathBuf,
+    /// The settings' `books`: the main journal, absolute.
+    main: String,
+    dirs: AppDirs,
+    clock: Arc<Mutex<NaiveDateTime>>,
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("mkdir");
+    for entry in std::fs::read_dir(from).expect("read_dir") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copy");
+        }
+    }
+}
+
+fn at(text: &str) -> NaiveDateTime {
+    NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").expect("time")
+}
+
+/// The fixture, pat tracking (`[time] person`), no books chosen yet.
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("books");
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/time"),
+        &root,
+    );
+    let dirs = AppDirs::under(dir.path().join("app"));
+    let config = dirs.config_dir.clone().expect("config");
+    std::fs::create_dir_all(&config).expect("config dir");
+    std::fs::write(config.join(ui_prefs::GLOBAL_FILE), CONFIG_PREFS).expect("prefs");
+    let main = root.join("books.journal").to_string_lossy().into_owned();
+    Fixture {
+        dir,
+        root,
+        main,
+        dirs,
+        clock: Arc::new(Mutex::new(at("2026-11-26T14:00:00"))),
+    }
+}
+
+impl Fixture {
+    /// A Timer over the fixture's folders, on its clock.
+    fn core(&self) -> Arc<TimerCore> {
+        let clock = Arc::clone(&self.clock);
+        TimerCore::with_clock(self.dirs.clone(), Arc::new(move || *lock(&clock)))
+    }
+
+    /// A Timer with the fixture's books chosen.
+    fn opened(&self) -> Arc<TimerCore> {
+        let core = self.core();
+        core.save_settings(TimerSettings {
+            books: Some(self.main.clone()),
+            ..core.settings()
+        })
+        .expect("books chosen");
+        core
+    }
+
+    fn set_clock(&self, text: &str) {
+        *lock(&self.clock) = at(text);
+    }
+
+    fn global_prefs(&self) -> String {
+        std::fs::read_to_string(self.dirs.config_file(ui_prefs::GLOBAL_FILE).expect("file"))
+            .expect("reads")
+    }
+
+    fn read(&self, relative: &str) -> String {
+        std::fs::read_to_string(self.root.join(relative)).expect("reads")
+    }
+
+    /// The books as the Invoicer opens them, apart from the Timer.
+    fn invoicer(&self) -> (TimeBooks, Arc<dyn Vault>, VaultPath) {
+        let (vault, main) = LocalVault::for_journal(Path::new(&self.main)).expect("vault");
+        let vault: Arc<dyn Vault> = Arc::new(vault);
+        let time = TimeBooks::open(Arc::clone(&vault), main.clone()).expect("time");
+        (time, vault, main)
+    }
+
+    /// The tracker preferences as the Invoicer reads them for these books.
+    fn invoicer_prefs(&self) -> TimePrefs {
+        let (_, vault, main) = self.invoicer();
+        let session = UiPrefsSession::default();
+        let ctx = invoicer_prefs::books_context(
+            &session,
+            self.dirs.config_file(ui_prefs::GLOBAL_FILE),
+            &vault,
+            &main,
+        );
+        TimePrefs::from_prefs(ui_prefs::current(&ctx).prefs())
+    }
+
+    /// The Invoicer (another process) toggling `account` for pat at `when`.
+    fn invoicer_toggles(&self, account: &str, when: &str) {
+        let (time, _, _) = self.invoicer();
+        let stops = LastStops::in_dir(self.dirs.data_dir.as_deref());
+        let prefs = self.invoicer_prefs();
+        Tracking {
+            books: &time,
+            book: None,
+            prefs: &prefs,
+            stops: &stops,
+        }
+        .toggle(
+            &Target::Account(account.to_string()),
+            &parse_moment(when).expect("moment"),
+        )
+        .expect("the Invoicer's toggle");
+    }
+}
+
+#[test]
+fn settings_round_trip_through_the_global_file_only() {
+    let fixture = fixture();
+    let ledger_file = fixture.read("ledgeline.toml");
+    let core = fixture.core();
+    assert_eq!(
+        core.settings(),
+        TimerSettings {
+            books: None,
+            hotkey: "ctrl+alt+cmd+t".to_string(),
+            direct_keys: false,
+            toast: true,
+            running_shows: RunningShows::Account,
+        }
+    );
+    let state = core.state();
+    assert_eq!(state.books, None);
+    assert_eq!(state.problem.as_deref(), Some("No books chosen"));
+    assert_eq!(core.toggle_slot(1), Err(TimerError::NoBooks));
+    let chosen = TimerSettings {
+        books: Some(fixture.main.clone()),
+        hotkey: "ctrl+shift+space".to_string(),
+        direct_keys: true,
+        toast: false,
+        running_shows: RunningShows::Session,
+    };
+    core.save_settings(chosen.clone()).expect("saves");
+    assert_eq!(core.settings(), chosen);
+    // Another Timer (a relaunch) reads the same.
+    assert_eq!(fixture.core().settings(), chosen);
+    let text = fixture.global_prefs();
+    assert!(text.contains("[timer]"), "{text}");
+    assert!(text.contains("hotkey = \"ctrl+shift+space\""), "{text}");
+    assert!(text.contains("running-shows = \"session\""), "{text}");
+    assert!(text.contains("person = \"pat\""), "{text}");
+    // Never the books' ledgeline.toml.
+    assert_eq!(fixture.read("ledgeline.toml"), ledger_file);
+    let state = core.state();
+    assert_eq!(state.books.as_deref(), Some(fixture.main.as_str()));
+    assert_eq!(state.books_name.as_deref(), Some("books"));
+    assert!(state.configured);
+    assert_eq!(state.problem, None);
+    assert_eq!(state.person.as_deref(), Some("pat"));
+    assert_eq!(state.step, 5);
+    // A relative path is refused; no books is allowed (and an empty hotkey
+    // reads back as the default).
+    assert!(matches!(
+        core.save_settings(TimerSettings {
+            books: Some("books.journal".to_string()),
+            ..chosen.clone()
+        }),
+        Err(TimerError::Books { .. })
+    ));
+    core.save_settings(TimerSettings {
+        books: None,
+        hotkey: String::new(),
+        ..chosen
+    })
+    .expect("saves");
+    assert_eq!(core.settings().books, None);
+    assert_eq!(core.settings().hotkey, "ctrl+alt+cmd+t");
+}
+
+#[test]
+fn books_that_cant_be_used_say_why() {
+    let fixture = fixture();
+    let core = fixture.core();
+    let missing = fixture
+        .root
+        .join("gone.journal")
+        .to_string_lossy()
+        .into_owned();
+    core.save_settings(TimerSettings {
+        books: Some(missing.clone()),
+        ..core.settings()
+    })
+    .expect("saves");
+    let state = core.state();
+    assert_eq!(state.books.as_deref(), Some(missing.as_str()));
+    assert!(
+        state
+            .problem
+            .as_deref()
+            .is_some_and(|problem| problem.contains("isn't there")),
+        "{state:?}"
+    );
+    assert!(matches!(core.stop(), Err(TimerError::Books { .. })));
+    // Books with no time roll-up: usable, not set up.
+    let plain = fixture.dir.path().join("plain");
+    std::fs::create_dir_all(&plain).expect("mkdir");
+    std::fs::write(plain.join("main.journal"), "; Plain Books\n").expect("write");
+    core.save_settings(TimerSettings {
+        books: Some(plain.join("main.journal").to_string_lossy().into_owned()),
+        ..core.settings()
+    })
+    .expect("saves");
+    let state = core.state();
+    assert_eq!(state.problem, None);
+    assert!(!state.configured);
+    assert_eq!(state.books_name.as_deref(), Some("Plain Books"));
+    assert_eq!(core.toggle_slot(1), Err(TimerError::NotSetUp));
+    assert!(core.accounts(String::new()).is_empty());
+}
+
+#[test]
+fn toggle_switch_stop_and_their_toasts() {
+    let fixture = fixture();
+    let core = fixture.opened();
+    core.set_pin(1, Some("clients:acme:advisory".to_string()))
+        .expect("pin 1");
+    core.set_pin(2, Some("clients:globex:audit".to_string()))
+        .expect("pin 2");
+    let state = core.state();
+    assert_eq!(
+        state.slots.iter().map(|slot| slot.key).collect::<Vec<_>>(),
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 0]
+    );
+    assert_eq!(state.slots[0].kind, TimerSlotKind::Pinned);
+    assert_eq!(
+        state.slots[0].label.as_deref(),
+        Some("Acme Corp · advisory")
+    );
+    assert_eq!(state.slots[0].today_minutes, 60);
+    assert_eq!(state.today_minutes, 75);
+    assert_eq!(core.title(), None);
+    assert_eq!(core.seconds_to_next_minute(), None);
+
+    let started = core.toggle_slot(1).expect("start");
+    assert_eq!(started.kind, TimerChangeKind::Started);
+    assert_eq!(started.text, "▶ Started Acme Corp · advisory (1)");
+    assert_eq!(started.slot, Some(1));
+    // The account's time today: 1h banked, the stretch's reached minutes on
+    // top.
+    assert_eq!(core.title().as_deref(), Some("1h 00m"));
+    assert_eq!(core.seconds_to_next_minute(), Some(60.0));
+    fixture.set_clock("2026-11-26T14:12:30");
+    assert_eq!(core.title().as_deref(), Some("1h 12m"));
+    assert_eq!(core.seconds_to_next_minute(), Some(30.0));
+    let state = core.state();
+    let running = state.running.clone().expect("running");
+    assert_eq!(running.since, "14:00");
+    assert_eq!(running.slot, Some(1));
+    assert_eq!(running.session_minutes, 12);
+    assert_eq!(running.shown_minutes, 72);
+    assert_eq!(state.slots[0].today_minutes, 72);
+    assert!(state.slots[0].running);
+    assert_eq!(state.today_minutes, 87);
+    // The figure follows running-shows.
+    for (shows, title) in [
+        (RunningShows::Session, "12m"),
+        (RunningShows::Day, "1h 27m"),
+        (RunningShows::Account, "1h 12m"),
+    ] {
+        core.save_settings(TimerSettings {
+            running_shows: shows,
+            ..core.settings()
+        })
+        .expect("saves");
+        assert_eq!(core.title().as_deref(), Some(title), "{shows:?}");
+    }
+
+    // Another slot switches: 12m30s banked as 13m.
+    let switched = core.toggle_slot(2).expect("switch");
+    assert_eq!(switched.kind, TimerChangeKind::Switched);
+    assert_eq!(switched.started.as_deref(), Some("Globex · audit"));
+    assert_eq!(switched.stopped.as_deref(), Some("Acme Corp · advisory"));
+    assert_eq!(switched.stopped_minutes, Some(73));
+    assert_eq!(
+        switched.text,
+        "⇄ Globex · audit (Acme Corp · advisory 1h 13m)"
+    );
+    assert_eq!(switched.slot, Some(2));
+    fixture.set_clock("2026-11-26T14:20:00");
+    // The running slot toggles off.
+    let stopped = core.toggle_slot(2).expect("stop");
+    assert_eq!(stopped.kind, TimerChangeKind::Stopped);
+    assert_eq!(stopped.text, "■ Stopped Globex · audit · 8m");
+    assert_eq!(stopped.stopped_minutes, Some(8));
+    assert!(!fixture.read("time/pat/2026-11.timedot").contains("running"));
+    // Nothing runs: stop, +/− and snap do nothing.
+    for change in [core.stop(), core.adjust(5), core.snap()] {
+        assert_eq!(change.expect("nothing").kind, TimerChangeKind::Nothing);
+    }
+    assert_eq!(core.stop().expect("nothing").text, "No active timer");
+    assert!(matches!(
+        core.set_note("x".to_string()),
+        Err(TimerError::Write { .. })
+    ));
+    assert_eq!(core.toggle_slot(0), Err(TimerError::SlotEmpty { slot: 0 }));
+}
+
+#[test]
+fn other_adjust_snap_and_note() {
+    let fixture = fixture();
+    let core = fixture.opened();
+    core.toggle_slot(1).expect("start");
+    fixture.set_clock("2026-11-26T14:20:00");
+    core.stop().expect("stop");
+    // Other…: an account in no slot starts, and becomes slot 0, for the
+    // Invoicer too.
+    fixture.set_clock("2026-11-26T14:30:00");
+    let other = core
+        .toggle_account("clients:initech:roadmap".to_string())
+        .expect("other");
+    assert_eq!(other.kind, TimerChangeKind::Started);
+    assert_eq!(other.slot, Some(0));
+    assert!(other.text.ends_with(" (0)"), "{}", other.text);
+    assert_eq!(
+        fixture.invoicer_prefs().other.as_deref(),
+        Some("clients:initech:roadmap")
+    );
+    assert_eq!(
+        fixture.core().state().slots[9].account.as_deref(),
+        Some("clients:initech:roadmap")
+    );
+    // +/− move the running timer's start.
+    let more = core.adjust(5).expect("adjust");
+    assert_eq!(more.kind, TimerChangeKind::Adjusted);
+    assert!(more.text.ends_with(" +5m"), "{}", more.text);
+    assert_eq!(core.state().running.expect("running").since, "14:25");
+    let less = core.adjust(-5).expect("adjust");
+    assert!(less.text.ends_with(" −5m"), "{}", less.text);
+    // Snap goes back to where the last stop ended.
+    let snapped = core.snap().expect("snap");
+    assert_eq!(snapped.kind, TimerChangeKind::Snapped);
+    assert!(snapped.text.ends_with(" since 14:20"), "{}", snapped.text);
+    assert_eq!(core.state().running.expect("running").since, "14:20");
+    core.set_note("kickoff call".to_string()).expect("note");
+    assert_eq!(
+        core.state().running.expect("running").note.as_deref(),
+        Some("kickoff call")
+    );
+    let refused = core.set_note("re: kickoff".to_string());
+    assert!(
+        matches!(&refused, Err(TimerError::Write { message }) if message.contains("re:")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn pins_are_the_books_own_and_accounts_rank_as_the_invoicers() {
+    let fixture = fixture();
+    let core = fixture.opened();
+    core.set_pin(3, Some("clients:initech:discovery".to_string()))
+        .expect("pin");
+    assert_eq!(
+        fixture.invoicer_prefs().pinned,
+        vec![
+            String::new(),
+            String::new(),
+            "clients:initech:discovery".to_string()
+        ]
+    );
+    let state = core.state();
+    assert_eq!(state.slots[2].kind, TimerSlotKind::Pinned);
+    assert_eq!(
+        state.slots[2].account.as_deref(),
+        Some("clients:initech:discovery")
+    );
+    // Saved under the books, as the Invoicer saves them.
+    let text = fixture.global_prefs();
+    assert!(text.contains("[ledgers."), "{text}");
+    assert!(!text.contains("[time]\npinned"), "{text}");
+    core.set_pin(3, None).expect("unpin");
+    assert!(fixture.invoicer_prefs().pinned.is_empty());
+    assert_eq!(core.state().slots[2].kind, TimerSlotKind::Recent);
+    for slot in [0, 6] {
+        assert!(matches!(
+            core.set_pin(slot, Some("internal:admin".to_string())),
+            Err(TimerError::Write { .. })
+        ));
+    }
+
+    let audit = core.accounts("audit".to_string());
+    assert_eq!(
+        audit.first(),
+        Some(&TimerAccount {
+            account: "clients:globex:audit".to_string(),
+            label: "Globex · audit".to_string(),
+        })
+    );
+    let all = core.accounts(String::new());
+    assert!(all.len() <= 50);
+    assert!(all.iter().all(|a| a.account != "internal:old"), "archived");
+    // Nothing typed: the recent slots first.
+    let recents: Vec<String> = core
+        .state()
+        .slots
+        .iter()
+        .filter(|slot| slot.kind == TimerSlotKind::Recent)
+        .filter_map(|slot| slot.account.clone())
+        .collect();
+    assert!(!recents.is_empty());
+    assert_eq!(
+        all.iter()
+            .take(recents.len())
+            .map(|a| a.account.clone())
+            .collect::<Vec<_>>(),
+        recents
+    );
+}
+
+/// The listener, as a channel.
+struct Heard(Mutex<mpsc::Sender<(Option<TimerChange>, TimerState)>>);
+
+impl TimerListener for Heard {
+    fn on_change(&self, change: Option<TimerChange>, state: TimerState) {
+        let _ = lock(&self.0).send((change, state));
+    }
+}
+
+#[test]
+fn the_watcher_reports_other_apps_writes_and_not_its_own() {
+    // Long enough for a loaded machine; a missing event fails, never hangs.
+    const HEARD_WITHIN: Duration = Duration::from_secs(20);
+    const QUIET_FOR: Duration = Duration::from_secs(2);
+    let fixture = fixture();
+    let core = fixture.opened();
+    let (sender, heard) = mpsc::channel();
+    core.watch(Arc::new(Heard(Mutex::new(sender))));
+    std::thread::sleep(Duration::from_millis(300));
+
+    // The Invoicer starts a timer: heard, as a start.
+    fixture.invoicer_toggles("clients:acme:advisory", "2026-11-26T13:50:00");
+    let (change, state) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
+    let change = change.expect("a change");
+    assert_eq!(change.kind, TimerChangeKind::Started);
+    assert!(change.text.starts_with("▶ Started Acme Corp · advisory"));
+    assert_eq!(
+        state.running.as_ref().map(|r| r.account.as_str()),
+        Some("clients:acme:advisory")
+    );
+    assert_eq!(state.running.map(|r| r.since).as_deref(), Some("13:50"));
+
+    // The Timer's own stop: not reported back.
+    let stopped = core.stop().expect("stop");
+    assert_eq!(stopped.kind, TimerChangeKind::Stopped);
+    assert!(
+        heard.recv_timeout(QUIET_FOR).is_err(),
+        "the Timer's own write came back"
+    );
+
+    // The Invoicer again: heard.
+    fixture.invoicer_toggles("internal:admin", "2026-11-26T14:00:00");
+    let (change, state) = heard.recv_timeout(HEARD_WITHIN).expect("heard");
+    assert_eq!(change.map(|c| c.kind), Some(TimerChangeKind::Started));
+    assert_eq!(
+        state.running.map(|r| r.account).as_deref(),
+        Some("internal:admin")
+    );
+
+    // Unwatched: silence (the thread is gone, and the listener with it).
+    core.unwatch();
+    fixture.invoicer_toggles("internal:admin", "2026-11-26T14:10:00");
+    assert!(
+        heard.recv_timeout(QUIET_FOR).is_err(),
+        "heard after unwatch"
+    );
+}
+
+#[test]
+fn the_next_minute_comes_on_the_stretchs_own_minutes() {
+    assert!((seconds_to_next_minute(0.0) - 60.0).abs() < 1e-9);
+    assert!((seconds_to_next_minute(59.25) - 0.75).abs() < 1e-9);
+    assert!((seconds_to_next_minute(61.0) - 59.0).abs() < 1e-9);
+    // A start moved into the future: 0m until a minute after it.
+    assert!((seconds_to_next_minute(-30.0) - 90.0).abs() < 1e-9);
+}

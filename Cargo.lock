@@ -2896,11 +2896,15 @@ name = "invoicer-ffi"
 version = "0.5.0"
 dependencies = [
  "async-trait",
+ "chrono",
+ "dunce",
  "futures",
  "ledgeline-core",
  "ledgeline-ffi",
  "ledgeline-invoicer",
+ "ledgeline-invoicer-core",
  "ledgeline-shell",
+ "notify",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
