@@ -32,7 +32,7 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ledgeline_core::model::Commodity;
+use ledgeline_core::model::{Commodity, CostKind};
 use ledgeline_core::projections::serialize::scenario_from_text;
 use ledgeline_core::projections::{
     JournalFacts, Projection, RealSide, Scenario, StatementOpts, compared_income_statement,
@@ -49,6 +49,8 @@ use ledgeline_core::{Dec, Journal, parse_journal};
 
 const BOOKS: &str = "conversions/multi-currency.journal";
 const SCENARIO: &str = "conversions/scenario.journal";
+/// The lunch rule with a cost, `€40.00 @ $1.15`.
+const SCENARIO_AT_COST: &str = "conversions/scenario-at-cost.journal";
 /// Any day after the last real transaction: the cutoff is the start of the
 /// period holding the day after it, 2026-06-01.
 const TODAY: &str = "2026-07-10";
@@ -150,6 +152,11 @@ struct Run {
 
 impl Run {
     fn new(journal: Journal) -> Self {
+        Self::with_scenario(journal, SCENARIO)
+    }
+
+    /// The run with the scenario fixture at `scenario` in place of the usual one.
+    fn with_scenario(journal: Journal, scenario: &str) -> Self {
         let facts = JournalFacts::new(&journal).expect("facts");
         let key = facts
             .key(TODAY, Interval::Monthly, LOOKBACK, None)
@@ -157,7 +164,7 @@ impl Run {
         assert_eq!(key.cutoff, "2026-06-01");
         let real = RealSide::build(&journal, &facts, &key).expect("real side");
         let scenario = scenario_from_text(
-            &read(SCENARIO),
+            &read(scenario),
             "scenario.journal",
             "case",
             &facts.shape().declared,
@@ -429,7 +436,10 @@ fn the_actual_columns_are_the_reports_pnl() {
 /// each decimal's scale, under every choice.
 #[test]
 fn the_cached_path_equals_the_full_scan() {
-    let run = Run::new(books());
+    cached_equals_full_scan(&Run::new(books()));
+}
+
+fn cached_equals_full_scan(run: &Run) {
     for conversion in conversions() {
         let got = run.pnl(&conversion).expect("cached");
         let want = reference_income_statement(
@@ -443,6 +453,125 @@ fn the_cached_path_equals_the_full_scan() {
         assert_eq!(exact(&got.report), exact(&want.report), "{conversion:?}");
         assert_eq!(exact(&got.commodities), exact(&want.commodities));
     }
+}
+
+/// A rule with a cost, `expenses:travel  €40.00 @ $1.15`: every posting it
+/// generates keeps the `@`, and the card is paid at it, as
+///
+/// ```text
+/// hledger -f fixtures/conversions/multi-currency.journal \
+///     -f fixtures/conversions/scenario-at-cost.journal \
+///     print --forecast=2026-06-01..2026-09-01 tag:generated
+/// ```
+///
+/// prints (`liabilities:card` balances at `$-46.00`). The module's `is`
+/// command over that scenario, with `--value=then,$ --infer-market-prices`,
+/// reads the lunch as $46.00 a month: the forecast's own `@` is the price it
+/// is valued at.
+#[test]
+fn a_rules_cost_rides_on_the_postings_it_generates() {
+    let run = Run::with_scenario(books(), SCENARIO_AT_COST);
+    let txns = &run.projection.forecast.txns;
+    assert_eq!(txns.len(), 3, "one lunch a month");
+    for txn in txns {
+        let [lunch, card] = txn.postings.as_slice() else {
+            panic!("two postings: {txn:?}");
+        };
+        let cost = lunch.amounts[0].cost.as_deref().expect("the rule's cost");
+        assert_eq!(
+            (cost.kind, &cost.amount.commodity, cost.amount.quantity),
+            (CostKind::Unit, &c("$"), dec("1.15"))
+        );
+        assert_eq!(card.account.0, "liabilities:card");
+        assert_eq!(
+            exact(
+                &card
+                    .amounts
+                    .iter()
+                    .map(|a| (&a.commodity, a.quantity))
+                    .collect::<Vec<_>>()
+            ),
+            exact(&vec![(&c("$"), dec("-46.00"))])
+        );
+    }
+
+    let travel = |conversion: &Conversion| {
+        rows(&run.pnl(conversion).expect("statement").report)
+            .remove("expenses:travel")
+            .expect("a travel row")
+    };
+    // expenses:travel || €80.00  0  0  €40.00  €40.00  €40.00
+    let euros = ma(&[("€", "40.00")]);
+    assert_eq!(
+        travel(&Conversion::default()),
+        vec![
+            ma(&[("€", "80.00")]),
+            zero(),
+            zero(),
+            euros.clone(),
+            euros.clone(),
+            euros
+        ]
+    );
+    // expenses:travel || $88.00  0  0  $46.00  $46.00  $46.00
+    let dollars = ma(&[("$", "46.00")]);
+    assert_eq!(
+        travel(&in_("$")),
+        vec![
+            ma(&[("$", "88.00")]),
+            zero(),
+            zero(),
+            dollars.clone(),
+            dollars.clone(),
+            dollars
+        ]
+    );
+    cached_equals_full_scan(&run);
+
+    // The card, as recorded, is paid in dollars. June to August, shown
+    // positive as the balance sheet signs a liability:
+    //
+    //   hledger -f fixtures/conversions/multi-currency.journal \
+    //       -f fixtures/conversions/scenario-at-cost.journal \
+    //       bal liabilities:card -M -H --forecast=2026-06-01..2026-09-01 \
+    //       -b 2026-03-01 -e 2026-09-01 \
+    //       'expr:NOT (date:2026-06-01.. AND NOT tag:generated)'
+    //   liabilities:card || ... $-134.86  $-180.86  $-226.86
+    let statements = projected_statements(
+        &run.real,
+        &run.facts,
+        &run.projection.forecast,
+        &StatementOpts {
+            valuation: Valuation::None,
+            bs_depth: None,
+            is_depth: None,
+            cf_depth: 2,
+            income_statement: false,
+        },
+    )
+    .expect("statements");
+    let card: Vec<MixedAmount> = statements
+        .balance_sheet
+        .iter()
+        .skip(LOOKBACK)
+        .map(|sheet| {
+            sheet
+                .sections
+                .iter()
+                .flat_map(|section| &section.groups)
+                .find_map(|group| group.members.get("liabilities:card"))
+                .map(cents)
+                .expect("the card on the sheet")
+        })
+        .collect();
+    assert_eq!(
+        card,
+        vec![
+            ma(&[("$", "134.86")]),
+            ma(&[("$", "180.86")]),
+            ma(&[("$", "226.86")]),
+        ]
+    );
 }
 
 /// Compare vs actuals: the joined statement equals its full scan, its actual
@@ -637,9 +766,11 @@ account expenses:food      ; type: X
     assert_eq!(commodities.present, vec![c("$")]);
 }
 
-/// The figures quoted from hledger above, and the commands that print them.
-const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
+/// The figures quoted from hledger above, and the commands that print them:
+/// the scenario, the flags added to the module's `is` command, and the lines.
+const HLEDGER_FIGURES: &[(&str, &[&str], &[&str])] = &[
     (
+        SCENARIO,
         &[],
         &[
             "income:salary || ₹150,000.00 0 0 ₹150,000.00 ₹150,000.00 ₹150,000.00",
@@ -652,12 +783,23 @@ const HLEDGER_FIGURES: &[(&[&str], &[&str])] = &[
         ],
     ),
     (
+        SCENARIO,
         &["--value=then,₹", "--infer-market-prices"],
         &[
             "expenses:travel || ₹7,304.00 0 0 ₹3,696.00 ₹3,740.00 ₹3,740.00",
             "expenses:ai || ₹29.88 ₹42.00 0 ₹25.20 ₹25.50 ₹25.50",
             "Net: || ₹136,166.12 500 POINTS, ₹-42.00 0 ₹146,278.80",
         ],
+    ),
+    (
+        SCENARIO_AT_COST,
+        &[],
+        &["expenses:travel || €80.00 0 0 €40.00 €40.00 €40.00"],
+    ),
+    (
+        SCENARIO_AT_COST,
+        &["--value=then,$", "--infer-market-prices"],
+        &["expenses:travel || $88.00 0 0 $46.00 $46.00 $46.00"],
     ),
 ];
 
@@ -671,13 +813,13 @@ fn the_quoted_figures_are_still_what_hledger_prints() {
     }
     let hledger = std::env::var_os("LEDGELINE_HLEDGER").unwrap_or_else(|| "hledger".into());
     let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    for (extra, figures) in HLEDGER_FIGURES {
+    for (scenario, extra, figures) in HLEDGER_FIGURES {
         let mut command = std::process::Command::new(&hledger);
         command
             .arg("-f")
             .arg(common::fixtures_dir().join(BOOKS))
             .arg("-f")
-            .arg(common::fixtures_dir().join(SCENARIO))
+            .arg(common::fixtures_dir().join(scenario))
             .args([
                 "is",
                 "-M",
