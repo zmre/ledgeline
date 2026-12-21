@@ -1,6 +1,6 @@
 ---
 title: Prices and valuation
-description: "Where Holdings gets its prices, how they differ from the balance sheet, how Update prices writes P directives from Yahoo Finance, and how to keep them up to date automatically."
+description: "Where Holdings gets its prices, how they differ from the balance sheet, how Update prices writes P directives from Yahoo Finance, how to keep them up to date automatically, and exchange rates for books in more than one currency."
 order: 20
 tags: [holdings, prices]
 ---
@@ -29,7 +29,9 @@ open. One press fetches the latest close for every symbol the tab currently
 shows and adds a `P` directive per symbol to your journal.
 
 It appears only when there is something for it to do: a journal Ledgeline can
-write to, at least one stock currently held, and somewhere to put a price.
+write to, at least one stock currently held, and somewhere to put a price. A
+ticked [exchange rate](#exchange-rates) that is due counts too, so books
+holding no stock still get the button.
 
 ### Where the prices are written
 
@@ -288,3 +290,95 @@ number of weeks in that ledger's `ledgeline.toml` (see
 [Settings files](../settings/settings-files.md)). This lets your real books
 update automatically while a sample ledger you use for demos does not. The keys are
 `autoPrices` and `autoPricesWeeks`.
+
+## Exchange rates
+
+Books kept in more than one currency need `P` lines between those currencies
+before hledger's `-X` and `--value`, or Ledgeline's **Show in** on the
+reports, can put them together. Ledgeline can fetch those rates from Yahoo
+Finance too, for the currencies you choose. Every currency is off until you
+tick it.
+
+### Choosing currencies
+
+**Settings → Prices → Exchange rates** lists your books' currencies, most used
+first. Stocks, coins and counting units such as reward points are not listed.
+The most used currency is your books' main currency, and it isn't listed
+either: the others are priced in it. Books in a single currency don't see the
+section at all.
+
+Each row says what the rate is fetched as, such as `€ in $, as EURUSD=X`,
+when the currency was last held or used, and which file its rates go to. Tick
+a box to fetch that currency's rates. ↑ and ↓ move between the boxes, and Space
+ticks one.
+
+The list is kept for each ledger separately. **Keep in this ledger's
+`ledgeline.toml`** moves it into the ledger's own file. A `ledgeline.toml` that
+sets `exchangeRates` wins over the list kept in your settings (see
+[Settings files](../settings/settings-files.md)). The section shows only where
+Ledgeline keeps your settings in files, since the fetching reads the list from
+there.
+
+### Which pair each currency gets
+
+A rate is a `P` line pricing one currency in another, fetched from Yahoo's
+pair ticker for those two currencies:
+
+```journal
+P 2026-11-06 € $1.16
+```
+
+| Your books                                                         | The rate fetched                                          |
+|--------------------------------------------------------------------|-----------------------------------------------------------|
+| Already price the currency against your main one, either way round | The same direction as the latest such `P` line            |
+| Already price it against another of your currencies                | That pair, as written: `P € $1.08` keeps getting `EURUSD=X` |
+| Don't price it yet                                                 | The currency in your main one: `€` in `$` is `EURUSD=X`   |
+
+Rates are written with your books' own symbols, `€` and `$`, never `EUR` and
+`USD` when your books write the symbols. Each side needs a currency code. An
+untagged `¥` has none, since it stands for both the yen and the yuan, so its
+row asks for a [`currency:` tag](#the-currency-tag) instead. Two symbols for
+one currency, such as `$` and `USD`, need no rate between them.
+
+### When rates are fetched: while a currency is held or used
+
+A currency is **held** while an asset or liability account has a balance in
+it, and **used** on any day a posting's amount or cost is in it. Rates are
+fetched only for those dates:
+
+- **Update prices** fetches the latest rate for each ticked currency held or
+  used since the latest close. Currency markets close every weekday, so that
+  is the previous weekday's rate.
+- **Automatic price updates** also fill in a weekly rate for the weeks set in
+  **Fill in a weekly closing price for the last … weeks**, with the same rule
+  as for a stock: a week gets a rate only if the currency was held or used in
+  it or later.
+- Once the currency's balance is back to zero and no more postings use it,
+  nothing more is fetched. Tick `€` for a trip, and you get rates for the
+  trip's dates, then they stop.
+
+Ticking a currency never fetches anything by itself. Rates ride on the same
+choice as stock prices: a press of **Update prices**, or automatic price
+updates turned on. They tell Yahoo Finance only which currencies you hold.
+
+### Where rates are written
+
+Each rate follows the [same rules as a stock's price](#where-the-prices-are-written).
+It goes to the file holding the latest `P` line for the currency it prices. A
+currency with no rates yet goes where a new stock's price would, named by its
+code:
+`prices/EUR.prices` when your journal includes `prices/*.prices`. New lines
+are kept in date order, and a rate already there for the date is never
+written twice. A reply in a currency other than the pair's is not recorded,
+and the summary says so.
+
+The summary after a press counts the rates apart from the prices, such as
+*1 price and 1 exchange rate updated*, and names each one:
+*€ rate: $1.1234 as of 2026-11-06 → prices/EUR.prices*.
+
+hledger reads the rates like any other `P` line. To check them:
+
+```sh
+hledger -f main.journal prices
+hledger -f main.journal bal -X '$'
+```
