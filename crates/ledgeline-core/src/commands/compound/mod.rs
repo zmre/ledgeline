@@ -48,8 +48,8 @@ use crate::hledger::json;
 use crate::lots::config::{AcctType, Config};
 use crate::model::{AccountName, Journal, Posting};
 use crate::report_options::{
-    Accumulation, Calculation, Command, DateSpan, JournalDates, PivotField, ReportInterval,
-    ReportOptions,
+    Accumulation, Calculation, Command, CostMode, DateSpan, JournalDates, PivotField,
+    ReportInterval, ReportOptions,
 };
 use crate::reports::periods::{Interval, add_days, bucket_key, days_between, parts, weekday_of};
 
@@ -256,10 +256,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             format!("{command} --gain"),
         ),
         (
-            options.cost.is_some(),
-            format!("{command} with costs (-B, --value=cost)"),
-        ),
-        (
             options.valuation.is_some(),
             format!("{command} with market values (-V, -X, --value)"),
         ),
@@ -383,7 +379,7 @@ fn add_retained_earnings(
 /// column (`2026-01-31..2026-03-31`, or one date); else the days the
 /// columns cover, shown as hledger shows a period ([`shown_period`]). A
 /// report with no columns has none (`Balance Sheet `, `Income Statement
-/// ..`).
+/// ..`). `-B` adds `, converted to cost`; `--value=transacted` nothing.
 fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
     let report = match interval_word(options.interval) {
         Some(word) => format!("{word} {name}"),
@@ -404,7 +400,12 @@ fn title(name: &str, options: &ReportOptions, columns: &[DateSpan]) -> String {
         (true, Accumulation::Cumulative) => " (Cumulative Ending Balances)",
         (true, Accumulation::Historical) => " (Historical Ending Balances)",
     };
-    format!("{report} {dates}{clarification}")
+    let conversion = if options.cost == Some(CostMode::Cost) {
+        ", converted to cost"
+    } else {
+        ""
+    };
+    format!("{report} {dates}{clarification}{conversion}")
 }
 
 /// The word a title gives `interval` (hledger's `cbctitle` after

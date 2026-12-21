@@ -467,10 +467,6 @@ fn what_this_engine_cannot_match_is_refused_by_name() {
         "balancesheet with market values (-V, -X, --value)"
     );
     assert_eq!(
-        refused(Command::IncomeStatement, &["--cost"]),
-        "incomestatement with costs (-B, --value=cost)"
-    );
-    assert_eq!(
         refused(Command::Cashflow, &["--valuechange"]),
         "cashflow --valuechange"
     );

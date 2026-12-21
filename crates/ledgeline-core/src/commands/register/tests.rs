@@ -39,7 +39,7 @@ fn run(text: &str, words: &[&str]) -> Result<Vec<json::RegisterRow>, CommandErro
     register(&[&journal(text)], &options(Command::Register, words))
 }
 
-fn rows(text: &str, words: &[&str]) -> Vec<String> {
+pub(crate) fn rows(text: &str, words: &[&str]) -> Vec<String> {
     run(text, words)
         .unwrap_or_else(|e| panic!("{e}"))
         .iter()
@@ -475,7 +475,6 @@ fn the_secondary_date_column_stays_empty() {
 fn what_it_cannot_compute_yet_is_refused_by_name() {
     for (words, refused) in [
         (&["--value=then"][..], "register with market values"),
-        (&["--cost"][..], "register with costs"),
         (&["date2:2026"][..], "register with a date2: query"),
         (&["--pivot=amt"][..], "register --pivot on amt"),
     ] {

@@ -25,6 +25,9 @@
 //!   unbalanced entries, lot errors, balance assertions and `assert`
 //!   directives, forecast and time entries included). A failure refuses
 //!   the report, as hledger does.
+//! - **Then, joined:** with `-B`, a lot posting split across several lots
+//!   is converted to cost ([`super::cost::convert_split_postings`]), as
+//!   hledger prepares lot detail before any report reads the journal.
 //!
 //! A CSV `include` (which hledger converts with its rules, and the parser
 //! skips) is not supported yet.
@@ -76,7 +79,10 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
             Some(so_far) => join(so_far, file),
         });
     }
-    joined.ok_or_else(|| CommandError::Invalid("a report needs at least one journal".to_string()))
+    let mut journal = joined
+        .ok_or_else(|| CommandError::Invalid("a report needs at least one journal".to_string()))?;
+    super::cost::convert_split_postings(&mut journal, options)?;
+    Ok(journal)
 }
 
 /// A CSV file included as a journal: hledger converts it with its rules,

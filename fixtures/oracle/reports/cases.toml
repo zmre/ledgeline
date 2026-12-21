@@ -4206,3 +4206,87 @@ source = "register date:2014/4"
 upstream = "hledger/test/register/unordered-dates.test"
 
 # --- end of upstream: hledger/test ---
+
+[[case]]
+name = "costs-bal"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal -B"
+notes = "Lots at their basis, a sale from two lots, conversion postings left out; the exchange with no rate written leaves the total unbalanced, as hledger does."
+
+[[case]]
+name = "costs-bal-transacted"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal --value=transacted"
+notes = "A sale at its price, a lot bought with no price at its basis."
+
+[[case]]
+name = "costs-bal-monthly-historical"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bal -B -M -H assets"
+notes = "Balances at cost carried across months."
+
+[[case]]
+name = "costs-reg-broker"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B assets:broker"
+notes = "A sale from two lots at the sum of their bases."
+
+[[case]]
+name = "costs-reg-cur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B cur:AAPL"
+notes = "With -B a sale from several lots is matched by its cost, so cur:AAPL leaves it out."
+
+[[case]]
+name = "costs-reg-cur-dollar"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg -B cur:[$] assets:broker"
+notes = "And cur:$ selects it."
+
+[[case]]
+name = "costs-reg-transacted-cur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "reg --value=transacted cur:AAPL"
+notes = "With --value=transacted the sale is matched as written."
+
+[[case]]
+name = "costs-areg-eur"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "areg assets:eur -B"
+notes = "aregister at cost: the conversion postings are left out of each transaction."
+
+[[case]]
+name = "costs-areg-broker"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "areg assets:broker --value=transacted"
+notes = "aregister at the transacted cost."
+
+[[case]]
+name = "costs-print"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "print -B"
+notes = "Each amount at cost, at its cost's precision; conversion postings left out."
+
+[[case]]
+name = "costs-print-transacted"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "print --value=transacted"
+notes = "Each amount at its transacted cost."
+
+[[case]]
+name = "costs-bs"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "bs -B"
+notes = "The balance sheet title says converted to cost."
+
+[[case]]
+name = "costs-is-monthly"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "is -B -M"
+notes = "Income statement at cost, monthly."
+
+[[case]]
+name = "costs-cf"
+journals = ["fixtures/oracle/reports/costs/books.journal"]
+source = "cf --value=transacted"
+notes = "--value=transacted adds nothing to the title."

@@ -106,14 +106,10 @@ pub fn aregister(
 /// What `aregister` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let pivot = pivot_refusal(options.pivot.as_deref(), "aregister");
-    let refused: [(bool, &str); 10] = [
+    let refused: [(bool, &str); 9] = [
         (
             options.calculation != Calculation::Sum,
             "aregister with a calculation other than --sum",
-        ),
-        (
-            options.cost.is_some(),
-            "aregister with costs (-B, --value=cost)",
         ),
         (
             options.valuation.is_some(),

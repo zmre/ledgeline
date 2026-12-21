@@ -54,6 +54,11 @@ pub fn print(
             pivot(txn, fields, &tags_of)?;
         }
     }
+    if let Some(mode) = options.cost {
+        for txn in &mut selected {
+            to_cost(txn, mode)?;
+        }
+    }
     let printed = Journal {
         transactions: selected,
         ..journal
@@ -68,10 +73,6 @@ pub fn print(
 /// What `print` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let refused = [
-        (
-            options.cost.is_some(),
-            "print with costs (-B, --value=cost)",
-        ),
         (
             options.valuation.is_some(),
             "print with market values (-V, -X, --value)",
@@ -110,6 +111,22 @@ fn selects(
                 .iter()
                 .any(|p| p.ptype == crate::model::PostingType::Regular))
         && options.query.matches_transaction(txn, tags_of, type_of)
+}
+
+/// `txn` at cost ([`super::cost`]): each posting's amounts converted, and
+/// the postings a report at cost leaves out dropped.
+fn to_cost(
+    txn: &mut Transaction,
+    mode: crate::report_options::CostMode,
+) -> Result<(), CommandError> {
+    let postings = std::mem::take(&mut txn.postings);
+    for mut posting in postings {
+        if let Some(converted) = super::cost::kept_at_cost(&posting, mode, None)? {
+            posting.amounts = converted;
+            txn.postings.push(posting);
+        }
+    }
+    Ok(())
 }
 
 /// Each posting's account replaced with the `--pivot` fields' values.

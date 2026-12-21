@@ -66,6 +66,36 @@ pub(crate) fn of<'a>(
     Ok(cell)
 }
 
+/// The amounts of `posting` a report adds, as one cell with their
+/// precisions: those positive `cur:` and `amt:` terms keep, at cost with
+/// `-B` or `--value=transacted` ([`super::super::cost`]). `None` when the
+/// terms keep none (an amountless posting included), or a report at cost
+/// leaves the posting out.
+pub(crate) fn kept(
+    posting: &crate::model::Posting,
+    options: &ReportOptions,
+) -> Result<Option<(MixedAmount, Precisions)>, CommandError> {
+    let query = &options.query;
+    let filters = query.filters_amounts();
+    let Some(mode) = options.cost else {
+        let kept: Vec<&crate::model::Amount> = posting
+            .amounts
+            .iter()
+            .filter(|amount| !filters || query.keeps_amount(amount))
+            .collect();
+        if filters && kept.is_empty() {
+            return Ok(None);
+        }
+        return Ok(Some((of(kept.iter().copied())?, Precisions::of(kept))));
+    };
+    let keeps = |amount: &crate::model::Amount| query.keeps_amount(amount);
+    let keeps: Option<&dyn Fn(&crate::model::Amount) -> bool> = filters.then_some(&keeps);
+    match super::super::cost::kept_at_cost(posting, mode, keeps)? {
+        Some(converted) => Ok(Some((of(&converted)?, Precisions::of(&converted)))),
+        None => Ok(None),
+    }
+}
+
 /// The display precision hledger carries with a sum, per commodity: the
 /// largest of its amounts' own. An amount read from a file has the places
 /// it was written with (journal styles don't round it); an auto posting's

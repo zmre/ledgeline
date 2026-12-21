@@ -109,14 +109,10 @@ pub fn register(
 /// What `register` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let pivot = pivot_refusal(options.pivot.as_deref(), "register");
-    let refused: [(bool, &str); 8] = [
+    let refused: [(bool, &str); 7] = [
         (
             options.calculation != Calculation::Sum,
             "register with a calculation other than --sum",
-        ),
-        (
-            options.cost.is_some(),
-            "register with costs (-B, --value=cost)",
         ),
         (
             options.valuation.is_some(),
@@ -338,27 +334,13 @@ impl<'a> Matcher<'a> {
         })
     }
 
-    /// The amounts of `posting` a report keeps (those positive `cur:` and
-    /// `amt:` terms accept), as one amount; `None` when such terms leave
-    /// none (an amountless posting included).
+    /// The amounts of `posting` a report keeps, as one amount
+    /// ([`amounts::kept`]).
     pub(super) fn kept_amount(
         &self,
         posting: &Posting,
     ) -> Result<Option<(MixedAmount, Precisions)>, CommandError> {
-        let query = &self.options.query;
-        let filters = query.filters_amounts();
-        let kept: Vec<_> = posting
-            .amounts
-            .iter()
-            .filter(|amount| !filters || query.keeps_amount(amount))
-            .collect();
-        if filters && kept.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some((
-            amounts::of(kept.iter().copied())?,
-            Precisions::of(kept),
-        )))
+        amounts::kept(posting, self.options)
     }
 }
 

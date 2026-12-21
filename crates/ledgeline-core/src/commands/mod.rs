@@ -27,6 +27,7 @@
 pub mod aregister;
 pub mod balance;
 pub mod compound;
+mod cost;
 pub mod load;
 pub mod print;
 pub mod register;

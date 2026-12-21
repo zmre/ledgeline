@@ -300,7 +300,6 @@ fn what_it_cannot_compute_yet_is_refused_by_name() {
             &["assets:bank", "--value=then"][..],
             "aregister with market values",
         ),
-        (&["assets:bank", "--cost"][..], "aregister with costs"),
         (
             &["assets:bank", "--date2", "--begin=2026-02-01"][..],
             "aregister --date2 with a report period",

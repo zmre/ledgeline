@@ -1396,19 +1396,31 @@ include more.journal
     async fn without_hledger_a_refused_request_says_what_needs_hledger() {
         let (_dir, main) = folder(BOOKS);
         let state = books_host(&main, None, EnginePreference::Native);
-        let market = ask(&state, json!({"command": "balance", "valuation": "market"}))
-            .await
-            .unwrap_err();
+        let change = ask(
+            &state,
+            json!({"command": "balance", "query": ["change:>0"]}),
+        )
+        .await
+        .unwrap_err();
         assert!(
-            market.0.contains("market values") && market.0.contains("needs hledger"),
-            "{market}"
+            change.0.contains("change:") && change.0.contains("needs hledger"),
+            "{change}"
         );
-        let register = ask(&state, json!({"command": "register", "valuation": "cost"}))
-            .await
-            .unwrap_err();
+        let custom = ask(
+            &state,
+            json!({"command": "register", "period": "every tue"}),
+        )
+        .await
+        .unwrap_err();
         assert!(
-            register.0.contains("costs") && register.0.contains("needs hledger"),
-            "{register}"
+            custom.0.contains("custom day") && custom.0.contains("needs hledger"),
+            "{custom}"
+        );
+        // Costs are computed natively.
+        assert!(
+            ask(&state, json!({"command": "register", "valuation": "cost"}))
+                .await
+                .is_ok()
         );
 
         // A journal hledger refuses (a failed balance assertion) is refused

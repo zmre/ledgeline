@@ -220,9 +220,9 @@ fn a_print_block_runs_without_hledger() {
     let (code, stdout, stderr) = without_hledger();
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("assets:checking"), "{stdout}");
-    // A block whose flags need hledger is a usage error before anything
+    // A block whose query needs hledger is a usage error before anything
     // runs: a missing hledger is the machine's problem, not the report's.
-    write_report("bal -B");
+    write_report("bal change:>0");
     let (code, _, stderr) = without_hledger();
     assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("LEDGELINE_HLEDGER"), "{stderr}");
@@ -358,7 +358,7 @@ mod refused {
         // nothing is refused, so its silence there means something.
         let tools = tempfile::tempdir().expect("tempdir");
         let (script, log) = fake_hledger(tools.path());
-        // A `balance` at cost, which core doesn't compute (so hledger runs),
+        // A `balance` with a `change:` query, which core doesn't compute (so hledger runs),
         // and whose JSON the stand-in's `[[],[]]` is.
         let books = tempfile::tempdir().expect("tempdir");
         std::fs::write(books.path().join("ledgeline.toml"), "[reporter]\n").expect("write");
@@ -370,7 +370,7 @@ mod refused {
         let report = books.path().join("r.md");
         std::fs::write(
             &report,
-            "---\ntype: report\njournal: all.journal\n---\n\n```ledgeline-report\nbal -B\n```\n",
+            "---\ntype: report\njournal: all.journal\n---\n\n```ledgeline-report\nbal change:>0\n```\n",
         )
         .expect("write");
         let (code, stdout, stderr) = run(reporter()

@@ -237,9 +237,17 @@ fn the_native_report_engine_matches_hledger() {
     let mut differing = 0;
     let mut pending: BTreeMap<String, usize> = BTreeMap::new();
     let mut failures = Vec::new();
+    // `LEDGELINE_ORACLE_PENDING=costs` lists the pending cases whose reason
+    // says so, to work through one reason at a time.
+    let listing = std::env::var("LEDGELINE_ORACLE_PENDING").ok();
     for case in cases() {
         match native_report(&case.spec().0, &case.journals) {
-            Native::Pending(reason) => *pending.entry(reason).or_default() += 1,
+            Native::Pending(reason) => {
+                if listing.as_deref().is_some_and(|word| reason.contains(word)) {
+                    eprintln!("  {}: {} ({reason})", case.name, case.source);
+                }
+                *pending.entry(reason).or_default() += 1;
+            }
             Native::Failed(message) => failures.push(format!(
                 "case {} ({}): the native engine failed: {message}",
                 case.name, case.source

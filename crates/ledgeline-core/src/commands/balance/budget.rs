@@ -502,7 +502,6 @@ fn count(
     let account_tags = crate::wire::account_tag_map(&journal.accounts);
     let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
     let type_of = |name: &str| types.account_type(name);
-    let filters_amounts = options.query.filters_amounts();
     let mut names: HashMap<&str, String> = HashMap::new();
     let mut counted = Vec::new();
     for txn in &journal.transactions {
@@ -527,21 +526,16 @@ fn count(
             ) {
                 continue;
             }
-            let kept: Vec<_> = posting
-                .amounts
-                .iter()
-                .filter(|amount| !filters_amounts || options.query.keeps_amount(amount))
-                .collect();
-            if filters_amounts && kept.is_empty() {
+            let Some((amount, precisions)) = amounts::kept(posting, options)? else {
                 continue;
-            }
+            };
             counted.push(Counted {
                 account: name.clone(),
                 column: columns
                     .partition_point(|column| column.start.as_str() <= date)
                     .checked_sub(1),
-                amount: amounts::of(kept.iter().copied())?,
-                precisions: Precisions::of(kept),
+                amount,
+                precisions,
             });
         }
     }

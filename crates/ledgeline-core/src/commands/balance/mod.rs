@@ -184,10 +184,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
     let refused = [
         (calculation.is_some(), calculation.unwrap_or_default()),
         (
-            options.cost.is_some(),
-            "balance with costs (-B, --value=cost)",
-        ),
-        (
             options.valuation.is_some(),
             "balance with market values (-V, -X, --value)",
         ),
@@ -243,7 +239,6 @@ pub(super) fn select(
     };
     let types = super::load::account_types(journal);
     let type_of = |name: &str| types.account_type(name);
-    let filters_amounts = options.query.filters_amounts();
     let mut selected = Vec::new();
     for txn in &journal.transactions {
         for posting in &txn.postings {
@@ -288,18 +283,13 @@ pub(super) fn select(
             if !matched {
                 continue;
             }
-            let kept: Vec<_> = posting
-                .amounts
-                .iter()
-                .filter(|amount| !filters_amounts || options.query.keeps_amount(amount))
-                .collect();
-            if filters_amounts && kept.is_empty() {
+            let Some(kept) = amounts::kept(posting, options)? else {
                 continue;
-            }
+            };
             let (amount, precisions) = if options.calculation == Calculation::Count {
                 (amounts::count_one(), Precisions::default())
             } else {
-                (amounts::of(kept.iter().copied())?, Precisions::of(kept))
+                kept
             };
             let column = columns
                 .partition_point(|column| column.start.as_str() <= date)
