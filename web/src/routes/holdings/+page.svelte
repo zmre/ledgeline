@@ -173,7 +173,10 @@
     const base = $derived(report?.base ?? otherReport?.base ?? "$");
     const gainPeriod = $derived(holdingsScope.value.gainPeriod);
     const style = $derived(styleOf(journal.reportStyles, base));
-    const format = (qty: Dec): string => formatAmount({commodity: base, qty, style});
+    // In the base unless told otherwise: Update prices can write a price in
+    // the stock's own currency (EUR for SAP.DE in a $ book).
+    const format = (qty: Dec, commodity: string = base): string =>
+        formatAmount({commodity, qty, style: commodity === base ? style : styleOf(journal.reportStyles, commodity)});
     const formatTrendValue = (v: number): string => formatChartValue(v, base, style);
     const formatTrendAxis = (v: number): string => formatCompactChartValue(v, base, style);
     // Buy/sell marker lines: whole units ("Net sold $48,200"); cents say nothing about a move this size.

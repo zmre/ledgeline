@@ -62,6 +62,9 @@
         // holdings:/valuation: value is outside its closed vocabulary. The tag
         // is ignored and the report falls back, so this is a warning.
         "account-tag": "Unknown account tag value",
+        // A `commodity` directive's `currency:` tag that names no currency
+        // code, or disagrees with another declaration of it; the tag is ignored.
+        "commodity-tag": "Unreadable currency tag",
         // The same account declared by two `account` directives (legal in
         // hledger, merged as hledger merges them); account-anchored too.
         "duplicate-account-declaration": "Account declared more than once",

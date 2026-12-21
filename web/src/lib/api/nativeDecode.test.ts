@@ -29,6 +29,7 @@ import {
     decodeCashFlowStatement,
     decodeDefaultChange,
     decodePeriodReport,
+    decodePricesUpdateResponse,
     decodeProjection,
     decodeProjectionIndex,
     decodeQbCommitResult,
@@ -3110,6 +3111,35 @@ describe("UNIT nativeDecode — a projection run", () => {
     it("throws on a body that is not a projection", () => {
         expect(() => decodeProjection(null)).toThrow(ApiShapeError);
         expect(() => decodeProjection("nope")).toThrow(ApiShapeError);
+    });
+});
+
+describe("UNIT nativeDecode — a prices update", () => {
+    const updated = (extra: Record<string, unknown> = {}) => ({
+        files: [{journalId: "prices.journal", label: "prices.journal", writable: true, priceCount: 4}],
+        results: [
+            {
+                symbol: "SAP",
+                yahooTicker: "SAP.DE",
+                outcome: "updated",
+                journalId: "prices.journal",
+                date: "2026-06-30",
+                price: {mantissa: "18000", places: 2},
+                ...extra,
+            },
+        ],
+    });
+
+    it("reads the commodity a price was written in, when it is not the base", () => {
+        expect(decodePricesUpdateResponse(updated({commodity: "€"})).results[0]!.commodity).toBe("€");
+    });
+
+    it("reads an absent commodity as the base", () => {
+        expect(decodePricesUpdateResponse(updated()).results[0]!.commodity).toBeNull();
+    });
+
+    it("refuses a commodity that is not a string", () => {
+        expect(() => decodePricesUpdateResponse(updated({commodity: 3}))).toThrow(ApiShapeError);
     });
 });
 

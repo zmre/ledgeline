@@ -101,6 +101,11 @@ export interface PriceResult {
     date: string | null;
     /** Present for `updated` and `duplicate`. */
     price: Dec | null;
+    /**
+     * The commodity `price` is in, when it is not the Holdings base: `EUR`
+     * for SAP.DE in a `$` book, `£` for a London stock. Null is the base.
+     */
+    commodity: string | null;
     /** What Yahoo says it priced ("Bitcoin USD"), when it says. */
     name: string | null;
     /**

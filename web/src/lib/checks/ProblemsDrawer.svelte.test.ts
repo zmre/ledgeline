@@ -137,6 +137,12 @@ describe("COMPONENT ProblemsDrawer — unanchored findings", () => {
         expect(screen.queryByText("account-tag")).toBeNull();
     });
 
+    it("labels an unreadable currency tag on a commodity directive", () => {
+        show([{...unanchored, rule: "commodity-tag", message: "main.journal:3: `currency: cad` is not a currency code; the tag is ignored"}]);
+        expect(screen.getByText("Unreadable currency tag")).toBeTruthy();
+        expect(screen.queryByText("commodity-tag")).toBeNull();
+    });
+
     it("counts an unanchored finding in the badge, so it cannot be silently ignored", () => {
         show([unanchored]);
         expect(screen.getByText("1 finding")).toBeTruthy();

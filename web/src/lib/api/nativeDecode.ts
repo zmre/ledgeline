@@ -5902,6 +5902,7 @@ interface RawPriceResult {
     journalId?: string;
     date?: string;
     price?: RawDec;
+    commodity?: string;
     name?: string;
     warning?: string;
 }
@@ -5987,6 +5988,7 @@ function decodePriceResult(raw: RawPriceResult, context: string): PriceResult {
         journalId: optStr(raw.journalId, `${context} journalId`),
         date: optStr(raw.date, `${context} date`),
         price: decodeOptDec(raw.price, `${context} price`),
+        commodity: optStr(raw.commodity, `${context} commodity`),
         name: optStr(raw.name, `${context} name`),
         warning: optStr(raw.warning, `${context} warning`),
     });
