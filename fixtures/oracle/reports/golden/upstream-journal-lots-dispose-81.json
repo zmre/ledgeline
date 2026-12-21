@@ -1,0 +1,50 @@
+[
+  [
+    [
+      "revenues:gain",
+      "revenues:gain",
+      0,
+      [
+        {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -200000000000,
+            "decimalPlaces": 10,
+            "floatingPoint": -20
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ]
+  ],
+  [
+    {
+      "acommodity": "$",
+      "acost": null,
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": -200000000000,
+        "decimalPlaces": 10,
+        "floatingPoint": -20
+      },
+      "astyle": {
+        "ascommodityside": "L",
+        "ascommodityspaced": false,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 0,
+        "asrounding": "HardRounding"
+      }
+    }
+  ]
+]
+

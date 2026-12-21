@@ -1,0 +1,14 @@
+; Invented books: shares bought with equity conversion postings and no
+; cost written, then partly sold.
+
+commodity ACME  ; lots:
+
+2026-02-01 Buy ACME
+    assets:broker                  10 ACME
+    equity:conversion             -10 ACME
+    equity:conversion           $1,500.00
+    assets:checking            $-1,500.00
+
+2026-03-01 Sell ACME
+    assets:broker                  -4 ACME @ $180.00
+    assets:checking               $720.00

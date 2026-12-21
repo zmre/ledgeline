@@ -1,0 +1,14 @@
+commodity AAPL  ; lots:
+account revenues:gain  ; type: G
+
+2026-01-01 buy
+    assets:stocks      20 AAPL {$50}
+    assets:cash
+
+2026-01-01 buy again
+    assets:stocks      11 AAPL {$50}
+    assets:cash
+
+2026-03-01 sell
+    assets:stocks    -31 AAPL {2026-01-01, $50} @ $70
+    assets:cash

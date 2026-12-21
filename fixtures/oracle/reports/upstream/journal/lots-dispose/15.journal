@@ -1,0 +1,9 @@
+commodity AAPL  ; lots:
+
+2026-01-15 buy
+    assets:stocks    10 AAPL {$50}
+    assets:cash
+
+2026-02-01 gift given
+    assets:stocks    -5 AAPL
+    equity:opening

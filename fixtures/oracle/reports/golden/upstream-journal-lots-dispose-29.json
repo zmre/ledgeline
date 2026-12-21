@@ -1,0 +1,363 @@
+[
+  [
+    [
+      "assets:cash",
+      "assets:cash",
+      0,
+      [
+        {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -359,
+            "decimalPlaces": 0,
+            "floatingPoint": -359
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ],
+    [
+      "assets:stocks:{2026-01-15, $80}",
+      "assets:stocks:{2026-01-15, $80}",
+      0,
+      [
+        {
+          "acommodity": "AAPL",
+          "acost": {
+            "contents": {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 80,
+                "decimalPlaces": 0,
+                "floatingPoint": 80
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            },
+            "tag": "UnitCost"
+          },
+          "acostbasis": {
+            "cbCost": {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 80,
+                "decimalPlaces": 0,
+                "floatingPoint": 80
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": null,
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "NoRounding"
+              }
+            },
+            "cbDate": null,
+            "cbLabel": null
+          },
+          "aquantity": {
+            "decimalMantissa": 10,
+            "decimalPlaces": 0,
+            "floatingPoint": 10
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        },
+        {
+          "acommodity": "AAPL",
+          "acost": {
+            "contents": {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 90,
+                "decimalPlaces": 0,
+                "floatingPoint": 90
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            },
+            "tag": "UnitCost"
+          },
+          "acostbasis": {
+            "cbCost": {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 80,
+                "decimalPlaces": 0,
+                "floatingPoint": 80
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "NoRounding"
+              }
+            },
+            "cbDate": "2026-01-15",
+            "cbLabel": null
+          },
+          "aquantity": {
+            "decimalMantissa": -5,
+            "decimalPlaces": 0,
+            "floatingPoint": -5
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ],
+    [
+      "expenses:fees",
+      "expenses:fees",
+      0,
+      [
+        {
+          "acommodity": "AAPL",
+          "acost": {
+            "contents": {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 90,
+                "decimalPlaces": 0,
+                "floatingPoint": 90
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": ".",
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "HardRounding"
+              }
+            },
+            "tag": "UnitCost"
+          },
+          "acostbasis": {
+            "cbCost": {
+              "acommodity": "$",
+              "acost": null,
+              "acostbasis": null,
+              "aquantity": {
+                "decimalMantissa": 80,
+                "decimalPlaces": 0,
+                "floatingPoint": 80
+              },
+              "astyle": {
+                "ascommodityside": "L",
+                "ascommodityspaced": false,
+                "asdecimalmark": null,
+                "asdigitgroups": null,
+                "asprecision": 0,
+                "asrounding": "NoRounding"
+              }
+            },
+            "cbDate": null,
+            "cbLabel": null
+          },
+          "aquantity": {
+            "decimalMantissa": 1,
+            "decimalPlaces": 1,
+            "floatingPoint": 0.1
+          },
+          "astyle": {
+            "ascommodityside": "R",
+            "ascommodityspaced": true,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 1,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ],
+    [
+      "revenue:gains",
+      "revenue:gains",
+      0,
+      [
+        {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": -49,
+            "decimalPlaces": 0,
+            "floatingPoint": -49
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        }
+      ]
+    ]
+  ],
+  [
+    {
+      "acommodity": "$",
+      "acost": null,
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": -408,
+        "decimalPlaces": 0,
+        "floatingPoint": -408
+      },
+      "astyle": {
+        "ascommodityside": "L",
+        "ascommodityspaced": false,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 0,
+        "asrounding": "HardRounding"
+      }
+    },
+    {
+      "acommodity": "AAPL",
+      "acost": {
+        "contents": {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 80,
+            "decimalPlaces": 0,
+            "floatingPoint": 80
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        },
+        "tag": "UnitCost"
+      },
+      "acostbasis": {
+        "cbCost": {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 80,
+            "decimalPlaces": 0,
+            "floatingPoint": 80
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": null,
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "NoRounding"
+          }
+        },
+        "cbDate": null,
+        "cbLabel": null
+      },
+      "aquantity": {
+        "decimalMantissa": 10,
+        "decimalPlaces": 0,
+        "floatingPoint": 10
+      },
+      "astyle": {
+        "ascommodityside": "R",
+        "ascommodityspaced": true,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 1,
+        "asrounding": "HardRounding"
+      }
+    },
+    {
+      "acommodity": "AAPL",
+      "acost": {
+        "contents": {
+          "acommodity": "$",
+          "acost": null,
+          "acostbasis": null,
+          "aquantity": {
+            "decimalMantissa": 90,
+            "decimalPlaces": 0,
+            "floatingPoint": 90
+          },
+          "astyle": {
+            "ascommodityside": "L",
+            "ascommodityspaced": false,
+            "asdecimalmark": ".",
+            "asdigitgroups": null,
+            "asprecision": 0,
+            "asrounding": "HardRounding"
+          }
+        },
+        "tag": "UnitCost"
+      },
+      "acostbasis": null,
+      "aquantity": {
+        "decimalMantissa": -49,
+        "decimalPlaces": 1,
+        "floatingPoint": -4.9
+      },
+      "astyle": {
+        "ascommodityside": "R",
+        "ascommodityspaced": true,
+        "asdecimalmark": ".",
+        "asdigitgroups": null,
+        "asprecision": 1,
+        "asrounding": "HardRounding"
+      }
+    }
+  ]
+]
+

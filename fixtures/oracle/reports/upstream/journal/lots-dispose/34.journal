@@ -1,0 +1,10 @@
+commodity AAAA ; lots:
+commodity 1.00 €
+
+2026-01-01
+    assets       100.00 AAAA @@ 250 €
+    cash
+
+2026-01-02
+    assets       -40.00 AAAA {} @ 3 €
+    cash

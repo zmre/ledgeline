@@ -421,16 +421,11 @@ fn set_status(o: &mut ReportOptions, status: Status) {
     }
 }
 
-fn set_cost(o: &mut ReportOptions, mode: CostMode) -> Result<(), OptionsError> {
-    match o.cost {
-        Some(existing) if existing != mode => Err(OptionsError::Unsupported(
-            "cost (-B, --value=cost) together with --value=transacted".to_string(),
-        )),
-        _ => {
-            o.cost = Some(mode);
-            Ok(())
-        }
-    }
+/// `-B`, `--value=cost` and `--value=transacted`: the last of them wins
+/// (hledger's `conversionOpFromRawOpts`; `-B --value=transacted` reports
+/// at transacted cost, `--value=transacted -B` at cost basis).
+fn set_cost(o: &mut ReportOptions, mode: CostMode) {
+    o.cost = Some(mode);
 }
 
 fn apply_flag(
@@ -475,7 +470,7 @@ fn apply_flag(
         "valuechange" => o.calculation = Calculation::ValueChange,
         "gain" => o.calculation = Calculation::Gain,
         "budget" => o.calculation = Calculation::Budget(used.value.clone()),
-        "cost" => set_cost(o, CostMode::Cost)?,
+        "cost" => set_cost(o, CostMode::Cost),
         "market" => {
             o.valuation = Some(Valuation {
                 date: ValuationDate::End,
@@ -541,7 +536,9 @@ fn unquote(text: &str) -> &str {
 
 /// `--value=WHEN[,COMM]`. WHEN is case-sensitive, as in hledger:
 /// `cost`/`c`, `transacted`, `then`/`t`, `end`/`e`, `now`/`n`, or an exact
-/// date (two-digit month and day, or eight digits).
+/// date (two-digit month and day, or eight digits). `cost,COMM` (or
+/// `transacted,COMM`) is cost then `-X COMM`, as hledger still reads it;
+/// a bare `cost` leaves any valuation already given.
 fn apply_value(o: &mut ReportOptions, value: &str) -> Result<(), OptionsError> {
     let (when, commodity) = match value.split_once(',') {
         Some((when, commodity)) => (when, Some(unquote(commodity).to_string())),
@@ -549,18 +546,21 @@ fn apply_value(o: &mut ReportOptions, value: &str) -> Result<(), OptionsError> {
     };
     let date = match when {
         "cost" | "c" | "transacted" => {
+            set_cost(
+                o,
+                if when == "transacted" {
+                    CostMode::Transacted
+                } else {
+                    CostMode::Cost
+                },
+            );
             if commodity.is_some() {
-                return Err(OptionsError::Unsupported(format!(
-                    "--value={} (a commodity after cost)",
-                    value.escape_debug()
-                )));
+                o.valuation = Some(Valuation {
+                    date: ValuationDate::End,
+                    commodity,
+                });
             }
-            let mode = if when == "transacted" {
-                CostMode::Transacted
-            } else {
-                CostMode::Cost
-            };
-            return set_cost(o, mode);
+            return Ok(());
         }
         "then" | "t" => ValuationDate::Then,
         "end" | "e" => ValuationDate::End,

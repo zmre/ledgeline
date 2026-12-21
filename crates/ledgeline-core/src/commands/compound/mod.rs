@@ -275,8 +275,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             _ => None,
         });
     let refused = [
-        (options.infer_costs, "--infer-costs".to_string()),
-        (options.infer_equity, "--infer-equity".to_string()),
         (options.lots, format!("{command} --lots")),
         (
             pivot.is_some(),
@@ -510,29 +508,7 @@ fn unrealised_gain(posting: &Posting) -> Result<Option<Vec<Amount>>, CommandErro
 /// `U` (UnrealisedGain) type, else the first by name whose type is that
 /// (named like `equity:unrealised gains`), else [`UNREALISED_GAIN`].
 fn unrealised_gain_account(journal: &Journal, types: &Config) -> String {
-    let declared = journal.accounts.iter().find(|declaration| {
-        declaration
-            .tags
-            .iter()
-            .find(|(name, _)| name == "type")
-            .and_then(|(_, value)| AcctType::parse(value))
-            == Some(AcctType::UnrealisedGain)
-    });
-    if let Some(declaration) = declared {
-        return declaration.name.0.clone();
-    }
-    journal
-        .accounts
-        .iter()
-        .map(|declaration| declaration.name.0.as_str())
-        .chain(journal.transactions.iter().flat_map(|txn| {
-            txn.postings
-                .iter()
-                .map(|posting| posting.account.0.as_str())
-        }))
-        .filter(|name| types.account_type(name) == Some(AcctType::UnrealisedGain))
-        .min()
-        .map_or_else(|| UNREALISED_GAIN.to_string(), str::to_string)
+    super::load::account_for_type(journal, types, AcctType::UnrealisedGain, UNREALISED_GAIN)
 }
 
 /// The report's title (hledger's `compoundBalanceReportTitle`): `name`

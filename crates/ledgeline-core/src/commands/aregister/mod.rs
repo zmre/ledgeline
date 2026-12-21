@@ -116,13 +116,11 @@ pub fn aregister(
 /// What `aregister` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let pivot = pivot_refusal(options.pivot.as_deref(), "aregister");
-    let refused: [(bool, &str); 8] = [
+    let refused: [(bool, &str); 6] = [
         (
             options.calculation != Calculation::Sum,
             "aregister with a calculation other than --sum",
         ),
-        (options.infer_costs, "--infer-costs"),
-        (options.infer_equity, "--infer-equity"),
         (options.lots, "aregister --lots"),
         // With a period, hledger selects by both kinds of date, and a
         // `date:` term differently from -b/-e/-p: not followed yet.

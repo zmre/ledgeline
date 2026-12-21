@@ -1,0 +1,10 @@
+commodity AAPL  ; lots:
+2026-01-15 buy
+    assets:stocks    10 AAPL {$80}
+    assets:cash
+
+2026-02-01 sell with stock fee
+    assets:stocks    -5 AAPL {$80} @ $90
+    expenses:fees    0.1 AAPL {$80} @ $90
+    assets:cash      $441
+    revenue:gains   -$49

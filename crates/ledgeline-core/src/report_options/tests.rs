@@ -583,15 +583,37 @@ fn value_takes_hledgers_words_abbreviations_and_exact_dates() {
             "--value={bad}"
         );
     }
-    for refused in [&["--value=cost,USD"][..], &["--cost", "--value=transacted"]] {
-        assert!(
-            matches!(
-                opts(Command::Balance, refused, &[]),
-                Err(OptionsError::Unsupported(_))
-            ),
-            "{refused:?}"
-        );
-    }
+}
+
+#[test]
+fn cost_with_a_commodity_values_at_period_end_and_the_last_cost_flag_wins() {
+    // Checked on hledger 2.0.99, 2026-12-20: `--value=cost,€` reports as
+    // `-B -X €`; of `-B` and `--value=transacted`, the later one counts.
+    let both = |flags: &[&str]| {
+        let o = bal(flags, &[]);
+        (o.cost, o.valuation.map(|v| (v.date, v.commodity)))
+    };
+    let in_usd = Some((ValuationDate::End, Some("USD".to_string())));
+    assert_eq!(
+        both(&["--value=cost,USD"]),
+        (Some(CostMode::Cost), in_usd.clone())
+    );
+    assert_eq!(
+        both(&["--value=transacted,USD"]),
+        (Some(CostMode::Transacted), in_usd)
+    );
+    assert_eq!(
+        both(&["--market", "--value=cost"]),
+        (Some(CostMode::Cost), Some((ValuationDate::End, None)))
+    );
+    assert_eq!(
+        both(&["--cost", "--value=transacted"]),
+        (Some(CostMode::Transacted), None)
+    );
+    assert_eq!(
+        both(&["--value=transacted", "--cost"]),
+        (Some(CostMode::Cost), None)
+    );
 }
 
 #[test]

@@ -19,12 +19,14 @@
 //!   does; Ledgeline's money views never see them); `--alias` options
 //!   rename every account, after the file's own aliases and `apply account`
 //!   parents ([`CliAliases`]); `--forecast` adds the forecast transactions;
-//!   then [`crate::pipeline`] runs lot tracking, cost inference and, with
-//!   `--auto`, the `=` rules (which reach forecast transactions too); and
+//!   then [`crate::pipeline`] runs lot tracking, cost inference (with
+//!   `--infer-costs`, from equity conversion postings too) and, with
+//!   `--auto`, the `=` rules (which reach forecast transactions too);
 //!   hledger's default checks run ([`read_checks`]: syntax it refuses,
 //!   unbalanced entries, lot errors, balance assertions and `assert`
-//!   directives, forecast and time entries included). A failure refuses
-//!   the report, as hledger does.
+//!   directives, forecast and time entries included), a failure refusing
+//!   the report, as hledger does; and `--infer-equity` adds conversion
+//!   postings for costs ([`super::equity`]).
 //! - **Then, joined:** with `-B`, a lot posting split across several lots
 //!   is converted to cost ([`super::cost::convert_split_postings`]), as
 //!   hledger prepares lot detail before any report reads the journal.
@@ -64,12 +66,17 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
         if let Some(forecast) = &options.forecast {
             add_forecast(&mut file, forecast, options)?;
         }
-        let mut file = crate::pipeline::processed_journal(&file, options.auto);
+        let mut file = if options.infer_costs {
+            crate::pipeline::processed_journal_inferring_costs(&file, options.auto)
+        } else {
+            crate::pipeline::processed_journal(&file, options.auto)
+        };
         match read_checks(&file, &options.today) {
             Outcome::Pass => {}
             Outcome::Fail(problem) => return Err(CommandError::Invalid(problem.to_string())),
             Outcome::Unchecked(why) => return Err(CommandError::Unsupported(why)),
         }
+        super::equity::add_conversion_postings(&mut file, options)?;
         for txn in &mut file.transactions {
             numbered += 1;
             txn.index = Tindex(numbered);
@@ -258,4 +265,46 @@ pub(crate) fn account_types(journal: &Journal) -> crate::lots::config::Config {
         &journal.accounts,
         &journal.commodity_tags,
     )
+}
+
+/// hledger's `journalAccountForType`: the first account declared with type
+/// `account_type`, else the first by name of that type in the account tree
+/// (parents the journal only implies included: written
+/// `equity:conversion:€-$` makes `equity:conversion` the first), else
+/// `default`.
+pub(crate) fn account_for_type(
+    journal: &Journal,
+    types: &crate::lots::config::Config,
+    account_type: crate::lots::config::AcctType,
+    default: &str,
+) -> String {
+    use crate::lots::config::AcctType;
+    let declared = journal.accounts.iter().find(|declaration| {
+        declaration
+            .tags
+            .iter()
+            .find(|(name, _)| name == "type")
+            .and_then(|(_, value)| AcctType::parse(value))
+            == Some(account_type)
+    });
+    if let Some(declaration) = declared {
+        return declaration.name.0.clone();
+    }
+    journal
+        .accounts
+        .iter()
+        .map(|declaration| declaration.name.0.as_str())
+        .chain(journal.transactions.iter().flat_map(|txn| {
+            txn.postings
+                .iter()
+                .map(|posting| posting.account.0.as_str())
+        }))
+        .flat_map(|name| {
+            name.match_indices(':')
+                .map(move |(at, _)| &name[..at])
+                .chain(std::iter::once(name))
+        })
+        .filter(|name| types.account_type(name) == Some(account_type))
+        .min()
+        .map_or_else(|| default.to_string(), str::to_string)
 }

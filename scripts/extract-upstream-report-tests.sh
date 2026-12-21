@@ -72,6 +72,7 @@ else
             query-*.test \
             journal/valuation.test journal/valuation2.test \
             journal/valuechange.test journal/gain.test \
+            journal/costs.test journal/lots-dispose.test journal/lots-short.test \
             journal/auto-postings.test journal/account-types.test \
             journal/virtual-postings.test journal/status.test \
             print/print.test print/explicit.test 2>/dev/null

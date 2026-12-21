@@ -407,3 +407,95 @@ commodity $1,000.00
         ]
     );
 }
+
+const CONVERSIONS: &str = "\
+account equity:fx  ; type: V
+
+2026-01-05 exchange
+    assets:wallet       €200.00
+    equity:fx          €-200.00
+    equity:fx           $220.00
+    assets:checking    $-220.00
+
+2026-01-10 hotel
+    expenses:lodging    €150.00 @ $1.12
+    assets:checking
+
+2026-04-09 fund
+    assets:fund         9.216 FUND @ Rs1801.215277778
+    assets:cash         Rs-16600.00
+";
+
+/// Each posting's amounts as `(quantity, commodity)`.
+fn amounts(txn: &json::Transaction) -> Vec<Vec<(Dec, &str)>> {
+    txn.postings
+        .iter()
+        .map(|p| {
+            p.amount
+                .iter()
+                .map(|a| (a.quantity, a.commodity.as_str()))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn infer_costs_gives_the_posting_a_conversion_pair_stands_for_the_other_amount() {
+    let books = journal("conversions.journal", CONVERSIONS);
+    let exchange = &printed(&[&books], &["--infer-costs"], &[])[0];
+    // The euros come first, so they take the cost; the dollars stay bare.
+    let cost = exchange.postings[0].amount[0]
+        .cost
+        .as_deref()
+        .expect("an inferred cost");
+    assert_eq!(cost.kind, crate::model::CostKind::Total);
+    assert_eq!(
+        (cost.amount.quantity, cost.amount.commodity.as_str()),
+        (Dec::new(22_000, 2), "$")
+    );
+    assert!(exchange.postings[3].amount[0].cost.is_none());
+    assert!(
+        printed(&[&books], &[], &[])[0].postings[0].amount[0]
+            .cost
+            .is_none()
+    );
+}
+
+#[test]
+fn infer_equity_follows_each_cost_with_a_pair_in_the_declared_conversion_account() {
+    let books = journal("conversions.journal", CONVERSIONS);
+    let txns = printed(&[&books], &["--infer-equity"], &[]);
+    // Written conversion postings already stand for the exchange's cost.
+    assert_eq!(accounts(&txns[0]).len(), 4);
+    assert_eq!(
+        accounts(&txns[1]),
+        [
+            "expenses:lodging",
+            "equity:fx:$-€",
+            "equity:fx:$-€",
+            "assets:checking"
+        ]
+    );
+    assert_eq!(
+        amounts(&txns[1])[1..3],
+        [
+            vec![(Dec::new(-15_000, 2), "€")],
+            vec![(Dec::new(16_800, 2), "$")]
+        ]
+    );
+    let generated = &txns[1].postings[1].tags;
+    for hidden in ["_conversion-posting", "_generated-posting"] {
+        assert!(generated.iter().any(|(name, _)| name == hidden), "{hidden}");
+    }
+}
+
+#[test]
+fn infer_equity_rounds_to_the_entrys_own_precision_and_goes_with_cost() {
+    let books = journal("conversions.journal", CONVERSIONS);
+    let fund = &printed(&[&books], &["--infer-equity"], &[])[2];
+    // 9.216 × 1801.215277778 is 16600.000000002; the entry writes Rs to 2 places.
+    assert_eq!(amounts(fund)[2], [(Dec::new(1_660_000, 2), "Rs")]);
+    assert_eq!(accounts(fund)[1], "equity:fx:FUND-Rs");
+    let at_cost = printed(&[&books], &["--infer-equity", "--cost"], &[]);
+    assert!(at_cost.iter().all(|txn| txn.postings.len() <= 4));
+}

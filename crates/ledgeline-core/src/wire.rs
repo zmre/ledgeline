@@ -502,9 +502,9 @@ pub(crate) fn posting_tags(
     posting_tags_with(posting, account_tags, commodity_tags, Vec::new())
 }
 
-/// The hidden tags hledger 2's lot tracking puts on a posting
-/// (`_generated-posting` on one it generated, then `_ptype` with the
-/// posting's classification), which its JSON shows in `ptags`.
+/// The hidden tags hledger 2's lot tracking and `--infer-equity` put on a
+/// posting (`_generated-posting` on one they generated, then `_ptype` with
+/// the posting's classification), which its JSON shows in `ptags`.
 fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
     let mut tags = Vec::new();
     // Tagged before balancing, so first.
@@ -514,11 +514,17 @@ fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
     if posting.lot_marks.conversion_posting {
         tags.push(("_conversion-posting".to_string(), String::new()));
     }
-    if matches!(posting.generated.as_deref(), Some(Generated::Lots)) {
-        tags.push(("_generated-posting".to_string(), String::new()));
-        if !is_generated_gain(posting) {
-            tags.push(("_feesplit-posting".to_string(), String::new()));
+    match posting.generated.as_deref() {
+        Some(Generated::Lots) => {
+            tags.push(("_generated-posting".to_string(), String::new()));
+            if !is_generated_gain(posting) {
+                tags.push(("_feesplit-posting".to_string(), String::new()));
+            }
         }
+        Some(Generated::Conversion) => {
+            tags.push(("_generated-posting".to_string(), String::new()));
+        }
+        Some(Generated::Rule(_)) | None => {}
     }
     if let Some(lot) = posting.lot.as_deref() {
         tags.push(("_ptype".to_string(), lot.role.code().to_string()));

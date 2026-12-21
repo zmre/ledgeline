@@ -1,0 +1,10 @@
+account income:capital  ; type:G
+
+2026-01-15 buy
+    assets:broker    10 AAPL {$50}
+    assets:cash
+
+2026-02-15 sell
+    assets:cash       $600
+    assets:broker    -10 AAPL {$50} @ $60
+    income:capital   -$100

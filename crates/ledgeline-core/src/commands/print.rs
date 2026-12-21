@@ -82,12 +82,7 @@ pub fn print(
 
 /// What `print` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
-    let refused = [
-        (options.infer_costs, "--infer-costs"),
-        (options.infer_equity, "--infer-equity"),
-        (options.lots, "print --lots"),
-        (options.date2, "--date2"),
-    ];
+    let refused = [(options.lots, "print --lots"), (options.date2, "--date2")];
     if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
         return Err(CommandError::Unsupported((*what).to_string()));
     }

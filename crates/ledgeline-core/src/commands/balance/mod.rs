@@ -278,8 +278,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
         });
     let refused = [
         (calculation.is_some(), calculation.unwrap_or_default()),
-        (options.infer_costs, "--infer-costs"),
-        (options.infer_equity, "--infer-equity"),
         (options.lots, "balance --lots"),
         (options.related, "balance --related (-r)"),
         (pivot.is_some(), pivot.unwrap_or_default()),

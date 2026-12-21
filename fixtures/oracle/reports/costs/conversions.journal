@@ -1,0 +1,25 @@
+; Invented books: a trip abroad, written with equity conversion postings
+; in one entry and plain costs in the others.
+
+account assets:checking   ; type: C
+account equity:fx         ; type: V
+
+2026-01-05 * Exchange at the airport
+    assets:wallet                 €200.00
+    equity:fx                    €-200.00
+    equity:fx                     $220.00
+    assets:checking              $-220.00
+
+2026-01-10 Hotel
+    expenses:travel:lodging       €150.00 @ $1.12
+    assets:checking
+
+2026-01-12 Dinner
+    * expenses:travel:food         €40.00 @@ $45.00  ; date:2026-01-14
+    assets:checking               $-45.00
+
+2026-01-20 Back home
+    assets:checking                $11.50
+    assets:wallet                 €-10.00 @ $1.10
+    assets:wallet                 €-0.50 @ $1.10
+    expenses:fees                   $0.05

@@ -580,6 +580,9 @@ pub enum Generated {
     /// both `generated-posting`, and re-infers them on every read, so they
     /// are never written into a file.
     Lots,
+    /// An equity conversion posting `--infer-equity` added for a cost; only
+    /// in the journal of a report given the flag.
+    Conversion,
 }
 
 impl Generated {
@@ -588,7 +591,7 @@ impl Generated {
     pub fn rule(&self) -> Option<&RuleRef> {
         match self {
             Self::Rule(rule) => Some(rule),
-            Self::Lots => None,
+            Self::Lots | Self::Conversion => None,
         }
     }
 }

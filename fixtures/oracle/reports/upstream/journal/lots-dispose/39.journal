@@ -1,0 +1,15 @@
+commodity AAA ; lots:
+
+2022-01-01 buy
+    assets:cash          -$100
+    assets:broker      10 AAA @@ $100
+
+2022-02-01 bonus shares
+    assets:broker      20 AAA @@ $0
+    equity:bonus      -20 AAA @@ $0
+
+2022-03-01 2:1 split of both lots
+    assets:broker     -10 AAA {2022-01-01} @@ $100
+    assets:broker      20 AAA {2022-01-01} @@ $100
+    assets:broker     -20 AAA {2022-02-01} @@ $0
+    assets:broker      40 AAA {2022-02-01} @@ $0

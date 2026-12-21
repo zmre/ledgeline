@@ -172,6 +172,20 @@ pub fn tracked_commodities(journal: &Journal) -> Vec<(crate::model::Commodity, &
 /// The journal with hledger 2's lot tracking applied (see the module docs).
 #[must_use]
 pub fn apply_journal(journal: &Journal) -> Journal {
+    apply(journal, false)
+}
+
+/// [`apply_journal`] as hledger 2 reads with `--infer-costs`: once an
+/// entry is balanced (and its lot postings classified), a posting its
+/// equity conversion postings stand for that has no cost gets the one they
+/// record ([`conversion::infer_costs_from_equity`]), before lot
+/// calculation, so an acquisition written that way gets its basis.
+#[must_use]
+pub fn apply_journal_inferring_costs(journal: &Journal) -> Journal {
+    apply(journal, true)
+}
+
+fn apply(journal: &Journal, infer_costs: bool) -> Journal {
     // The cheap checks first: most journals use no lots, and a `Config`
     // (account types, commodity styles) costs a pass over every posting.
     let lots = config::has_lot_features(journal);
@@ -179,7 +193,7 @@ pub fn apply_journal(journal: &Journal) -> Journal {
         return journal.clone();
     }
     let cfg = Config::new(journal);
-    let converted = conversion_entries(&cfg, &journal.transactions);
+    let converted = conversion_entries(&cfg, &journal.transactions, infer_costs);
     if !lots {
         return converted_journal(journal, converted).unwrap_or_else(|| journal.clone());
     }
@@ -207,9 +221,15 @@ pub fn apply_journal(journal: &Journal) -> Journal {
             continue;
         }
         let mut t = WorkTxn::new(txn);
-        match balance::prebalance(&cfg, &mut t) {
+        let read = balance::prebalance(&cfg, &mut t).and_then(|()| {
+            classify::classify(&cfg, &mut t);
+            if infer_costs {
+                conversion::infer_costs_from_equity(&cfg, &mut t)?;
+            }
+            Ok(())
+        });
+        match read {
             Ok(()) => {
-                classify::classify(&cfg, &mut t);
                 work.insert(index, t);
             }
             Err(LotError(message)) => fail(&mut findings, index, message),
@@ -302,7 +322,7 @@ pub fn ignoring_lots(journal: &Journal) -> Journal {
     }
     let cfg = Config::new(journal);
     let mut out = journal.clone();
-    for (index, postings) in conversion_entries(&cfg, &journal.transactions) {
+    for (index, postings) in conversion_entries(&cfg, &journal.transactions, false) {
         out.transactions[index].postings = postings;
     }
     for (index, txn) in journal.transactions.iter().enumerate() {
@@ -472,7 +492,7 @@ pub fn apply_shared(journal: &Arc<Journal>) -> Arc<Journal> {
     }
     converted_journal(
         journal,
-        conversion_entries(&Config::new(journal), &journal.transactions),
+        conversion_entries(&Config::new(journal), &journal.transactions, false),
     )
     .map_or_else(|| Arc::clone(journal), Arc::new)
 }
@@ -501,7 +521,7 @@ pub(crate) fn conversions_balanced(journal: &Journal) -> std::borrow::Cow<'_, Jo
     if !config::may_have_conversion_postings(journal) {
         return std::borrow::Cow::Borrowed(journal);
     }
-    let converted = conversion_entries(&Config::new(journal), &journal.transactions);
+    let converted = conversion_entries(&Config::new(journal), &journal.transactions, false);
     if converted.is_empty() {
         return std::borrow::Cow::Borrowed(journal);
     }
@@ -526,7 +546,7 @@ pub(crate) fn conversion_balanced_postings(
         return None;
     }
     let cfg = Config::from_parts(txns, &journal.accounts, &journal.commodity_tags);
-    conversion_entries(&cfg, txns)
+    conversion_entries(&cfg, txns, false)
         .into_iter()
         .next()
         .map(|(_, postings)| postings)
@@ -536,9 +556,12 @@ pub(crate) fn conversion_balanced_postings(
 /// posting's cost, by index, with their postings balanced as hledger 2
 /// balances them ([`balance::prebalance_conversions`]). An entry the stage
 /// refuses keeps the parser's balancing, and its balance check reports it.
+/// With `infer_costs`, also those where `--infer-costs` adds a cost to the
+/// balanced entry ([`conversion::infer_costs_from_equity`]).
 fn conversion_entries(
     cfg: &Config,
     txns: &[Transaction],
+    infer_costs: bool,
 ) -> Vec<(usize, Vec<crate::model::Posting>)> {
     txns.iter()
         .enumerate()
@@ -551,8 +574,9 @@ fn conversion_entries(
         })
         .filter_map(|(index, txn)| {
             let mut t = WorkTxn::new(txn);
-            matches!(balance::prebalance_conversions(cfg, &mut t), Ok(true))
-                .then(|| (index, as_balanced(t)))
+            let balanced = balance::prebalance_conversions(cfg, &mut t).ok()?;
+            let costed = infer_costs && conversion::infer_costs_from_equity(cfg, &mut t).ok()?;
+            (balanced || costed).then(|| (index, as_balanced(t)))
         })
         .collect()
 }
@@ -1160,5 +1184,40 @@ mod tests {
             "account fx  ; type: Conversion\n\n2026-01-01\n",
             "    assets:a    €1\n    fx:a    €-1\n    fx:b:c    $1\n    assets:b\n",
         )));
+    }
+
+    /// hledger 2.0.99: without `--infer-costs` the buy is refused ("AAPL is
+    /// lotful but this acquire posting has no cost basis or price"); with
+    /// it, `print` shows `10 AAPL {$100} @@ $1000`.
+    #[test]
+    fn infer_costs_gives_an_acquisition_written_with_conversion_postings_its_basis() {
+        let raw = read(concat!(
+            "commodity AAPL  ; lots:\n\n2026-01-02 buy\n",
+            "    assets:cash          $-1000\n",
+            "    equity:conversion     $1000\n",
+            "    equity:conversion  -10 AAPL\n",
+            "    assets:stock        10 AAPL\n",
+        ));
+        let refused = apply_journal(&raw);
+        assert!(
+            refused
+                .findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::Lots)
+        );
+        let read = apply_journal_inferring_costs(&raw);
+        assert!(
+            read.findings
+                .iter()
+                .all(|finding| finding.kind != FindingKind::Lots)
+        );
+        let bought = only(&read.transactions[0].postings[3]);
+        let cost = bought.cost.as_deref().expect("the inferred cost");
+        assert_eq!(
+            (cost.kind, cost.amount.quantity, cost.inferred),
+            (crate::model::CostKind::Total, Dec::new(1000, 0), false)
+        );
+        let basis = bought.lot_cost().expect("a basis");
+        assert_eq!(basis.basis.quantity, Dec::new(100, 0));
     }
 }

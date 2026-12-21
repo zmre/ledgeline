@@ -2,7 +2,9 @@
 //! it: the passes hledger runs on every read, in its order.
 //!
 //! 1. Lot tracking ([`crate::lots`]): hledger 2 classifies lot postings,
-//!    infers their costs and bases and adds gain postings.
+//!    infers their costs and bases and adds gain postings (with
+//!    `--infer-costs`, giving postings the costs their equity conversion
+//!    postings record first).
 //! 2. Costs inferred from amounts ([`crate::implied_costs`]): an entry
 //!    balanced by two commodities gets the conversion cost that balances it.
 //! 3. With `--auto` in force, the `=` rules ([`crate::auto`]), whose `*N`
@@ -32,8 +34,20 @@ pub fn processed(raw: &Arc<Journal>, auto: bool) -> Arc<Journal> {
 /// [`processed`] for a journal held by value.
 #[must_use]
 pub fn processed_journal(raw: &Journal, auto: bool) -> Journal {
-    let lotted = crate::lots::apply_journal(raw);
-    let costed = crate::implied_costs::apply_journal(&lotted);
+    after_lots(raw, &crate::lots::apply_journal(raw), auto)
+}
+
+/// [`processed_journal`] as hledger reads with `--infer-costs`: lot
+/// tracking gives a posting its equity conversion postings stand for the
+/// cost they record ([`crate::lots::apply_journal_inferring_costs`]).
+#[must_use]
+pub fn processed_journal_inferring_costs(raw: &Journal, auto: bool) -> Journal {
+    after_lots(raw, &crate::lots::apply_journal_inferring_costs(raw), auto)
+}
+
+/// Steps 2 and 3 on the `lotted` journal.
+fn after_lots(raw: &Journal, lotted: &Journal, auto: bool) -> Journal {
+    let costed = crate::implied_costs::apply_journal(lotted);
     if auto && !raw.auto_rules.is_empty() {
         crate::implied_costs::apply_journal(&crate::auto::apply_journal(&costed))
     } else {
