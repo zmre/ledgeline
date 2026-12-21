@@ -148,14 +148,17 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live ledgelin
         ).toBe(true);
     });
 
-    // GLD and TSLA used to land here as unpriced. Since net worth started inferring
-    // market prices from @/@@ purchase costs, the sample journal prices everything and
-    // the server omits `meta` entirely. `reports_golden.rs` asserts the same thing on
-    // the Rust side (`report.meta.is_none()`); keep the two in step.
-    it("net worth leaves nothing unpriced", async () => {
+    // Net worth always values, so it always says how: `meta` is always there. The
+    // sample journal's @/@@ purchase costs price everything, so nothing is left out,
+    // and GLD and TSLA (no `P` line) are named as valued from a purchase price.
+    // `report_endpoints.rs` asserts the same on the Rust side
+    // (`networth_matches_networth_spot_golden`); keep the two in step.
+    it("net worth leaves nothing unpriced, and names what it valued from costs", async () => {
         const report = decodePeriodReport(await new LedgelineApi(url).netWorth({end: AS_OF, interval: "monthly", count: 3}));
         expect(report.buckets[report.buckets.length - 1]).toBe("2026-07");
-        expect(report.meta).toBeUndefined();
+        expect(report.meta?.unpriced).toEqual([]);
+        const fromCosts = (report.meta?.fromCosts ?? []).map((entry) => [entry.commodity, entry.target].join("→"));
+        expect(fromCosts).toEqual(expect.arrayContaining(["$→GLD", "TSLA→$"]));
     });
 
     it("cash flow buckets end at the as-of month, and the statement reconciles", async () => {
