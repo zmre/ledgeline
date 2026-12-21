@@ -13,14 +13,15 @@
 //! file reads as empty (and is replaced on the next write: it only ever
 //! holds stop times), and a failed write is the caller's to log, never a
 //! reason to fail the tracker write it follows. Writes are atomic (a temp
-//! file renamed over), under an advisory lock on a sidecar file so two
+//! file renamed over) and made only under the tracker's write lock, so two
 //! processes stopping timers at once don't drop each other's entry. A host
 //! with no data folder keeps the stops in memory for the process.
 //!
 //! The same folder holds the tracker's write lock ([`WRITE_LOCK`],
 //! [`LastStops::exclusive`]): a tracker write in one app waits for one in
 //! another on this machine, so neither saves over the other in the moment
-//! between a file's revision check and its rename.
+//! between a file's revision check and its rename. It waits [`LOCK_WAIT`]
+//! at most, then refuses ([`Busy`]): a hung app never hangs another.
 //!
 //! The one place `invoicer_core` writes outside a [`Vault`]: this is the
 //! app's own state, not the books.
@@ -31,14 +32,30 @@ use super::parse_moment;
 use super::track::timestamp;
 use ledgeline_core::time::timeclock::Moment;
 use serde::{Deserialize, Serialize};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// The file in the app's data folder.
 pub const FILE: &str = "invoicer-last-stops.toml";
 
 /// The tracker's write lock, beside [`FILE`].
 pub const WRITE_LOCK: &str = "invoicer-tracker.lock";
+
+/// How long a tracker write waits for another app's on this machine before
+/// it refuses ([`LastStops::exclusive`]). A write holds the lock for well
+/// under a second.
+pub const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// How often a held lock is tried again.
+const LOCK_RETRY: Duration = Duration::from_millis(20);
+
+/// Another app on this machine held the tracker's write lock for all of
+/// [`LOCK_WAIT`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("another app is still saving time on this computer; try again in a moment")]
+pub struct Busy;
 
 /// How many stops are kept (most recent first): one per books and person.
 pub const MAX_STOPS: usize = 100;
@@ -92,6 +109,8 @@ pub struct LastStops {
     store: Store,
     /// This process's half of [`Self::exclusive`].
     writing: Mutex<()>,
+    /// How long [`Self::exclusive`] waits for another app's write.
+    lock_wait: Duration,
 }
 
 impl LastStops {
@@ -108,19 +127,31 @@ impl LastStops {
     /// The stops kept in `file`.
     #[must_use]
     pub fn in_file(file: PathBuf) -> Self {
-        Self {
-            store: Store::File(file),
-            writing: Mutex::default(),
-        }
+        Self::of(Store::File(file))
     }
 
     /// The stops kept for this process only (the e2e harness's in-browser
     /// session, or a host with no data folder).
     #[must_use]
     pub fn in_memory() -> Self {
+        Self::of(Store::Memory(Mutex::default()))
+    }
+
+    fn of(store: Store) -> Self {
         Self {
-            store: Store::Memory(Mutex::default()),
+            store,
             writing: Mutex::default(),
+            lock_wait: LOCK_WAIT,
+        }
+    }
+
+    /// These stops, with [`Self::exclusive`] waiting `wait` at most for
+    /// another app's write instead of [`LOCK_WAIT`].
+    #[must_use]
+    pub fn waiting_at_most(self, wait: Duration) -> Self {
+        Self {
+            lock_wait: wait,
+            ..self
         }
     }
 
@@ -136,16 +167,20 @@ impl LastStops {
     /// Run `f` (a tracker write) holding the tracker's write lock: this
     /// process's, and the machine's ([`WRITE_LOCK`] beside the file) so the
     /// Invoicer, its command line and Ledgeline Timer write one at a time.
-    /// Without a lock file (memory, or a folder that can't hold one) only
-    /// this process waits; the write's revision check still guards the rest.
-    pub fn exclusive<T>(&self, f: impl FnOnce() -> T) -> T {
+    /// Without a lock file (memory, or a folder that can't hold one: logged)
+    /// only this process waits; the write's revision check still guards the
+    /// rest.
+    ///
+    /// # Errors
+    /// [`Busy`], with `f` not run, when another app holds the machine's lock
+    /// for all of the wait ([`LOCK_WAIT`]).
+    pub fn exclusive<T>(&self, f: impl FnOnce() -> T) -> Result<T, Busy> {
         let _process = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let _machine = self.file().and_then(|file| {
-            let dir = file.parent()?;
-            std::fs::create_dir_all(dir).ok()?;
-            lock(&dir.join(WRITE_LOCK))
-        });
-        f()
+        let _machine = match self.file().and_then(Path::parent) {
+            Some(dir) => machine_lock(dir, self.lock_wait)?,
+            None => None,
+        };
+        Ok(f())
     }
 
     /// Where `person`'s timer (`None`: time with no person) last stopped in
@@ -171,6 +206,8 @@ impl LastStops {
     }
 
     /// `person`'s timer stopped as `stop` says in the books keyed `books`.
+    /// Call it under [`Self::exclusive`], as a tracker write does: that lock
+    /// is what keeps two apps recording at once from dropping an entry.
     ///
     /// # Errors
     /// Why the file couldn't be written, in words naming it: for the caller
@@ -216,32 +253,57 @@ fn read(file: &Path) -> Vec<Entry> {
         .unwrap_or_default()
 }
 
-/// Read, update and write `file` under the sidecar lock.
+/// Read, update and write `file` (under the tracker's write lock).
 fn record_in(file: &Path, entry: Entry) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut sidecar = file.as_os_str().to_owned();
-    sidecar.push(".lock");
-    let _lock = lock(Path::new(&sidecar));
     let entries = updated(read(file), entry);
     let body = toml::to_string(&Stored { stops: entries }).map_err(std::io::Error::other)?;
     ledgeline_core::edit::atomic_write(file, format!("{HEADER}{body}").as_bytes())
 }
 
-/// An exclusive advisory lock on the file at `path`, held until dropped;
-/// none where the platform or the folder can't give one (the write still
-/// goes ahead: it is atomic either way, and only a simultaneous write in
-/// another process could be lost).
-fn lock(path: &Path) -> Option<std::fs::File> {
-    let handle = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-        .ok()?;
-    handle.lock().ok()?;
-    Some(handle)
+/// The tracker's write lock ([`WRITE_LOCK`] in `dir`), held until dropped,
+/// waiting `wait` at most for another app's write; none (logged) where the
+/// folder can't hold one or the platform can't lock it (the write still goes
+/// ahead: it is atomic either way, and only a simultaneous write in another
+/// process could be lost).
+fn machine_lock(dir: &Path, wait: Duration) -> Result<Option<File>, Busy> {
+    let path = dir.join(WRITE_LOCK);
+    let opened = std::fs::create_dir_all(dir).and_then(|()| {
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+    });
+    let handle = match opened {
+        Ok(handle) => handle,
+        Err(error) => {
+            eprintln!(
+                "ledgeline: the tracker's lock {} can't be created ({error}); writing without it",
+                path.display()
+            );
+            return Ok(None);
+        }
+    };
+    let deadline = Instant::now() + wait;
+    loop {
+        match handle.try_lock() {
+            Ok(()) => return Ok(Some(handle)),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(LOCK_RETRY);
+            }
+            Err(TryLockError::WouldBlock) => return Err(Busy),
+            Err(TryLockError::Error(error)) => {
+                eprintln!(
+                    "ledgeline: the tracker's lock {} can't be taken ({error}); writing without it",
+                    path.display()
+                );
+                return Ok(None);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -369,15 +431,18 @@ mod tests {
             for writer in 0..8 {
                 let file = file.clone();
                 scope.spawn(move || {
+                    // Each its own instance, as another app: only the
+                    // machine's lock keeps them apart.
                     let stops = LastStops::in_file(file);
                     for round in 0..5 {
-                        stops
-                            .record(
+                        let recorded = stops.exclusive(|| {
+                            stops.record(
                                 &format!("/books{writer}"),
                                 None,
                                 &stop(&format!("2026-11-26T10:0{round}:00"), "a"),
                             )
-                            .expect("records");
+                        });
+                        recorded.expect("locks").expect("records");
                     }
                 });
             }
@@ -390,5 +455,53 @@ mod tests {
                 "writer {writer}"
             );
         }
+    }
+
+    /// Another app holding the machine's lock.
+    fn held(dir: &Path) -> File {
+        let other = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(WRITE_LOCK))
+            .expect("opens");
+        other.lock().expect("locks");
+        other
+    }
+
+    #[test]
+    fn a_write_waits_for_another_apps_then_refuses() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let wait = Duration::from_millis(200);
+        let stops = LastStops::in_dir(Some(dir.path())).waiting_at_most(wait);
+        let other = held(dir.path());
+        let started = Instant::now();
+        let mut ran = false;
+        assert_eq!(stops.exclusive(|| ran = true), Err(Busy));
+        assert!(!ran, "refused without running");
+        assert!(started.elapsed() >= wait, "{:?}", started.elapsed());
+        assert!(
+            Busy.to_string()
+                .starts_with("another app is still saving time")
+        );
+        // Let go while it waits: the write goes ahead.
+        let stops = LastStops::in_dir(Some(dir.path())).waiting_at_most(Duration::from_secs(10));
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(other);
+        });
+        assert_eq!(stops.exclusive(|| 42), Ok(42));
+        releaser.join().expect("joins");
+    }
+
+    #[test]
+    fn a_folder_that_cant_hold_the_lock_still_writes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // The data "folder" is a file: no lock file can go in it.
+        let not_a_folder = dir.path().join("data");
+        std::fs::write(&not_a_folder, "").expect("write");
+        let stops = LastStops::in_dir(Some(&not_a_folder));
+        assert_eq!(stops.exclusive(|| 42), Ok(42));
+        assert_eq!(LastStops::in_memory().exclusive(|| 7), Ok(7));
     }
 }

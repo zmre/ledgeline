@@ -9,10 +9,11 @@
 //! A key only Ledgeline's schema names is neither read nor written here, and
 //! survives this app's saves.
 
+use invoicer_core::prefs as invoicer_prefs;
 use ledgeline_core::accrual::receivables::Matching;
 use ledgeline_core::accrual::settle::SettleSettings;
 use ledgeline_core::ui_prefs::{
-    self as core, LedgerSlot, Patch, Pin, UiPrefsError, UiPrefsSession, WireUiPrefs,
+    self as core, Patch, Pin, UiPrefsError, UiPrefsSession, WireUiPrefs,
 };
 
 use super::AppState;
@@ -33,22 +34,18 @@ pub(crate) fn session_from_env() -> UiPrefsSession {
     }
 }
 
-/// One operation's view of `state`, run inside `f`.
+/// One operation's view of `state`, run inside `f`: the open books' (their
+/// `ledgeline.toml` and their own values), else `ui-prefs.toml` alone.
 fn with_context<T>(state: &AppState, f: impl FnOnce(&core::Context<'_>) -> T) -> T {
-    let books = state.books();
-    let (ledger, ledger_id) = match books.as_deref() {
-        Some(books) => {
-            let (slot, id) = crate::matching::ledger_of(books.vault(), books.main());
-            (slot, Some(id))
-        }
-        None => (LedgerSlot::NoLedger, None),
-    };
-    let ctx = core::Context {
-        schema: &SCHEMA,
-        session: state.ui_prefs(),
-        global_file: state.app_dirs().config_file(core::GLOBAL_FILE),
-        ledger,
-        ledger_id,
+    let global_file = state.app_dirs().config_file(core::GLOBAL_FILE);
+    let ctx = match state.books().as_deref() {
+        Some(books) => invoicer_prefs::books_context(
+            state.ui_prefs(),
+            global_file,
+            books.vault(),
+            books.main(),
+        ),
+        None => invoicer_prefs::global_context(state.ui_prefs(), global_file),
     };
     f(&ctx)
 }
@@ -58,13 +55,10 @@ fn with_context<T>(state: &AppState, f: impl FnOnce(&core::Context<'_>) -> T) ->
 /// folder's `ledgeline.toml` (Ledgeline Timer's `[timer]`, which the Timer
 /// reads from `ui-prefs.toml` only).
 fn with_global_context<T>(state: &AppState, f: impl FnOnce(&core::Context<'_>) -> T) -> T {
-    let ctx = core::Context {
-        schema: &SCHEMA,
-        session: state.ui_prefs(),
-        global_file: state.app_dirs().config_file(core::GLOBAL_FILE),
-        ledger: LedgerSlot::NoLedger,
-        ledger_id: None,
-    };
+    let ctx = invoicer_prefs::global_context(
+        state.ui_prefs(),
+        state.app_dirs().config_file(core::GLOBAL_FILE),
+    );
     f(&ctx)
 }
 
