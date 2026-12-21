@@ -37,13 +37,25 @@
 //! the price its own cost implies, as `--infer-market-prices` adds. Money is
 //! never valued in something that is not money, so a cost written on the
 //! other leg (`$-1,000.00 @ 0.005 GLD`) leaves the dollars as dollars, where
-//! hledger's `-V` would show them in GLD. Anything else takes, in turn:
+//! hledger's `-V` would show them in GLD. Anything else is valued in money
+//! and never in a share, taking, in turn:
 //!
 //! 1. the commodity of its own latest `P` price on or before the date
 //!    (hledger's rule);
 //! 2. else of the latest price its own cost implies (`10 VTI @ $250.00`);
 //! 3. else of a cost written on the other leg, read backwards, when that is
 //!    money (the gift above values the GLD at $200).
+//!
+//! A latest price (1 or 2) in something that is not money, as a swap's
+//! `-10 AAPL @@ 5 GOOG` prices AAPL in GOOG, leads on to the money GOOG is
+//! worth, and AAPL is valued in that money by `-X`'s route, which takes
+//! AAPL's own price in it (its purchase) when there is one. When GOOG
+//! reaches no money, AAPL's own latest price in money stands instead, and
+//! GOOG, whose one cost is in AAPL, is unpriced: `-X $` would read it back
+//! through the AAPL it cost. A book whose prices never touch money has none
+//! to value in, and reads each commodity's own latest price whatever it is
+//! in, as `-V` does (and as Show in offers whatever such a book's prices
+//! reach).
 //!
 //! Each conversion's rate is the newest price for its pair, from a `P`
 //! directive or a cost, as `-V --infer-market-prices` reads it. Step 2 is
@@ -52,7 +64,7 @@
 //! what it cost stays a share count beside priced ones, where Ledgeline
 //! values it at its purchase price and names that price in
 //! [`ReportMeta::from_costs`]. On books with no costs, and wherever every
-//! commodity has a `P` price, the two agree.
+//! commodity has a `P` price in money, the two agree.
 //!
 //! What no step reaches stays as itself on the balance sheet, the income
 //! statement and Accounts, named in [`ReportMeta::unpriced`].
@@ -182,6 +194,9 @@ pub struct ReportPrices {
     /// Every commodity a `P` directive prices something in. A currency code
     /// here is money even when no posting moves it: `P USD INR83` is a rate.
     declared_targets: BTreeSet<Commodity>,
+    /// Whether some price prices money or prices something in money. When
+    /// none does, market value has no money to value in ([`market_rate`]).
+    reaches_money: bool,
 }
 
 /// Which commodities a journal uses as money: a currency by [`Currencies`]
@@ -268,7 +283,21 @@ impl ReportPrices {
     /// [`ReportPrices::of`]).
     #[must_use]
     pub fn with_money(self, money: Money) -> Self {
-        Self { money, ..self }
+        Self { money, ..self }.noting_money()
+    }
+
+    /// These prices, noting whether any of them prices money or prices
+    /// something in money.
+    fn noting_money(self) -> Self {
+        let reaches_money = self
+            .targets
+            .iter()
+            .chain(&self.db.priced())
+            .any(|commodity| self.is_currency(commodity));
+        Self {
+            reaches_money,
+            ..self
+        }
     }
 
     /// The prices of a journal with these transactions, `P` directives and
@@ -333,7 +362,9 @@ impl ReportPrices {
             db,
             aliases,
             money: Money::default(),
+            reaches_money: false,
         }
+        .noting_money()
     }
 
     /// No prices at all: what a report read as recorded needs, since it never
@@ -346,6 +377,7 @@ impl ReportPrices {
             declared_targets: BTreeSet::new(),
             aliases: BTreeMap::new(),
             money: Money::default(),
+            reaches_money: false,
         }
     }
 
@@ -779,10 +811,8 @@ enum Market {
 /// own `P` prices into other money, as hledger's `-V` values it (before any
 /// `P` directive is in effect, by its own cost-implied price, as
 /// `--infer-market-prices` does), and never into something that is not
-/// money. Anything else takes, in turn, the commodity of its own latest `P`
-/// price, of the latest price its own cost implies, or of a cost written on
-/// the other leg (`$-1,000.00 @ 0.005 GLD`) read backwards, when that is
-/// money. Records every cost-implied price it reads.
+/// money. Anything else is valued in money only ([`in_money`]): a share is
+/// never valued in another share. Records every cost-implied price it reads.
 fn market_rate(
     prices: &ReportPrices,
     commodity: &Commodity,
@@ -804,14 +834,52 @@ fn market_rate(
                 .map_or(Market::Money, Market::Valued),
         );
     }
-    let own = prices
-        .db
-        .latest_from(commodity, as_of, DECLARED_LAYER)
-        .or_else(|| prices.db.latest_from(commodity, as_of, INFERRED_LAYER));
-    if let Some(price) = own
-        && let Some(rate) = route_to(prices, commodity, &price.target, as_of, from_costs)?
-    {
-        return Ok(Market::Valued(rate));
+    let valued = if prices.reaches_money {
+        in_money(prices, commodity, as_of, from_costs, &mut Vec::new())?
+    } else {
+        // No price touches money, so there is none to value in: each
+        // commodity in its own latest price, as `-V` reads it (and as Show in
+        // offers whatever such a book's prices reach).
+        match latest_own(prices, commodity, as_of, |_| true) {
+            Some(price) => route_to(prices, commodity, &price.target, as_of, from_costs)?,
+            None => None,
+        }
+    };
+    Ok(valued.map_or(Market::Unpriced, Market::Valued))
+}
+
+/// What `commodity`, which is not money, is worth in money at `as_of`, by the
+/// module doc's steps: its own latest price (declared before cost-implied),
+/// else a cost written on the other leg read backwards into money. A latest
+/// price in another share (a swap's `-10 AAPL @@ 5 GOOG`) leads to the money
+/// that share is worth, reached by `-X`'s route; when that share reaches no
+/// money, `commodity`'s own latest price in money stands instead. `None` when
+/// nothing reaches money. `path` holds the commodities whose own price led
+/// here, so shares priced in each other end.
+fn in_money(
+    prices: &ReportPrices,
+    commodity: &Commodity,
+    as_of: &str,
+    from_costs: &mut BTreeSet<FromCost>,
+    path: &mut Vec<Commodity>,
+) -> Result<Option<Rate>, DecError> {
+    let money = |c: &Commodity| prices.is_currency(c);
+    if let Some(price) = latest_own(prices, commodity, as_of, |_| true) {
+        let target = if money(&price.target) {
+            Some(price.target)
+        } else {
+            money_of(prices, commodity, &price.target, as_of, path)?
+        };
+        if let Some(target) = target
+            && let Some(rate) = route_to(prices, commodity, &target, as_of, from_costs)?
+        {
+            return Ok(Some(rate));
+        }
+        if let Some(price) = latest_own(prices, commodity, as_of, money)
+            && let Some(rate) = route_to(prices, commodity, &price.target, as_of, from_costs)?
+        {
+            return Ok(Some(rate));
+        }
     }
     if let Some(used) = prices
         .db
@@ -820,9 +888,47 @@ fn market_rate(
     {
         let target = used.commodity.clone();
         from_costs.insert(from_cost(used));
-        return Ok(Market::Valued(Rate { target, rate }));
+        return Ok(Some(Rate { target, rate }));
     }
-    Ok(Market::Unpriced)
+    Ok(None)
+}
+
+/// The latest price of `commodity` at `as_of` whose target `target_ok`
+/// accepts: a `P` directive's when there is one, else a cost's.
+fn latest_own(
+    prices: &ReportPrices,
+    commodity: &Commodity,
+    as_of: &str,
+    target_ok: impl Fn(&Commodity) -> bool + Copy,
+) -> Option<UsedPrice> {
+    prices
+        .db
+        .latest_from_where(commodity, as_of, DECLARED_LAYER, target_ok)
+        .or_else(|| {
+            prices
+                .db
+                .latest_from_where(commodity, as_of, INFERRED_LAYER, target_ok)
+        })
+}
+
+/// The money `share` is worth at `as_of` ([`in_money`]), where `share` is
+/// what `commodity`'s latest price is in. `None` when it reaches no money, or
+/// when its own price led here (`commodity` itself, or one on `path`).
+fn money_of(
+    prices: &ReportPrices,
+    commodity: &Commodity,
+    share: &Commodity,
+    as_of: &str,
+    path: &mut Vec<Commodity>,
+) -> Result<Option<Commodity>, DecError> {
+    if share == commodity || path.contains(share) {
+        return Ok(None);
+    }
+    path.push(commodity.clone());
+    // Only which money: the route `commodity` then takes names its own prices.
+    let reached = in_money(prices, share, as_of, &mut BTreeSet::new(), path);
+    path.pop();
+    Ok(reached?.map(|rate| rate.target))
 }
 
 /// `commodity`'s rate at `as_of` into `target` by [`PriceDb::route`], naming
