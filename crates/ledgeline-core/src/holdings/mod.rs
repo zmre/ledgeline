@@ -7,8 +7,9 @@
 //! date series for the holdings-over-time trend.
 //!
 //! Design mirrors the TS layering and reuses the report engine's substrate:
-//! - [`commodities`] — currency-vs-stock classification ([`Currencies`]), and
-//!   the counting units no holdings pass reports ([`counting_units`]).
+//! - [`commodities`] — currency-vs-stock classification ([`Currencies`]), the
+//!   counting units no holdings pass reports ([`counting_units`]), and which
+//!   ISO-4217 code each currency stands for ([`CurrencyCodes`]).
 //! - [`types`] — the serde-free report contracts.
 //! - [`engine`] — the average-cost pool math (`compute_holdings`), reusing
 //!   `reports::{PriceDb, account_matches}` and the non-normalizing `mul_raw`.
@@ -47,7 +48,10 @@ pub use classify::{
     declared_valuation_roles, parse_holdings_tag, parse_valuation_tag, resolve_holdings_class,
     resolve_valuation_role,
 };
-pub use commodities::{Currencies, counting_units, currency_iso_code, is_us_dollar};
+pub use commodities::{
+    CURRENCY_TAG, Currencies, CurrencyCodes, QuoteCurrency, counting_units, currency_iso_code,
+    parse_currency_tag, quote_currency,
+};
 pub use engine::{
     DatedFlow, HoldingsFlows, compute_holdings, first_holding_date, holdings_flows,
     last_held_dates, prices_any_held, valuation_base,

@@ -49,7 +49,9 @@ use axum::response::Response;
 use futures::stream::{self, StreamExt};
 use ledgeline_core::edit::render_dec;
 use ledgeline_core::holdings::benchmark::{Close, benchmark_returns, simulate_benchmark};
-use ledgeline_core::holdings::{DatedFlow, HoldingsPoint, holdings_series_and_flows, is_us_dollar};
+use ledgeline_core::holdings::{
+    CurrencyCodes, DatedFlow, HoldingsPoint, holdings_series_and_flows,
+};
 use ledgeline_core::parse_journal;
 use ledgeline_core::reports::periods::{add_days, weekday_on_or_before};
 use serde::{Deserialize, Serialize};
@@ -346,6 +348,9 @@ fn parse_cache(text: &str) -> Result<BenchmarkCache, String> {
 /// Everything the blocking pool computes before any network call.
 struct Prepared {
     base: String,
+    /// The base is the US dollar in this journal: `$` untagged, or anything
+    /// its `currency:` tag says is `USD`.
+    base_is_usd: bool,
     points: Vec<HoldingsPoint>,
     flows: Vec<DatedFlow>,
     wanted: Vec<&'static str>,
@@ -407,8 +412,11 @@ fn prepare(
         &scope,
         &window,
     )?;
+    let base_is_usd =
+        CurrencyCodes::from_tags(&journal.commodity_tags).iso_code(&series.base) == Some("USD");
     Ok(Prepared {
         base: series.base,
+        base_is_usd,
         points: series.points,
         flows: flows.flows,
         wanted,
@@ -429,7 +437,7 @@ pub(crate) async fn benchmarks(
             benchmarks: Vec::new(),
         }));
     };
-    if !is_us_dollar(&prepared.base) {
+    if !prepared.base_is_usd {
         let message = format!(
             "Benchmarks are priced in US dollars, and these holdings are valued in {}.",
             prepared.base

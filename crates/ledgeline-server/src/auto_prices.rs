@@ -845,6 +845,7 @@ async fn fetch_all(state: &AppState, plan: &FetchPlan, now: i64) -> Fetched {
                         symbol: want.held.symbol.clone(),
                         result: Ok(picked),
                         instrument: reply.instrument,
+                        currency: reply.currency,
                     });
                 }
             }

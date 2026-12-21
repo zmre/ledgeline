@@ -97,7 +97,7 @@ commodity 1.0000 VTSAX  ; yahoo: VTSAX
 | Tags on the commodity                      | Looked up as                                     |
 |--------------------------------------------|--------------------------------------------------|
 | `yahoo: X`                                 | `X`, whatever else is tagged                     |
-| `type: crypto` or `assetclass: crypto`     | the coin's pair in your base currency: `BTC-USD`, `BTC-EUR` |
+| `type: crypto` or `assetclass: crypto`     | the coin's pair in your base currency: `BTC-USD`, `BTC-EUR`, or `BTC-CAD` when `$` is [tagged `currency: CAD`](#the-currency-tag) |
 | neither                                    | the commodity symbol                             |
 
 The tag goes on the `commodity` directive line itself, not on an indented line
@@ -109,6 +109,80 @@ A coin needs `type: crypto` (or a `yahoo:` tag naming its pair). On Yahoo
 Finance `BTC`, `ETH` and `USDC` are other securities (`BTC` is a Grayscale
 ETF), so an untagged `BTC` is priced as that ETF, and the summary and the
 Holdings page say so. See [Crypto](crypto.md).
+
+### The currency a price is written in
+
+Yahoo Finance says which currency it quotes each ticker in. Ledgeline writes
+each price in your journal's own commodity for that currency, whatever your
+Holdings base is. A US stock's price goes in `$` and a German listing's in `€`:
+
+```journal
+P 2026-06-30 AAPL $210.00
+P 2026-06-30 SAP €180.00
+```
+
+When your books have two commodities for one currency, such as `$` and `USD`,
+the price goes in the one the symbol is already priced in. A symbol with no
+price yet takes your Holdings base if it is that currency, else the one your
+entries use most.
+
+`¥`, `kr` and `₨` each stand for several currencies. Untagged, each takes a
+price in any of them: `¥` takes yen and yuan, `kr` Swedish, Norwegian, Danish
+and Icelandic crowns, and `₨` Pakistani, Sri Lankan, Nepalese and Indian
+rupees. Books kept in `¥` get `P 2026-06-30 TOYOTA ¥2612`, with no note.
+
+If nothing in your books stands for the currency, Ledgeline writes the price
+with the currency's code, `P 2026-06-30 SAP 180.00 EUR`, and the summary says
+so. hledger reads that line as it is. If one of your commodities is that
+currency, give it a [`currency:` tag](#the-currency-tag), and the next price
+uses it.
+
+Books written in bare numbers are the exception. Their prices are written as
+bare numbers, `P 2026-06-30 VTI 300.00`, never with a code. The summary
+suggests a `currency:` tag on your bare numbers, such as
+`commodity 1,000.00 ; currency: USD`, until one says they are the price's
+currency.
+
+London, Johannesburg and Tel Aviv quote some listings in hundredths of their
+currency: pence (`GBp`), cents (`ZAc`) and agorot (`ILA`). Ledgeline divides
+those by 100, so a close of 7,100.50p is written as `£71.005`.
+
+A reply that doesn't name its currency is written in your Holdings base.
+
+### The currency tag
+
+Ledgeline knows which currency most symbols stand for. `$` is the US dollar,
+`€` the euro, `₹` the Indian rupee, `C$` the Canadian dollar, `R$` the
+Brazilian real, and so on. When one of yours means something else, put a
+`currency:` tag with its three-letter code on its `commodity` directive:
+
+```journal
+commodity $1,000.00   ; currency: CAD
+commodity ¥1,000      ; currency: JPY
+commodity 1,000.00    ; currency: USD
+```
+
+The last line is for books written in bare numbers. hledger ignores the tag,
+and Ledgeline reads it wherever it needs a currency's code:
+
+- Update prices and the automatic updates write a Canadian-dollar price in
+  `$`, and a US-dollar price as `USD`.
+- A coin is looked up as its pair in that currency, `BTC-CAD`.
+- Today's delayed quotes on the Holdings chart count only when their currency
+  is the one the stock is priced in.
+- [Benchmarks](benchmarks.md), which are priced in US dollars, need your base
+  currency to be the US dollar.
+
+Without the tag, `$` is the US dollar. `¥` (the yen and the yuan), `kr` and
+`₨` each stand for several currencies. Untagged, they take prices in any of
+them, but a coin has no pair in them until you tag them. A tag makes one of
+them a single currency: a `¥` tagged `CNY` takes no yen.
+
+The code can be in any case: `cad` reads as `CAD`. Ledgeline ignores a value
+that isn't three letters, such as `currency: C$`, and lists it under
+[Problems](../journal/problems.md#unknown-commodity-tag-value). A later
+`commodity` directive for the symbol that names a different currency is listed
+there too. The later one counts.
 
 ### What a press does
 
@@ -127,7 +201,7 @@ Holdings page say so. See [Crypto](crypto.md).
   is recorded, because you may hold that ETF, and the summary and the Holdings
   page warn about it.
 - **Writes in your journal's own style.** The fetched quote is written in the
-  style your journal already uses for the base commodity, rounded to six
+  style your journal already uses for the commodity it goes in, rounded to six
   significant digits but never to fewer decimals than that style has. An
   update reads as `P 2026-08-31 AAPL $315.23` rather than the ten-digit float
   Yahoo answers with, while a price under a dollar keeps the digits that

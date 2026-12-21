@@ -815,8 +815,9 @@ pub struct AssertRule {
     pub source_file: PathBuf,
 }
 
-/// Something the parser read but hledger 2 would treat differently: a
-/// diagnostic, never a refusal to open the journal.
+/// Something the parser read but hledger 2 would treat differently, or a
+/// Ledgeline-only tag it ignores: a diagnostic, never a refusal to open the
+/// journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseFinding {
     /// What kind of problem.
@@ -849,6 +850,11 @@ pub enum FindingKind {
     /// sell, an ambiguous selector, a wrong gain amount, …). Ledgeline reads
     /// the entry without its lot processing and says why ([`crate::lots`]).
     Lots,
+    /// A `commodity` directive tag Ledgeline reads and hledger ignores, with
+    /// a value Ledgeline can't use: a `currency:` that isn't a currency code,
+    /// or one contradicting an earlier directive's
+    /// ([`crate::holdings::commodities`]). Ignored; the journal reads on.
+    CommodityTag,
 }
 
 /// An `alias OLD = NEW` / `alias /REGEX/ = REPLACEMENT` directive.

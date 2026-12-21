@@ -78,6 +78,9 @@ struct FakeFeed {
     history: HashMap<&'static str, FakeHistory>,
     /// What each ticker's reply says it is; none by default.
     instruments: HashMap<&'static str, Instrument>,
+    /// The currency each ticker's reply says its prices are in; none by
+    /// default.
+    currencies: HashMap<&'static str, &'static str>,
     requests: Arc<AtomicUsize>,
     /// Run with each latest-close ticker as it is fetched: a test's way to
     /// change the journal while the button's fetch is in flight.
@@ -90,6 +93,7 @@ impl FakeFeed {
             quotes: quotes.into_iter().collect(),
             history: HashMap::new(),
             instruments: HashMap::new(),
+            currencies: HashMap::new(),
             requests: Arc::default(),
             during_fetch: None,
         }
@@ -118,6 +122,12 @@ impl FakeFeed {
                 ),
             },
         );
+        self
+    }
+
+    /// Every reply for `ticker` says its prices are in `currency`.
+    fn currency(mut self, ticker: &'static str, currency: &'static str) -> Self {
+        self.currencies.insert(ticker, currency);
         self
     }
 
@@ -176,6 +186,7 @@ impl PriceFeed for FakeFeed {
     ) -> Result<ChartReply<Option<FetchedPrice>>, YahooError> {
         Ok(ChartReply {
             instrument: self.instruments.get(ticker).cloned(),
+            currency: self.currencies.get(ticker).map(|c| (*c).to_string()),
             ..ChartReply::bare(self.latest_close(ticker, as_of).await?)
         })
     }
@@ -187,6 +198,7 @@ impl PriceFeed for FakeFeed {
     ) -> Result<ChartReply<Vec<FetchedPrice>>, YahooError> {
         Ok(ChartReply {
             instrument: self.instruments.get(ticker).cloned(),
+            currency: self.currencies.get(ticker).map(|c| (*c).to_string()),
             ..ChartReply::bare(self.daily_closes(ticker, from).await?)
         })
     }
@@ -1640,5 +1652,298 @@ async fn a_symbol_with_digits_is_written_quoted() {
     assert_eq!(
         result_for(&again, "PEPE24478")["outcome"],
         json!("duplicate")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Quote currencies
+// ---------------------------------------------------------------------------
+
+/// Rupee books that also keep dollars and euros, holding a US, a German and
+/// an Indian stock. Most prices are in rupees, so the Holdings base is `₹`.
+const RUPEE_BOOKS: &str = "\
+commodity ₹1,000.00
+commodity $1,000.00
+commodity €1,000.00
+commodity 1,000. AAPL
+commodity 1,000. SAP
+commodity 1,000. INFY
+
+account assets:bank:hdfc   ; type: C
+account assets:bank:chase  ; type: C
+account assets:cash:eur    ; type: C
+account assets:broker      ; type: A
+account equity:opening     ; type: E
+
+include prices.journal
+
+2026-01-02 opening
+    assets:bank:hdfc     ₹500,000.00
+    assets:bank:chase      $5,000.00
+    assets:cash:eur        €1,000.00
+    equity:opening
+
+2026-01-05 buy apple
+    assets:broker        10 AAPL @ $185.00
+    assets:bank:chase
+
+2026-01-06 buy sap
+    assets:broker        2 SAP @ €170.00
+    assets:cash:eur
+
+2026-01-07 buy infosys
+    assets:broker        5 INFY @ ₹1,500.00
+    assets:bank:hdfc
+";
+
+const RUPEE_PRICES: &str = "\
+; Market prices.
+
+P 2026-01-01 $ ₹83.00
+P 2026-01-01 € ₹90.00
+P 2026-01-07 INFY ₹1,500.00
+";
+
+/// Each close goes in the books' own commodity for the currency Yahoo quoted
+/// it in. Before, all three were written in the base: AAPL's $210 as ₹210.
+#[tokio::test]
+async fn each_price_is_written_in_the_books_commodity_for_its_currency() {
+    let feed = FakeFeed::new([
+        ("AAPL", FakeQuote::Price("2026-06-30", dec(21000, 2))),
+        ("SAP", FakeQuote::Price("2026-06-30", dec(18000, 2))),
+        ("INFY", FakeQuote::Price("2026-06-30", dec(160_000, 2))),
+    ])
+    .currency("AAPL", "USD")
+    .currency("SAP", "EUR")
+    .currency("INFY", "INR");
+    let tree = Tree::with_files(RUPEE_BOOKS, &[("prices.journal", RUPEE_PRICES)], feed);
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    assert_eq!(status["quoteCommodity"], json!("₹"));
+
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!(
+            "{RUPEE_PRICES}P 2026-06-30 AAPL $210.00\nP 2026-06-30 INFY ₹1600.00\n\
+             P 2026-06-30 SAP €180.00\n"
+        )
+    );
+    for (symbol, commodity) in [("AAPL", "$"), ("SAP", "€"), ("INFY", "₹")] {
+        let result = result_for(&body, symbol);
+        assert_eq!(result["outcome"], json!("updated"), "{result}");
+        assert_eq!(result["commodity"], json!(commodity), "{result}");
+        assert!(result.get("warning").is_none(), "{result}");
+    }
+}
+
+/// A currency the books have no commodity for is written as its ISO code,
+/// and the result says why.
+#[tokio::test]
+async fn a_currency_the_books_dont_use_is_written_as_its_code_and_warned() {
+    let journal = "\
+commodity 1.0000 SAP  ; yahoo: SAP.DE
+
+2026-01-05 buy sap
+    assets:broker    2 SAP @ $190.00
+    assets:cash
+";
+    let feed = FakeFeed::new([("SAP.DE", FakeQuote::Price("2026-06-30", dec(18000, 2)))])
+        .currency("SAP.DE", "EUR");
+    let tree = Tree::with_prices_journal(journal, feed);
+    let (status, body) = post_json(
+        &tree,
+        "/api/prices/update",
+        json!({"journalId": "prices.journal"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{PRICES_HEADER}P 2026-06-30 SAP 180.00 EUR\n")
+    );
+    let result = result_for(&body, "SAP");
+    assert_eq!(result["commodity"], json!("EUR"), "{result}");
+    let warning = result["warning"].as_str().expect("a warning");
+    assert!(warning.contains("SAP's price is in EUR"), "{warning}");
+    assert!(warning.contains("currency: EUR"), "{warning}");
+}
+
+/// London quotes in pence: a close of 7,100.50p is £71.005.
+#[tokio::test]
+async fn a_close_in_pence_is_written_in_pounds() {
+    let journal = "\
+commodity £1,000.00
+commodity 1.0000 VOD  ; yahoo: VOD.L
+
+P 2026-01-05 VOD £0.70
+
+2026-01-05 buy vodafone
+    assets:broker    1000 VOD @ £0.70
+    assets:cash
+";
+    let feed = FakeFeed::new([("VOD.L", FakeQuote::Price("2026-06-30", dec(710_050, 2)))])
+        .currency("VOD.L", "GBp");
+    let tree = Tree::with(journal, feed);
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        tree.read("main.journal")
+            .contains("P 2026-06-30 VOD £71.005\n"),
+        "{}",
+        tree.read("main.journal")
+    );
+    assert_eq!(result_for(&body, "VOD")["commodity"], json!("£"));
+}
+
+/// Books kept in `¥` keep their yen prices in `¥`, with no note: an untagged
+/// `¥` takes a close in yen or yuan.
+#[tokio::test]
+async fn a_yen_book_keeps_its_prices_in_yen() {
+    let journal = "\
+commodity ¥1,000.
+commodity 1. TOYOTA  ; yahoo: 7203.T
+
+P 2026-01-05 TOYOTA ¥2,500
+
+2026-01-05 buy toyota
+    assets:broker    100 TOYOTA @ ¥2,500
+    assets:cash
+";
+    let feed = FakeFeed::new([("7203.T", FakeQuote::Price("2026-06-30", dec(261_200, 2)))])
+        .currency("7203.T", "JPY");
+    let tree = Tree::with(journal, feed);
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let result = result_for(&body, "TOYOTA");
+    assert_eq!(result["commodity"], json!("¥"), "{result}");
+    assert!(result.get("warning").is_none(), "{result}");
+    assert!(
+        tree.read("main.journal")
+            .contains("P 2026-06-30 TOYOTA ¥2612\n"),
+        "{}",
+        tree.read("main.journal")
+    );
+}
+
+/// Books in bare numbers get bare prices, as they always did, with a note
+/// suggesting a `currency:` tag until one says what their bare numbers are.
+#[tokio::test]
+async fn a_bare_number_book_keeps_bare_prices() {
+    const BOOK: &str = "\
+commodity 1.0000 VTI
+
+P 2026-01-05 VTI 250.00
+
+2026-01-05 buy vti
+    assets:broker    10 VTI @ 250.00
+    assets:cash
+";
+    for (directive, warned) in [
+        ("commodity 1,000.00\n", true),
+        ("commodity 1,000.00  ; currency: USD\n", false),
+    ] {
+        let journal = format!("{directive}{BOOK}");
+        let feed = FakeFeed::new([("VTI", FakeQuote::Price("2026-06-30", dec(30000, 2)))])
+            .currency("VTI", "USD");
+        let tree = Tree::with(&journal, feed);
+        let (_, status) = get(&tree, "/api/prices/status").await;
+        assert_eq!(status["quoteCommodity"], json!(""), "{status}");
+        let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let main = tree.read("main.journal");
+        assert!(main.contains("P 2026-06-30 VTI 300.00\n"), "{main}");
+        assert!(!main.contains("300.00 USD"), "no USD commodity: {main}");
+        let result = result_for(&body, "VTI");
+        assert_eq!(result["commodity"], json!(""), "{result}");
+        match result["warning"].as_str() {
+            Some(warning) if warned => {
+                assert!(
+                    warning.contains("Say which currency your bare numbers are"),
+                    "{warning}"
+                );
+                assert!(warning.contains("currency: USD"), "{warning}");
+            }
+            None if !warned => {}
+            other => panic!("{directive:?}: {other:?}"),
+        }
+    }
+}
+
+/// Books whose `$` is tagged `currency: CAD`: a Canadian close is written in
+/// `$`, and a coin is fetched as its Canadian-dollar pair.
+#[tokio::test]
+async fn a_dollar_tagged_cad_takes_canadian_closes_and_coin_pairs() {
+    let fixture = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/conversions/dollar-is-cad.journal"),
+    )
+    .expect("the fixture reads");
+    let journal = format!(
+        "{fixture}\ncommodity 1.00000000 BTC  ; type: crypto\n\n2026-03-01 Buy bitcoin\n    \
+         assets:brokerage    0.1 BTC @ $90000.00\n    assets:bank:td\n"
+    );
+    let feed = FakeFeed::new([("SHOP", FakeQuote::Price("2026-07-02", dec(15500, 2)))])
+        .currency("SHOP", "CAD");
+    let tree = Tree::with(&journal, feed);
+    let (_, status) = get(&tree, "/api/prices/status").await;
+    let btc = status["symbols"]
+        .as_array()
+        .expect("symbols")
+        .iter()
+        .find(|symbol| symbol["symbol"] == json!("BTC"))
+        .cloned()
+        .expect("BTC is held");
+    assert_eq!(btc["yahooTicker"], json!("BTC-CAD"));
+
+    let (status, body) = post_json(&tree, "/api/prices/update", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(result_for(&body, "SHOP")["commodity"], json!("$"));
+    assert!(
+        tree.read("main.journal")
+            .contains("P 2026-07-02 SHOP $155.00\n"),
+        "{}",
+        tree.read("main.journal")
+    );
+}
+
+/// The automatic updater writes through the same rule: SAP's backfilled
+/// euro closes go in `€`, one request for the symbol.
+#[tokio::test]
+async fn an_auto_run_writes_each_close_in_its_currency() {
+    let main = "\
+commodity €1,000.00
+commodity 1.0000 SAP
+
+include prices.journal
+
+2026-09-01 buy sap
+    assets:broker    10 SAP @ €170.00
+    assets:cash
+";
+    let prices = "\
+; Market prices.
+
+P 2026-10-30 SAP €175.00
+";
+    let feed = FakeFeed::with_history([(
+        "SAP",
+        FakeHistory::Closes(vec![
+            ("2026-10-30", dec(17500, 2)),
+            ("2026-11-06", dec(17800, 2)),
+            ("2026-11-13", dec(18100, 2)),
+        ]),
+    )])
+    .currency("SAP", "EUR");
+    let tree = Tree::with_files(
+        main,
+        &[("prices.journal", prices), ("ledgeline.toml", AUTO_ON)],
+        feed,
+    );
+    tree.state.run_auto_prices_once(friday_evening()).await;
+    assert_eq!(tree.requests(), 1, "one request per symbol");
+    assert_eq!(
+        tree.read("prices.journal"),
+        format!("{prices}P 2026-11-06 SAP €178.00\nP 2026-11-13 SAP €181.00\n")
     );
 }

@@ -241,7 +241,7 @@ fn posting_amounts_inferred(journal: &Journal) -> impl Iterator<Item = (bool, &A
 /// its exact product (`$333.33 * 0.1` is `$33.333`) is not a precision anyone
 /// typed, and hledger's own reports keep `$-33.33` for it (verified
 /// 2026-10-28, `bal --auto`).
-fn written_amounts(txns: &[Transaction]) -> impl Iterator<Item = (bool, &Amount)> {
+pub(crate) fn written_amounts(txns: &[Transaction]) -> impl Iterator<Item = (bool, &Amount)> {
     txns.iter()
         .flat_map(|txn| &txn.postings)
         .filter(|posting| posting.generated.is_none())

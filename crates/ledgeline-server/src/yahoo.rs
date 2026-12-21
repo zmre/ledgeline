@@ -121,14 +121,18 @@ impl Instrument {
 }
 
 /// One chart reply, as a [`PriceFeed`] hands it back: what was asked for
-/// (`data`), plus the two facts every reply's `meta` carries for free — the
-/// delayed market quote and what the instrument is.
-/// `pub` for the same reason as [`FetchedPrice`].
+/// (`data`), plus the facts every reply's `meta` carries for free — the
+/// delayed market quote, what the instrument is, and the currency its prices
+/// are in. `pub` for the same reason as [`FetchedPrice`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartReply<T> {
     pub data: T,
     pub quote: Option<MarketQuote>,
     pub instrument: Option<Instrument>,
+    /// The currency every price in the reply is quoted in, as Yahoo spells it
+    /// (`USD`, `EUR`, `GBp` for pence): `meta.currency`. `None` when the reply
+    /// doesn't say.
+    pub currency: Option<String>,
 }
 
 impl<T> ChartReply<T> {
@@ -139,6 +143,7 @@ impl<T> ChartReply<T> {
             data,
             quote: None,
             instrument: None,
+            currency: None,
         }
     }
 }
@@ -677,13 +682,33 @@ pub(crate) fn parse_chart_instrument(bytes: &[u8]) -> Result<Option<Instrument>,
         .and_then(|result| result.meta.instrument()))
 }
 
-/// `data` with the quote and instrument `bytes`' `meta` carries.
+/// `data` with the quote, instrument and currency `bytes`' `meta` carries.
 fn parse_chart_reply<T>(bytes: &[u8], data: T) -> Result<ChartReply<T>, YahooError> {
     Ok(ChartReply {
         data,
         quote: parse_chart_quote(bytes)?,
         instrument: parse_chart_instrument(bytes)?,
+        currency: parse_chart_currency(bytes)?,
     })
+}
+
+/// The currency a chart response's prices are quoted in, `meta.currency`
+/// trimmed; `None` for an unknown ticker's `result: null` or a blank one.
+///
+/// # Errors
+/// [`YahooError::Shape`] for a body that is not the chart shape at all.
+pub(crate) fn parse_chart_currency(bytes: &[u8]) -> Result<Option<String>, YahooError> {
+    let parsed: ChartResponse =
+        serde_json::from_slice(bytes).map_err(|error| YahooError::Shape(error.to_string()))?;
+    Ok(parsed
+        .chart
+        .result
+        .into_iter()
+        .flatten()
+        .next()
+        .and_then(|result| result.meta.currency)
+        .map(|currency| currency.trim().to_string())
+        .filter(|currency| !currency.is_empty()))
 }
 
 /// A Unix timestamp, shifted by an exchange's UTC offset, as an ISO calendar
@@ -1048,6 +1073,35 @@ mod tests {
             .unwrap()
             .expect("a quote");
         assert_eq!(quote.currency.as_deref(), Some("EUR"));
+    }
+
+    /// Every reply says what currency its prices are in, quote or no quote.
+    #[test]
+    fn a_reply_says_what_currency_its_prices_are_in() {
+        assert_eq!(
+            parse_chart_currency(recorded!("BTC-EUR"))
+                .unwrap()
+                .as_deref(),
+            Some("EUR")
+        );
+        assert_eq!(
+            parse_chart_currency(recorded!("BTC-USD"))
+                .unwrap()
+                .as_deref(),
+            Some("USD")
+        );
+        // London quotes in pence, and a reply with no quote still says so.
+        let pence = r#"{"chart":{"result":[{"meta":{"currency":"GBp"},"timestamp":[],
+            "indicators":{"quote":[{"close":[]}]}}],"error":null}}"#;
+        assert_eq!(
+            parse_chart_currency(pence.as_bytes()).unwrap().as_deref(),
+            Some("GBp")
+        );
+        assert_eq!(parse_chart_quote(pence.as_bytes()).unwrap(), None);
+        let unknown = br#"{"chart":{"result":null,"error":null}}"#;
+        assert_eq!(parse_chart_currency(unknown).unwrap(), None);
+        let blank = body("1", "1.0", "0");
+        assert_eq!(parse_chart_currency(blank.as_bytes()).unwrap(), None);
     }
 
     /// Sub-cent closes arrive as exponent-form floats; they still parse as

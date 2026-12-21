@@ -58,7 +58,9 @@
 //!    over [`crate::yahoo::PriceFeed`].
 //! 3. **Apply** (blocking pool again): fold the fetched quotes into each file's
 //!    text, skipping any symbol that already has a `P` line for the fetched
-//!    date, reparse-and-verify, and write.
+//!    date, reparse-and-verify, and write. Each price is written in the
+//!    journal's commodity for the currency Yahoo quoted it in
+//!    ([`PriceCurrencies`]), so SAP.DE's euros are never written as dollars.
 //!
 //! The write mutex ([`AppState::import_writes`]) is held across all three
 //! phases — including the `.await` in phase 2 — which is exactly what makes it
@@ -84,13 +86,17 @@ use axum::response::Response;
 use futures::stream::{self, StreamExt};
 use ledgeline_core::decimal::MAX_PARSE_PLACES;
 use ledgeline_core::edit::{EditError, render_amount, render_commodity, write_files_pinned};
-use ledgeline_core::holdings::{HoldingsScope, ScopeMode, compute_holdings};
-use ledgeline_core::model::{Amount, Commodity, Journal};
+use ledgeline_core::holdings::{
+    CurrencyCodes, HoldingsScope, QuoteCurrency, ScopeMode, compute_holdings, quote_currency,
+};
+use ledgeline_core::model::{Amount, AmountStyle, Commodity, Journal};
+use ledgeline_core::reports::PriceDb;
 use ledgeline_core::time::book::{Coverage, coverage, relative_to};
 use ledgeline_core::vault::{Revision, VaultPath};
 use ledgeline_core::{Dec, journals};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -103,7 +109,7 @@ use crate::price_files::{self, PRICES_DIR, PRICES_EXT, PRICES_INCLUDE};
 use crate::reports_api::{WireDec, compute, today_utc};
 use crate::security::no_store_json as no_store;
 use crate::tickers::{Tickers, Verdict, judge};
-use crate::yahoo::{FetchedPrice, Instrument, YahooError};
+use crate::yahoo::{ChartReply, FetchedPrice, Instrument, YahooError};
 
 /// How many symbols are fetched from Yahoo Finance at once. Bounded so a large
 /// portfolio does not open dozens of simultaneous connections; small enough
@@ -156,8 +162,10 @@ pub(crate) struct WirePricesStatus {
     /// `false` means no journal is bound to an editor, so the button is
     /// disabled and the page says why.
     editable: bool,
-    /// The commodity fetched prices are recorded in — the same base the
-    /// Stocks tab itself values everything in.
+    /// The Stocks tab's base: what a fetched price is recorded in when
+    /// Yahoo doesn't say its currency. A price Yahoo does say the currency of
+    /// is recorded in the journal's commodity for that currency
+    /// ([`PriceCurrencies`]).
     quote_commodity: String,
     /// Every currently-held symbol a quote will be fetched for.
     symbols: Vec<WirePriceSymbol>,
@@ -281,6 +289,11 @@ pub(crate) struct WirePriceResult {
     /// The fetched price, present for `updated` and `duplicate`.
     #[serde(skip_serializing_if = "Option::is_none")]
     price: Option<WireDec>,
+    /// The commodity `price` is in, present with it: the journal's own
+    /// commodity for the currency Yahoo quoted it in (`€` for EUR), else
+    /// that currency's ISO code ([`PriceCurrencies`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commodity: Option<String>,
     /// What Yahoo says it priced (`Bitcoin USD`), when it says.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
@@ -376,7 +389,12 @@ pub(crate) async fn update(
                             reply.instrument.clone(),
                             now_seconds(),
                         );
-                        (reply.data.into_iter().collect(), reply.instrument)
+                        ChartReply {
+                            data: reply.data.into_iter().collect(),
+                            quote: None,
+                            instrument: reply.instrument,
+                            currency: reply.currency,
+                        }
                     });
                 FetchOutcome::from_reply(symbol, result)
             }
@@ -449,8 +467,8 @@ fn prices_status(state: &AppState, editable: bool) -> Result<WirePricesStatus, A
 }
 
 /// Every currently-held stock symbol (from the same engine the Stocks tab
-/// renders from) with its resolved Yahoo ticker, plus the base commodity to
-/// record fetched prices in.
+/// renders from) with its resolved Yahoo ticker, plus the Holdings base: what
+/// a fetched price is recorded in when Yahoo doesn't say its currency.
 ///
 /// Deliberately unscoped and always "as of today" — a price update is a
 /// journal-wide fact, not something an account filter or a historical as-of
@@ -928,6 +946,7 @@ pub(crate) struct UpdatePlan {
     /// means including it from there.
     include_in: Option<usize>,
     as_of: String,
+    /// The Holdings base ([`symbols_to_price`]).
     quote: Commodity,
     /// The symbols to fetch: every held symbol that has somewhere to go.
     pub(crate) symbols: Vec<WirePriceSymbol>,
@@ -1036,26 +1055,168 @@ pub(crate) struct FetchOutcome {
     /// What the reply said the instrument is, for the guard in
     /// [`apply_update`].
     pub(crate) instrument: Option<Instrument>,
+    /// The currency the closes are quoted in, as Yahoo spells it (`EUR`,
+    /// `GBp`); `None` when the reply didn't say.
+    pub(crate) currency: Option<String>,
 }
 
 impl FetchOutcome {
-    /// A fetch's closes and instrument, or its error.
+    /// A fetch's closes, instrument and currency, or its error. The reply's
+    /// market quote is not read: it goes to the intraday cache instead.
     pub(crate) fn from_reply(
         symbol: WirePriceSymbol,
-        reply: Result<(Vec<FetchedPrice>, Option<Instrument>), YahooError>,
+        reply: Result<ChartReply<Vec<FetchedPrice>>, YahooError>,
     ) -> Self {
         match reply {
-            Ok((closes, instrument)) => Self {
+            Ok(reply) => Self {
                 symbol,
-                result: Ok(closes),
-                instrument,
+                result: Ok(reply.data),
+                instrument: reply.instrument,
+                currency: reply.currency,
             },
             Err(error) => Self {
                 symbol,
                 result: Err(error),
                 instrument: None,
+                currency: None,
             },
         }
+    }
+}
+
+/// Which of the journal's commodities each symbol's fetched prices are
+/// written in.
+///
+/// Yahoo says what currency a reply's closes are in (`meta.currency`). They
+/// are written in a journal commodity that stands for that currency
+/// ([`CurrencyCodes`]: `€` for EUR, `$` for USD, or for CAD where `$` is
+/// tagged `currency: CAD`), in this order: the commodity the symbol is
+/// already priced in, the Holdings base, the commodity the books write most.
+/// An untagged glyph that names several currencies takes a close in any of
+/// them ([`CurrencyCodes::fits`]), so books in `¥` keep their yen prices in
+/// `¥`. Books with no commodity for the currency get the ISO code itself
+/// (`P SAP.DE 180.00 EUR`) and a warning, except books in bare numbers: they
+/// get a bare number, as they always did, and a warning unless a `currency:`
+/// tag says their bare numbers are that currency. A quote in hundredths
+/// (`GBp`) is divided down to its currency first.
+///
+/// A reply that names no currency, or one Ledgeline can't read, is written in
+/// the base, as every price was before Yahoo's currency was read.
+pub(crate) struct PriceCurrencies<'j> {
+    journal: &'j Journal,
+    base: &'j Commodity,
+    as_of: &'j str,
+    codes: CurrencyCodes,
+    prices: PriceDb,
+    /// [`CurrencyCodes::commodities_by_iso`], a pass over every posting, built
+    /// only once some price is in neither the symbol's own commodity nor the
+    /// base.
+    by_iso: OnceCell<BTreeMap<String, Commodity>>,
+}
+
+/// What [`PriceCurrencies::written_in`] chose for one symbol.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct WrittenIn<'q> {
+    pub(crate) commodity: Commodity,
+    /// The currency the closes are quoted in, when Yahoo said.
+    quote: Option<QuoteCurrency<'q>>,
+    /// Why the price is in a currency the books don't otherwise use.
+    pub(crate) warning: Option<String>,
+}
+
+impl<'j> PriceCurrencies<'j> {
+    pub(crate) fn new(journal: &'j Journal, base: &'j Commodity, as_of: &'j str) -> Self {
+        Self {
+            journal,
+            base,
+            as_of,
+            codes: CurrencyCodes::from_tags(&journal.commodity_tags),
+            prices: PriceDb::from_source(&journal.prices),
+            by_iso: OnceCell::new(),
+        }
+    }
+
+    /// Where `symbol`'s closes, quoted in `currency`, are written.
+    pub(crate) fn written_in<'q>(&self, symbol: &str, currency: Option<&'q str>) -> WrittenIn<'q> {
+        let in_base = |quote, warning| WrittenIn {
+            commodity: self.base.clone(),
+            quote,
+            warning,
+        };
+        let Some(quote) = currency.and_then(quote_currency) else {
+            return in_base(None, None);
+        };
+        let fits = |commodity: &Commodity| self.codes.fits(&commodity.0, quote.iso);
+        let commodity = self
+            .prices
+            .lookup(&Commodity(symbol.to_string()), self.as_of)
+            .map(|priced| priced.commodity.clone())
+            .filter(fits)
+            .or_else(|| fits(self.base).then(|| self.base.clone()))
+            .or_else(|| {
+                self.by_iso
+                    .get_or_init(|| self.codes.commodities_by_iso(self.journal))
+                    .get(quote.iso)
+                    .cloned()
+            });
+        let iso = quote.iso;
+        match commodity {
+            Some(commodity) => WrittenIn {
+                commodity,
+                quote: Some(quote),
+                warning: None,
+            },
+            // Books in bare numbers never get a commodity they don't write.
+            None if self.base.0.is_empty() => {
+                in_base(Some(quote), Some(self.bare_number_warning(symbol, iso)))
+            }
+            None => WrittenIn {
+                commodity: Commodity(iso.to_string()),
+                quote: Some(quote),
+                warning: Some(format!(
+                    "{symbol}'s price is in {iso}, a currency these books have no commodity \
+                     for, so it was written as {iso}. If one of your commodities is {iso}, add \
+                     currency: {iso} to its commodity directive."
+                )),
+            },
+        }
+    }
+
+    /// Why a close in `iso` went into these bare-number books as a bare
+    /// number: they don't say their bare numbers are `iso`. With no
+    /// `currency:` tag on the empty commodity it suggests one; with a tag
+    /// naming another currency it says the price may be wrong.
+    fn bare_number_warning(&self, symbol: &str, iso: &str) -> String {
+        if let Some(declared) = self.codes.iso_code("") {
+            return format!(
+                "{symbol}'s price is in {iso}, but these books' bare numbers are {declared} \
+                 (their currency: tag), and it was written as a bare number all the same. \
+                 Check it."
+            );
+        }
+        let declares_bare_numbers = self
+            .journal
+            .commodity_styles
+            .iter()
+            .any(|(commodity, _)| commodity.0.is_empty());
+        let how = if declares_bare_numbers {
+            format!("a currency: tag on their commodity directive, such as currency: {iso}")
+        } else {
+            format!("a commodity directive, such as commodity 1,000.00 ; currency: {iso}")
+        };
+        format!(
+            "{symbol}'s price is in {iso} and was written as a bare number, like these books' \
+             other amounts. Say which currency your bare numbers are with {how}."
+        )
+    }
+}
+
+impl WrittenIn<'_> {
+    /// `close`, as quoted, in whole units of [`Self::commodity`]: 7,100
+    /// pence is 71 pounds. `None` only past `Dec`'s range.
+    fn major(&self, close: Dec) -> Option<Dec> {
+        self.quote
+            .map_or(Some(close), |quote| quote.to_major(close).ok())
     }
 }
 
@@ -1080,11 +1241,16 @@ pub(crate) fn apply_update(
 
     let mut results: Vec<WirePriceResult> = Vec::with_capacity(fetched.len());
     let mut new_lines: Vec<NewLines> = plan.files.iter().map(|_| Vec::new()).collect();
+    let currencies = PriceCurrencies::new(journal, &plan.quote, &plan.as_of);
+    // Each price commodity's style, found once: for a code the books never
+    // write, finding none means looking through every price.
+    let mut styles: HashMap<Commodity, AmountStyle> = HashMap::new();
 
     for FetchOutcome {
         symbol,
         result,
         instrument,
+        currency,
     } in fetched
     {
         let Some(&at) = plan.routes.get(&symbol.symbol) else {
@@ -1120,18 +1286,32 @@ pub(crate) fn apply_update(
             Verdict::Warn(message) => Some(message),
             Verdict::Accept => symbol.note.clone(),
         };
+        // The journal's commodity for the currency Yahoo quoted it in.
+        let written = currencies.written_in(&symbol.symbol, currency.as_deref());
+        let warning = match (warning, written.warning.clone()) {
+            (Some(first), Some(second)) => Some(format!("{first} {second}")),
+            (first, second) => first.or(second),
+        };
+        // The journal's own style for that commodity (two decimals when it
+        // established none).
+        let style = styles
+            .entry(written.commodity.clone())
+            .or_insert_with(|| infer_style(journal, &written.commodity, DEFAULT_QUOTE_PLACES))
+            .clone();
         for price in prices {
-            // The journal's own style for the base commodity (two decimals
-            // for a `$` ledger, when it established none), and the fetched
-            // price to its significant digits, never fewer decimals than
-            // that style ([`fetched_quantity`]).
+            // The close in whole units (pence to pounds), to its significant
+            // digits, never fewer decimals than the style's
+            // ([`fetched_quantity`]). Only out of `Dec`'s range is there no
+            // such number, which no parsed close reaches.
             //
             // Rounded ABOVE the duplicate branch, not inside the write branch:
             // both outcomes report `price` on the wire, and a `duplicate`
             // echoing the raw `f64` tail while an `updated` echoed `228.00`
             // would be two different answers to one question.
-            let style = infer_style(journal, &plan.quote, DEFAULT_QUOTE_PLACES);
-            let quantity = fetched_quantity(price.quantity, style.precision);
+            let Some(close) = written.major(price.quantity) else {
+                continue;
+            };
+            let quantity = fetched_quantity(close, style.precision);
             let on_record = file
                 .read
                 .as_ref()
@@ -1141,9 +1321,9 @@ pub(crate) fn apply_update(
             } else {
                 let amount = Amount {
                     commodity_as_written: None,
-                    commodity: plan.quote.clone(),
+                    commodity: written.commodity.clone(),
                     quantity,
-                    style,
+                    style: style.clone(),
                     cost: None,
                     lot: None,
                 };
@@ -1165,6 +1345,7 @@ pub(crate) fn apply_update(
                 journal_id: Some(file.id.clone()),
                 date: Some(price.date),
                 price: Some(WireDec::from(quantity)),
+                commodity: Some(written.commodity.0.clone()),
                 name: name.clone(),
                 warning: warning.clone(),
             });
@@ -1450,6 +1631,7 @@ fn no_price(symbol: WirePriceSymbol, outcome: Outcome) -> WirePriceResult {
         journal_id: None,
         date: None,
         price: None,
+        commodity: None,
         name: None,
     }
 }
@@ -1767,6 +1949,228 @@ mod tests {
     use super::*;
     use ledgeline_core::model::{Commodity as CoreCommodity, PriceDirective};
     use std::path::PathBuf;
+
+    fn parsed(text: &str) -> Journal {
+        ledgeline_core::parse_journal(text, "test.journal").expect("parses")
+    }
+
+    fn fixture(name: &str) -> Journal {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/conversions")
+            .join(name);
+        parsed(&std::fs::read_to_string(path).expect("the fixture reads"))
+    }
+
+    /// `(commodity, warned)` for `symbol`'s closes quoted in `currency`.
+    fn written_in(
+        journal: &Journal,
+        base: &str,
+        symbol: &str,
+        currency: Option<&str>,
+    ) -> (String, bool) {
+        let base = Commodity(base.to_string());
+        let written =
+            PriceCurrencies::new(journal, &base, "2026-07-01").written_in(symbol, currency);
+        (written.commodity.0, written.warning.is_some())
+    }
+
+    /// The ₹ book's dollars and euros are its own `$` and `€`: an AAPL close
+    /// is never written in rupees, nor SAP's euros as dollars.
+    #[test]
+    fn each_price_goes_in_the_books_commodity_for_its_currency() {
+        let journal = fixture("multi-currency.journal");
+        for base in ["₹", "$"] {
+            assert_eq!(
+                written_in(&journal, base, "AAPL", Some("USD")),
+                ("$".to_string(), false)
+            );
+            assert_eq!(
+                written_in(&journal, base, "SAP", Some("EUR")),
+                ("€".to_string(), false)
+            );
+            assert_eq!(
+                written_in(&journal, base, "VTI", Some("USD")),
+                ("$".to_string(), false)
+            );
+        }
+        assert_eq!(
+            written_in(&journal, "₹", "INFY", Some("INR")),
+            ("₹".to_string(), false)
+        );
+    }
+
+    /// A reply that doesn't say its currency, or says something unreadable,
+    /// is written in the base as before.
+    #[test]
+    fn a_price_with_no_currency_goes_in_the_base() {
+        let journal = fixture("multi-currency.journal");
+        assert_eq!(
+            written_in(&journal, "₹", "AAPL", None),
+            ("₹".to_string(), false)
+        );
+        assert_eq!(
+            written_in(&journal, "₹", "AAPL", Some("dollars")),
+            ("₹".to_string(), false)
+        );
+    }
+
+    /// A currency the books never write is written as its ISO code, and
+    /// said so.
+    #[test]
+    fn a_currency_the_books_dont_use_is_written_as_its_code_with_a_warning() {
+        let journal = parsed(
+            "commodity $1,000.00\n\n2026-01-05 buy\n    assets:broker    2 SAP.DE @ $190.00\n    \
+             assets:cash\n",
+        );
+        let base = Commodity("$".to_string());
+        let written =
+            PriceCurrencies::new(&journal, &base, "2026-07-01").written_in("SAP.DE", Some("EUR"));
+        assert_eq!(written.commodity.0, "EUR");
+        let warning = written.warning.expect("a warning");
+        assert!(warning.contains("SAP.DE's price is in EUR"), "{warning}");
+        assert!(warning.contains("currency: EUR"), "{warning}");
+    }
+
+    /// Where `$` is tagged `currency: CAD`, a Canadian close is `$` and a US
+    /// one is not.
+    #[test]
+    fn a_currency_tag_decides_which_dollar_a_price_is_in() {
+        let journal = fixture("dollar-is-cad.journal");
+        assert_eq!(
+            written_in(&journal, "$", "SHOP", Some("CAD")),
+            ("$".to_string(), false)
+        );
+        assert_eq!(
+            written_in(&journal, "$", "AAPL", Some("USD")),
+            ("USD".to_string(), true)
+        );
+    }
+
+    /// A symbol already priced in one spelling of a currency keeps it.
+    #[test]
+    fn a_symbol_keeps_the_spelling_it_is_already_priced_in() {
+        let journal = parsed(
+            "P 2026-01-02 SAP 170.00 EUR\n\n2026-01-05 eat\n    expenses:food    €10.00\n    \
+             assets:cash\n\n2026-01-06 eat\n    expenses:food    €10.00\n    assets:cash\n",
+        );
+        assert_eq!(
+            written_in(&journal, "$", "SAP", Some("EUR")),
+            ("EUR".to_string(), false)
+        );
+        assert_eq!(
+            written_in(&journal, "$", "ADS", Some("EUR")),
+            ("€".to_string(), false),
+            "a symbol with no price of its own takes the most written"
+        );
+    }
+
+    /// Books in `¥`, `kr` or `₨` keep writing it for the currencies it may
+    /// mean, with no warning; another currency still gets its code.
+    #[test]
+    fn a_glyph_naming_several_currencies_keeps_their_prices() {
+        for (glyph, isos) in [
+            ("¥", &["JPY", "CNY"][..]),
+            ("kr", &["SEK", "NOK", "DKK", "ISK"][..]),
+            ("₨", &["PKR", "LKR", "NPR", "INR"][..]),
+        ] {
+            let journal = parsed(&format!(
+                "2026-01-05 lunch\n    expenses:food    {glyph}1200\n    assets:cash\n"
+            ));
+            for iso in isos {
+                assert_eq!(
+                    written_in(&journal, glyph, "LOCAL", Some(iso)),
+                    (glyph.to_string(), false),
+                    "{glyph} {iso}"
+                );
+            }
+            assert_eq!(
+                written_in(&journal, glyph, "AAPL", Some("USD")),
+                ("USD".to_string(), true),
+                "{glyph}"
+            );
+            assert_eq!(
+                written_in(&journal, "$", "LOCAL", Some(isos[0])),
+                (glyph.to_string(), false),
+                "the most written, when the base isn't it"
+            );
+        }
+        // Tagged, the glyph is one currency only.
+        let yuan = parsed(
+            "commodity ¥1,000.00  ; currency: CNY\n\n2026-01-05 lunch\n    expenses:food    \
+             ¥80\n    assets:cash\n",
+        );
+        assert_eq!(
+            written_in(&yuan, "¥", "7203.T", Some("JPY")),
+            ("JPY".to_string(), true)
+        );
+    }
+
+    /// Books in bare numbers get bare prices, never a commodity they don't
+    /// write, and a note unless a tag says the bare numbers are the price's
+    /// currency.
+    #[test]
+    fn a_bare_number_book_keeps_bare_prices() {
+        const ENTRY: &str = "2026-01-05 lunch\n    expenses:food    12.00\n    assets:cash\n";
+        let warning = |journal: &Journal, currency: &str| {
+            let base = Commodity(String::new());
+            let written = PriceCurrencies::new(journal, &base, "2026-07-01")
+                .written_in("AAPL", Some(currency));
+            assert_eq!(written.commodity.0, "", "a bare number");
+            written.warning
+        };
+
+        let untagged = parsed(ENTRY);
+        let hint = warning(&untagged, "USD").expect("a note");
+        assert!(hint.contains("AAPL's price is in USD"), "{hint}");
+        assert!(
+            hint.contains("commodity 1,000.00 ; currency: USD"),
+            "{hint}"
+        );
+
+        let styled = parsed(&format!("commodity 1.000,00\n\n{ENTRY}"));
+        let hint = warning(&styled, "USD").expect("a note");
+        assert!(
+            hint.contains("a currency: tag on their commodity directive"),
+            "{hint}"
+        );
+        assert!(!hint.contains("1,000.00"), "{hint}");
+
+        let usd = parsed(&format!("commodity 1,000.00  ; currency: USD\n\n{ENTRY}"));
+        assert_eq!(warning(&usd, "USD"), None, "the tag says so");
+        let other = warning(&usd, "EUR").expect("a note");
+        assert!(other.contains("bare numbers are USD"), "{other}");
+
+        // A commodity the books do write still takes its own currency.
+        let euros = parsed(&format!(
+            "{ENTRY}\n2026-01-06 coffee\n    expenses:food    €3.00\n    assets:cash\n"
+        ));
+        assert_eq!(
+            written_in(&euros, "", "SAP", Some("EUR")),
+            ("€".to_string(), false)
+        );
+        // And a reply with no currency is the base's, as ever.
+        assert_eq!(
+            written_in(&untagged, "", "AAPL", None),
+            (String::new(), false)
+        );
+    }
+
+    /// London's pence are divided down to pounds.
+    #[test]
+    fn a_close_in_pence_is_written_in_pounds() {
+        let journal = parsed("2026-01-05 tea\n    expenses:food    £3.00\n    assets:cash\n");
+        let base = Commodity("$".to_string());
+        let currencies = PriceCurrencies::new(&journal, &base, "2026-07-01");
+        let written = currencies.written_in("VOD.L", Some("GBp"));
+        assert_eq!(written.commodity.0, "£");
+        assert_eq!(
+            written.major(Dec::new(710_050, 2)),
+            Some(Dec::new(710_050, 4))
+        );
+        let rand = currencies.written_in("NPN.JO", Some("ZAc"));
+        assert_eq!(rand.commodity.0, "ZAR");
+        assert_eq!(rand.major(Dec::new(100, 0)), Some(Dec::new(1, 0)));
+    }
 
     fn price_directive(date: &str, commodity: &str, source_file: &str) -> PriceDirective {
         use ledgeline_core::decimal::Dec;
