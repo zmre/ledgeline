@@ -60,7 +60,8 @@ would appear on it.
 
 "Currency" means a symbol like `$`, `€` or `£`, or a three-letter ISO code
 that your journal uses as money: one that is posted to a cash, liability,
-income or expense account, or that a cost is written in (`@ 5 CHF`). Some codes
+income or expense account, that a cost is written in (`@ 5 CHF`), or that a
+`P` price is written in (`P 2026-06-30 SAP 180.00 EUR`). Some codes
 are also tickers. `BND` is both the Brunei dollar and Vanguard's bond fund.
 Bought and held in a brokerage account, never spent or banked, `BND` is the
 fund, so it lands on Stocks.
@@ -77,7 +78,7 @@ To override this rule, use the [`holdings:` tag](tags.md#the-holdings-tag).
 | Column     | Meaning                                                              |
 |------------|----------------------------------------------------------------------|
 | Value      | The account's balance at the as-of date, priced in its currency (see [below](#holdings-in-more-than-one-currency)). |
-| Cost       | The same balance at cost (hledger's `-B`).                            |
+| Cost       | The same balance at cost (hledger's `-B`), money in another currency at the rate on the day it was paid. |
 | Change     | Value − reference (see below).                                        |
 | Change %   | Change ÷ reference.                                                   |
 
@@ -136,9 +137,10 @@ purchase, for want of a `P` price, is named in a notice above the table.
 
 Show in values each holding through the currency it is quoted in: its latest
 price there, converted at the rate on the as-of date. A newer quote therefore
-wins over an older direct price, such as the one implied by buying a dollar
-stock with euros. hledger's `-X` uses a direct price when there is one, so for
-a holding like that its figure can differ.
+wins over an older price implied by a purchase, such as buying a dollar stock
+with euros. hledger's `-X` uses a direct price when there is one, so for a
+holding like that its figure can differ. A holding with a `P` price of its own
+in the chosen currency is valued at that price, as hledger's `-X` values it.
 
 A holding that nothing converts stays in its own currency, in its own totals
 row, and a banner names it: *No price converts AUD to $, so holdings in AUD
@@ -170,8 +172,10 @@ $370.60, a gain of $25.40:
 
 hledger's `bal --gain -X '$'` reports $22.00 for this holding, the price part
 alone, because it converts the cost at today's rate ([Costs in another
-currency](basis.md#costs-in-another-currency) has more). A holding bought in
-the currency it is shown in has no split.
+currency](basis.md#costs-in-another-currency) has more). A holding quoted in
+the currency it is shown in has no split. Nor has one valued at a `P` price of
+its own in the chosen currency: the exchange rate takes no part in that value,
+so the gain tile shows no split either.
 
 ## Scope, dates and the account chooser
 

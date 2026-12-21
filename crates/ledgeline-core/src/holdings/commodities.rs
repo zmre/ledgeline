@@ -137,6 +137,32 @@ impl Currencies {
         self
     }
 
+    /// These currencies, plus every ISO code among `priced_in`, the
+    /// commodities a journal's prices are written in: `P USD INR83` is an
+    /// exchange rate and `P SAP 180 EUR` a quote in euros, so `INR` and `EUR`
+    /// are money though no posting moves them. The converted reports read
+    /// money by the same rule ([`crate::reports::ReportPrices`]), so Holdings
+    /// and they agree about what a holding is quoted in and what to show it
+    /// in.
+    ///
+    /// A price implied by a cost adds nothing: the commodity of a cost is
+    /// money already ([`Self::from_journal`]).
+    //
+    // MERGE SEAM: `reports/conversion.rs` applies this rule inline twice
+    // (`Money::among`, `ReportPrices::is_currency`); both could call this.
+    #[must_use]
+    pub fn with_priced_codes<'c>(
+        mut self,
+        priced_in: impl IntoIterator<Item = &'c Commodity>,
+    ) -> Self {
+        for target in priced_in {
+            if is_iso_code(&target.0) && !self.money.contains(&target.0) {
+                self.money.insert(target.0.clone());
+            }
+        }
+        self
+    }
+
     /// [`Self::from_journal`] with types resolved against `declared`.
     #[must_use]
     pub fn from_declared(txns: &[Transaction], declared: &BTreeMap<String, AccountType>) -> Self {
@@ -1112,6 +1138,26 @@ mod tests {
             &[],
         )];
         assert!(currencies(&banked).is_currency("BND"));
+    }
+
+    /// A price written in an ISO code makes the code money, though no posting
+    /// moves it (`P SAP 180 EUR`, `P USD INR83`). Only the commodity a price
+    /// is written IN counts, and only an ISO code: `P BTC 15 ETH` prices in a
+    /// coin, and `P BND $72` prices the fund, not in it.
+    #[test]
+    fn an_iso_code_a_price_is_written_in_is_money() {
+        let priced_in = [
+            Commodity("EUR".to_string()),
+            Commodity("INR".to_string()),
+            Commodity("ETH".to_string()),
+            Commodity("$".to_string()),
+        ];
+        let known = Currencies::default().with_priced_codes(&priced_in);
+        assert!(known.is_currency("EUR"));
+        assert!(known.is_currency("INR"));
+        assert!(known.is_security("ETH"));
+        assert!(known.is_security("BND"));
+        assert!(Currencies::default().is_security("EUR"));
     }
 
     /// Bare-number amounts are money wherever they sit, like a glyph: a book
