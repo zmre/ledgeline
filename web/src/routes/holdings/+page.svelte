@@ -50,7 +50,15 @@
     import type {HoldingOption} from "#lib/holdings/ui/selection.js";
     import UpdatePricesButton from "#lib/holdings/ui/UpdatePricesButton.svelte";
     import {startHoldingsUrlSync} from "#lib/holdings/ui/urlSync.js";
-    import {formatUnitsWith, fromCostsNote, otherCurrenciesNote, partitionShortPositions, shortPositionNote, unconvertedNote} from "#lib/holdings/ui/view.js";
+    import {
+        alsoHeld,
+        formatUnitsWith,
+        fromCostsNote,
+        otherCurrenciesNote,
+        partitionShortPositions,
+        shortPositionNote,
+        unconvertedNote,
+    } from "#lib/holdings/ui/view.js";
     import {formatChartValue, formatCompactChartValue} from "#lib/insights/series.js";
     import ExportButton from "#ui/components/ExportButton.svelte";
     import {choiceParams, holdingsData, holdingsScope, holdingsTab, liveFor, otherHoldingsData} from "#lib/stores/holdings.svelte.js";
@@ -235,6 +243,8 @@
     const inBase = <T extends {currency?: string}>(rows: readonly T[]): T[] => rows.filter((row) => row.currency === undefined || row.currency === base);
     const baseShown = $derived(inBase(positions.shown));
     const otherCurrencies = $derived(report === null ? null : otherCurrenciesNote(report.totalsByCurrency, report.base, format));
+    // The same, compact, for the Insights header: it shows while the panel is folded.
+    const alsoHeldShort = $derived(report === null ? [] : alsoHeld(report.totalsByCurrency, report.base, format));
     // Banners about the conversion the loaded report was asked for.
     const unconverted = $derived(unconvertedNote(report?.meta?.unpriced, holdingsData.scope?.commodities.showIn ?? null));
     const ratesFromCosts = $derived(fromCostsNote(report?.meta?.fromCosts));
@@ -383,6 +393,11 @@
                                 <span class="min-w-0 text-sm">
                                     <span class="mr-1 text-muted">Market value</span>
                                     <span class="font-semibold whitespace-nowrap">{format(report.totals.marketValue)}</span>
+                                    {#if alsoHeldShort.length > 0}
+                                        <span class="text-muted" data-testid="holdings-also-held" title={otherCurrencies ?? undefined}>
+                                            {#each alsoHeldShort as held, i (i)}<span class="whitespace-nowrap"> + {held}</span>{/each}
+                                        </span>
+                                    {/if}
                                 </span>
                             </div>
                             <div class="collapse-content flex flex-col gap-4">

@@ -402,6 +402,19 @@ export function otherCurrenciesNote<T extends {marketValue: Dec} | {value: Dec}>
 }
 
 /**
+ * What the Insights header adds after the market value in `base` so a folded
+ * panel still says what else is held: each other currency's market value,
+ * formatted, in `byCurrency`'s order. Empty when everything is in `base`.
+ */
+export function alsoHeld(
+    byCurrency: readonly CurrencyTotals<{marketValue: Dec}>[] | undefined,
+    base: string,
+    format: (v: Dec, commodity: string) => string
+): string[] {
+    return (byCurrency ?? []).filter((group) => group.currency !== base).map((group) => format(group.totals.marketValue, group.currency));
+}
+
+/**
  * The banner for a Show in that could not convert everything: which
  * currencies stayed as they are. Null when nothing was left unconverted.
  */

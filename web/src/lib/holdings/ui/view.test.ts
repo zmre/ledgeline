@@ -5,6 +5,7 @@ import type {AmountStyle} from "#lib/domain/types.js";
 import {DEFAULT_PALETTE} from "#lib/format/palette.js";
 import type {Holding, OtherHolding} from "#lib/holdings/types.js";
 import {
+    alsoHeld,
     EM_DASH,
     fitFontSize,
     formatGainPct,
@@ -450,6 +451,18 @@ describe("UNIT holdings/ui/view — currencies", () => {
         expect(otherCurrenciesNote(undefined, "$", fmt)).toBeNull();
         const other = [{currency: "$", totals: {value: dec(2000000, 2), cost: null, change: null, changePct: null}}];
         expect(otherCurrenciesNote(other, "€", fmt, "The chart counts")).toBe("The chart counts only the holdings in €. Also held: $20,000.00.");
+    });
+
+    it("gives the Insights header each other currency's market value, so a folded panel still says it", () => {
+        const totals = (cents: number) => ({marketValue: dec(cents, 2), basis: null, gain: null, gainPct: null, realised: null});
+        const groups = [
+            {currency: "$", totals: totals(335000)},
+            {currency: "€", totals: totals(36000)},
+            {currency: "₹", totals: totals(100000)},
+        ];
+        expect(alsoHeld(groups, "$", fmt)).toEqual(["€360.00", "₹1,000.00"]);
+        expect(alsoHeld(groups.slice(0, 1), "$", fmt)).toEqual([]);
+        expect(alsoHeld(undefined, "$", fmt)).toEqual([]);
     });
 
     it("names the currencies a Show in could not convert", () => {

@@ -115,7 +115,9 @@ written in.
 The table then has one totals row per currency, such as **Total in $** and
 **Total in €**. The stat tiles, the pie and the chart are in one currency: the
 one most of your holdings are quoted in. A line above the tiles names what
-else is held, such as *Also held: €360.00*.
+else is held, such as *Also held: €360.00*, and the Insights header adds it
+after the market value (*$3,350.00 + €360.00*), so it shows with the panel
+folded too.
 
 When two prices on the same date put a holding in two currencies, the one you
 bought it in wins.
