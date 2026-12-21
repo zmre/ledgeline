@@ -44,8 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         })
         refresh()
 
-        // The clock may have moved (a wake, a change of the clock, midnight).
-        refresh(on: [NSWorkspace.didWakeNotification], from: NSWorkspace.shared.notificationCenter)
+        // The clock may have moved (a wake, a change of the clock, midnight),
+        // or the volume the books are on came back.
+        refresh(on: [NSWorkspace.didWakeNotification, NSWorkspace.didMountNotification], from: NSWorkspace.shared.notificationCenter)
         refresh(on: [.NSSystemClockDidChange, .NSCalendarDayChanged], from: .default)
 
         if !UserDefaults.standard.bool(forKey: Self.welcomedKey) {
@@ -214,13 +215,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     private func openPanel(search: Bool = false) {
-        guard let core else { return }
         if panel.isOpen {
             if search { panel.openSearch() }
             return
         }
-        let state = core.state()
-        self.state = state
+        // Everything, not just the panel: the menu bar too, and the tick if a
+        // failed read stopped it.
+        refresh()
+        guard let state else { return }
         let welcome = !UserDefaults.standard.bool(forKey: Self.welcomedKey)
         panel.open(state: state, welcome: welcome, under: statusItem?.button?.window)
         statusItem?.button?.highlight(true)
