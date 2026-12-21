@@ -27,18 +27,15 @@
 //! # Valuation
 //!
 //! A bar compares an actual with its goal, so both must be in one commodity.
-//! An actual holding other commodities (a $ goal against $ and EUR spending)
-//! is valued in the GOAL's commodity through the journal's `P` directives at
-//! the span's last day ([`value_in_goal_commodity`]). That is what
-//! `hledger bal --budget -V -b FROM -e TO` prints for its one column: `-V` is
-//! `--value=end`, the end of a single-period report is its last day, and
-//! without `--infer-market-prices` only `P` directives count. The goal itself
-//! is never converted. A line whose goal is empty over the span (a yearly goal
-//! viewed over a later month) has no commodity to value into, so it takes
-//! `-V`'s own rule: each commodity in its latest price's commodity. A
-//! commodity with no price path to the goal's stays as it is, the line keeps two commodities, and its bar is withheld with a
-//! [`LabelKind::Unpriced`] label naming what could not be valued.
-//! `tests/budget_valued_golden.rs` holds this to the CLI.
+//! The summary converts nothing itself: it reads a report already filtered and
+//! converted by the Commodities choice
+//! ([`budget_report_converted`](super::budget::budget_report_converted)), whose
+//! actuals are valued at each posting's date and whose goals on the day their
+//! rule fires. As recorded, a $ goal against $ and EUR spending keeps the EUR
+//! as it is. Whatever part of an actual is in another commodity than its goal's
+//! withholds the bar: a [`LabelKind::Unconverted`] label names it as recorded,
+//! and a [`LabelKind::Unpriced`] one when the conversion found no price for
+//! it (the report's `meta.unpriced`).
 //!
 //! # Signs
 //!
@@ -48,11 +45,9 @@
 
 use super::ReportError;
 use super::account_types::{AccountType, is_account_type};
-use super::balance_sheet::valued_keeping_unpriced;
 use super::budget::{BudgetGaps, BudgetReport};
 use super::mixed_amount::MixedAmount;
 use super::periods::{bucket_start, days_between};
-use super::prices::{PriceDb, ValuationMeta, value_at};
 use crate::decimal::Dec;
 use crate::model::{Commodity, PeriodExpr};
 use std::collections::{BTreeMap, BTreeSet};
@@ -197,67 +192,9 @@ fn sole_commodity(amount: &MixedAmount) -> Option<&Commodity> {
     }
 }
 
-/// `actual` valued in `goal`'s commodity at `at`, the way
-/// `hledger bal --budget -V` values a single-period report at its last day.
-///
-/// Prices come from `prices` (the journal's `P` directives) through the
-/// engine's ordinary valuation ([`valued_keeping_unpriced`]), direct or
-/// chained. A commodity with no price path to the goal's is kept as it is, so
-/// the result still holds it and the bar has no verdict. Unchanged when the
-/// goal is in several commodities (there is no one commodity to value into)
-/// and when `actual` is already all in the goal's commodity. The goal is never
-/// converted.
-///
-/// An EMPTY goal (a budgeted account whose rule did not fire in the span, like
-/// a `~ yearly` goal viewed over one later month) names no commodity, so each
-/// commodity is valued in its own latest price's commodity instead, which is
-/// `-V`'s own rule when no target is given.
-///
-/// # Errors
-/// [`ReportError::Decimal`] on overflow.
-pub fn value_in_goal_commodity(
-    actual: &MixedAmount,
-    goal: &MixedAmount,
-    prices: &PriceDb,
-    at: &str,
-) -> Result<MixedAmount, ReportError> {
-    if goal.is_empty() {
-        return value_by_latest_price(actual, prices, at);
-    }
-    let Some(target) = sole_commodity(goal) else {
-        return Ok(actual.clone());
-    };
-    if actual.iter().all(|(commodity, _)| commodity == target) {
-        return Ok(actual.clone());
-    }
-    valued_keeping_unpriced(actual, target, prices, at, &mut ValuationMeta::default())
-}
-
-/// Each commodity of `actual` valued in the commodity of its latest price at
-/// `at` (hledger's `-V` with no target); a commodity with no price is kept.
-fn value_by_latest_price(
-    actual: &MixedAmount,
-    prices: &PriceDb,
-    at: &str,
-) -> Result<MixedAmount, ReportError> {
-    let mut out = MixedAmount::new();
-    for (commodity, qty) in actual.iter() {
-        match prices.lookup(commodity, at) {
-            Some(price) => {
-                let one = MixedAmount::single(commodity.clone(), *qty);
-                let value = value_at(&one, price.commodity, prices, at, None)?;
-                out.accumulate(price.commodity, value)?;
-            }
-            None => out.accumulate(commodity, *qty)?,
-        }
-    }
-    out.drop_zeros();
-    Ok(out)
-}
-
-/// The part of `actual` in a commodity other than `goal`'s one commodity:
-/// what valuation could not convert. Empty when the goal is empty or in
-/// several commodities, which have no one commodity to compare in.
+/// The part of `actual` in a commodity other than `goal`'s one commodity: what
+/// the bar cannot compare. Empty when the goal is empty or in several
+/// commodities, which have no one commodity to compare in.
 ///
 /// # Errors
 /// [`ReportError::Decimal`] on overflow.
@@ -431,8 +368,11 @@ pub enum LabelKind {
     /// An expense on pace with `amount` left.
     Left,
     /// No comparison: `amount` is the part of the actual in a commodity the
-    /// journal has no price for in the goal's commodity.
+    /// conversion found no price for in the goal's commodity.
     Unpriced,
+    /// No comparison: `amount` is the part of the actual in another commodity
+    /// than the goal's, left as recorded (nothing was asked to convert it).
+    Unconverted,
 }
 
 /// A bar's label: what kind of sentence, and the amount it quotes.
@@ -461,7 +401,7 @@ pub struct BudgetBar {
     pub pace: MixedAmount,
     /// `|goal| − |actual|`.
     pub remaining: MixedAmount,
-    /// `None` when the actual holds a commodity with no price in the goal's
+    /// `None` when the actual holds a commodity other than the goal's
     /// ([`unpriced_part`]), or when any of actual, goal or pace has no single
     /// magnitude (a goal in several commodities): there is no bar to draw and
     /// no verdict to give.
@@ -470,9 +410,11 @@ pub struct BudgetBar {
     pub label: BarLabel,
 }
 
-/// Build one bar from a span line (or a section's totals). `actual` is
-/// expected already valued ([`value_in_goal_commodity`]); whatever is left in
-/// another commodity than the goal's withholds the verdict.
+/// Build one bar from a span line (or a section's totals), both already in
+/// the report's basis. Whatever is left in another commodity than the goal's
+/// withholds the verdict, and the label names it: [`LabelKind::Unpriced`]
+/// when one of its commodities is in `unpriced` (the conversion found no
+/// price for it), else [`LabelKind::Unconverted`].
 ///
 /// # Errors
 /// [`ReportError::Decimal`] on overflow.
@@ -481,24 +423,28 @@ pub fn budget_bar(
     actual: &MixedAmount,
     goal: &MixedAmount,
     elapsed: Elapsed,
+    unpriced: &[Commodity],
 ) -> Result<BudgetBar, ReportError> {
     let income = primary_value(goal).is_some_and(|qty| qty < Dec::zero());
     let goal = magnitude(goal)?;
     let actual = magnitude(actual)?;
     let pace = pace_amount(&goal, elapsed)?;
     let remaining = goal.ma_add(&actual.ma_neg()?)?;
-    let unpriced = unpriced_part(&actual, &goal)?;
+    let other = unpriced_part(&actual, &goal)?;
     let health = match (
         primary_value(&actual),
         primary_value(&goal),
         primary_value(&pace),
     ) {
-        (Some(spent), Some(budget), Some(_)) if unpriced.is_empty() => {
+        (Some(spent), Some(budget), Some(_)) if other.is_empty() => {
             Some(budget_health(spent, budget, elapsed, income)?)
         }
+        // Anything spent against no goal is over it, in whatever commodities
+        // it was spent: no conversion is needed to compare with nothing.
+        _ if goal.is_zero() && !actual.is_zero() => Some(BudgetHealth::Over),
         _ => None,
     };
-    let label = bar_label(health, income, &actual, &pace, &remaining, unpriced)?;
+    let label = bar_label(health, income, &actual, &pace, &remaining, other, unpriced)?;
     Ok(BudgetBar {
         account: account.to_string(),
         income,
@@ -512,21 +458,30 @@ pub fn budget_bar(
 }
 
 /// The six sentences, three per column, plus "on plan" for an exact-zero
-/// remainder in either. A line with no health says why when it is an
-/// unpriced commodity, and is "on plan" otherwise (a goal in several
-/// commodities).
+/// remainder in either. A line with no health says why when part of its
+/// actual is in another commodity (`other`), unpriced or as recorded, and is
+/// "on plan" otherwise (a goal in several commodities).
 fn bar_label(
     health: Option<BudgetHealth>,
     income: bool,
     actual: &MixedAmount,
     pace: &MixedAmount,
     remaining: &MixedAmount,
-    unpriced: MixedAmount,
+    other: MixedAmount,
+    unpriced: &[Commodity],
 ) -> Result<BarLabel, ReportError> {
     let label = |kind, amount| Ok(BarLabel { kind, amount });
     let Some(health) = health else {
-        if !unpriced.is_empty() {
-            return label(LabelKind::Unpriced, Some(magnitude(&unpriced)?));
+        if !other.is_empty() {
+            let kind = if other
+                .iter()
+                .any(|(commodity, _)| unpriced.contains(commodity))
+            {
+                LabelKind::Unpriced
+            } else {
+                LabelKind::Unconverted
+            };
+            return label(kind, Some(magnitude(&other)?));
         }
         return label(LabelKind::OnPlan, None);
     };
@@ -595,10 +550,10 @@ pub struct BudgetSummary {
 /// Summarize `report` for the Budget tab as of `as_of`.
 ///
 /// `end` is the report's inclusive end; the span starts on the first day of
-/// its oldest bucket. Each line's actual is valued in its goal's commodity
-/// through `prices` at `end` ([`value_in_goal_commodity`]), as
-/// `hledger bal --budget -V` values its single column at the period's last
-/// day. Leaves are split into Income and Expenses by the
+/// its oldest bucket. Each line's actual and goal are the report's own,
+/// summed over its buckets: the report is already in the basis the reader
+/// chose ([`budget_report_converted`](super::budget::budget_report_converted)),
+/// so nothing is valued here. Leaves are split into Income and Expenses by the
 /// account's EFFECTIVE type ([`is_account_type`], subtypes folded — a declared
 /// `type: G` goal is income), never by name. Those two are the whole
 /// partition, as `budget_gaps` partitions: a goal on an account of neither
@@ -609,7 +564,6 @@ pub struct BudgetSummary {
 pub fn budget_summary(
     report: &BudgetReport,
     declared: &BTreeMap<String, AccountType>,
-    prices: &PriceDb,
     end: &str,
     as_of: &str,
 ) -> Result<BudgetSummary, ReportError> {
@@ -618,16 +572,8 @@ pub fn budget_summary(
         None => end.to_string(),
     };
     let elapsed = elapsed(&from, end, as_of);
-    let leaves = budget_leaves(&summarize_budget(report)?)
-        .into_iter()
-        .map(|line| {
-            let actual = match &line.goal {
-                Some(goal) => value_in_goal_commodity(&line.actual, goal, prices, end)?,
-                None => line.actual.clone(),
-            };
-            Ok(BudgetLine { actual, ..line })
-        })
-        .collect::<Result<Vec<_>, ReportError>>()?;
+    let leaves = budget_leaves(&summarize_budget(report)?);
+    let unpriced = &report.meta.unpriced;
     let sections = [
         (BudgetSectionKind::Revenue, AccountType::Revenue),
         (BudgetSectionKind::Expense, AccountType::Expense),
@@ -639,7 +585,7 @@ pub fn budget_summary(
             .filter(|line| is_account_type(&line.account, declared, ty))
             .cloned()
             .collect();
-        (!lines.is_empty()).then(|| section(kind, &lines, elapsed))
+        (!lines.is_empty()).then(|| section(kind, &lines, elapsed, unpriced))
     })
     .collect::<Result<Vec<_>, _>>()?;
     Ok(BudgetSummary {
@@ -655,18 +601,19 @@ fn section(
     kind: BudgetSectionKind,
     lines: &[BudgetLine],
     elapsed: Elapsed,
+    unpriced: &[Commodity],
 ) -> Result<BudgetSection, ReportError> {
     let (actual, goal) = budget_totals(lines)?;
     let bars = lines
         .iter()
         .map(|line| {
             let goal = line.goal.clone().unwrap_or_default();
-            budget_bar(&line.account, &line.actual, &goal, elapsed)
+            budget_bar(&line.account, &line.actual, &goal, elapsed, unpriced)
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(BudgetSection {
         kind,
-        overall: budget_bar("", &actual, &goal, elapsed)?,
+        overall: budget_bar("", &actual, &goal, elapsed, unpriced)?,
         bars,
     })
 }
@@ -743,8 +690,8 @@ pub fn annualised(
 
 #[cfg(test)]
 mod tests {
+    use super::super::conversion::{Conversion, ReportPrices, ShowIn};
     use super::*;
-    use crate::model::Commodity;
 
     fn usd(mantissa: i128, places: u32) -> MixedAmount {
         MixedAmount::single(Commodity("$".into()), Dec::new(mantissa, places))
@@ -866,6 +813,7 @@ mod tests {
             &usd(-2000, 0),
             &usd(-6000, 0),
             Elapsed { done: 1, span: 2 },
+            &[],
         )
         .unwrap();
         assert!(bar.income);
@@ -886,18 +834,26 @@ mod tests {
         let mut goal = usd(10, 0);
         goal.accumulate(&Commodity("EUR".into()), Dec::new(5, 0))
             .unwrap();
-        let bar = budget_bar("expenses:mixed", &usd(3, 0), &goal, Elapsed::WHOLE).unwrap();
+        let bar = budget_bar("expenses:mixed", &usd(3, 0), &goal, Elapsed::WHOLE, &[]).unwrap();
         assert_eq!(bar.health, None);
         assert_eq!(bar.label.kind, LabelKind::OnPlan);
     }
 
     /// The Budget tab's summary over `text`, monthly buckets ending `end`,
-    /// valued through the journal's own `P` directives.
-    fn summary_of(text: &str, end: &str, count: usize) -> BudgetSummary {
+    /// read under `conversion` through the journal's own prices.
+    fn summary_of(text: &str, end: &str, count: usize, conversion: &Conversion) -> BudgetSummary {
         let journal = crate::parse_journal(text, "valued.journal").expect("parses");
-        let report = super::super::budget::budget_report(
+        let prices = ReportPrices::new(
+            &journal.transactions,
+            &journal.prices,
+            &journal.commodity_aliases,
+        )
+        .expect("prices");
+        let report = super::super::budget::budget_report_converted(
             &journal.transactions,
             &journal.periodic_transactions,
+            &prices,
+            conversion,
             &super::super::budget::BudgetOpts {
                 end,
                 interval: super::super::periods::Interval::Monthly,
@@ -906,15 +862,20 @@ mod tests {
                 budget_desc: None,
             },
         )
-        .expect("report");
-        budget_summary(
-            &report,
-            &BTreeMap::new(),
-            &PriceDb::from_table(&journal.prices),
-            end,
-            end,
-        )
-        .expect("summary")
+        .expect("report")
+        .report;
+        budget_summary(&report, &BTreeMap::new(), end, end).expect("summary")
+    }
+
+    fn as_recorded() -> Conversion {
+        Conversion::default()
+    }
+
+    fn show_in(commodity: &str) -> Conversion {
+        Conversion {
+            show_in: ShowIn::In(Commodity(commodity.into())),
+            ..Conversion::default()
+        }
     }
 
     fn bar_for<'a>(summary: &'a BudgetSummary, account: &str) -> &'a BudgetBar {
@@ -958,27 +919,41 @@ P 2026-02-15 EUR $1.20
 ";
 
     #[test]
-    fn a_mixed_row_is_valued_in_the_goal_commodity_at_the_span_end() {
-        // January ends before the 1.20 price: 10 EUR at $1.10.
-        let january = summary_of(VALUED, "2026-01-31", 1);
+    fn as_recorded_a_mixed_row_keeps_its_other_commodity_and_says_so() {
+        let january = summary_of(VALUED, "2026-01-31", 1, &as_recorded());
+        let food = bar_for(&january, "expenses:food");
+        let mut both = usd(5000, 2);
+        both.accumulate(&Commodity("EUR".into()), Dec::new(10, 0))
+            .unwrap();
+        assert_eq!(food.actual, both);
+        assert_eq!(food.health, None);
+        assert_eq!(
+            food.label,
+            BarLabel {
+                kind: LabelKind::Unconverted,
+                amount: Some(eur(10, 0))
+            }
+        );
+    }
+
+    #[test]
+    fn shown_in_the_goal_commodity_a_flow_is_valued_at_its_date() {
+        // The cafe's 10 EUR on 01-20 is valued at that day's $1.10, whatever
+        // the span's end: a later price does not move an earlier flow.
+        let january = summary_of(VALUED, "2026-01-31", 1, &show_in("$"));
         let food = bar_for(&january, "expenses:food");
         assert_eq!(food.actual, usd(6100, 2));
         assert_eq!(food.goal, usd(10000, 2));
         assert_eq!(food.health, Some(BudgetHealth::Healthy));
         assert_eq!(food.label.kind, LabelKind::Left);
         assert_eq!(food.label.amount, Some(usd(3900, 2)));
-        // A span ending in February values the same January EUR at that day's
-        // price, $1.20, as `-V` values a whole column at its last day.
-        let both = summary_of(VALUED, "2026-02-28", 2);
-        assert_eq!(bar_for(&both, "expenses:food").actual, usd(6200, 2));
-        // A span ending the day before the February price still uses $1.10.
-        let before = summary_of(VALUED, "2026-02-14", 2);
-        assert_eq!(bar_for(&before, "expenses:food").actual, usd(6100, 2));
+        let both = summary_of(VALUED, "2026-02-28", 2, &show_in("$"));
+        assert_eq!(bar_for(&both, "expenses:food").actual, usd(6100, 2));
     }
 
     #[test]
     fn a_row_with_no_price_keeps_both_commodities_and_says_why() {
-        let summary = summary_of(VALUED, "2026-01-31", 1);
+        let summary = summary_of(VALUED, "2026-01-31", 1, &show_in("$"));
         let gifts = bar_for(&summary, "expenses:gifts");
         let mut both = usd(500, 2);
         both.accumulate(&Commodity("CHF".into()), Dec::new(10, 0))
@@ -1000,63 +975,81 @@ P 2026-02-15 EUR $1.20
     }
 
     #[test]
-    fn a_goal_stays_in_its_own_commodity() {
-        // The EUR goal is not valued into dollars (hledger's -V would); the
-        // dollar spending is valued into EUR instead, through the reversed
-        // EUR price: $55.00 at 1/1.10 EUR.
-        let summary = summary_of(VALUED, "2026-01-31", 1);
+    fn shown_in_one_commodity_a_goal_in_another_is_valued_on_the_day_it_fires() {
+        // February's 100 EUR goal fires on 02-01, at that day's $1.10: the
+        // $1.20 dated 02-15 comes later, as hledger's
+        // `bal --budget --value=then,$` reads it.
+        let february = summary_of(VALUED, "2026-02-28", 1, &show_in("$"));
+        let abroad = bar_for(&february, "expenses:abroad");
+        assert_eq!(abroad.goal, usd(11000, 2));
+        assert_eq!(abroad.health, Some(BudgetHealth::Healthy));
+        // January's fires on 01-01, before any EUR price: it stays in euros,
+        // so it can't be compared with the dollars spent abroad.
+        let january = summary_of(VALUED, "2026-01-31", 1, &show_in("$"));
+        let abroad = bar_for(&january, "expenses:abroad");
+        assert_eq!(abroad.goal, eur(100, 0));
+        assert_eq!(abroad.actual, usd(5500, 2));
+        assert_eq!(abroad.health, None);
+    }
+
+    #[test]
+    fn as_recorded_a_goal_stays_in_its_own_commodity() {
+        let summary = summary_of(VALUED, "2026-01-31", 1, &as_recorded());
         let abroad = bar_for(&summary, "expenses:abroad");
         assert_eq!(abroad.goal, eur(100, 0));
-        assert_eq!(abroad.actual.iter().count(), 1);
-        assert!(abroad.actual.get(&Commodity("EUR".into())).is_some());
-        assert!(abroad.health.is_some());
+        assert_eq!(abroad.actual, usd(5500, 2));
+        assert_eq!(abroad.health, None);
+        assert_eq!(abroad.label.kind, LabelKind::Unconverted);
     }
 
     #[test]
-    fn valuation_leaves_a_line_alone_when_there_is_nothing_to_convert() {
-        let db = PriceDb::build(&[]);
-        // Already all in the goal's commodity.
-        assert_eq!(
-            value_in_goal_commodity(&usd(5, 0), &usd(9, 0), &db, "2026-01-31").unwrap(),
-            usd(5, 0)
-        );
-        // A goal in several commodities has no one commodity to value into.
-        let mut goal = usd(10, 0);
-        goal.accumulate(&Commodity("EUR".into()), Dec::new(5, 0))
-            .unwrap();
-        assert_eq!(
-            value_in_goal_commodity(&eur(3, 0), &goal, &db, "2026-01-31").unwrap(),
-            eur(3, 0)
-        );
-    }
-
-    #[test]
-    fn an_empty_goal_values_each_commodity_in_its_own_price_commodity() {
-        let db = PriceDb::from_table(
-            &crate::parse_journal("P 2026-01-10 EUR $1.10\n", "p.journal")
-                .unwrap()
-                .prices,
-        );
-        let mut actual = eur(10, 0);
+    fn spending_in_several_commodities_against_no_goal_is_over() {
+        let mut actual = usd(41280, 2);
         actual
-            .accumulate(&Commodity("CHF".into()), Dec::new(4, 0))
+            .accumulate(&Commodity("EUR".into()), Dec::new(21000, 2))
             .unwrap();
-        let mut want = usd(1100, 2);
-        want.accumulate(&Commodity("CHF".into()), Dec::new(4, 0))
-            .unwrap();
+        let bar = budget_bar(
+            "expenses:travel",
+            &actual,
+            &MixedAmount::new(),
+            Elapsed::WHOLE,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(bar.health, Some(BudgetHealth::Over));
         assert_eq!(
-            value_in_goal_commodity(&actual, &MixedAmount::new(), &db, "2026-01-31").unwrap(),
-            want
+            bar.label,
+            BarLabel {
+                kind: LabelKind::Over,
+                amount: Some(actual)
+            }
         );
     }
 
     #[test]
     fn an_unconverted_single_commodity_actual_has_no_verdict() {
-        // 50 EUR with no price against a $100 goal is not "50 of 100".
-        let bar = budget_bar("expenses:abroad", &eur(50, 0), &usd(100, 0), Elapsed::WHOLE).unwrap();
+        // 50 EUR against a $100 goal is not "50 of 100".
+        let bar = budget_bar(
+            "expenses:abroad",
+            &eur(50, 0),
+            &usd(100, 0),
+            Elapsed::WHOLE,
+            &[],
+        )
+        .unwrap();
         assert_eq!(bar.health, None);
-        assert_eq!(bar.label.kind, LabelKind::Unpriced);
+        assert_eq!(bar.label.kind, LabelKind::Unconverted);
         assert_eq!(bar.label.amount, Some(eur(50, 0)));
+        let unpriced = [Commodity("EUR".into())];
+        let bar = budget_bar(
+            "expenses:abroad",
+            &eur(50, 0),
+            &usd(100, 0),
+            Elapsed::WHOLE,
+            &unpriced,
+        )
+        .unwrap();
+        assert_eq!(bar.label.kind, LabelKind::Unpriced);
     }
 
     #[test]

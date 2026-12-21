@@ -1081,7 +1081,7 @@ export interface NetWorthQuery extends Omit<CommodityParams, "value"> {
     depth?: number;
     value?: "market" | "cost";
 }
-export interface BudgetQuery {
+export interface BudgetQuery extends CommodityParams {
     end?: string;
     interval?: string;
     count?: number;
@@ -1093,13 +1093,15 @@ export interface BudgetQuery {
 }
 
 /**
- * `?end=&interval=&count=&depth=` — the unbudgeted categories under the bars.
+ * `?end=&interval=&count=&depth=` plus the Commodities choice — the
+ * unbudgeted categories under the bars.
  *
- * Deliberately the same four params as {@link BudgetQuery} minus `budgetDesc`:
- * the gaps have to answer for the same window the bars do, and a description
- * filter over the rules cannot narrow "what does my budget not mention".
+ * Deliberately the same params as {@link BudgetQuery} minus `budgetDesc`:
+ * the gaps have to answer for the same window and commodity the bars do, and
+ * a description filter over the rules cannot narrow "what does my budget not
+ * mention".
  */
-export interface BudgetGapsQuery {
+export interface BudgetGapsQuery extends CommodityParams {
     end?: string;
     interval?: string;
     count?: number;
@@ -1288,7 +1290,16 @@ export interface RunProjectionBody {
     /** Full actual periods the statements show before the forecast (default 2, `0` allowed). */
     lookback?: number;
     depth?: number;
+    /** Show in: the balance sheet and cash are valued into it, and the income statement converts into it. */
     valueIn?: string;
+    /**
+     * The income statement's Commodities choice beside `valueIn`, read as the
+     * Reports P&L reads it. Sent only when it differs from as recorded.
+     */
+    value?: "market" | "cost" | "none";
+    atCost?: boolean;
+    only?: readonly string[];
+    except?: readonly string[];
     /** Ask for the Accounts reading (`accounts` is null in the answer otherwise). */
     accounts?: {empty: boolean};
     /** Ask for the generated transactions (`journal` is null in the answer otherwise). */
@@ -1322,7 +1333,7 @@ export interface BudgetReferenceQuery {
     count?: number;
     asOf?: string;
 }
-export interface InsightsQuery {
+export interface InsightsQuery extends CommodityParams {
     /** Inclusive comparison-span start (YYYY-MM-DD). */
     start?: string;
     /** Inclusive comparison-span end (YYYY-MM-DD). */
@@ -1346,7 +1357,7 @@ export interface SaasQuery {
      */
     asOf?: string;
 }
-export interface SubscriptionsQuery {
+export interface SubscriptionsQuery extends CommodityParams {
     asOf?: string;
     /** Months of history to scan (default 24). */
     lookback?: number;
@@ -1800,13 +1811,29 @@ export class LedgelineApi {
     /** Budget report (actuals vs. periodic-rule goals). Note: top-level /api/budget, NOT under /api/reports/. */
     budget(query: BudgetQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/budget${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth, budgetDesc: query.budgetDesc, asOf: query.asOf})}`
+            `/api/budget${queryString(
+                {
+                    end: query.end,
+                    interval: query.interval,
+                    count: query.count,
+                    depth: query.depth,
+                    budgetDesc: query.budgetDesc,
+                    asOf: query.asOf,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /** The revenue and expense no `~` rule budgets, over the same window (decode with `decodeBudgetGaps`). */
     budgetGaps(query: BudgetGapsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/budget/gaps${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth})}`);
+        return this.getJson(
+            `/api/budget/gaps${queryString(
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
+        );
     }
 
     /**
@@ -1897,7 +1924,9 @@ export class LedgelineApi {
 
     /** Insights dashboard (period-over-period core metrics). */
     insights(query: InsightsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude})}`);
+        return this.getJson(
+            `/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+        );
     }
 
     /** Startup metrics for an Insights span (decode with `decodeSaasReport`). */
@@ -1908,7 +1937,10 @@ export class LedgelineApi {
     /** Recurring monthly/annual charges inferred from expense history. */
     subscriptions(query: SubscriptionsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/subscriptions${queryString({asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual})}`
+            `/api/subscriptions${queryString(
+                {asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 

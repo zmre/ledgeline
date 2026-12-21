@@ -39,6 +39,11 @@ describe("UNIT budgetBars — labelText", () => {
         expect(labelText(label, STYLES)).toBe("no price for EUR");
     });
 
+    it("names the commodities an as-recorded row left unconverted", () => {
+        const label = {kind: "unconverted" as const, amount: new Map([["EUR", dec(1875, 2)]])};
+        expect(labelText(label, STYLES)).toBe("EUR not converted");
+    });
+
     it("lists every unpriced commodity", () => {
         const amount = new Map([
             ["CHF", dec(40, 0)],

@@ -479,9 +479,9 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
     const dflt = defaultReportParams("2026-07-08");
     const with_ = (tab: CommodityTab, choice: CommodityChoice): ReportParams => ({...dflt, tab, commodities: {...dflt.commodities, [tab]: choice}});
 
-    it("is offered on the balance sheet, the P&L, cash flow, net worth and Accounts", () => {
-        expect(COMMODITY_TABS).toEqual(["bs", "is", "cf", "nw", "accounts"]);
-        expect(TAB_ORDER.filter(hasCommodityChoice)).toEqual(["bs", "is", "cf", "nw", "accounts"]);
+    it("is offered on the balance sheet, the P&L, cash flow, net worth, Accounts, Insights and Subscriptions", () => {
+        expect(COMMODITY_TABS).toEqual(["bs", "is", "cf", "nw", "accounts", "insights", "subs"]);
+        expect(TAB_ORDER.filter(hasCommodityChoice)).toEqual(["insights", "bs", "is", "cf", "nw", "accounts", "subs"]);
     });
 
     it("calls net worth's unconverted choice Market value", () => {

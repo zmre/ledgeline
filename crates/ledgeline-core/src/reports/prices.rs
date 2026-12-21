@@ -1477,11 +1477,10 @@ pub fn infer_cost_prices(txns: &[Transaction]) -> Result<Vec<PriceDirective>, De
 
 /// One directive [`infer_market_prices`] would infer, as BORROWED pieces.
 ///
-/// Handing these out instead of a built [`PriceDirective`] is what lets
-/// [`base_target`] tally the price targets without allocating a `String` per
-/// inference — [`Inferred::to_directive`] is the only place that pays. That is
-/// also why `source_file` is a `&Path` here: counting targets must not pay for
-/// a `PathBuf` clone it will throw away.
+/// Handing these out instead of a built [`PriceDirective`] lets a caller that
+/// only counts or filters skip allocating a `String` per inference —
+/// [`Inferred::to_directive`] is the only place that pays. That is also why
+/// `source_file` is a `&Path` here.
 struct Inferred<'a> {
     date: &'a str,
     /// The commodity being priced.
@@ -1566,44 +1565,6 @@ fn infer_from_txn<'a>(
         }
     }
     Ok(())
-}
-
-/// The valuation base [`PriceDb::base_commodity`] would report for the
-/// cost-inferred prices of `txns` followed by the `explicit` `P` directives —
-/// without building either list.
-///
-/// Only a frequency tally over the price TARGETS decides that answer, and a
-/// tally does not care what order the directives arrive in, so neither the
-/// transaction sort nor the directives themselves have to exist: this counts
-/// [`infer_from_txn`]'s borrowed emissions in journal order and allocates
-/// nothing. `infer_market_prices` + [`PriceDb::build`] pay an `O(N log N)` sort
-/// of the whole journal and then clone every directive twice to answer the same
-/// question — measured at 11.5 ms + 1.7 ms on the 200k corpus, which is all
-/// `subscriptions` ever wanted from them.
-///
-/// The winner is the most frequent target, lexical ties broken smallest-first,
-/// which is exactly [`PriceDb::build`]'s stable descending-count sort of a
-/// `BTreeMap`'s already-lexical keys.
-///
-/// # Errors
-/// Returns [`DecError`] on decimal overflow (never for realistic journals).
-pub(super) fn base_target(
-    txns: &[Transaction],
-    explicit: &PriceTable,
-) -> Result<Option<Commodity>, DecError> {
-    let mut counts: BTreeMap<&Commodity, usize> = BTreeMap::new();
-    for txn in txns {
-        infer_from_txn(txn, &mut |price| {
-            *counts.entry(&price.priced_in.commodity).or_insert(0) += 1;
-        })?;
-    }
-    for pair in explicit.pairs() {
-        *counts.entry(explicit.commodity(pair.to)).or_insert(0) += explicit.rows(pair).len();
-    }
-    Ok(counts
-        .into_iter()
-        .max_by_key(|&(commodity, count)| (count, std::cmp::Reverse(commodity)))
-        .map(|(commodity, _)| commodity.clone()))
 }
 
 /// Value a [`MixedAmount`] in `target` at `as_of`: identity for `target` itself,
@@ -1855,57 +1816,6 @@ mod tests {
             meta.note_unpriced(&c(symbol));
         }
         assert_eq!(meta.unpriced, vec![c("$"), c("AAPL"), c("EUR"), c("ZZZ")]);
-    }
-
-    /// [`base_target`] counts price targets instead of materializing every
-    /// inferred directive and indexing it, so it must name EXACTLY what building
-    /// the database names — the same winner, the same lexical tie-break, the
-    /// same `None` for a journal that prices nothing.
-    #[test]
-    fn base_target_agrees_with_a_built_price_db() {
-        let aapl_buy = vec![txn(
-            1,
-            "2024-09-16",
-            vec![
-                (
-                    "assets:broker",
-                    vec![unit_cost("AAPL", 10, 0, "$", 22000, 2)],
-                ),
-                ("assets:cash", vec![usd(-220_000)]),
-            ],
-        )];
-        let mut inference_and_directives = gld_gift();
-        inference_and_directives.extend(aapl_buy.clone());
-        // Lexically LAST but used twice: frequency has to beat the tie-break.
-        let count_beats_lexical = vec![
-            price("2026-01-01", "A", amount("ZZZ", 1, 0)),
-            price("2026-01-02", "B", amount("ZZZ", 2, 0)),
-            price("2026-01-03", "C", amount("AAA", 3, 0)),
-        ];
-        // Equal counts: `$` wins on lexical order, as `PriceDb::build` does.
-        let tie = vec![
-            price("2026-01-01", "EUR", amount("GBP", 85, 2)),
-            price("2026-01-02", "AAPL", amount("$", 25500, 2)),
-        ];
-        for (txns, explicit) in [
-            (Vec::new(), Vec::new()),
-            (Vec::new(), directives()),
-            (Vec::new(), count_beats_lexical),
-            (Vec::new(), tie),
-            (aapl_buy, Vec::new()),
-            (gld_gift(), Vec::new()),
-            (inference_and_directives, directives()),
-        ] {
-            let mut all = infer_market_prices(&txns).expect("inference does not overflow");
-            all.extend_from_slice(&explicit);
-            assert_eq!(
-                base_target(&txns, &PriceTable::from(explicit.as_slice()))
-                    .expect("counting does not overflow")
-                    .as_ref(),
-                PriceDb::build(&all).base_commodity(),
-                "{explicit:?}"
-            );
-        }
     }
 
     /// `graph_at` builds a date's graph once and hands every later caller the

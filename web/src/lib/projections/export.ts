@@ -72,6 +72,13 @@ export interface ExportContext {
     styleOf: (commodity: string) => AmountStyle;
     /** Compare vs actuals: the comparison the readings show, or null/absent when not comparing. */
     compare?: Comparison | null;
+    /** The income statement's Commodities choice in words (`choiceNote`); empty or absent as recorded. */
+    commoditiesNote?: string;
+}
+
+/** `window`, then the income statement's Commodities choice when there is one. */
+function withNote(window: string, context: ExportContext): string {
+    return [window, context.commoditiesNote ?? ""].filter((part) => part !== "").join("; ");
 }
 
 /** One reading's download: the workbook's title, its subtitle, the filename, and how to build it. */
@@ -169,7 +176,8 @@ export function projectionExport(tab: ProjectionTab, projection: Projection, con
         case "is": {
             const report = projection.incomeStatement;
             const buckets = report.buckets === null ? null : markProjected(report.buckets, actuals);
-            return finish(window, () => buildIncomeStatementWorkbook({...report, buckets}, meta(window)));
+            const params = withNote(window, context);
+            return finish(params, () => buildIncomeStatementWorkbook({...report, buckets}, meta(params)));
         }
         case "cf":
             return finish(window, () =>
@@ -257,7 +265,8 @@ function compareExport(tab: ProjectionTab, compare: Comparison, context: ExportC
         case "is": {
             const report = compare.incomeStatement;
             const labels = (report.buckets ?? []).map((bucket) => bucket.label);
-            return finish(window, () => buildComparisonWorkbook(incomeStatementCompareRows(report), labels, split, meta(window), report.base));
+            const params = withNote(window, context);
+            return finish(params, () => buildComparisonWorkbook(incomeStatementCompareRows(report), labels, split, meta(params), report.base));
         }
         case "cf": {
             const labels = compare.cashFlow.buckets.map((bucket) => bucket.label);

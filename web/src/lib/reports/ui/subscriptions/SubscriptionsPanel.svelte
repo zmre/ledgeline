@@ -6,29 +6,64 @@
      stated in the header rather than being adjustable. The window is anchored to
      the browser's local date, not the server's UTC one.
 
+     Each charge is listed in the commodity it was billed in, and each box
+     totals per commodity, unless the Commodities control (`c`, offered once
+     the charges hold two commodities) shows them in one. The page holds the
+     choice, so it lives in the URL and is remembered per ledger.
+
      The error/loading/data ordering lives in <AsyncSection> — with the data
      branch first, a failed reload left yesterday's detected subscriptions on
      screen with nothing to say so (FE-5). -->
 <script lang="ts">
     import {journal} from "#lib/stores/journal.svelte.js";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
+    import ConversionNotices from "#lib/components/ConversionNotices.svelte";
+    import {commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {today} from "#lib/reports/periods.js";
-    import {subscriptions} from "#lib/stores/subscriptions.svelte.js";
+    import {subscriptions, type SubscriptionsQuery} from "#lib/stores/subscriptions.svelte.js";
     import SubscriptionsBox from "./SubscriptionsBox.svelte";
 
-    let {serverUrl, styles}: {serverUrl: string | null; styles: ReadonlyMap<string, AmountStyle>} = $props();
+    let {
+        serverUrl,
+        styles,
+        choice,
+        onCommodities,
+    }: {
+        serverUrl: string | null;
+        styles: ReadonlyMap<string, AmountStyle>;
+        /** The tab's Commodities choice, held by the page. */
+        choice: CommodityChoice;
+        /** Hears each choice made in the control. */
+        onCommodities: (choice: CommodityChoice) => void;
+    } = $props();
+
+    const query = $derived<SubscriptionsQuery>({asOf: today(), ...commodityQuery(choice)});
 
     // Refetched when the journal changes (a refresh, an edit on disk), too.
     $effect(() => {
         void journal.changes;
         const url = serverUrl;
+        const current = query;
         if (url === null) return;
-        void subscriptions.load(url, today());
+        void subscriptions.load(url, current);
     });
+
+    /** The held report's offer, so the control stays put while a choice loads. */
+    const offer = $derived(subscriptions.value?.commodities ?? null);
 </script>
 
 <div class="flex flex-col gap-4" data-testid="subscriptions-panel">
+    {#if showsChoice(offer, choice)}
+        <div class="flex flex-wrap items-end gap-x-4 gap-y-2 rounded-box bg-base-200 px-3 py-2" data-testid="subs-controls">
+            <div class="form-control min-w-0">
+                <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
+                <CommoditiesControl {offer} {choice} onChoose={onCommodities} openKey="c" />
+            </div>
+        </div>
+    {/if}
+    <ConversionNotices meta={subscriptions.value?.meta} />
     <AsyncSection
         view={subscriptions.view}
         value={subscriptions.value}
@@ -36,7 +71,7 @@
         testid="subscriptions-error"
         label="subscriptions"
         loadingLabel="Loading subscriptions"
-        onRetry={() => void subscriptions.load(serverUrl ?? "", today())}
+        onRetry={() => void subscriptions.load(serverUrl ?? "", query)}
     >
         {#snippet children(report)}
             <div class="text-xs text-muted">
@@ -48,7 +83,7 @@
                     title="Annual Subscriptions"
                     cadence="annual"
                     rows={report.annual}
-                    base={report.base}
+                    totals={report.annualTotals}
                     {styles}
                     lookbackStart={report.lookbackStart}
                     testid="subs-box-annual"
@@ -57,7 +92,7 @@
                     title="Monthly Subscriptions"
                     cadence="monthly"
                     rows={report.monthly}
-                    base={report.base}
+                    totals={report.monthlyTotals}
                     {styles}
                     lookbackStart={report.lookbackStart}
                     testid="subs-box-monthly"

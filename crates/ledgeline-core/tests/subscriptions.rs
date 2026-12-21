@@ -8,10 +8,11 @@
 mod common;
 
 use common::fixtures_dir;
+use ledgeline_core::model::Commodity;
 use ledgeline_core::parse_journal;
 use ledgeline_core::reports::{
-    Cadence, DEFAULT_EXCLUDE_DESC, Subscription, SubscriptionOpts, SubscriptionsReport,
-    detect_subscriptions,
+    Cadence, CommodityFilter, Conversion, DEFAULT_EXCLUDE_DESC, ReportPrices, ShowIn, Subscription,
+    SubscriptionOpts, SubscriptionsReport, detect_subscriptions, detect_subscriptions_converted,
 };
 use ledgeline_core::{Dec, Journal};
 
@@ -482,17 +483,14 @@ fn the_tolerance_boundary_is_exact_at_every_scale_of_charge() {
     }
 }
 
-// ---- the valuation base ----
+// ---- commodities ----
 
-/// The detector counts only the amounts denominated in the journal's base
-/// commodity, and that base is the most frequent price TARGET. Deriving it by
-/// counting targets rather than by building a whole price database must not move
-/// it: six €9.99 charges are a subscription only while EUR wins, and the six
-/// $9.99 charges standing beside them never are.
-#[test]
-fn the_base_commodity_is_the_most_frequent_price_target() {
+/// Six €9.99 charges and six $9.99 ones beside them, with prices that make
+/// EUR the most priced-in commodity.
+fn two_currency_text() -> String {
     let mut text = String::from(
-        "P 2025-01-01 AAPL 100.00 EUR\nP 2025-02-01 AAPL 101.00 EUR\nP 2025-03-01 VTI $50.00\n\n",
+        "P 2025-01-01 AAPL 100.00 EUR\nP 2025-02-01 AAPL 101.00 EUR\nP 2025-03-01 VTI $50.00\n\
+         P 2025-01-01 EUR $1.10\nP 2025-04-01 EUR $1.20\n\n",
     );
     for month in 1..=6 {
         text.push_str(&format!(
@@ -502,20 +500,154 @@ fn the_base_commodity_is_the_most_frequent_price_target() {
             "2025-{month:02}-12 Dollar Streamer\n    expenses:subscriptions   $9.99\n    assets:bank:checking\n\n"
         ));
     }
-    let journal = parse_journal(&text, "base.journal").expect("base journal parses");
+    text
+}
+
+fn two_currency_journal() -> Journal {
+    parse_journal(&two_currency_text(), "base.journal").expect("journal parses")
+}
+
+fn converted_prices(journal: &Journal) -> ReportPrices {
+    ReportPrices::new(
+        &journal.transactions,
+        &journal.prices,
+        &journal.commodity_aliases,
+    )
+    .expect("prices")
+}
+
+fn in_dollars() -> Conversion {
+    Conversion {
+        show_in: ShowIn::In(Commodity("$".into())),
+        ..Conversion::default()
+    }
+}
+
+/// As recorded, every charge counts in the commodity it was billed in: no
+/// guessed base keeps the dollar charges off the list. Each list's yearly
+/// cost is totalled per commodity, never summed across them.
+#[test]
+fn each_charge_is_detected_in_its_own_commodity() {
     let report = detect_subscriptions(
-        &journal,
+        &two_currency_journal(),
         &SubscriptionOpts {
             as_of: "2025-07-31",
             ..SubscriptionOpts::default()
         },
     )
     .expect("detection succeeds");
-    assert_eq!(payees(&report.monthly), ["Euro Streamer"]);
-    assert_eq!(
-        find(&report.monthly, "Euro Streamer")
-            .expect("the EUR charge is the subscription")
-            .typical_amount,
-        Dec::new(999, 2)
+    let mut found = payees(&report.monthly);
+    found.sort_unstable();
+    assert_eq!(found, ["Dollar Streamer", "Euro Streamer"]);
+    let euro = find(&report.monthly, "Euro Streamer").expect("the EUR charge");
+    assert_eq!(euro.commodity, Commodity("EUR".into()));
+    assert_eq!(euro.typical_amount, Dec::new(999, 2));
+    let dollar = find(&report.monthly, "Dollar Streamer").expect("the $ charge");
+    assert_eq!(dollar.commodity, Commodity("$".into()));
+    let totals: Vec<(String, Dec)> = report
+        .monthly_totals
+        .iter()
+        .map(|total| (total.commodity.0.clone(), total.per_year))
+        .collect();
+    assert_eq!(totals.len(), 2);
+    assert!(totals.contains(&("EUR".to_string(), Dec::new(11988, 2))));
+    assert!(totals.contains(&("$".to_string(), Dec::new(11988, 2))));
+    assert!(report.meta.unpriced.is_empty());
+}
+
+/// Show in $ values each charge on its own date (hledger's `--value=then,$`):
+/// January to March at $1.10, April to June at $1.20. Within the 15%
+/// tolerance they stay one subscription, quoted at its median charge, and the
+/// two streamers now total in one commodity.
+#[test]
+fn shown_in_dollars_each_charge_is_valued_on_its_date() {
+    let journal = two_currency_journal();
+    let converted = detect_subscriptions_converted(
+        &journal,
+        &converted_prices(&journal),
+        &in_dollars(),
+        &SubscriptionOpts {
+            as_of: "2025-07-31",
+            ..SubscriptionOpts::default()
+        },
+    )
+    .expect("detection succeeds");
+    let report = &converted.report;
+    let euro = find(&report.monthly, "Euro Streamer").expect("the EUR charge, in $");
+    assert_eq!(euro.commodity, Commodity("$".into()));
+    // 9.99 × 1.20 = 11.988: the median of three $10.989 and three $11.988.
+    assert_eq!(euro.typical_amount, Dec::new(11988, 3));
+    assert_eq!(report.monthly_totals.len(), 1);
+    assert_eq!(report.monthly_totals[0].commodity, Commodity("$".into()));
+    assert!(
+        converted
+            .commodities
+            .present
+            .contains(&Commodity("EUR".into()))
     );
+    assert!(
+        converted
+            .commodities
+            .show_in
+            .contains(&Commodity("$".into()))
+    );
+}
+
+/// A charge nothing converts stays in its own commodity and is named.
+#[test]
+fn a_charge_with_no_price_stays_and_is_named() {
+    let mut text = two_currency_text();
+    for month in 1..=6 {
+        text.push_str(&format!(
+            "2025-{month:02}-14 Swiss Streamer\n    expenses:subscriptions   CHF 12.00\n    assets:bank:checking\n\n"
+        ));
+    }
+    let journal = parse_journal(&text, "chf.journal").expect("journal parses");
+    let converted = detect_subscriptions_converted(
+        &journal,
+        &converted_prices(&journal),
+        &in_dollars(),
+        &SubscriptionOpts {
+            as_of: "2025-07-31",
+            ..SubscriptionOpts::default()
+        },
+    )
+    .expect("dollars convert the other charges");
+    let report = &converted.report;
+    let swiss = find(&report.monthly, "Swiss Streamer").expect("the CHF charge, kept");
+    assert_eq!(swiss.commodity, Commodity("CHF".into()));
+    assert_eq!(report.meta.unpriced, vec![Commodity("CHF".into())]);
+    // The $ list leads, as the commodity shown in; CHF follows with its own total.
+    assert_eq!(report.monthly[0].commodity, Commodity("$".into()));
+    let totals: Vec<&str> = report
+        .monthly_totals
+        .iter()
+        .map(|total| total.commodity.0.as_str())
+        .collect();
+    assert_eq!(totals, ["$", "CHF"]);
+}
+
+/// A commodity filter keeps its charges and drops the rest from the lists,
+/// as `hledger cur:` does.
+#[test]
+fn a_filter_keeps_only_its_commodities() {
+    let journal = two_currency_journal();
+    let converted = detect_subscriptions_converted(
+        &journal,
+        &converted_prices(&journal),
+        &Conversion {
+            filter: CommodityFilter::Only(std::collections::BTreeSet::from([Commodity(
+                "EUR".into(),
+            )])),
+            ..Conversion::default()
+        },
+        &SubscriptionOpts {
+            as_of: "2025-07-31",
+            ..SubscriptionOpts::default()
+        },
+    )
+    .expect("detection succeeds");
+    assert_eq!(payees(&converted.report.monthly), ["Euro Streamer"]);
+    // The control still offers both.
+    assert_eq!(converted.commodities.present.len(), 2);
 }

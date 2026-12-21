@@ -21,9 +21,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 453219,
-                "decimalPlaces": 2,
-                "floatingPoint": 4532.19
+                "decimalMantissa": 4525145,
+                "decimalPlaces": 3,
+                "floatingPoint": 4525.145
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -74,9 +74,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 453219,
-              "decimalPlaces": 2,
-              "floatingPoint": 4532.19
+              "decimalMantissa": 4525145,
+              "decimalPlaces": 3,
+              "floatingPoint": 4525.145
             },
             "astyle": {
               "ascommodityside": "L",
@@ -127,9 +127,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 453219,
-              "decimalPlaces": 2,
-              "floatingPoint": 4532.19
+              "decimalMantissa": 4525145,
+              "decimalPlaces": 3,
+              "floatingPoint": 4525.145
             },
             "astyle": {
               "ascommodityside": "L",
@@ -504,9 +504,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 7162,
-                "decimalPlaces": 2,
-                "floatingPoint": 71.62
+                "decimalMantissa": 71385,
+                "decimalPlaces": 3,
+                "floatingPoint": 71.385
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -557,9 +557,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 7162,
-              "decimalPlaces": 2,
-              "floatingPoint": 71.62
+              "decimalMantissa": 71385,
+              "decimalPlaces": 3,
+              "floatingPoint": 71.385
             },
             "astyle": {
               "ascommodityside": "L",
@@ -610,9 +610,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 7162,
-              "decimalPlaces": 2,
-              "floatingPoint": 71.62
+              "decimalMantissa": 71385,
+              "decimalPlaces": 3,
+              "floatingPoint": 71.385
             },
             "astyle": {
               "ascommodityside": "L",
@@ -754,9 +754,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": 76272,
+                "decimalMantissa": 75591,
                 "decimalPlaces": 2,
-                "floatingPoint": 762.72
+                "floatingPoint": 755.91
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -783,9 +783,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 76272,
+              "decimalMantissa": 75591,
               "decimalPlaces": 2,
-              "floatingPoint": 762.72
+              "floatingPoint": 755.91
             },
             "astyle": {
               "ascommodityside": "L",
@@ -812,9 +812,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": 76272,
+              "decimalMantissa": 75591,
               "decimalPlaces": 2,
-              "floatingPoint": 762.72
+              "floatingPoint": 755.91
             },
             "astyle": {
               "ascommodityside": "L",
@@ -1004,9 +1004,9 @@
               "acost": null,
               "acostbasis": null,
               "aquantity": {
-                "decimalMantissa": -453219,
-                "decimalPlaces": 2,
-                "floatingPoint": -4532.19
+                "decimalMantissa": -4525145,
+                "decimalPlaces": 3,
+                "floatingPoint": -4525.145
               },
               "astyle": {
                 "ascommodityside": "L",
@@ -1033,9 +1033,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": -453219,
-              "decimalPlaces": 2,
-              "floatingPoint": -4532.19
+              "decimalMantissa": -4525145,
+              "decimalPlaces": 3,
+              "floatingPoint": -4525.145
             },
             "astyle": {
               "ascommodityside": "L",
@@ -1062,9 +1062,9 @@
             "acost": null,
             "acostbasis": null,
             "aquantity": {
-              "decimalMantissa": -453219,
-              "decimalPlaces": 2,
-              "floatingPoint": -4532.19
+              "decimalMantissa": -4525145,
+              "decimalPlaces": 3,
+              "floatingPoint": -4525.145
             },
             "astyle": {
               "ascommodityside": "L",
@@ -1095,7 +1095,7 @@
             "acostbasis": null,
             "aquantity": {
               "decimalMantissa": 0,
-              "decimalPlaces": 2,
+              "decimalPlaces": 3,
               "floatingPoint": 0
             },
             "astyle": {
@@ -1201,7 +1201,7 @@
           "acostbasis": null,
           "aquantity": {
             "decimalMantissa": 0,
-            "decimalPlaces": 2,
+            "decimalPlaces": 3,
             "floatingPoint": 0
           },
           "astyle": {

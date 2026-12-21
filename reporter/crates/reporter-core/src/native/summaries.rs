@@ -276,7 +276,7 @@ pub(super) fn subscriptions(ctx: &Ctx<'_>) -> Result<DataTable, String> {
         },
     )
     .map_err(|e| e.to_string())?;
-    let base = report.base.0.as_str();
+    // Each charge in its own commodity; the total sums per commodity.
     let line = |s: &Subscription| Row {
         fields: vec![
             match s.cadence {
@@ -290,8 +290,8 @@ pub(super) fn subscriptions(ctx: &Ctx<'_>) -> Result<DataTable, String> {
         ..row(
             &s.payee,
             vec![
-                single(base, s.typical_amount),
-                single(base, s.annualized_cost),
+                single(&s.commodity.0, s.typical_amount),
+                single(&s.commodity.0, s.annualized_cost),
                 single(
                     "",
                     Dec::new(i128::try_from(s.occurrences).unwrap_or(i128::MAX), 0),

@@ -37,9 +37,10 @@ use crate::reports::account_types::AccountTypes;
 use crate::reports::balance_sheet::{BalanceSheetReport, BsOpts, Valuation};
 use crate::reports::cash_flow::bucket_totals;
 use crate::reports::cash_flow_statement::{CashFlowStatement, CfAccumulator, CfClassifier, CfOpts};
+use crate::reports::conversion::{Conversion, Converted, ReportPrices};
 use crate::reports::income_statement::{
-    Columns, DateRange, IncomeStatementReport, IsOpts, Totals, income_statement_windows,
-    window_direct,
+    Columns, ConvertedBlock, DateRange, IncomeStatementReport, IsOpts, Totals,
+    income_statement_blocks_converted, income_statement_windows, window_direct,
 };
 use crate::reports::periods::{BucketSpan, add_days, range_buckets};
 use crate::reports::prices::{PriceDb, PriceLayer, PriceStack};
@@ -125,8 +126,9 @@ pub struct ComparedStatements {
     /// One balance sheet per column end, 2N of them.
     pub balance_sheet: Vec<BalanceSheetReport>,
     /// Interval mode, 2N buckets. Sections, `multi_step` and the subtotal
-    /// ladder are resolved over both blocks at once.
-    pub income_statement: IncomeStatementReport<Columns>,
+    /// ladder are resolved over both blocks at once. Built only when
+    /// [`StatementOpts::income_statement`] asks for it.
+    pub income_statement: Option<IncomeStatementReport<Columns>>,
     /// 2N buckets; the cash balances start again at the as-projected block.
     pub cash_flow: CashFlowStatement,
 }
@@ -212,29 +214,34 @@ pub fn compared_statements(
 
     // Income statement: ONE build over 2N windows, each valued through its
     // block's table, so the ladder sees both blocks at once.
-    let mut direct = seeded_direct(main, &actual, &[], opts.valuation)?;
-    direct.extend(seeded_direct(backtest, &spans, &tail, opts.valuation)?);
-    let tables: Vec<&PriceDb> = std::iter::repeat_n(&main.explicit_db, actual.len())
-        .chain(std::iter::repeat_n(&*projected_db, spans.len()))
-        .collect();
-    let income_statement = income_statement_windows(
-        direct,
-        actual.iter().chain(&projected).cloned().collect(),
-        &tables,
-        &IsOpts {
-            from: &from,
-            to: &to,
-            value: opts.valuation,
-            value_in: target,
-            compare: false,
-            depth: opts.is_depth,
-            names: &shape.names,
-            budget: None,
-        },
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            let mut direct = seeded_direct(main, &actual, &[], opts.valuation)?;
+            direct.extend(seeded_direct(backtest, &spans, &tail, opts.valuation)?);
+            let tables: Vec<&PriceDb> = std::iter::repeat_n(&main.explicit_db, actual.len())
+                .chain(std::iter::repeat_n(&*projected_db, spans.len()))
+                .collect();
+            income_statement_windows(
+                direct,
+                actual.iter().chain(&projected).cloned().collect(),
+                &tables,
+                &IsOpts {
+                    from: &from,
+                    to: &to,
+                    value: opts.valuation,
+                    value_in: target,
+                    compare: false,
+                    depth: opts.is_depth,
+                    names: &shape.names,
+                    budget: None,
+                },
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
 
     // Cash flow: the two passes side by side, finished once, so both blocks
     // share sections, lines and the investments set.
@@ -264,6 +271,81 @@ pub fn compared_statements(
         income_statement,
         cash_flow,
     })
+}
+
+/// The comparison's income statement under `conversion`: the actual block
+/// as the forward run's [`super::projected_income_statement`] reads those
+/// periods, beside the as-projected block as the backtest's would (its real
+/// transactions before `F` and `forecast`, through the prices known on `F`
+/// and the forecast's grown ones). One build, so the ladder sees both
+/// blocks; nothing is refused (see [`income_statement_blocks_converted`]).
+///
+/// # Errors
+/// As [`compared_statements`].
+pub fn compared_income_statement(
+    journal: &Journal,
+    main: &RealSide,
+    backtest: &RealSide,
+    facts: &JournalFacts,
+    forecast: &Forecast,
+    conversion: &Conversion,
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    check_pair(main, backtest)?;
+    let (from, to) = range(main)?;
+    let projected = prefixed(&backtest.columns(forecast)?);
+    let aliases = &journal.commodity_aliases;
+    let actual_prices = main.report_prices(facts, aliases, None)?;
+    let projected_prices = backtest.report_prices(facts, aliases, Some(forecast))?;
+    blocks_statement(
+        [
+            ConvertedBlock {
+                txns: main.real_transactions(journal).collect(),
+                prices: &actual_prices,
+                buckets: main.lookback.clone(),
+            },
+            ConvertedBlock {
+                txns: backtest
+                    .real_transactions(journal)
+                    .chain(&forecast.txns)
+                    .collect(),
+                prices: &projected_prices,
+                buckets: projected,
+            },
+        ],
+        facts,
+        conversion,
+        (&from, &to),
+        is_depth,
+    )
+}
+
+/// The two blocks' converted statement over `[from, to]`.
+fn blocks_statement(
+    blocks: [ConvertedBlock<'_>; 2],
+    facts: &JournalFacts,
+    conversion: &Conversion,
+    (from, to): (&str, &str),
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let shape = facts.shape();
+    income_statement_blocks_converted(
+        &blocks,
+        conversion,
+        &IsOpts {
+            from,
+            to,
+            value: Valuation::None,
+            value_in: None,
+            compare: false,
+            depth: is_depth,
+            names: &shape.names,
+            budget: None,
+        },
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
 }
 
 /// The Accounts reading over the actual block and the as-projected block,
@@ -348,6 +430,45 @@ pub fn backtest_warnings(forward: &Projection, backtest: &Projection) -> Vec<Str
 // The reference: the full scan over the merged lists
 // ===========================================================================
 
+/// [`compared_income_statement`] by the full scan, the definition it must
+/// equal: each block's [`ReportPrices`] built over its own transactions and
+/// `P` directives, as the Reports tab builds them over a journal. For tests.
+///
+/// # Errors
+/// As [`compared_statements`].
+pub fn reference_compared_income_statement(
+    journal: &Journal,
+    facts: &JournalFacts,
+    main_key: &RealKey,
+    forecast: &Forecast,
+    conversion: &Conversion,
+    is_depth: Option<usize>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let full = FullScan::new(journal, main_key, forecast)?;
+    let aliases = &journal.commodity_aliases;
+    let actual_prices = ReportPrices::new(&full.actual_txns, &full.actual_prices, aliases)?;
+    let projected_prices =
+        ReportPrices::new(&full.projected_txns, &full.projected_prices, aliases)?;
+    blocks_statement(
+        [
+            ConvertedBlock {
+                txns: full.actual_txns.iter().collect(),
+                prices: &actual_prices,
+                buckets: full.actual.clone(),
+            },
+            ConvertedBlock {
+                txns: full.projected_txns.iter().collect(),
+                prices: &projected_prices,
+                buckets: full.projected.clone(),
+            },
+        ],
+        facts,
+        conversion,
+        (&full.from, &full.to),
+        is_depth,
+    )
+}
+
 /// [`compared_statements`] by the full scan, the definition it must equal:
 /// the actual block from every real transaction dated before `C` and every
 /// explicit `P` before it; the as-projected block from
@@ -390,40 +511,43 @@ pub fn reference_compared_statements(
         &full.spans,
     )?);
 
-    let cost = opts.valuation == Valuation::Cost;
-    let direct = full
-        .actual
-        .iter()
-        .map(|span| window_direct(&full.actual_txns, &DateRange::from(span), cost))
-        .chain(
-            full.spans
-                .iter()
-                .map(|span| window_direct(&full.projected_txns, &DateRange::from(span), cost)),
-        )
-        .collect::<Result<Vec<_>, ReportError>>()?;
-    let actual_db = full.actual_prices.db();
-    let projected_db = full.projected_prices.db();
-    let tables: Vec<&PriceDb> = std::iter::repeat_n(&actual_db, full.actual.len())
-        .chain(std::iter::repeat_n(&projected_db, full.spans.len()))
-        .collect();
-    let income_statement = income_statement_windows(
-        direct,
-        full.actual.iter().chain(&full.projected).cloned().collect(),
-        &tables,
-        &IsOpts {
-            from: &full.from,
-            to: &full.to,
-            value: opts.valuation,
-            value_in: full.target.clone(),
-            compare: false,
-            depth: opts.is_depth,
-            budget: None,
-            names: &shape.names,
-        },
-        &shape.declared,
-        &shape.is_sections,
-        &shape.is_groups,
-    )?;
+    let income_statement = opts
+        .income_statement
+        .then(|| {
+            let cost = opts.valuation == Valuation::Cost;
+            let direct =
+                full.actual
+                    .iter()
+                    .map(|span| window_direct(&full.actual_txns, &DateRange::from(span), cost))
+                    .chain(full.spans.iter().map(|span| {
+                        window_direct(&full.projected_txns, &DateRange::from(span), cost)
+                    }))
+                    .collect::<Result<Vec<_>, ReportError>>()?;
+            let actual_db = full.actual_prices.db();
+            let projected_db = full.projected_prices.db();
+            let tables: Vec<&PriceDb> = std::iter::repeat_n(&actual_db, full.actual.len())
+                .chain(std::iter::repeat_n(&projected_db, full.spans.len()))
+                .collect();
+            income_statement_windows(
+                direct,
+                full.actual.iter().chain(&full.projected).cloned().collect(),
+                &tables,
+                &IsOpts {
+                    from: &full.from,
+                    to: &full.to,
+                    value: opts.valuation,
+                    value_in: full.target.clone(),
+                    compare: false,
+                    depth: opts.is_depth,
+                    budget: None,
+                    names: &shape.names,
+                },
+                &shape.declared,
+                &shape.is_sections,
+                &shape.is_groups,
+            )
+        })
+        .transpose()?;
 
     let tags = facts.cf_tags();
     let classify = CfClassifier::new(tags);

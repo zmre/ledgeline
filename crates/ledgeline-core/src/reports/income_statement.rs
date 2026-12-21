@@ -8,6 +8,7 @@ use super::aggregate::{
     PostingFilter, account_totals, at_depth, effective_date, roll_up, slot_mut,
 };
 use super::balance_sheet::{Valuation, signed, valued_keeping_unpriced};
+use super::budget::RangeGoals;
 use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, OutlineNode, label_for, outline};
@@ -142,13 +143,13 @@ pub struct IsOpts<'a> {
     /// Each account's OWN declared `name:` tag (not inherited), the row labels
     /// of the outline. Empty: every label is a humanized segment.
     pub names: &'a BTreeMap<String, String>,
-    /// The Budget column: each goal account's OWN goal over
+    /// The Budget column: each goal account's OWN goal firings over
     /// `[from, to]`, as written in its `~` rules ([`super::budget::range_goals`]).
     /// `None` leaves every `budget` figure `None` and
     /// [`IncomeStatementReport::budgeted`] false; `Some` places each goal on
     /// the outline. Goals on accounts this statement
     /// doesn't show (an asset savings goal) are ignored.
-    pub budget: Option<&'a BTreeMap<String, MixedAmount>>,
+    pub budget: Option<&'a RangeGoals>,
 }
 
 /// An inclusive date range — the window a set of `prior` figures covers.
@@ -1366,8 +1367,8 @@ pub fn income_statement_converted(
 /// the statement converts into; [`ReportError`] on decimal overflow or bad
 /// bucket math.
 #[allow(clippy::too_many_arguments)]
-pub fn income_statement_columns_converted(
-    txns: &[Transaction],
+pub fn income_statement_columns_converted<'t>(
+    txns: impl IntoIterator<Item = &'t Transaction>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &IsOpts,
@@ -1400,6 +1401,98 @@ pub fn income_statement_columns_converted(
     })
 }
 
+/// One block of columns of [`income_statement_blocks_converted`]: the
+/// transactions its columns read, the prices those convert through, and the
+/// columns themselves.
+pub struct ConvertedBlock<'a> {
+    pub txns: Vec<&'a Transaction>,
+    pub prices: &'a ReportPrices,
+    pub buckets: Vec<BucketSpan>,
+}
+
+/// [`income_statement_columns_converted`] over blocks of columns set side by
+/// side, each block's postings converted through its own prices: a projection
+/// backtest's actual periods beside the same periods as projected. The
+/// sections, `multi_step` and the subtotal ladder are resolved over every
+/// block at once, and every bucket key is kept as given.
+///
+/// `base` and the commodities block are the first block's, `meta` every
+/// block's. Nothing is refused: a comparison rides on a run that already
+/// admitted the conversion, so what a block cannot convert stays as its own
+/// commodity and is named in `meta`.
+///
+/// # Errors
+/// [`ReportError`] on decimal overflow.
+pub fn income_statement_blocks_converted(
+    blocks: &[ConvertedBlock<'_>],
+    conversion: &Conversion,
+    opts: &IsOpts,
+    declared: &BTreeMap<String, AccountType>,
+    sections: &BTreeMap<String, IsSectionKind>,
+    groups: &BTreeMap<String, String>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let types = AccountTypes::from_declared(declared.clone());
+    let resolve_section = section_resolver(sections, &types);
+    let on_statement = |account: &str| resolve_section(account).is_some();
+    let mut direct = Vec::new();
+    let mut first = None;
+    let mut meta = ReportMeta::default();
+    for block in blocks {
+        let windows: Vec<DateRange> = block.buckets.iter().map(DateRange::from).collect();
+        let mut converter = Converter::new(conversion, block.prices);
+        let mut tally = CommodityTally::default();
+        direct.extend(converted_direct(
+            block.txns.iter().copied(),
+            &mut converter,
+            &mut tally,
+            &windows,
+            &on_statement,
+        )?);
+        if first.is_none() {
+            let dates: Vec<&str> = windows.iter().map(|window| window.to.as_str()).collect();
+            first = Some((
+                converter.shown_in(),
+                tally.commodities(block.prices, &dates)?,
+            ));
+        }
+        meta = meta.merged(converter.meta());
+    }
+    let (base, commodities) = first.unwrap_or_default();
+    let buckets: Vec<BucketSpan> = blocks
+        .iter()
+        .flat_map(|block| block.buckets.iter().cloned())
+        .collect();
+    let windows: Vec<DateRange> = buckets.iter().map(DateRange::from).collect();
+    let tables: Vec<&PriceDb> = blocks
+        .iter()
+        .flat_map(|block| std::iter::repeat_n(block.prices.db(), block.buckets.len()))
+        .collect();
+    let report = statement_from(
+        direct,
+        &tables,
+        &IsOpts {
+            value: Valuation::None,
+            value_in: None,
+            budget: None,
+            ..opts.clone()
+        },
+        &windows,
+        declared,
+        sections,
+        groups,
+        Columns::shaped,
+    )?;
+    Ok(Converted {
+        report: IncomeStatementReport {
+            buckets,
+            base,
+            meta,
+            ..report
+        },
+        commodities,
+    })
+}
+
 /// The journal's declarations a statement reads.
 struct StatementInputs<'a> {
     declared: &'a BTreeMap<String, AccountType>,
@@ -1407,23 +1500,19 @@ struct StatementInputs<'a> {
     groups: &'a BTreeMap<String, String>,
 }
 
-/// The converted statement over `windows` (non-overlapping), every figure
-/// handed out through `shape`.
-fn converted_statement<A>(
-    txns: &[Transaction],
-    prices: &ReportPrices,
-    conversion: &Conversion,
-    opts: &IsOpts,
+/// The converted posting pass over `windows` (non-overlapping): every
+/// statement posting in one of them noted in `tally`, and, when the filter
+/// keeps it, added to its window's direct totals at its own date's value.
+/// Zero commodities are dropped at the end, as [`window_direct`] does.
+fn converted_direct<'t>(
+    txns: impl IntoIterator<Item = &'t Transaction>,
+    converter: &mut Converter<'_>,
+    tally: &mut CommodityTally,
     windows: &[DateRange],
-    inputs: &StatementInputs<'_>,
-    shape: Shape<A>,
-) -> Result<Converted<IncomeStatementReport<A>>, ReportError> {
-    let types = AccountTypes::from_declared(inputs.declared.clone());
-    let resolve_section = section_resolver(inputs.sections, &types);
+    on_statement: &dyn Fn(&str) -> bool,
+) -> Result<Vec<Totals>, ReportError> {
     let window_of = window_finder(windows);
-
-    let mut tally = CommodityTally::default();
-    let mut converter = Converter::new(conversion, prices);
+    let conversion = converter.conversion();
     let mut direct: Vec<Totals> = vec![Totals::new(); windows.len()];
     for txn in txns {
         for posting in &txn.postings {
@@ -1432,7 +1521,7 @@ fn converted_statement<A>(
                 continue;
             };
             let account = posting.account.0.as_str();
-            if resolve_section(account).is_none() {
+            if !on_statement(account) {
                 continue;
             }
             tally.note(posting, conversion)?;
@@ -1445,20 +1534,39 @@ fn converted_statement<A>(
             }
         }
     }
-    let dates: Vec<&str> = windows.iter().map(|window| window.to.as_str()).collect();
-    admit(&tally, conversion, prices, &dates)?;
     for totals in &mut direct {
         totals.values_mut().for_each(MixedAmount::drop_zeros);
     }
+    Ok(direct)
+}
 
+/// The converted statement over `windows` (non-overlapping), every figure
+/// handed out through `shape`.
+fn converted_statement<'t, A>(
+    txns: impl IntoIterator<Item = &'t Transaction>,
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    windows: &[DateRange],
+    inputs: &StatementInputs<'_>,
+    shape: Shape<A>,
+) -> Result<Converted<IncomeStatementReport<A>>, ReportError> {
+    let types = AccountTypes::from_declared(inputs.declared.clone());
+    let resolve_section = section_resolver(inputs.sections, &types);
+
+    let mut tally = CommodityTally::default();
+    let mut converter = Converter::new(conversion, prices);
+    let direct = converted_direct(txns, &mut converter, &mut tally, windows, &|account| {
+        resolve_section(account).is_some()
+    })?;
+    let dates: Vec<&str> = windows.iter().map(|window| window.to.as_str()).collect();
+    admit(&tally, conversion, prices, &dates)?;
+
+    // Each goal valued on the day its rule fires, as `bal --budget
+    // --value=then,X` values the goal transactions it generates.
     let goals = opts
         .budget
-        .map(|budget| {
-            budget
-                .iter()
-                .map(|(account, goal)| Ok((account.clone(), converter.goal(goal, opts.to)?)))
-                .collect::<Result<BTreeMap<_, _>, ReportError>>()
-        })
+        .map(|budget| budget.valued(opts.to, |goal, fired| Ok(converter.goal(goal, fired)?)))
         .transpose()?;
     let unvalued = IsOpts {
         value: Valuation::None,
@@ -1588,14 +1696,17 @@ fn statement_from<A>(
     // Goals are valued like the Total column's span: at `to`, through the
     // current window's price table.
     let mut goals = match opts.budget {
-        Some(budget) => statement_goals(budget, &mut members, &resolve_section, |goal| {
-            match (opts.value, target.as_ref(), prices.first()) {
+        Some(budget) => statement_goals(
+            &budget.written()?,
+            &mut members,
+            &resolve_section,
+            |goal| match (opts.value, target.as_ref(), prices.first()) {
                 (Valuation::Market, Some(base), Some(db)) => {
                     valued_keeping_unpriced(goal, base, db, opts.to, &mut meta)
                 }
                 _ => Ok(goal.clone()),
-            }
-        })?,
+            },
+        )?,
         None => BTreeMap::new(),
     };
     let max_depth = members
@@ -1893,6 +2004,7 @@ mod tests {
                 .collect()
         };
         let names = to_map(names);
+        let budget = budget.map(|goals| RangeGoals::summed(goals.clone(), "2026-01-01"));
         income_statement_grouped(
             &txns,
             &[],
@@ -1904,7 +2016,7 @@ mod tests {
                 compare: false,
                 depth,
                 names: &names,
-                budget,
+                budget: budget.as_ref(),
             },
             &BTreeMap::new(),
             &BTreeMap::new(),

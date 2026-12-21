@@ -21,6 +21,7 @@ import {beforeEach, afterEach, describe, expect, it, vi} from "vitest";
 import {connectFakeEngine, FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
 import {rawProjectionRun} from "#lib/testing/projectionFixture.js";
 import {decodeScenario} from "#lib/api/nativeDecode.js";
+import {AS_RECORDED, commodityQuery} from "#lib/components/commodityChoice.js";
 import {scenarioStore, scenarioTableView, sameProjectionQuery, type ProjectionWindow} from "./scenarioStore.svelte";
 import {runBody} from "./scenarioModel";
 
@@ -64,7 +65,16 @@ const SEED_BODY = {
 
 const RUN_BODY = rawProjectionRun();
 
-const WINDOW: ProjectionWindow = {interval: "monthly", count: 24, lookback: 2, depth: 2, accounts: null, journal: false, compare: false};
+const WINDOW: ProjectionWindow = {
+    interval: "monthly",
+    count: 24,
+    lookback: 2,
+    depth: 2,
+    accounts: null,
+    journal: false,
+    compare: false,
+    commodities: commodityQuery(AS_RECORDED),
+};
 
 /** Every URL the store asked for, in order. */
 let asked: string[] = [];
@@ -307,6 +317,21 @@ describe("COMPONENT scenarioStore — the payload and the question it answers", 
         // Sent only when true: an older engine refuses an unknown key.
         expect("compare" in runBody(scenarioStore.scenario, WINDOW)).toBe(false);
         expect(runBody(scenarioStore.scenario, {...WINDOW, compare: true}).compare).toBe(true);
+    });
+
+    it("another Commodities choice is a different question, and the body sends only what differs from as recorded", async () => {
+        await scenarioStore.runNow(FAKE_ENGINE, WINDOW);
+        const held = scenarioStore.projection.query!;
+        const revision = scenarioStore.revision;
+        const inRupees = commodityQuery({showIn: "₹", atCost: false, except: []});
+        expect(sameProjectionQuery(held, {...WINDOW, commodities: inRupees, revision})).toBe(false);
+        expect(sameProjectionQuery({...held, commodities: inRupees}, {...WINDOW, commodities: inRupees, revision})).toBe(true);
+        const plain = runBody(scenarioStore.scenario, WINDOW);
+        for (const key of ["value", "valueIn", "atCost", "only", "except"]) expect(key in plain).toBe(false);
+        expect(runBody(scenarioStore.scenario, {...WINDOW, commodities: inRupees})).toMatchObject({valueIn: "₹"});
+        const narrowed = runBody(scenarioStore.scenario, {...WINDOW, commodities: commodityQuery({showIn: null, atCost: true, only: ["EUR", "$"]})});
+        expect(narrowed).toMatchObject({atCost: true, only: ["$", "EUR"]});
+        expect("valueIn" in narrowed || "except" in narrowed).toBe(false);
     });
 });
 

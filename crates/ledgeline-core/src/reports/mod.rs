@@ -84,8 +84,8 @@ pub use balance_sheet::{
     balance_sheet_grouped, pivot_balance_sheets,
 };
 pub use budget::{
-    BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, UNBUDGETED, budget_gaps,
-    budget_report, range_goals,
+    BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, RangeGoals, UNBUDGETED,
+    budget_gaps, budget_gaps_converted, budget_report, budget_report_converted, range_goals,
 };
 pub use budget_summary::{
     BarLabel, BudgetBar, BudgetHealth, BudgetLine, BudgetSection, BudgetSectionKind, BudgetSummary,
@@ -116,7 +116,7 @@ pub use income_statement::{
 pub use insights::{
     ChangeKind, ChangeRow, CostOfLiving, InsightsOpts, InsightsPeriod, InsightsReport,
     InvestmentPerf, MetricDelta, MoverRow, PayeeRow, PerfPoint, RecognitionMonth, TopTxn, insights,
-    split_period,
+    insights_converted, split_period,
 };
 pub use kpi::{
     DIMENSION_KEYS_DEFAULT, KPI_TAG, KpiRole, any_kpi_declared, declared_dimension_tags,
@@ -140,8 +140,8 @@ pub use saas::{
 };
 pub use statement_shape::StatementShape;
 pub use subscriptions::{
-    Cadence, DEFAULT_EXCLUDE_DESC, Subscription, SubscriptionOpts, SubscriptionsReport,
-    detect_subscriptions,
+    Cadence, CommodityCost, DEFAULT_EXCLUDE_DESC, Subscription, SubscriptionOpts,
+    SubscriptionsReport, detect_subscriptions, detect_subscriptions_converted,
 };
 pub use types::{
     FromCost, PeriodReport, PeriodRow, ReportMeta, ReportRow, RowKind, Section, SectionedReport,

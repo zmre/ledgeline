@@ -26,13 +26,15 @@ import {
     decodeBudgetReport,
     decodeCreatedBudgetFile,
 } from "#lib/api/nativeDecode.js";
+import type {CommodityQuery} from "#lib/components/commodityChoice.js";
 import type {BudgetGaps, BudgetReport} from "#lib/reports/types.js";
+import {commodityApiParams} from "#lib/stores/reports.svelte.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import type {AccountReference, BudgetFile, BudgetListing, BudgetPeriod, CreatedBudgetFile} from "./types";
 
-/** The exact query the budget report is fetched for — always monthly buckets. */
-export interface BudgetReportQuery {
+/** The exact query the budget report is fetched for — always monthly buckets, under the page's Commodities choice. */
+export interface BudgetReportQuery extends CommodityQuery {
     /** Carried so `sameBudgetQuery` can tell one span from another; the fetch uses `end`+`count`. */
     from: string;
     end: string;
@@ -64,7 +66,14 @@ export const REFERENCE_PERIODS = 5;
 
 const report = createResource<BudgetReportQuery, BudgetReport>(async (serverUrl, query) =>
     decodeBudgetReport(
-        await new LedgelineApi(serverUrl).budget({end: query.end, interval: "monthly", count: query.count, depth: query.depth, asOf: query.asOf})
+        await new LedgelineApi(serverUrl).budget({
+            end: query.end,
+            interval: "monthly",
+            count: query.count,
+            depth: query.depth,
+            asOf: query.asOf,
+            ...commodityApiParams(query),
+        })
     )
 );
 
@@ -78,7 +87,15 @@ const report = createResource<BudgetReportQuery, BudgetReport>(async (serverUrl,
  * disclosure opens, not when the page does.
  */
 const gaps = createResource<BudgetReportQuery, BudgetGaps>(async (serverUrl, query) =>
-    decodeBudgetGaps(await new LedgelineApi(serverUrl).budgetGaps({end: query.end, interval: "monthly", count: query.count, depth: query.depth}))
+    decodeBudgetGaps(
+        await new LedgelineApi(serverUrl).budgetGaps({
+            end: query.end,
+            interval: "monthly",
+            count: query.count,
+            depth: query.depth,
+            ...commodityApiParams(query),
+        })
+    )
 );
 
 const listing = createResource<string, BudgetListing>(async (serverUrl) => decodeBudgetListing(await new LedgelineApi(serverUrl).listBudgetLines()));
@@ -89,7 +106,18 @@ const reference = createResource<ReferenceQuery, AccountReference>(async (server
 
 /** Whether two report queries ask for exactly the same bars (gates the export, per FE-1). */
 export function sameBudgetQuery(a: BudgetReportQuery, b: BudgetReportQuery): boolean {
-    return a.from === b.from && a.end === b.end && a.count === b.count && a.depth === b.depth && a.asOf === b.asOf;
+    return (
+        a.from === b.from &&
+        a.end === b.end &&
+        a.count === b.count &&
+        a.depth === b.depth &&
+        a.asOf === b.asOf &&
+        a.value === b.value &&
+        a.valueIn === b.valueIn &&
+        a.atCost === b.atCost &&
+        a.only === b.only &&
+        a.except === b.except
+    );
 }
 
 let available = $state(true);

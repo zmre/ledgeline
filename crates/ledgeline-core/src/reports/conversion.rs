@@ -76,7 +76,7 @@ use super::types::{FromCost, ReportMeta};
 use super::{ReportError, account_decls, declared_types};
 use crate::decimal::{Dec, DecError};
 use crate::holdings::{Currencies, CurrencyCodes};
-use crate::model::{Commodity, CommodityAlias, Journal, Posting, Transaction};
+use crate::model::{Commodity, CommodityAlias, Journal, Posting, PriceDirective, Transaction};
 use crate::price_table::{PriceSet, PriceTable};
 
 /// Which commodities a report keeps, decided on each amount's own commodity
@@ -190,17 +190,24 @@ impl ReportPrices {
     /// # Errors
     /// Returns [`DecError`] on decimal overflow while inferring a price.
     pub fn of(journal: &Journal) -> Result<Self, DecError> {
-        let prices = Self::new(
+        Ok(Self::new(
             &journal.transactions,
             &journal.prices,
             &journal.commodity_aliases,
-        )?;
+        )?
+        .with_money_of(journal))
+    }
+
+    /// These prices, with `journal`'s declared account types and `currency:`
+    /// tags saying which commodities are money (see [`ReportPrices::of`]).
+    #[must_use]
+    pub fn with_money_of(self, journal: &Journal) -> Self {
         let declared = declared_types(&account_decls(journal));
-        Ok(Self {
+        Self {
             currencies: Currencies::from_declared(&journal.transactions, &declared),
             codes: CurrencyCodes::from_tags(&journal.commodity_tags),
-            ..prices
-        })
+            ..self
+        }
     }
 
     /// The prices of a journal with these transactions, `P` directives and
@@ -215,12 +222,42 @@ impl ReportPrices {
         explicit: &(impl PriceSet + ?Sized),
         aliases: &[CommodityAlias],
     ) -> Result<Self, DecError> {
+        Ok(Self {
+            currencies: Currencies::from_declared(txns, &BTreeMap::new()),
+            ..Self::with_inferred(&infer_cost_prices(txns)?, explicit, aliases)
+        })
+    }
+
+    /// [`Self::new`] from the cost-implied prices already gathered, as
+    /// [`infer_cost_prices`] gives them: a projection keeps the real
+    /// journal's and adds its forecast's.
+    #[must_use]
+    pub fn with_inferred(
+        inferred: &[PriceDirective],
+        explicit: &(impl PriceSet + ?Sized),
+        aliases: &[CommodityAlias],
+    ) -> Self {
+        Self::with_inferred_layer(
+            PriceLayer::all(PriceTable::from(inferred)),
+            explicit,
+            aliases,
+        )
+    }
+
+    /// [`Self::with_inferred`] from a cost-implied layer already built: a
+    /// projection's real one is built once per journal and cut at each run's
+    /// cutoff ([`PriceLayer::before`]), never rebuilt.
+    #[must_use]
+    pub fn with_inferred_layer(
+        inferred: PriceLayer,
+        explicit: &(impl PriceSet + ?Sized),
+        aliases: &[CommodityAlias],
+    ) -> Self {
         let alias_rates = super::prices::unit_alias_directives(aliases);
-        let inferred = infer_cost_prices(txns)?;
         let db = PriceDb::layered(
             [
                 PriceLayer::all(PriceTable::from(alias_rates.as_slice())),
-                PriceLayer::all(PriceTable::from(inferred.as_slice())),
+                inferred,
             ]
             .into_iter()
             .chain(explicit.price_layers()),
@@ -229,13 +266,26 @@ impl ReportPrices {
             .into_iter()
             .map(|rate| (rate.price.commodity, rate.commodity))
             .collect();
-        Ok(Self {
+        Self {
             targets: db.targets_from(INFERRED_LAYER),
             db,
             aliases,
-            currencies: Currencies::from_declared(txns, &BTreeMap::new()),
+            currencies: Currencies::default(),
             codes: CurrencyCodes::default(),
-        })
+        }
+    }
+
+    /// No prices at all: what a report read as recorded needs, since it never
+    /// converts anything.
+    #[must_use]
+    pub fn none() -> Self {
+        Self {
+            db: PriceDb::layered(std::iter::empty()),
+            targets: BTreeSet::new(),
+            aliases: BTreeMap::new(),
+            currencies: Currencies::default(),
+            codes: CurrencyCodes::default(),
+        }
     }
 
     /// The price database itself.

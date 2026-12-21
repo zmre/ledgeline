@@ -207,6 +207,38 @@ the transactions your search lists.
 
 ![The projected balance sheet's Assets section over two actual and four projected months, with Actual and Projected labels above the columns and a rule before July 2026](images/balance-sheet.png)
 
+### Commodities
+
+The income statement reads as the Reports tab's P&L does: **as recorded** by
+default, each amount in the commodity it was written in, one line per
+commodity. Its actual columns are the Reports P&L for the same months, figure
+for figure, under the same choice. The balance sheet, the cash flow statement
+and the runway are valued at market in one commodity, as before.
+
+When the income statement holds two or more commodities, the controls bar has
+a **Commodities** button. Press <kbd>m</kbd> to open it (<kbd>c</kbd>
+duplicates a scenario entry here). It has the same three parts as on Reports;
+see [Commodities and valuation](../reports/index.md#commodities-and-valuation).
+
+- **Show in** converts the income statement into one commodity. An actual
+  posting is converted at its own date. A projected one is converted at its
+  date too, from the prices known before the projection starts plus the ones a
+  `growth:` rate grows from them, so the forecast never uses a price from after
+  the cutoff. Show in also values the balance sheet, the cash flow statement
+  and the runway in that commodity, each column at its end.
+- **At cost** and **Include** change the income statement only.
+
+The tab remembers its choice for each ledger, and a link carries it. An income
+statement downloaded under another choice than as recorded says which choice
+it was made under. If Show in can't convert a commodity, its amounts stay as
+they are and a yellow banner above the income statement names it. A journal
+and scenario in one commodity have no button, and the income statement reads
+as before.
+
+The run endpoint, `POST /api/projections/run`, takes the choice in its body as
+the Reports P&L does: `valueIn`, `atCost: true`, and `only` or `except` as
+lists of commodities. Without them, the income statement is as recorded.
+
 ### Accounts
 
 This reading is the plain ledger the statements are built from, over the same

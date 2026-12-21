@@ -14,6 +14,7 @@
 // the same graph is reused across mounts, exactly as a tab switch reuses it.
 
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
+import {rawProjectionRun} from "#lib/testing/projectionFixture.js";
 
 // The URL mirror writes through SvelteKit's router, which a bare mount has not
 // started. What the URL says is not under test here.
@@ -92,6 +93,8 @@ let requests: string[] = [];
 let puts: {path: string; body: unknown}[] = [];
 /** Every external-editor open's body. */
 let opens: unknown[] = [];
+/** Every run body, when the engine answers runs (null: it does not). */
+let runs: Record<string, unknown>[] | null = null;
 
 const json = (body: unknown) => Response.json(body);
 
@@ -134,8 +137,13 @@ function engine(url: string, init?: RequestInit): Response {
         });
     }
     if (path === "/api/projections/seed") return json(scenarioBody("", "50000"));
-    // No `/api/projections/run`: the projection below the table answers with
-    // an error, so jsdom never has to draw a chart (it has no layout engine).
+    // No `/api/projections/run` unless a test asks: the projection below the
+    // table answers with an error, so jsdom never has to draw a chart (it has
+    // no layout engine).
+    if (path === "/api/projections/run" && runs !== null) {
+        runs.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return json(rawProjectionRun());
+    }
     const id = path.replace("/api/projections/", "");
     if (id === A || id === B) return disk.broken[id] ?? json(fileBody(id, disk.revisions[id], disk.marked === id));
     if (path === "/api/external-editor/open" && method === "POST") {
@@ -195,11 +203,13 @@ beforeEach(() => {
     requests = [];
     puts = [];
     opens = [];
+    runs = null;
 });
 
 afterEach(() => {
     unmountAll();
     vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
 });
 
 describe("COMPONENT Projections page — what opens, and what a revisit keeps", () => {
@@ -351,5 +361,35 @@ describe("COMPONENT Projections page — E opens the scenario file in your edito
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(opens).toEqual([]);
         page.keymap.reset();
+    });
+});
+
+describe("COMPONENT Projections page — the income statement's Commodities control", () => {
+    it("offers the held statement's commodities, rides the choice on the run, and remembers it", async () => {
+        runs = [];
+        // The income statement, where jsdom draws a table rather than a chart.
+        window.history.replaceState(null, "", "/projections?tab=is");
+        const page = await pageLoad(null);
+        const view = page.mount();
+        const {fireEvent} = await import("@testing-library/svelte");
+        // As recorded: the body says nothing about commodities.
+        await vi.waitFor(() => expect(runs!.length).toBeGreaterThan(0));
+        for (const key of ["value", "valueIn", "atCost", "only", "except"]) expect(key in runs![0]!).toBe(false);
+
+        // The golden statement holds $ and EUR, so the control is offered.
+        await view.findByTestId("projection-commodities");
+        await fireEvent.click(await view.findByTestId("projection-commodities-show-in-$"));
+        await vi.waitFor(() => expect(runs!.at(-1)).toMatchObject({valueIn: "$"}));
+        expect(page.settings.reportCommodities.projections).toEqual({showIn: "$", atCost: false, except: []});
+        expect(view.getByTestId("projection-commodities-label").textContent).toContain("$");
+    });
+
+    it("a link's choice is used without being remembered", async () => {
+        runs = [];
+        window.history.replaceState(null, "", "/projections?tab=is&only=EUR");
+        const page = await pageLoad(null);
+        page.mount();
+        await vi.waitFor(() => expect(runs!.at(-1)).toMatchObject({only: ["EUR"]}));
+        expect(page.settings.reportCommodities.projections).toEqual({showIn: null, atCost: false, except: []});
     });
 });

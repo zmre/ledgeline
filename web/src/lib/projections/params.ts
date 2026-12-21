@@ -5,7 +5,9 @@
 // imports) so the round trip is unit-testable under node.
 //
 // Scheme: `?tab=cash|bs|is|cf|accounts|journal&interval=&count=&lookback=&depth=
-// &empty=0|1&compare=0|1&show=all|income|liability|…|oneoff|…`. `show` is the scenario list's filter chip
+// &empty=0|1&compare=0|1&show=all|income|liability|…|oneoff|…`, plus the
+// Commodities choice as the reports codec writes it (`in`, `cost`, `only`,
+// `except`, nothing for As recorded). `show` is the scenario list's filter chip
 // (one per account type since 2026-10-29), view state like the rest. `compare`
 // is the Compare vs actuals checkbox, kept at `1` while Actuals is 0 so raising
 // Actuals brings the comparison back. All are written in full, never only the non-defaults, so a
@@ -25,7 +27,8 @@
 // into chat windows and server logs, and the file save is the durable home
 // the ask actually asked for.
 
-import {MAX_COUNT, type PeriodInterval} from "#lib/reports/ui/params.js";
+import {AS_RECORDED, type CommodityChoice} from "#lib/components/commodityChoice.js";
+import {MAX_COUNT, commodityChoiceToSearch, searchCommodityChoice, type PeriodInterval} from "#lib/reports/ui/params.js";
 import {clampedInt, oneOf} from "#lib/url/params.js";
 import {ENTRY_FILTERS, type EntryFilter} from "./entries";
 
@@ -68,6 +71,8 @@ export interface ProjectionParams {
     show: EntryFilter;
     /** Compare vs actuals. Takes effect only with `lookback > 0` ({@link compareActive}). */
     compare: boolean;
+    /** The income statement's Commodities choice. As recorded unless a link or the remembered choice says. */
+    commodities: CommodityChoice;
 }
 
 /**
@@ -95,9 +100,10 @@ export const DEFAULT_PROJECTION_DEPTH = 2;
 
 /**
  * Defaults: runway, monthly × 24 with two periods of actuals, depth 2; the
- * Accounts tab with empty accounts hidden.
+ * Accounts tab with empty accounts hidden; the income statement as recorded,
+ * or in `commodities` (the remembered choice).
  */
-export function defaultProjectionParams(): ProjectionParams {
+export function defaultProjectionParams(commodities: CommodityChoice = AS_RECORDED): ProjectionParams {
     return {
         tab: "cash",
         interval: DEFAULT_PROJECTION_INTERVAL,
@@ -107,6 +113,7 @@ export function defaultProjectionParams(): ProjectionParams {
         empty: false,
         show: "all",
         compare: false,
+        commodities,
     };
 }
 
@@ -126,6 +133,7 @@ export function projectionParamsToSearch(params: ProjectionParams): string {
     q.set("empty", params.empty ? "1" : "0");
     q.set("show", params.show);
     q.set("compare", params.compare ? "1" : "0");
+    commodityChoiceToSearch(params.commodities, q);
     return q.toString();
 }
 
@@ -150,5 +158,6 @@ export function searchToProjectionParams(search: string, dflt: ProjectionParams)
         empty: oneOf(["0", "1"], q.get("empty"), dflt.empty ? "1" : "0") === "1",
         show: oneOf(ENTRY_FILTERS, q.get("show"), dflt.show),
         compare: oneOf(["0", "1"], q.get("compare"), dflt.compare ? "1" : "0") === "1",
+        commodities: searchCommodityChoice(q) ?? dflt.commodities,
     };
 }

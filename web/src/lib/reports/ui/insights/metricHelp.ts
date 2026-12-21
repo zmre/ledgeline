@@ -34,7 +34,7 @@ export const METRIC_HELP = {
     networth: {
         label: "Net Worth",
         title: "Net Worth",
-        text: "What you own minus what you owe, at the end of the current period, in your base currency.",
+        text: "What you own minus what you owe, at the end of the current period, valued at market in the dashboard's commodity.",
         formula: "assets − liabilities, at period end",
     },
     costofliving: {
@@ -272,12 +272,12 @@ export const METRIC_HELP = {
     expensechanges: {
         label: "Biggest Expense Changes",
         title: "Biggest Expense Changes",
-        text: "Expense accounts whose totals moved most against the previous period, ranked by the move in money. Moves under 10 in your base currency are ignored; accounts with no previous activity aren't listed.",
+        text: "Expense accounts whose totals moved most against the previous period, ranked by the move in money. Moves under 10 in the dashboard's commodity are ignored; accounts with no previous activity aren't listed.",
     },
     revenuechanges: {
         label: "Biggest Revenue Changes",
         title: "Biggest Revenue Changes",
-        text: "Revenue accounts whose totals moved most against the previous period, ranked by the move in money. Moves under 10 in your base currency are ignored; accounts with no previous activity aren't listed.",
+        text: "Revenue accounts whose totals moved most against the previous period, ranked by the move in money. Moves under 10 in the dashboard's commodity are ignored; accounts with no previous activity aren't listed.",
     },
     movers: {
         label: "Biggest Movers",

@@ -94,9 +94,13 @@ const PERIODIC_INTERVALS: readonly ReportInterval[] = ["monthly", "quarterly", "
 // Insights is the first (default) tab — the dashboard shown when Reports opens.
 export const TAB_ORDER: ReportTab[] = ["insights", "bs", "is", "cf", "nw", "accounts", "subs"];
 
-/** The tabs with a Commodities control (ReportControls shows it), each with a choice of its own. */
-export type CommodityTab = "bs" | "is" | "cf" | "nw" | "accounts";
-export const COMMODITY_TABS: readonly CommodityTab[] = ["bs", "is", "cf", "nw", "accounts"];
+/**
+ * The tabs with a Commodities control, each with a choice of its own.
+ * ReportControls shows it on the statements; Insights and Subscriptions
+ * carry their own, inside their panels.
+ */
+export type CommodityTab = "bs" | "is" | "cf" | "nw" | "accounts" | "insights" | "subs";
+export const COMMODITY_TABS: readonly CommodityTab[] = ["bs", "is", "cf", "nw", "accounts", "insights", "subs"];
 
 /** Whether `tab` has a Commodities control. */
 export function hasCommodityChoice(tab: ReportTab): tab is CommodityTab {
@@ -503,6 +507,7 @@ export function paramsToSearch(p: ReportParams): string {
     if (p.tab === "insights") {
         q.set("istart", p.insStart);
         q.set("iend", p.insEnd);
+        commodityChoiceToSearch(p.commodities.insights, q);
         return q.toString();
     }
     const c = TAB_CONTROLS[p.tab];

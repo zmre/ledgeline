@@ -371,7 +371,8 @@ pub(crate) const REPORTS: &[Report] = &[
         path: "/api/insights",
         doc: "The Insights dashboard: revenue, expenses, net worth, cost of living, savings, cash, \
               the categories and payees that changed most, top transactions and top payees for a \
-              span (default the last 24 months).",
+              span (default the last 24 months), at market value unless asked otherwise. Single \
+              figures and lists are in `base`; `notShown` names commodities they leave out.",
         params: &[
             opt(
                 "start",
@@ -389,6 +390,8 @@ pub(crate) const REPORTS: &[Report] = &[
                 Kind::Decimal,
                 "smallest change (percent) listed as a mover; default 10",
             ),
+            P_VALUE,
+            P_SHOW_IN,
         ],
     },
     Report {
@@ -421,9 +424,15 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "subscriptions",
         path: "/api/subscriptions",
         doc: "Recurring charges found in the books: monthly and annual subscriptions with payee, \
-              usual amount, last charge, next expected charge and whether they look stale.",
+              usual amount in its own commodity, last charge, next expected charge and whether \
+              they look stale, with each list's yearly cost per commodity.",
         params: &[
             P_AS_OF,
+            opt(
+                "valueIn",
+                Kind::Commodity,
+                "show every charge in this commodity, each at its own date; default each in its own",
+            ),
             opt(
                 "lookback",
                 Kind::Int { min: 1, max: 120 },
@@ -455,7 +464,8 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "budget",
         path: "/api/budget",
         doc: "Budget vs actual per account per period, from the books' periodic (~) budget rules, \
-              with totals and a summary. Empty rows when there are no budget rules.",
+              with totals and a summary, at market value unless asked otherwise. Empty rows when \
+              there are no budget rules.",
         params: &[
             P_END,
             P_INTERVAL,
@@ -467,14 +477,16 @@ pub(crate) const REPORTS: &[Report] = &[
                 "only budget rules whose description contains this",
             ),
             P_AS_OF,
+            P_VALUE,
+            P_SHOW_IN,
         ],
     },
     Report {
         name: "budget_gaps",
         path: "/api/budget/gaps",
         doc: "Revenue and expense categories with activity but no budget goal, with totals, over \
-              the same window as budget.",
-        params: &[P_END, P_INTERVAL, P_COUNT, P_DEPTH],
+              the same window as budget, at market value unless asked otherwise.",
+        params: &[P_END, P_INTERVAL, P_COUNT, P_DEPTH, P_VALUE, P_SHOW_IN],
     },
     Report {
         name: "holdings",

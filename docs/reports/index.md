@@ -73,7 +73,7 @@ Net Worth always values, because a total of a house, a mortgage and a share coun
 
 The journal's insights panel has a Commodities button of its own. See [The insights panel](../journal/index.md#the-insights-panel).
 
-The other tabs don't have the button yet and work as before.
+Insights and Subscriptions have the button too, and so do the Budget and Projections pages. See [Insights](insights.md#commodities), [Subscriptions](subscriptions.md#commodities), [the Budget](../budget.md#spending-in-another-currency) and [Projections](../projections/index.md#commodities) for what it does there. The other tabs don't have the button yet and work as before.
 
 ### Missing prices
 

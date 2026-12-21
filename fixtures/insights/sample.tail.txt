@@ -381,5 +381,40 @@ InsightsReport {
     top_txns: [],
     top_payees: [],
     has_holdings: true,
-    meta: None,
+    not_shown: [
+        Commodity(
+            "EUR",
+        ),
+    ],
+    meta: ReportMeta {
+        unpriced: [],
+        from_costs: [
+            FromCost {
+                commodity: Commodity(
+                    "GLD",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2025-08-20",
+                price: Dec {
+                    mantissa: 200,
+                    places: 0,
+                },
+            },
+            FromCost {
+                commodity: Commodity(
+                    "TSLA",
+                ),
+                target: Commodity(
+                    "$",
+                ),
+                date: "2026-06-22",
+                price: Dec {
+                    mantissa: 31500,
+                    places: 2,
+                },
+            },
+        ],
+    },
 }

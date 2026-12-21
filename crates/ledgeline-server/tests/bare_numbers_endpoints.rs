@@ -99,7 +99,9 @@ async fn insights_holdings_and_subscriptions_answer_in_the_empty_commodity() {
     assert_eq!(holdings["base"], "");
     assert_eq!(holdings["holdings"], json!([]));
     let subscriptions = json_ok(&state, "GET", "/api/subscriptions?asOf=2026-06-30", None).await;
-    assert_eq!(subscriptions["base"], "");
+    for row in subscriptions["monthly"].as_array().expect("monthly") {
+        assert_eq!(row["commodity"], "", "{row}");
+    }
 }
 
 /// An account holding both bare numbers and `$`: asking for `""` gets `""`,
