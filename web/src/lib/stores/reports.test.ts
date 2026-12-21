@@ -4,7 +4,7 @@ import {AS_RECORDED, commodityQuery, type CommodityChoice} from "#lib/components
 import {defaultReportParams, type ReportParams} from "#lib/reports/ui/params.js";
 import {GROUPED_BALANCE_SHEET} from "#lib/testing/balanceSheetFixture.js";
 import {GROUPED_INCOME_STATEMENT, UNCOMPARED_INCOME_STATEMENT} from "#lib/testing/incomeStatementFixture.js";
-import {buildReportQuery, reports, sameReportQuery, type ReportQuery} from "./reports.svelte";
+import {buildReportQuery, netWorthQuery, reports, sameReportQuery, type ReportQuery} from "./reports.svelte";
 
 /** A minimal engine response for a period (cf/nw) report. */
 const period = () => ({buckets: ["2026-01"], rows: [], totals: [{}]});
@@ -93,7 +93,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
     it("rejects a different depth", () => {
         // Neither statement HAS a depth any more (both ask for an unclamped
         // report), so this is pinned on cash flow, which still does.
-        const CF = {tab: "cf", from: "2026-01-01", to: "2026-12-31", interval: "monthly", depth: 2} as const;
+        const CF: ReportQuery = {tab: "cf", from: "2026-01-01", to: "2026-12-31", interval: "monthly", depth: 2, ...RECORDED};
         expect(sameReportQuery(CF, {...CF, depth: 3})).toBe(false);
     });
 
@@ -110,14 +110,14 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
     });
 
     /** `params` on `tab` with that tab's Commodities choice set to `choice`. */
-    function choosing(tab: "bs" | "is" | "accounts", choice: CommodityChoice): ReportParams {
+    function choosing(tab: "bs" | "is" | "cf" | "nw" | "accounts", choice: CommodityChoice): ReportParams {
         const params = defaultReportParams("2026-07-08");
         return {...params, tab, commodities: {...params.commodities, [tab]: choice}};
     }
 
     it("carries each tab's OWN Commodities choice, and refetches when it changes", () => {
         const inRupees: CommodityChoice = {showIn: "₹", atCost: false, except: []};
-        for (const tab of ["bs", "is", "accounts"] as const) {
+        for (const tab of ["bs", "is", "cf", "accounts"] as const) {
             const plain = buildReportQuery(choosing(tab, AS_RECORDED));
             expect(plain).toMatchObject({value: "none", valueIn: null, atCost: false, only: null, except: null});
             const converted = buildReportQuery(choosing(tab, inRupees));
@@ -128,6 +128,14 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
         const params = defaultReportParams("2026-07-08");
         const other = {...params, tab: "bs" as const, commodities: {...params.commodities, is: inRupees}};
         expect(buildReportQuery(other)).toMatchObject({value: "none", valueIn: null});
+    });
+
+    it("never asks net worth for as recorded: its unconverted choice is market value", () => {
+        const plain = buildReportQuery(choosing("nw", AS_RECORDED));
+        expect(plain).toMatchObject({tab: "nw", value: null, valueIn: null, atCost: false, only: null, except: null});
+        expect(buildReportQuery(choosing("nw", {showIn: null, atCost: true, except: []}))).toMatchObject({value: null, atCost: true});
+        expect(buildReportQuery(choosing("nw", {showIn: "₹", atCost: false, except: []}))).toMatchObject({value: null, valueIn: "₹"});
+        expect(netWorthQuery(AS_RECORDED).value).toBeNull();
     });
 
     it("spells the lists sorted, so one view is one query whatever order it was built in", () => {
@@ -193,7 +201,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
         // P&L's calendar year cannot leak into it, and End/Periods (net worth's)
         // must not travel either.
         const params = {...defaultReportParams("2026-07-08"), tab: "cf" as const, interval: "total" as const};
-        expect(buildReportQuery(params)).toEqual({tab: "cf", from: "2025-08-01", to: "2026-07-08", interval: "total", depth: params.depth});
+        expect(buildReportQuery(params)).toEqual({tab: "cf", from: "2025-08-01", to: "2026-07-08", interval: "total", depth: params.depth, ...RECORDED});
     });
 
     it("fetches a multi-period balance sheet from the COLUMNS endpoint, As of as its `to`", async () => {
@@ -268,7 +276,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
             seen.push(url);
             return period();
         });
-        await reports.load("http://engine", {tab: "cf", from: "2025-08-01", to: "2026-07-08", interval: "monthly", depth: 2});
+        await reports.load("http://engine", {tab: "cf", from: "2025-08-01", to: "2026-07-08", interval: "monthly", depth: 2, ...RECORDED});
         const url = seen.at(-1) ?? "";
         expect(url).toContain("from=2025-08-01");
         expect(url).toContain("to=2026-07-08");
@@ -341,5 +349,26 @@ describe("UNIT the reports store sends each tab's Commodities choice to its endp
         expect(accounts.get("except")).toBe("POINTS");
         // The one-commodity `commodity` param is gone: `only` replaced it.
         expect(accounts.has("commodity")).toBe(false);
+    });
+
+    it("sends cash flow its choice, as recorded by default", async () => {
+        const window = {tab: "cf", from: "2026-01-01", to: "2026-06-30", interval: "monthly", depth: 2} as const;
+        const plain = await sent({...window, ...RECORDED});
+        expect(plain.get("value")).toBe("none");
+        const converted = await sent({...window, ...commodityQuery({showIn: "₹", atCost: false, except: ["POINTS"]})});
+        expect(converted.get("valueIn")).toBe("₹");
+        expect(converted.get("except")).toBe("POINTS");
+    });
+
+    it("sends net worth no value at all for market value, which is its default", async () => {
+        const window = {tab: "nw", end: "2026-06-30", interval: "yearly", count: 5, depth: 2} as const;
+        const plain = await sent({...window, ...netWorthQuery(AS_RECORDED)});
+        for (const key of ["value", "valueIn", "atCost", "only", "except"]) expect(plain.has(key)).toBe(false);
+        const atCost = await sent({...window, ...netWorthQuery({showIn: null, atCost: true, only: ["$"]})});
+        expect(atCost.has("value")).toBe(false);
+        expect(atCost.get("atCost")).toBe("1");
+        expect(atCost.get("only")).toBe("$");
+        const inRupees = await sent({...window, ...netWorthQuery({showIn: "₹", atCost: false, except: []})});
+        expect(inRupees.get("valueIn")).toBe("₹");
     });
 });

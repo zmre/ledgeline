@@ -1054,12 +1054,16 @@ export interface CashFlowQuery {
     count?: number;
     depth?: number;
 }
-export interface NetWorthQuery {
+/**
+ * Net worth's query. It always values: with no commodity params it is market
+ * value (hledger `-V`), and `value: "none"` is refused.
+ */
+export interface NetWorthQuery extends Omit<CommodityParams, "value"> {
     end?: string;
     interval?: string;
     count?: number;
     depth?: number;
-    valueIn?: string;
+    value?: "market" | "cost";
 }
 export interface BudgetQuery {
     end?: string;
@@ -1740,15 +1744,31 @@ export class LedgelineApi {
         );
     }
 
-    cashFlow(query: CashFlowQuery = {}): Promise<unknown> {
+    /** The statement of cash flows (decode with `decodeCashFlowStatement`), with the Commodities control's params. */
+    cashFlow(query: CashFlowQuery & CommodityParams = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/cashflow${queryString({from: query.from, to: query.to, end: query.end, interval: query.interval, count: query.count, depth: query.depth})}`
+            `/api/reports/cashflow${queryString(
+                {
+                    from: query.from,
+                    to: query.to,
+                    end: query.end,
+                    interval: query.interval,
+                    count: query.count,
+                    depth: query.depth,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
+    /** Net worth per period (decode with `decodePeriodReport`), always valued; see `NetWorthQuery`. */
     netWorth(query: NetWorthQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/networth${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth, valueIn: query.valueIn})}`
+            `/api/reports/networth${queryString(
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 

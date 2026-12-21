@@ -358,6 +358,15 @@
      * existing rather than by someone remembering to add a case here.
      */
     const unpriced = $derived.by(() => (shown !== null && "meta" in shown ? (shown.meta?.unpriced ?? []) : []));
+    /** Net worth leaves out what it cannot value, where the other reports keep it as itself, so its banner says so. */
+    const unpricedLabel = $derived(
+        params.tab === "nw" ? "Left out of net worth — no price or cost for:" : "Some holdings are not valued — no market price for:"
+    );
+    /** Whether the Cash flow choice leaves commodities out, which can keep its statement from reconciling. */
+    const cfFiltered = $derived.by(() => {
+        const choice = params.commodities.cf;
+        return "only" in choice ? choice.only.length > 0 : choice.except.length > 0;
+    });
 
     /**
      * Commodities valued from a purchase price, for want of a market one —
@@ -402,11 +411,11 @@
             case "cf":
                 return {
                     title: "Statement of Cash Flows",
-                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}`,
+                    params: `${params.cfFrom} to ${params.cfTo}, ${grain}, depth ${params.depth}${commodityNote()}`,
                     filename: `cash-flow-${params.cfFrom}-to-${params.cfTo}-${params.interval}.xlsx`,
                 };
             case "nw":
-                return {title: "Net Worth", params: `${span}, depth ${params.depth}`, filename: `net-worth-${params.end}.xlsx`};
+                return {title: "Net Worth", params: `${span}, depth ${params.depth}${commodityNote()}`, filename: `net-worth-${params.end}.xlsx`};
             case "accounts":
                 return {
                     title: "Accounts",
@@ -444,7 +453,7 @@
             case "incomeStatement":
                 return exportIncomeStatementXlsx(current, meta, exportInfo.filename);
             case "cashFlow":
-                return exportCashFlowXlsx(current, meta, exportInfo.filename, journal.dominantCommodity);
+                return exportCashFlowXlsx(current, meta, exportInfo.filename, current.base ?? journal.dominantCommodity);
             case "accounts":
                 return exportAccountReportXlsx(accountsShown(current), meta, exportInfo.filename);
         }
@@ -470,7 +479,7 @@
 
     {#if unpriced.length > 0}
         <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="unpriced-warning">
-            <span>Some holdings are not valued — no market price for: {unpriced.join(", ")}</span>
+            <span>{unpricedLabel} {unpriced.map(commodityName).join(", ")}</span>
         </div>
     {/if}
     {#if fromCosts.length > 0}
@@ -525,7 +534,7 @@
                     {:else}
                         <!-- The chart sits above the statement it draws. -->
                         <CashFlowChart report={current} {styles} />
-                        <CashFlowStatementView report={current} {styles} base={journal.dominantCommodity} />
+                        <CashFlowStatementView report={current} {styles} base={current.base ?? journal.dominantCommodity} filtered={cfFiltered} />
                     {/if}
                 {:else}
                     <!-- The charts sit ABOVE the table they draw; the table is their

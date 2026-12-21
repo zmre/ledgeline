@@ -19,11 +19,13 @@
 
 import {
     AS_RECORDED,
+    AS_RECORDED_LABEL,
     choiceLabel,
     cleanCommodityChoice,
     isAsRecorded,
     isOnly,
     listKey,
+    MARKET_VALUE_LABEL,
     offersChoice,
     parseList,
     type CommodityChoice,
@@ -93,12 +95,20 @@ const PERIODIC_INTERVALS: readonly ReportInterval[] = ["monthly", "quarterly", "
 export const TAB_ORDER: ReportTab[] = ["insights", "bs", "is", "cf", "nw", "accounts", "subs"];
 
 /** The tabs with a Commodities control (ReportControls shows it), each with a choice of its own. */
-export type CommodityTab = "bs" | "is" | "accounts";
-export const COMMODITY_TABS: readonly CommodityTab[] = ["bs", "is", "accounts"];
+export type CommodityTab = "bs" | "is" | "cf" | "nw" | "accounts";
+export const COMMODITY_TABS: readonly CommodityTab[] = ["bs", "is", "cf", "nw", "accounts"];
 
 /** Whether `tab` has a Commodities control. */
 export function hasCommodityChoice(tab: ReportTab): tab is CommodityTab {
     return (COMMODITY_TABS as readonly string[]).includes(tab);
+}
+
+/**
+ * What `showIn: null` reads as on `tab`: "Market value" on Net worth, which
+ * always values (hledger `-V`), and "As recorded" everywhere else.
+ */
+export function unconvertedLabel(tab: CommodityTab): string {
+    return tab === "nw" ? MARKET_VALUE_LABEL : AS_RECORDED_LABEL;
 }
 
 /**
@@ -254,7 +264,7 @@ export function controlsSummary(p: ReportParams, offered: ReportCommodities | nu
     if (config.depth) parts.push(p.tab === "is" ? (p.isDepth === null ? "all depths" : `depth ${p.isDepth}`) : `depth ${p.depth}`);
     if (config.budget && p.isBudget) parts.push("budget");
     if (hasCommodityChoice(p.tab) && offersChoice(offered) && !isAsRecorded(p.commodities[p.tab])) {
-        parts.push(choiceLabel(p.commodities[p.tab], offered.present));
+        parts.push(choiceLabel(p.commodities[p.tab], offered.present, unconvertedLabel(p.tab)));
     }
     return parts.join(" · ");
 }

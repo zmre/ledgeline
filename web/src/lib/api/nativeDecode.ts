@@ -535,6 +535,7 @@ interface RawPeriodReport {
     totals?: RawMixed[];
     grandTotal?: RawMixed | null;
     meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 interface RawBudgetCell {
@@ -2374,6 +2375,9 @@ interface RawCashFlowStatement {
     endingCash?: RawCfColumns;
     reconciles?: boolean;
     maxDepth?: number;
+    base?: string | null;
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 // Outline fields, shared by the P&L, Cash Flow and Balance Sheet rows.
@@ -2486,6 +2490,10 @@ export function decodeCashFlowStatement(raw: unknown): CashFlowStatement {
         endingCash: columns(report.endingCash, "cash flow endingCash"),
         reconciles: decodeBoolean(report.reconciles, "cash flow reconciles"),
         maxDepth: num(report.maxDepth, "cash flow maxDepth"),
+        // Reports only; a projection's statement sends none of the three.
+        ...(report.base === undefined ? {} : {base: decodeNullableStr(report.base, "cash flow base")}),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "cash flow meta")}),
+        ...withCommodities(decodeReportCommodities(report.commodities, "cash flow commodities")),
     });
 }
 
@@ -2648,6 +2656,8 @@ export function decodePeriodReport(raw: unknown): PeriodReport {
     if (report.meta !== undefined && report.meta !== null) {
         out.meta = decodeReportMeta(report.meta, "report meta");
     }
+    const commodities = decodeReportCommodities(report.commodities, "report commodities");
+    if (commodities !== undefined) out.commodities = commodities;
     return Object.freeze(out);
 }
 

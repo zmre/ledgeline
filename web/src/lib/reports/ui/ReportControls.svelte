@@ -2,9 +2,10 @@
      Mutates fields of the bound params object; date edits are ignored until
      the input holds a full valid ISO date (type=date emits "" while clearing).
 
-     The Balance sheet, P&L and Accounts also get the Commodities control,
-     fed the shown report's `commodities` block; `onCommodities` hears each
-     choice, for the page to remember. -->
+     The Balance sheet, P&L, Cash flow, Net worth and Accounts also get the
+     Commodities control, fed the shown report's `commodities` block;
+     `onCommodities` hears each choice, for the page to remember. Net worth's
+     unconverted choice is "Market value", since it always values. -->
 <script lang="ts">
     import FoldedControls from "#ui/components/FoldedControls.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
@@ -21,6 +22,7 @@
         MAX_COUNT,
         rangeKeys,
         TAB_CONTROLS,
+        unconvertedLabel,
         type CommodityTab,
         type ReportParams,
     } from "./params";
@@ -144,8 +146,8 @@
     {/if}
     {#if hasCommodityChoice(params.tab) && showsChoice(commodities, params.commodities[params.tab])}
         {@const tab = params.tab}
-        <!-- One control for the three tabs, so the key and the panel are the
-             same wherever they are; each tab keeps its own choice. -->
+        <!-- One control for every tab that has one, so the key and the panel
+             are the same wherever they are; each tab keeps its own choice. -->
         <div class="form-control min-w-0">
             <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
             <CommoditiesControl
@@ -154,6 +156,7 @@
                 onChoose={(choice) => chooseCommodities(tab, choice)}
                 openKey="c"
                 onReveal={() => (unfolded = true)}
+                unconverted={unconvertedLabel(tab)}
             />
         </div>
     {/if}
