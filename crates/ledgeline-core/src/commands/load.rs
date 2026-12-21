@@ -29,7 +29,10 @@
 //!   postings for costs ([`super::equity`]).
 //! - **Then, joined:** with `-B`, a lot posting split across several lots
 //!   is converted to cost ([`super::cost::convert_split_postings`]), as
-//!   hledger prepares lot detail before any report reads the journal.
+//!   hledger prepares lot detail before any report reads the journal; with
+//!   `--lots`, the lot detail hledger otherwise collapses comes back
+//!   ([`crate::lots::expand_lot_detail`]): lot subaccounts, one posting
+//!   per lot, balance assertion carriers.
 //!
 //! A CSV `include` (which hledger converts with its rules, and the parser
 //! skips) is not supported yet.
@@ -89,6 +92,9 @@ pub fn load(files: &[&Journal], options: &ReportOptions) -> Result<Journal, Comm
     let mut journal = joined
         .ok_or_else(|| CommandError::Invalid("a report needs at least one journal".to_string()))?;
     super::cost::convert_split_postings(&mut journal, options)?;
+    if options.lots {
+        crate::lots::expand_lot_detail(&mut journal);
+    }
     Ok(journal)
 }
 

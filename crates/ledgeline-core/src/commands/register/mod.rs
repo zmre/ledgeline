@@ -113,12 +113,11 @@ pub fn register(
 /// What `register` would show differently and this engine doesn't compute.
 pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError> {
     let pivot = pivot_refusal(options.pivot.as_deref(), "register");
-    let refused: [(bool, &str); 4] = [
+    let refused: [(bool, &str); 3] = [
         (
             options.calculation != Calculation::Sum,
             "register with a calculation other than --sum",
         ),
-        (options.lots, "register --lots"),
         (options.query.has_date2(), "register with a date2: query"),
         (pivot.is_some(), pivot.as_deref().unwrap_or_default()),
     ];

@@ -524,8 +524,9 @@ pub struct Posting {
     pub lot_marks: LotMarks,
 }
 
-/// hledger's hidden posting tags `_cost-posting`, `_conversion-posting` and
-/// `_atcost-disposal` ([`Posting::lot_marks`]).
+/// hledger's hidden posting tags `_cost-posting`, `_conversion-posting`,
+/// `_atcost-disposal`, and in a report's journal with `--lots`,
+/// `_lotsplit-posting` and `_lot-parent-assertion` ([`Posting::lot_marks`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LotMarks {
     /// `_cost-posting`: equity conversion postings represent this posting's
@@ -538,6 +539,13 @@ pub struct LotMarks {
     /// `_atcost-disposal`: units disposed of without a price, received by a
     /// non-lot account, and so priced at their cost basis.
     pub atcost_disposal: bool,
+    /// `_lotsplit-posting`: one lot's part of a posting lot tracking split
+    /// across several lots, shown on its own with `--lots`.
+    pub lot_split: bool,
+    /// `_lot-parent-assertion`: the zero posting to the parent account that
+    /// carries a balance assertion lot tracking moved off a lot posting,
+    /// shown with `--lots`.
+    pub parent_assertion: bool,
 }
 
 impl Posting {

@@ -517,7 +517,9 @@ fn lot_hidden_tags(posting: &Posting) -> Vec<(String, String)> {
     match posting.generated.as_deref() {
         Some(Generated::Lots) => {
             tags.push(("_generated-posting".to_string(), String::new()));
-            if !is_generated_gain(posting) {
+            if posting.lot_marks.parent_assertion {
+                tags.push(("_lot-parent-assertion".to_string(), String::new()));
+            } else if !is_generated_gain(posting) {
                 tags.push(("_feesplit-posting".to_string(), String::new()));
             }
         }
@@ -541,9 +543,10 @@ fn posting_tags_with(
     hidden: Vec<(String, String)>,
 ) -> Vec<(String, String)> {
     let mut tags: Vec<(String, String)> = posting.tags.clone();
-    // A gain posting lot tracking generated comes after hledger propagated
-    // account and commodity tags, so it carries neither.
-    let inherits = !is_generated_gain(posting);
+    // A gain posting or a balance assertion's carrier lot tracking
+    // generated comes after hledger propagated account and commodity tags,
+    // so it carries neither.
+    let inherits = !is_generated_gain(posting) && !posting.lot_marks.parent_assertion;
     if inherits {
         tags.extend(inherited_account_tags(&posting.account, account_tags));
     }
@@ -570,8 +573,12 @@ fn posting_tags_with(
             }
         }
     }
-    // Lot calculation prices an in-kind disposal at cost after hledger
-    // propagated the account and commodity tags, so its tag comes last.
+    // Lot calculation splits a posting across lots, and prices an in-kind
+    // disposal at cost, after hledger propagated the account and commodity
+    // tags, so their tags come last.
+    if posting.lot_marks.lot_split {
+        result.push(("_lotsplit-posting".to_string(), String::new()));
+    }
     if posting.lot_marks.atcost_disposal {
         result.push(("_atcost-disposal".to_string(), String::new()));
     }

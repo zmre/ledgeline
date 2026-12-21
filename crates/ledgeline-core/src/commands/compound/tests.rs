@@ -466,10 +466,6 @@ fn what_this_engine_cannot_match_is_refused_by_name() {
         refused(Command::BalanceSheetEquity, &["--pivot=payee"]),
         "balancesheetequity --pivot"
     );
-    assert_eq!(
-        refused(Command::BalanceSheet, &["--lots"]),
-        "balancesheet --lots"
-    );
     // The copies would inherit `equity`'s tags, which hledger's don't.
     let books = format!("account equity  ; entity: home\n{BOOKS}");
     assert!(matches!(

@@ -28,10 +28,11 @@
 //!   by those read backwards, so a backwards rate loses nothing to rounding
 //!   (hledger's reciprocal has 255 places). It is exact, without trailing
 //!   zeros, in the commodity's style showing every place it has, at least
-//!   the style's; one that doesn't end shows 8 places
+//!   the style's in a report that styles its amounts (`print` shows only
+//!   its own); one that doesn't end shows 8 places
 //!   (`amountSetFullPrecisionUpTo`). hledger shows 8 places for any value
 //!   through a rate that doesn't end, a whole one too: `3000 $` at
-//!   `P € $1.20` is `€2,500.00000000` there, `€2,500.00` here.
+//!   `P € $1.20` prints `€2,500.00000000` there, `€2500` here.
 //! - **Costs first:** with `-B` too, amounts are converted to cost, then
 //!   valued.
 
@@ -246,6 +247,11 @@ impl<'a> Valuer<'a> {
             } else {
                 MAX_DISPLAY_PLACES
             },
+            own_places: if converted.exact {
+                converted.quantity.normalized().places
+            } else {
+                MAX_DISPLAY_PLACES
+            },
             commodity: to,
             quantity: converted.quantity,
         }))
@@ -292,8 +298,10 @@ impl<'a> Valuer<'a> {
     }
 
     /// `amount` valued on `date`, as `print` writes it: in the commodity's
-    /// style, at the places the value shows; unchanged when it is left as
-    /// it is.
+    /// style but at the value's own places, as hledger values with its
+    /// styles unrounded and `print` never rounds them (checked on hledger
+    /// 2.0.99, 2026-12-21: `€100` at `P € $1.25` prints `$125` beside
+    /// `commodity $1,000.00`); unchanged when it is left as it is.
     pub(super) fn amount(&self, amount: &Amount, date: &str) -> Result<Amount, CommandError> {
         let Some(value) = self.value(&amount.commodity, amount.quantity, date)? else {
             return Ok(amount.clone());
@@ -313,7 +321,7 @@ impl<'a> Valuer<'a> {
             commodity: value.commodity,
             quantity: value.quantity,
             style: AmountStyle {
-                precision: value.places,
+                precision: value.own_places,
                 ..style
             },
             cost: None,
@@ -328,10 +336,14 @@ struct Value {
     /// What it is valued in.
     commodity: Commodity,
     quantity: Dec,
-    /// The places it shows (hledger's `amountSetFullPrecisionUpTo`): all it
-    /// has, and at least its commodity's style's; [`MAX_DISPLAY_PLACES`]
-    /// when it doesn't end.
+    /// The places it shows in a report that styles its amounts (hledger's
+    /// `amountSetFullPrecisionUpTo`, then the styles rounded): all it has,
+    /// and at least its commodity's style's; [`MAX_DISPLAY_PLACES`] when it
+    /// doesn't end.
     places: u32,
+    /// The places of its own digits, normalised, as `print` shows it;
+    /// [`MAX_DISPLAY_PLACES`] when it doesn't end.
+    own_places: u32,
 }
 
 #[cfg(test)]

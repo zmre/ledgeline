@@ -345,11 +345,7 @@ fn invert_negates_amounts_and_assertions_but_not_unit_costs() {
 #[test]
 fn what_print_does_not_compute_yet_is_refused_by_name() {
     let a = journal("a.journal", A);
-    for (flag_words, query) in [
-        (&["--lots"][..], &[][..]),
-        (&["--date2"], &[]),
-        (&["--pivot=amt"], &[]),
-    ] {
+    for (flag_words, query) in [(&["--date2"][..], &[][..]), (&["--pivot=amt"], &[])] {
         let options = options(flag_words, query).expect("options");
         let error = print(&[&a], &options).expect_err("refused");
         assert!(
@@ -498,4 +494,55 @@ fn infer_equity_rounds_to_the_entrys_own_precision_and_goes_with_cost() {
     assert_eq!(accounts(fund)[1], "equity:fx:FUND-Rs");
     let at_cost = printed(&[&books], &["--infer-equity", "--cost"], &[]);
     assert!(at_cost.iter().all(|txn| txn.postings.len() <= 4));
+}
+
+const LOT_DETAIL: &str = "\
+commodity ACME  ; lots:
+
+P 2026-03-31 ACME $75.000
+
+2026-01-01 buy
+    assets:broker    10 ACME @ $50
+    assets:cash
+
+2026-01-02 buy again
+    assets:broker    10 ACME @ $60
+    assets:cash
+
+2026-02-01 sell
+    assets:broker   -15 ACME @ $70 = 5 ACME
+    assets:cash
+";
+
+#[test]
+fn lots_shows_each_lot_then_the_carrier_of_the_balance_assertion() {
+    let books = journal("lots.journal", LOT_DETAIL);
+    let sale = &printed(&[&books], &["--lots"], &["desc:sell"])[0];
+    // The `P` amount's three places name the lots, as hledger names them.
+    assert_eq!(
+        accounts(sale),
+        [
+            "assets:broker:{2026-01-01, $50.000}",
+            "assets:broker:{2026-01-02, $60.000}",
+            "assets:broker",
+            "assets:cash",
+            "revenues:gain"
+        ]
+    );
+    let tags = |at: usize| -> Vec<&str> {
+        sale.postings[at]
+            .tags
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect()
+    };
+    assert_eq!(tags(0), ["_ptype", "lots", "_lotsplit-posting"]);
+    assert_eq!(tags(2), ["_generated-posting", "_lot-parent-assertion"]);
+    assert!(sale.postings[0].balance_assertion.is_none());
+    assert!(sale.postings[2].balance_assertion.is_some());
+    // Without --lots, one posting in the account as written.
+    assert_eq!(
+        accounts(&printed(&[&books], &[], &["desc:sell"])[0])[0],
+        "assets:broker"
+    );
 }

@@ -275,7 +275,6 @@ pub(super) fn refuse_options(options: &ReportOptions) -> Result<(), CommandError
             _ => None,
         });
     let refused = [
-        (options.lots, format!("{command} --lots")),
         (
             pivot.is_some(),
             format!("{command} {}", pivot.unwrap_or_default()),

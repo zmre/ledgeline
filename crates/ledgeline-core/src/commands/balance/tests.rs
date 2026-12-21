@@ -547,7 +547,6 @@ fn what_balance_does_not_compute_yet_is_refused_by_name() {
             "balance --budget with --pivot",
         ),
         (&["--related"][..], "balance --related (-r)"),
-        (&["--lots"][..], "balance --lots"),
         (&["--pivot=amt"][..], "balance --pivot on amt"),
         (&["date2:2026-01"][..], "balance with a date2: query"),
     ] {

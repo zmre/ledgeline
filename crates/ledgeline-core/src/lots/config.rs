@@ -458,8 +458,12 @@ pub(crate) fn conversion_postings_possible(
 
 /// hledger's commodity styles (`journalCommodityStyles`): a declared style,
 /// else the first written amount's style with the most places any written
-/// amount uses (an inferred amount does not count), else likewise from the
-/// costs, for a commodity only costs mention.
+/// amount uses (an inferred amount does not count), `P` directive amounts
+/// first, as hledger reads them (`journalStyleInfluencingAmounts`), else
+/// likewise from the costs, for a commodity only costs mention. Checked on
+/// hledger 2.0.99, 2026-12-21: `P … ACME $75.000` names a lot bought
+/// `@ $60` `{2026-01-02, $60.000}`; without the `P`, `$60.00` from the
+/// costs.
 pub(crate) fn canonical_styles(journal: &Journal) -> BTreeMap<Commodity, AmountStyle> {
     let mut styles: BTreeMap<Commodity, AmountStyle> =
         journal.commodity_styles.iter().cloned().collect();
@@ -471,17 +475,22 @@ pub(crate) fn canonical_styles(journal: &Journal) -> BTreeMap<Commodity, AmountS
             .flat_map(|txn| &txn.postings)
             .filter(|posting| !posting.elided && posting.generated.is_none())
     };
-    let add = |styles: &mut BTreeMap<Commodity, AmountStyle>, amount: &Amount| {
-        if declared.contains(&amount.commodity) {
+    let add = |styles: &mut BTreeMap<Commodity, AmountStyle>,
+               commodity: &Commodity,
+               written: &AmountStyle| {
+        if declared.contains(commodity) {
             return;
         }
         styles
-            .entry(amount.commodity.clone())
-            .and_modify(|style| style.precision = style.precision.max(amount.style.precision))
-            .or_insert_with(|| amount.style.clone());
+            .entry(commodity.clone())
+            .and_modify(|style| style.precision = style.precision.max(written.precision))
+            .or_insert_with(|| written.clone());
     };
+    for (commodity, style) in journal.prices.target_styles() {
+        add(&mut styles, commodity, style);
+    }
     for amount in written().flat_map(|posting| &posting.amounts) {
-        add(&mut styles, amount);
+        add(&mut styles, &amount.commodity, &amount.style);
     }
     let have: BTreeSet<Commodity> = styles.keys().cloned().collect();
     for cost in written()
@@ -489,7 +498,7 @@ pub(crate) fn canonical_styles(journal: &Journal) -> BTreeMap<Commodity, AmountS
         .filter_map(|amount| amount.cost.as_deref())
         .filter(|cost| !have.contains(&cost.amount.commodity))
     {
-        add(&mut styles, &cost.amount);
+        add(&mut styles, &cost.amount.commodity, &cost.amount.style);
     }
     styles
 }

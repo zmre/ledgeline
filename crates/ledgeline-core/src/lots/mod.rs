@@ -51,8 +51,8 @@ pub mod track;
 mod work;
 
 use crate::model::{
-    Amount, FindingKind, Generated, Journal, LotFragment, LotRole, ParseFinding, PostingLot,
-    Transaction,
+    AccountName, Amount, FindingKind, Generated, Journal, LotFragment, LotRole, ParseFinding,
+    PostingLot, Transaction,
 };
 use config::{Config, Method, TagSite};
 use std::collections::BTreeMap;
@@ -784,6 +784,75 @@ fn collapse(t: WorkTxn) -> Vec<crate::model::Posting> {
         out.push(posting);
     }
     out
+}
+
+/// The lot detail hledger shows with `--lots`, the journal before
+/// `journalCollapseLotDetail`: each lot posting back in its lot subaccount
+/// (`assets:broker:{2026-01-15, $50}`), one posting per lot it moved
+/// (marked [`LotMarks::lot_split`](crate::model::LotMarks) when several),
+/// and the carrier of a balance assertion moved off it shown right after
+/// them (after any conversion postings `--infer-equity` added there, as
+/// hledger adds those before collapsing). For a report's journal; nothing
+/// re-reads it.
+pub(crate) fn expand_lot_detail(journal: &mut Journal) {
+    for txn in &mut journal.transactions {
+        if !txn.postings.iter().any(|posting| posting.lot.is_some()) {
+            continue;
+        }
+        let (mut carriers, postings): (Vec<crate::model::Posting>, Vec<crate::model::Posting>) =
+            std::mem::take(&mut txn.postings)
+                .into_iter()
+                .partition(is_assertion_carrier);
+        for carrier in &mut carriers {
+            carrier
+                .tags
+                .retain(|(name, _)| name != PARENT_ASSERTION_TAG);
+            carrier.lot_marks.parent_assertion = true;
+        }
+        let mut out = Vec::with_capacity(postings.len() + carriers.len());
+        // A carrier follows its posting's lots and any conversion postings
+        // `--infer-equity` added after them.
+        let mut pending: Option<crate::model::Posting> = None;
+        for posting in postings {
+            if !matches!(posting.generated.as_deref(), Some(Generated::Conversion)) {
+                out.extend(pending.take());
+            }
+            let Some(lot) = posting.lot.clone().filter(|lot| !lot.fragments.is_empty()) else {
+                out.push(posting);
+                continue;
+            };
+            let split = lot.fragments.len() > 1;
+            let moved = lot
+                .fragments
+                .iter()
+                .any(|fragment| fragment.account != posting.account.0);
+            for fragment in &lot.fragments {
+                let mut part = posting.clone();
+                part.account = AccountName(fragment.account.clone());
+                part.amounts = vec![fragment.amount.clone()];
+                part.lot = Some(Arc::new(PostingLot {
+                    role: lot.role,
+                    fragments: vec![fragment.clone()],
+                    written: lot.written.clone(),
+                }));
+                part.lot_marks.lot_split = split;
+                if split {
+                    part.balance_assertion = None;
+                }
+                out.push(part);
+            }
+            if moved
+                && let Some(at) = carriers
+                    .iter()
+                    .position(|carrier| carrier.account == posting.account)
+            {
+                pending = Some(carriers.remove(at));
+            }
+        }
+        out.extend(pending);
+        out.extend(carriers);
+        txn.postings = out;
+    }
 }
 
 /// hledger's hidden tag on a balance assertion's carrier posting.

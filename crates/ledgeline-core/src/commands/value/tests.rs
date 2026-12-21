@@ -214,13 +214,14 @@ fn printed(books: &str, words: &[&str]) -> Vec<(String, u32)> {
 fn a_value_through_a_price_read_backwards_is_divided_out() {
     // hledger 2.0.99 gives €2,500.00000000: it multiplies by a 255-place
     // reciprocal, so lands a hair under 2500 and shows 8 places. Divided,
-    // the value is 2500 exactly and shows the euro's own 2. A value that
-    // doesn't end shows 8 places, as hledger's does (€0.83333333).
+    // the value is 2500 exactly and, like every value `print` writes, shows
+    // its own digits, none. A value that doesn't end shows 8 places, as
+    // hledger's does (€0.83333333).
     assert_eq!(
         printed(EUROS, &["--exchange=€"]),
         [
-            ("€2500".to_string(), 2),
-            ("€-2500".to_string(), 2),
+            ("€2500".to_string(), 0),
+            ("€-2500".to_string(), 0),
             ("€0.833333333333".to_string(), 8),
             ("€-0.833333333333".to_string(), 8),
         ]
