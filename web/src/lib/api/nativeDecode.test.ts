@@ -2431,6 +2431,19 @@ const PROJECTION_RUN = {
             months: 12,
             groups: ["rule:3"],
         },
+        {
+            account: "expenses:insurance",
+            commodity: "$",
+            kind: "doubled",
+            projected: dec(24000, 2),
+            usual: dec(12000, 2),
+            months: 12,
+            groups: ["rule:4", "rule:5"],
+        },
+    ],
+    rates: [
+        {group: "rule:0", line: "salary", firesPerYear: 26, perMonth: dec(866667, 2)},
+        {group: "rule:3", line: "mortgage", firesPerYear: 12, perMonth: dec(1850000, 2)},
     ],
     cash: {opening: {$: dec(500000, 2)}, values: [{$: dec(80000, 2)}, {$: dec(-340000, 2)}], history: [{$: dec(450000, 2)}]},
     runway: {bucket: 1, label: "Sep 2026", date: "2026-09-30", periods: 2},
@@ -3019,6 +3032,23 @@ describe("UNIT nativeDecode — a projection run", () => {
         // Always sent: an absent key is a broken contract, not "nothing unusual".
         expect(() => decodeProjection({...PROJECTION_RUN, unusual: undefined})).toThrow(ApiShapeError);
         expect(() => decodeProjection({...PROJECTION_RUN, unusual: [{...PROJECTION_RUN.unusual[0], kind: "odd"}]})).toThrow(ApiShapeError);
+    });
+
+    it("decodes two rules that each look like an account's usual amount", () => {
+        const doubled = decodeProjection(PROJECTION_RUN).unusual[1];
+        expect(doubled.kind).toBe("doubled");
+        expect(doubled.groups).toEqual(["rule:4", "rule:5"]);
+    });
+
+    it("decodes every recurring line's rate", () => {
+        const [salary, mortgage] = decodeProjection(PROJECTION_RUN).rates;
+        expect([salary.group, salary.line, salary.firesPerYear, toNumber(salary.perMonth)]).toEqual(["rule:0", "salary", 26, 8666.67]);
+        expect(mortgage.firesPerYear).toBe(12);
+        expect(decodeProjection({...PROJECTION_RUN, rates: []}).rates).toEqual([]);
+        // Always sent: an absent key is a broken contract, not "no rates".
+        expect(() => decodeProjection({...PROJECTION_RUN, rates: undefined})).toThrow(ApiShapeError);
+        expect(() => decodeProjection({...PROJECTION_RUN, rates: [{group: "rule:0", line: "salary", firesPerYear: 26}]})).toThrow(ApiShapeError);
+        expect(() => decodeProjection({...PROJECTION_RUN, rates: [{...PROJECTION_RUN.rates[0], firesPerYear: -1}]})).toThrow(ApiShapeError);
     });
 
     it("decodes the inferred defaults the table greys out", () => {

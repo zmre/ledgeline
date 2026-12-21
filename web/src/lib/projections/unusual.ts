@@ -29,7 +29,7 @@ function percent(ratio: number): string {
     return whole < 1 ? "under 1%" : `${whole}%`;
 }
 
-/** The pill's words: `10× usual`, `8% of usual`, `sign reversed`. */
+/** The pill's words: `10× usual`, `8% of usual`, `sign reversed`, `2 rules, 2× usual`. */
 export function unusualLabel(verdict: UnusualAmount): string {
     switch (verdict.kind) {
         case "high":
@@ -38,6 +38,8 @@ export function unusualLabel(verdict: UnusualAmount): string {
             return `${percent(unusualRatio(verdict))} of usual`;
         case "reversed":
             return "sign reversed";
+        case "doubled":
+            return `${verdict.groups.length} rules, ${times(unusualRatio(verdict))} usual`;
     }
 }
 
@@ -58,6 +60,9 @@ export function unusualSentence(verdict: UnusualAmount, styles: ReadonlyMap<stri
     const head = `Projected ${projected} a month through ${verdict.account}`;
     if (verdict.kind === "reversed") {
         return `${head}, but over ${span(verdict.months)} it only moved the other way (${usual} a month). Check the sign: hledger writes income negative and spending positive.`;
+    }
+    if (verdict.kind === "doubled") {
+        return `${head} across ${verdict.groups.length} rules; over ${span(verdict.months)} it averaged ${usual} a month. At least two of those rules come close to that on their own: is one a copy of another?`;
     }
     return `${head}; over ${span(verdict.months)} it averaged ${usual} a month.`;
 }

@@ -194,6 +194,7 @@ import type {
     ScenarioLine,
     ScenarioPeriod,
     UnusualAmount,
+    LineRate,
 } from "#lib/projections/types.js";
 import type {
     Cadence,
@@ -759,6 +760,7 @@ interface RawProjection {
     cashFlow?: unknown;
     defaults?: RawForecastDefaults;
     unusual?: RawUnusualAmount[];
+    rates?: RawLineRate[];
     accounts?: unknown;
     journal?: RawForecastJournal | null;
     compare?: RawComparison | null;
@@ -772,6 +774,13 @@ interface RawUnusualAmount {
     usual?: RawDec;
     months?: number;
     groups?: unknown[];
+}
+
+interface RawLineRate {
+    group?: string;
+    line?: string;
+    firesPerYear?: number;
+    perMonth?: RawDec;
 }
 
 interface RawComparison {
@@ -3135,6 +3144,17 @@ function decodeUnusualAmount(raw: RawUnusualAmount | undefined, context: string)
     });
 }
 
+/** One recurring line's rate. */
+function decodeLineRate(raw: RawLineRate | undefined, context: string): LineRate {
+    if (typeof raw !== "object" || raw === null) throw new ApiShapeError(`${context}: expected an object`);
+    return Object.freeze({
+        group: str(raw.group, `${context} group`),
+        line: str(raw.line, `${context} line`),
+        firesPerYear: decodeCount(raw.firesPerYear, `${context} firesPerYear`),
+        perMonth: decodeDec(raw.perMonth, `${context} perMonth`),
+    });
+}
+
 function decodeForecastOrigin(raw: RawForecastEntry["origin"], context: string): ForecastOrigin {
     if (raw === undefined || raw === null) throw new ApiShapeError(`${context}: missing origin`);
     const kind = str(raw.kind, `${context} kind`);
@@ -3186,6 +3206,7 @@ export function decodeProjection(raw: unknown): Projection {
     if (!Array.isArray(projection.lookback)) throw new ApiShapeError("projection lookback: expected an array");
     // Always sent, `[]` when nothing looks out of line.
     if (!Array.isArray(projection.unusual)) throw new ApiShapeError("projection unusual: expected an array");
+    if (!Array.isArray(projection.rates)) throw new ApiShapeError("projection rates: expected an array");
     const balanceSheet = decodeBalanceSheetColumns(projection.balanceSheet);
     const projectedFrom = decodeCount(projection.projectedFrom, "projection projectedFrom");
     if (projectedFrom > balanceSheet.columns.length) {
@@ -3206,6 +3227,7 @@ export function decodeProjection(raw: unknown): Projection {
         cashFlow: decodeCashFlowStatement(projection.cashFlow),
         defaults: decodeForecastDefaults(projection.defaults),
         unusual: frozen(projection.unusual.map((entry, i) => decodeUnusualAmount(entry, `projection unusual[${i}]`))),
+        rates: frozen(projection.rates.map((entry, i) => decodeLineRate(entry, `projection rates[${i}]`))),
         // Null unless the run asked; ABSENT is still a broken contract.
         accounts: decodeNullable(projection.accounts, "projection accounts", (value) => decodeAccountReport(value)),
         journal: decodeNullable(projection.journal, "projection journal", decodeForecastJournal),

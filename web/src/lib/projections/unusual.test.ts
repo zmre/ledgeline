@@ -48,6 +48,20 @@ describe("UNIT unusual — the pill's words", () => {
     });
 });
 
+describe("UNIT unusual — two rules that each look like the usual amount", () => {
+    const doubled = verdict({account: "expenses:insurance", kind: "doubled", projected: dec(24000, 2), usual: dec(12000, 2), groups: ["rule:4", "rule:5"]});
+
+    it("counts the rules in the pill", () => {
+        expect(unusualLabel(doubled)).toBe("2 rules, 2× usual");
+    });
+
+    it("asks whether one is a copy", () => {
+        expect(unusualSentence(doubled, STYLES)).toBe(
+            "Projected $240.00 a month through expenses:insurance across 2 rules; over the last 12 months it averaged $120.00 a month. At least two of those rules come close to that on their own: is one a copy of another?"
+        );
+    });
+});
+
 describe("UNIT unusual — the sentence", () => {
     it("sets the monthly projection beside the monthly average", () => {
         expect(unusualSentence(verdict(), STYLES)).toBe(

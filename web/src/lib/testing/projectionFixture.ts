@@ -71,6 +71,7 @@ export function projectionFixture(overrides: Partial<Projection> = {}): Projecti
         cashFlow: CASH_FLOW,
         defaults: {cash: "assets:bank:checking", gains: "equity:unrealized gains", lines: new Map(), events: new Map()},
         unusual: [],
+        rates: [],
         accounts: null,
         journal: null,
         compare: null,
@@ -112,6 +113,7 @@ export function rawProjectionRun(): Record<string, unknown> {
         defaults: {cash: "assets:bank:checking", gains: "equity:unrealized gains", lines: {}, events: {}},
         // Always sent; nothing here looks out of line.
         unusual: [],
+        rates: [],
         // Asked for by neither: `null`, never absent.
         accounts: null,
         journal: null,
