@@ -93,12 +93,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         updatePins(state)
 
-        let combo = KeyCombo(text: settings.hotkey) ?? .defaultActivation
+        let (combo, warning) = KeyCombo.activation(settings.hotkey)
         recorder.combo = combo
         var warnings = host?.hotKeyFailures ?? []
-        if KeyCombo(text: settings.hotkey) == nil {
-            warnings.insert("“\(settings.hotkey)” isn't a key this app understands; using \(combo.display).", at: 0)
-        }
+        if let warning { warnings.insert(warning, at: 0) }
         if combo.isSystemShortcut {
             warnings.append("\(combo.display) is also one of macOS's own shortcuts (System Settings → Keyboard → Keyboard Shortcuts).")
         }

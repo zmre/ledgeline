@@ -148,10 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         guard let core else { return }
         let settings = core.settings()
         self.settings = settings
-        let combo = KeyCombo(text: settings.hotkey) ?? .defaultActivation
-        if KeyCombo(text: settings.hotkey) == nil {
-            Log.app.error("timer.hotkey \(settings.hotkey, privacy: .public) is not a key; using \(combo.text, privacy: .public)")
-        }
+        let (combo, warning) = KeyCombo.activation(settings.hotkey)
+        if let warning { Log.app.error("timer.hotkey: \(warning, privacy: .public)") }
         panel.activationDisplay = combo.display
         hotKeyFailures = hotKeys.register(activation: combo, directKeys: settings.directKeys)
     }
