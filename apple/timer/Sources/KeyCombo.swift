@@ -53,6 +53,13 @@ struct KeyCombo: Equatable, Sendable {
         self = combo
     }
 
+    /// The activation key `timer.hotkey` names: that key, else the default,
+    /// with the warning to show and log when it names none.
+    static func activation(_ setting: String) -> (combo: KeyCombo, warning: String?) {
+        if let combo = KeyCombo(text: setting) { return (combo, nil) }
+        return (.defaultActivation, "“\(setting)” isn't a key this app understands; using \(defaultActivation.display).")
+    }
+
     var text: String {
         var parts: [String] = []
         if control { parts.append("ctrl") }

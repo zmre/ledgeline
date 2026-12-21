@@ -6,8 +6,15 @@ import AppKit
 @MainActor
 final class Toast {
     private let panel: NSPanel
-    private let label = NSTextField(labelWithString: "")
+    private let label = NSTextField(wrappingLabelWithString: "")
     private var generation = 0
+
+    /// How long a message that has to be read stays (an error, a refused
+    /// note); a confirmation stays 1.5 s.
+    static let long: Duration = .seconds(5)
+    /// The widest line of text; a longer message wraps rather than lose its
+    /// middle (a refusal's reason, a path).
+    private static let textWidth: CGFloat = 520
 
     init() {
         panel = NSPanel(
@@ -35,14 +42,14 @@ final class Toast {
         label.font = .systemFont(ofSize: 15, weight: .semibold)
         label.textColor = .white
         label.alignment = .center
-        label.lineBreakMode = .byTruncatingMiddle
+        label.lineBreakMode = .byWordWrapping
         background.addSubview(label)
         panel.contentView = background
     }
 
     /// Shows `text` centred under the menu bar of `screen` (the status item's),
-    /// else of the screen under the pointer.
-    func show(_ text: String, on screen: NSScreen?) {
+    /// else of the screen under the pointer, for `duration` before it fades.
+    func show(_ text: String, on screen: NSScreen?, for duration: Duration = .milliseconds(1500)) {
         guard !text.isEmpty else { return }
         let mouse = NSEvent.mouseLocation
         guard let target = screen
@@ -51,10 +58,10 @@ final class Toast {
         else { return }
 
         label.stringValue = text
-        let textSize = label.intrinsicContentSize
         let visible = target.visibleFrame
-        let width = min(ceil(textSize.width) + 36, visible.width - 40)
-        let size = NSSize(width: width, height: ceil(textSize.height) + 20)
+        let bounds = NSRect(x: 0, y: 0, width: min(Self.textWidth, visible.width - 76), height: visible.height / 2)
+        let textSize = label.cell?.cellSize(forBounds: bounds) ?? label.intrinsicContentSize
+        let size = NSSize(width: ceil(textSize.width) + 36, height: ceil(textSize.height) + 20)
         let origin = NSPoint(x: round(target.frame.midX - size.width / 2), y: round(visible.maxY - size.height - 10))
         panel.setFrame(NSRect(origin: origin, size: size), display: false)
         label.frame = NSRect(x: 18, y: 10, width: size.width - 36, height: ceil(textSize.height))
@@ -64,7 +71,7 @@ final class Toast {
         panel.alphaValue = 1
         panel.orderFrontRegardless()
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(1500))
+            try? await Task.sleep(for: duration)
             self?.fadeOut(thisToast)
         }
     }

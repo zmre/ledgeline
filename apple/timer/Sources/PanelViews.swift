@@ -7,9 +7,17 @@ import AppKit
 /// doesn't take.
 final class KeyablePanel: NSPanel {
     var onCancel: (() -> Void)?
+    /// Something else took the keyboard: another app (⌘Tab), Spotlight
+    /// (⌘Space), another window of ours.
+    var onResignKey: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
 
     /// Esc from anywhere in the panel that doesn't handle it itself.
     override func cancelOperation(_ sender: Any?) {
@@ -163,6 +171,46 @@ final class ClickableRow: NSView {
     }
 }
 
+/// Start at login's controls, for the welcome and for Settings: the
+/// checkbox, the line under it, and the button to System Settings while
+/// macOS waits for approval. Each container lays them out and handles the
+/// toggle; `update()` reads macOS's record (`LoginItem`) afresh.
+@MainActor
+final class LoginItemControls: NSObject {
+    let checkbox = NSButton(checkboxWithTitle: "Start at login", target: nil, action: nil)
+    let explanation = UI.wrapping("", size: 11)
+    let approve = UI.button("Open Login Items…", target: nil, action: #selector(openLoginItems))
+    /// The checkbox was clicked, to this.
+    var onToggle: ((Bool) -> Void)?
+
+    override init() {
+        super.init()
+        checkbox.target = self
+        checkbox.action = #selector(toggled)
+        approve.target = self
+        update()
+    }
+
+    /// Shows macOS's record as it is now. The line and the button are hidden
+    /// when they have nothing to say.
+    func update() {
+        let state = LoginItem.state
+        checkbox.isEnabled = state != .unavailable
+        checkbox.state = state == .on || state == .needsApproval ? .on : .off
+        explanation.stringValue = LoginItem.explanation
+        explanation.isHidden = explanation.stringValue.isEmpty
+        approve.isHidden = state != .needsApproval
+    }
+
+    @objc private func toggled() {
+        onToggle?(checkbox.state == .on)
+    }
+
+    @objc private func openLoginItems() {
+        LoginItem.openSystemSettings()
+    }
+}
+
 /// Small builders shared by the panel and Settings.
 @MainActor
 enum UI {
@@ -180,6 +228,18 @@ enum UI {
         label.font = .monospacedDigitSystemFont(ofSize: size, weight: weight)
         label.textColor = color
         return label
+    }
+
+    /// A line of small print under a setting.
+    static func hint(_ text: String) -> NSTextField {
+        label(text, size: 11, color: .secondaryLabelColor)
+    }
+
+    /// Takes the room left in a row, pushing what follows it to the end.
+    static func spacer() -> NSView {
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        return spacer
     }
 
     static func wrapping(_ text: String, size: CGFloat = 12, color: NSColor = .secondaryLabelColor) -> NSTextField {
@@ -213,13 +273,17 @@ enum UI {
         return button
     }
 
-    /// A text-only button for the panel's footer.
-    static func link(_ title: String, target: AnyObject?, action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: target, action: action)
-        button.isBordered = false
-        button.font = .systemFont(ofSize: 12)
-        button.contentTintColor = .controlAccentColor
-        return button
+    /// A line that acts as a menu item does, as at the foot of the menu
+    /// bar's own panels (Control Center's "Wi-Fi Settings…"): the title at
+    /// the left in the standard label colour, its key equivalent at the
+    /// right where it has one, and the slot lines' rounded hover highlight.
+    static func menuItem(_ title: String, shortcut: String? = nil, action: @escaping () -> Void) -> ClickableRow {
+        var views: [NSView] = [label(title), spacer()]
+        if let shortcut { views.append(label(shortcut, color: .secondaryLabelColor)) }
+        let item = ClickableRow(content: row(views))
+        item.onClick = action
+        item.setAccessibilityLabel(title)
+        return item
     }
 
     /// The panel's rounded corners, as a mask for its visual-effect view.

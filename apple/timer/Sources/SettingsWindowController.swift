@@ -22,18 +22,20 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
 
     private let booksPath = UI.label("", size: 12)
-    private let booksStatus = UI.label("", size: 11, color: .secondaryLabelColor)
+    private let booksStatus = UI.wrapping("", size: 11)
     private let pinsStack = NSStackView()
     private let recorder = KeyRecorder()
     private let keyWarning = UI.wrapping("", size: 11, color: .systemOrange)
     private let directKeys = NSButton(checkboxWithTitle: "⌃⌥⌘1–9 start or stop a slot, ⌃⌥⌘0 searches, ⌃⌥⌘. stops", target: nil, action: nil)
     private let toast = NSButton(checkboxWithTitle: "Show a confirmation", target: nil, action: nil)
     private let runningShows = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let login = NSButton(checkboxWithTitle: "Start at login", target: nil, action: nil)
-    private let loginStatus = UI.wrapping("", size: 11)
-    private let loginSettings = UI.button("Open Login Items…", target: nil, action: #selector(openLoginItems))
+    private let login = LoginItemControls()
     private var popover: NSPopover?
     private var pinRows: [(picker: PinButton, clear: PinButton)] = []
+
+    /// The pins: slots 1 to this (the core's `PINS`); the rest fill with
+    /// recent accounts.
+    private static let pins: UInt8 = 5
 
     /// The Invoicer's words for the same choice (its Settings → Appearance).
     private static let runningShowsChoices: [(RunningShows, String)] = [
@@ -68,10 +70,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Re-reads everything: on open, after each change, and when the timer
-    /// changes from elsewhere while the window is open.
-    func refresh() {
+    /// changes from elsewhere while the window is open (with the `state` the
+    /// app already has, else read now).
+    func refresh(state known: TimerState? = nil) {
         let settings = core.settings()
-        let state = core.state()
+        let state = known ?? core.state()
 
         if let books = settings.books {
             booksPath.stringValue = Text.abbreviated(books)
@@ -80,25 +83,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             booksPath.stringValue = "None chosen"
             booksPath.toolTip = nil
         }
-        booksStatus.stringValue = if settings.books == nil {
-            "Choose the main journal of the books to time."
-        } else if let problem = state.problem {
-            problem
-        } else if !state.configured {
-            "Time tracking isn't set up in these books yet: set it up in the Invoicer."
-        } else {
-            state.booksName.map { "\($0)\(state.person.map { " · timing as \($0)" } ?? "")" } ?? ""
-        }
-        booksStatus.textColor = state.problem == nil ? .secondaryLabelColor : .systemRed
+        let trouble = BooksTrouble(state)
+        booksStatus.stringValue = trouble?.detail
+            ?? state.booksName.map { "\($0)\(state.person.map { " · timing as \($0)" } ?? "")" }
+            ?? ""
+        booksStatus.textColor = trouble?.isUnusable == true ? .systemRed : .secondaryLabelColor
 
         updatePins(state)
 
-        let combo = KeyCombo(text: settings.hotkey) ?? .defaultActivation
+        let (combo, warning) = KeyCombo.activation(settings.hotkey)
         recorder.combo = combo
         var warnings = host?.hotKeyFailures ?? []
-        if KeyCombo(text: settings.hotkey) == nil {
-            warnings.insert("“\(settings.hotkey)” isn't a key this app understands; using \(combo.display).", at: 0)
-        }
+        if let warning { warnings.insert(warning, at: 0) }
         if combo.isSystemShortcut {
             warnings.append("\(combo.display) is also one of macOS's own shortcuts (System Settings → Keyboard → Keyboard Shortcuts).")
         }
@@ -111,12 +107,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             runningShows.selectItem(at: index)
         }
 
-        let loginState = LoginItem.state
-        login.isEnabled = loginState != .unavailable
-        login.state = loginState == .on || loginState == .needsApproval ? .on : .off
-        loginStatus.stringValue = LoginItem.explanation
-        loginStatus.isHidden = loginStatus.stringValue.isEmpty
-        loginSettings.isHidden = loginState != .needsApproval
+        login.update()
     }
 
     // MARK: Layout
@@ -124,6 +115,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private func build() {
         let choose = UI.button("Choose…", target: self, action: #selector(chooseBooks), small: false)
         booksPath.lineBreakMode = .byTruncatingMiddle
+        // As wide as the column's widest control; a longer line wraps.
+        booksStatus.preferredMaxLayoutWidth = 360
         booksPath.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let booksRow = UI.row([booksPath, choose], spacing: 8)
         booksRow.alignment = .centerY
@@ -137,7 +130,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let keyRow = UI.row([recorder, resetKey], spacing: 8)
         keyRow.alignment = .centerY
         recorder.onRecord = { [weak self] combo in self?.save { $0.hotkey = combo.text } }
-        recorder.onListening = { [weak self] listening in self?.host?.suspendHotKeys(listening) }
+        recorder.onListening = { [weak self] listening in
+            self?.host?.suspendHotKeys(listening)
+            // Back on: show what registering them again found.
+            if !listening { self?.refresh() }
+        }
         keyWarning.isHidden = true
 
         directKeys.target = self
@@ -147,19 +144,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         runningShows.addItems(withTitles: Self.runningShowsChoices.map(\.1))
         runningShows.target = self
         runningShows.action = #selector(runningShowsChosen)
-        login.target = self
-        login.action = #selector(loginToggled)
-        loginSettings.target = self
-        loginSettings.controlSize = .regular
+        login.onToggle = { [weak self] on in self?.loginToggled(on) }
+        login.approve.controlSize = .regular
 
         let grid = NSGridView(views: [
             [Self.heading("Books:"), Self.column([booksRow, booksStatus])],
-            [Self.heading("Slots:"), Self.column([pinsStack, UI.label("Slots 6–9 fill with recent accounts, as in the Invoicer.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Activation key:"), Self.column([keyRow, UI.label("Opens the panel from any app.", size: 11, color: .secondaryLabelColor), keyWarning])],
-            [Self.heading("Direct keys:"), Self.column([directKeys, UI.label("From any app, without the panel.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Confirmation:"), Self.column([toast, UI.label("After each start, switch or stop, under the menu bar.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Running time:"), Self.column([runningShows, UI.label("Shared with the Invoicer's light, timer button and window title.", size: 11, color: .secondaryLabelColor)])],
-            [Self.heading("Login:"), Self.column([login, loginStatus, loginSettings])],
+            [Self.heading("Slots:"), Self.column([pinsStack, UI.hint("Slots \(Self.pins + 1)–9 fill with recent accounts, as in the Invoicer.")])],
+            [Self.heading("Activation key:"), Self.column([keyRow, UI.hint("Opens the panel from any app."), keyWarning])],
+            [Self.heading("Direct keys:"), Self.column([directKeys, UI.hint("From any app, without the panel.")])],
+            [Self.heading("Confirmation:"), Self.column([toast, UI.hint("After each start, switch or stop, under the menu bar.")])],
+            [Self.heading("Running time:"), Self.column([runningShows, UI.hint("Shared with the Invoicer's light, timer button and window title.")])],
+            [Self.heading("Login:"), Self.column([login.checkbox, login.explanation, login.approve])],
         ])
         grid.rowSpacing = 14
         grid.columnSpacing = 10
@@ -181,10 +176,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.contentView = content
     }
 
-    /// The five pin rows, made once (a pin popover stays anchored to its
-    /// button) and updated in place.
+    /// The pin rows, made once (a pin popover stays anchored to its button)
+    /// and updated in place.
     private func buildPins() {
-        for key in UInt8(1)...5 {
+        for key in 1...Self.pins {
             let number = UI.figure(String(key), size: 13, weight: .medium)
             number.widthAnchor.constraint(equalToConstant: 14).isActive = true
             let picker = PinButton(slot: key, title: "None", wide: true)
@@ -272,17 +267,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         save { $0.runningShows = Self.runningShowsChoices[index].0 }
     }
 
-    @objc private func loginToggled() {
+    private func loginToggled(_ on: Bool) {
         do {
-            try LoginItem.set(login.state == .on)
+            try LoginItem.set(on)
         } catch {
-            present(error, doing: login.state == .on ? "turn on Start at login" : "turn off Start at login")
+            present(error, doing: on ? "turn on Start at login" : "turn off Start at login")
         }
         refresh()
-    }
-
-    @objc private func openLoginItems() {
-        LoginItem.openSystemSettings()
     }
 
     @objc private func pickPin(_ sender: PinButton) {

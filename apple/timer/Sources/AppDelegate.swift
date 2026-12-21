@@ -16,7 +16,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     private let hotKeys = HotKeys()
     private var settingsWindow: SettingsWindowController?
     private var tick: Timer?
+    private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
     private(set) var hotKeyFailures: [String] = []
+    /// While Settings' key recorder listens: no global key is registered, and
+    /// a save meanwhile doesn't register them again.
+    private var hotKeysSuspended = false
+    /// What the global keys are registered as; nil while none are.
+    private var registeredKeys: KeyRegistration?
+
+    private struct KeyRegistration: Equatable {
+        var activation: KeyCombo
+        var directKeys: Bool
+    }
 
     private static let welcomedKey = "welcomed"
 
@@ -43,11 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         })
         refresh()
 
-        let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(self, selector: #selector(clockMayHaveMoved), name: NSWorkspace.didWakeNotification, object: nil)
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(clockMayHaveMoved), name: .NSSystemClockDidChange, object: nil)
-        center.addObserver(self, selector: #selector(clockMayHaveMoved), name: .NSCalendarDayChanged, object: nil)
+        // The clock may have moved (a wake, a change of the clock, midnight),
+        // or the volume the books are on came back.
+        refresh(on: [NSWorkspace.didWakeNotification, NSWorkspace.didMountNotification], from: NSWorkspace.shared.notificationCenter)
+        refresh(on: [.NSSystemClockDidChange, .NSCalendarDayChanged], from: .default)
 
         if !UserDefaults.standard.bool(forKey: Self.welcomedKey) {
             // The status item has no place on screen for about a second after
@@ -69,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
 
     func applicationWillTerminate(_ notification: Notification) {
         core?.unwatch()
+        for (center, token) in observers {
+            center.removeObserver(token)
+        }
+        observers.removeAll()
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
@@ -87,25 +101,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
 
     // MARK: State
 
-    /// Re-reads the core and redraws whatever shows it. A minute tick leaves
-    /// Settings alone (nothing there counts minutes); a change redraws it.
+    /// Reads the core afresh and shows what it says.
     private func refresh(settingsToo: Bool = true) {
         guard let core else { return }
-        let state = core.state()
-        self.state = state
-        updateStatusItem(title: core.title(), state: state)
-        panel.update(state: state)
-        if settingsToo, settingsWindow?.isVisible == true { settingsWindow?.refresh() }
-        scheduleTick()
+        show(core.state(), settingsToo: settingsToo)
     }
 
-    /// The title changes on the minute (counted from the start time); one
-    /// one-shot timer at a time, in `.common` mode so it fires while a menu
-    /// is open too.
-    private func scheduleTick() {
+    /// Shows a state the core handed over (a read, a write's answer, the
+    /// listener's): the menu bar, the panel, and Settings unless this is a
+    /// tick (nothing there counts minutes). Then waits for the next look the
+    /// state asks for.
+    private func show(_ state: TimerState, settingsToo: Bool = true) {
+        self.state = state
+        updateStatusItem(state)
+        panel.update(state: state)
+        if settingsToo, settingsWindow?.isVisible == true { settingsWindow?.refresh(state: state) }
+        scheduleTick(in: state.refreshInSeconds)
+    }
+
+    /// The next look, when the core asks for one: the running figure's next
+    /// minute, or a retry while the books can't be used (a volume not
+    /// mounted yet). One one-shot timer at a time, in `.common` mode so it
+    /// fires while a menu is open too.
+    private func scheduleTick(in seconds: Double?) {
         tick?.invalidate()
         tick = nil
-        guard let seconds = core?.secondsToNextMinute() else { return }
+        guard let seconds else { return }
         let timer = Timer(timeInterval: max(0.5, seconds + 0.05), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh(settingsToo: false) }
         }
@@ -114,33 +135,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         tick = timer
     }
 
-    @objc private func clockMayHaveMoved(_ notification: Notification) {
-        refresh()
+    /// Re-reads on each of `names`. Blocks on the main queue, not selectors:
+    /// `NSCalendarDayChanged` and `NSSystemClockDidChange` are posted on
+    /// whatever thread noticed, and a main-actor method called there by
+    /// selector traps (Swift 6 checks the isolation of `@objc` entry points).
+    private func refresh(on names: [Notification.Name], from center: NotificationCenter) {
+        for name in names {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            observers.append((center, token))
+        }
     }
 
-    /// The listener's report: a start, stop or switch from anywhere (the
-    /// Invoicer, the CLI, another device), or a quieter change of the books.
+    /// The listener's report, with the state it found: a start, stop or
+    /// switch from anywhere (the Invoicer, the CLI, another device), or a
+    /// quieter change: the slots, the totals, the settings alone.
     private func changedElsewhere(_ change: TimerChange?, _ state: TimerState) {
         Log.app.info("changed elsewhere: \(change?.text ?? "the books or settings")")
         // ui-prefs.toml is watched too: the Invoicer giving the Timer its
-        // books, a hand edit of the key. Apply what changed there.
-        if let core, core.settings() != settings { applySettings() }
-        refresh()
+        // books, a hand edit of the key. One read; the keys are registered
+        // again only if they changed.
+        if let fresh = core?.settings(), fresh != settings { applySettings(fresh) }
+        show(state)
         if let change, settings?.toast == true {
             toast.show(change.text, on: statusScreen)
         }
     }
 
-    private func applySettings() {
-        guard let core else { return }
-        let settings = core.settings()
+    /// Applies the settings (`fresh`, else read now): the keys, the
+    /// welcome's key name.
+    private func applySettings(_ fresh: TimerSettings? = nil) {
+        guard let settings = fresh ?? core?.settings() else { return }
         self.settings = settings
-        let combo = KeyCombo(text: settings.hotkey) ?? .defaultActivation
-        if KeyCombo(text: settings.hotkey) == nil {
-            Log.app.error("timer.hotkey \(settings.hotkey, privacy: .public) is not a key; using \(combo.text, privacy: .public)")
-        }
+        let (combo, warning) = KeyCombo.activation(settings.hotkey)
+        if let warning { Log.app.error("timer.hotkey: \(warning, privacy: .public)") }
         panel.activationDisplay = combo.display
-        hotKeyFailures = hotKeys.register(activation: combo, directKeys: settings.directKeys)
+        registerHotKeys(KeyRegistration(activation: combo, directKeys: settings.directKeys))
+    }
+
+    /// Registers the global keys when they differ from what is registered,
+    /// or some failed last time (whoever held one may have let go): a pin or
+    /// the toast saved leaves Carbon alone. Never while the recorder listens.
+    private func registerHotKeys(_ keys: KeyRegistration) {
+        guard !hotKeysSuspended, keys != registeredKeys || !hotKeyFailures.isEmpty else { return }
+        hotKeyFailures = hotKeys.register(activation: keys.activation, directKeys: keys.directKeys)
+        registeredKeys = keys
     }
 
     // MARK: Status item
@@ -163,8 +203,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     /// figure otherwise. Plain text, so the menu bar tints it for light and
     /// dark. Only what changed is set: each setter re-lays out the menu bar's
     /// item, and AppKit complains when that lands inside its own first layout.
-    private func updateStatusItem(title: String?, state: TimerState) {
+    private func updateStatusItem(_ state: TimerState) {
         guard let button = statusItem?.button else { return }
+        let title = state.title
         let text = title.map(Text.menuBarTitle) ?? ""
         if button.title != text { button.title = text }
         let position: NSControl.ImagePosition = title == nil ? .imageOnly : .imageLeading
@@ -173,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         let tip = if let running = state.running {
             "\(running.label) · since \(running.since)"
         } else {
-            "Ledgeline Timer: no active timer"
+            "Ledgeline Timer: \(Text.noActiveTimer.lowercased())"
         }
         if button.toolTip != tip { button.toolTip = tip }
     }
@@ -202,13 +243,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     private func openPanel(search: Bool = false) {
-        guard let core else { return }
         if panel.isOpen {
             if search { panel.openSearch() }
             return
         }
-        let state = core.state()
-        self.state = state
+        // Everything, not just the panel: the menu bar too, and the tick if a
+        // failed read stopped it.
+        refresh()
+        guard let state else { return }
         let welcome = !UserDefaults.standard.bool(forKey: Self.welcomedKey)
         panel.open(state: state, welcome: welcome, under: statusItem?.button?.window)
         statusItem?.button?.highlight(true)
@@ -222,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         case let .slot(key):
             // ⌃⌥⌘0 opens the account search, as `0` does in the panel.
             if key == 0 {
-                if !panel.isOpen { openPanel(search: true) } else { panel.openSearch() }
+                openPanel(search: true)
             } else {
                 toggleSlot(key)
             }
@@ -245,41 +287,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         perform(closingPanel: true) { try $0.stop() }
     }
 
-    func adjust(by direction: Int64) {
-        let step = max(1, state?.step ?? 5)
-        perform(closingPanel: false) { try $0.adjust(minutes: direction * step) }
+    func adjust(minutes: Int64) {
+        perform(closingPanel: false) { try $0.adjust(minutes: minutes) }
     }
 
     func snap() {
         perform(closingPanel: false) { try $0.snap() }
     }
 
-    /// Runs one change, then toasts what the core says it did (when the toast
-    /// is on) or why it couldn't (always: a key that did nothing must say so).
-    private func perform(closingPanel: Bool, _ action: (TimerCore) throws -> TimerChange) {
+    /// Runs one change and shows the state it answers, then toasts what the
+    /// core says it did (when the toast is on), or why it did nothing or
+    /// couldn't (always: a key that did nothing must say so, the toast off
+    /// or not).
+    private func perform(closingPanel: Bool, _ action: (TimerCore) throws -> TimerOutcome) {
         guard let core else { return }
         if closingPanel { panel.close() }
         do {
-            let change = try action(core)
-            refresh()
-            if settings?.toast == true {
-                toast.show(change.text, on: statusScreen)
+            let outcome = try action(core)
+            show(outcome.state)
+            if settings?.toast == true || outcome.change.kind == .nothing {
+                toast.show(outcome.change.text, on: statusScreen)
             }
         } catch {
             Log.app.error("action failed: \(error.timerMessage, privacy: .public)")
-            refresh()
-            toast.show(error.timerMessage, on: statusScreen)
+            refresh() // a refusal answers no state
+            showError(error.timerMessage)
         }
     }
 
-    func saveNote(_ note: String) {
+    func saveNote(_ note: String, for account: String) throws {
         guard let core else { return }
         do {
-            try core.setNote(note: note)
+            show(try core.setNote(account: account, note: note))
         } catch {
-            toast.show(error.timerMessage, on: statusScreen)
+            Log.app.error("note not saved: \(error.timerMessage, privacy: .public)")
+            refresh() // a refusal answers no state
+            throw error
         }
-        refresh()
+    }
+
+    /// Every error's toast: it stays long enough to read.
+    func showError(_ message: String) {
+        toast.show(message, on: statusScreen, for: Toast.long)
     }
 
     func searchAccounts(_ query: String) -> [TimerAccount] {
@@ -309,7 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
             try LoginItem.set(on)
         } catch {
             Log.app.error("start at login: \(error.localizedDescription, privacy: .public)")
-            toast.show("Couldn't change Start at login: \(error.localizedDescription)", on: statusScreen)
+            showError("Couldn't change Start at login: \(error.localizedDescription)")
         }
     }
 
@@ -333,8 +382,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
     }
 
     func suspendHotKeys(_ suspended: Bool) {
+        hotKeysSuspended = suspended
         if suspended {
             hotKeys.unregisterAll()
+            registeredKeys = nil
         } else {
             applySettings()
         }
@@ -361,10 +412,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
             do {
                 try core.saveSettings(settings: settings)
             } catch {
-                self.toast.show(error.timerMessage, on: self.statusScreen)
+                self.showError(error.timerMessage)
             }
-            self.settingsDidChange()
-            if self.settingsWindow?.isVisible == true { self.settingsWindow?.refresh() }
+            self.applySettings()
+            self.refresh() // Settings too, when it's open
         }
         NSApp.activate()
         if let window {
@@ -392,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PanelActions, Settings
         let menu = NSMenu()
         menu.autoenablesItems = false
         let running = state?.running
-        let line = NSMenuItem(title: running.map { "▶ \($0.label) · \(Text.minutes($0.shownMinutes))" } ?? "No active timer", action: nil, keyEquivalent: "")
+        let line = NSMenuItem(title: running.map { "▶ \($0.label) · \($0.shownText)" } ?? Text.noActiveTimer, action: nil, keyEquivalent: "")
         line.isEnabled = false
         menu.addItem(line)
         let stop = NSMenuItem(title: "Stop", action: #selector(stopFromMenu), keyEquivalent: "")
