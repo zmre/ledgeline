@@ -1029,13 +1029,7 @@ impl Snapshot {
             clippy::cast_possible_truncation,
             reason = "a stretch's seconds fit an i64"
         )]
-        let figures = stretch.map(|seconds| {
-            let running = state
-                .running
-                .as_ref()
-                .map_or(0, |running| running.banked_today.seconds);
-            Figures::of(running, state.banked_today.seconds, seconds.floor() as i64)
-        });
+        let figures = stretch.and_then(|seconds| Figures::running(state, seconds.floor() as i64));
         let session = figures.map_or(0, |figures| figures.session);
         let slots: Vec<TimerSlot> = state
             .slots
