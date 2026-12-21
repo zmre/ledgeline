@@ -455,7 +455,8 @@ pub(crate) const REPORTS: &[Report] = &[
         name: "budget",
         path: "/api/budget",
         doc: "Budget vs actual per account per period, from the books' periodic (~) budget rules, \
-              with totals and a summary. Empty rows when there are no budget rules.",
+              with totals and a summary, at market value unless asked otherwise. Empty rows when \
+              there are no budget rules.",
         params: &[
             P_END,
             P_INTERVAL,
@@ -467,14 +468,16 @@ pub(crate) const REPORTS: &[Report] = &[
                 "only budget rules whose description contains this",
             ),
             P_AS_OF,
+            P_VALUE,
+            P_SHOW_IN,
         ],
     },
     Report {
         name: "budget_gaps",
         path: "/api/budget/gaps",
         doc: "Revenue and expense categories with activity but no budget goal, with totals, over \
-              the same window as budget.",
-        params: &[P_END, P_INTERVAL, P_COUNT, P_DEPTH],
+              the same window as budget, at market value unless asked otherwise.",
+        params: &[P_END, P_INTERVAL, P_COUNT, P_DEPTH, P_VALUE, P_SHOW_IN],
     },
     Report {
         name: "holdings",

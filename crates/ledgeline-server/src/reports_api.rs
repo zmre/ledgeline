@@ -49,14 +49,14 @@ use ledgeline_core::reports::{
     IncomeStatementReport, InsightsOpts, InsightsPeriod, InsightsReport, Interval, InvestmentPerf,
     IsGroup, IsOpts, IsRow, IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, LabelKind,
     MetricDelta, MixedAmount, MoverRow, NetWorthOpts, PayeeRow, PerfPoint, PeriodReport, PeriodRow,
-    PriceDb, ReportCommodities, ReportError, ReportMeta, ReportPrices, ReportRow, RowKind, Section,
+    ReportCommodities, ReportError, ReportMeta, ReportPrices, ReportRow, RowKind, Section,
     SectionedReport, ShowIn, Subscription, SubscriptionOpts, SubscriptionsReport, TopTxn,
     Valuation, account_decls, account_report_converted, account_sections, balance_sheet,
-    balance_sheet_columns_converted, balance_sheet_converted, budget_gaps, budget_report,
-    budget_summary, cash_flow_statement, declared_groups, declared_types, detect_subscriptions,
-    gap_totals, income_statement, income_statement_columns_converted, income_statement_converted,
-    income_statement_flows_converted, insights, net_worth, pivot_balance_sheets, range_buckets,
-    range_goals,
+    balance_sheet_columns_converted, balance_sheet_converted, budget_gaps_converted,
+    budget_report_converted, budget_summary, cash_flow_statement, declared_groups, declared_types,
+    detect_subscriptions, gap_totals, income_statement, income_statement_columns_converted,
+    income_statement_converted, income_statement_flows_converted, insights, net_worth,
+    pivot_balance_sheets, range_buckets, range_goals,
 };
 use ledgeline_core::reports::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CustomerMove, CustomerRow,
@@ -1341,16 +1341,24 @@ pub(crate) struct WireBudgetReport {
     totals: Vec<WireBudgetCell>,
     /// The span totals, pace, health and labels.
     summary: WireBudgetSummary,
+    /// What the conversion could not convert, and the cost-implied prices it
+    /// used. Always present.
+    meta: WireReportMeta,
+    /// The Commodities control's choices (see [`WireCommodities`]).
+    commodities: WireCommodities,
 }
 
 impl WireBudgetReport {
-    fn new(report: &BudgetReport, summary: &BudgetSummary) -> Self {
+    fn new(converted: &Converted<BudgetReport>, summary: &BudgetSummary) -> Self {
+        let report = &converted.report;
         Self {
             buckets: report.buckets.clone(),
             periods: WirePeriodInfo::all(&report.buckets),
             rows: report.rows.iter().map(WireBudgetRow::from).collect(),
             totals: report.totals.iter().map(WireBudgetCell::from).collect(),
             summary: WireBudgetSummary::from(summary),
+            meta: WireReportMeta::converted(&report.meta),
+            commodities: WireCommodities::from(&converted.commodities),
         }
     }
 }
@@ -1509,6 +1517,9 @@ pub(crate) struct WireBudgetGaps {
     expense_total: WireMixed,
     /// `|Σ revenue| + |Σ expense|` — summed separately, never netted.
     headline: WireMixed,
+    /// What the conversion could not convert, and the cost-implied prices it
+    /// used. Always present.
+    meta: WireReportMeta,
 }
 
 impl WireBudgetGaps {
@@ -1530,6 +1541,7 @@ impl WireBudgetGaps {
             revenue_total: wire_mixed(&totals.revenue),
             expense_total: wire_mixed(&totals.expense),
             headline: wire_mixed(&totals.headline),
+            meta: WireReportMeta::converted(&gaps.meta),
         })
     }
 }
@@ -3724,7 +3736,8 @@ pub(crate) struct NetWorthQuery {
     value_in: Option<String>,
 }
 
-/// `?end=&interval=&count=&depth=&budgetDesc=&asOf=` — budget report.
+/// `?end=&interval=&count=&depth=&budgetDesc=&asOf=` plus the conversion
+/// params — budget report.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BudgetQuery {
@@ -3737,14 +3750,27 @@ pub(crate) struct BudgetQuery {
     /// server's time zone cannot move a bar (as `?today=` on diagnostics).
     /// Defaults to the server's UTC date.
     as_of: Option<String>,
+    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    value: Option<String>,
+    /// Show every actual and goal in this commodity, implying `market`. A
+    /// commodity nothing on the report converts into is a `400`.
+    value_in: Option<String>,
+    /// `1`: amounts with a cost become that cost first (hledger's `-B`).
+    at_cost: Option<String>,
+    /// Comma list: keep only amounts in these, before any conversion.
+    only: Option<String>,
+    /// Comma list: drop amounts in these, before any conversion.
+    except: Option<String>,
 }
 
-/// `?end=&interval=&count=&depth=` — the budget's unbudgeted categories.
+/// `?end=&interval=&count=&depth=` plus the conversion params — the budget's
+/// unbudgeted categories.
 ///
-/// The same four params as [`BudgetQuery`], resolved through the same
+/// The same window params as [`BudgetQuery`], resolved through the same
 /// [`Window`], so the bars and the gaps under them cannot be given different
-/// spans. No `budgetDesc`: the question is "what does my budget not mention",
-/// which a description filter over the rules cannot narrow.
+/// spans, and the same conversion, so they read in the same commodity. No
+/// `budgetDesc`: the question is "what does my budget not mention", which a
+/// description filter over the rules cannot narrow.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GapsQuery {
@@ -3752,7 +3778,19 @@ pub(crate) struct GapsQuery {
     interval: Option<String>,
     count: Option<usize>,
     depth: Option<usize>,
+    /// As [`BudgetQuery::value`].
+    value: Option<String>,
+    /// As [`BudgetQuery::value_in`].
+    value_in: Option<String>,
+    /// As [`BudgetQuery::at_cost`].
+    at_cost: Option<String>,
+    /// As [`BudgetQuery::only`].
+    only: Option<String>,
+    /// As [`BudgetQuery::except`].
+    except: Option<String>,
 }
+
+conversion_query!(BudgetQuery, GapsQuery);
 
 /// `?start=&end=&exclude=` — insights dashboard.
 #[derive(Deserialize)]
@@ -4758,14 +4796,21 @@ pub(crate) async fn networth(
     .await
 }
 
-/// `GET /api/budget` — actuals vs. periodic-rule goals per bucket. The
-/// per-bucket cells are unvalued (`hledger bal -M --budget`); the summary's
-/// bars value each actual in its goal's commodity at the span end.
+/// `GET /api/budget` — actuals vs. periodic-rule goals per bucket, as recorded
+/// by default (`hledger bal -M --budget`).
+///
+/// The conversion params filter and convert both sides: actuals are flows,
+/// each posting valued at its own date (`--value=then,X`); goals are valued at
+/// their bucket's end (`--value=end,X`). The summary's bars compare each leaf's
+/// actual with its goal in the report's basis; a part in another commodity
+/// withholds the verdict and is named. `meta` and `commodities` are always
+/// present.
 pub(crate) async fn budget(
     State(state): State<AppState>,
     Query(query): Query<BudgetQuery>,
 ) -> Result<Json<WireBudgetReport>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let window = Window::resolve(
         query.end,
         query.interval.as_deref(),
@@ -4784,16 +4829,15 @@ pub(crate) async fn budget(
             depth: window.depth,
             budget_desc: budget_desc.as_deref(),
         };
-        let report = budget_report(
+        let converted = budget_report_converted(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
             &opts,
         )?;
-        // Valued like `hledger bal --budget -V`: explicit `P` prices only, at
-        // the span's last day (see `budget_summary`'s module docs).
-        let prices = PriceDb::from_table(&snapshot.journal.prices);
-        let summary = budget_summary(&report, &declared, &prices, &window.end, &as_of)?;
-        Ok(WireBudgetReport::new(&report, &summary))
+        let summary = budget_summary(&converted.report, &declared, &window.end, &as_of)?;
+        Ok(WireBudgetReport::new(&converted, &summary))
     })
     .await
 }
@@ -4805,11 +4849,15 @@ pub(crate) async fn budget(
 /// refetched on every control change AND after every goal save, while this is
 /// read by a section the UI opens collapsed. A collapsed section must not make
 /// any of those refetches slower.
+///
+/// Takes the budget's conversion params, each posting valued at its own date,
+/// so the list reads in the bars' commodity.
 pub(crate) async fn budget_gaps_report(
     State(state): State<AppState>,
     Query(query): Query<GapsQuery>,
 ) -> Result<Json<WireBudgetGaps>, AppError> {
     let snapshot = state.snapshot();
+    let (conversion, _) = parse_conversion(query.conversion())?;
     let window = Window::resolve(
         query.end,
         query.interval.as_deref(),
@@ -4826,10 +4874,12 @@ pub(crate) async fn budget_gaps_report(
             depth: window.depth,
             budget_desc: None,
         };
-        let gaps = budget_gaps(
+        let gaps = budget_gaps_converted(
             &snapshot.journal.transactions,
             &snapshot.journal.periodic_transactions,
             &declared,
+            &report_prices(&snapshot.journal)?,
+            &conversion,
             &opts,
         )?;
         Ok(WireBudgetGaps::new(&gaps)?)

@@ -102,27 +102,41 @@ test("budget: the gaps section starts collapsed and is not fetched until it is o
     expect(requests.length).toBeGreaterThan(0);
 });
 
-test("budget: EUR spending is valued in the goal's dollars, so the sample's Travel row draws a bar", async ({page}) => {
+test("budget: EUR spending stays EUR as recorded, and Show in $ values it on its own date", async ({page}) => {
     // The default view is the year to date, 2026-01-01 to the pinned
     // 2026-07-08, which holds the sample's Munich trip: $412.80 of flights
-    // beside 210,00 EUR of lodging, and 18,75 EUR among the restaurants. Each
-    // EUR is valued at the span's last day ($1.16, `P 2026-06-30`), as
-    // `hledger bal --budget -V -b 2026-01-01 -e 2026-07-09` prints them:
-    // travel $656.40, restaurants $381.88.
+    // beside 210,00 EUR of lodging, and 18,75 EUR among the restaurants. As
+    // recorded (`hledger bal --budget -b 2026-01-01 -e 2026-07-09`) the EUR
+    // stays EUR, so neither row has a verdict and each says so.
     await page.goto("/budget");
     const table = page.getByTestId("budget-table-expense");
     const row = (account: string) => table.getByTestId("budget-row").filter({has: page.getByText(account, {exact: true})});
 
     const travel = row("expenses:travel");
+    await expect(travel).toContainText("$412.80");
+    await expect(travel).toContainText("EUR");
+    await expect(travel.getByTestId("budget-remaining")).toHaveText("EUR not converted");
+    await expect(travel.getByTestId("budget-bar-fill")).toHaveCount(0);
+
+    // Show in $: each EUR posting valued at its own date, as
+    // `hledger bal --budget --value=then,$ --infer-market-prices -b 2026-01-01
+    // -e 2026-07-09` prints them: travel $654.30, restaurants $381.69.
+    await page.getByTestId("commodities").locator("summary").click();
+    await page.getByTestId("commodities-show-in-$").check();
+    await expect(page.getByTestId("commodities-label")).toHaveText("In $");
     await expect(travel.getByTestId("budget-bar-fill")).toBeVisible();
-    await expect(travel).toContainText("$656.40");
+    await expect(travel).toContainText("$654.30");
     await expect(travel).not.toContainText("EUR");
-    await expect(travel.getByTestId("budget-remaining")).toHaveText("$843.60 left");
+    await expect(travel.getByTestId("budget-remaining")).toHaveText("$845.70 left");
 
     const restaurants = row("expenses:food:restaurants");
     await expect(restaurants.getByTestId("budget-bar-fill")).toBeVisible();
-    await expect(restaurants).toContainText("$381.88");
+    await expect(restaurants).toContainText("$381.69");
     await expect(restaurants).not.toContainText("EUR");
+
+    // Back to As recorded, so the remembered choice does not reach other tests.
+    await page.getByTestId("commodities-show-in-recorded").check();
+    await expect(page.getByTestId("commodities-label")).toHaveText("As recorded");
 });
 
 // The engine serving `fixtures/saas/startup.journal` on :5094 (see

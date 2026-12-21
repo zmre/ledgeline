@@ -19,8 +19,11 @@
     // verbatim — same `searchMirror`, same FE-1 gate on the export (the workbook
     // is named from the CURRENT controls and built from the HELD report, so those
     // two may only be combined when they answer the same question).
-    import {onMount} from "svelte";
+    import {onMount, untrack} from "svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
+    import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
+    import ConversionNotices from "#lib/components/ConversionNotices.svelte";
+    import {choiceLabel, choiceNote, commodityQuery, isAsRecorded, offersChoice, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import {
         activeBudgetPreset,
         budgetParamsToSearch,
@@ -59,13 +62,32 @@
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
 
-    let params = $state<BudgetParams>(defaultBudgetParams());
+    const startingParams = (): BudgetParams => defaultBudgetParams(undefined, settings.reportCommodities.budget);
+    let params = $state<BudgetParams>(startingParams());
     let restored = $state(false);
+    let unfolded = $state(false);
 
     onMount(() => {
-        if (window.location.search !== "") Object.assign(params, searchToBudgetParams(window.location.search, defaultBudgetParams()));
+        if (window.location.search !== "") Object.assign(params, searchToBudgetParams(window.location.search, startingParams()));
         restored = true;
         return () => mirror.stop();
+    });
+
+    // Remember a Commodities choice per ledger, as the reports page does: only
+    // one made in the control, never one a link carried.
+    let rememberedCommodities = untrack(() => settings.reportCommodities.budget);
+    function chooseCommodities(choice: CommodityChoice): void {
+        params.commodities = choice;
+        settings.setReportCommodities("budget", choice);
+        rememberedCommodities = settings.reportCommodities.budget;
+    }
+    // Another ledger's choice when the book changes under the page. A plain
+    // `let` latch: the effect must not depend on it.
+    $effect(() => {
+        const now = settings.reportCommodities.budget;
+        if (now === rememberedCommodities) return;
+        rememberedCommodities = now;
+        params.commodities = now;
     });
 
     // Mirror params → URL, debounced, replaceState (no history entries, no loops).
@@ -98,7 +120,14 @@
      * is looking at it.
      */
     const asOf = today();
-    const reportQuery = $derived<BudgetReportQuery>({from: params.from, end: span.to, count: span.count, depth: params.depth, asOf});
+    const reportQuery = $derived<BudgetReportQuery>({
+        from: params.from,
+        end: span.to,
+        count: span.count,
+        depth: params.depth,
+        asOf,
+        ...commodityQuery(params.commodities),
+    });
     // The nonce is in the key because a reconnect usually leaves the URL
     // identical (the engine restarted on the same port), and keying on the URL
     // alone meant a page never retried after one (FE-5d).
@@ -148,6 +177,15 @@
         id === "asc" ? {id, label: "↑", aria: "Ascending"} : {id, label: "↓", aria: "Descending"}
     );
 
+    const held = $derived(budgetStore.report);
+    const reportView = $derived(dataView(held.status, held.value !== null));
+    /**
+     * The Commodities control's offer: the held report's, so the control
+     * stays put while a new choice loads. A book in one commodity is offered
+     * nothing and sees no control.
+     */
+    const offeredCommodities = $derived(held.value?.commodities ?? null);
+
     /**
      * Below `sm` the controls fold behind one line saying what they are set
      * to (`FoldedControls`): open, they are a phone's whole first screen
@@ -158,11 +196,9 @@
             BUDGET_PRESETS.find((preset) => preset.id === activePreset)?.label ?? `${params.from} – ${params.to}`,
             `depth ${params.depth}`,
             `${SORT_KEY_LABELS.find((option) => option.id === params.sort)?.label ?? ""} ${SORT_DIR_LABELS.find((option) => option.id === params.dir)?.label ?? ""}`,
+            ...(offersChoice(offeredCommodities) && !isAsRecorded(params.commodities) ? [choiceLabel(params.commodities, offeredCommodities.present)] : []),
         ].join(" · ")
     );
-
-    const held = $derived(budgetStore.report);
-    const reportView = $derived(dataView(held.status, held.value !== null));
 
     /**
      * The report the export button may act on: the one being shown AND answering
@@ -363,7 +399,12 @@
                 run={() =>
                     exportBudgetXlsx(
                         current,
-                        {title: "Budget", params: `${params.from} to ${params.to}, depth ${params.depth}`},
+                        {
+                            title: "Budget",
+                            params: [`${params.from} to ${params.to}, depth ${params.depth}`, choiceNote(params.commodities)]
+                                .filter((part) => part !== "")
+                                .join(", "),
+                        },
                         `budget-${params.from}-to-${params.to}.xlsx`
                     )}
             />
@@ -374,6 +415,7 @@
         id="budget-controls"
         summary={controlsSummary}
         testid="budget-controls"
+        bind:open={unfolded}
         class="flex-wrap items-end gap-x-4 gap-y-2 rounded-box bg-base-200 px-3 py-2"
     >
         <div class="form-control max-w-full">
@@ -441,7 +483,24 @@
                 </div>
             </div>
         </div>
+        <!-- Shown only when the books hold two commodities or more, or the
+             choice already narrows or converts something. -->
+        {#if showsChoice(offeredCommodities, params.commodities)}
+            <div class="form-control min-w-0">
+                <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
+                <CommoditiesControl
+                    offer={offeredCommodities}
+                    choice={params.commodities}
+                    onChoose={chooseCommodities}
+                    openKey="c"
+                    keyGroup="Budget"
+                    onReveal={() => (unfolded = true)}
+                />
+            </div>
+        {/if}
     </FoldedControls>
+
+    <ConversionNotices meta={held.value?.meta} />
 
     <AsyncSection
         view={reportView}

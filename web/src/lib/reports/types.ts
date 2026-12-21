@@ -723,6 +723,10 @@ export interface BudgetReport {
     totals: BudgetCell[];
     /** The Budget tab's reading: one bar per leaf budget over the whole span. */
     summary: BudgetSummary;
+    /** What the Commodities choice could not convert. Absent from an engine that predates it. */
+    meta?: ReportMeta;
+    /** The Commodities control's choices. Absent from an engine that predates it. */
+    commodities?: ReportCommodities;
 }
 
 /** How a bar is doing. `behind` is the unhealthy side of pace in either column; `over` is an expense past its whole goal. */
@@ -730,10 +734,11 @@ export type BudgetHealth = "healthy" | "behind" | "over";
 
 /**
  * Which sentence goes under a bar; the amount it quotes travels beside it.
- * `unpriced` is a line whose actual still holds a commodity the journal has no
- * price for in the goal's commodity: its amount is that unconverted part.
+ * `unconverted` is a line whose actual holds a commodity other than the
+ * goal's, left as recorded; `unpriced` one the chosen conversion found no
+ * price for. Either way its amount is that other-commodity part.
  */
-export type BudgetLabelKind = "onPlan" | "behindPace" | "aboveTarget" | "toGo" | "over" | "aheadOfPace" | "left" | "unpriced";
+export type BudgetLabelKind = "onPlan" | "behindPace" | "aboveTarget" | "toGo" | "over" | "aheadOfPace" | "left" | "unpriced" | "unconverted";
 
 /**
  * One bullet bar, computed by the engine (`reports/budget_summary.rs`). Every
@@ -754,7 +759,8 @@ export interface BudgetBar {
     remaining: MixedAmount;
     /**
      * null for a line with no single comparison: an actual holding a commodity
-     * with no price in the goal's, or a goal in several commodities.
+     * other than the goal's (as recorded, or with no price), or a goal in
+     * several commodities.
      */
     health: BudgetHealth | null;
     label: {kind: BudgetLabelKind; amount: MixedAmount | null};
@@ -812,6 +818,8 @@ export interface BudgetGaps {
     expenseTotal: MixedAmount;
     /** `|Σ revenue| + |Σ expense|` — summed separately, never netted against each other. */
     headline: MixedAmount;
+    /** What the Commodities choice could not convert. Absent from an engine that predates it. */
+    meta?: ReportMeta;
 }
 
 // ---------------------------------------------------------------------------

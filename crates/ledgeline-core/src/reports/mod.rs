@@ -85,7 +85,7 @@ pub use balance_sheet::{
 };
 pub use budget::{
     BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, UNBUDGETED, budget_gaps,
-    budget_report, range_goals,
+    budget_gaps_converted, budget_report, budget_report_converted, range_goals,
 };
 pub use budget_summary::{
     BarLabel, BudgetBar, BudgetHealth, BudgetLine, BudgetSection, BudgetSectionKind, BudgetSummary,

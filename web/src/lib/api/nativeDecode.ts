@@ -581,6 +581,8 @@ interface RawBudgetReport {
     rows?: RawBudgetRow[];
     totals?: RawBudgetCell[];
     summary?: RawBudgetSummary;
+    meta?: RawReportMeta | null;
+    commodities?: RawReportCommodities | null;
 }
 
 // Projections. EVERY optional field on these is `null` on the wire
@@ -2758,7 +2760,17 @@ function decodeBudgetRow(raw: RawBudgetRow | undefined, context: string): Budget
 }
 
 const BUDGET_HEALTHS: readonly BudgetHealth[] = ["healthy", "behind", "over"];
-const BUDGET_LABEL_KINDS: readonly BudgetLabelKind[] = ["onPlan", "behindPace", "aboveTarget", "toGo", "over", "aheadOfPace", "left", "unpriced"];
+const BUDGET_LABEL_KINDS: readonly BudgetLabelKind[] = [
+    "onPlan",
+    "behindPace",
+    "aboveTarget",
+    "toGo",
+    "over",
+    "aheadOfPace",
+    "left",
+    "unpriced",
+    "unconverted",
+];
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], context: string): T {
     const found = allowed.find((candidate) => candidate === value);
@@ -2812,6 +2824,7 @@ export function decodeBudgetReport(raw: unknown): BudgetReport {
     if (typeof report !== "object" || report === null || !Array.isArray(report.buckets) || !Array.isArray(report.rows) || !Array.isArray(report.totals)) {
         throw new ApiShapeError("budget report: expected buckets/rows/totals arrays");
     }
+    const commodities = decodeReportCommodities(report.commodities, "budget commodities");
     return Object.freeze({
         kind: "budget" as const,
         buckets: frozen(decodeStrings(report.buckets, "budget buckets")),
@@ -2819,6 +2832,8 @@ export function decodeBudgetReport(raw: unknown): BudgetReport {
         rows: frozen(report.rows.map((row, i) => decodeBudgetRow(row, `budget row #${i}`))),
         totals: frozen(report.totals.map((total, i) => decodeBudgetCell(total, `budget totals[${i}]`))),
         summary: decodeBudgetSummary(report.summary),
+        ...(report.meta === undefined || report.meta === null ? {} : {meta: decodeReportMeta(report.meta, "budget meta")}),
+        ...(commodities === undefined ? {} : {commodities}),
     });
 }
 
@@ -6126,6 +6141,7 @@ interface RawBudgetGaps {
     revenueTotal?: RawMixed;
     expenseTotal?: RawMixed;
     headline?: RawMixed;
+    meta?: RawReportMeta | null;
 }
 
 /**
@@ -6161,6 +6177,7 @@ export function decodeBudgetGaps(raw: unknown): BudgetGaps {
         revenueTotal: decodeMixed(gaps.revenueTotal, "budget gaps revenueTotal"),
         expenseTotal: decodeMixed(gaps.expenseTotal, "budget gaps expenseTotal"),
         headline: decodeMixed(gaps.headline, "budget gaps headline"),
+        ...(gaps.meta === undefined || gaps.meta === null ? {} : {meta: decodeReportMeta(gaps.meta, "budget gaps meta")}),
     });
 }
 

@@ -174,6 +174,18 @@ impl ReportPrices {
         })
     }
 
+    /// No prices at all: what a report read as recorded needs, since it never
+    /// converts anything.
+    #[must_use]
+    pub fn none() -> Self {
+        Self {
+            db: PriceDb::layered(std::iter::empty()),
+            targets: BTreeSet::new(),
+            declared_targets: BTreeSet::new(),
+            aliases: BTreeMap::new(),
+        }
+    }
+
     /// The price database itself.
     #[must_use]
     pub fn db(&self) -> &PriceDb {

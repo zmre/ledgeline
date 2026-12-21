@@ -1061,7 +1061,7 @@ export interface NetWorthQuery {
     depth?: number;
     valueIn?: string;
 }
-export interface BudgetQuery {
+export interface BudgetQuery extends CommodityParams {
     end?: string;
     interval?: string;
     count?: number;
@@ -1073,13 +1073,15 @@ export interface BudgetQuery {
 }
 
 /**
- * `?end=&interval=&count=&depth=` — the unbudgeted categories under the bars.
+ * `?end=&interval=&count=&depth=` plus the Commodities choice — the
+ * unbudgeted categories under the bars.
  *
- * Deliberately the same four params as {@link BudgetQuery} minus `budgetDesc`:
- * the gaps have to answer for the same window the bars do, and a description
- * filter over the rules cannot narrow "what does my budget not mention".
+ * Deliberately the same params as {@link BudgetQuery} minus `budgetDesc`:
+ * the gaps have to answer for the same window and commodity the bars do, and
+ * a description filter over the rules cannot narrow "what does my budget not
+ * mention".
  */
-export interface BudgetGapsQuery {
+export interface BudgetGapsQuery extends CommodityParams {
     end?: string;
     interval?: string;
     count?: number;
@@ -1755,13 +1757,29 @@ export class LedgelineApi {
     /** Budget report (actuals vs. periodic-rule goals). Note: top-level /api/budget, NOT under /api/reports/. */
     budget(query: BudgetQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/budget${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth, budgetDesc: query.budgetDesc, asOf: query.asOf})}`
+            `/api/budget${queryString(
+                {
+                    end: query.end,
+                    interval: query.interval,
+                    count: query.count,
+                    depth: query.depth,
+                    budgetDesc: query.budgetDesc,
+                    asOf: query.asOf,
+                    ...commodityParams(query),
+                },
+                COMMODITY_LIST_KEYS
+            )}`
         );
     }
 
     /** The revenue and expense no `~` rule budgets, over the same window (decode with `decodeBudgetGaps`). */
     budgetGaps(query: BudgetGapsQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/budget/gaps${queryString({end: query.end, interval: query.interval, count: query.count, depth: query.depth})}`);
+        return this.getJson(
+            `/api/budget/gaps${queryString(
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                COMMODITY_LIST_KEYS
+            )}`
+        );
     }
 
     /**

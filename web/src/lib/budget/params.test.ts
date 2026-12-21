@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import {activeBudgetPreset, budgetParamsToSearch, budgetPresetRange, budgetSpan, defaultBudgetParams, searchToBudgetParams, type BudgetParams} from "./params";
 
 const NOW = "2026-07-21";
@@ -18,8 +19,8 @@ describe("UNIT budget/params — presets", () => {
         expect(activeBudgetPreset("2020-03-01", "2020-04-15", NOW)).toBe("custom");
     });
 
-    it("opens on year to date, by account name ascending", () => {
-        expect(defaultBudgetParams(NOW)).toEqual({from: "2026-01-01", to: "2026-07-21", depth: 3, sort: "account", dir: "asc"});
+    it("opens on year to date, by account name ascending, as recorded", () => {
+        expect(defaultBudgetParams(NOW)).toEqual({from: "2026-01-01", to: "2026-07-21", depth: 3, sort: "account", dir: "asc", commodities: AS_RECORDED});
     });
 });
 
@@ -47,8 +48,22 @@ describe("UNIT budget/params — URL codec", () => {
     const DFLT: BudgetParams = defaultBudgetParams(NOW);
 
     it("round-trips every field", () => {
-        const params: BudgetParams = {from: "2025-01-01", to: "2025-06-30", depth: 5, sort: "amount", dir: "desc"};
+        const params: BudgetParams = {
+            from: "2025-01-01",
+            to: "2025-06-30",
+            depth: 5,
+            sort: "amount",
+            dir: "desc",
+            commodities: {showIn: "₹", atCost: true, except: ["POINTS"]},
+        };
         expect(searchToBudgetParams(budgetParamsToSearch(params), DFLT)).toEqual(params);
+    });
+
+    it("writes nothing for As recorded, and a link's choice wins over the remembered one", () => {
+        expect(budgetParamsToSearch(DFLT)).not.toContain("in=");
+        const remembered = defaultBudgetParams(NOW, {showIn: "$", atCost: false, except: []});
+        expect(searchToBudgetParams("", remembered).commodities).toEqual(remembered.commodities);
+        expect(searchToBudgetParams("only=EUR", remembered).commodities).toEqual({showIn: null, atCost: false, only: ["EUR"]});
     });
 
     it("writes the full range, so a shared link survives the default moving on", () => {
@@ -82,13 +97,14 @@ describe("UNIT budget/params — URL codec", () => {
     it("accepts the params a ?tab=budget bookmark carried over", () => {
         // The reports page forwards `/reports?tab=budget&from=…&to=…&depth=…`
         // here with `tab` dropped, so the very query it sends must decode. It
-        // predates the sort control, so those two fall back to the defaults.
+        // predates the sort and Commodities controls, so those fall back to the defaults.
         expect(searchToBudgetParams("from=2026-01-01&to=2026-12-31&depth=3", DFLT)).toEqual({
             from: "2026-01-01",
             to: "2026-12-31",
             depth: 3,
             sort: "account",
             dir: "asc",
+            commodities: AS_RECORDED,
         });
     });
 });
